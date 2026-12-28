@@ -1,5 +1,5 @@
 export { debug, type DebugSources } from './src/debug-snapshot.ts';
-export { createFeedback, type FeedbackOps } from './src/feedback.ts';
+export { createFeedback, type FeedbackOps } from './src/feedback/service.ts';
 export { createGitHub } from './src/github.ts';
 export {
   createAgyInstaller, agyPackageKey, agyManifestUrl, minimumAgyVersion, agyCommandName, agyManagedLink,

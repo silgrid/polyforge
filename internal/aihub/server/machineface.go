@@ -205,7 +205,7 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 	// The replay key is recorded at the accepted write, not here: a refused beat must
 	// not burn it, as the same signed bytes may be retried once the caller's
 	// eligibility is fixed.
-	return core.HeartbeatProof{CallerID: idn.UserID, Signed: true, KeyB64: expected,
+	return core.HeartbeatProof{CallerID: idn.UserID, KeyB64: expected,
 		Commit: func() error {
 			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), nonce),
 				machineID, laneHeartbeat, "machine heartbeat signature replayed")

@@ -19,7 +19,7 @@ interface NewHostOp {
 
 export type HostOpClaim = NewHostOp | { resume: true; id: string };
 
-const patchKeys = ['phase', 'step', 'touched', 'snapshot', 'created'] as const;
+const patchKeys = ['phase', 'step', 'touched', 'snapshot'] as const;
 export type HostOpPatch = Partial<Pick<HostOpState, (typeof patchKeys)[number]>>;
 
 interface EventDetail {
@@ -28,7 +28,7 @@ interface EventDetail {
 }
 /** `step` defaults to the current one. */
 export interface HostOpProgress extends EventDetail {
-  ev: 'start' | 'skip' | 'done' | 'wait' | 'fail';
+  ev: 'start' | 'done' | 'wait' | 'fail';
   step?: string;
 }
 export interface HostOpTerminal extends EventDetail {
@@ -184,7 +184,7 @@ export function claimHostOp(hostDir: string, claim: HostOpClaim): HostOpClaimRes
     const { id, kind, cmd, client, from, to, source } = claim;
     const state = save(hostDir, {
       v: 1, id, kind, cmd, client, from, to, source, ...currentOwner(), phase: 'running', step: 'claim',
-      touched: false, created: [], snapshot: active?.snapshot, startedAt: new Date().toISOString(), attempt: 1,
+      touched: false, snapshot: active?.snapshot, startedAt: new Date().toISOString(), attempt: 1,
     });
     return { status: 'started', run: getRun(hostDir, state) };
   });

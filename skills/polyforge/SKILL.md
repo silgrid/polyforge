@@ -189,7 +189,7 @@ canceled workflow, a step judged dead, candidates exhausted — is the
 human's, and the host page's work item view is where the human sees and
 handles what waits on them. On the CLI, "what needs me?" follows 「What needs
 the human」 in `verbs/watch.md`; a background task's end is in `pf task list`.
-Use `pf watch <wi> --once` for a snapshot, or `pf watch --events` for
+Use `pf watch <wi> --once` for a snapshot, or `pf watch --bus` for
 updates. Do not start a separate watcher service. A session that promises
 the owner a follow-up starts its own monitor under rule 4 below, or says
 where the result will appear.

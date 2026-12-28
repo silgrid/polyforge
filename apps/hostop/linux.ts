@@ -157,7 +157,7 @@ function localProbe(port: number, path: string, method = 'GET', secure = false):
 
 export type { SupervisedServices };
 
-export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }, cmd: Command = command,
+export function hostPlatform(account: Account, options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }, cmd: Command = command,
   app?: SupervisedServices): HostPlatform & AihubPlatform & ReaddressPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');

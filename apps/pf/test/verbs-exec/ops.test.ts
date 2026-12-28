@@ -235,7 +235,7 @@ test('wrap / pause / resume-paused bodies', { timeout: 10_000 }, async () => {
     'POST /jobs/w/pause': [ok({})],
     'POST /jobs/w/resume-paused': [ok({}), ok({})],
   });
-  await d.wrap(e, 'w', '');
+  await d.wrap(e, 'w');
   await d.pause(e, 'w');
   await d.resumeWorkItem(e, 'w', '');
   assert.deepEqual(e.seen.map((s) => s.body), ['{"reason":"wrap"}', '', '{}']);

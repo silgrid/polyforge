@@ -106,11 +106,6 @@ func (m *LeaseManager) SetClock(now func() time.Time) {
 	}
 }
 
-// ConfigureKind is setup-time only, before the manager serves requests.
-func (m *LeaseManager) ConfigureKind(kind string, cfg LeaseConfig) {
-	m.kinds[kind] = cfg
-}
-
 func (m *LeaseManager) config(kind string) (LeaseConfig, error) {
 	cfg, ok := m.kinds[kind]
 	if !ok || cfg.TTL <= 0 || (!cfg.Exclusive && cfg.WaiterTTL <= 0) {

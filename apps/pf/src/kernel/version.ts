@@ -1,9 +1,9 @@
 // scripts/build.mjs defines __PF_VERSION__/__PF_COMMIT__; from source they are "dev" and "".
 
-import { capabilities, version, versionJSON } from '@polyforge/host';
+import { version, versionJSON } from '@polyforge/host';
 import type { Verb } from './command.ts';
 
-export { capabilities, commit, contractRange, version, versionJSON } from '@polyforge/host';
+export { version, versionJSON } from '@polyforge/host';
 
 export const versionVerb: Verb = {
   usage: 'pf [--json] version',

@@ -2,7 +2,6 @@
 // falling back to pretty-printed JSON; errors are the kernel's (run.ts renderError).
 
 export * from './output.ts';
-export { finishAs, finishOrRaw, itemList } from './management.ts';
 import { trimSpace, type api } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';

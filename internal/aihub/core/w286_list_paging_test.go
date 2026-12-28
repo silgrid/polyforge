@@ -97,7 +97,7 @@ func TestListPagingConcurrentChanges(t *testing.T) {
 		if _, err := env.WIs.Cancel(start[len(start)-1-page], env.UserID, api.CancelRequest{}); err != nil {
 			t.Fatalf("cancel: %v", err)
 		}
-		if _, err := env.WIs.Patch(start[page], map[string]json.RawMessage{"goal": json.RawMessage(`"edited mid-walk"`)}, env.UserID); err != nil {
+		if _, err := env.WIs.PatchJudged(start[page], map[string]json.RawMessage{"goal": json.RawMessage(`"edited mid-walk"`)}, env.UserID, ""); err != nil {
 			t.Fatalf("patch: %v", err)
 		}
 	})

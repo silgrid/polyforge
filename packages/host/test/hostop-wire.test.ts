@@ -20,7 +20,7 @@ test('a fresh host operation id is accepted by isHostOpId and follows the op tim
 
 test('parses v1 state and complete events, without interpreting detail as arguments', { timeout: 10_000 }, () => {
   const state = { v: 1, id: 'op_20261211T093000Z_ab12', kind: 'upgrade', cmd: [], client: 'page', phase: 'running', step: 'migrate',
-    touched: true, created: [], startedAt: '2026-12-11T09:30:00Z', attempt: 1, pid: 41237, pidStart: '42730016', bootId: '' };
+    touched: true, startedAt: '2026-12-11T09:30:00Z', attempt: 1, pid: 41237, pidStart: '42730016', bootId: '' };
   const event = (ev: string, extra = {}) => ({ t: '2026-12-11T09:30:00Z', attempt: 1, step: 'migrate', ev, ...extra });
   const jsonl = (...events: object[]) => events.map(e => `${JSON.stringify(e)}\n`).join('');
   assert.deepEqual(parseHostOpState(JSON.stringify(state)), state);

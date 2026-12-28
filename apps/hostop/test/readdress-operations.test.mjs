@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { X509Certificate } from 'node:crypto';
 import { darwinServices } from '../darwin.ts';
-import { command, linuxPlatform } from '../linux.ts';
+import { command, hostPlatform } from '../linux.ts';
 import { OpError } from '../operations.ts';
 import { runReaddressOp } from '../readdress.ts';
 import { claimHostOp, readHostOpEvents } from '../state.ts';
@@ -98,7 +98,7 @@ function host(t, app, cmd, options = {}) {
     if (file === 'openssl') return command(file, args, cwd, timeout);
     throw new Error(`unexpected command ${file}`);
   });
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_addr', kind: 'readdress', ...options }, run, app);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_addr', kind: 'readdress', ...options }, run, app);
   return { p, state, host: join(state, 'host'), calls };
 }
 

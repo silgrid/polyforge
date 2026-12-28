@@ -69,7 +69,7 @@ func TestReadyQueueSegments(t *testing.T) {
 	v := mk("later unbound", strPtrTest("q-v"), nil) // bound now, unbound below
 
 	for id, v := range map[string]string{w: `"owner"`, wd: `"dependency:demo-bundle"`} {
-		if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(v)}, env.UserID); err != nil {
+		if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(v)}, env.UserID, ""); err != nil {
 			t.Fatalf("patch waiting_on=%s: %v", v, err)
 		}
 	}
@@ -115,10 +115,10 @@ func TestReadyQueueSegments(t *testing.T) {
 		}
 	}
 
-	if _, err := env.WIs.Patch(v, map[string]json.RawMessage{"bundle_name": json.RawMessage("null")}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(v, map[string]json.RawMessage{"bundle_name": json.RawMessage("null")}, env.UserID, ""); err != nil {
 		t.Fatalf("unbind %s in R2 window: %v", v, err)
 	}
-	if _, err := env.WIs.Patch(w, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(w, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID, ""); err != nil {
 		t.Fatalf("clear waiting_on: %v", err)
 	}
 	q2, err := env.WIs.ReadyQueue("alpha")

@@ -79,7 +79,7 @@ if (mode === 'slow-stop') process.on('SIGTERM', () => { setTimeout(() => process
       export * from ${JSON.stringify(source('linux.ts'))};
       export const nssAccount = async () => (${JSON.stringify(account)});
       export const accountPaths = () => (${JSON.stringify(paths)});
-      export const linuxPlatform = () => { throw Error('no lifecycle platform in supervisor fixture'); };
+      export const hostPlatform = () => { throw Error('no lifecycle platform in supervisor fixture'); };
     ` }));
   } }]);
   const argv = () => [join(install, 'current/runtime/bin/node'), join(install, 'current/hostop/hostop.mjs'), 'supervise', '--state', state];
@@ -343,7 +343,7 @@ test('hostStatus reports installation, service liveness, ports, logs and host op
   writeFileSync(join(hostDir, 'host.json'), JSON.stringify({ port: 31111, aihubPort: 8455 }));
   writeFileSync(join(hostDir, 'hold'), '');
   writeFileSync(join(hostDir, 'host-op.json'), JSON.stringify({ v: 1, id: 'op_status', kind: 'upgrade', cmd: ['x'],
-    client: 'fixture', phase: 'stuck', step: 'verify', touched: false, created: [],
+    client: 'fixture', phase: 'stuck', step: 'verify', touched: false,
     startedAt: '2026-01-02T03:04:05.000Z', attempt: 1, pid: 1, pidStart: '1', bootId: 'another-boot' }));
   writeFileSync(join(hostDir, 'logs/station.log'), '--- polyforge start 2026-01-02T03:04:05.000Z ---\npf daemon: refusal here\n');
   writeFileSync(join(hostDir, 'logs/aihub.log'), 'aihub line\n');

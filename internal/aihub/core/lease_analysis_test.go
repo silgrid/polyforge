@@ -143,7 +143,7 @@ func fencedPatch(env *testEnv, wi, content string, fence LeaseFence, expected st
 	if expected != "" {
 		fields["expected_updated_at"], _ = json.Marshal(expected)
 	}
-	_, err := env.WIs.Patch(wi, fields, env.UserID)
+	_, err := env.WIs.PatchJudged(wi, fields, env.UserID, "")
 	return err
 }
 
@@ -211,7 +211,7 @@ func TestLeaseFenceRefusesStaleRound(t *testing.T) {
 	}
 	refused("another ticket's round", LeaseFence{Kind: LeaseKindAnalysis, RequestID: "redo_f3", Token: g3.Token})
 	fields := map[string]json.RawMessage{"content": json.RawMessage(`"owner edit"`)}
-	if _, err := env.WIs.Patch(wi, fields, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(wi, fields, env.UserID, ""); err != nil {
 		t.Fatalf("an unfenced write: %v", err)
 	}
 	leaseWantErr(t, fencedPatch(env, wi, "x", LeaseFence{Kind: LeaseKindAnalysis}, ""), api.ErrCoreBadInput, "LEASE_BAD_REQUEST")

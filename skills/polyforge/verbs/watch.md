@@ -25,7 +25,7 @@ you.
 
 ```
 pf watch --host
-pf watch --events [--topics LIST] [--since EPOCH:SEQ] [--once]
+pf watch --bus [--topics LIST] [--since EPOCH:SEQ] [--once]
 pf watch <id> --once [--json] [--after N] [--events N] [--artifact <relpath>]
                                      # one snapshot of a work item
 pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]
@@ -46,7 +46,7 @@ still 0). It carries no question: `pf run show <id>` does. `--json` is the
 daemon's raw watch snapshot, without the notes
 (`pf file note list <wi> --json` reads them), its events with their bodies: the
 reason of a park is in the `decision` event. The station projects the current
-step from the run ledger. Use `pf watch --events` to follow topics; resume with
+step from the run ledger. Use `pf watch --bus` to follow topics; resume with
 `--since EPOCH:SEQ` or fetch a fresh snapshot if history is unavailable.
 
 A ticket waiting for the server landing lock (polyforge#245 epic 3/3) adds

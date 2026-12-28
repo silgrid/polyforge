@@ -128,7 +128,7 @@ func TestSessionReplayAfterForceEndIsRefused(t *testing.T) {
 	id := mustCreateExecWI(t, env, "stale goal", nil, "")
 	old := "0123456789abcdef0123456789abcdef"
 	mustSessionClaim(t, m, env, id, old)
-	if err := m.ForceEnd(id, "machine lost", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(id, "machine lost", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end: %v", err)
 	}
 	refused := func(when string) {
@@ -219,7 +219,7 @@ func TestSessionForceEnd(t *testing.T) {
 	oldSecret := "01010101010101010101010101010101"
 	mustSessionClaim(t, m, env, id, oldSecret)
 
-	if err := m.ForceEnd(id, "machine lost", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(id, "machine lost", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end: %v", err)
 	}
 	st, hash, fp, _, _, cp := rowSession(t, env, id)
@@ -265,7 +265,7 @@ func TestSessionForceEnd(t *testing.T) {
 	if err := m.Pause(pid, pSecret, true, "operator", env.UserID); err != nil {
 		t.Fatalf("pause: %v", err)
 	}
-	if err := m.ForceEnd(pid, "operator walked away", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(pid, "operator walked away", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end of paused WI: %v", err)
 	}
 	st, hash, _, _, _, cp = rowSession(t, env, pid)
@@ -280,21 +280,21 @@ func TestSessionForceEnd(t *testing.T) {
 func TestSessionForceEndRefusals(t *testing.T) {
 	env, m := sessionEnv(t)
 	qid := mustCreateExecWI(t, env, "queued force-end", nil, "")
-	if err := m.ForceEnd(qid, "r", env.UserID); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_HELD" {
+	if err := m.ForceEndGuarded(qid, "r", env.UserID, ForceEndGuard{}); !IsCode(err, api.ErrCoreConflict) || ErrorReason(err) != "NOT_HELD" {
 		t.Fatalf("force-end of queued WI allowed: %v", err)
 	}
 	id := mustCreateExecWI(t, env, "refusals", nil, "")
 	secret := "06060606060606060606060606060606"
 	mustSessionClaim(t, m, env, id, secret)
 	for _, reason := range []string{"", "   "} {
-		if err := m.ForceEnd(id, reason, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
+		if err := m.ForceEndGuarded(id, reason, env.UserID, ForceEndGuard{}); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("empty reason %q accepted: %v", reason, err)
 		}
 	}
 	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone}, env.UserID); err != nil {
 		t.Fatalf("end: %v", err)
 	}
-	if err := m.ForceEnd(id, "r", env.UserID); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
+	if err := m.ForceEndGuarded(id, "r", env.UserID, ForceEndGuard{}); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
 		t.Fatalf("force-end of terminal WI allowed: %v", err)
 	}
 }
@@ -451,7 +451,7 @@ func TestCheckSessionCredentialSessionPath(t *testing.T) {
 	if _, err := m.Attach(id, api.SessionAttachRequest{SessionID: secret}, env.UserID); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	if err := m.ForceEnd(id, "swap", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(id, "swap", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end: %v", err)
 	}
 	if err := env.Owners.CheckSessionCredential(id, id, secret); !IsCode(err, api.ErrGitUnauthorized) {
@@ -564,7 +564,7 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, patchErr = env.WIs.Patch(wi.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"` + renamed + `"`)}, env.UserID)
+			_, patchErr = env.WIs.PatchJudged(wi.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"` + renamed + `"`)}, env.UserID, "")
 		}()
 		go func() {
 			defer wg.Done()
@@ -597,7 +597,7 @@ func TestRacePatchBundleVsClaim(t *testing.T) {
 		if got.BundleName == nil || *got.BundleName != want {
 			t.Fatalf("round %d: bundle = %v, want %s (patchErr=%v)", i, got.BundleName, want, patchErr)
 		}
-		if _, err := env.WIs.Patch(wi.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"w140-race1-late"`)}, env.UserID); err == nil {
+		if _, err := env.WIs.PatchJudged(wi.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"w140-race1-late"`)}, env.UserID, ""); err == nil {
 			t.Fatalf("round %d: bundle PATCH after the claim succeeded; the bundle must be frozen", i)
 		}
 	}
@@ -662,18 +662,18 @@ func TestUnbindRefusedWhileBlocking(t *testing.T) {
 		}
 		return wi.Slug
 	}()
-	_, err := env.WIs.Patch(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`null`)}, env.UserID)
+	_, err := env.WIs.PatchJudged(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`null`)}, env.UserID, "")
 	if !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "BLOCKER_STILL_BLOCKS" ||
 		!strings.Contains(err.Error(), bSlug) || !strings.Contains(err.Error(), "remove the edges first") {
 		t.Fatalf("unbind of a blocker: %v", err)
 	}
-	if _, err := env.WIs.Patch(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"other-bundle"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"other-bundle"`)}, env.UserID, ""); err != nil {
 		t.Fatalf("rebind of a blocker refused: %v", err)
 	}
 	if err := env.WIs.RemoveDependency(a, b, "blocks"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.Patch(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`null`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(a, map[string]json.RawMessage{"bundle_name": json.RawMessage(`null`)}, env.UserID, ""); err != nil {
 		t.Fatalf("unbind after edge removal: %v", err)
 	}
 }

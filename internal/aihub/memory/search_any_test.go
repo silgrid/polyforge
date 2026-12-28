@@ -22,7 +22,7 @@ func TestSearchAnyLongQueryFindsRelevantMemory(t *testing.T) {
 	weak := e.create(t, "Unrelated note that merely mentions a daemon restart.")
 	e.create(t, "Totally different subject: CSS grid layout quirks.")
 
-	if hits, err := e.store.Search(claimQuery, "", nil, 10, nil); err != nil || len(hits) != 0 {
+	if hits, err := e.store.SearchMode(MatchAll, nil, claimQuery, "", "", nil, 10, nil); err != nil || len(hits) != 0 {
 		t.Fatalf("AND mode on the long query: %v, %d hits (want 0 — the bug's shape)", err, len(hits))
 	}
 	hits, err := e.store.SearchAny(claimQuery, "", nil, 10, nil)
@@ -135,7 +135,7 @@ func TestSearchAnyChineseQuery(t *testing.T) {
 	hit := e.create(t, "教训：重试阶梯必须指数退避，否则遇到限流会直接放弃。")
 	e.create(t, "前端样式布局说明。")
 	goal := "修复守护进程中的重试阶梯问题"
-	if hits, err := e.store.Search(goal, "", nil, 10, nil); err != nil || len(hits) != 0 {
+	if hits, err := e.store.SearchMode(MatchAll, nil, goal, "", "", nil, 10, nil); err != nil || len(hits) != 0 {
 		t.Fatalf("AND mode on the clause: %v, %d hits (want 0)", err, len(hits))
 	}
 	hits, err := e.store.SearchAny(goal, "", nil, 10, nil)

@@ -1,12 +1,13 @@
 import { lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import type { HostOpKind } from '@polyforge/host';
 import { runAihubOp } from './aihub.ts';
 import { isAihubOp, parseCli } from './cli.ts';
 import { darwinAccount, darwinServices, darwinUninstallPlatform } from './darwin.ts';
-import { accountPaths, command, linuxPlatform, nssAccount, versionName } from './linux.ts';
+import { accountPaths, command, hostPlatform, nssAccount, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { runReaddressOp } from './readdress.ts';
-import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
+import { claimHostOp, readHostOp, requestHostOp, type HostOpRun } from './state.ts';
 import { hostStatus, startHost, supervise } from './supervisor.ts';
 import { runUninstall } from './uninstall.ts';
 import { uninstallPlatform } from './uninstall-linux.ts';
@@ -70,52 +71,41 @@ async function main(argv: string[]) {
   }
   if (args.kind === 'install' && !args.resume) mkdirSync(paths.state, { recursive: true, mode: 0o700 });
   const active = readHostOp(hostDir);
+  /** Claims this operation on version v (or resumes it) and carries it out: 0 once it is committed. */
+  const claim = async (kind: HostOpKind, v: string, work: (run: HostOpRun) => Promise<string>, versions: { from?: string; to?: string } = { from: v }) => {
+    const result = claimHostOp(hostDir, args.resume ? { id: args.id, resume: true } :
+      { id: args.id, kind, cmd, client: args.client, ...versions, source: releaseSource(release(v), v) });
+    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
+    if (result.status === 'busy' || result.status === 'blocked') return 1;
+    return await work(result.run) === 'committed' ? 0 : 1;
+  };
   if (args.kind === 'uninstall') {
     validateEntry(args.from);
     if (!lstatOptional(hostDir)) throw new OpError('hostop-invalid-operation');
-    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
-      claimHostOp(hostDir, { id: args.id, kind: 'uninstall', from: args.from, cmd, client: args.client, source: releaseSource(release(args.from), args.from) });
-    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
-    if (result.status === 'busy' || result.status === 'blocked') return 1;
-    const outcome = await runUninstall(result.run, darwin ? darwinUninstallPlatform(account, paths, args.from) : uninstallPlatform(account, paths, args.from),
-      { deleteData: args.deleteData });
-    return outcome === 'committed' ? 0 : 1;
+    return await claim('uninstall', args.from, run =>
+      runUninstall(run, darwin ? darwinUninstallPlatform(account, paths, args.from) : uninstallPlatform(account, paths, args.from), { deleteData: args.deleteData }));
   }
   const platform = (options: { kind: string; id: string; port?: number; aihubPort?: number; address?: string }) =>
-    darwin ? linuxPlatform(account, options, command, darwinServices(paths.state)) : linuxPlatform(account, options);
+    darwin ? hostPlatform(account, options, command, darwinServices(paths.state)) : hostPlatform(account, options);
+  /** The version the operation starts from; a resumed one keeps its own. `invoking` picks the version this program must be. */
+  const startingVersion = (p: ReturnType<typeof platform>, invoking = (from: string) => from) => {
+    const resumed = args.resume && active?.id === args.id;
+    if (resumed && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
+    const from = resumed ? active.from ?? '' : p.current();
+    if (!args.resume || resumed) validateEntry(invoking(from));
+    return from;
+  };
   if (args.kind === 'readdress') {
     const p = platform({ kind: args.kind, id: args.id });
-    if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
-    const version = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
-    if (!args.resume || active?.id === args.id) validateEntry(version);
-    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
-      claimHostOp(hostDir, { id: args.id, kind: 'readdress', from: version, cmd, client: args.client, source: releaseSource(release(version), version) });
-    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
-    if (result.status === 'busy' || result.status === 'blocked') return 1;
-    return await runReaddressOp(result.run, p, { address: args.address, ...(args.rotateCert && { rotateCert: true }) }) === 'committed' ? 0 : 1;
+    return await claim('readdress', startingVersion(p), run => runReaddressOp(run, p, { address: args.address, ...(args.rotateCert && { rotateCert: true }) }));
   }
   if (isAihubOp(args)) {
     const p = platform({ kind: args.kind, id: args.id });
-    if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
-    const version = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
-    if (!args.resume || active?.id === args.id) validateEntry(version);
-    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
-      claimHostOp(hostDir, { id: args.id, kind: args.kind, from: version, cmd, client: args.client, source: releaseSource(release(version), version) });
-    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
-    if (result.status === 'busy' || result.status === 'blocked') return 1;
-    return await runAihubOp(result.run, p, { snapshot: args.snapshot }) === 'committed' ? 0 : 1;
+    return await claim(args.kind, startingVersion(p), run => runAihubOp(run, p, { snapshot: args.snapshot }));
   }
   const p = platform(args);
-  if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
-  const from = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
-  const invoking = args.kind === 'rollback' ? from : args.to;
-  if (!args.resume || active?.id === args.id) validateEntry(invoking);
-  const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
-    claimHostOp(hostDir, { id: args.id, kind: args.kind, cmd, client: args.client, to: args.to, ...(from ? { from } : {}),
-      source: releaseSource(release(args.to), args.to) });
-  if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
-  if (result.status === 'busy' || result.status === 'blocked') return 1;
-  return await runLifecycle(result.run, p, { rollbackSnapshot: args.rollbackSnapshot }) === 'committed' ? 0 : 1;
+  const from = startingVersion(p, v => args.kind === 'rollback' ? v : args.to);
+  return await claim(args.kind, args.to, run => runLifecycle(run, p, { rollbackSnapshot: args.rollbackSnapshot }), { to: args.to, ...(from ? { from } : {}) });
 }
 
 function releaseSource(release: string, version: string): { type: 'channel'; sha256: string } {

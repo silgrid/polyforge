@@ -8,7 +8,7 @@ import (
 
 func lpChild(t *testing.T, env *testEnv, parent, goal string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project:  "alpha",
 		Goal:     goal,
 		Reporter: env.UserID,

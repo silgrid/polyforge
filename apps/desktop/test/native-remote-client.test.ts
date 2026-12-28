@@ -502,7 +502,7 @@ test('the desktop adapter preserves transport recovery decisions', async () => {
   const recovery = { id: 'fixture', attempt: 1, step: 'migrate', attempts: 2 };
   const state: HostOpState = { v: 1, id: recovery.id, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
     bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop',
-    touched: false, created: [], startedAt: '2026-12-11T09:30:00Z' };
+    touched: false, startedAt: '2026-12-11T09:30:00Z' };
   const decision: HostOpResume = { status: 'resume', state, events: [], recovery, argv: ['fixture', '--resume'] };
   const calls: Pick<HostOpResume, 'state'>[] = [];
   const resume = async (input: Pick<HostOpResume, 'state'>) => { calls.push(input); };
@@ -585,7 +585,7 @@ test('an unreadable channel only warns in preflight; a version no source offers 
 const busyState: HostOpState = { v: 1, id: 'op_foreign', kind: 'upgrade', cmd: ['/opt/polyforge/releases/0.3.0-rc.6/runtime/bin/node',
   '/opt/polyforge/releases/0.3.0-rc.6/hostop/hostop.mjs', 'upgrade', '--op', 'op_foreign', '--to', '0.3.0-rc.6', '--client', 'phone'],
   client: 'phone', pid: 999, pidStart: '10', bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'running',
-  step: 'migrate', to: '0.3.0-rc.6', touched: true, created: [], startedAt: '2026-12-16T02:00:00Z' };
+  step: 'migrate', to: '0.3.0-rc.6', touched: true, startedAt: '2026-12-16T02:00:00Z' };
 
 /** A foreign operation the host names: busy while its owner lives, interrupted once it does not. */
 function busyFixture(status: 'busy' | 'interrupted') {

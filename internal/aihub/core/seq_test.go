@@ -17,11 +17,11 @@ func TestCreateSeqPerProject(t *testing.T) {
 	env := newEnv(t)
 	beta := mustProject(t, env, "beta")
 
-	a1, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "alpha one", Reporter: env.UserID})
+	a1, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "alpha one", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b1, err := env.WIs.Create(CreateRequest{Project: beta, Goal: "beta one", Reporter: env.UserID})
+	b1, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: beta, Goal: "beta one", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,11 +31,11 @@ func TestCreateSeqPerProject(t *testing.T) {
 	if a1.Slug != "alpha#1" || b1.Slug != "beta#1" {
 		t.Fatalf("slugs drifted: %q %q", a1.Slug, b1.Slug)
 	}
-	a2, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "alpha two", Reporter: env.UserID})
+	a2, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "alpha two", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b2, err := env.WIs.Create(CreateRequest{Project: beta, Goal: "beta two", Reporter: env.UserID})
+	b2, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: beta, Goal: "beta two", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
 	}

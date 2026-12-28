@@ -61,7 +61,7 @@ Every read answer — the by-id metadata, the search hits (excerpts included) an
 
 Search has two modes, with the single entry point `Store.SearchMode` (`server.go` selects by `match=`; membership / visibility / `type` / `tags` / `writer_kind` filtering and `limit` are exactly the same in both modes, and `project=` narrows inside the candidate SQL in both modes):
 
-- **`match=all` (default, `Store.Search`)**: every term must hit — terms of ≥3 characters are ANDed together as FTS5 trigram phrases, shorter ones go through substring matching (short Chinese words are common). Suited to short queries of 2–4 keywords.
+- **`match=all` (default, `Store.SearchMode`)**: every term must hit — terms of ≥3 characters are ANDed together as FTS5 trigram phrases, shorter ones go through substring matching (short Chinese words are common). Suited to short queries of 2–4 keywords.
 - **`match=any` (`memory/search_any.go` `anyTerms`)**: the query is lowercased and split into runs of word characters (letters, digits, combining marks `unicode.IsMark`, `_`), and a run is split again wherever it switches between CJK and non-CJK script.
   - A non-CJK run is one term: kept when 3–40 characters long and not in the stopword list (English function words + markdown/URL noise).
   - A CJK run (Han, hiragana, katakana, hangul) is a clause with no word boundaries: it is cut into overlapping 3-character slices (a four-character phrase ABCD yields ABC and BCD); a run shorter than 3 characters yields no term; the 40-character cap does not apply to CJK.

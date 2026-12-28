@@ -45,8 +45,8 @@ export function pause(engine: EngineTransport, wi: string): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsPause, { params: { wi } });
 }
 
-export function wrap(engine: EngineTransport, wi: string, reason: string): Promise<RawJSON> {
-  return stationClient(engine)(routes.postJobsWrap, { params: { wi }, body: { reason: reason === '' ? 'wrap' : reason } });
+export function wrap(engine: EngineTransport, wi: string): Promise<RawJSON> {
+  return stationClient(engine)(routes.postJobsWrap, { params: { wi }, body: { reason: 'wrap' } });
 }
 
 export function status(engine: EngineTransport): Promise<RawJSON> {

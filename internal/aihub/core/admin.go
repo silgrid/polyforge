@@ -338,12 +338,11 @@ type HeartbeatResult = api.MachineHeartbeatResult
 // machineStaleDefault must match the server's 5×60s heartbeat window.
 const machineStaleDefault = 5 * time.Minute
 
-// HeartbeatProof is the server's cryptographic verdict on one heartbeat. The
-// server owns the verdict (signature, freshness, replay), this package the
-// write decision; Signed=false is refused.
+// HeartbeatProof says what the server verified of one signed heartbeat. The
+// server owns the verdict (signature, freshness, replay) and refuses an
+// unsigned beat; this package owns the write decision.
 type HeartbeatProof struct {
 	CallerID string
-	Signed   bool
 	KeyB64   string // the key the signature verified against
 	// Commit records the signature in the server's anti-replay cache; its error
 	// is the refusal (a replay, or a machine over its quota). It runs once,
@@ -421,7 +420,7 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 			if registrationGate != nil {
 				return nil, registrationGate
 			}
-			if !proof.Signed || req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
+			if req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
 				return nil, Fail(api.ErrAuthUnauthorized, "", "claiming machine %q requires a signature by the public key it presents", req.MachineID)
 			}
 		}
@@ -446,7 +445,7 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 		if proof.CallerID == "" {
 			return nil, Fail(api.ErrCoreBadInput, "", "machine registration requires an authenticated caller")
 		}
-		if !proof.Signed || req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
+		if req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
 			return nil, Fail(api.ErrAuthUnauthorized, "", "machine registration requires a public key and a signature by it")
 		}
 		if err := commitProof(proof); err != nil {
@@ -517,17 +516,11 @@ func (m *AdminManager) insertMachineRow(tx *sql.Tx, req MachineHeartbeat, operat
 // refreshMachine updates an existing row the caller operates, inside the
 // heartbeat's open transaction; the caller fills MultiMachine after the
 // commit. A bound key is never rewritten by a heartbeat, only by an admin
-// Rekey. An unsigned heartbeat is refused and writes nothing.
+// Rekey.
 func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof HeartbeatProof, curRole, curSuperseded, curOperator, curPublicKey string, live any) (*HeartbeatResult, error) {
 	operator := curOperator
 	if operator == "" {
 		operator = proof.CallerID
-	}
-	if !proof.Signed {
-		if curPublicKey == "" {
-			return nil, Fail(api.ErrAuthUnauthorized, "", "machine %q has no bound public key; only a beat signed by the key it presents can bind one", req.MachineID)
-		}
-		return nil, Fail(api.ErrAuthUnauthorized, "", "machine %q unsigned heartbeat refused: every heartbeat must be signed by the machine's bound key", req.MachineID)
 	}
 	if req.PublicKey != "" && curPublicKey != "" && req.PublicKey != curPublicKey {
 		return nil, Fail(api.ErrAuthForbidden, "", "machine %q is bound to a different public key; a heartbeat cannot rebind it (admin rekey only)", req.MachineID)
@@ -704,12 +697,13 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 // no heartbeat yet), is CORE-410.
 func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.HolderInfo, error) {
 	var id, status, machine, capJSON, lastHB string
+	var known bool
 	err := m.db.QueryRow(`SELECT w.id, w.status, COALESCE(w.session_machine,''),
-		COALESCE(m.capability,''), COALESCE(m.last_heartbeat_at,'')
+		m.id IS NOT NULL, COALESCE(m.capability,''), COALESCE(m.last_heartbeat_at,'')
 		FROM work_items w
 		LEFT JOIN machines m ON m.id = w.session_machine
 		WHERE w.id=?1 OR (SELECT p.name FROM projects p WHERE p.id=w.project_id)||'#'||w.seq=?1`, wi).
-		Scan(&id, &status, &machine, &capJSON, &lastHB)
+		Scan(&id, &status, &machine, &known, &capJSON, &lastHB)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "work item %q", wi)
 	}
@@ -719,11 +713,7 @@ func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.
 	if strings.TrimSpace(machine) == "" {
 		return nil, Fail(api.ErrCoreGone, "", "work item %s has no registered holder machine (queued, terminal, or its machine was deregistered)", id)
 	}
-	var exists int
-	if err := m.db.QueryRow(`SELECT COUNT(*) FROM machines WHERE id=?1`, machine).Scan(&exists); err != nil {
-		return nil, err
-	}
-	if exists == 0 {
+	if !known {
 		return nil, Fail(api.ErrCoreGone, "", "holder machine %s of work item %s is deregistered or has not sent its first heartbeat", machine, id)
 	}
 	if staleAfter <= 0 {

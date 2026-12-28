@@ -415,7 +415,7 @@ A write needs an explicit `Origin` equal to the origin the request matched, runs
 
 ## Feedback
 
-`packages/host/src/feedback.ts` serves the page's 反馈 dialog: each route is `pf feedback` in process (`preview`, `issue`; the station's pf), so the page, the `polyforge-feedback` skill and the CLI shape and check a report one way. The station sends nothing: the page opens the answered GitHub link and the user submits the issue there, publicly, with their own account. The page adds the error card's words (`error`) beyond what pf gathers itself, cut to pf's bounds; chat is pf's own `--include chat` for a work item's step agent (the page no longer sends a conversation, and that field is now unknown). Host login only — a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.
+`packages/host/src/feedback/service.ts` serves the page's 反馈 dialog: each route is `pf feedback` in process (`preview`, `issue`; the station's pf), so the page, the `polyforge-feedback` skill and the CLI shape and check a report one way. The station sends nothing: the page opens the answered GitHub link and the user submits the issue there, publicly, with their own account. The page adds the error card's words (`error`) beyond what pf gathers itself, cut to pf's bounds; chat is pf's own `--include chat` for a work item's step agent (the page no longer sends a conversation, and that field is now unknown). Host login only — a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.
 
 | Route | Answer |
 | --- | --- |

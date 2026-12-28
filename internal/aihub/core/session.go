@@ -449,14 +449,6 @@ func attachGate(q queryRower, wiID, sessionID string) (*sessionRow, error) {
 	return row, nil
 }
 
-// ForceEnd is the recovery door for a work item held by a dead or stuck daemon:
-// it ends the session WITHOUT its secret and returns the work item to ready.
-// The old holder is fenced, as its secret matches no stored hash. The
-// session_superseded event carries the OLD fingerprint.
-func (m *SessionManager) ForceEnd(wiID, reason, callerIdentity string) error {
-	return m.ForceEndGuarded(wiID, reason, callerIdentity, ForceEndGuard{})
-}
-
 // ForceEndGuard is what a force-end must find in its own transaction: a session
 // swapped or a heartbeat landed between the caller's read and this write
 // refuses it.
@@ -472,6 +464,10 @@ type ForceEndGuard struct {
 	OfflineFloor time.Duration
 }
 
+// ForceEndGuarded is the recovery door for a work item held by a dead or stuck
+// daemon: it ends the session WITHOUT its secret and returns the work item to
+// ready. The old holder is fenced, as its secret matches no stored hash. The
+// session_superseded event carries the OLD fingerprint.
 func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g ForceEndGuard) error {
 	if strings.TrimSpace(reason) == "" {
 		return Fail(api.ErrCoreBadInput, "", "reason required")

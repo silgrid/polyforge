@@ -32,7 +32,7 @@ func TestAnalysisFactsKeysRefusedOutsideTheirRoute(t *testing.T) {
 	for _, key := range []string{AnalysisComponentsKey, AnalysisFoundationalKey} {
 		value := map[string]any{AnalysisComponentsKey: []any{"app:core"}, AnalysisFoundationalKey: true}[key]
 
-		_, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "planted at create", Attrs: map[string]any{key: value}, Reporter: env.UserID, Priority: api.PriorityNormal})
+		_, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "planted at create", Attrs: map[string]any{key: value}, Reporter: env.UserID, Priority: api.PriorityNormal})
 		leaseWantErr(t, err, api.ErrCoreBadInput, ReasonAnalysisFactsReserved)
 
 		id := mustCreateExecWI(t, env, "attrs "+key, nil, "")

@@ -9,7 +9,7 @@ import test from 'node:test';
 import { buildHostop } from '../build.mjs';
 import { runAihubOp } from '../aihub.ts';
 import { parseCli } from '../cli.ts';
-import { linuxPlatform } from '../linux.ts';
+import { hostPlatform } from '../linux.ts';
 import { OpError, runLifecycle } from '../operations.ts';
 import { readHostOpEvents } from '../state.ts';
 
@@ -173,7 +173,7 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
     }
     throw new Error(`unexpected command ${file} ${args.join(' ')}`);
   };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-delete', id: 'op_hub' }, cmd);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-delete', id: 'op_hub' }, cmd);
   await p.deleteStore(version);
   assert.deepEqual(file.read(section).value, { server: 'http://127.0.0.1:8420', user_id: 'usr_kept' });
   assert.match(readFileSync(path, 'utf8'), /key-1/);
@@ -190,7 +190,7 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   assert.match(readFileSync(path, 'utf8'), /key-2/);
   assert.doesNotMatch(readFileSync(path, 'utf8'), /prior|key-1/);
 
-  const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore' }, cmd);
+  const r = hostPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore' }, cmd);
   await assert.rejects(() => r.restoreSnapshot(version, 'snap-1'), /aihub-migrate-failed/);
   assert.equal(calls.filter(call => call === 'aihub restore').length, 1);
   assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'restored');
@@ -212,7 +212,7 @@ test('on the Mac the hub stops and starts through the app supervised services', 
   const app = { lang: 'en_US.UTF-8', start: async () => {}, restartIdentity: async () => null,
     stop: async port => { seen.push(`stop:${port}`); }, isActive: async () => ++polls > 2 };
   const cmd = async file => { throw new Error(`unexpected command ${file}`); };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-clear', id: 'op_hub' }, cmd, app);
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-clear', id: 'op_hub' }, cmd, app);
   await p.stopHub();
   await p.startHub();
   assert.deepEqual(seen, ['stop:30141']);
@@ -233,7 +233,7 @@ test('the CLI lets a new install take over a stuck operation and runs an AIHub k
   // A rollback that failed for good on another boot: its owner is gone and its record stays active.
   writeFileSync(join(host, 'host-op.json'), JSON.stringify({ v: 1, id: 'op_stuck', kind: 'rollback', cmd: ['x'], client: 'old', from: '0.3.0-rc.6',
     to: version, pid: 1, pidStart: '1', bootId: 'another-boot', phase: 'stuck', step: 'undo-stop', touched: true, snapshot: 'snap-A',
-    created: [], startedAt: '2026-12-11T09:30:00Z', attempt: 1 }));
+    startedAt: '2026-12-11T09:30:00Z', attempt: 1 }));
   writeFileSync(join(host, 'ops/op_stuck.jsonl'), `${JSON.stringify({ t: 'x', attempt: 1, step: 'undo-stop', ev: 'failed', code: 'disk' })}\n`);
   const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
   await buildHostop(script, [{ name: 'fixture-only', setup(builder) {
@@ -242,7 +242,7 @@ test('the CLI lets a new install take over a stuck operation and runs an AIHub k
         export * from ${JSON.stringify(source('linux.ts'))};
         export const nssAccount = async () => ({ uid: process.getuid() });
         export const accountPaths = () => (${JSON.stringify({ install, state })});
-        export const linuxPlatform = () => ({ current: () => ${JSON.stringify(version)} });
+        export const hostPlatform = () => ({ current: () => ${JSON.stringify(version)} });
       ` : path === './operations.ts' ? `
         export * from ${JSON.stringify(source('operations.ts'))};
         export async function runLifecycle(run) {

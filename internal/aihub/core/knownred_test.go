@@ -35,7 +35,7 @@ func TestKnownRedWaiverOnlyThroughTheWaiverDoor(t *testing.T) {
 
 	var forgedValue map[string]any
 	_ = json.Unmarshal([]byte(forged), &forgedValue)
-	_, err = env.WIs.Create(CreateRequest{Project: "alpha", Goal: "forged at create", Attrs: map[string]any{"known_red": forgedValue}, Reporter: env.UserID, Priority: api.PriorityNormal})
+	_, _, err = env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "forged at create", Attrs: map[string]any{"known_red": forgedValue}, Reporter: env.UserID, Priority: api.PriorityNormal})
 	wantWaiverRefused(t, "a create", err)
 
 	secret := "7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b7b"

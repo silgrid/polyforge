@@ -18,7 +18,7 @@ func TestCreateRefusesDeactivatedProject(t *testing.T) {
 	}
 	w30ID := projectIDOfTest(t, env, "w30")
 	for _, spelling := range []string{"w30", w30ID} {
-		_, err := env.WIs.Create(CreateRequest{
+		_, _, err := env.WIs.CreateIdempotent(CreateRequest{
 			Project: spelling, Goal: "w30 must not take new work", Reporter: env.UserID,
 		})
 		var ae *api.Error
@@ -38,7 +38,7 @@ func TestCreateRefusesDeactivatedProject(t *testing.T) {
 			t.Fatal("the refused create left a work item behind")
 		}
 	}
-	if id, err := env.WIs.Create(CreateRequest{
+	if id, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w30 create gate sibling", Reporter: env.UserID,
 	}); err != nil || id == nil || id.ID == "" {
 		t.Fatalf("Create on the active sibling: %v", err)

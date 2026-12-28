@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { darwinServices, darwinUninstallPlatform } from '../darwin.ts';
-import { accountPaths, linuxPlatform } from '../linux.ts';
+import { accountPaths, hostPlatform } from '../linux.ts';
 import { runUninstall } from '../uninstall.ts';
 import { runLifecycle } from '../operations.ts';
 
@@ -26,7 +26,7 @@ function macHost(t, kind, { crashLoop = false } = {}) {
     return { code: 0, stdout: `${args[2] === '-iTCP:8420' ? 7 : crashLoop && readlinkSync(join(install, 'current')) === `releases/${B}` ? 100 + restarts++ : 8}\n`, stderr: '' };
   };
   const account = { name: 'fixture', uid: 1000, home };
-  const p = linuxPlatform(account, { kind, id: 'op_mac', port: 30143 }, cmd,
+  const p = hostPlatform(account, { kind, id: 'op_mac', port: 30143 }, cmd,
     darwinServices(join(home, '.local/state/polyforge/station'), cmd, async () => {}));
   let time = 0, schema = kind === 'install' ? 'absent' : 'old';
   const up = async () => !existsSync(hold);
@@ -95,7 +95,7 @@ test('a Mac install writes the host files with the Mac locale', async t => {
   const state = join(home, '.local/state/polyforge/station');
   mkdirSync(join(state, 'host'), { recursive: true, mode: 0o700 });
   const none = async () => { throw new Error('no command expected'); };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143 }, none,
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'install', id: 'op_mac', port: 30143 }, none,
     darwinServices(state, none));
   await p.installFiles();
   const env = readFileSync(join(state, 'host/station.env'), 'utf8');

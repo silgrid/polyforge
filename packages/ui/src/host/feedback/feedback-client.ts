@@ -1,4 +1,4 @@
-// The page's side of /api/feedback/* (packages/host/src/feedback.ts). The shapes are kept in step with pf feedback's JSON by
+// The page's side of /api/feedback/* (packages/host/src/feedback/service.ts). The shapes are kept in step with pf feedback's JSON by
 // hand and by desktop/test/feedback.spec.ts, which runs the dialog against the real route.
 import { hostJson } from '@polyforge/ui/kit/browser';
 import type { FeedbackSeed } from '@polyforge/ui/kit/browser';

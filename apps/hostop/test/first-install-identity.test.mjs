@@ -4,7 +4,7 @@ import { configFile } from '@polyforge/settings';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { linuxPlatform, pfWrapper } from '../linux.ts';
+import { hostPlatform, pfWrapper } from '../linux.ts';
 
 const version = '0.3.0-rc.5';
 
@@ -14,7 +14,7 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   const pf = `${home}/.local/lib/polyforge/releases/${version}/bin/pf`;
   const calls = [];
   const key = 'ab'.repeat(24);
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', address: '192.0.2.10:8443' }, async (file, args, cwd, _timeout, input) => {
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', address: '192.0.2.10:8443' }, async (file, args, cwd, _timeout, input) => {
     assert.equal(file, pf);
     assert.equal(cwd, home);
     calls.push([...args, ...(input ? [`<stdin ${input === `${key}\n` ? 'key' : input}>`] : [])]);
@@ -43,7 +43,7 @@ test('ensuring the built-in AIHub administrator calls init with role admin only'
   const home = mkdtempSync(join(tmpdir(), 'hostop-ensure-admin-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const calls = [];
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ensure', kind: 'upgrade' }, async (_file, args, cwd) => {
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ensure', kind: 'upgrade' }, async (_file, args, cwd) => {
     assert.equal(cwd, home);
     calls.push([...args]);
     return { code: 0, stdout: 'aihub init: ensured role admin for workstation@polyforge.local\n', stderr: '' };
@@ -57,7 +57,7 @@ test('the default hub signs in to the built-in AIHub on the port the host config
   const home = mkdtempSync(join(tmpdir(), 'hostop-identity-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const key = 'ab'.repeat(24);
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', aihubPort: 8455, address: '192.0.2.10:8443' },
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', aihubPort: 8455, address: '192.0.2.10:8443' },
     async (_file, args) => {
       writeFileSync(args[args.indexOf('--key-out') + 1], `${key}\n`, { mode: 0o600 });
       return { code: 0, stdout: 'aihub init: created the user usr_Fixture1 (writer) and the project workstation; the key is in … (0600)\n', stderr: '' };
@@ -72,7 +72,7 @@ test('installed host files record the AIHub port and refuse one that meets the p
     const home = mkdtempSync(join(tmpdir(), 'hostop-ports-'));
     t.after(() => rmSync(home, { recursive: true, force: true }));
     const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
-    const platform = options => linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ports', kind: 'install', ...options },
+    const platform = options => hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ports', kind: 'install', ...options },
       async () => { throw new Error('no command expected'); }, app);
     const host = join(home, '.local/state/polyforge/station/host');
     mkdirSync(host, { recursive: true, mode: 0o700 });
@@ -106,7 +106,7 @@ test('a failed config write fails the step so a replay runs init and the writes 
   const path = join(home, '.local/state/polyforge/station/config/config.toml');
   const file = configFile(path), section = { hub: 'default' };
   let attempts = 0;
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', address: '192.0.2.10:8443' }, async (_file, args) => {
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_identity', kind: 'install', address: '192.0.2.10:8443' }, async (_file, args) => {
     assert.equal(args[1], 'init');
     if (++attempts === 1) await file.update(section, { server: 'http://example.invalid', max_jobs: 7 }, file.read(section));
     writeFileSync(args[args.indexOf('--key-out') + 1], 'cd'.repeat(24));
@@ -125,7 +125,7 @@ test('socket readiness requires a matching live host watch with jobs and cells',
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const good = { version, shutting_down: false, jobs: [], cells: [] };
   let status, code = 0;
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ready', kind: 'install' }, async (_, args, cwd, timeout) => {
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ready', kind: 'install' }, async (_, args, cwd, timeout) => {
     assert.equal(cwd, home);
     assert.equal(timeout, 2000);
     if (args.at(-2) === '--json' && args.at(-1) === 'version') return { code: 0, stdout: JSON.stringify({ version }) };
@@ -151,7 +151,7 @@ test('an install refuses a pf entry whose wrapper is not this host\'s own, witho
   const foreign = '#!/bin/sh\nexec /somewhere/else/bin/pf "$@"\n';
   writeFileSync(join(home, '.local/bin/pf'), foreign);
   const app = { lang: 'C.UTF-8', start: async () => {}, stop: async () => {}, isActive: async () => false, restartIdentity: async () => null };
-  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_entry', kind: 'install', port: 30141 },
+  const p = hostPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_entry', kind: 'install', port: 30141 },
     async () => { throw new Error('no command expected'); }, app);
   await assert.rejects(p.installFiles(), /hostop-pf-entry-conflict/);
   assert.equal(readFileSync(join(home, '.local/bin/pf'), 'utf8'), foreign);

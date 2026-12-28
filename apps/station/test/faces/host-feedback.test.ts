@@ -1,4 +1,4 @@
-// carries: packages/host/src/feedback.ts
+// carries: packages/host/src/feedback/service.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

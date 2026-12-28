@@ -62,7 +62,7 @@ func TestSearchRuleNeverDecays(t *testing.T) {
 	age(t, e, exp.ID, 30)
 	age(t, e, rule.ID, 3*365)
 	age(t, e, doc.ID, 3*365+1)
-	hits, err := e.store.Search("wombat", "", nil, 10, nil)
+	hits, err := e.store.SearchMode(MatchAll, nil, "wombat", "", "", nil, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestSearchDocKindsDecay(t *testing.T) {
 	age(t, e, audit.ID, 10)
 	age(t, e, decision.ID, 3*365)
 	age(t, e, design.ID, 3*365+1)
-	hits, err := e.store.Search("dingo", "", nil, 10, nil)
+	hits, err := e.store.SearchMode(MatchAll, nil, "dingo", "", "", nil, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestSearchUnparseableAndFutureUpdatedAt(t *testing.T) {
 	age(t, e, old.ID, 365)
 	age(t, e, future.ID, -400)
 	age(t, e, now.ID, 0)
-	hits, err := e.store.Search("bilby", "", nil, 10, nil)
+	hits, err := e.store.SearchMode(MatchAll, nil, "bilby", "", "", nil, 10, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
