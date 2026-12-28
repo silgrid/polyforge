@@ -29,8 +29,7 @@ type projectAnswer struct{ WI, ID, Text string }
 
 var ownerAnswerBlock = regexp.MustCompile(`(?m)^# 正式答复 (\S+) — (\S+)\n([\s\S]*?)\n冻结车道：`)
 
-// Owner answers ride the wake prompt as trailing blocks; the JSON event
-// batch records them only as run.recovered/run.resumed.
+// Owner answers ride the wake prompt as trailing blocks: the JSON event batch records only that the run went on.
 func ownerAnswers(message string) map[string]projectAnswer {
 	out := map[string]projectAnswer{}
 	for _, m := range ownerAnswerBlock.FindAllStringSubmatch(message, -1) {
@@ -65,10 +64,8 @@ func (s projectSettings) candidates(step string) []string {
 	return s.Models
 }
 
-// stepEntry is one entry of the scripted project step list (plan.
-// ProjectSteps): a step name, with the `:tool` suffix naming a tool step
-// the butler drives with `pf run <name>` — sync, publish, merge — instead
-// of a session dispatch (`pf agent start --role step`).
+// stepEntry is one entry of plan.ProjectSteps; the `:tool` suffix names a tool step, driven with `pf run <name>` and not with a
+// session.
 type stepEntry struct {
 	name string
 	tool bool
@@ -102,8 +99,8 @@ func (d *driveEnv) recordButlerPrompt(message string) {
 	})
 }
 
-// claimedHere reports whether these wakes are the first of a claim on this host: a run just opened, or one another host
-// drove last (its capsule was elsewhere). A restart of the same host is neither.
+// claimedHere reports whether these wakes are the first of a claim on this host: a run just opened, or one another host drove
+// last. A restart of the same host is neither.
 func claimedHere(wi, dir string, events []projectWake) bool {
 	first := slices.ContainsFunc(events, func(e projectWake) bool { return e.Kind == "run.opened" })
 	plans := os.Getenv("FAKEPI_PLANS")
@@ -130,7 +127,7 @@ func (d *driveEnv) ticketPrompt(message string) {
 		if strings.HasPrefix(line, "{") && batch.Events == nil {
 			_ = json.Unmarshal([]byte(line), &batch)
 		}
-		// Wake prompts include the pinned lane path for the ticket.
+		// Wake prompts name the ticket's pinned lane path.
 		if path, ok := strings.CutPrefix(line, "# "+wi+" — "); ok && dir == "" {
 			dir = filepath.Dir(filepath.Dir(path))
 		}
@@ -172,7 +169,7 @@ func (e projectWake) call(verb string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
-// parkAskingNothing parks the run on the station's own route.
+// parkAskingNothing uses the station's own route: the pf command always asks.
 func (e projectWake) parkAskingNothing(r projectRun, why string) error {
 	body, err := json.Marshal(map[string]any{"wi": e.WI, "action": "park", "why": why, "expect": map[string]any{"step": r.Step, "round": r.Round}})
 	if err != nil {
@@ -239,7 +236,6 @@ func (r projectRun) reworkTarget(steps []stepEntry, current int) string {
 
 var acceptanceHeading = regexp.MustCompile(`(?i)^##\s+(?:acceptance\b|验收)`)
 
-// Compare nonblank lines, excluding the heading and unrelated ticket sections.
 func specLines(text string, acceptance bool) []string {
 	var lines []string
 	inside := !acceptance
@@ -309,13 +305,9 @@ func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 	return "", nil
 }
 
-// answer plays an owner reply (the park question's answer path): the
-// acknowledging ack already resumed the run, and the reply rides the next
-// dispatch of the parked step as its note. A run another wake of the same
-// batch has already moved past the reply — its step mid-flight, or its
-// current round already handed off — is left to that wake: the reply never
-// re-dispatches a second time. With project_notes a step mid-flight gets the
-// reply in its running session, and the station sends one note once.
+// answer hands an owner's reply to the parked step's next dispatch as its note. A run that another wake of the batch has already
+// moved on is left to that wake, so the reply never dispatches a second time; with project_notes a step under way gets the
+// reply in its session.
 func (e projectWake) answer(d *driveEnv, dir string, newClaim bool) error {
 	if e.Data.From != "owner" || e.Data.Text == "" {
 		return nil
@@ -349,8 +341,8 @@ func (e projectWake) answer(d *driveEnv, dir string, newClaim bool) error {
 	return err
 }
 
-// answerFlags dispatches the parked step with the owner's words. After the owner's own pause the step goes on in its
-// session, as it does when the resume wakes the butler before the words arrive.
+// answerFlags: after the owner's own pause the step goes on in its session, as when the resume wakes the butler before the words
+// arrive.
 func (h dispatchHistory) answerFlags(text string, newClaim bool) []string {
 	flags := []string{"--context", text}
 	if h.ownerResume && !newClaim {
@@ -359,8 +351,7 @@ func (h dispatchHistory) answerFlags(text string, newClaim bool) []string {
 	return flags
 }
 
-// recordDecision writes the owner's words back to the ticket as the handbook has it: one line at the end of the
-// body's 已定 section, once per message.
+// recordDecision writes the owner's words back as the handbook has it: one line at the end of 已定, once per message.
 func (e projectWake) recordDecision() error {
 	live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
 	if hubUnavailable(err) {
@@ -385,7 +376,6 @@ func (e projectWake) recordDecision() error {
 	return nil
 }
 
-// appendRuling adds line at the end of content's 已定 section, which it opens when there is none.
 func appendRuling(content, line string) string {
 	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
 	at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "## 已定") })
@@ -408,7 +398,6 @@ type owingStep struct {
 	Owes []map[string]string
 }
 
-// frozenSteps reads the steps of the frozen run (run.json) with their declared owes.
 func frozenSteps(dir string) ([]owingStep, error) {
 	var run struct {
 		Lane struct {
@@ -441,9 +430,7 @@ func missingFrom(dir, refusal string) (string, error) {
 	return "", err
 }
 
-// checkOwes is the butler's own check of what a step owes before its done
-// hand-off advances the run: every declared owe must be ok (fresh at the
-// current heads). A step that owes nothing checks nothing.
+// checkOwes is the butler's own check, before a done hand-off advances the run.
 func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
 	steps, err := frozenSteps(dir)
 	owes := slices.ContainsFunc(steps, func(s owingStep) bool { return s.ID == step && len(s.Owes) > 0 })
@@ -467,8 +454,8 @@ func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
 	return nil
 }
 
-// finish closes the run as the handbook has it: the wrap-up, then --done. A refused completion check names what is
-// missing; the step that owes it runs again.
+// finish closes the run as the handbook has it: the wrap-up, then --done. The step that owes what a refused check misses runs
+// again.
 func (e projectWake) finish(d *driveEnv, dir, why string, decide func(string, ...string) error) error {
 	if _, err := e.call("wrap"); err != nil {
 		return err
@@ -504,9 +491,7 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 	if len(steps) == 0 {
 		steps = []stepEntry{{name: "fix"}, {name: "review"}}
 	}
-	// A tool step's call answers synchronously — no wake follows it — so
-	// one play drives past every tool step until a session step is
-	// dispatched (the next wake's business) or the run closes.
+	// No wake follows a tool step, so one play goes on until a session step is dispatched or the run closes.
 	toolDone := ""
 	for {
 		raw, err := e.call("show")
@@ -537,9 +522,7 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 		var target stepEntry
 		switch {
 		case toolDone != "":
-			// The tool step finished; the script advances from it. No
-			// hand-off ever lands for a tool step, so the hand-off branch
-			// below cannot see it.
+			// No hand-off ever lands for a tool step, so the hand-off branch below cannot see it.
 			next := r.nextStep(steps, stepIndex(steps, r.Step)+1)
 			toolDone = ""
 			if next.name == "" {
@@ -609,8 +592,6 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 			if r.Handoff.Status != "done" {
 				return park(r.parkReason(), r.Handoff.Body)
 			}
-			// The step's declared owes are checked before its done hand-off
-			// advances the run: the check reads the evidence it cites.
 			if err := e.checkOwes(d, dir, r.Step); err != nil {
 				return err
 			}
@@ -623,7 +604,7 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 			}
 			target = next
 		default:
-			// Only production observations can distinguish a crash from a model failure.
+			// Only production observations can tell a crash from a model failure.
 			history, err := readDispatches(dir, r.Step)
 			if err != nil {
 				return err
@@ -634,8 +615,8 @@ func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 			if history.cause == "" {
 				return step(r.Step)
 			}
-			// A claim can bring another station's ledger, not its live session store.
-			// Use the accepted hand-off and interrupted dispatch as references only.
+			// A claim can bring another station's ledger, not its live session store, so the accepted hand-off and the interrupted dispatch
+			// serve as references only.
 			if newClaim && history.cause == "station_restart" {
 				h := r.Handoff
 				if h.Session == "" || h.Session != history.handedOff || h.Status != "done" || h.Round >= r.Round || h.Body == "" || history.session == "" {

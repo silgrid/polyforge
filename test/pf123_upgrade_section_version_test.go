@@ -2,20 +2,9 @@ package test
 
 // carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go
 
-// pf123_upgrade_section_version_test.go (AC4): every
-// section appended to docs/upgrade.md after the latest tag shares one
-// heading version, and that version is the latest tag's next patch —
-// unless the explicit constant below names another version for the
-// whole batch (a ticket that states its release version overrides the
-// default, and the batch stays uniform). The latest tag and the file
-// bytes it carries are read from git at run time, so the guard never
-// goes stale after a release: once v0.2.3 ships, the sections it covers
-// leave the check and the next append must say v0.2.4 (a build that
-// copies the file's newest heading instead of deriving the next tag's
-// patch mislabels the batch). A clone without tags, a tag without the file, a rewritten
-// released byte (the tagged bytes stop being the file's prefix) and an
-// appended `## ` heading without a vX.Y.Z version all fail loudly —
-// the guard never silently skips.
+// Sections appended to docs/upgrade.md after the latest tag share one heading version, the tag's next patch. The tag and the bytes
+// it carries are read from git at run time, so the check does not go stale after a release. A clone without tags and a tag
+// without the file fail instead of skipping.
 
 import (
 	"bytes"
@@ -28,24 +17,15 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// pf123WantNextVersion overrides the expected heading version for the
-// WHOLE batch of sections appended after the latest tag: empty means
-// the default — the latest tag's next
-// patch. A ticket that names its release version sets it here, and the
-// batch must still be uniform. The current batch declares v0.3.0
-// for the sections after v0.2.4; reset
+// pf123WantNextVersion overrides that version for the whole batch when a ticket names its release version; reset it to "" once the
+// v0.3.0 tag is cut.
 // to "" once the v0.3.0 tag is cut.
 const pf123WantNextVersion = "v0.3.0"
 
-// pf123TagRe matches one release tag, "vX.Y.Z", nothing else.
 var pf123TagRe = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
 
-// pf123HeadingRe matches one versioned section heading,
-// "## vX.Y.Z, ..."; the capture groups carry the three numbers.
 var pf123HeadingRe = regexp.MustCompile(`^## v([0-9]+)\.([0-9]+)\.([0-9]+)\b`)
 
-// pf123Git runs one git command in the repository root and answers its
-// stdout; a non-zero exit fails the test with git's own stderr.
 func pf123Git(t *testing.T, root string, args ...string) string {
 	t.Helper()
 	var out, errb bytes.Buffer
@@ -58,7 +38,6 @@ func pf123Git(t *testing.T, root string, args ...string) string {
 	return out.String()
 }
 
-// pf123Less answers a < b on the two three-part versions.
 func pf123Less(a, b [3]int) bool {
 	for i := 0; i < 3; i++ {
 		if a[i] != b[i] {
@@ -68,17 +47,9 @@ func pf123Less(a, b [3]int) bool {
 	return false
 }
 
-// TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion: the
-// sections appended after the latest tag all carry one same heading
-// version, the tag's next patch (or the explicit override). Authored
-// BEFORE the fix: on the tree this change starts from, four appended
-// sections say v0.2.4 while the
-// latest tag v0.2.2 expects v0.2.3, and the version-mismatch assertions
-// below are the red — the tag reads and the prefix check pass there.
 func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) {
 	root := e2e344Root(t)
 
-	// The latest release tag: the highest vX.Y.Z the repository carries.
 	var latest string
 	var latestV [3]int
 	for _, line := range strings.Split(pf123Git(t, root, "tag"), "\n") {
@@ -99,13 +70,9 @@ func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) 
 		t.Fatal("the repository carries no vX.Y.Z tag — the released prefix of docs/upgrade.md cannot be known; a clone without tags fails loudly and never silently skips (polyforge#123, settled Q2)")
 	}
 
-	// The tagged file bytes are the released prefix: every byte before
-	// them a released section owns, and it is never rewritten (an
-	// unreleased section may be corrected in place — the new-section
-	// version rule carries that exception, AGENTS.md).
+	// The tagged bytes are the released prefix and never rewritten; an unreleased section may be corrected in place.
 	tagged := pf123Git(t, root, "show", latest+":docs/upgrade.md")
-	// The file as a release assembles it: a fragment's heading is judged
-	// the same as an appended one.
+	// A fragment's heading is judged as an appended one is.
 	assembled, err := docfrag.Compose(root, "docs/upgrade.md")
 	if err != nil {
 		t.Fatal(err)
@@ -118,15 +85,11 @@ func TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion(t *testing.T) 
 		t.Fatalf("the docs/upgrade.md bytes of %s end mid-line — the appended sections cannot be told apart from the released prefix", latest)
 	}
 
-	// The one expected version: the explicit override for the whole
-	// batch, else the latest tag's next patch.
 	want := pf123WantNextVersion
 	if want == "" {
 		want = fmt.Sprintf("v%d.%d.%d", latestV[0], latestV[1], latestV[2]+1)
 	}
 
-	// Every `## ` heading past the released prefix: one same version,
-	// the expected one.
 	prefix := len(tagged)
 	off, lineNo, seen := 0, 0, 0
 	for _, line := range strings.Split(current, "\n") {

@@ -2,18 +2,10 @@
 
 package test
 
-// Real Pi and its bundled Agent extension use a loopback model service.
-// The successor keeps the ticket open across the first step's cleanup. The
-// worker pi runs a bash that leaves a setsid'd, marked sleep behind
-// (the ticket's escapee shape); after the lane wraps, nothing carrying
-// the work item's PF_WI_ID (+ this daemon's PF_DAEMON_ID) may be alive,
-// while three foreign shapes — the same WI under another daemon, the
-// same daemon under another WI, and an unmarked process whose cwd sits
-// inside the capsule — must all survive.
-//
-// Linux must run (the owner's Q7 ruling); macOS is not required in the
-// same round. A missing real pi on Linux is a loud failure, never a
-// skip.
+// Real Pi and its bundled Agent extension against a loopback model service. The worker leaves a setsid'd sleep behind; nothing
+// with this work item's and this daemon's marks may outlive the lane, while three foreign processes must survive: the same item
+// under another daemon, another item under this daemon, and an unmarked one whose cwd is inside the capsule.
+// On Linux a missing pi is a failure, never a skip.
 
 import (
 	"encoding/json"
@@ -31,8 +23,7 @@ import (
 	"time"
 )
 
-// lifecycleHandoffBody carries BOTH heading sets (the daemon checks the
-// step's told language; a bilingual body satisfies either).
+// Both heading sets: the daemon checks the headings in the step's own language.
 const lifecycleHandoffBody = `### Conclusion
 The production-path lifecycle proof ran.
 
@@ -99,11 +90,8 @@ Run solo, then second.
 
 }
 
-// lifecycleModelService is the local deterministic model service: an
-// anthropic-messages SSE endpoint whose answers are scripted per role
-// (the step vs its worker — the worker's prompt opens with "Task:") and
-// turn, so a real pi walks exactly the chain the scenario needs, no
-// credentials, no network beyond loopback.
+// lifecycleModelService answers by role (the step, or its worker, whose prompt opens with "Task:") and turn, so a real pi walks
+// exactly this chain.
 type lifecycleModelService struct {
 	mu          sync.Mutex
 	stepTurns   int
@@ -125,12 +113,8 @@ func newLifecycleModelService(t *testing.T) *lifecycleModelService {
 	return m
 }
 
-// anyUserTextStartsWith reports whether ANY user message of the
-// conversation opens with the prefix: the worker's conversation carries
-// its "Task: …" prompt in its history on EVERY request (the step's does
-// not), so the role holds for the tool-result turns too — a last-message
-// check misclassifies those and drifts the turn scripts between the two
-// conversations.
+// anyUserTextStartsWith looks at every user message: the last one of a tool-result turn no longer shows the worker's "Task:"
+// prompt.
 func anyUserTextStartsWith(body map[string]any, prefix string) bool {
 	msgs, _ := body["messages"].([]any)
 	for _, m := range msgs {
@@ -195,7 +179,7 @@ func (m *lifecycleModelService) serve(w http.ResponseWriter, r *http.Request) {
 		input, _ := json.Marshal(map[string]string{"command": "pf step handoff --status done --body - <<'PFEORF'\n" + lifecycleHandoffBody + "PFEORF\n"})
 		blk = block{kind: "tool_use", id: "toolu_s" + fmt.Sprint(stepTurns), name: "bash", text: string(input)}
 	case stepTurns == 3:
-		// Hold the successor open to distinguish step cleanup from ticket cleanup.
+		// Holding the successor open tells step cleanup and ticket cleanup apart.
 		blk = block{kind: "tool_use", id: "toolu_s3", name: "bash",
 			text: `{"command":"echo running > pf200-step2.running; for i in $(seq 1 4); do sleep 2; done; echo done > pf200-step2.finished"}`}
 	default:
@@ -233,7 +217,6 @@ func (m *lifecycleModelService) serve(w http.ResponseWriter, r *http.Request) {
 	fe("content_block_stop", map[string]any{"type": "content_block_stop", "index": 0})
 	stop := "end_turn"
 	if blk.kind == "tool_use" {
-		// the wire protocol: a tool_use answer stops FOR the tools to run
 		stop = "tool_use"
 	}
 	fe("message_delta", map[string]any{"type": "message_delta",
@@ -249,9 +232,7 @@ func (m *lifecycleModelService) calls() (step, worker int) {
 	return m.stepTurns, m.workerTurns
 }
 
-// lifecycleMarkedProcs answers the live pids whose environment carries
-// BOTH this WI's and this daemon's markers — the same fact the daemon's
-// layer-4 sweep works from.
+// lifecycleMarkedProcs goes by the two marks the daemon's own cleanup goes by.
 func lifecycleMarkedProcs(t *testing.T, wi, daemon string) []int {
 	t.Helper()
 	entries, err := os.ReadDir("/proc")
@@ -300,8 +281,6 @@ func lifecycleProcLive(pid int) bool {
 	return len(fields) > 0 && fields[0] != "Z"
 }
 
-// TestPiSubagentProductionHandoffCleanup: the real chain, the real
-// escapee, and the zero-residue claim after a NORMAL hand-off.
 func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("the owner's Q7 ruling: the production lifecycle proof must run on Linux; macOS is not required in the same round")
@@ -314,7 +293,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	inst := newV1Install(t)
 	srv := newLifecycleModelService(t)
 
-	// Both the operator and the isolated step profile can only select the loopback service.
+	// Both the operator's and the step's profile can only select the loopback service.
 	opDir := t.TempDir()
 	models := map[string]any{"providers": map[string]any{
 		"acme": map[string]any{
@@ -329,13 +308,12 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Keep the accepted ticket's lane name while pinning the two proof steps.
 	wf := strippedWorkflowsDir(t, filepath.Join(v1Root(t), "workflows"))
 	writeLifecycleLane(t, wf)
 	inst.strippedWF = wf
 
 	home := t.TempDir()
-	// The project session uses fakepi; both step sessions must execute real Pi.
+	// The butler's session uses fakepi; both step sessions must run the real Pi.
 	mux := filepath.Join(t.TempDir(), "pi")
 	script := fmt.Sprintf("#!/bin/sh\nif [ -n \"$PF_STEP\" ]; then exec %q \"$@\"; fi\nexec %q \"$@\"\n", piBin, inst.fakepiPath)
 	if err := os.WriteFile(mux, []byte(script), 0755); err != nil {
@@ -345,15 +323,11 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		func(x *v1Daemon) {
 			x.extraArgs = []string{"--pi-bin", mux, "--operator-agent-dir", opDir, "--harness-root", filepath.Join(x.dataDir, "station")}
 		},
-		// the step's bash runs the real `pf` CLI: the built binary's dir
-		// leads the daemon's PATH (optEnv takes whole NAME=value entries —
-		// a name and a value as two args are two bogus entries and the
-		// daemon's PATH never changes, which the verify container exposed:
-		// the host's ambient /usr/bin/pf masked it).
+		// The step's bash must find the built pf, not one installed on the host.
 		optEnv("PATH="+filepath.Dir(inst.pfPath)+":"+os.Getenv("PATH")),
 	)
 	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+mux)
-	// Local model fixture for the isolated headless session directory.
+	// The headless session directory is isolated, so it needs the local model fixture too.
 	dir := filepath.Join(d.dataDir, "station", "step-agent")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -366,11 +340,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// the foreign controls (spawned once the capsule exists, so the third
-	// one can sit with its cwd inside it):
-	//   1. the same WI under ANOTHER daemon — a hand-over in flight;
-	//   2. another WI under THIS daemon — a live sibling ticket;
-	//   3. no markers at all, cwd inside the capsule — an operator shell.
+	// The foreign processes start once the capsule exists, so that the third can have its cwd inside it.
 	ctl1 := exec.Command("sleep", "300")
 	ctl1.Env = append(os.Environ(), "PF_WI_ID="+wi, "PF_DAEMON_ID=other-daemon")
 	if err := ctl1.Start(); err != nil {
@@ -410,11 +380,8 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	}
 	defer func() { _ = ctl3.Process.Kill(); _ = ctl3.Wait() }()
 
-	// the assertion window (r1#5): the first step's step-end sweep runs
-	// before the successor dispatches; while the successor's slow turn is
-	// mid-flight — the lane NOT yet wrapped, so the WI-end cleanup has not
-	// run — the first step's escapee must already be gone. A residue that
-	// only the wrap's cleanup would collect fails HERE.
+	// Checked while the successor's slow turn runs and the lane has not wrapped, so that only the first step's own cleanup can have
+	// removed the process.
 	waitUntil(t, 3*time.Minute, "the successor step never started its slow turn", func() bool {
 		for _, row := range supervisedEvents(t, d.workspace, "butler_error") {
 			t.Fatalf("ticket butler: %v", row["detail"])
@@ -434,18 +401,14 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		t.Errorf("the first step's marked sleep (pid %d) outlived the step's own end", grandchild)
 	}
 
-	// the lane then wraps; after it, nothing carrying the work item's
-	// markers may remain at all.
 	inst.waitWIStatus(t, wi, "done", 4*time.Minute)
 	d.settleClose(wi)
 
-	// the chain really ran: the model service saw the step and its worker
+	// The chain really ran: the model service saw the step and its worker.
 	stepCalls, workerCalls := srv.calls()
 	if stepCalls < 4 || workerCalls < 1 {
 		t.Fatalf("the scripted chain did not run: step turns %d, worker turns %d (daemon log tail below)\n%s", stepCalls, workerCalls, d.logTail())
 	}
-	// zero residue, positively: no live process carries this WI's and
-	// this daemon's markers (settle bounded for the kernel's reaping).
 	var left []int
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -459,7 +422,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		t.Errorf("after a normal hand-off, processes carrying the work item's markers remain: %v", left)
 	}
 
-	// the foreign controls all survive
 	for name, ctl := range map[string]*exec.Cmd{"same WI other daemon": ctl1, "other WI same daemon": ctl2, "unmarked in-capsule cwd": ctl3} {
 		if !lifecycleProcLive(ctl.Process.Pid) {
 			t.Errorf("the %s control must survive the sweep (pid %d)", name, ctl.Process.Pid)

@@ -1,13 +1,7 @@
 // carries: .polyforge/deploy.sh, test/deploy_dev_channel_test.go
 package test
 
-// Fake-environment tests for .polyforge/deploy.sh and the dev channel
-// (D30-DEPLOYFIX): a running dev build is recognized
-// by its tag (one without a release record is refused); a dev target's core
-// deploy/sql dir is a probe-judged candidate; a backup is deleted only when
-// --confirm-prune names it (BACKUP_KEEP=all keeps every one); the plan names
-// the AIHub snapshots a v0.3.0-dev.30+ AIHub would remove at its next
-// database backup. Same world as deploy_image_test.go: nothing real is touched.
+// deploy.sh and dev versions, in the fake world of deploy_image_test.go.
 
 import (
 	"os"
@@ -17,11 +11,8 @@ import (
 	"testing"
 )
 
-// devRunID is the running dev.25 container's image ID in these worlds.
 const devRunID = "sha256:f99f7c4aa535c627149aae7b638471755e45e9d5adc3734feb0ce9eb3665e911"
 
-// setRunningID rewrites the running container's image ID (line 1 of its
-// fake image file), keeping its version and layout.
 func (d *deployWorld) setRunningID(id string) {
 	f := filepath.Join(d.w, "dk-server", "img", "aihub-app_aihub")
 	b, err := os.ReadFile(f)
@@ -32,13 +23,9 @@ func (d *deployWorld) setRunningID(id string) {
 	wf(d.t, f, id+"\n"+lines[1], 0o644)
 }
 
-// newDevDeployWorld: the server runs v0.3.0-dev.25 - image devRunID, its
-// tag fetched, no GitHub release and no GHCR image of it here (the
-// rollback image is the running image, reused) - and v0.3.0-dev.30 is
-// released (tag, release, GHCR image). With sql, the commit tagged v0.3.0-dev.30 carries
-// deploy/sql/v0.3.0 (the core release's dir, no tag of its own), removed
-// from the working tree afterwards; oldShape gives the fixture db the
-// column that dir's upgrade drops (its probe then says "not applied").
+// newDevDeployWorld: the server runs a tagged dev.25 without a release or a registry image, so the rollback reuses the running
+// image; dev.30 is released. With sql its tree carries deploy/sql/v0.3.0, the core release's dir; oldShape adds the column that
+// dir's upgrade drops, so that its probe says "not applied".
 func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v0.3.0-dev.25")
@@ -62,7 +49,6 @@ func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 	return d
 }
 
-// addProjectsColumn adds col to the fixture db's projects table.
 func (d *deployWorld) addProjectsColumn(col string) {
 	d.t.Helper()
 	py := "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.execute('ALTER TABLE projects ADD COLUMN %s TEXT' % sys.argv[2])\nc.commit()"
@@ -71,9 +57,6 @@ func (d *deployWorld) addProjectsColumn(col string) {
 	}
 }
 
-// TestDeployDevRunningWithoutRecordRefused: a running dev-channel build
-// with no tag here is refused - a real deploy and a dry-run alike - naming
-// the way out (git fetch --tags, else by hand) and nothing is changed.
 func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30"},
@@ -91,10 +74,6 @@ func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
 	}
 }
 
-// TestDeployDevRunningTaggedUpgrades: a running dev build whose tag is
-// here upgrades dev.25 -> dev.30 (SemVer pre-release order: an upgrade, no
-// --force): the rollback image is the running image, reused (nothing
-// built), and the deploy ends on dev.30.
 func TestDeployDevRunningTaggedUpgrades(t *testing.T) {
 	d := newDevDeployWorld(t, false, false)
 	out, err := d.run("", "v0.3.0-dev.30", "--dry-run")
@@ -120,8 +99,6 @@ func TestDeployDevRunningTaggedUpgrades(t *testing.T) {
 	}
 }
 
-// TestDeployDevForeignLineAndRetiredFlag: the retired --running-image is an
-// unknown flag (exit 2, nothing read).
 func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 	d := newDevDeployWorld(t, false, false)
 	out, err := d.run("", "v0.3.0-dev.30", "--dry-run", "--running-image", devRunID)
@@ -133,14 +110,11 @@ func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 	}
 }
 
-// TestDeployDevReleaseRecordIsTheTag: a dev version released by release.sh
-// --channel dev carries its tag (and its release), so it is recognized
-// like any release; a dev downgrade still needs
-// --force.
+// A dev version that release.sh published has its tag and is recognized like any release.
 func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.setRunningID(devRunID)
-	// a deploy by hand left the rollback tag on the server
+	// A deploy by hand left the rollback tag on the server.
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
 	d.release("v0.3.0-dev.30", true, digOld, digOld)
 	d.release("v0.3.0-dev.31", true, digNew, digNew)
@@ -161,7 +135,6 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	}
 }
 
-// TestDeployDateFormDevRunningTag: a running date-form dev build is recognized by its tag; without one the refusal names the dev-channel build.
 func TestDeployDateFormDevRunningTag(t *testing.T) {
 	const running = "v0.3.0-dev.20261217.1"
 	t.Run("tagged upgrades to the stable release", func(t *testing.T) {
@@ -185,10 +158,7 @@ func TestDeployDateFormDevRunningTag(t *testing.T) {
 	})
 }
 
-// TestDeployDevCoreSQLIsAProbedCandidate: a dev target's core deploy/sql
-// dir (v0.3.0 for v0.3.0-dev.30), read from the target's tree, is judged by
-// its probe - already applied: skipped, the window runs no SQL; not
-// applied: applied in the window. A dry-run names it as a candidate.
+// A dev target's core dir (v0.3.0 for v0.3.0-dev.30) has no tag of its own, so its probe decides whether it runs.
 func TestDeployDevCoreSQLIsAProbedCandidate(t *testing.T) {
 	t.Run("dry-run names it", func(t *testing.T) {
 		d := newDevDeployWorld(t, true, false)
@@ -219,9 +189,6 @@ func TestDeployDevCoreSQLIsAProbedCandidate(t *testing.T) {
 	})
 }
 
-// TestDeployPruneNeedsConfirmation (owner ruling 2026-12-05): a real deploy
-// whose plan deletes backups refuses before any change unless
-// --confirm-prune names every one of them - none named, or only some.
 func TestDeployPruneNeedsConfirmation(t *testing.T) {
 	for name, extra := range map[string][]string{
 		"none named":     nil,
@@ -253,9 +220,6 @@ func TestDeployPruneNeedsConfirmation(t *testing.T) {
 	})
 }
 
-// TestDeployBackupKeep: BACKUP_KEEP=all keeps every backup and needs no
-// confirmation; BACKUP_KEEP=<N> keeps the newest N; anything else is a
-// usage error before any work.
 func TestDeployBackupKeep(t *testing.T) {
 	t.Run("all", func(t *testing.T) {
 		d, srv, _ := retentionWorld(t)
@@ -313,11 +277,8 @@ func TestDeployBackupKeep(t *testing.T) {
 	}
 }
 
-// TestDeployPlanNamesAIHubSnapshots: for a target from v0.3.0-dev.30 on,
-// the plan names the AIHub's own snapshots (<data>/backups/aihub-<time>.db)
-// its next database backup would remove - beyond the newest --backup-keep, the
-// compose file's when it passes one, else 3 - and nothing else in that
-// directory; the deploy itself removes none. Older targets name none.
+// An AIHub from v0.3.0-dev.30 on removes its own snapshots beyond --backup-keep (3 unless the compose file passes one) at its
+// next backup. The plan names them; the deploy removes none.
 func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	seed := func(d *deployWorld) string {
 		dir := filepath.Join(d.w, "srv", "data", "aihub", "backups")
@@ -373,9 +334,7 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	})
 }
 
-// TestDeployPruneOnlyTheConfirmedPlan: step 5 deletes only directories of
-// the plan --confirm-prune named; a verified backup that appears after
-// the plan (and would now fall beyond the keep) is kept and named.
+// A verified backup that appears after the confirmed plan is kept, even when it now falls beyond the keep.
 func TestDeployPruneOnlyTheConfirmedPlan(t *testing.T) {
 	d, srv, _ := retentionWorld(t)
 	late := filepath.Join(srv, "aihub-backup-v1.0.0-20250601T000000Z")
