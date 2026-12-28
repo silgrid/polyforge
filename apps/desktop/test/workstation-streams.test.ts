@@ -49,6 +49,9 @@ function fixture() {
     status: (id: string): typeof idle | Promise<typeof idle> => leases.get(id) ?? idle,
     /** A lease request's own answer, before `status`: e.g. the 409 not-running of a Step session. */
     statusResponse: (_id: string): Response | Promise<Response> | undefined => undefined,
+    /** What a forwarded action's route answers, before the routes below. */
+    forwarded: (_path: string): Response | Promise<Response> | undefined => undefined,
+    harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }],
     /** A status other than 200 refuses the page stream. */
     open: 200,
     /** A short request's answer; undefined is `{ok: true}`. */
@@ -63,8 +66,10 @@ function fixture() {
     requests++;
     const url = new URL(String(input));
     assert.ok([address, 'https://other.example'].includes(url.origin));
+    const forwarded = mock.forwarded(url.pathname);
+    if (forwarded) return forwarded;
     if (url.pathname === '/api/web-auth') return Response.json({ enabled: false, authenticated: true });
-    if (url.pathname === '/api/harnesses') return Response.json({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] });
+    if (url.pathname === '/api/harnesses') return Response.json({ harnesses: mock.harnesses });
     if (url.pathname === '/api/lanes/sessions' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { id: string; harness: string };
       ensures.push({ query: Object.fromEntries(url.searchParams), body });
@@ -461,6 +466,54 @@ test('switch and disconnect end the stream and reject stale actions', async t =>
   await settle();
   assert.deepEqual(packets, []);
   assert.deepEqual(commands, []);
+});
+
+test('an answer that comes after a switch of hosts: a write to a session still succeeded, a read or a workspace change is an error', async t => {
+  const { ws, connect, streams, commands, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect();
+  const view = { key, id: 'pi-a', watch: 'pi-view' };
+  await ws.call('watch', view);
+  await settle();
+  streams[0].emit(view.watch, connected(view.id, false));
+  await settle();
+  const switched = Promise.withResolvers<void>();
+  t.after(() => switched.resolve());
+  const answers: [RegExp, unknown][] = [
+    [/\/background\/task\/steer$/, { ok: true, disposition: 'queued' }], [/\/background\/task\/stop$/, { ok: true }],
+    [/\/polyforge\/cards$/, { cards: [], failures: [] }],
+    [/\/workspaces\/binding$/, { workspace: { path: '/fixture/w', name: 'w', bindings: [] }, init: null, configHash: null }],
+  ];
+  const asked: string[] = [];
+  mock.forwarded = path => {
+    const answer = answers.find(([route]) => route.test(path))?.[1];
+    if (!answer) return;
+    asked.push(path);
+    return switched.promise.then(() => Response.json(answer));
+  };
+  mock.command = () => switched.promise.then(() => Response.json({ success: true }));
+  const task = { key, id: view.id, taskId: 'task' };
+  const steer = ws.call('steerBackground', { ...task, message: '插话' }), stop = ws.call('stopBackground', task);
+  const send = ws.call('send', { ...view, text: 'sent' });
+  const jobs = ws.call('jobs', { key });
+  const bind = ws.call('bindWorkspace', { key, path: '/fixture/w', profile: 'default', projects: [], expectHash: null });
+  await settle();
+  assert.deepEqual([asked.length, commands.length], [4, 1], 'every request is on its way');
+  await connect('https://other.example');
+  switched.resolve();
+  assert.deepEqual(await Promise.all([steer, stop, send]), [watched, watched, watched]);
+  rejected(await jobs, /主机连接已切换/);
+  rejected(await bind, /主机连接已切换/);
+});
+
+test('a steer to a session whose harness cannot run is refused here: the host gets no request', async t => {
+  const { ws, connect, requests, mock } = fixture();
+  t.after(() => ws.close());
+  mock.harnesses = [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }];
+  const key = await connect();
+  const sent = requests();
+  rejected(await ws.call('steerBackground', { key, id: 'claude-b', taskId: 'task', message: '插话' }), /没有可用的 Claude Code/);
+  assert.equal(requests(), sent);
 });
 
 const epoch = '6f1c2b0e-8d4a-4c3e-9b1f-2a7d5e6c8b90';
