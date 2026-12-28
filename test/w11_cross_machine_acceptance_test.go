@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -119,20 +117,7 @@ func w11MintKey(t *testing.T, inst *v1Install, name string) (string, string) {
 // scenarios assert both the success and the refusal arm).
 func w11PfAs(t *testing.T, inst *v1Install, apiKey string, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+inst.url, "PF_API_KEY="+apiKey, "PF_USER_ID=usr_root")
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	if err == nil {
-		return out.String(), 0
-	}
-	ee, ok := err.(*exec.ExitError)
-	if !ok {
-		t.Fatalf("pf %v: %v", args, err)
-	}
-	return out.String(), ee.ExitCode()
+	return runPfMixed(t, pfCommand(t, inst, apiKey, "", args...))
 }
 
 // w11DB opens the running aihub's on-disk database read-only.

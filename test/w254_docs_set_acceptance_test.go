@@ -100,33 +100,6 @@ func w254Norm(body string) string {
 	return regexp.MustCompile(`\s+`).ReplaceAllString(body, " ")
 }
 
-// w254HeadingRe matches one Markdown heading line (any level); the
-// prefix is the heading's '##…' text.
-var w254HeadingRe = regexp.MustCompile(`^(#{1,6})\s+(.*)$`)
-
-// w521Section answers the body of the first heading of page whose text
-// starts with heading, up to the next heading of its level or above.
-func w521Section(page, heading string) string {
-	lines := strings.Split(page, "\n")
-	for i, l := range lines {
-		m := w254HeadingRe.FindStringSubmatch(l)
-		if m == nil || !strings.HasPrefix(m[2], heading) {
-			continue
-		}
-		level := len(m[1])
-		var b strings.Builder
-		for _, l2 := range lines[i+1:] {
-			if m2 := w254HeadingRe.FindStringSubmatch(l2); m2 != nil && len(m2[1]) <= level {
-				break
-			}
-			b.WriteString(l2)
-			b.WriteByte('\n')
-		}
-		return b.String()
-	}
-	return ""
-}
-
 // w254UpgradePrefixLen and w254UpgradePrefixSHA256 pin docs/upgrade.md's
 // frozen prefix: its first bytes, the whole file as dev.31
 // began (every section through the dev.30 one closing the dev.28

@@ -52,7 +52,7 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	if err := d.cmd.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 the daemon: %v", err)
 	}
-	<-d.waitedExit
+	<-d.exit
 	d.cmd = nil
 	killOrphans(wi)
 	if err := os.RemoveAll(capA); err != nil {

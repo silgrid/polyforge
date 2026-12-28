@@ -3,9 +3,9 @@ package main
 import "testing"
 
 // A by-step plan (plan.ByStep) picks each dispatch's action by its step and
-// the step's dispatch count, never by the work item's spawn ordinal: the
-// parity runs script a lane without presuming the order the driver
-// dispatches its steps in (test/pf286_simulate_parity_test.go).
+// the step's dispatch count, never by the work item's spawn ordinal: a
+// scenario scripts a lane without presuming the order the driver
+// dispatches its steps in.
 func TestByStepPlanPicksTheStepsKthAction(t *testing.T) {
 	pl := plan{
 		ByStep: map[string][]planAction{

@@ -7,7 +7,6 @@ package test
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -180,15 +179,9 @@ func w348Num(t *testing.T, doc any, path ...string) float64 {
 // ---------------------------------------------------------------------------
 
 type w348Host struct {
-	t       *testing.T
-	home    string
-	xdg     string
-	dataDir string
-	sock    string
-	cmd     *exec.Cmd
-	logf    *os.File
-	logPath string
-	wait    chan error
+	hostProc
+	home string
+	xdg  string
 	// stationEnv is added to the environment of the station w348LaunchWithPlans starts (a crash point)
 	stationEnv []string
 }
@@ -196,12 +189,10 @@ type w348Host struct {
 func w348NewHost(t *testing.T) *w348Host {
 	t.Helper()
 	h := &w348Host{
-		t:       t,
-		home:    t.TempDir(),
-		xdg:     filepath.Join(t.TempDir(), ".config"),
-		dataDir: t.TempDir(),
-		sock:    filepath.Join(shortTmp(t, "w348sock"), "d.sock"),
-		logPath: filepath.Join(t.TempDir(), "daemon.log"),
+		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w348sock"), "d.sock"), dataDir: t.TempDir(),
+			logPath: filepath.Join(t.TempDir(), "daemon.log")},
+		home: t.TempDir(),
+		xdg:  filepath.Join(t.TempDir(), ".config"),
 	}
 	if err := os.MkdirAll(filepath.Join(h.xdg, "polyforge"), 0o755); err != nil {
 		t.Fatal(err)
@@ -289,77 +280,20 @@ func (h *w348Host) pfEnv(extra []string, dir string, args ...string) (string, in
 	return w348Run(h.t, h.envWith(extra...), dir, "", args...)
 }
 
-func (h *w348Host) logTail() string {
-	raw, err := os.ReadFile(h.logPath)
-	if err != nil {
-		return fmt.Sprintf("(unreadable log: %v)", err)
-	}
-	if len(raw) > 4096 {
-		raw = raw[len(raw)-4096:]
-	}
-	return string(raw)
-}
-
-// boot starts the daemon and waits for EITHER its UDS face to answer
-// (served=true) or the process to exit (served=false).
+// boot starts the daemon and waits for it to serve or to fail its start
+// (awaitStarted).
 func (h *w348Host) boot(bound time.Duration) (served bool, output string, code int) {
 	h.t.Helper()
-	logf, err := os.Create(h.logPath)
-	if err != nil {
-		h.t.Fatal(err)
-	}
-	h.logf = logf
 	binDir := v1Bins(h.t)
 	// Registered AFTER v1Bins' process sweep, so LIFO teardown stops the
 	// daemon before the sweep inspects the bin dir.
 	h.t.Cleanup(h.stop)
-	args := []string{
-		"--socket", h.sock,
-		"--data-dir", h.dataDir,
-		"--workflows-dir", copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows")),
-		"--pi-bin", filepath.Join(binDir, "fakepi"),
-		"--claude-bin", "/nonexistent/claude-test-guard",
-	}
-	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + h.home,
-		"XDG_CONFIG_HOME=" + h.xdg,
-		fakepiTestPIDEnv + "=" + os.Getenv(fakepiTestPIDEnv),
-		"GIT_AUTHOR_NAME=pf-e2e",
-		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
-		"GIT_COMMITTER_NAME=pf-e2e",
-		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
-	}
+	cmd := underTest.command(filepath.Join(binDir, "pf"),
+		h.flags(filepath.Join(binDir, "fakepi"), copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows"))))
+	cmd.Env = hostEnv(h.home, h.xdg)
 	cmd.Dir = h.dataDir
-	cmd.Stdout, cmd.Stderr = logf, logf
-	ownGroup(cmd)
-	underTest.prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		h.t.Fatal(err)
-	}
-	h.cmd = cmd
-	h.wait = make(chan error, 1)
-	go func() { h.wait <- cmd.Wait() }()
-	answered, exited, degraded, werr := awaitStart(h.sock, h.logPath, time.Now().Add(bound), h.wait)
-	switch {
-	case answered:
-		return true, h.logTail(), 0
-	case degraded: // the release entry's refused start (A-F2-1): verified alive and serving its pages, then stopped
-		out := h.logTail()
-		h.stop()
-		return false, out, exitDegraded
-	case exited:
-		h.cmd = nil
-		c := -1
-		if ee, ok := werr.(*exec.ExitError); ok {
-			c = ee.ExitCode()
-		}
-		return false, h.logTail(), c
-	}
-	h.stop()
-	h.t.Fatalf("daemon neither served nor exited within %v (log tail: %s)", bound, h.logTail())
-	return false, "", 0
+	h.spawn(underTest, cmd)
+	return h.awaitStarted(bound)
 }
 
 func (h *w348Host) start(bound time.Duration) {
@@ -368,25 +302,6 @@ func (h *w348Host) start(bound time.Duration) {
 	if !served {
 		h.t.Fatalf("daemon exited during startup: exit %d (log tail: %s)", code, output)
 	}
-}
-
-func (h *w348Host) stop() {
-	if h.logf != nil {
-		_ = h.logf.Close()
-		h.logf = nil
-	}
-	if h.cmd == nil || h.cmd.Process == nil {
-		return
-	}
-	_ = h.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-h.wait:
-	case <-time.After(10 * time.Second):
-		killGroup(h.cmd)
-		<-h.wait
-	}
-	killGroup(h.cmd)
-	h.cmd = nil
 }
 
 func (h *w348Host) alive() bool {
@@ -1337,20 +1252,8 @@ func w348ProjectWI(t *testing.T, inst *v1Install, project, title string, actions
 
 func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 	t.Helper()
-	logf, err := os.Create(h.logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.logf = logf
 	binDir := v1Bins(t)
 	t.Cleanup(h.stop)
-	args := []string{
-		"--socket", h.sock,
-		"--data-dir", h.dataDir,
-		"--workflows-dir", workflowsDir,
-		"--pi-bin", filepath.Join(binDir, "fakepi"),
-		"--claude-bin", "/nonexistent/claude-test-guard",
-	}
 	workspace := filepath.Dir(h.dataDir)
 	state := filepath.Join(h.dataDir, "station")
 	t.Cleanup(func() {
@@ -1369,70 +1272,22 @@ func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 			}
 		}
 	})
-	cmd := underTest.command(filepath.Join(binDir, "pf"), args)
-	for i, arg := range cmd.Args {
-		if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
-			cmd.Args[i] = "PF_STATION_WORKSPACE=" + workspace
-		}
-	}
-	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
-		"HOME=" + h.home,
-		"XDG_CONFIG_HOME=" + h.xdg,
-		fakepiTestPIDEnv + "=" + os.Getenv(fakepiTestPIDEnv),
+	cmd := underTest.command(filepath.Join(binDir, "pf"), h.flags(filepath.Join(binDir, "fakepi"), workflowsDir))
+	setStationWorkspace(cmd, workspace)
+	cmd.Env = hostEnv(h.home, h.xdg, append([]string{
 		"PF_STATION_PI=" + filepath.Join(binDir, "fakepi"),
 		"PF_STATION_STATE=" + state,
 		"PF_STATION_WORKSPACE=" + workspace,
 		"FAKEPI_PLANS=" + plans,
-		"GIT_AUTHOR_NAME=pf-e2e",
-		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
-		"GIT_COMMITTER_NAME=pf-e2e",
-		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
-	}
-	cmd.Env = append(cmd.Env, h.stationEnv...)
+	}, h.stationEnv...)...)
 	cmd.Dir = workspace
-	cmd.Stdout, cmd.Stderr = logf, logf
-	ownGroup(cmd)
-	underTest.prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	h.cmd = cmd
-	h.wait = make(chan error, 1)
-	go func() { h.wait <- cmd.Wait() }()
+	h.spawn(underTest, cmd)
 }
 
 func w348LaunchWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string, bound time.Duration) {
 	t.Helper()
 	w348StartWithPlans(t, h, plans, workflowsDir)
-	answered, exited, werr := awaitAnsweredFace(h.sock, time.Now().Add(bound), h.wait)
-	if exited {
-		h.cmd = nil
-		c := -1
-		if ee, ok := werr.(*exec.ExitError); ok {
-			c = ee.ExitCode()
-		}
-		t.Fatalf("daemon exited during startup: exit %d (log tail: %s)", c, h.logTail())
-	}
-	if !answered {
-		h.stop()
-		t.Fatalf("daemon never answered on %s within %v (log tail: %s)", h.sock, bound, h.logTail())
-	}
-}
-
-// w348Kill9 kills the Host process hard (the crash-restart scenarios).
-func w348Kill9(t *testing.T, h *w348Host) {
-	t.Helper()
-	if h.cmd == nil || h.cmd.Process == nil {
-		t.Fatal("kill -9: Host not running")
-	}
-	_ = h.cmd.Process.Kill()
-	select {
-	case <-h.wait:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the killed Host did not exit")
-	}
-	h.cmd = nil
+	h.awaitUp(bound)
 }
 
 // w348HeldPlan scripts a fix step that holds its job running until the test
@@ -2004,7 +1859,7 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	w348WantCapsule(t, h, def, "default", wiDef, "e2e")
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
 
-	w348Kill9(t, h)
+	h.crash()
 	// Only this start: the first one's request is the heartbeat that registers the machine, and a ticket claimed before
 	// that has no holder at the AIHub.
 	slowAlpha()

@@ -36,7 +36,7 @@ func (r *goneRig) launchUntilCrash(t *testing.T, point string, bound time.Durati
 	h.stationEnv = env
 	var err error
 	select {
-	case err = <-h.wait:
+	case err = <-h.exit:
 	case <-time.After(bound):
 		t.Fatalf("the station never reached crash point %s within %v (log tail: %s)", point, bound, h.logTail())
 	}

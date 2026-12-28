@@ -134,9 +134,9 @@ func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 func TestKill9WhileReleasingConverges(t *testing.T) { // suite: kill9
 	r := newGoneRig(t)
 	r.restore(t)
-	w348Kill9(t, r.h)
+	r.h.crash()
 	r.relaunch(t)
-	w348Kill9(t, r.h) // wherever the reconciliation was: verifying, releasing, or done
+	r.h.crash() // wherever the reconciliation was: verifying, releasing, or done
 	r.relaunch(t)
 	r.waitReleased(t, 30*time.Second)
 	r.noPark(t)

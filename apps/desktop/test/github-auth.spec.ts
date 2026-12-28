@@ -8,7 +8,7 @@ import { expectFits, signIn, tlsFixture } from './page-fixture.ts';
 import { goToSettings, settingsTab } from './settings-nav.ts';
 import { createGitHub } from '@polyforge/host/station';
 import { githubPages } from '../../station/src/faces/host.ts';
-import { signedIn } from '../../station/test/faces/host-pages.ts';
+import { signedIn } from '../../station/test/faces/accounts-page.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';
 
 // 设置 → 主机 → GitHub against the real route (packages/host/src/github.ts): the release is answered in memory and

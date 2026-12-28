@@ -182,7 +182,7 @@ Mac 本机主机的页面也一样：在 Mac 应用、手机和浏览器里，�
 - **卸载**：同一个 hostop 的 `uninstall`：暂停、建 `hold` 等子进程停下，删 `~/.local/bin/pf` 和安装目录；提交后应用关掉登录项。勾选「同时删除主机数据」时应用给它加 `--delete-data`，由 hostop 在停服务前让内置节点退出 Tailscale 登录、提交后最后删 `<状态>`（含 `host/tls/` 证书与 `tailscale/` 节点状态，它自己的操作记录也在里面，所以应用看到 `<状态>` 已不在就算卸载完成）；工作空间目录永不删。
 - **应用自更新**：新包备好后、退出前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
 
-Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`../hostop/test/darwin-host.test.mjs`；未在 Mac 真机验证。
+Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`../hostop/test/darwin-host.test.ts`；未在 Mac 真机验证。
 
 ### macOS Apple Silicon（macOS 13+）
 
@@ -535,7 +535,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 服务器上的做法（`src/shared/aihub-upgrade.ts`）：工作目录 `/var/lib/polyforge-aihub-upgrade`。镜像存档和部署包由服务器自己用 `curl --proto =https` 从频道下载、`sha256sum -c` 核对（不符即删除，什么都不运行），部署包解到 `<版本>/`，存档硬链接为其中的 `image.tar.zst`；deploy.sh 用 `setsid` 脱离 SSH 会话运行，输出写 `runs/<UTC>-<drill|upgrade>-<版本>.log`（启动前先建好空日志，报出日志路径时它一定已经存在），结束时追加 `@exit <退出码>`，`current` 记着这次运行。
 - 演习和升级是 Mac 主进程的任务，每个 AIHub 地址一个（桥成员 `aihubTargets` / `saveAihubTarget` / `forgetAihubTarget` / `checkAihubUpgrade` / `startAihubUpgrade` / `aihubUpgradeJob` / `dismissAihubUpgrade` / `onAihubUpgrade`）。任务每 2 秒读一次日志的新行；连接断了就重新登录接着读（5 分钟内连不上才停下，并写明运行仍在服务器上继续）。运行本身不依赖这个进程：关闭对话框、关闭设置或退出应用都不会中断它，所以退出时不询问；之后「检查」会显示「服务器上有一次升级（X）正在进行」，「查看进度」接着跟。结果保留到关闭结果为止，只存在内存里。
 - 这些入口只在 Mac 应用进程里（preload 桥 → 主进程 IPC），step agent 运行在主机上，访问不到；主机与 AIHub 都没有新增路由。
-- 测试：`test/aihub-upgrade.test.ts`（主进程任务，真 sh 跑服务器脚本，假 docker/curl/deploy.sh）、`test/aihub-upgrade-scripts.test.ts`、`test/aihub-source.test.ts`、`test/remote-install-upgrade.test.ts`（保存登录与经真 SSH 的检查）、`test/aihub-upgrade.spec.ts`（页面，假桥）。
+- 测试：`test/aihub-upgrade.test.ts`（主进程任务，真 sh 跑服务器脚本，假 docker/curl/deploy.sh）、`test/aihub-upgrade-scripts.test.ts`、`test/aihub-source.test.ts`、`test/aihub-upgrade.spec.ts`（页面，假桥）。
 - 验收（手动，只对测试 AIHub）：`test/aihub-upgrade-kiri.mjs drill|upgrade` 用这个主进程任务本身（真 ssh2 登录、真服务器脚本、服务器上真跑 `deploy.sh --on-server`），频道指针由一次性密钥签名，存档与部署包由服务器经 HTTPS 下载；环境变量见文件头。它不在任何测试套件里（要 Docker 和准备好的服务器）。服务器侧的行为由 `test/deploy_package_test.go` 覆盖。
 
 ## 调试面板

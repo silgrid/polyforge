@@ -34,7 +34,6 @@ package test
 // point: both windows expire with the record still held paused, and
 // both doors answer CORE-410.
 import (
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -141,9 +140,7 @@ func w217Hold(t *testing.T, d *v1Daemon, wi string) *pfstatus.StatusJob {
 // allowed, both streams captured — the door probes must not assert
 // today's refusal shapes.
 func w217CLI(d *v1Daemon, args ...string) (int, string, string) {
-	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", hermeticConfigPath(d.t)}, args...)...)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey,
-		"PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
+	cmd := pfCommand(d.t, d.inst, d.inst.adminKey, d.sock, args...)
 	var stdout, stderr strings.Builder
 	v1BusinessCmd(d.t, cmd)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

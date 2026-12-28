@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 const w159Token = "w159-SENTINEL-token"
@@ -116,6 +118,11 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if len(cl) != 1 || cl[0]["step"] != "fix" {
 		t.Fatalf("claude spawns %v, want exactly the fix step", cl)
 	}
+	id, _ := cl[0]["init_uuid"].(string)
+	if cl[0]["stdin_stream_json"] != true || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(id) || id == cl[0]["session"] {
+		t.Fatalf("the initial stream-json user message needs its own UUID: %v", cl[0])
+	}
+	checkClaudeTeardown(t, capDir, cl)
 	argv := w159Argv(cl[0])
 	for _, want := range []string{"-p --input-format stream-json", "--safe-mode --setting-sources user --settings ", "--output-format stream-json --verbose --include-partial-messages",
 		"--session-id ", "--model claude-opus-5-5", "--tools Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent",
@@ -227,6 +234,11 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	w159NoToken(t, capDir)
 	w159NoToken(t, d.dataDir)
 	w159NoToken(t, d.logPath)
+	// The hand-off reply waits for the runtime to close; Pi's close gives its
+	// process tree a bounded grace to exit after the run has reached done.
+	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
+		return len(orphanPIDs(wi)) == 0
+	})
 }
 
 // w159DashedName mirrors Claude Code's per-cwd project dir naming rule:

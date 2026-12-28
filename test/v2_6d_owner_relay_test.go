@@ -36,26 +36,15 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''
 
 func relayCommand(t *testing.T, inst *v1Install, sock string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+inst.url, "PF_API_KEY="+inst.adminKey, "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+sock)
+	cmd := pfCommand(t, inst, inst.adminKey, sock, args...)
 	v1BusinessCmd(t, cmd)
 	return cmd
 }
 
 func v26cPfStderr(t *testing.T, inst *v1Install, sock string, args ...string) (int, string) {
 	t.Helper()
-	cmd := relayCommand(t, inst, sock, args...)
-	var stdout, stderr strings.Builder
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return code, stderr.String()
+	_, stderr, code := runPf(t, pfCommand(t, inst, inst.adminKey, sock, args...))
+	return code, stderr
 }
 
 func TestClaudeInterjectionMidTurn(t *testing.T) {
@@ -371,7 +360,7 @@ func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) { // suite: k
 		t.Fatal(err)
 	}
 	select {
-	case <-d.waitedExit:
+	case <-d.exit:
 	case <-deadline:
 		t.Fatal("the daemon did not die at the crash point")
 	}

@@ -5,7 +5,6 @@ package test
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"testing"
@@ -37,31 +36,6 @@ func checkClaudeTeardown(t *testing.T, capDir string, spawns []map[string]any) {
 			t.Fatalf("dispatch %d exited for %q, want the daemon's teardown", i+1, r)
 		}
 	}
-}
-
-func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
-	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Project)
-	wi := inst.newWI(t, "interactive dispatch", envelopeVehicle(), nil)
-	capDir := boundarySubmit(t, d, wi)
-	boundaryDone(t, d, wi, capDir)
-	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
-	if len(cl) != 1 || cl[0]["step"] != "fix" {
-		t.Fatalf("claude spawns %v, want exactly the fix step", cl)
-	}
-	id, _ := cl[0]["init_uuid"].(string)
-	if cl[0]["stdin_stream_json"] != true || !regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(id) || id == cl[0]["session"] {
-		t.Fatalf("the initial stream-json user message needs its own UUID: %v", cl[0])
-	}
-	if !strings.Contains(w159Argv(cl[0]), "--input-format stream-json") {
-		t.Fatalf("claude argv lacks --input-format stream-json: %s", w159Argv(cl[0]))
-	}
-	checkClaudeTeardown(t, capDir, cl)
-	// The hand-off reply waits for the runtime to close; Pi's close gives its
-	// process tree a bounded grace to exit after the run has reached done.
-	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
-		return len(orphanPIDs(wi)) == 0
-	})
 }
 
 func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) { // suite: kill9

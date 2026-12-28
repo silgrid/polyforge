@@ -14,12 +14,9 @@ package test
 //     green BOTH before and after the deletion.
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -28,158 +25,33 @@ import (
 // The daemon as a real process, booted the way PRODUCTION boots it.
 // ---------------------------------------------------------------------------
 
-// Keep the production-shaped argv independent of the other daemon fixtures.
-type v3DaemonProc struct {
-	t         *testing.T
-	cmd       *exec.Cmd
-	sock      string
-	dataDir   string
-	workspace string
-	machineID string
-	logPath   string
-	logFile   *os.File
-	waitExit  chan error
-}
-
-// v3StartDaemon launches the daemon process and waits until its UDS face
-// answers. dirs may be shared with a previous (crashed) v3DaemonProc on
-// the same socket/data/workspace/machine — the crash-restart shape.
-func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *v3DaemonProc {
+// v3StartDaemon launches the daemon with its connection on the command line,
+// as production does, and waits until its UDS face answers. The directories
+// may be those of a previous (crashed) one: the crash-restart shape.
+func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *hostProc {
 	t.Helper()
-	d := &v3DaemonProc{
-		t: t, sock: sock, dataDir: dataDir, workspace: workspace,
-		machineID: machineID,
-		logPath:   filepath.Join(t.TempDir(), "v3daemon.log"),
-	}
-	logf, err := os.Create(d.logPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.logFile = logf
-	args := []string{
-		"--socket", d.sock,
+	d := &hostProc{t: t, sock: sock, dataDir: dataDir, logPath: filepath.Join(t.TempDir(), "v3daemon.log")}
+	cmd := underTest.command(inst.pfPath, d.flags(inst.fakepiPath, inst.workflowsPath(),
 		"--server", inst.url,
 		"--api-key", inst.adminKey,
-		"--machine-id", d.machineID,
-		"--data-dir", d.dataDir,
-		"--workflows-dir", inst.workflowsPath(),
-		"--pi-bin", inst.fakepiPath,
-		"--claude-bin", "/nonexistent/claude-test-guard",
-		// the mapping config is the only workspace source
-		// (and the config isolation file — never an operator's).
-		"--config", mappingConfigPath(t, d.workspace, []string{v1Project}),
-	}
-	cmd := underTest.command(inst.pfPath, args)
-	// The release entry's env argv overrides cmd.Env; sessions need the mapped workspace.
-	for i, arg := range cmd.Args {
-		if strings.HasPrefix(arg, "PF_STATION_WORKSPACE=") {
-			cmd.Args[i] = "PF_STATION_WORKSPACE=" + workspace
-		}
-	}
+		"--machine-id", machineID,
+		"--config", mappingConfigPath(t, workspace, []string{v1Project})))
+	setStationWorkspace(cmd, workspace)
 	cmd.Dir = dataDir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(append(os.Environ(),
 		"PF_STATION_PI="+inst.fakepiPath,
 		"PF_STATION_STATE="+filepath.Join(dataDir, "station"),
 		"PF_STATION_WORKSPACE="+workspace,
 		"FAKEPI_PLANS="+inst.planDir,
-		"GIT_AUTHOR_NAME=pf-e2e",
-		"GIT_AUTHOR_EMAIL=pf-e2e@invalid",
-		"GIT_COMMITTER_NAME=pf-e2e",
-		"GIT_COMMITTER_EMAIL=pf-e2e@invalid",
-	)
-	cmd.Stdout, cmd.Stderr = logf, logf
-	ownGroup(cmd)
-	underTest.prepare(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	d.cmd = cmd
-	d.waitExit = make(chan error, 1)
-	go func() { d.waitExit <- cmd.Wait() }()
-	t.Cleanup(func() { d.stop() })
-
-	// Readiness is an answered request, not a bare dial (awaitAnsweredFace).
-	answered, exited, werr := awaitAnsweredFace(d.sock, time.Now().Add(30*time.Second), d.waitExit)
-	switch {
-	case exited:
-		d.cmd = nil
-		t.Fatalf("v3 daemon exited during startup: %v (log tail: %s)", werr, d.logTail())
-	case !answered:
-		t.Fatalf("v3 daemon UDS never came up on %s (log tail: %s)", d.sock, d.logTail())
-	}
+	), hostGitIdentity...)
+	t.Cleanup(d.stop)
+	d.spawn(underTest, cmd)
+	d.awaitUp(30 * time.Second)
 	return d
 }
 
-// logTail returns the last ~4KB of the daemon log.
-func (d *v3DaemonProc) logTail() string {
-	raw, err := os.ReadFile(d.logPath)
-	if err != nil {
-		return fmt.Sprintf("(unreadable log: %v)", err)
-	}
-	if len(raw) > 4096 {
-		raw = raw[len(raw)-4096:]
-	}
-	return string(raw)
-}
-
-// stop terminates the daemon gracefully (SIGTERM, SIGKILL fallback).
-// Idempotent.
-func (d *v3DaemonProc) stop() {
-	if d.logFile != nil {
-		_ = d.logFile.Close()
-	}
-	if d.cmd == nil || d.cmd.Process == nil {
-		return
-	}
-	_ = d.cmd.Process.Signal(syscall.SIGTERM)
-	select {
-	case <-d.waitExit:
-	case <-time.After(10 * time.Second):
-		killGroup(d.cmd)
-		<-d.waitExit
-	}
-	killGroup(d.cmd)
-	d.cmd = nil
-}
-
-// crash kills the daemon hard (the crash-recovery lever).
-func (d *v3DaemonProc) crash() {
-	d.t.Helper()
-	if d.cmd == nil || d.cmd.Process == nil {
-		d.t.Fatal("v3 crash: daemon not running")
-	}
-	_ = d.cmd.Process.Kill()
-	<-d.waitExit
-	d.cmd = nil
-}
-
-func (d *v3DaemonProc) capsuleDir(wi string) string {
+func v3CapsuleDir(d *hostProc, wi string) string {
 	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
-}
-
-// v3Pf runs the real pf CLI against an explicit daemon socket and
-// returns (combined output, exit code) with NO assertion on the code.
-func v3PfCode(t *testing.T, inst *v1Install, sock string, args ...string) (string, int) {
-	t.Helper()
-	cmd := exec.Command(inst.pfPath, append([]string{"--config", hermeticConfigPath(t)}, args...)...)
-	cmd.Env = append(os.Environ(),
-		"PF_SERVER="+inst.url,
-		"PF_API_KEY="+inst.adminKey,
-		"PF_USER_ID=usr_root",
-		"PF_DAEMON_SOCKET="+sock,
-	)
-	var out strings.Builder
-	v1BusinessCmd(t, cmd)
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
 }
 
 // No engine-selection or executor prompt flag may be needed for recovery.
@@ -206,12 +78,12 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	defer d.stop()
 
 	// Submit through the real CLI.
-	out, code := v3PfCode(t, inst, d.sock, "submit", wi)
+	out, code := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d.sock, "submit", wi))
 	if code != 0 || !strings.Contains(out, "accepted") {
 		t.Fatalf("submit: exit %d, output %q", code, out)
 	}
 
-	capDir := d.capsuleDir(wi)
+	capDir := v3CapsuleDir(d, wi)
 
 	// Claim→clone: the task repo lands in the capsule before the agent
 	// spawns (the claim lane is a kept face).
@@ -223,8 +95,8 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	// The driver drives: fix holds, the owner's message reaches it through
 	// the real CLI, and the released step goes on.
 	waitHeld(t, hold, 60*time.Second)
-	aout, acode := v3PfCode(t, inst, d.sock, "answer", wi,
-		"--text", "Take the driver-only variant.", "--by", "usr_root")
+	aout, acode := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d.sock, "answer", wi,
+		"--text", "Take the driver-only variant.", "--by", "usr_root"))
 	if acode != 0 || !strings.Contains(aout, "recorded for step") {
 		t.Fatalf("pf answer through the live bridge: exit %d, output %q", acode, aout)
 	}
@@ -285,11 +157,11 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	data1 := t.TempDir()
 	d1 := v3StartDaemon(t, inst, sock1, data1, data1, "m-v3a1")
 	defer d1.stop()
-	out, code := v3PfCode(t, inst, d1.sock, "submit", wi)
+	out, code := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d1.sock, "submit", wi))
 	if code != 0 || !strings.Contains(out, "accepted") {
 		t.Fatalf("submit: exit %d, output %q", code, out)
 	}
-	capDir := d1.capsuleDir(wi)
+	capDir := v3CapsuleDir(d1, wi)
 	waitHeld(t, hold, 60*time.Second)
 
 	// A second daemon on its own socket/data/workspace: it holds no job
@@ -300,8 +172,8 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	d2 := v3StartDaemon(t, inst, sock2, data2, data2, "m-v3a2")
 	defer d2.stop()
 
-	aout, acode := v3PfCode(t, inst, d2.sock, "answer", wi,
-		"--text", "This must not be relayed.", "--by", "usr_root")
+	aout, acode := runPfMixed(t, pfCommand(t, inst, inst.adminKey, d2.sock, "answer", wi,
+		"--text", "This must not be relayed.", "--by", "usr_root"))
 	if acode == 0 {
 		t.Fatalf("pf answer with no live bridge handle was accepted: exit 0, output %q", aout)
 	}

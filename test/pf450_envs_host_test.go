@@ -66,19 +66,8 @@ func pf450Pf(t *testing.T, inst *v1Install, d *v1Daemon, stdin string, args ...s
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + filepath.Join(home, ".config"),
 		"PF_SERVER=" + inst.url, "PF_API_KEY=" + inst.adminKey, "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET=" + d.sock,
 	}
-	v1BusinessCmd(t, cmd)
 	cmd.Stdin = strings.NewReader(stdin)
-	var out, errOut strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &errOut
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("pf ops envs %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), errOut.String(), code
+	return runPf(t, cmd)
 }
 
 func pf450MustPf(t *testing.T, inst *v1Install, d *v1Daemon, stdin string, args ...string) string {

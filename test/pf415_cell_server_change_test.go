@@ -207,7 +207,7 @@ func TestKill9AfterIdentityWrittenConverges(t *testing.T) { // suite: kill9
 	r.writeServer(t, r.newURL)
 	_, _ = engineReload(r.h.sock, "alpha") // the switch kills the station: the answer may not come
 	select {
-	case <-r.h.wait:
+	case <-r.h.exit:
 		r.h.cmd = nil
 	case <-time.After(30 * time.Second):
 		t.Fatalf("the station did not die at the crash point (log tail: %s)", r.h.logTail())
@@ -234,7 +234,7 @@ func TestKill9BeforeApplyResumes(t *testing.T) { // suite: kill9
 		t.Fatalf("prepare-server: HTTP %d (%q)", code, out)
 	}
 	r.writeServer(t, r.newURL)
-	w348Kill9(t, r.h) // the file names the new address, the apply never came
+	r.h.crash() // the file names the new address, the apply never came
 	r.launch(t)
 	r.waitServing(t, r.newURL, 30*time.Second)
 	r.runOne(t, "pf415 after the restart")

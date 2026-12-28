@@ -174,10 +174,9 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 	}
 	// The server URL is part of the hub identity, so replay through the same proxy.
 	d2 := &v1Daemon{
-		t: t, inst: inst, sock: d.sock, dataDir: d.dataDir, workspace: d.workspace,
-		machineID: d.machineID, extraArgs: d.extraArgs, serverURL: d.serverURL,
+		hostProc: hostProc{t: t, sock: d.sock, dataDir: d.dataDir, logPath: filepath.Join(t.TempDir(), "daemon2.log")},
+		inst:     inst, workspace: d.workspace, machineID: d.machineID, extraArgs: d.extraArgs, serverURL: d.serverURL,
 		entry: d.entry, sessionFixture: true, extraEnv: sessionEnvironment(d),
-		logPath: filepath.Join(t.TempDir(), "daemon2.log"),
 	}
 	t.Cleanup(func() { d2.stop() })
 	d2.start()

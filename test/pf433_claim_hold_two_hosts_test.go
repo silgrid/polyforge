@@ -21,9 +21,7 @@ import (
 // pf433Submit runs `pf submit` against a daemon and answers its exit code
 // and output, failing only when pf could not run.
 func pf433Submit(t *testing.T, d *v1Daemon, wi string) (int, string) {
-	cmd := exec.Command(d.inst.pfPath, "--config", hermeticConfigPath(t), "submit", wi)
-	cmd.Env = append(os.Environ(), "PF_SERVER="+d.inst.url, "PF_API_KEY="+d.inst.adminKey, "PF_USER_ID=usr_root")
-	cmd.Env = append(cmd.Env, underTest.cliEnv(d.sock)...)
+	cmd := pfCommand(t, d.inst, d.inst.adminKey, d.sock, "submit", wi)
 	v1BusinessCmd(t, cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
