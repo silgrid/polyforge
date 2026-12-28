@@ -1,11 +1,7 @@
 package server
 
-// alerts.go: the alert records' HTTP face (core/alerts.go). Any key reads
-// the records it may see and the settings; only an admin opens, clears or
-// writes the settings — the hosts that patrol are their admins' hosts.
-// Reachability: a step agent cannot reach any of these — a step process
-// holds no aihub key and the station's /aihub proxy refuses a step or task
-// agent.
+// Any key reads the records it may see and the settings; only an admin opens, clears
+// or writes the settings: the hosts that patrol are their admins' hosts.
 
 import (
 	"net/http"
