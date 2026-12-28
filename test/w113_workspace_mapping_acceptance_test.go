@@ -215,6 +215,7 @@ func w113DOptArgs(a ...string) w113DOpt {
 // wire (the binary cache is shared either way).
 func w113NewDaemon(t *testing.T, inst *v1Install, opts ...w113DOpt) *w113Daemon {
 	t.Helper()
+	v1Bins(t) // its process sweep is registered before stop, so stop runs first
 	d := &w113Daemon{
 		hostProc: hostProc{t: t, sock: filepath.Join(shortTmp(t, "w113sock"), "d.sock"), dataDir: t.TempDir(),
 			logPath: filepath.Join(t.TempDir(), "w113daemon.log")},
