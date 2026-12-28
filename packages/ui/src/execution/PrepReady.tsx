@@ -6,14 +6,13 @@ import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@pol
 
 type PrepTarget = { wi: string; profile: string; workspace?: string };
 
-/** The one write of a person's decision on a ticket: the host's `POST /api/polyforge/prep`. */
 function prepRequest({ wi, profile, workspace }: PrepTarget, action: PrepAction, approve = false) {
   return hostJson('/api/polyforge/prep', { method: 'POST', body: {
     wi, profile, ...(workspace ? { workspace } : {}), action, ...(approve ? { approve: true } : {}),
   } });
 }
 
-/** Why a decision wrote nothing: the person may not decide it, or the ticket moved on meanwhile; else the host's own words. */
+/** 409: the ticket moved on meanwhile, or the host refuses the step. */
 function prepRefusal(error: Error): string {
   const status = error instanceof HostError ? error.status : undefined;
   if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
@@ -24,12 +23,11 @@ function prepRefusal(error: Error): string {
 /** `close`: a failed close, refused or without a readable answer. */
 type Failure = { error: string; detail?: string; stage?: SubmitStage; close?: 'refused' | 'unknown' };
 
-/** A failed confirmation as the page shows it: refused (nothing written) or unknown (it may have been written). */
+/** Refused (nothing written) or unknown (it may have been written). */
 function prepFailure(error: unknown): Failure {
   return writeRefused(error) ? { error: prepRefusal(error), detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` };
 }
 
-/** A failed submit: before the ticket turned ready, after it, or without a readable answer; each can be sent again. */
 function submitFailure(error: unknown): Failure {
   const refusal = error instanceof HostError ? submitRefusal(error.body) : undefined;
   if (refusal) return { stage: refusal.stage, detail: refusal.reason, error: refusal.stage === 'before_ready'
@@ -37,7 +35,6 @@ function submitFailure(error: unknown): Failure {
   return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error).replace(/。$/, '')}。可以再点一次，不会重复开跑。` };
 }
 
-/** A failed close: refused in the host's own words, which say all there is to say, or without a readable answer. */
 function closeFailure(error: unknown): Failure {
   return writeRefused(error) ? { error: `没有关票：${error.message}`, close: 'refused' }
     : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。`, close: 'unknown' };
@@ -46,7 +43,7 @@ function closeFailure(error: unknown): Failure {
 /** The host's two fixed reasons for a wait; any other shows as it comes. */
 const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
 
-/** Submits a ticket and says in a toast that it runs or queues; `approve`: a maintainer agrees to what an AI filed. */
+/** `approve`: a maintainer agrees to what an AI filed. */
 async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
   const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
   toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
@@ -54,18 +51,17 @@ async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
 
 export const toastClosed = (name: string) => toast(`${name} 已关票`);
 
-/** Closes a ticket its owner checked and says so in a toast. */
 async function sendClose(target: PrepTarget, name: string) {
   await prepRequest(target, 'close');
   toastClosed(name);
 }
 
-/** The close of a card in the 队列 tab; answers why the ticket is not closed, or nothing. */
+/** Answers why the ticket is not closed, or nothing. */
 export async function closeCard({ wi, slug, profile, workspace }: CardRow): Promise<Failure | undefined> {
   try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error); }
 }
 
-/** The submit of a card in the 队列 tab; answers why the ticket does not run, in one line, or nothing. */
+/** Answers in one line why the ticket does not run, or nothing. */
 export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<Failure | undefined> {
   try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval); } catch (error) {
     const { stage, error: message, detail } = submitFailure(error);
@@ -93,7 +89,7 @@ function useFocusBack(failed: boolean, item?: WorkRow) {
   return box;
 }
 
-/** A decision's failure: the friendly refusal, and the host's original words visible when they say more (e.g. a refused dependency edge). */
+/** The host's original words show when they say more than the friendly refusal (e.g. a refused dependency edge). */
 function PrepFailure({ state }: { state: Partial<Failure> }) {
   if (!state.error) return null;
   const original = state.detail && state.detail.trim() !== state.error.trim() ? state.detail : undefined;
@@ -113,7 +109,6 @@ function Brief({ brief, title }: { brief?: TicketBrief; title: string }) {
   </div>;
 }
 
-/** A plan review as written: its conclusion, what to change, or the owner's words for no review. */
 function Review({ review }: { review: TicketReview }) {
   const label = review.verdict === 'waived' ? '没有审查' : review.verdict === 'pass' ? '审查结论' : '审查没过，要改的点';
   return <section className="work-prep-review" aria-label={label}>
@@ -122,10 +117,7 @@ function Review({ review }: { review: TicketReview }) {
   </section>;
 }
 
-/**
- * The AIHub's comment on a ticket it sent back because a predecessor failed (its opening words are the AIHub's
- * cascadeComment); a later review of the ticket has dealt with it.
- */
+/** The opening words are the AIHub's cascadeComment; a later review of the ticket has dealt with it. */
 function predecessorComment(item: WorkRow): string | undefined {
   const comments = item.comments ?? [];
   const at = comments.findLastIndex(({ body }) => /^前置票 .*不会再完成/.test(body));
@@ -133,12 +125,9 @@ function predecessorComment(item: WorkRow): string | undefined {
 }
 
 /**
- * What a ticket that does not run asks of a person: a draft to be talked through, a reviewed ticket to be
- * confirmed (one click confirms and submits, a maintainer's approval included), a ready one that nothing holds to be
- * run, one whose start failed to be retried; a ready or queued one that waits says what for, and one that is done and
- * only waits for its owner's check is closed from here. One component through them all, so a refusal stays readable
- * when the ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every
- * answer, so the page reads the ticket again.
+ * What a ticket that does not run asks of a person. One component through every state, so a refusal stays readable when the
+ * ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every answer, so the page reads the
+ * ticket again.
  */
 export function PrepDecision({ item, workspace, chat, onDecided }: {
   item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: () => void;
@@ -231,7 +220,6 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   </div>;
 }
 
-/** A version ticket's release confirmation: one click sends it, a refusal shows under the button. */
 function ReadyButton({ target, label, sendingLabel, done, onReady }: {
   target: PrepTarget; label: string; sendingLabel: string; done: string; onReady: () => void;
 }) {
@@ -256,8 +244,8 @@ function ReadyButton({ target, label, sendingLabel, done, onReady }: {
 }
 
 /**
- * A version ticket the release gate handed over (needs_owner): its confirmation is a maintainer's release
- * confirmation — the host judges the gate again, then binds the release lane and makes the ticket ready in one write.
+ * A version ticket the release gate handed over: the host judges the gate again, then binds the release lane and makes
+ * the ticket ready in one write.
  */
 export function ReleaseDecision({ wi, profile, workspace, version, onDecided }: {
   wi: string; profile: string; workspace?: string; version: string; onDecided: () => void;

@@ -13,20 +13,17 @@ import './run-view.css';
 import './step-flyout.css';
 
 export type StepFlyoutProps = {
-  /** The step as runSteps gives it; another one swaps the content of the open flyout. */
+  /** Another step swaps the content of the open flyout. */
   step: RunStepView;
   /** The step's `run` in the lane header: `session`, or `tool:…` for one the program runs. */
   run: string;
   ledger: readonly LedgerEntry[];
-  /** The run stopped on this step and waits for its owner. */
   waiting?: boolean;
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
-  /** The step's 「下一轮」 button (StepSettings); a run that ended has none. */
+  /** A run that ended has none. */
   settings?: ReactNode;
-  /** Renders a step session by id, read-only. */
   renderStep: RenderStep;
-  /** The panel the flyout stands beside; a phone's covers the screen. */
   anchor: RefObject<HTMLElement | null>;
   phone: boolean;
   /** The step's cell in the strip: it takes the focus back after ✕ or Esc. */
@@ -38,7 +35,6 @@ const stateText: Record<RunStepView['state'], string> = {
   pending: '还没开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '停下',
 };
 
-/** One step's session and settings, over the page beside the panel (a desktop) or the whole screen (a phone, modal). */
 export function StepFlyout({ step, run, ledger, waiting = false, labels, catalogs, settings, renderStep, anchor, phone, opener, onClose }: StepFlyoutProps) {
   const box = useRef<HTMLDialogElement>(null);
   const latest = useRef(opener);

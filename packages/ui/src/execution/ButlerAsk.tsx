@@ -5,25 +5,19 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import type { ButlerPending } from './butler-client.ts';
 
-/**
- * The work-item display vocabulary (ui/workitem's labels: stepLabel, WorkStatus, candidateLabel), injected by the
- * desktop's composition layer. ui-execution cannot depend on ui-workitem, so the panels that show a work item's steps
- * and status receive the words and the badge as props (arch.tsv).
- */
+/** ui/workitem's labels, injected by the desktop's composition: ui-execution cannot depend on ui-workitem (arch.tsv). */
 export type WorkLabels = {
   stepLabel: (name: string) => string;
   workStatus: (props: { value: string }) => ReactNode;
   candidateLabel: (value: string, catalogs?: SettingsHarnessCatalogs) => string;
 };
 
-/** The clock of the panels' time stamps, 14:03. */
 const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
 /**
- * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
- * 已读. An answered one is one line, the owner's words. `alone`: the ticket has no conversation to
- * answer in, so a question with options takes written words here too. `inline`: it stands in the conversation, whose
- * composer takes the written words; 已读 is left out while the ticket is `stopped`, which reading alone does not end.
+ * `alone`: the ticket has no conversation to answer in, so a question with options takes written words here too.
+ * `inline`: it stands in the conversation, whose composer takes the written words; 已读 is left out while the ticket is
+ * `stopped`, which reading alone does not end.
  */
 export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, inline, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
@@ -47,7 +41,7 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
   const box = useRef<HTMLElement>(null);
   // Its button is gone once it is answered; the focus stays with the question.
   useEffect(() => { if (inline && reply !== undefined && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); },
-    [reply]); // eslint-disable-line react-hooks/exhaustive-deps
+    [reply]);
   return <article ref={box} className="butler-ask" data-inline={inline ? '' : undefined} data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
     tabIndex={inline || answered === undefined ? -1 : undefined} aria-label={`${reply === undefined ? '待你确认' : '已回答'}：${item.title}`}>
     {reply !== undefined ? <p title={reply}>已回答：{reply}</p> : <>

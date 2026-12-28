@@ -19,7 +19,7 @@ import './run-pane.css';
 
 export type ButlerRead = { view?: ButlerView; error?: string; reload: () => void };
 
-/** The projects of this host and their butlers' questions, read while connected: the 运行态 button and the panel share one read. */
+/** The 运行态 button and the panel share one read. */
 export function useButlers(connected: boolean): ButlerRead {
   const [read, setRead] = useState<{ view?: ButlerView; error?: string }>({});
   const [again, setAgain] = useState(0);
@@ -46,34 +46,25 @@ type Props = {
   opened?: number;
   onClose: () => void;
   butlers: ButlerRead;
-  /** The top bar's and panel's shared card read (useDesktop reads it once). */
+  /** The top bar's and the panel's one shared read. */
   cards: CardsRead;
   /** Open this work item once the cards are read. */
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
-  /** 「开聊」 and 「再聊聊」 of a ticket's card. */
   onChat?: OpenTicketChat;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
-  /** The host's connected-model catalogs, which name a step's model. */
   catalogs?: SettingsHarnessCatalogs;
-  /** The per-step dispatch settings hook (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
+  /** ui/workspace's StepSettings, injected: ui-execution cannot depend on ui-workspace. */
   useSettings?: RunSettingsHook;
-  /** The ticket butler's session renderer and connection, injected by the shell. */
   ticketButler?: RunTicketButler;
   closeIcon: ReactNode;
   onOpenAIHubSettings?: () => void;
   onOpenProjectSettings?: (cell: string, project: string) => void;
-  /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
   labels: WorkLabels;
-  /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
   renderStep: RenderStep;
 };
 
-/**
- * 「运行态」: the running tickets as cards, under them the conversation of the one chosen; a phone shows the cards, then
- * the conversation as a page of its own. 「队列」: the tickets that have not started. A project tab filters the cards of both.
- */
 export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, catalogs, useSettings,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
@@ -118,7 +109,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   useEffect(() => {
     if (open && row && group.current.key === row.key && group.current.value === 'waiting' && row.group === 'running') toast(`${cardRef(row)} 已转到「运行中」`);
     group.current = { key: row?.key, value: row?.group };
-  }, [row?.key, row?.group]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [row?.key, row?.group]);
 
   function goTo(next: 'run' | 'queue') {
     placed.current = true;
@@ -135,7 +126,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   useLayoutEffect(() => { placed.current = false; }, [opened]);
   useLayoutEffect(() => {
     if (open && counted && !placed.current && !focusRequest) goTo(!groups.waiting.length && groups.queueAsks ? 'queue' : 'run');
-  }, [open, opened, counted, focusRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, opened, counted, focusRequest]);
 
   const matchesProject = (profile: string, name: string) => !project || `${profile}/${name}` === project;
   const lines = {
@@ -165,7 +156,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     onFocusDone?.();
     const found = cardOf(focusRequest.wi);
     if (found) show(found);
-  }, [open, focusRequest, cards.loading, cards.rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, focusRequest, cards.loading, cards.rows]);
 
   const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);
   function openCard(item: CardRow) {
@@ -178,10 +169,9 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     setChosen({ key: item.key, own: true });
     setInside(phone);
   }
-  /** The ticket's card (`ref`: its wi_ ID or slug, `of`: whose, where two AIHubs may share it). */
+  /** `ref`: its wi_ ID or slug; `of`: whose, where two AIHubs may share it. */
   const cardOf = (ref: string, of?: ButlerRow) => cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
     && (!of || (item.profile === of.cell && item.project === of.project)));
-  /** Goes to a ticket's card in the tab that has it. */
   function show(found: CardRow) {
     goTo(found.group === 'queue' ? 'queue' : 'run');
     if (!matchesProject(found.profile, found.project)) setProject('');
@@ -210,7 +200,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     aria-pressed={value === project} onClick={() => setProject(value)}>{name} <small>{count}</small></button>;
   const nameOf = (item: ButlerRow) => projects.filter(other => other.project === item.project).length > 1 ? `${item.project} · ${item.cell}` : item.project;
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
-  /** The project filter of one tab, `keys` the project of each of its cards, and under it the projects whose tickets cannot start. */
+  /** `keys`: the project of each of the tab's cards. */
   const chips = (keys: readonly string[]) => <>
     {(keys.length > 0 || broken.length > 0) && <div className="run-project-tabs" role="group" aria-label="按项目筛选卡片">
       {chip('', '全部', keys.length)}

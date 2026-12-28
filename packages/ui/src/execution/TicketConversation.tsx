@@ -22,9 +22,7 @@ type StepParts = {
   labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; useSettings?: RunSettingsHook;
   renderStep: RenderStep;
   phone: boolean;
-  /** The panel the step's flyout stands beside. */
   panel: RefObject<HTMLElement | null>;
-  /** The step whose flyout is open. */
   step?: string; onStep: (step?: string) => void;
 };
 
@@ -36,7 +34,6 @@ export const stepCell = (root: HTMLElement | null, step: string) =>
 const stateWords: Record<RunStepView['state'], string> = { pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '停下' };
 const stateIcons: Record<RunStepView['state'], string> = { pending: '', running: '', done: '✓', skipped: '–', stopped: '!' };
 
-/** The run's steps in one row; a press opens that step's flyout, another one closes it. */
 function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderStep, phone, panel, step: shown, onStep }: StepParts & {
   snapshot: RunSnapshot; wi: string; profile: string;
 }) {
@@ -47,7 +44,7 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
   useLayoutEffect(() => {
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
   const open = view.steps.find(step => step.id === shown), openRun = snapshot.header.steps.find(step => step.id === shown)?.run;
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
@@ -71,7 +68,7 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
   </>;
 }
 
-/** The questions put to the owner, after the last message: of an answered one the owner's words, where it stood. */
+/** An answered question shows the owner's words where it stood. */
 function Asks({ answers, labels, alone, reveal, onSpeak }: {
   answers: Answers; labels: WorkLabels; alone: boolean;
   /** Bring the first open question into view once: the ticket was just opened with it. */
@@ -93,15 +90,10 @@ function Asks({ answers, labels, alone, reveal, onSpeak }: {
   </div>;
 }
 
-/**
- * One ticket under the cards: its title, its steps and its butler's conversation, where its questions are answered. It
- * is keyed by the ticket alone, so what is typed and read in it stands whatever the cards above it do.
- */
+/** Keyed by the ticket alone, so what is typed and read in it stands whatever the cards above it do. */
 export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkItem, ticketButler, ...steps }: StepParts & {
   row: CardRow; asks: readonly ButlerPending[];
-  /** The owner answered or retried: the questions and the cards are read again. */
   onAnswered: () => void;
-  /** A phone's way back to the cards. */
   onBack?: () => void;
   onOpenWorkItem?: (wi: string) => void;
   ticketButler?: RunTicketButler;
@@ -113,7 +105,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   const butler = useTicketButler(profile, project, wi, ticketButler);
   const answers = useAnswers({ wi, asks, snapshot, onAnswered });
   const reveal = useRef(asks.length > 0);
-  useEffect(() => { if (onBack) root.current?.querySelector<HTMLElement>('.run-conv-back')?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (onBack) root.current?.querySelector<HTMLElement>('.run-conv-back')?.focus(); }, []);
 
   const { running, target, session, sessionError } = butler;
   const down = running?.state === 'stopped' || running?.state === 'no-model';

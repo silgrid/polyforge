@@ -5,7 +5,7 @@ import { InlineField } from '@polyforge/ui/kit/components';
 import { SettingRow, SettingsSection, SettingBlock } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 
-/** 票管家换会话: the host's one handover threshold for all its ticket butlers, a row of 主机 › 运行; a phone's 「自动运行」 section under an AIHub. */
+/** One threshold of the host for all its ticket butlers. */
 export function SettingsButler({ connected = true }: { connected?: boolean }) {
   const phone = usePhone();
   const [read, setRead] = useState<{ threshold?: number; error?: string }>();

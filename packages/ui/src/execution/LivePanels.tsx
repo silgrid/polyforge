@@ -7,7 +7,7 @@ import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 export type RunProps = RunViewProps;
 type ReadRun = (hub: string, wi: string, signal: AbortSignal) => Promise<RunSnapshot | undefined>;
 
-/** A ticket's run on this host, read again when it changes; a failed re-read keeps what was read, with the reason. */
+/** A failed re-read keeps what was read, with the reason. */
 export function useRun(hub: string, wi: string, read: ReadRun): { known: boolean; snapshot?: RunSnapshot; error: string } {
   const [state, setState] = useState<{ wi: string; snapshot?: RunSnapshot }>();
   const [error, report] = useState('');

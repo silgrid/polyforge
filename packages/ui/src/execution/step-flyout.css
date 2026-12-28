@@ -1,4 +1,3 @@
-/* One step's session and settings: beside the panel on a desktop, over the whole screen on a phone. */
 .step-flyout { position: fixed; z-index: 30; inset: auto; box-sizing: border-box; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
   overflow: hidden; border: var(--hair) solid var(--line); border-radius: var(--r12); background: var(--surface); color: var(--text);
   box-shadow: var(--desktop-dialog-shadow); font-size: calc(14px * var(--pf-ui-scale, 1)); }
@@ -39,7 +38,7 @@
 .step-flyout[data-phone] .step-flyout-head .run-icon-button { width: var(--phone-button); height: var(--phone-button); }
 .step-flyout[data-phone] .step-flyout-facts { order: 1; flex: 1 0 100%; }
 .step-flyout[data-phone] .step-flyout-model { padding-inline-end: 10px; }
-/* 本轮 and 下一轮 in two columns, one line each: the button's frame stands out to the left, so its text starts where the line above does. */
+/* 本轮 and 下一轮 in two columns: the button's frame stands out to the left, so its text starts where the line above does. */
 .step-flyout[data-phone] .step-flyout-used { order: -1; display: grid; flex: 1 1 0; grid-template-columns: 3.2em minmax(0, 1fr); column-gap: 6px; }
 .step-flyout[data-phone] .step-flyout-used > b { overflow: hidden; text-overflow: ellipsis; }
 .step-flyout[data-phone] .step-flyout-model > .run-step-settings-section { flex: 1 0 100%; }
