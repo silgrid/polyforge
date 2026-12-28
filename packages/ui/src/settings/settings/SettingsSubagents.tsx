@@ -16,7 +16,7 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { issue?, harnesses: { pi, claude }, types };
+ * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { harnesses: { pi, claude }, types };
  * POST { harness, field, value: string } → the same snapshot plus `saved`. Claude Code's limit is Claude's own 20 when
  * empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the definition's model. A Claude
  * subagent never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
@@ -31,7 +31,7 @@ type Subagents = {
   limit: { value: number | null; min: number; max: number; default?: number; native?: number };
   model: { value: string; options: SettingsChoice[]; effective: Effective; chainIssue?: string };
 };
-export type SubagentSnapshot = { issue?: string; harnesses: { pi: Subagents; claude: Subagents }; types?: SubagentTypes };
+export type SubagentSnapshot = { harnesses: { pi: Subagents; claude: Subagents }; types?: SubagentTypes };
 type Field = 'enabled' | 'limit' | 'model';
 
 const path = '/api/settings/subagents';
@@ -87,16 +87,14 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
     return () => controller.abort();
   }, [active, revision, lost]);
   const snapshot = load?.snapshot;
-  // Read only: disconnected, or the host says why (an outdated app or image), once atop the tab.
-  const readOnly = disabled || Boolean(snapshot?.issue);
   const { state } = installationState(props.harnessSetup, harness);
   const label = harnessLabel(harness);
   const blocked = !state && props.harnessSetup?.loading ? '正在检查安装状态…'
     : state && state !== 'ready' ? `安装 ${label} 后可设置子代理` : undefined;
-  const save = readOnly ? undefined : async (field: Field, value: string) => {
+  const save = disabled ? undefined : async (field: Field, value: string) => {
     setLoad({ snapshot: await saveSubagentSetting(harness, field, value) });
   };
-  const saveType = readOnly || phone ? undefined : async (input: Record<string, unknown>) => {
+  const saveType = disabled || phone ? undefined : async (input: Record<string, unknown>) => {
     setLoad({ snapshot: await saveSubagentType(input) });
   };
   return <>
@@ -106,7 +104,6 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
           {load.error && <SettingBlock>
             <ReadState error="无法读取子代理设置。" detail={load.error} onRetry={() => setRevision(value => value + 1)} />
           </SettingBlock>}
-          {snapshot?.issue && <SettingBlock><p className="pf-settings-muted" role="note">{snapshot.issue}</p></SettingBlock>}
           {snapshot && (blocked ? <SettingBlock><Empty>{blocked}</Empty></SettingBlock>
             : <SubagentsSection harness={harness === 'pi' ? 'pi' : 'claude'} snapshot={snapshot} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
         </>}

@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
-import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
-import { useWorkstationConnections } from '@polyforge/ui/settings/read';
+import { SettingsView } from '../src/renderer/SettingsView.tsx';
+import { useWorkstationConnections, useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import '../src/renderer/style.css';
 

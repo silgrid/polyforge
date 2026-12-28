@@ -19,7 +19,7 @@ import type { ComposerState } from '@polyforge/ui/session/pane';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
-import { useWorkstationSettings } from './SettingsView.tsx';
+import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { reloadPlace, useReloadPlace } from './reload-place.ts';
 import type { CenterPage } from './reload-place.ts';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';

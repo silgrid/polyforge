@@ -10,7 +10,7 @@ import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 
 type DispatchSettings = Pick<ReturnType<typeof useWorkstationSettings>, 'harnessCatalogs' | 'settingsLoading' | 'settingsError' | 'onRefreshSettings'>;
 
-const workLabels: WorkLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
+export const workLabels: WorkLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 
 /** Undefined without a scope (another machine's). */
 export function useDispatchModelsOf(settings: DispatchSettings, scope: string | undefined): StepModels | undefined {

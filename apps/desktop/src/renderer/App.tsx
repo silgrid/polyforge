@@ -13,8 +13,7 @@ import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
 import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RenderStep, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from './lanes.ts';
-import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
-import { useDispatchModels, useDispatchModelsOf, useJobRunSettings, WorkExecution } from './pages/work-execution.tsx';
+import { useDispatchModels, useDispatchModelsOf, useJobRunSettings, WorkExecution, workLabels } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
@@ -56,8 +55,6 @@ import { Icon } from './pages/ShellIcon.tsx';
 // Views fetched when first shown (lazy-view.tsx). The conversations, the composer and the session list stay in the main
 // script, as do the panels mounted with it (工单, 团队消息, the 终端's frame).
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
-/** ui/execution cannot import ui/workitem's vocabulary, so the panels receive it. */
-const workLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 const workflowSessionTitle = '工作流编辑会话';
 function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
   const serial = useRef(0);
