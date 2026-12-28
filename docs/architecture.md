@@ -540,7 +540,7 @@ before acknowledging the source.
 What ships: the host Bundle — `bin/pf`, the station and the Go AIHub
 binary (`station/aihub/aihub`) the launcher runs as the built-in AIHub —
 and the shared team AIHub, the Go AIHub image deployed through
-`.polyforge/deploy.sh`. Follow the [release order](reference/release.md).
+`.polyforge/deploy.sh`. Follow the [release order](reference/release.md#the-shared-aihub).
 
 ## The design docs — a recommended reading order
 

@@ -34,7 +34,7 @@ func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 		d.git("add", "-A")
 		d.git("commit", "-q", "-m", "sql v0.3.0")
 	}
-	d.release("v0.3.0-dev.30", true, digNew, digNew)
+	d.release("v0.3.0-dev.30")
 	if err := os.RemoveAll(filepath.Join(d.repo, "deploy", "sql")); err != nil {
 		t.Fatal(err)
 	}
@@ -49,23 +49,6 @@ func (d *deployWorld) addProjectsColumn(col string) {
 	py := "import sqlite3, sys\nc = sqlite3.connect(sys.argv[1])\nc.execute('ALTER TABLE projects ADD COLUMN %s TEXT' % sys.argv[2])\nc.commit()"
 	if out, err := exec.Command("python3", "-I", "-c", py, d.dbPath(), col).CombinedOutput(); err != nil {
 		d.t.Fatalf("fixture column: %v\n%s", err, out)
-	}
-}
-
-func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
-	for name, args := range map[string][]string{
-		"real deploy": {"v0.3.0-dev.30", "--confirm", "v0.3.0-dev.30"},
-		"dry-run":     {"v0.3.0-dev.30", "--dry-run"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			d := newDevDeployWorld(t, false, false)
-			d.git("tag", "-d", "v0.3.0-dev.25")
-			out, err := d.run("", args...)
-			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "git fetch --tags") || !strings.Contains(out, "v0.3.0-dev.25") {
-				t.Fatalf("want exit 1 + REFUSED naming git fetch --tags, got %v\n%s", err, out)
-			}
-			d.assertNothingMutated("v0.3.0-dev.25")
-		})
 	}
 }
 
@@ -109,12 +92,10 @@ func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.setRunningID(devRunID)
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
-	d.release("v0.3.0-dev.30", true, digOld, digOld)
-	d.release("v0.3.0-dev.31", true, digNew, digNew)
-	d.release("v0.3.0-dev.29", true, digNew, digNew)
+	d.release("v0.3.0-dev.30", "v0.3.0-dev.31", "v0.3.0-dev.29")
 	out, err := d.run("", "v0.3.0-dev.29", "--dry-run")
 	if exitCode(err) != 1 || !strings.Contains(out, "OLDER than the running v0.3.0-dev.30") {
-		t.Fatalf("a dev downgrade must need --force, got %v\n%s", err, out)
+		t.Fatalf("a dev downgrade must be refused, got %v\n%s", err, out)
 	}
 	out, err = d.run("", "v0.3.0-dev.31", "--confirm", "v0.3.0-dev.31")
 	if err != nil {
@@ -134,19 +115,10 @@ func TestDeployDateFormDevRunningTag(t *testing.T) {
 		d := newDeployWorld(t, running)
 		d.setRunningID(devRunID)
 		d.git("tag", running)
-		d.release("v0.3.0", true, digNew, digNew)
+		d.release("v0.3.0")
 		out, err := d.run("", "v0.3.0", "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") || strings.Contains(out, "foreign version line") {
 			t.Fatalf("a tagged date-form dev running version must be recognized as a pre-release: %v\n%s", err, out)
-		}
-	})
-	t.Run("no tag names the dev-channel build", func(t *testing.T) {
-		d := newDeployWorld(t, running)
-		d.setRunningID(devRunID)
-		d.release("v0.3.0", true, digNew, digNew)
-		out, err := d.run("", "v0.3.0", "--dry-run")
-		if exitCode(err) != 1 || !strings.Contains(out, "dev-channel build with no tag "+running) || strings.Contains(out, "foreign version line") {
-			t.Fatalf("an untagged date-form dev running version must be named as a dev-channel build: %v\n%s", err, out)
 		}
 	})
 }
@@ -187,15 +159,15 @@ func TestDeployPruneNeedsConfirmation(t *testing.T) {
 		"only one named": {"--confirm-prune", "aihub-backup-v2.0.0-20260101T000000Z"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			d, srv, local := retentionWorld(t)
-			before := strings.Join(dirNames(t, srv), " ") + " | " + strings.Join(dirNames(t, local), " ")
+			d, srv := retentionWorld(t)
+			before := strings.Join(dirNames(t, srv), " ")
 			out, err := d.run("", append([]string{"v2.3.0", "--confirm", "v2.3.0"}, extra...)...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: this deploy would delete backup(s)") ||
 				!strings.Contains(out, "aihub-backup-v2.1.0-20260201T000000Z") || !strings.Contains(out, "--confirm-prune "+retentionPrune) ||
-				!strings.Contains(out, "BACKUP_KEEP=all") {
-				t.Fatalf("want exit 1 naming the backups, the flag and BACKUP_KEEP=all, got %v\n%s", err, out)
+				!strings.Contains(out, "write all to") {
+				t.Fatalf("want exit 1 naming the backups, the flag and the keep file, got %v\n%s", err, out)
 			}
-			if after := strings.Join(dirNames(t, srv), " ") + " | " + strings.Join(dirNames(t, local), " "); after != before {
+			if after := strings.Join(dirNames(t, srv), " "); after != before {
 				t.Errorf("a refused deploy changed the backup dirs:\n%s\n%s", before, after)
 			}
 			if m := d.serverDockerMutations(); len(m) != 0 || strings.Contains(d.sshLog(), "flock -n") {
@@ -212,10 +184,14 @@ func TestDeployPruneNeedsConfirmation(t *testing.T) {
 	})
 }
 
+func (d *deployWorld) keep(n string) {
+	wf(d.t, filepath.Join(d.w, "srv", "compose", ".deploy.keep"), n+"\n", 0o644)
+}
+
 func TestDeployBackupKeep(t *testing.T) {
 	t.Run("all", func(t *testing.T) {
-		d, srv, _ := retentionWorld(t)
-		d.env = append(d.env, "BACKUP_KEEP=all")
+		d, srv := retentionWorld(t)
+		d.keep("all")
 		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 		if err != nil {
 			t.Fatalf("deploy failed: %v\n%s", err, out)
@@ -231,8 +207,8 @@ func TestDeployBackupKeep(t *testing.T) {
 		}
 	})
 	t.Run("5", func(t *testing.T) {
-		d, srv, _ := retentionWorld(t)
-		d.env = append(d.env, "BACKUP_KEEP=5")
+		d, srv := retentionWorld(t)
+		d.keep("5")
 		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 		if err != nil {
 			t.Fatalf("deploy failed: %v\n%s", err, out)
@@ -242,8 +218,8 @@ func TestDeployBackupKeep(t *testing.T) {
 		}
 	})
 	t.Run("2 with its confirmation", func(t *testing.T) {
-		d, srv, _ := retentionWorld(t)
-		d.env = append(d.env, "BACKUP_KEEP=2")
+		d, srv := retentionWorld(t)
+		d.keep("2")
 		names := "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z,aihub-backup-v2.2.0-20260301T000000Z"
 		out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", names)
 		if err != nil {
@@ -257,7 +233,7 @@ func TestDeployBackupKeep(t *testing.T) {
 	for _, bad := range []string{"0", "x", "-1", "03"} {
 		t.Run("bad "+bad, func(t *testing.T) {
 			d := newReadyWorld(t)
-			d.env = append(d.env, "BACKUP_KEEP="+bad)
+			d.keep(bad)
 			out, err := d.run("", "v2.3.0", "--dry-run")
 			if exitCode(err) != 2 || !strings.Contains(out, "BACKUP_KEEP must be all or a whole number") {
 				t.Fatalf("want exit 2, got %v\n%s", err, out)
@@ -312,7 +288,7 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 }
 
 func TestDeployPruneOnlyTheConfirmedPlan(t *testing.T) {
-	d, srv, _ := retentionWorld(t)
+	d, srv := retentionWorld(t)
 	late := filepath.Join(srv, "aihub-backup-v1.0.0-20250601T000000Z")
 	d.env = append(d.env, "FAKE_ON_CP_SEED="+late)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)

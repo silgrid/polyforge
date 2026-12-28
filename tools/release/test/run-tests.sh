@@ -460,7 +460,7 @@ eq 'dev_selected_series：首轮线上没有 aihub manifest → aihub' 'aihub' d
 : > "$DS/ver/polyforge-aihub-0.3.0-dev.20261217.8-amd64.json"
 no 'dev_input_version：AIHub 文件版本不一致拒绝' dev_input_version "$DS/ver"
 ok 'deploy.sh：VORD_AWK 日期式正则不用 {8}' bash -c '! grep -Fq "dev\\.[0-9]{8}" "$1" && grep -Fq "dev\\.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]" "$1"' _ "$REPO/.polyforge/deploy.sh"
-ok 'dev_publish_aihub：识别 plan 里的 AIHub 指针（两架构任一）' bash -c '. "$1"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/aihub/arm64/manifest.json\":\"x\"}}" > "$2/a.json"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/mac/manifest.json\":\"x\"}}" > "$2/m.json"; dev_publish_aihub "$2/a.json" && ! dev_publish_aihub "$2/m.json"' _ "$LIB/common.sh" "$T"
+ok 'publishes_aihub：识别 plan 里的 AIHub 指针（两架构任一）' bash -c '. "$1"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/aihub/arm64/manifest.json\":\"x\"}}" > "$2/a.json"; printf "%s\n" "{\"pointers\":{\"dl/channels/dev/mac/manifest.json\":\"x\"}}" > "$2/m.json"; publishes_aihub "$2/a.json" && ! publishes_aihub "$2/m.json"' _ "$LIB/common.sh" "$T"
 latest_series() {
   local ch s
   for ch in release rc dev test; do
