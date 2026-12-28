@@ -1375,6 +1375,17 @@ test('image prompts accept a valid image alone and reject invalid or oversized i
   } finally { await events.close(); }
 });
 
+test('pictures that together make a message too large are refused in words the owner reads', { timeout: 10_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create('pi', workspace);
+  const images = Array(3).fill({ type: 'image', mimeType: 'image/png', data: 'A'.repeat(2_796_200) });
+  const refused = await postAgent(raw, id, await stationCookie(raw), { type: 'prompt', message: '', images });
+  assert.equal(refused.status, 413);
+  assert.deepEqual(await jsonOf(refused), { error: '消息太大，请减少图片后再发。', accepted: false });
+});
+
 test('The page client exercises both harnesses without starting one on create, list, history, lease or SSE', { timeout: 10_000 }, async t => {
   const { config, workspace } = await setup(t);
   const pi = fakeAdapter();

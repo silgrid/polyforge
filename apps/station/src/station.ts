@@ -927,7 +927,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       return json(res, 200, { success: true, ...host.status() });
     }
     const input = await readJson(req, maxSessionCommandBytes).catch((error: unknown) => {
-      if (error instanceof HttpError) throw new HttpError(error.status, error.message, { accepted: false });
+      if (error instanceof HttpError) throw new HttpError(error.status, error.status === 413 ? '消息太大，请减少图片后再发。' : error.message, { accepted: false });
       throw error;
     });
     authorizeRequest(token);
