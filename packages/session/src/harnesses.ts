@@ -33,14 +33,12 @@ export const minimumHarnessVersions: Readonly<Record<Harness, string>> = { pi: '
 export { minimumAgyVersion };
 export type { AgyInstallInput, AgyInstallResult, AgyInstaller };
 const antigravityId = 'antigravity' as const;
-const agyCommand = 'agy' as const;
 export type AntigravitySource = 'managed' | 'external';
-export type AntigravityRow = {
-  id: typeof antigravityId; command: typeof agyCommand;
-  state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; source?: AntigravitySource;
-  error?: string; detail?: string; updateStatus?: UpdateResult['updateStatus'] | 'updating'; startedAt?: number;
-  progress?: { received: number; total?: number };
-};
+/** `startedAt`: when an install or update in progress began (epoch ms). `command`, `source`, `progress`: Antigravity's only. */
+type Row = { id: Harness; command?: string; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string;
+  source?: AntigravitySource; error?: string; detail?: string; updateStatus?: UpdateResult['updateStatus'] | 'updating';
+  progress?: { received: number; total?: number }; startedAt?: number };
+export type AntigravityRow = Row;
 /** Any other choice is an https address of the owner's. */
 export const npmRegistries = { npmmirror: 'https://registry.npmmirror.com/', npmjs: 'https://registry.npmjs.org/' } as const;
 const registryFile = 'harness-registry.json';
@@ -174,9 +172,6 @@ function foreignInstall(id: string, path = `~/.local/bin/${id}`): string {
 }
 
 type HarnessExecutable = (id: Harness) => string | undefined;
-/** `startedAt`: when an install or update in progress began (epoch ms), for the page's elapsed time. */
-type Row = { id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
-  updateStatus?: UpdateResult['updateStatus'] | 'updating'; startedAt?: number };
 type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?: string; detail?: string };
 export type HarnessNodeView = HarnessNode & { requirements: { harness: Harness; range: string; ok?: boolean }[] };
 /** `spec`: `<name>@<version>`; `scratch` holds npm's cache and config. */
@@ -184,12 +179,18 @@ type Installer = (target: { spec: string; registry: string; npm: string; path: s
   scratch: string, signal: AbortSignal) => Promise<void>;
 type Release = { version: string; engines?: string };
 
-const releaseMajor: Partial<Readonly<Record<Harness, string>>> = { pi: '1', claude: '2' };
+/**
+ * How a harness reports its version, and which reported ones are releases of it (Pi 1.x, Claude Code 2.x): an older one
+ * than the minimum is reported as such, anything else is no harness.
+ */
+const versionRules: Readonly<Record<Harness, { args: readonly string[]; reply: RegExp; release: RegExp }>> = {
+  pi: { args: ['--offline', '--version'], reply: /^(\d+\.\d+\.\d+)$/, release: /^1(\.(0|[1-9]\d{0,3})){2}$/ },
+  claude: { args: ['--version'], reply: /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/, release: /^2(\.(0|[1-9]\d{0,3})){2}$/ },
+  antigravity: { args: ['--version'], reply: /^(?:agy\s+)?(\d+\.\d+\.\d+)(?=\s|$)/m, release: /^\d+\.\d+\.\d+$/ },
+};
 
 function releaseVersion(id: Harness, version: unknown): version is string {
-  const major = releaseMajor[id];
-  if (!major || typeof version !== 'string') return false;
-  return new RegExp(`^${major}\\.(0|[1-9]\\d{0,3})\\.(0|[1-9]\\d{0,3})$`).test(version);
+  return typeof version === 'string' && versionRules[id].release.test(version);
 }
 
 function supportedVersion(id: Harness, version: unknown): version is string {
@@ -266,66 +267,26 @@ function cleanEnv(home: string, path = toolPath()): NodeJS.ProcessEnv {
     DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
 }
 
-function versionArgs(id: Harness): readonly string[] {
-  switch (id) {
-    case 'pi': return ['--offline', '--version'];
-    case 'claude': return ['--version'];
-    case 'antigravity': return ['--version'];
-    default: {
-      const unhandled: never = id;
-      throw new Error(`Unsupported harness: ${String(unhandled)}`);
-    }
-  }
-}
 type VersionReply = { stdout: string } | { error: unknown };
 
 async function versionReply(id: Harness, bin: string, home: string, signal?: AbortSignal, timeoutMs = probeTimeoutMs,
   path = toolPath()): Promise<VersionReply> {
+  const env = cleanEnv(home, path);
   try {
-    return { stdout: (await run(bin, versionArgs(id), {
-      cwd: '/', env: cleanEnv(home, path), signal, timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL',
+    return { stdout: (await run(bin, versionRules[id].args, {
+      cwd: '/', env: id === antigravityId ? agyCommandEnv(env) : env, signal, timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL',
     })).stdout };
   } catch (error) { return { error }; }
 }
-
-async function agyVersionReply(bin: string, home: string, signal?: AbortSignal, timeoutMs = probeTimeoutMs,
-  path = toolPath()): Promise<VersionReply> {
-  try {
-    return { stdout: (await run(bin, ['--version'], {
-      cwd: '/', env: agyCommandEnv(cleanEnv(home, path)), signal, timeout: timeoutMs, maxBuffer: 4096, killSignal: 'SIGKILL',
-    })).stdout };
-  } catch (error) { return { error }; }
-}
-
-function replyAgyVersion(reply: VersionReply): string | undefined {
-  const text = 'stdout' in reply ? reply.stdout.trim() : '';
-  return /^(?:agy\s+)?(\d+\.\d+\.\d+)(?=\s|$)/m.exec(text)?.[1];
-}
-
-function supportedAgyVersion(version: unknown): version is string {
-  return typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) &&
-    compareVersions(version, minimumAgyVersion) >= 0;
-}
-
-const agyTooOld = (version: string) => `已安装的 Antigravity ${version} 低于最低支持版本 ${minimumAgyVersion}。`;
-const agyUnreported = 'Antigravity 的命令没有报告受支持的版本。';
 
 function replyVersion(id: Harness, reply: VersionReply): string | undefined {
-  const text = 'stdout' in reply ? reply.stdout.trim() : '';
-  let version: string | undefined;
-  switch (id) {
-    case 'pi': version = /^(\d+\.\d+\.\d+)$/.exec(text)?.[1]; break;
-    case 'claude': version = /^(\d+\.\d+\.\d+)(?: \(Claude Code\))?$/.exec(text)?.[1]; break;
-    case 'antigravity': version = /^(?:agy\s+)?(\d+\.\d+\.\d+)/.exec(text)?.[1]; break;
-    default: return undefined;
-  }
-  // A release older than the minimum is reported as such; anything else is no harness.
+  const version = 'stdout' in reply ? versionRules[id].reply.exec(reply.stdout.trim())?.[1] : undefined;
   return releaseVersion(id, version) ? version : undefined;
 }
 
 function probeFailure(id: Harness, version: string, reply: VersionReply, paths: readonly [string | undefined, string][],
   timeoutMs: number): Failure {
-  const command = `${id} ${versionArgs(id).join(' ')}`;
+  const command = `${id} ${versionRules[id].args.join(' ')}`;
   if ('stdout' in reply) {
     const said = redactedTail(reply.stdout, paths).replaceAll('\n', ' ').slice(0, 120);
     return { error: `装好的 ${labels[id]} 运行「${command}」报告的是「${said || '（空）'}」，不是 ${version}。`,
@@ -370,25 +331,7 @@ type ClaudeVersion = { version: string; error: string };
 
 /** The shorter is padded with zeros; an unparsable one is false (compareVersions reads a pre-release instead). */
 export function claudeVersionAtLeast(v: string, min: string): boolean {
-  const a = parseDotted(v);
-  const b = parseDotted(min);
-  if (!a || !b) return false;
-  for (let index = 0; index < Math.max(a.length, b.length); index++) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0);
-    if (difference !== 0) return difference > 0;
-  }
-  return true;
-}
-
-function parseDotted(v: string): number[] | undefined {
-  const out: number[] = [];
-  for (const part of v.split('.')) {
-    if (!/^[+-]?\d+$/.test(part)) return;
-    const n = Number(part);
-    if (n < 0 || !Number.isSafeInteger(n)) return;
-    out.push(n);
-  }
-  return out;
+  return [v, min].every(text => /^\d+(\.\d+)*$/.test(text)) && compareVersions(v, min) >= 0;
 }
 
 const setOrUnset = (v: string | undefined) => v ? 'set' : 'unset';
@@ -497,12 +440,8 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     probeTimeout?: number; env?: NodeJS.ProcessEnv; registeredWorkspaces?: () => readonly string[];
     agyInstaller?: AgyInstaller; homebrew?: string } = {}) {
   const prefix = join(home, '.local');
-  const jobs = new Map<Harness, { pending: Promise<void>; previousVersion?: string; startedAt: number }>();
-  type AgyJob = { pending: Promise<void>; previousVersion?: string; startedAt: number };
-  let agyJob: AgyJob | undefined;
-  let agyFailure: Failure | undefined;
-  let agyUpdate: UpdateResult | undefined;
-  let agyProgress: { received: number; total?: number } | undefined;
+  type Job = { pending: Promise<void>; previousVersion?: string; startedAt: number; progress?: Row['progress'] };
+  const jobs = new Map<Harness, Job>();
   let registry = savedRegistry(state);
   // By the binary's identity, so a replaced binary is probed anew. A running probe is shared by every caller; a `keep`t
   // answer also goes to later ones.
@@ -523,7 +462,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   const updates = new Map<Harness, UpdateResult>();
   const abort = new AbortController();
   const settled = new Set<() => void>();
-  const command = (id: Harness) => join(prefix, 'bin', id);
+  const command = (id: Harness) => join(prefix, 'bin', harnessFacts[id].command);
   // Session tools write inside registered workspaces; the harness they run must live outside them.
   const workspaceRoots = () => registeredWorkspaces ? registeredWorkspaces() : [workspace];
   const conflictOf = (path: string) => conflictingWorkspace(path, workspaceRoots());
@@ -533,14 +472,19 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (!isCandidateHarness(id)) return undefined;
     const override = overrideOf(id);
     if (override) return overrideExecutable(override);
-    if (id === antigravityId) return agyExecutable();
-    const bin = executableFile(command(id)) ?? homebrewClaude(id);
+    const other = elsewhere(id);
+    const bin = executableFile(command(id)) ?? (other && executableFile(other));
     return bin && separate() && !conflictOf(bin) ? bin : undefined;
   };
-  /** On a Mac, the Claude Code Homebrew or its npm installed, when nothing is at ~/.local/bin/claude. */
-  function homebrewClaude(id: Harness): string | undefined {
-    if (process.platform !== 'darwin' || id !== 'claude' || lstatSync(command(id), { throwIfNoEntry: false })) return undefined;
-    return executableFile(join(homebrew, id));
+  /**
+   * The command to use when nothing is at ~/.local/bin/<command>: Antigravity's from PATH and, on a Mac, the Claude Code
+   * Homebrew or its npm installed.
+   */
+  function elsewhere(id: Harness): string | undefined {
+    if (lstatSync(command(id), { throwIfNoEntry: false })) return;
+    if (id === antigravityId) return lookPathSync(harnessFacts[id].command, env.PATH ?? '') ?? undefined;
+    const brewed = join(homebrew, id);
+    return process.platform === 'darwin' && id === 'claude' && executableFile(brewed) ? brewed : undefined;
   }
 
   /** Changes whenever the executable is replaced, even in place: an update keeps the path but not the inode. */
@@ -559,35 +503,40 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       () => versionReply(id, bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(reply => replyVersion(id, reply)));
   }
 
+  /** Antigravity's rows name its command, which is not its id, and who installed it. */
+  const named = (id: Harness) => id === antigravityId ? { id, command: harnessFacts[id].command } : { id };
+  function sourceOf(id: Harness): Pick<Row, 'source'> {
+    if (id !== antigravityId) return {};
+    const override = overrideOf(id);
+    if (!override && agyInstaller?.owns(command(id))) return { source: 'managed' };
+    const found = override ? overrideExecutable(override) : lstatSync(command(id), { throwIfNoEntry: false }) || elsewhere(id);
+    return found ? { source: 'external' } : {};
+  }
+
   async function detected(id: Harness): Promise<Row> {
     const bin = executable(id);
     const version = bin ? await inspect(id, bin) : undefined;
-    if (supportedVersion(id, version)) return { id, state: 'ready', version };
-    const present = bin || overrideOf(id) || lstatSync(command(id), { throwIfNoEntry: false });
+    const row = { ...named(id), ...sourceOf(id) };
+    if (supportedVersion(id, version)) return { ...row, state: 'ready', version };
+    const present = bin || lstatSync(command(id), { throwIfNoEntry: false }) || (id === antigravityId ? elsewhere(id) : overrideOf(id));
     const failure = failures.get(id) ?? (version ? { error: tooOld(id, version) } : present ? { error: unavailable(id) } : undefined);
-    return failure ? { id, state: 'failed', ...failure } : { id, state: 'missing' };
+    return failure ? { ...row, state: 'failed', ...failure } : { ...row, state: 'missing' };
   }
 
   function installing(id: Harness): Row | undefined {
     const job = jobs.get(id);
     if (!job) return;
-    return job.previousVersion
-      ? { id, state: 'installing', version: job.previousVersion, updateStatus: 'updating', startedAt: job.startedAt }
-      : { id, state: 'installing', startedAt: job.startedAt };
+    return { ...named(id), state: 'installing', ...(job.previousVersion ? { version: job.previousVersion, updateStatus: 'updating' } : {}),
+      ...(job.progress ? { progress: job.progress } : {}), startedAt: job.startedAt };
   }
 
   /** The same probe as the snapshot's `ready`. Never rejects. */
   async function ready(id: Harness): Promise<boolean> {
-    if (id === antigravityId) {
-      const bin = agyExecutable();
-      return !!bin && supportedAgyVersion(await agyVersionOf(bin));
-    }
     const bin = executable(id);
     return !!bin && supportedVersion(id, await inspect(id, bin));
   }
 
   async function status(id: Harness): Promise<Row> {
-    if (id === antigravityId) return agyStatus() as unknown as Row;
     const active = installing(id);
     if (active) return active;
     const row = await detected(id);
@@ -634,21 +583,19 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }
   }
 
-  function jobFailure(label: string, action: '安装' | '更新', error: unknown): Failure {
+  function failed(id: Harness, action: '安装' | '更新', error: unknown): Failure {
     const failure = error instanceof StepFailure ? failureOf(error)
       : { error: `${action}时出错：${redactedTail(messageOf(error), [[home, '~']])}` };
-    console.error(`[harnesses] ${label} ${action}失败：${failure.error}${failure.detail ? `\n${failure.detail}` : ''}`);
+    console.error(`[harnesses] ${labels[id]} ${action}失败：${failure.error}${failure.detail ? `\n${failure.detail}` : ''}`);
     return failure;
   }
-  function failed(id: Harness, action: '安装' | '更新', error: unknown): Failure {
-    return jobFailure(labels[id], action, error);
-  }
 
-  /** Something at ~/.local/bin/<id> other than the link npm or this workstation makes there. */
+  /** Something at ~/.local/bin/<command> other than the link npm or this workstation makes there. */
   function foreign(id: Harness): boolean {
     const path = command(id);
     try {
       if (!lstatSync(path, { throwIfNoEntry: false })) return false;
+      if (id === antigravityId) return !agyInstaller?.owns(path);
       const pkg = packageFor(id);
       return !pkg || readlinkSync(path) !== linkTarget(pkg);
     } catch { return true; }
@@ -656,162 +603,64 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
 
   function unmanaged(id: Harness) {
     if (overrideOf(id)) return `This harness is set by ${overrideEnv[id]}; manage it outside the workstation.`;
-    if (foreign(id)) return foreignInstall(id);
-    if (homebrewClaude(id)) return foreignInstall(id, join(homebrew, id));
-  }
-
-  const agyCommandPath = () => join(prefix, 'bin', agyCommand);
-  function agySource(): AntigravitySource | undefined {
-    const override = overrideOf(antigravityId);
-    if (override) return overrideExecutable(override) ? 'external' : undefined;
-    const target = agyCommandPath();
-    if (agyInstaller?.owns(target)) return 'managed';
-    if (lstatSync(target, { throwIfNoEntry: false }) || lookPathSync(agyCommand, env.PATH ?? '') !== null) return 'external';
-    return undefined;
-  }
-  function agyExecutable(): string | undefined {
-    const override = overrideOf(antigravityId);
-    if (override) return overrideExecutable(override);
-    const target = agyCommandPath();
-    const direct = executableFile(target);
-    if (direct && separate() && !conflictOf(direct)) return direct;
-    if (lstatSync(target, { throwIfNoEntry: false })) return undefined;
-    const found = lookPathSync(agyCommand, env.PATH ?? '');
-    if (found === null) return undefined;
-    const bin = executableFile(found);
-    return bin && separate() && !conflictOf(bin) ? bin : undefined;
-  }
-  function agyRevision(bin: string): string | undefined {
-    try {
-      const info = statSync(bin, { bigint: true });
-      return `${bin}\0${info.ino}\0${info.mtimeNs}\0${info.ctimeNs}`;
-    } catch { return; }
-  }
-  function agyVersionOf(bin: string) {
-    return probe(`${antigravityId}:${agyRevision(bin) ?? bin}`,
-      () => agyVersionReply(bin, '/dev/null', abort.signal, probeTimeout, toolPath(env)).then(replyAgyVersion));
-  }
-  function agyForeign(): string | undefined {
-    if (overrideOf(antigravityId)) return `This harness is set by ${overrideEnv[antigravityId]}; manage it outside the workstation.`;
-    const target = agyCommandPath();
-    if (agyInstaller?.owns(target)) return undefined;
-    if (lstatSync(target, { throwIfNoEntry: false })) return foreignInstall(agyCommand);
-    const found = lookPathSync(agyCommand, env.PATH ?? '');
-    return found === null ? undefined : `PATH 上的 ${agyCommand}（${found.replace(home, '~')}）不是主机安装的，请按原方式更新。`;
-  }
-  async function agyDetected(): Promise<AntigravityRow> {
-    const bin = agyExecutable();
-    const version = bin ? await agyVersionOf(bin) : undefined;
-    const source = agySource();
-    if (supportedAgyVersion(version)) {
-      return { id: antigravityId, command: agyCommand, state: 'ready', version, ...(source ? { source } : {}) };
-    }
-    const present = Boolean(bin) || Boolean(lstatSync(agyCommandPath(), { throwIfNoEntry: false })) ||
-      lookPathSync(agyCommand, env.PATH ?? '') !== null;
-    const failure = agyFailure ?? (version ? { error: agyTooOld(version) } : present ? { error: agyUnreported } : undefined);
-    return failure ? { id: antigravityId, command: agyCommand, state: 'failed', ...(source ? { source } : {}), ...failure }
-      : { id: antigravityId, command: agyCommand, state: 'missing', ...(source ? { source } : {}) };
-  }
-  function agyInstalling(): AntigravityRow | undefined {
-    if (!agyJob) return;
-    return { id: antigravityId, command: agyCommand, state: 'installing', ...(agyJob.previousVersion
-      ? { version: agyJob.previousVersion, updateStatus: 'updating' as const } : {}),
-      ...(agyProgress ? { progress: agyProgress } : {}), startedAt: agyJob.startedAt };
-  }
-  async function agyStatus(): Promise<AntigravityRow> {
-    const active = agyInstalling();
-    if (active) return active;
-    const row = await agyDetected();
-    return agyInstalling() ?? { ...row, ...(agyUpdate ?? {}) };
-  }
-  function agyInstallInput(signal: AbortSignal, currentVersion?: string): AgyInstallInput {
-    return { home, workspace, signal, ...(currentVersion ? { currentVersion } : {}),
-      ...(registeredWorkspaces ? { registeredWorkspaces } : {}),
-      progress: (received, total) => { agyProgress = { received, ...(total !== undefined ? { total } : {}) }; } };
-  }
-  async function performAgyInstall(installer: AgyInstaller) {
-    agyProgress = undefined;
-    await installer.install(agyInstallInput(abort.signal)).catch(error => {
-      agyFailure = jobFailure('Antigravity', '安装', error);
-    });
-  }
-  async function performAgyUpdate(installer: AgyInstaller, previousVersion: string) {
-    agyProgress = undefined;
-    try {
-      const result = await installer.install(agyInstallInput(abort.signal, previousVersion));
-      agyUpdate = { updateStatus: result.changed ? 'updated' : 'up-to-date' };
-    } catch (error) {
-      agyUpdate = { updateStatus: 'failed', ...jobFailure('Antigravity', '更新', error) };
-    }
-  }
-  function failAgyUpdate(failure: string | Failure) {
-    agyUpdate = { updateStatus: 'failed', ...(typeof failure === 'string' ? { error: failure } : failure) };
-  }
-  function startAgyJob(task: Promise<void>, previousVersion?: string) {
-    agyJob = { pending: task.finally(() => {
-      agyJob = undefined;
-      for (const listener of settled) listener();
-    }), ...(previousVersion ? { previousVersion } : {}), startedAt: Date.now() };
-  }
-  async function agyInitialize(authorize: () => void): Promise<void> {
-    if (agyJob) return;
-    const current = await agyDetected();
-    authorize();
-    if (current.state === 'ready' || agyJob) return;
-    const refused = agyForeign();
-    if (refused) { agyFailure = { error: refused }; return; }
-    if (!agyInstaller) { agyFailure = { error: 'Antigravity 的安装执行器未配置。' }; return; }
-    agyFailure = undefined;
-    agyUpdate = undefined;
-    startAgyJob(performAgyInstall(agyInstaller));
-  }
-  async function agyUpdateRun(authorize: () => void): Promise<void> {
-    if (agyJob) return;
-    const current = await agyDetected();
-    authorize();
-    if (agyJob) return;
-    const refused = agyForeign();
-    if (refused) return failAgyUpdate(refused);
-    if (!agyInstaller) return failAgyUpdate('Antigravity 的安装执行器未配置。');
-    if (current.state !== 'ready' || !current.version) return failAgyUpdate('请先装好 Antigravity 再更新。');
-    startAgyJob(performAgyUpdate(agyInstaller, current.version), current.version);
+    if (foreign(id)) return foreignInstall(harnessFacts[id].command);
+    const other = elsewhere(id);
+    if (id !== antigravityId) return other && foreignInstall(id, other);
+    if (other) return `PATH 上的 ${harnessFacts[id].command}（${other.replace(home, '~')}）不是主机安装的，请按原方式更新。`;
+    if (!agyInstaller) return 'Antigravity 的安装执行器未配置。';
   }
 
   function newestRelease(id: Harness, pkg: Package, from: string, signal: AbortSignal = abort.signal) {
     return latestRelease(id, pkg, from, signal, request).catch(() => undefined);
   }
 
-  async function performInstall(id: Harness) {
-    const pkg = packageFor(id);
-    if (!pkg) {
-      failures.set(id, { error: `此平台不支持安装 ${labels[id]}。` });
-      return;
-    }
+  async function installAgy(job: Job): Promise<boolean> {
+    return (await agyInstaller!.install({ home, workspace, signal: abort.signal,
+      ...(job.previousVersion ? { currentVersion: job.previousVersion } : {}), ...(registeredWorkspaces ? { registeredWorkspaces } : {}),
+      progress: (received, total) => { job.progress = { received, ...(total !== undefined ? { total } : {}) }; } })).changed;
+  }
+
+  /** Whether it changed anything, or why it was refused. A failed step throws. */
+  async function installPackage(id: Harness, { previousVersion }: Job): Promise<boolean | string> {
+    const pkg = packageFor(id)!;
     // Without a Node on PATH npm cannot run at all: say so before asking the registry.
     const absent = nodeRefusal(labels[id], undefined, await probeNode(env, probeTimeout));
-    if (absent) {
-      failures.set(id, { error: absent });
-      return;
-    }
+    if (absent) return absent;
     // No fallback: without an answer from the chosen registry nothing is installed.
     const from = registry;
     const release = await newestRelease(id, pkg, from);
-    if (!release) {
-      failures.set(id, { error: checkFailed(id, from) });
-      return;
-    }
-    await installVersion(id, pkg, release, from).catch(error => { failures.set(id, failed(id, '安装', error)); });
+    if (!release) return checkFailed(id, from);
+    if (previousVersion && compareVersions(release.version, previousVersion) <= 0) return false;
+    await installVersion(id, pkg, release, from);
+    return true;
   }
 
-  function startJob(id: Harness, task: Promise<void>, previousVersion?: string) {
-    jobs.set(id, { pending: task.finally(() => {
+  async function perform(id: Harness, job: Job): Promise<void> {
+    let failure: Failure | undefined;
+    let changed = false;
+    try {
+      const done = await (id === antigravityId ? installAgy(job) : installPackage(id, job));
+      if (typeof done === 'string') failure = { error: done };
+      else changed = done;
+    } catch (error) { failure = failed(id, job.previousVersion ? '更新' : '安装', error); }
+    if (job.previousVersion) {
+      updates.set(id, failure ? { updateStatus: 'failed', ...failure } : { updateStatus: changed ? 'updated' : 'up-to-date' });
+    } else if (failure) failures.set(id, failure);
+  }
+
+  function startJob(id: Harness, previousVersion?: string) {
+    const job: Job = { pending: Promise.resolve(), previousVersion, startedAt: Date.now() };
+    jobs.set(id, job);
+    job.pending = perform(id, job).finally(() => {
       jobs.delete(id);
       for (const listener of settled) listener();
-    }), previousVersion, startedAt: Date.now() });
+    });
   }
 
+  /** npm has no package of it for this platform. */
+  const unsupported = (id: Harness) => id !== antigravityId && !packageFor(id);
+
   async function initialize(id: Harness, authorize: () => void): Promise<void> {
-    if (id === antigravityId) return agyInitialize(authorize);
     if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
@@ -823,43 +672,20 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }
     failures.delete(id);
     updates.delete(id);
-    startJob(id, performInstall(id));
-  }
-
-  function failUpdate(id: Harness, failure: string | Failure) {
-    updates.set(id, { updateStatus: 'failed', ...typeof failure === 'string' ? { error: failure } : failure });
-  }
-
-  async function performUpdate(id: Harness, pkg: Package, previousVersion: string) {
-    const absent = nodeRefusal(labels[id], undefined, await probeNode(env, probeTimeout));
-    if (absent) return failUpdate(id, absent);
-    const from = registry;
-    const release = await newestRelease(id, pkg, from);
-    if (!release) return failUpdate(id, checkFailed(id, from));
-    if (compareVersions(release.version, previousVersion) <= 0) {
-      updates.set(id, { updateStatus: 'up-to-date' });
-      return;
-    }
-    try {
-      await installVersion(id, pkg, release, from);
-      updates.set(id, { updateStatus: 'updated' });
-    } catch (error) {
-      failUpdate(id, failed(id, '更新', error));
-    }
+    if (unsupported(id)) failures.set(id, { error: `此平台不支持安装 ${labels[id]}。` });
+    else startJob(id);
   }
 
   async function update(id: Harness, authorize: () => void): Promise<void> {
-    if (id === antigravityId) return agyUpdateRun(authorize);
     if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
     if (jobs.has(id)) return;
-    const refused = unmanaged(id);
-    if (refused) return failUpdate(id, refused);
-    const pkg = packageFor(id);
-    if (!pkg) return failUpdate(id, `此平台不支持更新 ${labels[id]}。`);
-    if (current.state !== 'ready' || !current.version) return failUpdate(id, `请先装好 ${labels[id]} 再更新。`);
-    startJob(id, performUpdate(id, pkg, current.version), current.version);
+    const refused = unmanaged(id) ??
+      (unsupported(id) ? `此平台不支持更新 ${labels[id]}。`
+        : current.state !== 'ready' || !current.version ? `请先装好 ${labels[id]} 再更新。` : undefined);
+    if (refused) updates.set(id, { updateStatus: 'failed', error: refused });
+    else startJob(id, current.version);
   }
 
   async function nodeView(): Promise<HarnessNodeView> {
@@ -922,12 +748,12 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       Object.assign(cl, { found: true, path: claudePath, version, version_error: error, min_version: minimum,
         verified: claudeVersionAtLeast(version, minimum) });
     }
-    const agy: cli.HarnessStatus = { bin: agyCommand, found: false };
+    const agy: cli.HarnessStatus = { bin: harnessFacts.antigravity.command, found: false };
     const agyPath = executable(antigravityId);
     if (agyPath) {
-      const version = await agyVersionOf(agyPath);
-      const supported = supportedAgyVersion(version);
-      const versionError = supported ? undefined : version ? agyTooOld(version) : agyUnreported;
+      const version = await inspect(antigravityId, agyPath);
+      const supported = supportedVersion(antigravityId, version);
+      const versionError = supported ? undefined : version ? tooOld(antigravityId, version) : unavailable(antigravityId);
       Object.assign(agy, { found: true, path: agyPath, ...(version ? { version } : {}), min_version: minimumAgyVersion,
         verified: supported, ...(versionError ? { version_error: versionError } : {}) });
     }
@@ -936,15 +762,15 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
 
   async function close() {
     abort.abort();
-    const pendingJobs = [...jobs.values()].map(job => job.pending);
-    await Promise.allSettled([...pendingJobs, ...(agyJob ? [agyJob.pending] : []), ...probes.values()]);
+    await Promise.allSettled([...[...jobs.values()].map(job => job.pending), ...probes.values()]);
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
   const antigravity = {
-    id: antigravityId, command: agyCommand, executable: agyExecutable, status: agyStatus,
-    initialize: agyInitialize, update: agyUpdateRun, get busy() { return agyJob !== undefined; },
+    executable: () => executable(antigravityId), status: () => status(antigravityId),
+    initialize: (authorize: () => void) => initialize(antigravityId, authorize),
+    update: (authorize: () => void) => update(antigravityId, authorize), get busy() { return jobs.has(antigravityId); },
   };
   return { executable, revision, ready, initialize, update, snapshot, setRegistry, statuses, close, onSettled, nodeView,
-    antigravity, get busy() { return jobs.size > 0 || agyJob !== undefined; } };
+    antigravity, get busy() { return jobs.size > 0; } };
 }
