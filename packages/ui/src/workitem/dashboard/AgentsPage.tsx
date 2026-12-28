@@ -37,7 +37,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
   const headOf = (agent: Agent) => grouping === 'machine' ? `主机：${agentPlace(agent, me)}` : `人：${agent.user_id === me ? '我' : agent.user_name}`;
   const groups = [...new Set(shown.map(keyOf))].map(key => ({ key, rows: shown.filter(agent => keyOf(agent) === key) }));
   const list = JSON.stringify([profile, project, all, grouping]);
-  const page = paging.of === list ? paging.page : 0;
+  const page = paging.of === list ? Math.min(paging.page, Math.max(0, Math.ceil(shown.length / perPage) - 1)) : 0;
   const turn = (next: number) => onView({ ...view, paging: { of: list, page: next } });
   const onPage = groups.flatMap(group => group.rows).slice(page * perPage, (page + 1) * perPage);
 

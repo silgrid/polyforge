@@ -78,6 +78,17 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   expect(new Set(reads().map(call => JSON.stringify(call.params)))).toEqual(new Set(['{"profile":"team"}']));
 });
 
+test('Agent: a list that gets shorter while its last page is open shows the new last page', async ({ page }) => {
+  const agents = agentRows();
+  await openAgents(page, { agents });
+  await pager(page).getByRole('button', { name: '下一页' }).click();
+  await expect(rows(page)).toHaveCount(2);
+  agents.splice(4, 5);
+  await dash(page).getByRole('button', { name: '刷新' }).click();
+  await expect(rows(page)).toHaveCount(22);
+  await expect(pager(page)).toContainText('第 1–22 条，共 22 条');
+});
+
 test('Agent: past what one read holds the numbers are open and the page says so', async ({ page }) => {
   await openAgents(page, { agentsCapped: true });
   await expectNumbers(page, '4', '2+', '3+');
