@@ -25,14 +25,13 @@ async function fixture(t: TestContext, rows: [string, string][]) {
 }
 
 test('each serving Cell answers its open records or why it has none; a Cell not running is not asked', T, async t => {
-  const { s, served } = await fixture(t, [['team', 'serving'], ['quiet', 'degraded'], ['old', 'serving'], ['down', 'serving'], ['off', 'invalid']]);
+  const { s, served } = await fixture(t, [['team', 'serving'], ['quiet', 'degraded'], ['down', 'serving'], ['off', 'invalid']]);
   const { status, body } = await served.raw('/api/alerts');
   assert.equal(status, 200);
   assert.deepEqual(body, {
     cells: [
       { profile: 'team', alerts: [{ id: 'alr_1', kind: 'machine_lost', subject: 'm-b', detail: '最后心跳在 12 分钟前', openedAt: '2026-12-07T08:00:00Z' }] },
       { profile: 'quiet', alerts: [] },
-      { profile: 'old', unsupported: true },
       { profile: 'down', error: '无法读取告警。' },
     ],
   });

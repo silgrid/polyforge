@@ -25,11 +25,7 @@ export function noteDedup(wi: string, step: string, round: number, spawn: number
 }
 
 function hubRefusal(err: unknown): never {
-  stepHubRefusal(
-    'note: the AIHub predates run notes (it has no note routes); nothing was stored',
-    'the same note is stored once',
-    err,
-  );
+  stepHubRefusal('the same note is stored once', err);
 }
 
 export async function noteVerb(sc: StepCall, verb: string, raw: GoRawJSON | undefined): Promise<EngineResponse> {

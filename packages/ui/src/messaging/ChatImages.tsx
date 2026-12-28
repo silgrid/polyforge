@@ -8,14 +8,13 @@ import { at, request, type Message, type MessageImage, type Params } from './tea
 
 const none: readonly PreparedImage[] = [];
 
-/** A reload forgets the pending images. `unavailable`: why the AIHub takes none. */
-export function useChatImages(unavailable: string | undefined) {
+/** A reload forgets the pending images. */
+export function useChatImages() {
   const [pending, setPending] = useState<ReadonlyMap<string, readonly PreparedImage[]>>(() => new Map());
   // What is read of a file later joins what the box holds by then.
   const latest = useRef(pending);
   const [reading, setReading] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [errors, setErrors] = useState<ReadonlyMap<string, string | undefined>>(() => new Map());
-  useEffect(() => setErrors(new Map()), [unavailable]);
   const of = (key: string | undefined) => key === undefined ? none : pending.get(key) ?? none;
   const fail = (key: string, error?: string) => setErrors(current => new Map(current).set(key, error));
   const count = (key: string, by: number) => setReading(current => new Map(current).set(key, (current.get(key) ?? 0) + by));
@@ -29,7 +28,6 @@ export function useChatImages(unavailable: string | undefined) {
     reading: (key: string | undefined) => key !== undefined && (reading.get(key) ?? 0) > 0,
     error: (key: string) => errors.get(key),
     async add(key: string, files: File[]) {
-      if (unavailable) return fail(key, unavailable);
       count(key, 1);
       try {
         // Too many are refused before any is read.
@@ -48,11 +46,11 @@ export function useChatImages(unavailable: string | undefined) {
   };
 }
 
-export function ImagePicker({ button, unavailable, reading, error, onPick }: {
-  button: RefObject<HTMLButtonElement | null>; unavailable?: string; reading: boolean; error?: string; onPick: (files: File[]) => void;
+export function ImagePicker({ button, reading, error, onPick }: {
+  button: RefObject<HTMLButtonElement | null>; reading: boolean; error?: string; onPick: (files: File[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
-  const text = reading ? '正在处理图片…' : error ?? unavailable;
+  const text = reading ? '正在处理图片…' : error;
   return <>
     <input ref={input} type="file" accept="image/*" multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
@@ -60,7 +58,7 @@ export function ImagePicker({ button, unavailable, reading, error, onPick }: {
       if (files.length) onPick(files);
     }} />
     <button ref={button} type="button" className="shell-button shell-icon-button team-messages-picker" aria-label="添加图片"
-      title={unavailable ?? '添加图片，也可以直接粘贴'} disabled={unavailable !== undefined} onClick={() => input.current?.click()}><SessionIcon name="image" /></button>
+      title="添加图片，也可以直接粘贴" onClick={() => input.current?.click()}><SessionIcon name="image" /></button>
     {text && <p className="team-messages-picker-note" role={!reading && error ? 'alert' : 'status'}>{text}</p>}
   </>;
 }

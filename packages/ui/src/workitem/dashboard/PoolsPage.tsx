@@ -10,13 +10,11 @@ const roles: Readonly<Record<string, string>> = { interactive: '收消息', runn
 
 const drains: Readonly<Record<string, string>> = { upgrade: '升级前已摘下', connection: '切换密钥中，暂不领新工单', remote: '已摘下' };
 
-/** The queued submits follow the slots; a machine whose version sends no live summary has neither. */
-function slotsText(machine: DashboardMachine) {
-  if (machine.live) {
-    const { busy, max, pending } = machine.live.slots;
-    return `${busy}/${max}${pending ? ` · 等待 ${pending}` : ''}`;
-  }
-  return `该机器版本不上报${machine.version ? `（${machine.version}）` : ''}`;
+/** The queued submits follow the slots. */
+function slotsText({ live }: DashboardMachine) {
+  if (!live) return '—';
+  const { busy, max, pending } = live.slots;
+  return `${busy}/${max}${pending ? ` · 等待 ${pending}` : ''}`;
 }
 
 function heartbeat(machine: DashboardMachine) {

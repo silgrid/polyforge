@@ -311,7 +311,7 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
   await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('升级前已摘下');
   await expect(machines.getByRole('row', { name: /^ci-2/ }).locator('td[data-label="状态"]')).toHaveText('正常');
-  await expect(machines.getByRole('row', { name: /^mac-test/ }).locator('td[data-label="槽位"]')).toHaveText('该机器版本不上报（0.3.0-dev.29）');
+  await expect(machines.getByRole('row', { name: /^mac-test/ }).locator('td[data-label="槽位"]')).toHaveText('—');
   await expect(dash(page).locator('.dash-summary')).toContainText('槽位 83/112 · 已摘下 1');
   await machines.getByRole('row', { name: /^ci-1/ }).getByRole('button', { name: /张 ›$/ }).click();
   await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1');
@@ -431,10 +431,6 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await page.keyboard.press('Escape');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  state.issue = { reason: 'unsupported', error: 'old' };
-  await dash(page).getByRole('button', { name: '刷新' }).click();
-  await expect(dash(page).getByText('此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。')).toBeVisible();
-  await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
   state.issue = undefined;
   await dash(page).getByRole('button', { name: '刷新' }).click();
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
@@ -517,7 +513,7 @@ test('dev.31 执行·运行中 from the live view: step, harness · 模型 and �
   await expect(listRows(page)).toHaveCount(9);
   await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('');
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('mac-test');
-  await expect(list(page).locator('td[data-label="步骤"]').first()).toContainText('该机器版本不上报（0.3.0-dev.29）');
+  await expect(list(page).locator('td[data-label="步骤"]').first()).toHaveText('—');
   await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: '—' })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('aihub-active-live.png'), fullPage: true });
   await tab(page, '运行态势').click();

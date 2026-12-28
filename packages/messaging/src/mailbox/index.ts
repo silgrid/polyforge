@@ -56,8 +56,6 @@ export interface MailboxPorts {
   ticketClaimed?(scope: Project, wi: string): boolean;
   /** Only for a ticket that has a run here. */
   ticketSlug?(scope: Project, wi: string): string | undefined;
-  formal?(input: { scope: Project; message: Message }): Promise<{ address: LocalAddress; message: Partial<Message> } | undefined>
-    | { address: LocalAddress; message: Partial<Message> } | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
   recordFormal?(input: { scope: Project; message: Message; run?: AnswerTarget; reason?: string }): Promise<void> | void;
   formalState?(input: { scope: Project; message: Message }): 'pending' | 'consumed' | undefined;
@@ -116,7 +114,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formal, formalRoute, recordFormal, formalState, formalUndelivered, members }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
   const canonical = (address: LocalAddress): LocalAddress => {
@@ -218,12 +216,8 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const message = event.message as { role?: string; requestId?: string } | undefined;
     if (event.type !== 'message_end' || message?.role !== 'user' || !message.requestId) return;
     const address = fixedStep(id) ?? `session:${id}` as const;
-    if (store.tracked(address, message.requestId)) {
-      claimed.delete(message.requestId);
-      if (store.setStatus(address, message.requestId, 'delivered')) publishStatus(address, message.requestId, 'delivered');
-      return;
-    }
-    if (store.get(address, message.requestId)) mark(address, message.requestId);
+    claimed.delete(message.requestId);
+    if (store.setStatus(address, message.requestId, 'delivered')) publishStatus(address, message.requestId, 'delivered');
   }
 
   const queues = new Map<string, Promise<unknown>>();
@@ -313,9 +307,6 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const current = store.status(address, message.id);
     if (current && current.state !== 'pending') return { outcome: current.state === 'delivered' ? 'accepted' : 'failed', reason: current.reason };
     if (message.notice) return { outcome: 'accepted' };
-    if (!store.tracked(address, message.id) && !store.setStatus(address, message.id, 'pending')) {
-      return { outcome: 'failed', reason: 'not-tracked' };
-    }
     if (claimed.has(message.id)) return { outcome: 'deferred', reason: 'in-flight', wait: false };
     if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
@@ -359,17 +350,13 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     }
     return result;
   }
-  function flush(address: LocalAddress, opts: { formal?: boolean; legacy?: boolean; onBoundary?: () => void } = {}) {
+  function flush(address: LocalAddress, opts: { formal?: boolean; onBoundary?: () => void } = {}) {
     return serialized(address, async () => {
       for (const message of store.inbox(address)) {
         if (claimed.has(message.id) || message.notice) continue;
         if (opts.formal && !formalOwner(message)) continue;
         if (isHeld(address) && !message.notice && !(opts.formal && formalOwner(message))) continue;
-        const state = store.status(address, message.id)?.state ?? message.status;
-        if (state !== undefined && state !== 'pending') continue;
-        if (state === undefined) {
-          if (!opts.legacy || message.read) continue;
-        }
+        if (store.status(address, message.id)?.state !== 'pending') continue;
         await attemptDelivery(address, message, opts.onBoundary);
       }
     });
@@ -380,9 +367,9 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     if (kind === 'ordinary') {
       held.delete(address);
       held.delete(`session:${sessionIDOf(id) ?? id}`);
-      await flush(address, { legacy: true });
+      await flush(address);
     } else {
-      await flush(address, { formal: true, legacy: true, onBoundary });
+      await flush(address, { formal: true, onBoundary });
     }
   }
   async function takeForDispatch(id: string, dispatch: MailDispatch): Promise<Message | undefined> {
@@ -429,8 +416,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const from = `session:${session}` as const;
     for (const message of store.inbox(from, { unread: true })) {
       if (message.notice) continue;
-      const current = store.status(from, message.id)?.state ?? message.status;
-      if (current !== undefined && current !== 'pending') continue;
+      if (store.status(from, message.id)?.state !== 'pending') continue;
       const target = resolveButler?.(scope, wi) ?? butlerAddress(scope);
       if (target === from) continue;
       store.put(toButler({ ...message, workItem: wi, source: inferredSource(message), hub: scope.hub, project: scope.project, scope }, target));
@@ -445,15 +431,11 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const from = butlerAddress(scope);
     for (const message of store.inbox(from, { unread: true })) {
       if (!formalOwner(message) || ticketOf(message) !== wi) continue;
-      const known = formalState?.({ scope, message });
-      const routed = known ? undefined : await formal?.({ scope, message });
-      if (routed) store.put({ ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' });
-      else if (!known) {
+      if (!formalState?.({ scope, message })) {
         if (!recordFormal) continue;
         await recordFormal({ scope, message });
       }
       movedOn(from, message.id);
-      if (routed?.address.startsWith('session:')) await flush(routed.address);
     }
   }
 
@@ -506,7 +488,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
       const existing = store.status(normalized.to, normalized.id)?.state;
       return existing === 'delivered' ? 'delivered' : existing === 'failed' ? undefined : 'resume';
     }
-    await flush(normalized.to, { legacy: true });
+    await flush(normalized.to);
     const state = store.status(normalized.to, normalized.id)?.state;
     return state === 'delivered' ? 'delivered' : state === 'failed' ? undefined : 'resume';
   }

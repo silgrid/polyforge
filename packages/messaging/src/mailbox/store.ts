@@ -138,10 +138,6 @@ export function mailboxStore(state: string) {
       const { address, message, status } = best;
       return { address, message: structuredClone(message), ...(status && { status: { ...status } }) };
     },
-    tracked(address: LocalAddress, id: string) {
-      const current = box(address);
-      return current.states.has(id) || current.messages.get(id)?.status !== undefined;
-    },
     status(address: LocalAddress, id: string) {
       const current = box(address);
       const record = current.states.get(id);

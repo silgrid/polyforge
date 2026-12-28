@@ -176,18 +176,16 @@ test('list and detail commands project the official pf JSON onto the workstation
 test('task titles come only from explicit metadata or safe IDs on list and detail', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   for (const [metadata, expected] of [
-    [{ title: '分析 polyforge#286：验证工单与运行侧栏', analysis_of: wi }, '分析 polyforge#286：验证工单与运行侧栏'],
-    [{ analysis_of: wi }, `分析 ${wi}`],
-    [{ title: '   ', analysis_of: 'not a work item ID' }, `任务 ${taskId}`],
+    [{ title: '分析 polyforge#286：验证工单与运行侧栏' }, '分析 polyforge#286：验证工单与运行侧栏'],
+    [{ title: '   ' }, `任务 ${taskId}`],
     [{ title: 'not\na single line' }, `任务 ${taskId}`],
   ] as const) {
     const item = { ...fixtureTask, prompt_summary: '# Prohibited actions', spec: { project, prompt: 'raw prompt', ...metadata } };
     await f.replies({ 'task list': { json: { tasks: [item] } }, 'task show': { json: item } });
-    const analysisOf = metadata.analysis_of === wi ? { analysisOf: wi } : {};
-    assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [{ ...baseTask, goal: expected, ...analysisOf }] });
-    assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, goal: expected, ...analysisOf } });
+    assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [{ ...baseTask, goal: expected }] });
+    assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, goal: expected } });
   }
-  assert.deepEqual(await f.calls(), Array.from({ length: 4 }, () => [['task', 'list'], ['task', 'show', taskId]]).flat());
+  assert.deepEqual(await f.calls(), Array.from({ length: 3 }, () => [['task', 'list'], ['task', 'show', taskId]]).flat());
 });
 
 const multi = (a: string, b: string): Pair[] => [
@@ -1476,22 +1474,21 @@ test('rows filed while paging may push the last row shown past its re-read page:
   assert.equal(second.nextCursor, undefined);
 });
 
-test('an AIHub without the summary list fails the read with its reason, never falls back to the whole list', async t => {
+test('a refused summary read, or a page without its cursor, fails with its reason and never reads the whole list', async t => {
   const logged = t.mock.method(console, 'error', () => {});
   const f = await fixture(t);
-  await f.replies({ queue: onExit('CORE-404', 'queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered "not found": the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary') });
-  const oldHub = (await f.raw(`${prefix}/work-items?status=all`)).body;
-  assert.match(oldHub.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 CORE-404：queue --summary: this AIHub/);
+  await f.replies({ queue: onExit('CORE-500', 'database is locked') });
+  const refused = (await f.raw(`${prefix}/work-items?status=all`)).body;
+  assert.equal(refused.reason, 'fixture-cell·polyforge：pf 返回 CORE-500：database is locked。');
   await f.replies({ queue: { pageless: true, json: { items: [row] } } });
   const pageless = (await f.raw(`${prefix}/work-items?status=all`)).body;
   assert.equal(pageless.reason, 'fixture-cell·polyforge：pf 的输出缺少翻页游标（next_cursor）。');
   await f.replies({ queue: { json: { items: series(60) } }, 'ops status': { json: { queue: {}, jobs: [] } } });
   const { nextCursor } = (await f.raw(`${prefix}/work-items?status=all`)).body;
-  // The page after the cursor carries no next_cursor: the queue op refuses it (queue --after:).
   await f.replies({ queue: { pageless: true, json: { items: series(60) } }, 'ops status': { json: { queue: {}, jobs: [] } } });
-  const rolledBack = (await f.raw(`${prefix}/work-items?status=all&cursor=${nextCursor}`)).body;
-  assert.deepEqual([rolledBack.items, rolledBack.nextCursor, rolledBack.unavailable], [[], undefined, '无法读取工单。']);
-  assert.match(rolledBack.reason, /^fixture-cell·polyforge：AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：queue --after:/);
+  const second = (await f.raw(`${prefix}/work-items?status=all&cursor=${nextCursor}`)).body;
+  assert.deepEqual([second.items, second.nextCursor, second.unavailable], [[], undefined, '无法读取工单。']);
+  assert.equal(second.reason, 'fixture-cell·polyforge：pf 的输出缺少翻页游标（next_cursor）。');
   assert.ok((await f.calls()).filter(([verb]) => verb === 'queue').every(call => call.includes('--summary')));
   assert.equal(logged.mock.callCount(), 3);
 });

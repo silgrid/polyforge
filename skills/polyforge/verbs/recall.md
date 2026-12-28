@@ -49,9 +49,7 @@ stopwords and words under 3 characters are ignored, as are non-CJK words
 over 40 characters (hashes, base64). Chinese/Japanese/Korean text has no word
 boundaries, so it is matched by overlapping 3-character pieces ("重试阶梯" →
 重试阶, 试阶梯). At most 32 terms are used, shared between words and CJK
-pieces so neither crowds the other out. Against an aihub too old to know
-`--any`, the flag is silently ignored and the search falls back to the
-every-word match.
+pieces so neither crowds the other out.
 
 `--writer-kind session|step` filters by the daemon-stamped writer
 (polyforge#107/#119): `session` — a human session's `pf remember`,
@@ -64,15 +62,6 @@ writer columns existed carries no kind and never matches a filter.
 Step and task agents get no filter: `pf step recall` has no such flag,
 and a task's `pf recall --writer-kind` is refused locally before any
 daemon request.
-
-The answer is proven before anything is shown: with `--writer-kind` set,
-every returned row's writer kind must equal the requested one — a row of
-another kind, or of none, answers a loud error naming it, so a server
-older than the filter (one that silently ignores it) never shows its
-unfiltered rows as if they were filtered. The check's provable boundary:
-an empty page and a page whose every row matches are accepted — a silent
-filter that happens to return only matching rows cannot be detected,
-and no probing request is made to try.
 
 ## Inside a workflow step
 

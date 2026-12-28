@@ -37,11 +37,7 @@ export interface StepFollowupAnswer {
 }
 
 function hubRefusal(err: unknown): never {
-  stepHubRefusal(
-    'followup: the AIHub predates the follow-up ledger (it has no ledger routes); nothing was reported',
-    'the same report is one row',
-    err,
-  );
+  stepHubRefusal('the same report is one row', err);
 }
 
 type FollowupHub = Pick<StepHub, 'stepAddFollowup' | 'followups' | 'createWorkItemStamped'>;

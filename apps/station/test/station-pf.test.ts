@@ -238,10 +238,10 @@ test('a refusal\'s route status is one table (U4); a write names its outcome', T
 });
 
 test('「复制详情」 names the in-process call, its AIHub and directory — no command line, no exit status', T, () => {
-  const refused = new PfRefusal('queue', { code: 'CORE-404', detail: 'queue --summary: this AIHub has no work-item summary list', declined: true });
+  const refused = new PfRefusal('queue', { code: 'CORE-500', detail: 'database is locked', declined: true });
   const failure = readFailure('AIHub default · 项目 polyforge', '读取工单队列', 'queue', { profile: 'default', cwd: '/srv/ws' }, 65_000, refused, '工单列表');
   const { reason, detail } = failureReport([failure], 'test: ', 'test');
-  assert.match(reason!, /AIHub 版本过旧，不支持工单摘要列表/);
+  assert.match(reason!, /pf 返回 CORE-500：database is locked/);
   const lines = detail!.split('\n');
   assert.equal(lines[2], '调用：进程内调用 queue（AIHub default，目录 /srv/ws）');
   assert.ok(!detail!.includes('命令：') && !detail!.includes('退出码') && !detail!.includes('pf --'), detail);

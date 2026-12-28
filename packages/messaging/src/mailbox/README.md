@@ -2,7 +2,7 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formal, formalRoute, recordFormal,
+resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formalRoute, recordFormal,
 formalState, formalUndelivered, members})`. `agent(session)` names an ordinary
 session and says whether it is archived; undefined is one this host does not have. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
@@ -193,7 +193,7 @@ ticket to that ticket's butler once it is up. Its formal owner messages go by
 `handOver(scope, wi)`, which the station also calls before a ticket's butler starts, so
 the first prompt has them; it moves nothing while `ticketClaimed` says this host does
 not hold the ticket, since a run whose claim is released would use the words up. A
-formal owner message is routed through the Station's `formal` callback into the current active Step or recorded for execution.
+formal owner message is recorded for execution (`recordFormal`).
 The original id is kept, the destination is persisted before the source record is
 acknowledged and marked delivered, and a rerun neither duplicates nor re-delivers it.
 `formalState` skips a consumed or already-pending

@@ -13,8 +13,8 @@ export function createAlerts(registry: () => Promise<HubState[]>, open: (profile
       try {
         const alerts = (await open(profile)).map(({ id, kind, subject, detail, opened_at }) => ({ id, kind, subject, detail, openedAt: opened_at }));
         return { profile, alerts };
-      } catch (error) {
-        return error instanceof PfError && error.code === 'HTTP-404' ? { profile, unsupported: true } : { profile, error: '无法读取告警。' };
+      } catch {
+        return { profile, error: '无法读取告警。' };
       }
     }));
     verify();

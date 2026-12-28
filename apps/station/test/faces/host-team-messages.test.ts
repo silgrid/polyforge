@@ -99,8 +99,7 @@ function verbOf(req: FakeRequest): string {
   return 'unknown';
 }
 
-/** `aihub`: the version its last heartbeat named, null before the first one. */
-async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[]; aihub?: number | null } = {}) {
+async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: (a: string, b: string) => Pair[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-team-messages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -135,7 +134,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const draftsSent: string[] = [];
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => options.aihub === undefined ? 3 : options.aihub, drafts: { sent: draft => { draftsSent.push(draft); },
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { drafts: { sent: draft => { draftsSent.push(draft); },
     find: draft => ({ draft_ready: { profile: 'fixture-cell', conversation: id, state: 'written' as const, text: '好的' },
       draft_stopped: { profile: 'fixture-cell', conversation: id, state: 'done' as const } })[draft] } })));
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
@@ -759,14 +758,13 @@ test('groups: the creator adds and removes members, and any member leaves', asyn
   assert.equal(await writes(), before);
 });
 
-test('groups: why a member change did not happen is said, an AIHub too old to remove members included', async t => {
+test('groups: why a member change did not happen is said', async t => {
   const f = await fixture(t);
   const members = `${groupsApi}/${groupId}/members`, listing = { list: json({ conversations: [group] }) };
   await f.replies({ ...listing, 'group-add': refuse('CORE-404', 'user "ghost" is not a human user'),
-    'group-remove': refuse('HTTP-404', '404 page not found'), 'group-leave': refuse('AUTH-403', 'not a member') });
+    'group-leave': refuse('AUTH-403', 'not a member') });
   assert.deepEqual(await f.raw(at(members), { method: 'POST', body: { members: ['ghost'] } }),
     { status: 404, body: { error: 'CORE-404: user "ghost" is not a human user', code: 'CORE-404', ok: false, outcome: 'refused' } });
-  assert.deepEqual(await f.raw(at(`${members}/${peer}`), { method: 'DELETE' }), { status: 409, body: { error: 'AIHub 版本太旧，升级后才能移人。' } });
   assert.deepEqual(await f.raw(at(`${groupsApi}/${groupId}/leave`), { method: 'POST' }), { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
   await f.replies({ ...listing, 'group-remove': refuse('CORE-404', `user "${peer}" is not a member of group ${groupId}`), 'group-add': json({ ok: true }) });
   assert.match((await f.raw(at(`${members}/${peer}`), { method: 'DELETE' })).body.error, /is not a member/);
@@ -815,19 +813,6 @@ test('a chat names each image of a message, the deleted ones too', async t => {
     { id: 'img_aaaaaaaaaaa2', mime: 'image/png', size: 9, deleted: true }], undefined]);
 });
 
-test('an AIHub too old for images and one whose version is not known yet are told apart; words still go out', async t => {
-  const images = [sentImage(png(64))];
-  for (const [aihub, reason] of [[2, 'AIHub 版本太旧，升级后才能发图。'], [null, '正在确认 AIHub 版本，稍后再试。']] as const) {
-    const f = await fixture(t, { aihub });
-    assert.equal((await f.raw(at(api))).body.imagesUnavailable, reason);
-    const refused = await f.raw(at(api), { method: 'POST', body: { to: peer, text: '看图', images } });
-    assert.deepEqual([refused.status, refused.body.error], [409, reason]);
-    assert.deepEqual((await f.calls()).filter(isSend), []);
-    assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: sent.text } })).status, 200);
-  }
-  assert.equal('imagesUnavailable' in (await (await fixture(t)).raw(at(api))).body, false);
-});
-
 test('images over a limit, of another format or not base64 are refused before anything is sent', async t => {
   const f = await fixture(t), small = sentImage(png(64)), limits = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
   const invalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。', big = 2 * 1024 * 1024;
@@ -843,7 +828,7 @@ test('images over a limit, of another format or not base64 are refused before an
 });
 
 test('a message with images sent again under its request ID gets the first receipt; the ID takes no other images', async t => {
-  const options: { aihub: number | null } = { aihub: 3 }, f = await fixture(t, options), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
+  const f = await fixture(t), kept = [{ id: 'img_aaaaaaaaaaa1', mime: 'image/png', size: 1_200_000 }];
   const request = { method: 'POST', body: { to: peer, text: sent.text, images: [sentImage(png(1_200_000))] }, messageKey: randomUUID() };
   await f.replies({ send: { kind: 'wait', release: 'release-send', body: { ...sent, images: kept } } });
   // The page's time ran out: its connection closes while the AIHub still takes the message.
@@ -854,7 +839,6 @@ test('a message with images sent again under its request ID gets the first recei
   await assert.rejects(first, { name: 'AbortError' });
   assert.equal((await f.raw(at(api), { ...request, body: { ...request.body, images: [sentImage(png(64))] } })).status, 409);
   await f.release('release-send');
-  options.aihub = null;
   assert.deepEqual((await f.raw(at(api), request)).body.message.images, kept);
   assert.equal((await f.calls()).filter(isSend).length, 1);
 });

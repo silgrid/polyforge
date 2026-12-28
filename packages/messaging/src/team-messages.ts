@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isCount, messageImageLimits, messageImageTypes, object as record, type Principal } from '@polyforge/contract';
 import { matchesMime, PfRefusal, pfStatus, type Mime } from '@polyforge/contract/host';
-import { AgentMailVersion, MessageImagesVersion } from '@polyforge/hub/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
 
@@ -41,9 +40,6 @@ const groupGone = '此群聊已删除或你已不在群内。';
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
 const membersUnknown = '无法确认群成员是否已更改，请刷新核对。';
-const removalUnsupported = 'AIHub 版本太旧，升级后才能移人。';
-const imagesUnsupported = 'AIHub 版本太旧，升级后才能发图。';
-const imagesUnconfirmed = '正在确认 AIHub 版本，稍后再试。';
 const imagesOversized = '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。';
 const imagesInvalid = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const imageGone = '图片已删除，或你看不到这条消息。';
@@ -110,8 +106,8 @@ export type TeamHub = {
   removeMember(target: Target, conversation: string, user: string): Promise<unknown>;
   leave(target: Target, conversation: string): Promise<unknown>;
 };
-/** What a send needs of the host: the drafts of its sessions, and how new an AIHub is (null before it said). */
-export type TeamPorts = { version(profile: string): number | null; drafts: Pick<Drafts, 'find' | 'sent'> };
+/** What a send needs of the host: the drafts of its sessions. */
+export type TeamPorts = { drafts: Pick<Drafts, 'find' | 'sent'> };
 
 function declined(result: unknown): result is PfRefusal {
   return result instanceof PfRefusal && result.declined;
@@ -586,8 +582,6 @@ function createTeamCell(hub: TeamHub) {
       const result = await hub.removeMember(target, id, user);
       verify();
       if (answer(result)?.ok === true) return { ok: true };
-      // An AIHub that cannot remove members has no such route.
-      if (declined(result) && result.code === 'HTTP-404') throw new PfError('HTTP-409', removalUnsupported);
       throw groupRefusal(result) ?? new PfError('HTTP-502', membersUnknown, unknownOutcome);
     },
 
@@ -614,16 +608,9 @@ type WithImage = { message: string; image: string };
 type Write = { body: Data };
 type Cell = ReturnType<typeof createTeamCell>;
 
-export function createTeam(connect: (profile: string) => TeamHub, { version, drafts }: TeamPorts) {
+export function createTeam(connect: (profile: string) => TeamHub, { drafts }: TeamPorts) {
   const cells = new Map<string, Cell>();
   const requests = new Map<string, { fingerprint: string; receipt: Promise<Data>; expiresAt: number }>();
-
-  /** Why the AIHub takes no images; none once its version is known to. */
-  function imagesUnavailable(profile: string): string | undefined {
-    const known = version(profile);
-    if (known === null) return imagesUnconfirmed;
-    if (known < MessageImagesVersion) return imagesUnsupported;
-  }
 
   function operation<I extends TeamInput, R extends Data = Data>(prepare: (input: I) => (cell: Cell, target: Target) => Promise<R>, listing = false) {
     return async (_principal: Principal, input: I, signal: AbortSignal): Promise<R> => {
@@ -657,14 +644,12 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
       if (request && request.fingerprint !== fingerprint) throw new PfError('HTTP-409', '此请求 ID 已用于另一条团队消息。');
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
-        const noImages = input.images && imagesUnavailable(profile);
-        if (noImages) throw new PfError('HTTP-409', noImages);
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
         const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
         if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
         // A text the session wrote is an AI's whenever it goes out: after the chat was handed over again, and a second time.
-        const written = draft?.text !== undefined, marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
-        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written && marks, verify).then(sent => {
+        const written = draft?.text !== undefined;
+        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written, verify).then(sent => {
           if (written && draft.state !== 'sent') drafts.sent(id!);
           return sent;
         });
@@ -689,10 +674,7 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
     send,
     readImage: withImage((cell, target, message, image) => cell.readImage(target, message, image)),
     deleteImage: withImage((cell, target, message, image) => cell.deleteImage(target, message, image)),
-    // `outdated`: the AIHub drops the mark of a session's text, and shows newcomers of a group what was written before them.
-    list: operation<TeamInput>(({ profile, verify }) => async (cell, target) => ({ ...await cell.list(target, verify),
-      ...((version(profile) ?? AgentMailVersion) < AgentMailVersion && { outdated: true }),
-      ...(imagesUnavailable(profile) && { imagesUnavailable: imagesUnavailable(profile) }) }), true),
+    list: operation<TeamInput>(({ verify }) => (cell, target) => cell.list(target, verify), true),
     show: operation<TeamInput & WithId>(({ id, verify }) => (cell, target) => cell.show(target, id, verify)),
     markRead: operation<TeamInput & WithId & Write>(({ id, body, verify }) => {
       const seq = validRead(body);

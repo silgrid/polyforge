@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { api } from '@polyforge/contract/host';
 import { canonicalAgentAddress, parseAddress, type ParsedAddress } from '@polyforge/contract';
-import { AgentMailVersion } from '@polyforge/hub/host';
 import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, machineNotRegistered, type AihubClient } from '@polyforge/hub';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress } from './mailbox/index.ts';
@@ -71,19 +70,15 @@ type Line = HubLine & {
   /** The senders over their limit, each until when. */
   held: Map<string, number>;
   retryMs: number; retry?: NodeJS.Timeout; stopped: boolean;
-  /** It answered that it has no such route: too old, whether or not it takes this host's heartbeats. */
-  lacks?: boolean;
 };
-const oldHub = ({ profile }: Line) => `AIHub「${profile}」版本太旧，要先升级`;
-const tooOld = (line: Line) => new PfError('CORE-409', `${oldHub(line)}，才能给别的主机写信。`);
 const notConnected = (profile: string) => new PfError('CORE-409', `AIHub「${profile}」现在没有连上。`);
 /** In the sender's words, AIHub's code and reason kept. */
-function refusalOf(line: Line, error: unknown, { to, replyTo }: Outgoing): PfError {
+function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
-  const words = refused.code === 'HTTP-404' ? tooOld(line).detail : refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
+  const words = refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
     : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `票没在跑，${to} 收不了信。`
     : refused.detail;
-  return new PfError(refused.code === 'HTTP-404' ? 'CORE-409' : refused.code, words, refused.extra, { cause: error });
+  return new PfError(refused.code, words, refused.extra, { cause: error });
 }
 const unknownMachine = (error: unknown) => error instanceof AihubError && error.code === 'AUTH-401' && machineNotRegistered(error.detail);
 /**
@@ -105,12 +100,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   const awaited = new Map<string, (error: PfError) => void>();
   let changing: NodeJS.Timeout | undefined;
 
-  const carries = (line: Line) => !line.builtin && (line.version() ?? 0) >= AgentMailVersion;
-  const outdated = (line: Line) => !carries(line) && (line.version() !== null || line.lacks === true);
+  /** Before its first heartbeat answer a letter waits. */
+  const carries = (line: Line) => !line.builtin && line.version() !== null;
 
   async function registerNow(line: Line) {
-    // An AIHub that went back to an older version, or lost its machines, has no sessions either.
-    if (!carries(line)) line.known = undefined;
     const rows = line.stopped || !carries(line) ? undefined : agents(line.profile);
     if (!rows) return;
     const known = JSON.stringify(rows.map(({ last_active_at: _at, ...row }) => row));
@@ -132,7 +125,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (reader && reader !== 'ended') mailbox.tell(reader, { ...notice, ...(wi && { workItem: wi }) });
   }
   function refuse(line: Line, letter: Outgoing, error: unknown) {
-    const { id, box, from, to } = letter, refused = refusalOf(line, error, letter), reason = refused.detail;
+    const { id, box, from, to } = letter, refused = refusalOf(error, letter), reason = refused.detail;
     const caller = awaited.get(id);
     // Told first: a crash in between says it again under the same id.
     if (!caller) tellWriter(line, from, box, { id: `refused:${id}`, from: to, text: `你写给 ${to} 的信（${id}）没有发出去：${reason}` });
@@ -196,9 +189,6 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function post(line: Line, writer: Writer, to: HubAddress, text: string, replyTo?: string): Promise<PostResult> {
     if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
     if (Buffer.byteLength(text) > letterMaxBytes) throw new PfError('CORE-413', '跨主机的信最多 16 KB。');
-    // Before the first heartbeat answer only a missing route tells that the AIHub is too old: else the letter waits.
-    if (line.version() === null) await answered(line, line.client.listAgents({ limit: '1' }), pageAnswerMs).catch(() => {});
-    if (outdated(line)) throw tooOld(line);
     // Replaced meanwhile: the new connection has read the outbox already and would not see the letter.
     if (line.stopped) throw notConnected(line.profile);
     const id = `msg_${randomUUID().replaceAll('-', '')}`;
@@ -231,12 +221,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         : named !== undefined ? `这个会话的工作空间没有绑 AIHub「${named}」的项目，寄不了。`
         : '这个会话的工作空间没有绑 AIHub 的项目，寄不了跨主机的信。');
     }
-    const known = usable.filter(line => !outdated(line));
-    if (known.length) return known;
-    // Without a heartbeat answer it is asked again: a proxy may have said 404, or the AIHub is upgraded by now.
-    const unsure = usable.filter(line => line.version() === null);
-    if (!unsure.length) throw tooOld(usable[0]!);
-    return unsure;
+    return usable;
   }
   /** Undefined when it does not say: it did not answer, or a session is asked for, which only a letter finds out. */
   async function finds(line: Line, writer: Writer, to: ParsedAddress): Promise<boolean | undefined> {
@@ -254,16 +239,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function answered<T>(line: Line, asked: Promise<T>, waitMs = answerMs): Promise<T> {
     const late = new AbortController();
     try {
-      const answer = await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
+      return await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
         throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
       })]);
-      line.lacks = false;
-      return answer;
     } catch (error) {
-      if (error instanceof AihubError && error.code === 'HTTP-404') {
-        line.lacks = true;
-        throw new PfError('CORE-409', oldHub(line), undefined, { cause: error });
-      }
       if (!(error instanceof AihubTransportError)) throw error;
       log(`${line.profile}: ${errorText(error)}`);
       throw new PfError('CORE-409', `连不上 AIHub「${line.profile}」`, undefined, { cause: error });
@@ -276,8 +255,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
     return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
   }
-  async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
-    if (line.version() !== null && outdated(line)) return { missing: oldHub(line) };
+  async function partOf<T extends object>(ask: () => Promise<T>): Promise<T | { missing: string }> {
     try { return await ask(); }
     catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
   }
@@ -404,7 +382,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       clearTimeout(line.retry);
       lines.delete(profile);
     },
-    /** What this connection's long poll asks for now: letters once AIHub is new enough and this host knows its sessions. */
+    /** What this connection's long poll asks for now: letters once this host knows its sessions. */
     faces(profile: string): 'queries' | 'queries,messages' {
       const line = lines.get(profile);
       return line && carries(line) && agents(profile) ? 'queries,messages' : 'queries';
@@ -458,10 +436,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           const box = profile === undefined || line.profile === profile ? butler(line.profile, reader.id) : undefined;
           if (box === 'ended') throw new PfError('CORE-409', '票已结束');
           // No butler to write to yet: AIHub brings the letter back here once it has the claim too.
-          if (box?.startsWith('butler:')) {
-            if (!outdated(line)) break;
-            throw new PfError('CORE-409', '票刚领到，还在准备，稍后再写。');
-          }
+          if (box?.startsWith('butler:')) break;
           if (box) return here(box);
         }
       }
@@ -507,8 +482,6 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };
       }
     },
-    /** The machine_face_version its AIHub last named; null before that. */
-    version: (profile: string): number | null => lines.get(profile)?.version() ?? null,
     /** The agents of any host that go by a name, each with the AIHub that has it; refused where the writer could not write to them. */
     async find(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<{ profile: string; address: HubAddress }[]> {
       const found = await Promise.all(linesFor(writerOf(actor), profile).map(async line =>
@@ -521,7 +494,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const asked = [...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile) &&
         (!reader || speaksFor(line, reader)));
       return Promise.all(asked.map(async line => ({ profile: line.profile, user: line.user(), agents: [], more: false,
-        ...await partOf(line, () => search(line, selector, { not_machine: line.machine })) })));
+        ...await partOf(() => search(line, selector, { not_machine: line.machine })) })));
     },
     /** The owner's rounds at every AIHub but the host's own, the latest first. */
     async roundsThere(wanted: Record<RoundFilter, number>): Promise<RoundsThere[]> {
@@ -529,7 +502,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return Promise.all([...lines.values()].filter(line => !line.builtin).map(async line => {
         const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
         return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
-          ...await partOf(line, async () => {
+          ...await partOf(async () => {
             // Any one state's answer counts them all.
             const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
               ({ state, ...await roundsOf(line, state, wanted[state]) }))), Math.min(pageAnswerMs, answerMs));

@@ -6,7 +6,7 @@ import ts from 'typescript';
 import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
 import {
   byModel, countText, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage,
-  stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,
+  stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged,
 } from '../src/workitem/dashboard/model.ts';
 import { formatDuration } from '../src/kit/format.ts';
 import { shownLens } from '../src/workitem/dashboard/model.ts';
@@ -75,16 +75,13 @@ test('a current step past 60 minutes is overdue, exactly 60 is not; its start is
   assert.equal(stepOverdue(row('wi_4', { local: {}, live: live({ stepStartedAt: '2026-12-05T10:00:00Z' }) }), now), true);
 });
 
-test('dev.31 live faces: model and step words, why a row has none, and 现在在跑 per model', { timeout: 10_000 }, () => {
+test('dev.31 live faces: model and step words, and 现在在跑 per model', { timeout: 10_000 }, () => {
   assert.equal(modelText(live({ harness: 'claude', model: 'claude-opus-5-5' })), 'Claude Code · claude-opus-5-5');
   assert.equal(modelText(live({ harness: 'antigravity', model: 'gemini-4-neon-low' })), 'Antigravity · gemini-4-neon-low');
   assert.equal(modelText(live({ model: '' })), 'Pi · 默认模型');
   assert.equal(modelText(undefined), undefined);
   assert.equal(stepText(live({ step: 'build', round: 2 }), step => `「${step}」`), '「build」（第 2 轮）');
   assert.equal(stepText(live({ step: '' }), step => step), undefined);
-  assert.equal(unreportedText(row('wi_5', { unreported: { version: '0.3.0-dev.30' } })), '该机器版本不上报（0.3.0-dev.30）');
-  assert.equal(unreportedText(row('wi_6', { unreported: {} })), '该机器版本不上报');
-  assert.equal(unreportedText(row('wi_7')), undefined);
   const job = (wi: string, extra: Partial<RowLive>): DashboardLiveJob => ({ ...live(extra), wi, slug: wi, project: 'polyforge', machine: 'm' });
   assert.deepEqual(byModel([job('a', {}), job('b', { throttled: true }), job('c', { harness: 'claude', model: 'opus' }), job('d', { harness: '', model: '' })]), [
     { model: 'Pi · glm-5.3', running: 2, throttled: 1 },
@@ -95,7 +92,7 @@ test('dev.31 live faces: model and step words, why a row has none, and 现在在
 
 test('dev.31 running rows filter and group by step, harness, model and machine over all of them; 仅看 rate-limited', { timeout: 10_000 }, () => {
   const rows = [row('wi_1', { machine: 'm-a', live: live({ step: 'build' }) }), row('wi_2', { machine: 'm-b', live: live({ step: 'review', harness: 'claude', model: 'opus', throttled: true }) }),
-    row('wi_3', { machine: 'm-a', unreported: {} }), row('wi_4', { machine: 'm-b', local: {}, live: live({}) })];
+    row('wi_3', { machine: 'm-a'}), row('wi_4', { machine: 'm-b', local: {}, live: live({}) })];
   assert.equal(groupValue(rows[1]!, 'harness'), 'Claude Code');
   assert.equal(groupValue(rows[2]!, 'step'), undefined);
   assert.deepEqual(filtered(rows, { model: 'Pi · glm-5.3' }).map(item => item.id), ['wi_1', 'wi_4']);

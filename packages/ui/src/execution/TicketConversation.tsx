@@ -8,7 +8,7 @@ import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
-import { stepWord, type RunStepView } from './run-steps.ts';
+import { stateIcon, stateText, stepWord } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
 import { runEnded, useRunSteps, useTicketWords, type RenderStep, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { TicketWordsContext } from '@polyforge/ui/session/pane';
@@ -32,9 +32,6 @@ const composerOf = (root: HTMLElement | null) => root?.querySelector<HTMLTextAre
 export const stepCell = (root: HTMLElement | null, step: string) =>
   root?.querySelector<HTMLElement>(`.run-conv-steps [data-step="${CSS.escape(step)}"]`);
 
-const stateWords: Record<RunStepView['state'], string> = { pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '停下' };
-const stateIcons: Record<RunStepView['state'], string> = { pending: '', running: '', done: '✓', skipped: '–', stopped: '!' };
-
 function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderStep, phone, panel, step: shown, onStep }: StepParts & {
   snapshot: RunSnapshot; wi: string; profile: string;
 }) {
@@ -51,13 +48,13 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
       const note = waiting ? '等你' : step.word ? step.word : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined ? stepWord(step) ?? stateWords[step.state] : formatDuration(step.durationMs, true);
+        : step.durationMs === undefined ? stepWord(step) ?? stateText[step.state] : formatDuration(step.durationMs, true);
       const name = labels.stepLabel(step.id);
       return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}
-        aria-label={[name, waiting ? '停下等你' : stepWord(step) ?? stateWords[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
+        aria-label={[name, waiting ? '停下等你' : stepWord(step) ?? stateText[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
         onClick={() => onStep(step.id === shown ? undefined : step.id)}>
-        <span className="run-step-dot" aria-hidden="true">{waiting ? '!' : stateIcons[step.state]}</span>
+        <span className="run-step-dot" aria-hidden="true">{stateIcon(step.state, waiting)}</span>
         <strong>{name}</strong>
         <small data-back={back && !waiting && !step.word || undefined}>{note}</small>
       </button>;

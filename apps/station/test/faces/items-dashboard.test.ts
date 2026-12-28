@@ -132,7 +132,7 @@ async function fixture(t: TestContext, world: World,
 
 const ids = (rows: readonly Row[] | undefined) => rows?.map(row => row.slug);
 
-test('a Row carries reporter and assignee; a job a host reports carries its live summary, one on a silent machine says so', async t => {
+test('a Row carries reporter and assignee; a job a host reports carries its live summary', async t => {
   const running = wi('running', { reporter: 'usr_lin', assignee: 'usr_ci', session_machine: 'm-ci', session_started_at: ago(900) });
   const silent = wi('running', { session_machine: 'm-old', session_started_at: ago(300) });
   const f = await fixture(t, { me, projects: projects(), items: [running, silent, wi('parked', { assignee: 'usr_lin' }), wi('ready')],
@@ -143,7 +143,6 @@ test('a Row carries reporter and assignee; a job a host reports carries its live
     [[silent.slug, 'usr_other', undefined, 'm-old', silent.session_started_at], [running.slug, 'usr_lin', 'usr_ci', 'm-ci', running.session_started_at]]);
   const live: RowLive = { state: 'running', step: 'build', round: 2, harness: 'claude', model: 'opus', effort: 'high', stepStartedAt: ago(120), throttled: false };
   assert.deepEqual(active.items[1].live, live);
-  assert.deepEqual(active.items[0].unreported, {});
   assert.equal('live' in active.items[0], false);
   const item = (await f.get(`/api/dashboard/item?profile=public&wi=${running.id}`)).body.item;
   assert.equal(item.reporter, 'usr_lin');
@@ -375,7 +374,7 @@ test('执行池: an admin reads every machine; anyone else the machines that hol
   assert.equal(member.hubCalls().some(call => call.path === '/api/v1/machines'), false);
 });
 
-test('a failed read leaves its count null and says why; a refused key or an old AIHub is an issue', async t => {
+test('a failed read leaves its count null and says why; a refused key, or an AIHub that lists nothing, is an issue', async t => {
   const f = await fixture(t, { me, projects: projects(), items: [wi('running'), wi('paused')],
     faults: { 'summary:paused': refuse('CORE-500', 'database is locked') } });
   const body = (await f.get('/api/dashboard?profile=public')).body;
@@ -395,12 +394,11 @@ test('a failed read leaves its count null and says why; a refused key or an old 
   assert.deepEqual(answer.counts, { running: null, paused: null, parked: null, ready: null, throttled: null,
     capped: [] });
 
-  const old = refuse('CORE-404', 'no route');
-  const legacy = await fixture(t, { me, projects: projects(), items: [], faults: { 'summary:running': old, 'summary:paused': old,
-    'summary:parked': old, 'summary:ready': old } });
-  assert.equal((await legacy.get('/api/dashboard?profile=public')).body.issue.reason, 'unsupported');
-  const page = (await legacy.get('/api/dashboard/active?profile=public&status=ready')).body;
-  assert.equal(page.issue.reason, 'unsupported');
+  const none = refuse('CORE-500', 'database is locked');
+  const down = await fixture(t, { me, projects: projects(), items: [], faults: { 'summary:running': none, 'summary:paused': none,
+    'summary:parked': none, 'summary:ready': none } });
+  const page = (await down.get('/api/dashboard/active?profile=public&status=ready')).body;
+  assert.equal(page.issue.reason, 'unavailable');
 });
 
 test('GET only, listed parameters once each, a known AIHub; no answer names a forbidden page word', async t => {
@@ -504,7 +502,7 @@ test('dev.31 live: 运行态势 counts rate-limited jobs, an admin the slots; �
   assert.deepEqual([seen.counts.throttled, 'slots' in seen], [1, false]);
 });
 
-test('dev.31 执行 at running: every running work item at once with its live summary; no watch per job; a silent machine\'s version', async t => {
+test('dev.31 执行 at running: every running work item at once with its live summary; no watch per job', async t => {
   const items = Array.from({ length: 27 }, (_, index) => wi('running', { session_machine: index % 2 ? 'm-a' : 'm-old', session_started_at: ago(100) }));
   const f = await fixture(t, { me: admin, projects: projects(), items: [...items, wi('paused')],
     machines: [{ id: 'm-a', runtime_version: '0.3.0-dev.31' }, { id: 'm-old', runtime_version: '0.3.0-dev.30', stale: false }],
@@ -517,8 +515,8 @@ test('dev.31 执行 at running: every running work item at once with its live su
   assert.equal('capped' in body, false);
   const onA = body.items.filter((row: Row) => row.machine === 'm-a');
   const onOld = body.items.filter((row: Row) => row.machine === 'm-old');
-  assert.ok(onA.every((row: Row) => row.live?.step === 'build' && !row.unreported));
-  assert.ok(onOld.every((row: Row) => !row.live && row.unreported?.version === '0.3.0-dev.30'));
+  assert.ok(onA.every((row: Row) => row.live?.step === 'build'));
+  assert.ok(onOld.every((row: Row) => !row.live));
   const calls = f.hubCalls();
   assert.deepEqual(calls.filter(call => call.path === '/api/v1/work-items').map(call => call.query), [{ status: 'running', limit: '200' }]);
   // The list's step is the live view's: no job is watched for it.

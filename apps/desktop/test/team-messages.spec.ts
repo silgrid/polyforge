@@ -59,7 +59,7 @@ let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
 let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
-let groupMode: 'ok' | 'delete-fails-once' | 'old-aihub';
+let groupMode: 'ok' | 'delete-fails-once' | 'refuses-removal';
 let mode: 'success' | 'unknown' | 'lost' | 'rejected';
 let unavailable: string | undefined;
 let failDetail: string | undefined;
@@ -75,12 +75,8 @@ type Reply = MessageDraft & { messages: { id: string; from: string; text: string
 let replies: Reply[];
 /** Why the host refuses the next hand-over or stop. */
 let refuses: string | undefined;
-/** The AIHub is one from before the mark and the newcomers' bound. */
-let outdated: true | undefined;
 /** The page is a paired device's: the host leaves out what is on this host alone. */
 let pairedDevice: boolean;
-/** Why the AIHub takes no images. */
-let imagesUnavailable: string | undefined;
 /** The bytes of the chats' images by ID; one that is not here is not found. */
 let pictures: Map<string, { mime: string; bytes: Buffer }>;
 /** An image is answered once this is over. */
@@ -274,7 +270,7 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
         for (const id of input!.members!) group.memberNames![id] = contacts.find(contact => contact.id === id)!.name;
         return json(response, { conversation: group });
       }
-      if (groupMode === 'old-aihub') return json(response, { error: 'AIHub 版本太旧，升级后才能移人。' }, 409);
+      if (groupMode === 'refuses-removal') return json(response, { error: '他已经不在这个群里。' }, 409);
       group.members = group.members!.filter(member => member !== user);
       return json(response, { ok: true });
     }
@@ -283,7 +279,7 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
     threads.delete(id);
     return json(response, { deleted: true });
   }
-  if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated, imagesUnavailable });
+  if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable });
   if (method === 'GET') {
     const id = decodeURIComponent(path.slice(endpoint.length + 1));
     const messages = threads.get(id)?.slice();
@@ -352,10 +348,8 @@ test.beforeEach(async ({ page }) => {
   groupGates = [];
   replies = [];
   refuses = undefined;
-  outdated = undefined;
   rounds = [];
   pairedDevice = false;
-  imagesUnavailable = undefined;
   imageGate = undefined;
   pictures = new Map();
   missingHubs = [];
@@ -1227,12 +1221,12 @@ test('group members: the creator adds contacts who are not in it and takes one o
     ['DELETE', `${groupsEndpoint}/team-review/members/target-chen`, undefined]]);
 });
 
-test('group members: an AIHub too old to take one out says so, and the list stays', async ({ page }) => {
-  groupMode = 'old-aihub';
+test('group members: a refused removal says why, and the list stays', async ({ page }) => {
+  groupMode = 'refuses-removal';
   await openMembers(page, true);
   await members(page).getByRole('button', { name: '移出 陈嘉', exact: true }).click();
   await page.getByRole('dialog', { name: /^把 陈嘉 移出/ }).getByRole('button', { name: '移出', exact: true }).click();
-  await expect(members(page).getByRole('alert')).toHaveText('AIHub 版本太旧，升级后才能移人。');
+  await expect(members(page).getByRole('alert')).toHaveText('他已经不在这个群里。');
   await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveCount(3);
 });
 
@@ -1563,21 +1557,6 @@ test('ask AI: why a session did not stop goes with the state it was about', asyn
   await changed(page, () => { replies[0]!.state = 'unwritten'; });
   await expect(progress(page)).toHaveText('会话「Pi 历史」没写出来');
   await expect(strip(page).getByRole('alert')).toHaveCount(0);
-});
-
-test('an AIHub too old for the mark and the newcomers\' bound is promised neither', async ({ page }) => {
-  outdated = true;
-  index.find(row => row.id === 'team-review')!.createdBy = owner;
-  await openChat(page);
-  await askAI(page);
-  await writes(page, written);
-  await expect(progress(page)).toHaveText('会话「Pi 历史」写的，可以改');
-  await openRow(page, '首期评审组');
-  await thread(page).getByRole('button', { name: '成员', exact: true }).click();
-  await expect(members(page).getByRole('button', { name: '拉进群', exact: true })).toBeVisible();
-  await expect(members(page).getByText(/加入以后/)).toHaveCount(0);
-  await members(page).getByRole('button', { name: '移出 陈嘉', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: /^把 陈嘉 移出/ })).not.toContainText('只看得到');
 });
 
 test('ask AI: messages that could not be handed to a new session go to the same one with the next try', async ({ page }) => {
@@ -2641,7 +2620,6 @@ const picking = (page: Page) => thread(page).getByRole('button', { name: '添加
 const waiting = (page: Page) => thread(page).getByRole('list', { name: '待发送的图片', exact: true });
 const waitingNames = (page: Page) => waiting(page).locator('.attachment-list-name');
 /** What the picker says: why no image can be added, that one is read, or what went wrong. */
-const pickerNote = (page: Page) => thread(page).locator('.team-messages-picker-note');
 type File = { name: string; bytes: Buffer; type?: string };
 /**
  * Ctrl+V with files on the clipboard, and words beside them if `text` says so. Returns whether the box is left to paste
@@ -2926,29 +2904,6 @@ test('images: 删除 stays off a picture until the pointer or the keyboard is on
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 690, height: 900 });
   await shown('1', '1');
-});
-
-test('images: an AIHub too old for them, or not known yet, greys the button and says why; a paste says the same', async ({ page }) => {
-  await page.clock.install();
-  await page.reload();
-  const login = await screenshot(page, 'login');
-  imagesUnavailable = 'AIHub 版本太旧，升级后才能发图。';
-  await openChat(page);
-  await expect(picking(page)).toBeDisabled();
-  await expect(pickerNote(page)).toHaveText(imagesUnavailable);
-  await expect(thread(page).getByRole('alert')).toHaveCount(0);
-  await paste(reply(page, '周遥'), { name: 'image.png', bytes: login });
-  await expect(thread(page).getByRole('alert')).toHaveText(imagesUnavailable);
-  await expect(waiting(page)).toHaveCount(0);
-  imagesUnavailable = '正在确认 AIHub 版本，稍后再试。';
-  await page.clock.fastForward(15_000);
-  await expect(pickerNote(page)).toHaveText(imagesUnavailable, { timeout: 20_000 });
-  await expect(picking(page)).toBeDisabled();
-  // Known by the next read: nothing is left to say.
-  imagesUnavailable = undefined;
-  await page.clock.fastForward(15_000);
-  await expect(picking(page)).toBeEnabled({ timeout: 20_000 });
-  await expect(pickerNote(page)).toHaveCount(0);
 });
 
 test('images: more than fit in a message, and a file that is no image, are refused with the reason; what waits stays', async ({ page }) => {

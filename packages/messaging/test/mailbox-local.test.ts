@@ -219,13 +219,10 @@ test('a held dispatch keeps ordinary mail until release, lets a formal answer th
   assert.equal(notices.length, 1);
 });
 
-test('legacy unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {
-  const formal: string[] = [];
+test('unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {
+  const recorded: string[] = [];
   const f = fixture(t, {
-    formal: ({ message }) => {
-      formal.push(message.id);
-      return { address: `session:${idB}`, message: { from: 'owner', source: 'user', hub: scope.hub, project: scope.project, scope } };
-    },
+    recordFormal: ({ message }) => { recorded.push(message.id); },
     admitMail: () => ({ outcome: 'accepted' }),
   });
   const butlerBox = f.service.for({ kind: 'butler' }, scope);
@@ -240,15 +237,15 @@ test('legacy unread butler mail keeps ids, consumes after persisting, and reruns
   const replyId = `reply:${question.id}`;
   assert.deepEqual((await butlerBox.inbox('butler:red/demo', { unread: true })).map(m => m.id), [ordinary.id, otherGen.id, replyId]);
   await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
-  assert.deepEqual(formal, [replyId]);
+  assert.deepEqual(recorded, [replyId]);
   assert.deepEqual(f.service.pending(['butler:red/demo']), [], 'the copy left behind no longer counts as undelivered');
   const moved = rows(f.state, `session:${idB}`);
-  assert.deepEqual(moved.filter(row => typeof row.id === 'string').map(row => row.id).sort(), [ordinary.id, otherGen.id, replyId].sort());
+  assert.deepEqual(moved.filter(row => typeof row.id === 'string').map(row => row.id).sort(), [ordinary.id, otherGen.id].sort());
   assert.equal((await butlerBox.inbox('butler:red/demo', { unread: true })).length, 0);
   assert.equal(rows(f.state, `session:${idA}`).some(row => row.id === direct.id), true);
   await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
   assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === ordinary.id).length, 1);
-  assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === replyId).length, 1);
+  assert.deepEqual(recorded, [replyId]);
   f.service.sessionRow(idB, { type: 'message_end', message: { role: 'user', requestId: ordinary.id } });
   assert.equal((await f.service.local(stepA).status(ordinary.id)).state, 'delivered');
   const migratedReply = await f.service.local({ kind: 'butler', address: `session:${idB}`, generation: 2 }).reply(ordinary.id, { text: 'yes' });
@@ -459,7 +456,6 @@ test('migrate skips a consumed formal answer without routing or notifying', asyn
   const calls: string[] = [];
   const f = fixture(t, {
     formalState: () => 'consumed',
-    formal: () => { calls.push('formal'); return { address: `session:${idB}`, message: {} }; },
     recordFormal: () => { calls.push('record'); },
   });
   await f.service.for(user, scope).send('owner', 'butler:red/demo', { text: 'old answer', ref: { wi: 'wi_1' } });

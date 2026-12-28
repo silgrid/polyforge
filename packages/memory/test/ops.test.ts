@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkWriterKindConsistency, readMemory, recall } from '../src/index.ts';
+import { readMemory, recall } from '../src/index.ts';
 
 type Ctx = Parameters<typeof readMemory>[0];
 
@@ -11,11 +11,6 @@ test('a task reads memory metadata without rounding or reordering its raw JSON',
   const got = await readMemory(ctx, 'mem_a');
   assert.equal(got.meta?.toString(), meta);
   assert.equal(got.body.toString(), '正文');
-});
-
-test('a filtered recall checks every row of its answer before showing any', () => {
-  assert.throws(() => checkWriterKindConsistency(Buffer.from('{"items":[{"id":"a","writer_kind":"step"},{"id":"b"}]}'), 'step'), /memory b is not a step write/);
-  assert.throws(() => checkWriterKindConsistency(Buffer.from('{"items":[{"id":1,"writer_kind":"step"}]}'), 'step'), /not a memory page/);
 });
 
 test('task recall preserves the station query spelling and sort order', async () => {

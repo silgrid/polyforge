@@ -1,7 +1,7 @@
 import { byteText, GoRawJSON } from '@polyforge/kernel';
 import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
 import { rawMembers } from '../request.ts';
-import { AihubError, AihubTransportError } from '@polyforge/hub';
+import { AihubTransportError } from '@polyforge/hub';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 
@@ -33,13 +33,10 @@ export function rawFields(raw: Uint8Array): Map<string, GoRawJSON> | null {
 }
 
 /**
- * Says that the AIHub lacks the routes (the router's 404) or did not answer (worth a retry), not a bare not-found or an
- * internal error. predates is the 404's whole sentence; again says what a re-sent call is ("the same note is stored once").
+ * Says that the AIHub did not answer (worth a retry), not an internal error. again says what a re-sent call is ("the same
+ * note is stored once").
  */
-export function stepHubRefusal(predates: string, again: string, err: unknown): never {
-  if (err instanceof AihubError && err.code === 'HTTP-404') {
-    throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, predates, undefined, { cause: err });
-  }
+export function stepHubRefusal(again: string, err: unknown): never {
   if (err instanceof AihubTransportError) {
     throw new PfError(ERROR_CODES.ErrDaemonHubUnavailable, `the AIHub did not answer (${(err as Error).message}); run the same command again later — ${again}`, undefined, { cause: err });
   }

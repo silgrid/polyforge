@@ -1,6 +1,6 @@
 import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
-import { cli, decode, encodeDocument, ERROR_CODES, parseOrdered } from '@polyforge/contract/host';
-import { asPfError, diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
+import { cli, decode, encodeDocument, parseOrdered } from '@polyforge/contract/host';
+import { diagnosticString, WrappedError } from '@polyforge/kernel';
 import { answerStrings, pageItems } from '@polyforge/contract/host';
 import type { Op, WorkContext } from '../context.ts';
 
@@ -73,28 +73,11 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
   return filter;
 }
 
-/**
- * An AIHub without GET /work-items/summary answers CORE-404: the verb fails naming that cause and never reads the full
- * list instead. The workstation matches the `queue --summary:` prefix. Delete the rewrite once the public AIHub runs
- * v0.3.0.
- */
-async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise<RawJSON | null> {
-  try {
-    return await hub.listWorkItemSummariesRaw(filter);
-  } catch (e) {
-    const ae = asPfError(e);
-    if (ae !== null && ae.code === ERROR_CODES.ErrCoreNotFound) {
-      throw new PfError(ae.code, `queue --summary: this AIHub has no work-item summary list (GET /api/v1/work-items/summary answered ${diagnosticString(ae.detail)}: the AIHub predates it) — upgrade the AIHub, or run pf queue without --summary`);
-    }
-    throw e;
-  }
-}
-
 /** project "" reads every project the key may read. */
 async function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
   const f = { ...filter, project };
   if (ready) return hub.readyQueueRaw(project);
-  return summary ? queueSummaries(hub, f) : hub.listWorkItemsFilteredRaw(f);
+  return summary ? hub.listWorkItemSummariesRaw(f) : hub.listWorkItemsFilteredRaw(f);
 }
 
 /** Undefined when the answer carries none. */
@@ -106,21 +89,14 @@ export function pageCursor(raw: Uint8Array | null): string | undefined {
   }
 }
 
-/**
- * The server's body as is. With after, an answer without next_cursor is refused: an AIHub that cannot page answered the
- * first page again. The workstation matches the `queue --after:` prefix.
- */
+/** The server's body as is. */
 export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
   const filter = queueFilter(input);
   const project = input.project ?? '';
   if (project === '' && input.readable !== true) {
     throw new Error('queue: the op reads one project (--project) or every readable one (--readable); the merged list over a Cell\'s mapping is the CLI\'s');
   }
-  const raw = await readProject(ctx.hub, project, input.ready === true, input.summary === true, filter);
-  if (filter.after !== '' && pageCursor(raw) === undefined) {
-    throw new Error('queue --after: this AIHub does not page the work-item list (its answer carries no next_cursor: it predates paging) — upgrade the AIHub, or list without --after');
-  }
-  return raw;
+  return readProject(ctx.hub, project, input.ready === true, input.summary === true, filter);
 };
 
 /** Preserve mapping order, omitting a project only on a positive deactivation read. */

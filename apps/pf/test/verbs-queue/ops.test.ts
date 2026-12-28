@@ -120,12 +120,12 @@ test('queueItems --mine: every mapped project\'s query carries it', { timeout: 1
   assert.deepEqual(hubSeen.filter((k) => k.includes('/work-items')), ['GET /api/v1/work-items?mine=assigned&project=p', 'GET /api/v1/work-items?mine=assigned&project=q']);
 });
 
-test('recall: the Cell AIHub for a session, the station task face for a task, the writer filter proven', { timeout: 10_000 }, async () => {
+test('recall: the Cell AIHub for a session, the station task face for a task', { timeout: 10_000 }, async () => {
   const hit = '{"items":[{"id":"mem_1","type":"fact.note","writer_kind":"session"}],"total":1}';
   const s = fakeCtx({ 'GET /api/v1/memories/search?excerpt=120&limit=20&project=p&q=needle': { body: hit } });
   assert.equal((await recall(s.ctx, { project: 'p', q: 'needle' }))?.toString(), hit);
-  const w = fakeCtx({ 'GET /api/v1/memories/search?excerpt=120&limit=20&project=p&q=needle&writer_kind=step': { body: hit } });
-  await assert.rejects(recall(w.ctx, { project: 'p', q: 'needle', writerKind: 'step' }), /did not apply the --writer-kind step filter \(memory mem_1 is not a step write\)/);
+  const w = fakeCtx({ 'GET /api/v1/memories/search?excerpt=120&limit=20&project=p&q=needle&writer_kind=session': { body: hit } });
+  assert.equal((await recall(w.ctx, { project: 'p', q: 'needle', writerKind: 'session' }))?.toString(), hit);
   const t = fakeCtx({}, { 'GET /task/memories/search?limit=20&match=&project=p&q=needle&tags=&type=': { body: hit } }, 'tsk_1');
   assert.equal((await recall(t.ctx, { project: 'p', q: 'needle' }))?.toString(), hit);
   assert.deepEqual(t.hubSeen, []);

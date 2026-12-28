@@ -104,7 +104,7 @@ export function wire<T>(type: GoType<T>, value: T): unknown {
 /**
  * A refusal's HTTP status, one table for every route: no answer in time 504; the queue full (busy) 429; a server-class
  * failure 502; pf's refusal by its code — AUTH-401 and any other *-401 502 (the Cell's key, never the page's login),
- * DAEMON-410 503 (no engine), HTTP-404/405 501 (an AIHub that predates the route), any other <family>-4nn nn, a local
+ * DAEMON-410 503 (no engine), HTTP-404/405 501 (a route the AIHub does not have), any other <family>-4nn nn, a local
  * check (no code) 409.
  */
 export function pfStatus(refusal: PfRefusal): number {
@@ -141,17 +141,10 @@ function oneLine(text: string, max = 300): string {
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }
 
-function failureCause({ refusal, timeout, shape, op }: ReadFailure): string {
+function failureCause({ refusal, timeout, shape }: ReadFailure): string {
   if (!refusal) return `pf 的输出缺少${shape}`;
   if (refusal.timedOut) return `pf 未在 ${timeout / 1000} 秒内返回`;
   const said = oneLine(refusal.detail).replace(/。$/, '');
-  // The paged summary list needs an AIHub that knows it; it never falls back to the whole list.
-  if (op === 'queue') {
-    if (refusal.code === 'CORE-404' && refusal.detail.startsWith('queue --summary:')) {
-      return `AIHub 版本过旧，不支持工单摘要列表，请升级 AIHub（pf 返回 ${refusal.code}：${said}）`;
-    }
-    if (!refusal.code && refusal.detail.startsWith('queue --after:')) return `AIHub 版本过旧，不支持工单列表分页，请升级 AIHub（pf：${said}）`;
-  }
   return refusal.code ? `pf 返回 ${refusal.code}：${said}` : said;
 }
 

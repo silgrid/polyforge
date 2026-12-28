@@ -56,6 +56,13 @@ const abnormal = (change: LedgerEntry['change']) =>
   change.kind === 'step.ended' || change.kind === 'step.overtime'
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
 
+/** The words and marks of a step's state wherever it is shown; '!' is only for one that waits for the owner. */
+export const stateText: Record<RunStepState, string> = {
+  pending: '未开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '已中断',
+};
+export const stateIcon = (state: RunStepState, waiting = false): string =>
+  waiting ? '!' : { pending: '', running: '', done: '✓', skipped: '–', stopped: '✕' }[state];
+
 /** What a step does or waits for beside its clock, or what one that ran before a rework waits for. */
 export const stepWord = ({ word, state, round, startedAt }: RunStepView) => word ?? (state === 'pending' && !startedAt && round > 1 ? `等第 ${round} 轮` : undefined);
 

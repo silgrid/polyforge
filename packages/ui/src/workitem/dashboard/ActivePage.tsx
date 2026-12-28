@@ -9,7 +9,7 @@ import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {
   activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, machineLabel, modelText, rangeText, sinceText,
-  sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged, unreportedText,
+  sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged,
 } from './model.ts';
 import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
 import { GapNote, ItemName, Loading, ReadError, Tag } from './parts.tsx';
@@ -124,7 +124,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                     {stepOverdue(row, now) && <small>{overdueText}</small>}</td>
                   <td data-label="步骤">{row.live && stepText(row.live, stepLabel) ? <>{stepText(row.live, stepLabel)}
                     {row.live.stepStartedAt && <small>本步 {sinceText(row.live.stepStartedAt, now)}</small>}</>
-                    : <>—{unreportedText(row) && <small>{unreportedText(row)}</small>}</>}</td>
+                    : '—'}</td>
                   <td data-label="harness · 模型">{modelText(row.live) ?? '—'}</td>
                   <td data-label="标记"><span className="dash-row-tags">
                     {row.live?.throttled && <Tag tone="red">限流中</Tag>}

@@ -248,7 +248,6 @@
  "w286_queue_summary": [
   "TestW286QueueAfter",
   "TestW286QueueSummaryMerged",
-  "TestW286QueueSummaryOldHub",
   "TestW286QueueSummaryProject",
   "TestW286QueueSummaryRefusesReady"
  ],

@@ -209,7 +209,6 @@ async function settleLoaded(face: AnalysisFace, a: LaneAnalysis): Promise<LaneAn
 
 const answer = (status: number, v: unknown) => answerJSON(status, JSON.stringify(v) + '\n');
 
-/** An AIHub without the run-summary route answers DAEMON-503 (nothing to read there), never an empty analysis. */
 export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
   const parsed = parseRequest(req.body);
   if (typeof parsed === 'string') return badInput(parsed);
@@ -226,9 +225,6 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
   try {
     read = await readSummaries(face, parsed, since, until);
   } catch (err) {
-    if (err instanceof AihubError && err.code === 'HTTP-404') {
-      return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'this AIHub keeps no run summaries (its version predates them): upgrade it to analyze lanes');
-    }
     return answerError(ERROR_CODES.ErrDaemonHubUnavailable, 'reading the run summaries failed: ' + (err as Error).message);
   }
   const version = parsed.version ?? null;

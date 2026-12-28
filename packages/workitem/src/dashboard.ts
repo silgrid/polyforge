@@ -70,7 +70,6 @@ const text = {
   registry: '无法读取 AIHub 列表。',
   inactive: (state: string) => `此 AIHub 当前不可用：${state}。`,
   keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
-  unsupported: '此 AIHub 版本过旧，不支持大盘，请联系 AIHub 管理员升级。',
   unreadable: '无法读取此 AIHub 的工单。',
   itemMissing: '未找到此工单，或此 AIHub 的密钥无权读取它。',
   itemUnavailable: '无法读取此工单。',
@@ -88,8 +87,6 @@ type Listed = { rows: Row[]; next: string };
 /** `mine`: AIHub's own filter by the key's user (`--mine any`). */
 type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
 type LocalJob = { id: string; slug: string; project: string };
-/** `versions` only when the key may read the machine list. */
-type LiveIndex = { jobs: Map<string, DashboardLiveJob>; machines: Set<string>; versions?: Map<string, string> };
 type Verify = () => void;
 
 /** `issue`: why it cannot be read. */
@@ -195,28 +192,16 @@ function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: 
   return { machines, jobs };
 }
 
-/** Undefined: the read failed. */
-function liveIndex(view: Read<api.FleetLive> | undefined, versions?: Map<string, string>): LiveIndex | undefined {
-  if (!view?.value) return;
-  const { machines, jobs } = liveOf(view.value);
-  return { jobs: new Map(jobs.map(job => [job.wi, job])), machines: new Set(machines.map(machine => machine.id)), ...(versions ? { versions } : {}) };
-}
+/** By work item; undefined: the read failed. */
+const liveByItem = (view: Read<api.FleetLive> | undefined): Map<string, DashboardLiveJob> | undefined =>
+  view?.value && new Map(liveOf(view.value).jobs.map(job => [job.wi, job]));
 
 const rowLive = ({ wi: _w, slug: _s, project: _p, machine: _m, ...live }: DashboardLiveJob): RowLive => live;
 
-/**
- * `local`: a job of this host's engine; `live`: a job a host reports; `unreported`: a running row whose machine sends
- * no summary.
- */
-const withJobs = (local: Map<string, LocalJob>, live: LiveIndex | undefined) => <T extends Row>(row: T): T => {
-  const job = local.get(row.id);
-  const reported = live?.jobs.get(row.id);
-  const silent = live && !reported && row.status === 'running' && row.machine && !live.machines.has(row.machine);
-  const version = silent ? live.versions?.get(row.machine!) : undefined;
-  return {
-    ...row, ...(job ? { local: {} } : {}), ...(reported ? { live: rowLive(reported) } : {}),
-    ...(silent ? { unreported: version ? { version } : {} } : {}),
-  };
+/** `local`: a job of this host's engine; `live`: a job a host reports. */
+const withJobs = (local: Map<string, LocalJob>, live: Map<string, DashboardLiveJob> | undefined) => <T extends Row>(row: T): T => {
+  const reported = live?.get(row.id);
+  return { ...row, ...(local.has(row.id) ? { local: {} } : {}), ...(reported ? { live: rowLive(reported) } : {}) };
 };
 
 /** AIHub's order: created_at DESC, id DESC. */
@@ -242,23 +227,17 @@ function gapOf(failures: readonly ReadFailure[]): DashboardGap {
   return { unavailable: `无法读取${parts.join('、')}。`, ...failureReport(failures, '大盘有部分内容读取失败：', 'dashboard') };
 }
 
-/**
- * Set when a failure speaks for the whole AIHub: a refused key (any *-401), or an AIHub without the summary list. With
- * `whole`, any failure is an issue.
- */
+/** Set when a failure speaks for the whole AIHub: a refused key (any *-401), or with `whole` any failure. */
 function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIssue | undefined {
   if (!failures.length) return;
   const rejected = failures.find(failure => /^[A-Z]+-401$/.test(failure.refusal?.code ?? ''));
-  const old = failures.find(failure =>
-    failure.op === 'queue' && failure.refusal?.code === 'CORE-404' && failure.refusal.detail.startsWith('queue --summary:'));
-  if (!rejected && !old && !whole) return;
+  if (!rejected && !whole) return;
   const { reason, detail } = failureReport(failures, '大盘读取失败：', 'dashboard');
-  const named = rejected ?? old ?? failures.find(failure => failure.refusal?.code);
+  const named = rejected ?? failures.find(failure => failure.refusal?.code);
   const code = named?.refusal?.code;
   return {
-    reason: rejected ? 'keyRejected' : old ? 'unsupported' : 'unavailable',
-    error: rejected ? text.keyRejected : old ? text.unsupported
-      : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
+    reason: rejected ? 'keyRejected' : 'unavailable',
+    error: rejected ? text.keyRejected : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
     ...(code ? { code } : {}), ...(detail ? { detail } : {}),
   };
 }
@@ -405,21 +384,6 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       bound: bound.get(name) ?? [] };
   }
 
-  /** Only for an admin's unscoped key. */
-  async function versionsOf(profile: string, who: Read<ProjectsMe>): Promise<Map<string, string> | undefined> {
-    if (!who.value?.admin || who.value.projectScope) return;
-    const listed = await machinesRead(profile);
-    if (!Array.isArray(listed.value?.machines)) return;
-    const versions = new Map<string, string>();
-    for (const value of listed.value.machines) {
-      const machine = record(value);
-      const id = line(machine?.id, 128);
-      const version = line(machine?.runtime_version, 128);
-      if (id && version) versions.set(id, version);
-    }
-    return versions;
-  }
-
   async function overview(target: Target, project: string, lens: DashboardLens, verify: Verify): Promise<DashboardOverview> {
     const { profile } = target;
     const readAt = new Date(now()).toISOString();
@@ -437,8 +401,8 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const localJobs = (local.value ?? []).filter(job => !project || job.project === project);
     const issue = issueOf(failures, lists.every(list => list.failure));
     if (issue) return { ...empty, issue, counts: nullCounts };
-    const liveIdx = liveIndex(live);
-    const liveJobs = liveIdx ? [...liveIdx.jobs.values()] : undefined;
+    const byItem = liveByItem(live);
+    const liveJobs = byItem && [...byItem.values()];
 
     const byStatus = new Map<DashboardStatus, Row[]>();
     const capped: DashboardStatus[] = [];
@@ -481,7 +445,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       : undefined;
 
     const localById = new Map(localJobs.map(job => [job.id, job]));
-    const localized = withJobs(localById, liveIdx);
+    const localized = withJobs(localById, byItem);
     const attention = attentionRows(byStatus, new Set(stale?.items ?? []), liveJobs ?? []).map(localized);
     const recent = lens === 'mine' ? [...byStatus.get('running') ?? [], ...byStatus.get('paused') ?? [], ...byStatus.get('parked') ?? []]
       .sort((a, b) => {
@@ -539,24 +503,20 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const failures = [page.failure, local?.failure, live?.failure].flatMap(failure => failure ? [failure] : []);
     if (!page.value) return { ...base, issue: issueOf(failures, true) };
     const items = page.value.rows.filter(row => q.status !== 'ready' || row.bundle)
-      .map(withJobs(new Map(local?.value?.map(job => [job.id, job])), liveIndex(live)));
+      .map(withJobs(new Map(local?.value?.map(job => [job.id, job])), liveByItem(live)));
     return { ...base, items, ...(page.value.next ? { nextCursor: page.value.next } : {}), ...gapOf(failures) };
   }
 
-  /**
-   * Every running work item at once, up to wideLimit: the page pages, filters and groups them. A row whose machine
-   * sends no summary is `unreported`, with the machine's version when the key may read the machine list.
-   */
+  /** Every running work item at once, up to wideLimit: the page pages, filters and groups them. */
   async function allRunning(target: Target, q: { project: string; bundle: string; lens: DashboardLens }, verify: Verify): Promise<DashboardActive> {
     const { profile } = target;
     const base = { profile, status: 'running' as const, lens: q.lens, readAt: new Date(now()).toISOString() };
-    const who = whoamiRead(profile);
-    const [wide, local, live, versions] = await Promise.all([wideRead(profile, 'running', q.project, q.bundle, true, q.lens === 'mine'),
-      localRead(profile), liveRead(profile, q.project, q.lens), who.then(read => versionsOf(profile, read))]);
+    const [wide, local, live] = await Promise.all([wideRead(profile, 'running', q.project, q.bundle, true, q.lens === 'mine'),
+      localRead(profile), liveRead(profile, q.project, q.lens)]);
     verify();
     const failures = [wide.failure, local.failure, live.failure].flatMap(failure => failure ? [failure] : []);
     if (!wide.value) return { ...base, issue: issueOf(failures, true) };
-    const items = wide.value.rows.map(withJobs(new Map(local.value?.map(job => [job.id, job])), liveIndex(live, versions)));
+    const items = wide.value.rows.map(withJobs(new Map(local.value?.map(job => [job.id, job])), liveByItem(live)));
     return { ...base, items, ...(wide.value.next ? { capped: true as const } : {}), ...gapOf(failures) };
   }
 
@@ -571,7 +531,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const row = rowOf(read.value);
     if (!row) throw readError(readFailure('工单', '读取工单', 'file show', at(target.profile), readTimeoutMs, read.value, '可读的工单记录'), text.itemUnavailable);
     const content = cappedText(read.value.content, contentCap);
-    const shown = withJobs(new Map(local.value?.map(job => [job.id, job])), liveIndex(live))(row);
+    const shown = withJobs(new Map(local.value?.map(job => [job.id, job])), liveByItem(live))(row);
     return { profile: target.profile, readAt: new Date(now()).toISOString(), item: { ...shown, ...(content !== undefined ? { content } : {}) } };
   }
 

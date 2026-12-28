@@ -2929,7 +2929,7 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
       { id: 'win_b', kind: 'out_of_scope', state: 'follow_up', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z' },
       { id: 'win_c', kind: 'risk', state: 'dropped', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', markReason: '已有锁' },
     ],
-    wi_286: '无法读取此工单的运行记录：AIHub 的版本还没有运行记录。',
+    wi_286: '无法读取此工单的运行记录：连不上 AIHub。',
   } });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#280/ }).click();
@@ -2951,7 +2951,7 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
   // A work item whose notes could not be read says why; the rest of its detail is there.
   await list(page).getByRole('button', { name: /#286/ }).click();
-  await expect(detail(page).getByRole('region', { name: '运行记录' })).toContainText('无法读取此工单的运行记录：AIHub 的版本还没有运行记录。');
+  await expect(detail(page).getByRole('region', { name: '运行记录' })).toContainText('无法读取此工单的运行记录：连不上 AIHub。');
   await expect(detail(page).getByText('工单正文由主机返回。')).toBeVisible();
   await list(page).getByRole('button', { name: /#285/ }).click();
   await expect(detail(page).getByRole('heading', { name: /#285/ })).toBeVisible();

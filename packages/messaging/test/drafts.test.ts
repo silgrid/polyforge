@@ -14,7 +14,7 @@ const unused = () => assert.fail('unexpected hub call');
 type Asked = Parameters<DraftPorts['ask']>[1] & { session: string; end(error?: Error): void; stops: number };
 
 /** The drafts of a host whose sessions `S` and `T` answer when a test says so, and its team chat over a fake AIHub. */
-function host(t: TestContext, { state, version = 2, image = unused }: { state?: string; version?: number | null; image?: DraftPorts['image'] } = {}) {
+function host(t: TestContext, { state, image = unused }: { state?: string; image?: DraftPorts['image'] } = {}) {
   const dir = state ?? mkdtempSync(join(tmpdir(), 'drafts-'));
   if (!state) t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sessions = new Map([['S', '发布说明'], ['T', '另一个']]);
@@ -41,7 +41,7 @@ function host(t: TestContext, { state, version = 2, image = unused }: { state?: 
     },
     project: unused, history: unused, ack: unused, image: unused, deleteImage: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
   };
-  const team = createTeam(() => hub, { version: () => version, drafts });
+  const team = createTeam(() => hub, { drafts });
   const list = () => team.list(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }) }, signal);
   let key = 0;
   const send = (body: Record<string, unknown>, requested = `0faf1898-ea66-41bb-8a09-${String(++key).padStart(12, '0')}`) =>
@@ -269,29 +269,6 @@ test('what a session wrote keeps its mark whenever it goes out again, and the dr
   assert.deepEqual(sent.map(row => row.ai_drafted), [true, true, true]);
   assert.deepEqual([stateOf(id), stateOf(other.id)], ['sent', 'sent']);
   assert.equal(changes.filter(line => line === `${id} sent`).length, 1);
-});
-
-test('the chats of an AIHub too old for the mark say so, those of one that has not told its version do not', async t => {
-  const listed = async (version: number | null) => (await host(t, { version }).list() as { outdated?: true }).outdated;
-  assert.deepEqual([await listed(1), await listed(2), await listed(null)], [true, undefined, undefined]);
-});
-
-test('an AIHub too old for the mark still gets the message, without it', async t => {
-  const { drafts, start, send, sent, stateOf } = host(t, { version: 1 });
-  const { id } = start({ conversation: 'conv_g', group: true, name: '群' });
-  drafts.write('S', { id, text: '好的' });
-  const { message } = await send({ conversation: 'conv_g', text: '好的', draft: id }) as { message: { aiDrafted?: boolean } };
-  assert.deepEqual(sent, [{ to: '', conversation_id: 'conv_g', text: '好的' }]);
-  assert.equal(message.aiDrafted, undefined);
-  assert.equal(stateOf(id), 'sent');
-});
-
-test('while the AIHub has not said its version the message keeps its mark', async t => {
-  const { drafts, start, send, sent } = host(t, { version: null });
-  const { id } = start();
-  drafts.write('S', { id, text: '好的' });
-  await send({ to: 'peer', text: '好的', draft: id });
-  assert.equal(sent[0]!.ai_drafted, true);
 });
 
 test('messages of one\'s own carry no mark and leave the chat\'s drafts as they are', async t => {

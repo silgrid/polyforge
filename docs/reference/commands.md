@@ -581,11 +581,7 @@ page, `{items, total, next_cursor}`, without it the merged document whose
 items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
 `analysis_missing` / `child_failed` / `blocker_parked` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
-it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
-reference and answers `CORE-404`; the verb then fails `CORE-404 queue
---summary: this AIHub has no work-item summary list …` naming the cause —
-it never reads the full list instead. Read one ticket's body with `pf file
-show`.
+it is refused, nothing sent. Read one ticket's body with `pf file show`.
 
 `pf file show <id> --events` also reads the ticket's AIHub event history
 (`GET /api/v1/work-items/{id}?include=events`): `--json` prints the body as
@@ -610,12 +606,8 @@ and leads the next walk. With one of those filters each page applies it as
 it is read: a work item that leaves the filter before the walk reaches it,
 or enters it after the walk passed its place, is not listed (none is listed
 twice) — walk without the filter when every row must appear. A cursor the
-AIHub did not issue is `CORE-400 invalid cursor`; an AIHub that predates
-paging answers no `next_cursor`, and `pf queue --after` then fails `queue
---after: this AIHub does not page the work-item list …` rather than show
-the first page again. Without `--after` the verb is unchanged. The human
-table ends with `more work items: --after <cursor>` when a next page
-exists.
+AIHub did not issue is `CORE-400 invalid cursor`. The human table ends with
+`more work items: --after <cursor>` when a next page exists.
 
 ## `pf queue --readable` — every project the key may read, in one query
 
@@ -1125,8 +1117,8 @@ AIHub. Each row is work item, role, address, member, name, workspace, state, own
 one's own), host (「本机」 for this one) and the time of the last activity, `-` where there is
 none: AIHub tells no workspace or state, so `--workspace` and `--state` leave its agents out, and
 `--all` adds archived sessions of this host only. Only the first page (50) of each AIHub is read;
-a last line says when there are more, and why an AIHub's agents are missing (it is too old, it cannot
-be reached, it did not answer in ten seconds). When several AIHubs were asked, a last column names the
+a last line says when there are more, and why an AIHub's agents are missing (it cannot be reached, it
+did not answer in ten seconds). When several AIHubs were asked, a last column names the
 one a row is from (`-` for this host's). `--json` is
 `{"agents":[…],"aihubs":[<profile>],"more":[<profile>],"missing":[{"profile","reason"}]}`: `aihubs` only
 when several were asked, each row's being `scope.cell`, and the last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
@@ -1191,7 +1183,7 @@ up, and the session that wrote it is told once.
 
 | Code | When |
 |---|---|
-| `CORE-409` | the session's workspace is bound to no AIHub project (or only to the host's own AIHub); the AIHub is too old and must be upgraded first; several AIHubs may have the reader: name one with `--profile`; the ticket has ended or is not running |
+| `CORE-409` | the session's workspace is bound to no AIHub project (or only to the host's own AIHub); several AIHubs may have the reader: name one with `--profile`; the ticket has ended or is not running |
 | `CORE-413` | a letter over 16 KB |
 | `CORE-404` | no such session or person |
 | `AUTH-403` | no project in common; a step writes outside its ticket; a ticket butler answers a letter that is not its own |

@@ -1,0 +1,7 @@
+{
+  "commit": "27d7e65fd09039661f1285e9764a49dd16abe14a",
+  "describe": "v0.3.0-dev.20261228.2-4-g27d7e65fd",
+  "pf_under_test": "this tree's pf",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestW286QueueAfter,TestD30QueueReadable,TestW107Compat",
+  "recorded_at": "2026-12-28T04:28:00.761Z"
+}

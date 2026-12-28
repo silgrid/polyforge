@@ -81,25 +81,6 @@ export const recallProjectRequired = (): Error =>
   new Error('recall: --project is required — there is no default project (polyforge#113); the routing skill derives it from the WI under discussion');
 
 /**
- * An aihub older than the filter ignores --writer-kind, so the answer is checked: the first item of another kind, or of
- * none, refuses with nothing shown.
- */
-export function checkWriterKindConsistency(raw: Uint8Array | null, want: string): void {
-  let items;
-  try {
-    items = pageItems(parseOrdered(bytes(raw)), 'writerPage', row =>
-      answerStrings(row, ['id', 'writer_kind'], 'writerItem', 'writer_kind'));
-  } catch (e) {
-    throw new WrappedError("recall: the server's answer is not a memory page: ", e);
-  }
-  for (const it of items) {
-    if (it.writer_kind !== null && it.writer_kind !== undefined && it.writer_kind === want) continue;
-    const id = it.id || '(no id)';
-    throw new Error(`recall: the server did not apply the --writer-kind ${want} filter (memory ${id} is not a ${want} write): the aihub is older than the writer filter and ignored it — nothing was shown; drop --writer-kind or upgrade the aihub`);
-  }
-}
-
-/**
  * Without a query: browse mode. The server's page as is. A task agent searches through the station's task memory face,
  * anyone else through the Cell's AIHub.
  */
@@ -110,17 +91,12 @@ export const recall: MemoryOp<RecallInput, RawJSON | null> = async (ctx, input) 
   const tags = (input.tags ?? '') !== '' ? input.tags!.split(',') : [];
   const match = input.any === true ? 'any' : '';
   const q = browse ? '' : (input.q ?? '');
-  const writerKind = input.writerKind ?? '';
-  let raw: RawJSON | null;
   if (!task) {
     // a keyword search forwards an explicitly given --after/--sort too: aihub answers the mixed shape with MEM-400 itself
-    raw = await ctx.hub.searchMemories({ project: input.project, q, type: memType, tags, limit, match, sort: input.sort ?? '', after: input.after ?? '', writerKind });
-  } else {
-    const query = new URLSearchParams({ limit: String(limit), match, project: input.project, q, tags: tags.join(','), type: memType });
-    raw = await ctx.station(socket.getTaskMemoriesSearch, { query: query.toString().replaceAll('*', '%2A').replaceAll('%7E', '~') });
+    return ctx.hub.searchMemories({ project: input.project, q, type: memType, tags, limit, match, sort: input.sort ?? '', after: input.after ?? '', writerKind: input.writerKind ?? '' });
   }
-  if (writerKind !== '') checkWriterKindConsistency(raw, writerKind);
-  return raw;
+  const query = new URLSearchParams({ limit: String(limit), match, project: input.project, q, tags: tags.join(','), type: memType });
+  return ctx.station(socket.getTaskMemoriesSearch, { query: query.toString().replaceAll('*', '%2A').replaceAll('%7E', '~') });
 };
 
 export interface RememberInput {
