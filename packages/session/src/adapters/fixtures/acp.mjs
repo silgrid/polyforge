@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Deterministic ACP agent subprocess for frame and adapter tests. It never calls a model or an external tool.
+// A deterministic ACP agent: it never calls a model or an external tool.
 import { appendFileSync, closeSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 

@@ -1,6 +1,4 @@
-// Generic Agent Client Protocol adapter: initialize negotiation, session/new or session/resume, protocol
-// session id persistence under the session's stateDir, and the session's streamed updates, tools, usage and
-// permission requests. It carries no vendor policy and is assembled only by a caller that injects its command.
+// Generic Agent Client Protocol adapter. It carries no vendor policy: the caller injects the command and an AcpPolicy.
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -47,15 +45,13 @@ export interface AcpPolicy {
   sessionRefusal?(access: Access): string | undefined;
   /** Refusal reason for a Step access declaration; undefined supports it. */
   stepRefusal?(access: StepAccess): string | undefined;
-  /** Launch additions when the access point was accepted (vendor rules supplied by registration). */
   launch?(input: RuntimeInput): { args?: readonly string[]; env?: Readonly<Record<string, string>> } | undefined;
   /** Full child environment for a policy-configured launch; absent keeps the generic merge. */
   environment?(input: RuntimeInput, extra: Readonly<Record<string, string>>): Record<string, string>;
-  /** Extra session/new and session/resume fields (vendor metadata such as system prompt append). */
+  /** Extra session/new and session/resume fields. */
   sessionParams?(input: RuntimeInput): Record<string, unknown> | undefined;
   /** Default mode applied after the session is established (when the agent advertises modes). */
   defaultMode?: string;
-  /** Decides one permission request from the actual tool call and access point. */
   permission?(ctx: AcpPermissionContext): AcpPermissionDecision;
 }
 
@@ -543,7 +539,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
   }
 
-  /** Reports that `current` failed. A turn the user stopped leaves no row, whatever its agent answered to the stop. */
+  /** A turn the user stopped leaves no row, whatever its agent answered to the stop. */
   function turnFailed(current: Turn, error: string): void {
     if (!current.cancelled) emit({ type: 'message_end', message: turnErrorNotice(error) });
     emit(markTurn({ type: 'prompt_error', errorMessage: error, ...(current.cancelled ? {} : { recorded: true }) }, current.token));
@@ -842,7 +838,6 @@ function startCatalogCleanup(cleanup: NonNullable<AcpAdapterOptions['cleanupSess
   }
 }
 
-/** Builds a generic ACP adapter around `select`; the caller injects the command and any launch options. */
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {
   return {
     protocol: 'acp',

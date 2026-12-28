@@ -1,15 +1,11 @@
 import * as path from "node:path";
-// --- lexer ---------------------------------------------------------------
-//
-// Tokens: control operators, words (raw text kept — a `sleep 1m` trigger
-// and a `trap 'kill …'` argument are read from it), and the positions a
-// new command can start at.
+// Words keep their raw text: a `sleep 1m` trigger and a `trap 'kill …'` argument are read from it.
 
 interface Token {
 	kind: "op" | "word";
-	text: string; // the raw text (`'`"$n'` keeps its quotes)
+	text: string; // the quotes kept
 	op: string; // the operator, ops only
-	cmdPos: boolean; // a word may begin a command here
+	cmdPos: boolean;
 }
 
 const OPS = ["&&", "||", ";;&", ";;", ";&", "|&", "|", ";", "&", "\n"];
@@ -24,14 +20,12 @@ function isOpStart(c: string): boolean {
 function lex(input: string): Token[] {
 	const toks: Token[] = [];
 	let i = 0;
-	// opensAtWord: the next word is at a command position (start of input,
-	// after an op, after `(`/`{`/`$(`/backtick, or after a resumer word).
+	// Whether the next word may begin a command.
 	let opensAtWord = true;
 	const pushWord = (text: string) => {
 		const bare = text.replace(/^['"]|['"]$/g, "");
 		toks.push({ kind: "word", text, op: "", cmdPos: opensAtWord });
-		// a resumer keyword (do/then/else/elif/!/time/if/while/until) keeps
-		// the command position open for the word that follows it
+		// A resumer keyword keeps the command position open for the word that follows it.
 		opensAtWord = RESUMERS.has(bare);
 	};
 	const pushOp = (op: string, opensNext = true) => {
@@ -45,7 +39,7 @@ function lex(input: string): Token[] {
 			continue;
 		}
 		if (c === "\\" && i + 1 < input.length) {
-			i += 2; // escaped character: consumed, not interpreted
+			i += 2;
 			continue;
 		}
 		if (c === "'") {
@@ -63,11 +57,11 @@ function lex(input: string): Token[] {
 			continue;
 		}
 		if (c === "#") {
-			// a comment runs to the end of the line; only from a word start
+			// Only from a word start.
 			if (!opensAtWord && toks.length > 0) {
 				const prev = toks[toks.length - 1];
 				if (prev.kind === "word" && !/[ \t]/.test(input[Math.max(0, i) - 1] ?? " ")) {
-					// mid-word `#` (a#b): fall through to the word lexer
+					// mid-word `#` (a#b)
 				} else {
 					const nl = input.indexOf("\n", i);
 					i = nl === -1 ? input.length : nl;
@@ -86,12 +80,12 @@ function lex(input: string): Token[] {
 			continue;
 		}
 		if (c === "$" && input[i + 1] === "(") {
-			pushOp("(", true); // $(…): scanned flat, like a group
+			pushOp("(", true); // scanned flat, like a group
 			i += 2;
 			continue;
 		}
 		if (c === "`") {
-			pushOp("(", true); // backtick: scanned flat
+			pushOp("(", true); // scanned flat
 			i += 1;
 			continue;
 		}
@@ -101,7 +95,7 @@ function lex(input: string): Token[] {
 			continue;
 		}
 		if (c === ")" || c === "}") {
-			pushOp(c, true); // a close can open the next command: `( … ) &`
+			pushOp(c, true); // `( … ) &`
 			i += 1;
 			continue;
 		}
@@ -111,31 +105,30 @@ function lex(input: string): Token[] {
 				i += 1;
 				continue;
 			}
-			// redirections swallow their `&` (>&, <&, N>&M) — a `>` or `<`
-			// reached here as a word character instead
+			// Redirections swallow their `&` (>&, <&, N>&M).
 			if (c === "&") {
 				if (input[i + 1] === "&") {
-					pushOp("&&", true); // a command may follow &&
+					pushOp("&&", true);
 					i += 2;
 					continue;
 				}
 				if (input[i + 1] === ">") {
-					// &> or &>>: redirection, never a background marker
+					// &> or &>>: a redirection, never a background marker
 					i += input[i + 2] === ">" ? 3 : 2;
 					pushWord("&>");
 					continue;
 				}
-				pushOp("&", true); // the background marker: the next word starts a command (`a & wait`)
+				pushOp("&", true); // the background marker (`a & wait`)
 				i += 1;
 				continue;
 			}
 			if (c === "|" && input[i + 1] === "&") {
-				pushOp("|&", true); // a command may follow |&
+				pushOp("|&", true);
 				i += 2;
 				continue;
 			}
 			if (c === "|" && input[i + 1] === "|") {
-				pushOp("||", true); // a command may follow ||
+				pushOp("||", true);
 				i += 2;
 				continue;
 			}
@@ -156,7 +149,7 @@ function lex(input: string): Token[] {
 			continue;
 		}
 		if (c === "<" && input[i + 1] === "<") {
-			// heredoc: skip the body to the delimiter line
+			// heredoc
 			i += 2;
 			if (input[i] === "-") i++;
 			let delim = "";
@@ -170,14 +163,10 @@ function lex(input: string): Token[] {
 			} else {
 				while (i < input.length && /[^\s;|&\n]/.test(input[i])) delim += input[i++];
 			}
-			// the rest of the line holds other tokens; the body follows the
-			// next newline. Scan the line normally by remembering to skip
-			// after its end.
+			// The rest of the line holds other tokens; the body follows the next newline.
 			let lineEnd = input.indexOf("\n", i);
 			if (lineEnd === -1) lineEnd = input.length;
 			const bodyFrom = lineEnd + 1;
-			// lex the remainder of the line by recursion-free continuation:
-			// simplest is to find the delimiter line and cut it out.
 			let bodyEnd = bodyFrom;
 			let found = false;
 			while (bodyEnd <= input.length) {
@@ -186,27 +175,25 @@ function lex(input: string): Token[] {
 				const line = quoted ? input.slice(bodyEnd, stop) : input.slice(bodyEnd, stop).replace(/^\t+/, "");
 				if (delim !== "" && line === delim) {
 					found = true;
-					bodyEnd = nl === -1 ? input.length : nl + 1; // lex resumes AFTER the delimiter line
+					bodyEnd = nl === -1 ? input.length : nl + 1;
 					break;
 				}
 				if (nl === -1) break;
 				bodyEnd = nl + 1;
 			}
 			if (found && bodyEnd > 0) {
-				// continue lexing after the delimiter line, keeping this
-				// token stream flat
+				// This token stream stays flat.
 				const rest = lex(input.slice(bodyEnd));
 				const head = lex(input.slice(i, lineEnd + 1));
 				for (const t of head) toks.push(t);
 				for (const t of rest) toks.push(t);
 				return toks;
 			}
-			// no delimiter line: treat the whole tail as the heredoc body
+			// No delimiter line: the whole tail is the body.
 			const head2 = lex(input.slice(i, lineEnd + 1));
 			for (const t of head2) toks.push(t);
 			return toks;
 		}
-		// a word: up to the next whitespace, quote, comment, op or redirect
 		let word = "";
 		while (i < input.length) {
 			const w = input[i];
@@ -223,14 +210,13 @@ function lex(input: string): Token[] {
 			if (w === "$" && input[i + 1] === "(") break;
 			if (w === "(" || w === ")" || w === "{") break;
 			if (w === ">" || w === "<") {
-				// a redirection glued to the word (2>&1, cmd>log): end the
-				// word; the redirect (with any & it swallows) is lexed next
+				// Glued to the word (2>&1, cmd>log): the redirect, with any & it swallows, is lexed next.
 				break;
 			}
 			word += w;
 			i += 1;
 		}
-		// the redirect itself: >, >>, >&, <&, N>&M — never a background &
+		// >, >>, >&, <&, N>&M: never a background &
 		if (input[i] === ">" || input[i] === "<") {
 			let j = i;
 			if (input[j + 1] === input[j]) j++; // >> <<
@@ -248,22 +234,15 @@ function lex(input: string): Token[] {
 	return toks;
 }
 
-// --- command position -----------------------------------------------------
-//
-// A word at a command position may still be a prefix assignment
-// (`NAME=…`), a wrapper (command/builtin/exec/env/nice/sudo/timeout, env's
-// own assignments included) or a wrapper's option — the command is the
-// first word after all of those.
+// The command is the first word after any prefix assignments, wrappers and wrapper options.
 
 interface CmdWord {
 	index: number;
 	text: string;
-	args: string[]; // the raw words that follow it (no ops)
+	args: string[]; // the raw words that follow it
 }
 
-// WRAPPER_VALUE_OPTS: a wrapper's short options that take their own
-// word as a value (owner plan-review #6: skip a wrapper's options, then
-// judge the real command) — the value word is skipped with its option.
+// A wrapper's options that take the next word as their value.
 const WRAPPER_VALUE_OPTS: Record<string, string[]> = {
 	timeout: ["s", "k", "signal", "kill-after"],
 	nice: ["n"],
@@ -277,10 +256,7 @@ function commandWords(toks: Token[]): CmdWord[] {
 		const t = toks[i];
 		if (t.kind !== "word" || !t.cmdPos) continue;
 		let j = i;
-		// prefix assignments and wrappers: assignments skip, a wrapper
-		// skips its options (and each value option's value word), and
-		// `timeout` additionally skips its DURATION operand — the first
-		// word after its options. Wrappers may chain (timeout 10s nice …).
+		// `timeout` also takes its DURATION, the first word after its options. Wrappers may chain (timeout 10s nice …).
 		for (;;) {
 			const w = toks[j];
 			if (!w || w.kind !== "word") break;
@@ -291,8 +267,6 @@ function commandWords(toks: Token[]): CmdWord[] {
 			const name = strip(w.text);
 			if (!WRAPPERS.has(name)) break;
 			j++;
-			// a wrapper's options are skipped before its command; an option
-			// in WRAPPER_VALUE_OPTS takes its value word with it
 			for (;;) {
 				const o = toks[j];
 				if (!o || o.kind !== "word") break;
@@ -307,7 +281,6 @@ function commandWords(toks: Token[]): CmdWord[] {
 				}
 				break;
 			}
-			// `timeout`'s DURATION operand: the first word after the options
 			if (name === "timeout" && toks[j] && toks[j].kind === "word") j++;
 			continue;
 		}

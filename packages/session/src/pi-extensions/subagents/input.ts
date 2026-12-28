@@ -2,16 +2,10 @@ import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync, const
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 /**
- * `Agent{input_files}` (PROTOCOL.md §10.2): files of the parent session the extension reads and puts in front of the
- * child's first prompt, so the subagent starts with them instead of reading them itself. Ported from pi-web's
- * `lib/subagent-input.ts` (MIT, ../SOURCE.md): the same limits and `<documents>` form.
- *
- * - Paths are relative to the parent session's cwd (an absolute path inside it is accepted); each must resolve, links
- *   followed, to a regular file inside that cwd. `..` or a link that leaves it is refused.
- * - At most 8 files and 512 KiB in all, less when the child's model has a small context window (a tenth of it, at
- *   about four characters a token, as Pi estimates).
- * - Text only: valid UTF-8 without NUL bytes; anything else is refused as binary.
- * - The same file named twice is read once.
+ * `Agent{input_files}` (PROTOCOL.md §11.2), adapted from an MIT source (../SOURCE.md). The files go in front of the child's
+ * first prompt, so the subagent need not read them itself. Each path must resolve, links followed, to a regular UTF-8 text
+ * file inside the parent session's cwd. A child model with a small context window lowers the size limit to a tenth of it,
+ * at about four characters a token, as Pi estimates.
  */
 
 export const MAX_INPUT_FILES = 8;
@@ -27,11 +21,11 @@ export interface InputFile {
 
 export interface InputLimits {
   maxBytes?: number;
-  /** The model whose window set `maxBytes`, named in the refusal. */
+  /** Set when its window set `maxBytes`: the refusal names it. */
   model?: string;
 }
 
-/** The limit for a child model with `contextWindow` tokens; the flat limit when it is unknown or large. */
+/** The flat limit when the window is unknown or large. */
 export function inputLimits(model: { provider?: string; id?: string; contextWindow?: unknown } | undefined): InputLimits {
   const window = model?.contextWindow;
   if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0) return {};
@@ -39,7 +33,7 @@ export function inputLimits(model: { provider?: string; id?: string; contextWind
   return maxBytes < MAX_INPUT_BYTES ? { maxBytes, model: `${model?.provider ?? '?'}/${model?.id ?? '?'}` } : {};
 }
 
-/** Checks the parameter's shape (the paths are read by {@link loadInputFiles}). */
+/** The shape only: {@link loadInputFiles} reads the paths. */
 export function parseInputFiles(value: unknown): string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) throw new Error('Agent: input_files must be a list of file paths');
@@ -56,7 +50,7 @@ function within(root: string, path: string): boolean {
 
 const kib = (bytes: number) => bytes < 1024 ? `${bytes}-byte` : `${Math.floor(bytes / 1024)} KiB`;
 
-/** Reads `paths` from `cwd`; throws an Error whose message is for the model. */
+/** Throws an Error whose message is for the model. */
 export function loadInputFiles(cwd: string, paths: readonly string[], limits: InputLimits = {}): InputFile[] {
   const maxBytes = limits.maxBytes ?? MAX_INPUT_BYTES;
   if (paths.length > MAX_INPUT_FILES) throw new Error(`Agent: input_files accepts at most ${MAX_INPUT_FILES} files`);
@@ -109,7 +103,6 @@ export function loadInputFiles(cwd: string, paths: readonly string[], limits: In
   return files;
 }
 
-/** The files as pi-web's `<documents>` block, put in front of the task. */
 export function withInputFiles(task: string, files: readonly InputFile[]): string {
   if (!files.length) return task;
   const documents = files.map(file => `<document path=${JSON.stringify(file.path)}>\n${file.content}\n</document>`).join('\n\n');

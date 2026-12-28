@@ -18,7 +18,7 @@ function price(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
-// Same model metadata and level ordering used by Pi's getSupportedThinkingLevels.
+// As Pi's getSupportedThinkingLevels does.
 function modelEfforts(row: Record<string, unknown>): string[] | undefined {
   if (row.reasoning === false) return ['off'];
   if (row.reasoning !== true) return;
@@ -67,20 +67,15 @@ async function piSettings(path: string): Promise<Record<string, unknown> | null 
 }
 
 /**
- * Whether the project's `.pi/settings.json` may change Pi's compaction: it has compaction settings of its own, or it
- * cannot be read. Pi applies them only to a trusted project, and the service does not repeat Pi's trust rule, so
- * then neither the switch nor the threshold is known.
+ * Whether the project's `.pi/settings.json` may change Pi's compaction. Pi applies it only to a trusted project and the
+ * service does not repeat Pi's trust rule, so then neither the switch nor the threshold is known.
  */
 export async function piProjectCompaction(cwd: string): Promise<boolean> {
   const project = await piSettings(join(cwd, '.pi', 'settings.json'));
   return project === null || project?.compaction !== undefined;
 }
 
-/**
- * The tokens Pi keeps free before it compacts automatically (it compacts above the window minus this reserve):
- * `compaction.modelOverrides["provider/id"]`, then `compaction.reserveTokens`, then Pi's 16384, from the global
- * settings.json. Unknown when that file cannot be read.
- */
+/** The tokens Pi keeps free before it compacts automatically. Unknown when the global settings.json cannot be read. */
 export async function piReserveTokens(agentDir: string, model: { provider: string; id: string }): Promise<number | undefined> {
   const global = await piSettings(join(agentDir, 'settings.json'));
   if (global === null) return;

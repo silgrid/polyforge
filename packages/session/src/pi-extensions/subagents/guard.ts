@@ -2,36 +2,13 @@ import type { Writable } from 'node:stream';
 import { LineSplitter, groupAlive, sameProcess, spawnGroupLeader } from '../common.ts';
 
 /**
- * The guard process that runs one child Pi. Same shape as the background-task
- * wrapper (../bg-tasks/supervisor.ts): `node -e <guard source>` is spawned
- * detached, so the guard leads its own process group, and it watches the host
- * pid (the parent Pi) so a child never outlives the session that started it.
+ * The guard process that runs one child Pi, detached as a process group leader like the background-task wrapper. The
+ * child's stdout and stderr are pipes of its own that the guard relays: sharing the stream would make it non-blocking and
+ * leave the guard's report glued to an unfinished last line. The guard's own lines are `{"type":"polyforge_guard",…}`.
  *
- * The child's stdout and stderr are pipes the guard owns; the guard relays
- * them to its own stdout and stderr, so it is the only writer of the stream
- * the extension reads. (Sharing that stream with the child was unsafe: the
- * child's Node makes the shared descriptor non-blocking, and a child that
- * exits mid-line left the guard's report glued to its unfinished last line —
- * the report was lost and the run read as SIGKILLed.) The guard adds two lines
- * of its own, each on a line of its own: `{"type":"polyforge_guard","event":
- * "ready"}` before the child starts and `{"type":"polyforge_guard","event":
- * "exit",…}` once the child ended and its pipes are drained (bounded: a
- * straggler holding them cannot hold the report), then kills what is left of
- * the group.
- *
- * The child's stdin is the guard's own (inherited): the extension writes the
- * child's RPC commands into the pipe it holds to the guard's stdin, and the
- * guard never reads it. Closing that pipe is the child's orderly shutdown (Pi's
- * RPC mode exits on stdin EOF); when the guard dies first the extension closes
- * it, so the child is never left waiting for commands.
- *
- * A SIGTERM to the guard (from the extension or from the host) or the host's
- * death sends SIGTERM to the child — Pi then kills its own tool processes and
- * exits — and SIGKILLs the whole group after a grace period.
- *
- * A stdout line longer than {@link GUARD_LINE_LIMIT} is never read whole: the
- * extension stops reading, stops the child the same way, and the run ends with
- * reason `line-limit`.
+ * The child inherits the guard's stdin, which the guard never reads: closing it is the child's orderly shutdown (Pi's RPC
+ * mode exits on EOF). A SIGTERM to the guard, or the host's death, sends SIGTERM to the child so that Pi ends its own tool
+ * processes, then SIGKILLs the whole group after a grace period.
  */
 const GUARD_SOURCE = String.raw`
 const fs = require("node:fs");
@@ -111,24 +88,21 @@ hostWatch.unref();
 export interface GuardExit {
   code: number | null;
   signal: string | null;
-  /**
-   * `stopped` when a SIGTERM to the guard ended the child, `host-exit` when the parent Pi died, `line-limit` when
-   * the child wrote a stdout line over {@link GUARD_LINE_LIMIT} and was stopped for it.
-   */
+  /** `stopped`: a SIGTERM to the guard; `host-exit`: the parent Pi died; `line-limit`: a stdout line over {@link GUARD_LINE_LIMIT}. */
   reason: 'stopped' | 'host-exit' | 'line-limit' | null;
   error?: string;
 }
 
 export interface GuardedChild {
-  /** The guard's pid, which is also the process group id. */
+  /** Also the process group id. */
   pid: number;
-  /** The guard's start time, null when it cannot be read. */
+  /** Null when it cannot be read. */
   start: number | null;
   ready: Promise<void>;
   done: Promise<GuardExit>;
-  /** The child's stdin (through the guard's): one RPC command per line; `end()` asks the child to exit. */
+  /** `end()` asks the child to exit. */
   stdin: Writable;
-  /** Stops the child (SIGTERM, then SIGKILL to the group); idempotent. */
+  /** SIGTERM, then SIGKILL to the group; idempotent. */
   stop(): Promise<void>;
 }
 
@@ -137,15 +111,14 @@ export interface GuardOptions {
   args: readonly string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** Receives every stdout line that is not the guard's own. */
+  /** Every stdout line that is not the guard's own. */
   onLine(line: string): void;
-  /** Receives the child's stderr. */
   onStderr?(chunk: string): void;
   graceMs?: number;
 }
 
 export const GUARD_GRACE_MS = 5_000;
-/** The longest stdout line read from the child, in characters: the host's limit for one Pi RPC record. */
+/** In characters: the host's limit for one Pi RPC record. */
 export const GUARD_LINE_LIMIT = 32 * 1024 * 1024;
 const POLL_MS = 50;
 const sleep = (ms: number) => new Promise<void>(done => { setTimeout(done, ms); });
@@ -199,7 +172,7 @@ export function spawnGuarded(options: GuardOptions): GuardedChild {
     const finish = (fallback: GuardExit) => {
       if (exited) return;
       exited = true;
-      // Without a guard nobody waits for the child: its stdin closes, and whatever is left of the group goes.
+      // Without a guard nobody waits for the child.
       stdin.destroy();
       if (!result && groupAlive(pid)) {
         try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ }

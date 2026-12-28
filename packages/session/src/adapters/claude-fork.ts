@@ -12,7 +12,7 @@ export interface ClaudeForkEntry {
   content: ({ type: 'text'; text: string } | { type: 'image' })[];
 }
 export interface ClaudeForkResult {
-  /** Absolute path to the published transcript, or null for a fresh --session-id launch. */
+  /** Null when there is nothing to publish: launch fresh with --session-id. */
   transcriptPath: string | null;
 }
 
@@ -42,9 +42,8 @@ const unsafe = (message: string) => new ClaudeForkError('unsafe-prefix', message
 const collision = () => new ClaudeForkError('destination-exists', 'Claude destination already exists.');
 
 /**
- * Claude's own transcript of session `id`: `<config>/projects/<project>/<id>.jsonl` (config: the station HOME's
- * ~/.claude, as claude.start() uses), a regular file and never a link — the first one found. Starting a session resumes
- * it and deleting one removes it; a fork reads it through `locate`, which also wants it unique and protected.
+ * Claude's own transcript of session `id` (config: the station HOME's ~/.claude, as claude.start() uses), a regular file
+ * and never a link: the first one found. A fork reads it through `locate`, which also wants it unique and protected.
  */
 export async function claudeTranscript(id: string, config = join(homedir(), '.claude')): Promise<{ path: string; size: number } | undefined> {
   const projects = join(config, 'projects');
@@ -137,10 +136,7 @@ function userContent(frame: Frame): ClaudeForkEntry['content'] | undefined {
   return content.length ? content : undefined;
 }
 
-/**
- * The conversation rows of transcript `text` and its active chain, root first. Every row must belong to session
- * `source` and its cwd, with a unique UUID and its parent before it; anything else throws `invalid-transcript`.
- */
+/** The active chain is root first. Every row must be of session `source` and its cwd, with a unique UUID and its parent before it. */
 function conversation(text: string, source: ClaudeForkSource) {
   const rows = new Map<string, Row>();
   let explicitLeaf: string | undefined;
@@ -188,7 +184,7 @@ function conversation(text: string, source: ClaudeForkSource) {
   return { rows, chain };
 }
 
-/** List native prompt UUIDs in active-chain order, using the workstation history content shape. */
+/** Native prompt UUIDs in active-chain order. */
 export async function listClaudeForkEntries(source: ClaudeForkSource): Promise<ClaudeForkEntry[]> {
   const project = await locate(source);
   if (!project) return [];
@@ -277,11 +273,8 @@ function verifyPrefix(rows: Map<string, Row>, chain: Row[], at: number) {
 }
 
 /**
- * The caller authorizes cwd and the server-owned config, keeps the source idle,
- * reserves the destination UUID, and launches it in the same cwd and config.
- * Read a fresh native snapshot each time, then publish only the active prefix
- * preceding entryId. Workstation history and both runtime stateDirs are untouched.
- * The first prompt has no transcript to publish. Known unsafe boundaries refuse.
+ * The caller authorizes cwd, keeps the source idle, reserves the destination UUID and launches it in the same cwd and
+ * config. Only the active prefix before `entryId` is published; the source's transcript and both stateDirs are untouched.
  */
 export async function forkClaudeSession(
   source: ClaudeForkSource, destination: ClaudeForkDestination, entryId: string,
@@ -318,10 +311,8 @@ export async function forkClaudeSession(
 }
 
 /**
- * 「从此处编辑」 in the same session: the native entry a truncating resume (`--resume <id> --resume-session-at <entry>`)
- * keeps up to, included, so that the next prompt replaces user prompt `entryId` and everything after it on the active
- * chain. It is the chain entry right before the prompt; the prefix up to it must be as safe as a fork's. A first prompt
- * has nothing before it to resume at.
+ * 「从此处编辑」 in the same session: the native entry that `--resume-session-at` keeps up to, included, so that the next
+ * prompt replaces `entryId` and all after it. The prefix must be as safe as a fork's; a first prompt has none to resume at.
  */
 export async function claudeRewindPoint(source: ClaudeForkSource, entryId: string): Promise<string> {
   if (!isUuid(entryId)) throw new ClaudeForkError('invalid-input', 'Claude rewind needs a native entry UUID.');

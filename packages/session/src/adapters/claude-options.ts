@@ -27,16 +27,12 @@ export function claudeCatalog(value: unknown): Catalog | null {
   return { models };
 }
 
-/** The model catalog of a standalone initialize, started with `args` too; null when Claude did not answer one. */
+/** null when Claude did not answer. */
 export function probeClaudeCatalog(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<Catalog | null> {
   return probeClaude(executable, args, cwd, env, claudeCatalog);
 }
 
-/**
- * The commands a Claude session in `cwd` takes after 「/」 (its own, custom ones and skills, each with its description),
- * from a standalone initialize: Claude answers it before any message (measured on 2.1.329). Those the palette never
- * offers are left out (claudeCommands; which ones only a terminal runs is not known yet). null when it did not answer.
- */
+/** Claude answers a standalone initialize before any message (measured on 2.1.329). null when it did not answer. */
 export function probeClaudeCommands(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<SessionCommand[] | null> {
   return probeClaude(executable, args, cwd, env, reply => {
     const commands = record(reply)?.commands;
@@ -44,7 +40,7 @@ export function probeClaudeCommands(executable: string, args: string[], cwd: str
   });
 }
 
-// Standalone discovery only writes initialize and uses no session persistence.
+// Discovery only writes initialize and leaves no session on disk.
 function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null): Promise<T | null> {
   return new Promise(resolve => {
     const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, true);

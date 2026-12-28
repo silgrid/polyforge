@@ -14,13 +14,7 @@ import {
 import type { BgTaskInfo, BgTaskOutput, BgTaskStatus } from './protocol.ts';
 
 /**
- * The task registry of one extension instance (one Pi session). Ported from
- * pi-web `lib/bg-runtime.ts` (MIT, see ../SOURCE.md). Dropped: the session
- * wrapper, reopening a closed session, the liveness provider, the deletion
- * gate and the HMR globalThis state — here a task never outlives the Pi
- * process that started it. The wake is `pi.sendMessage` after `ctx.isIdle()`,
- * and every status change is also written as a `polyforge.bg-task` entry.
- *
+ * The tasks of one Pi session: none outlives the Pi process that started it. Adapted from an MIT source (../SOURCE.md).
  * Layout: `<root>/bg-tasks/<piSessionId>/<taskId>/{log,task.json}`.
  */
 
@@ -37,22 +31,18 @@ export interface BgTasksOptions {
 }
 
 export interface BgTasks {
-  /**
-   * Starts a task and returns its record once the wrapper can take a stop (it has
-   * installed its SIGTERM handler). Refused past the per-session cap.
-   */
+  /** Returns once the wrapper can take a stop (its SIGTERM handler is installed). Refused past the per-session cap. */
   run(ctx: PiContext, command: string, toolCallId: string): Promise<BgTaskInfo>;
-  /** The session's tasks, or the one task `taskId` names (a record of an earlier Pi process included). */
+  /** A record of an earlier Pi process is found too. */
   status(ctx: PiContext, taskId?: string): BgTaskInfo[];
-  /** The tail of a task's log with its byte range. */
   readOutput(ctx: PiContext, taskId: string, maxBytes?: number): BgTaskOutput;
-  /** bg_stop: stops a task's process group, without a wake; a task already ended keeps its state. */
+  /** For bg_stop: no wake, and a task already ended keeps its state. */
   stop(ctx: PiContext, taskId: string): BgTaskInfo;
-  /** session_start: remembers the context and turns this session's orphaned `running` records into `interrupted`. */
+  /** Turns this session's orphaned `running` records into `interrupted`. */
   sessionStart(ctx: PiContext): void;
-  /** session_shutdown: no more wakes; every running task is stopped. */
+  /** Sends no more wakes and stops every running task. */
   sessionShutdown(): Promise<void>;
-  /** Resolves once every wake started so far has been sent or dropped (tests). */
+  /** Every wake started so far was sent or dropped (tests). */
   settled(): Promise<void>;
   readonly tasksDir: string;
 }
@@ -92,7 +82,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
   const taskDir = (sessionId: string, taskId: string) => pathUnder(tasksDir, sessionId, taskId);
   const taskJson = (sessionId: string, taskId: string) => join(taskDir(sessionId, taskId), 'task.json');
 
-  /** Atomic record write: a temp file beside the target, renamed into place. */
+  /** Atomic. */
   function persist(info: BgTaskInfo): void {
     const dir = taskDir(info.sessionId, info.id);
     mkdirSync(dir, { recursive: true });
@@ -109,7 +99,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
     } catch {
       return null;
     }
-    // A record is this session's task only when it says so, and its log is the one beside it.
+    // The record must name this session and the log beside it.
     if (!isTaskInfo(info) || info.sessionId !== sessionId || info.id !== taskId ||
         info.logPath !== join(taskDir(sessionId, taskId), 'log')) return null;
     return info;
@@ -130,7 +120,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
     void sent.finally(() => wakes.delete(sent));
   }
 
-  /** One terminal transition: persisted with the once-flag set before anything is sent. */
+  /** The once-flag is persisted before anything is sent. */
   function finish(task: InternalTask, update: Partial<BgTaskInfo> & { status: BgTaskStatus }, notify: boolean): void {
     if (TERMINAL.has(task.info.status)) return;
     task.info = { ...task.info, endedAt: now(), ...update, notified: true };
@@ -159,8 +149,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
     if (task && task.info.sessionId === sessionId) return task;
     if (!task) {
       const record = readRecord(sessionId, taskId);
-      // A record still `running` that this process does not own belongs to another Pi
-      // process or to a dead one: it reads as interrupted and is never signalled here.
+      // A `running` record this process does not own is another Pi process's or a dead one's: never signalled here.
       if (record) return { info: record.status === 'running' ? { ...record, status: 'interrupted', notified: true } : record, supervisor: null };
     }
     throw new Error(`Background task not found: ${taskId}`);
@@ -234,7 +223,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
         try {
           const buffer = Buffer.alloc(totalBytes - startByte);
           const read = readSync(fd, buffer, 0, buffer.length, startByte);
-          // A tail may begin mid-character: skip a leading partial UTF-8 sequence.
+        // Skip a leading partial UTF-8 sequence.
           let skip = 0;
           while (skip < read && skip < 3) {
             const byte = buffer[skip];
@@ -257,7 +246,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
       const task = find(sessionIdOf(ctx), taskId);
       target.ctx = ctx;
       if (TERMINAL.has(task.info.status) || !task.supervisor) return { ...task.info };
-      // The model asked for the stop and learns of it from the result: no wake (a stop from the host wakes, via settle).
+      // The model learns of the stop from the result: no wake (a stop from the host wakes, via settle).
       finish(task, { status: 'stopped', reason: 'stopped' }, false);
       void task.supervisor.stop().catch(() => undefined);
       return { ...task.info };
@@ -282,7 +271,7 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
         if (tasks.has(id)) continue;
         const record = readRecord(sessionId, id);
         if (!record || record.status !== 'running') continue;
-        // A wrapper still alive belongs to another live Pi process on this session: leave it to that process.
+        // A live wrapper belongs to another live Pi process on this session.
         if (sameProcess(record.wrapperPid, record.wrapperStart)) continue;
         const task: InternalTask = { info: record, supervisor: null };
         tasks.set(id, task);
