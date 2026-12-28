@@ -1,9 +1,6 @@
 // The 主机资源 card's pure part: no DOM, no clock of its own. Times and rates are on the host's clock (its `now`).
-import { hostDisksMax, hostFineSamples, hostMinuteSamples, hostResourcesVersion, hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
-import type {
-  HostCpu, HostDisk, HostIo, HostLimitSource, HostMemory, HostNetwork, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow,
-} from '@polyforge/contract';
-import { epochMs, isCount, isRecord } from '@polyforge/contract';
+import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
+import type { HostLimitSource, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow } from '@polyforge/contract';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 
 export const resourcesPollMs = 5_000;
@@ -12,81 +9,11 @@ export const resourcesPollTimeoutMs = 4_000;
 export const seriesPointsMax = hostFineSamples + hostMinuteSamples + 60;
 export const defaultWindow: HostResourceWindow = '5m';
 
-const countOrNull = (value: unknown): value is number | null => value === null || isCount(value);
-const source = (value: unknown): value is HostLimitSource | null => value === null || value === 'cgroup' || value === 'kernel';
-const cores = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value) && value > 0);
-const mountPath = (value: unknown): value is string => typeof value === 'string' && value.startsWith('/') && value.length <= 4096;
-const fsName = (value: unknown): value is string => typeof value === 'string' && /^[\w.+-]{1,40}$/.test(value);
-
-function cpu(value: unknown): HostCpu | undefined {
-  if (!isRecord(value)) return;
-  const { limitCores, limitSource, usageUsec, throttledUsec, throttledPeriods } = value;
-  if (!cores(limitCores) || !source(limitSource) || !countOrNull(usageUsec) || !countOrNull(throttledUsec) || !countOrNull(throttledPeriods)) return;
-  return { limitCores, limitSource, usageUsec, throttledUsec, throttledPeriods };
-}
-
-function memory(value: unknown): HostMemory | undefined {
-  if (!isRecord(value)) return;
-  const { limitBytes, limitSource, currentBytes, anonBytes, kernelBytes, fileBytes, oomKills } = value;
-  if (![limitBytes, currentBytes, anonBytes, kernelBytes, fileBytes, oomKills].every(countOrNull) || !source(limitSource)) return;
-  return { limitBytes, limitSource, currentBytes, anonBytes, kernelBytes, fileBytes, oomKills } as HostMemory;
-}
-
-function network(value: unknown): HostNetwork | null | undefined {
-  if (value === null) return null;
-  if (!isRecord(value) || !isCount(value.rxBytes) || !isCount(value.txBytes) || !Array.isArray(value.interfaces) ||
-    !value.interfaces.every(name => typeof name === 'string' && /^[\w.@-]{1,32}$/.test(name))) return;
-  return { rxBytes: value.rxBytes, txBytes: value.txBytes, interfaces: [...value.interfaces] as string[] };
-}
-
-function io(value: unknown): HostIo | null | undefined {
-  if (value === null) return null;
-  if (!isRecord(value) || !isCount(value.readBytes) || !isCount(value.writeBytes)) return;
-  return { readBytes: value.readBytes, writeBytes: value.writeBytes };
-}
-
-function disk(value: unknown): HostDisk | undefined {
-  if (!isRecord(value) || !mountPath(value.mount) || !Array.isArray(value.also) || !value.also.every(mountPath) || !fsName(value.fs)) return;
-  const base = { mount: value.mount, also: [...value.also] as string[], fs: value.fs };
-  if (value.unreadable === true) return { ...base, unreadable: true };
-  const { totalBytes, usedBytes, availableBytes } = value;
-  if (!isCount(totalBytes) || !isCount(usedBytes) || !isCount(availableBytes)) return;
-  return { ...base, totalBytes, usedBytes, availableBytes };
-}
-
-const rateOrNull = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value) && value >= 0);
 export const isWindow = (value: unknown): value is HostResourceWindow => hostResourceWindows.includes(value as HostResourceWindow);
-
-function point(value: unknown): HostResourcePoint | undefined {
-  if (!isRecord(value) || !epochMs(value.at) || typeof value.seconds !== 'number' || !(value.seconds > 0 && value.seconds <= 3600)) return;
-  const { at, seconds, cpuCores, rxPerSec, txPerSec, readPerSec, writePerSec } = value;
-  if (![cpuCores, rxPerSec, txPerSec, readPerSec, writePerSec].every(rateOrNull)) return;
-  return { at, seconds, cpuCores, rxPerSec, txPerSec, readPerSec, writePerSec } as HostResourcePoint;
-}
-
-function history(value: unknown): HostResourceHistory | null | undefined {
-  if (value === undefined) return null;
-  if (!isRecord(value) || !isWindow(value.span) || !epochMs(value.since) || !Array.isArray(value.points) ||
-    value.points.length > seriesPointsMax) return;
-  const points = value.points.map(point);
-  if (points.some(item => !item)) return;
-  return { span: value.span, since: value.since, points: points as HostResourcePoint[] };
-}
-
-/** Rebuilt field by field; null for anything else. */
-export function parseHostResources(value: unknown): HostResources | null {
-  if (!isRecord(value) || value.version !== hostResourcesVersion || !epochMs(value.now)) return null;
-  const parts = { cpu: cpu(value.cpu), memory: memory(value.memory), network: network(value.network), io: io(value.io), history: history(value.history) };
-  const disks = Array.isArray(value.disks) && value.disks.length <= hostDisksMax ? value.disks.map(disk) : undefined;
-  if (!parts.cpu || !parts.memory || parts.network === undefined || parts.io === undefined || parts.history === undefined || !disks ||
-    disks.some(item => !item)) return null;
-  return { version: hostResourcesVersion, now: value.now, cpu: parts.cpu, memory: parts.memory, network: parts.network, io: parts.io,
-    disks: disks as HostDisk[], ...(parts.history && { history: parts.history }) };
-}
 
 export type ResourcePoint = HostResourcePoint;
 
-export type ReadFailure = 'login' | 'missing' | 'http' | 'network' | 'invalid';
+export type ReadFailure = 'login' | 'http' | 'network' | 'invalid';
 
 /** `points` oldest first; `window`: the one whose history they start from, with the host's `since` (null before a history arrived). */
 export type ResourceSeries = { last: HostResources | null; points: ResourcePoint[]; failure: ReadFailure | null;
@@ -156,9 +83,9 @@ export function linePath(points: readonly ResourcePoint[], key: keyof Omit<Resou
   return path;
 }
 
-/** The curves stay; a 404 is a host without this read. */
+/** The curves stay. */
 export function readFailed(series: ResourceSeries, status: number | null, kind: 'network' | 'invalid' | 'http'): ResourceSeries {
-  const failure: ReadFailure = kind !== 'http' ? kind : status === 401 ? 'login' : status === 404 ? 'missing' : 'http';
+  const failure: ReadFailure = kind !== 'http' ? kind : status === 401 ? 'login' : 'http';
   return { ...series, failure };
 }
 
@@ -170,7 +97,7 @@ export const resourcesCopy = {
   } satisfies Record<HostResourceWindow, string>,
   waiting: '等待主机…',
   failure: {
-    login: '主机登录已失效', missing: '此主机版本不提供资源数据', http: '无法读取主机资源', network: '无法读取主机资源',
+    login: '主机登录已失效', http: '无法读取主机资源', network: '无法读取主机资源',
     invalid: '主机的应答不是资源数据',
   } satisfies Record<ReadFailure, string>,
   cpu: 'CPU', memory: '内存', network: '网络', disk: '磁盘',

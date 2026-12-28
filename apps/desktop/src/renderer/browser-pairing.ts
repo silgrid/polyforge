@@ -40,7 +40,7 @@ export async function claimForBrowser(ticket: string, name: string, origin = loc
   const body = await response.json().catch(() => undefined) as { error?: unknown; code?: unknown } | undefined;
   const code = typeof body?.code === 'string' ? body.code : undefined;
   const said = typeof body?.error === 'string' && body.error ? body.error : `主机拒绝了配对（HTTP ${response.status}）。`;
-  throw new PairingError(response.status === 404 ? '此主机版本过旧，不支持浏览器配对。请先更新主机。' : said, code);
+  throw new PairingError(said, code);
 }
 
 /** A network failure counts as yes: the page itself reports it. */

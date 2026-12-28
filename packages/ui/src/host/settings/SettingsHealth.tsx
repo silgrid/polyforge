@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { formatDuration } from '@polyforge/ui/kit/browser';
-import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
+import { connectionLost } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
@@ -119,7 +119,7 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
 }) {
   const phone = usePhone();
   const [run, setRun] = useState<HealthRun>();
-  const [read, setRead] = useState<'loading' | 'done' | 'absent'>('loading');
+  const [read, setRead] = useState<'loading' | 'done'>('loading');
   const [readError, setReadError] = useState('');
   const [pending, setPending] = useState<string>();
   const [failure, setFailure] = useState<{ reason: string; detail?: string }>();
@@ -138,8 +138,7 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
       setReadError('');
     } catch (error) {
       if (signal?.aborted) return;
-      if (error instanceof HostError && error.status === 404) setRead('absent');
-      else if (connectionLost(error)) lost();
+      if (connectionLost(error)) lost();
       else setReadError(errorText(error));
     }
   }
@@ -182,7 +181,6 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
     <section className="pf-settings-health" aria-label="健康检查">
     {!connected && <Empty>未连接主机</Empty>}
     {connected && read === 'loading' && <ReadState loading={!readError} error={readError} what="健康检查" onRetry={() => void load()} />}
-    {connected && read === 'absent' && <p className="pf-settings-env-issue" role="note">此主机的版本还没有健康检查，请先更新主机。</p>}
     {connected && read === 'done' && <>
       {readError && <p className="pf-settings-error" role="status">无法读取检查结果，正在重试。</p>}
       {!run && <Empty>还没有检查过。点「开始检查」检查此主机。</Empty>}

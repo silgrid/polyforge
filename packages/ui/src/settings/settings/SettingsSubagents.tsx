@@ -16,11 +16,10 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { issue?, harnesses: { pi?, claude? }, types };
- * POST { harness, field, value: string } → the same snapshot plus `saved`. A host without the service answers 404. Claude
- * Code's limit is Claude's own 20 when empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the
- * definition's model. A Claude subagent never starts subagents (the host always passes
- * CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
+ * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { issue?, harnesses: { pi, claude }, types };
+ * POST { harness, field, value: string } → the same snapshot plus `saved`. Claude Code's limit is Claude's own 20 when
+ * empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the definition's model. A Claude
+ * subagent never starts subagents (the host always passes CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1).
  */
 
 type Effective =
@@ -41,12 +40,11 @@ type ClaudeSubagents = {
   limit: { value: number | null; min: number; max: number; native: number };
   model: { value: string; options: SettingsChoice[]; effective: ClaudeEffective; chainIssue?: string };
 };
-export type SubagentSnapshot = { issue?: string; harnesses: { pi?: PiSubagents; claude?: ClaudeSubagents }; types?: SubagentTypes };
+export type SubagentSnapshot = { issue?: string; harnesses: { pi: PiSubagents; claude: ClaudeSubagents }; types?: SubagentTypes };
 type Field = 'enabled' | 'limit' | 'model';
 
 const path = '/api/settings/subagents';
 const typesPath = '/api/settings/subagents/types';
-class NotSupported extends Error {}
 
 export function readSubagentSnapshot(value: unknown): SubagentSnapshot {
   const row = object(value);
@@ -59,7 +57,6 @@ async function call(method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal
     return await hostJson(to, { method, body, signal });
   } catch (error) {
     if (!(error instanceof HostError)) throw error;
-    if (error.status === 404 && method === 'GET') throw new NotSupported();
     // A custom type that does not validate: the message for each field (SettingsSubagentTypes.tsx).
     const fields = object(error.body.fields);
     throw fields ? new TypeRefusal(error.message, fields as Record<string, string>) : error;
@@ -84,7 +81,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
 }) {
   const phone = usePhone();
   const disabled = !props.workstation?.connected;
-  const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string; unsupported?: boolean }>();
+  const [load, setLoad] = useState<{ snapshot?: SubagentSnapshot; error?: string }>();
   const [revision, setRevision] = useState(0);
   // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => setRevision(value => value + 1));
@@ -94,8 +91,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
     call('GET', undefined, controller.signal).then(data => setLoad({ snapshot: readSubagentSnapshot(data) }), error => {
       if (controller.signal.aborted) return;
       if (connectionLost(error)) return lost();
-      setLoad(previous => error instanceof NotSupported ? { unsupported: true }
-        : { snapshot: previous?.snapshot, error: error instanceof Error ? error.message : '无法读取子代理设置。' });
+      setLoad(previous => ({ snapshot: previous?.snapshot, error: error instanceof Error ? error.message : '无法读取子代理设置。' }));
     });
     return () => controller.abort();
   }, [active, revision, lost]);
@@ -112,21 +108,17 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
   const saveType = readOnly || phone ? undefined : async (input: Record<string, unknown>) => {
     setLoad({ snapshot: await saveSubagentType(input) });
   };
-  const pi = snapshot?.harnesses.pi;
-  const claude = snapshot?.harnesses.claude;
-  const values = harness === 'pi' ? pi : claude;
   return <>
     <SettingsSection id="subagents" title="子代理" className="pf-settings-subagents pf-set-untitled">
       {!load ? <SettingBlock><ReadState loading what="子代理设置" /></SettingBlock>
-        : load.unsupported ? <SettingBlock><Empty>此主机版本没有子代理设置，请先升级主机。</Empty></SettingBlock> : <>
+        : <>
           {load.error && <SettingBlock>
             <ReadState error="无法读取子代理设置。" detail={load.error} onRetry={() => setRevision(value => value + 1)} />
           </SettingBlock>}
           {snapshot?.issue && <SettingBlock><p className="pf-settings-muted" role="note">{snapshot.issue}</p></SettingBlock>}
           {snapshot && (blocked ? <SettingBlock><Empty>{blocked}</Empty></SettingBlock>
-            : !values ? <SettingBlock><Empty>此主机版本没有 {label} 的子代理设置，请先升级主机。</Empty></SettingBlock>
-            : harness === 'pi' ? <PiSubagentsSection values={pi!} save={save} onOpenDefaultChain={onOpenDefaultChain} />
-            : <ClaudeSubagentsSection values={claude!} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
+            : harness === 'pi' ? <PiSubagentsSection values={snapshot.harnesses.pi} save={save} onOpenDefaultChain={onOpenDefaultChain} />
+            : <ClaudeSubagentsSection values={snapshot.harnesses.claude} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
         </>}
     </SettingsSection>
     {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"

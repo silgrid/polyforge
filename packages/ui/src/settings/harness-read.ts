@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { connectionLost, HostError, hostJson } from '../kit/host-login.ts';
+import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
 
-export type HarnessRead<T> = { snapshot?: T; error?: string; unsupported?: boolean };
+export type HarnessRead<T> = { snapshot?: T; error?: string };
 
 /**
- * Reads only while the tab is active on a desktop. A 404 marks the host as older than that setting. `skip` leaves the host
- * unasked; a changed `basis` reads again (a tab switches Harness).
+ * Reads only while the tab is active on a desktop. `skip` leaves the host unasked; a changed `basis` reads again (a tab
+ * switches Harness).
  */
 export function useHarnessRead<T>(path: string, read: (value: unknown) => T, active: boolean,
   { skip = false, basis }: { skip?: boolean; basis?: unknown } = {}) {
@@ -25,8 +25,7 @@ export function useHarnessRead<T>(path: string, read: (value: unknown) => T, act
     hostJson(path, { signal: controller.signal }).then(data => setLoad({ snapshot: read(data) }), error => {
       if (controller.signal.aborted) return;
       if (connectionLost(error)) return lost();
-      setLoad(previous => error instanceof HostError && error.status === 404 ? { unsupported: true }
-        : { snapshot: previous?.snapshot, error: errorText(error) });
+      setLoad(previous => ({ snapshot: previous?.snapshot, error: errorText(error) }));
     });
     return () => controller.abort();
   }, [active, phone, skip, basis, revision, lost, path, read]);

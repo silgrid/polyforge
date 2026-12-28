@@ -18,7 +18,7 @@ import { Button } from '@polyforge/ui/kit/components';
 import { HostResources } from './HostResources.tsx';
 import {
   ago, copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
-  parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
+  pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
   streamState,
 } from './debug-state.ts';
 import type { ConnectionView, DebugInput, DebugWiring, PageEnv, ServerReading } from './debug-state.ts';
@@ -121,7 +121,7 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
         const status = response.status;
         return setServer(current => pollFailed(current, { kind: status === 401 ? 'login' : 'http', status, at: headersAt }, headersAt - started));
       }
-      const snapshot = parseDebugSnapshot(await response.json().catch(() => undefined));
+      const snapshot = await response.json().catch(() => undefined) as DebugSnapshot | undefined;
       if (signal.aborted) return setServer(pollCancelled);
       const at = Date.now();
       // A body cut by the 5 s limit is a timeout, not a wrong answer.
