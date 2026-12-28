@@ -4,10 +4,10 @@ import { hubRows } from './cells.ts';
 import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import { displayNameIssue, isUserKind, isUserRole, userEmailRequired, validUserEmail } from '@polyforge/contract';
 import type { AihubUser, Principal, UserWrite } from '@polyforge/contract';
-import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
+import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import { rejected } from './service/accounts.ts';
 import { failure as problem, line } from '@polyforge/kernel';
-import { readWhoami, userIdPattern, whoamiOf } from './projects.ts';
+import { readWhoami, shown, userIdPattern, whoamiOf } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 
 const readTimeoutMs = 15_000;
@@ -25,16 +25,10 @@ const usersText = {
 
 type Verify = () => void;
 
-/** Undefined for a row of another shape. */
-function userOf(value: unknown): AihubUser | undefined {
-  const row = record(value);
-  const id = row?.id;
-  if (typeof id !== 'string' || !userIdPattern.test(id)) return;
-  const email = line(row?.email);
+function userOf(row: api.User): AihubUser {
   return {
-    id, displayName: line(row?.display_name) ?? id, ...(email ? { email } : {}),
-    kind: row?.user_type === 'machine' ? 'machine' : 'human', role: row?.role === 'admin' ? 'admin' : 'writer',
-    keys: Array.isArray(row?.api_tokens) ? row.api_tokens.length : 0,
+    id: row.id, displayName: shown(row.display_name) || row.id, ...(row.email ? { email: row.email } : {}),
+    kind: row.user_type === 'machine' ? 'machine' : 'human', role: row.role === 'admin' ? 'admin' : 'writer', keys: row.api_tokens?.length ?? 0,
   };
 }
 
@@ -101,9 +95,9 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     const result = await settled(pf.hub('users list', { profile, cwd }, async ctx => jsonOf(await usersList(ctx)), { timeoutMs: readTimeoutMs }));
     verify();
     if (result instanceof PfRefusal) throw failure(result, false);
-    const items = record(result)?.items;
-    if (!Array.isArray(items)) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
-    const rows = items.flatMap(raw => userOf(raw) ?? []);
+    const answer = record(result) as { items: api.User[] | null } | undefined;
+    if (!answer) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
+    const rows = (answer.items ?? []).map(userOf);
     return { users: rows, total: rows.length };
   }
 
@@ -111,14 +105,9 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     const result = await settled(pf.hub('api-keys list', { profile, cwd }, async ctx => jsonOf(await apiKeysList(ctx)), { timeoutMs: readTimeoutMs }));
     verify();
     if (result instanceof PfRefusal) throw failure(result, false);
-    const rows = record(result)?.items;
-    if (!Array.isArray(rows)) throw problem(502, '无法识别此 AIHub 返回的密钥列表。');
-    return { keys: rows.flatMap(value => {
-      const row = record(value);
-      if (typeof row?.id !== 'string' || typeof row.user_id !== 'string') return [];
-      const { id, user_id, project_id, revoked_at } = row;
-      return [{ id, user_id, project_id: line(project_id) ?? null, revoked_at: line(revoked_at) ?? null }];
-    }) };
+    const answer = record(result) as { items: { id: string; user_id: string; project_id: string | null; revoked_at: string | null }[] | null } | undefined;
+    if (!answer) throw problem(502, '无法识别此 AIHub 返回的密钥列表。');
+    return { keys: (answer.items ?? []).map(({ id, user_id, project_id, revoked_at }) => ({ id, user_id, project_id, revoked_at })) };
   }
 
   async function machines(profile: string, verify: Verify) {
@@ -132,17 +121,12 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     verify();
     if (result instanceof PfRefusal) throw failure(result, false, usersText.machinesNotAdmin);
     if (me instanceof PfRefusal) throw failure(me, false, usersText.machinesNotAdmin);
-    const rows = record(result)?.machines;
-    if (!Array.isArray(rows) && rows !== null) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
+    const answer = record(result) as api.MachinesList | undefined;
+    if (!answer) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
     const localId = line(hubRows(listed)?.find(row => row.profile === profile)?.row.machine_id);
-    return { primary_machine_id: line(record(me)?.primary_machine_id) ?? '',
+    return { primary_machine_id: (record(me) as api.Me | undefined)?.primary_machine_id ?? '',
       ...(localId ? { current: { id: localId, hostname: hostname() } } : {}),
-      machines: (rows ?? []).flatMap(value => {
-        const row = record(value);
-        if (typeof row?.id !== 'string') return [];
-        const operator = line(row.operator_id);
-        return [{ id: row.id, stale: row.stale === true, ...(operator ? { operator_id: operator } : {}) }];
-      }) };
+      machines: (answer.machines ?? []).map(({ id, stale, operator_id }) => ({ id, stale, ...(operator_id ? { operator_id } : {}) })) };
   }
 
   async function write(input: UserWrite, verify: Verify): Promise<Data> {
@@ -165,17 +149,13 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
         : pf.hub('api-keys create', at, async ctx => jsonOf(await apiKeysCreate(ctx, { user: input.user })), { timeoutMs: writeTimeoutMs }));
       if (result instanceof PfRefusal) throw failure(result, true);
       if (input.action === 'create') {
-        const user = userOf(result);
+        const user = record(result) as api.User | undefined;
         if (!user) throw problem(502, '已新建用户，但无法识别 AIHub 的回答，请刷新核对。', { ok: false, outcome: 'unknown' });
-        return { ok: true, user };
+        return { ok: true, user: userOf(user) };
       }
-      const answer = record(result);
-      const token = record(answer?.token);
-      const plain = answer?.plain;
-      if (typeof token?.id !== 'string' || typeof plain !== 'string' || !plain) {
-        throw problem(502, '已发放密钥，但无法识别 AIHub 的回答，请在 AIHub 撤销后重发。', { ok: false, outcome: 'unknown' });
-      }
-      return { ok: true, key: { id: token.id, name: typeof token.name === 'string' ? token.name : '', plain } };
+      const answer = record(result) as { plain: string; token: api.APIToken } | undefined;
+      if (!answer) throw problem(502, '已发放密钥，但无法识别 AIHub 的回答，请在 AIHub 撤销后重发。', { ok: false, outcome: 'unknown' });
+      return { ok: true, key: { id: answer.token.id, name: answer.token.name, plain: answer.plain } };
     } finally { writing.delete(input.profile); }
   }
 

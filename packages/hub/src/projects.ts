@@ -7,7 +7,7 @@ import type {
 import { hubRows, serverUrl } from './cells.ts';
 import { isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
 import type { Principal } from '@polyforge/contract';
-import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
+import { jsonOf, PfRefusal, settled, type api } from '@polyforge/contract/host';
 import type { OpContext } from './verbs/admin/ops.ts';
 import { isProject, rejected } from './service/accounts.ts';
 import { failure as problem, PfError, GoRawJSON, line } from '@polyforge/kernel';
@@ -59,29 +59,19 @@ export function whoamiOf(result: unknown): { me: ProjectsMe } | { unreadable: tr
   return me ? { me } : { unreadable: true };
 }
 
-/** Undefined for an answer of another shape. */
+/** Undefined for an answer that names no user. */
 export function meOf(value: unknown): ProjectsMe | undefined {
-  const doc = record(value);
-  const id = doc?.id;
-  if (typeof id !== 'string' || !userIdPattern.test(id)) return;
-  const scope = line(doc?.project_scope, 128);
+  const doc = record(value) as api.Me | undefined;
+  if (!doc?.id) return;
   return {
-    id, displayName: line(doc?.display_name) ?? id, kind: doc?.user_type === 'machine' ? 'machine' : 'human',
-    admin: doc?.role === 'admin', ...(scope ? { projectScope: scope } : {}),
+    id: doc.id, displayName: shown(doc.display_name) || doc.id, kind: doc.user_type === 'machine' ? 'machine' : 'human',
+    admin: doc.role === 'admin', ...(doc.project_scope ? { projectScope: doc.project_scope } : {}),
   };
 }
 
-function membersOf(value: unknown, me: ProjectsMe | undefined): ProjectMemberRow[] | undefined {
-  if (!Array.isArray(value)) return;
-  const rows: ProjectMemberRow[] = [];
-  for (const raw of value) {
-    const row = record(raw);
-    const id = row?.user_id;
-    if (typeof id !== 'string' || !userIdPattern.test(id) || !isRole(row?.role)) continue;
-    const kind = row?.user_type === 'human' || row?.user_type === 'machine' ? row.user_type : 'unknown';
-    rows.push({ id, displayName: line(row?.display_name) ?? id, kind, role: row.role, me: id === me?.id });
-  }
-  return rows;
+function memberOf(row: api.ProjectMember, me: ProjectsMe | undefined): ProjectMemberRow {
+  return { id: row.user_id, displayName: shown(row.display_name) || row.user_id, kind: (row.user_type || 'unknown') as ProjectMemberRow['kind'],
+    role: row.role as ProjectRole, me: row.user_id === me?.id };
 }
 
 /** An admin (a scoped key only on its project) or the project's maintainer. */
@@ -98,9 +88,9 @@ function writable(repo: HeldRepo): boolean {
   return Boolean(repo.name.trim() && repo.url.trim()) && repo.name === repo.name.trim() && repo.url === repo.url.trim();
 }
 
-/** On one line, at most shownChars characters. */
-function shown(description: string | undefined): string {
-  return description ? description.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, shownChars) : '';
+/** On one line, at most shownChars characters; '' for none. */
+export function shown(text: string | undefined): string {
+  return text ? text.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, shownChars) : '';
 }
 
 /**
@@ -128,21 +118,21 @@ function reposOf(value: unknown): { held: HeldRepo[]; repos: ProjectRepoRow[]; b
   return { held, repos, ...(block ? { block } : {}) };
 }
 
+/** Undefined for an answer that is not JSON. */
 export function projectOf(value: unknown, me: ProjectsMe | undefined):
   { row: ProjectRow; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; reposBlock?: string } | undefined {
-  const doc = record(value);
-  const id = line(doc?.id, 128);
-  const name = doc?.name;
-  if (!id || !isProject(name)) return;
-  const members = membersOf(doc?.members, me) ?? [];
+  const doc = record(value) as api.Project | undefined;
+  if (!doc) return;
+  const { id, name, max_running: maxRunning } = doc;
+  const members = (doc.members ?? []).map(member => memberOf(member, me));
   const myRole = members.find(member => member.me)?.role ?? null;
-  const description = line(doc?.description, 2000);
-  const { repos, block } = reposOf(doc?.repos);
+  const description = shown(doc.description);
+  const { repos, block } = reposOf(doc.repos);
   return {
     row: {
-      id, name, status: doc?.status === 'deactivated' ? 'deactivated' : 'active',
+      id, name, status: doc.status === 'deactivated' ? 'deactivated' : 'active',
       ...(description ? { description } : {}), myRole, memberCount: members.length, canManage: canManage(me, id, myRole),
-      ...(typeof doc?.max_running === 'number' && Number.isSafeInteger(doc.max_running) ? { maxRunning: doc.max_running } : {}),
+      ...(maxRunning === undefined ? {} : { maxRunning }),
     },
     members, repos, ...(block ? { reposBlock: block } : {}),
   };
@@ -376,9 +366,9 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const block = createBlock(who.me);
     const hub: ProjectsHub = { ...base, ...(who.me ? { me: who.me } : {}), canCreate: !block, ...(block ? { createBlock: block } : {}) };
     if (listed instanceof PfRefusal) return { ...hub, issue: issueOf('list', listed) };
-    const items = record(listed)?.items;
-    if (!Array.isArray(items)) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
-    const projects = items.flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
+    const answer = record(listed) as { items: api.Project[] | null } | undefined;
+    if (!answer) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
+    const projects = (answer.items ?? []).flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
     return { ...hub, projects, ...(who.issue ? { issue: who.issue } : {}) };
   }
 
@@ -413,7 +403,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     verify();
     if (got instanceof PfRefusal) throw failure('detail', got);
     const answer = detailOf(profile, got, who);
-    if (!answer || answer.project.name !== project) throw problem(502, '无法识别此 AIHub 返回的项目。');
+    if (!answer) throw problem(502, '无法识别此 AIHub 返回的项目。');
     return answer;
   }
 
@@ -421,17 +411,11 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const result = await read('users search', profile, ctx => usersSearch(ctx, { text }));
     verify();
     if (result instanceof PfRefusal) throw failure('search', result);
-    const doc = record(result);
-    if (!Array.isArray(doc?.items)) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
-    const users = doc.items.flatMap(raw => {
-      const row = record(raw);
-      const id = row?.id;
-      // Only people are added through the page.
-      if (typeof id !== 'string' || !userIdPattern.test(id) || row?.user_type !== 'human') return [];
-      return [{ id, displayName: line(row?.display_name) ?? id }];
-    });
-    const total = typeof doc.total === 'number' && Number.isSafeInteger(doc.total) && doc.total >= users.length ? doc.total : users.length;
-    return { users, total };
+    const doc = record(result) as { items: api.UserSummary[] | null; total: number } | undefined;
+    if (!doc) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
+    // Only people are added through the page.
+    const users = (doc.items ?? []).filter(row => row.user_type === 'human').map(row => ({ id: row.id, displayName: shown(row.display_name) || row.id }));
+    return { users, total: doc.total };
   }
 
   /**
@@ -443,7 +427,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     verify();
     if (got instanceof PfRefusal) throw failure('detail', got);
     const doc = record(got);
-    if (doc?.name !== input.project) throw problem(502, '无法识别此 AIHub 返回的项目。');
+    if (!doc) throw problem(502, '无法识别此 AIHub 返回的项目。');
     const { held, block } = reposOf(doc.repos);
     if (block) throw problem(409, block);
     let next: HeldRepo[];
