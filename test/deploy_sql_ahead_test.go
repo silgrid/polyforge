@@ -1,8 +1,10 @@
 package test
 
-// deploy.sh applies the schema its target's tree carries: a deploy/sql dir past the target's own version is a candidate too, as
-// in `pf aihub migrate`, so v0.3.0-rc.1 brings v0.3.1; a retired v2.x dir never is. A downgrade is refused only when the running
-// tree has a dir the target lacks.
+// deploy.sh applies the schema its target
+// carries: every
+// deploy/sql dir of the target's own tree is a candidate, one past the target's version too, as in `pf aihub migrate`, so
+// v0.3.0-rc.1 brings v0.3.1; a retired v2.x dir never is. A downgrade is refused only when the running tree has a dir the
+// target lacks.
 
 import (
 	"os"

@@ -5,7 +5,7 @@
 # ones before all others; every run, narrowed or not, merges what it measured into that file.
 #
 #   E2E_JOBS   concurrent test processes (default: three quarters of the CPU count, at least 1, at most 24)
-#   E2E_RUN    a Go regexp (RE2) over top-level test names (default: all)
+#   E2E_RUN    a Go regexp, RE2 syntax, over top-level test names (default: all)
 #   E2E_TAGS   go build tags of the test binary (default: none)
 #   E2E_LOGS   a directory that keeps every test's -v log and the verdict table (times: name, seconds, PASS|FAIL|SKIP);
 #              a red test's log is there before its FAIL line, for a caller that stops the run

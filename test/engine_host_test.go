@@ -3,11 +3,11 @@ package test
 // The one place that knows which binaries the suite drives; the tests link no implementation package. Unset means this tree's
 // own build:
 //
-// 	PF_UNDER_TEST=<path>            the pf CLI
-// 	AIHUB_UNDER_TEST=<argv>         the AIHub; `--data-dir D --listen ADDR` is appended
-// 	ENGINE_UNDER_TEST=ts [<argv>]   the station; the node process itself must hold the listening socket (v1ListensOn)
-// 	FAKEPI_BIN=<path>               linked, never symlinked: fakepi finds its pf beside itself
-// 	PFV1_PREBUILT_BINS=<dir>        all three prebuilt; the two paths above override one each
+//	PF_UNDER_TEST=<path>            the pf CLI
+//	AIHUB_UNDER_TEST=<argv>         the AIHub; `--data-dir D --listen ADDR` is appended
+//	ENGINE_UNDER_TEST=ts [<argv>]   the station; the node process itself must hold the listening socket (v1ListensOn)
+//	FAKEPI_BIN=<path>               linked, never symlinked: fakepi finds its pf beside itself
+//	PFV1_PREBUILT_BINS=<dir>        all three prebuilt; the two paths above override one each
 
 import (
 	"bytes"

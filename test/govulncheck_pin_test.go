@@ -1,7 +1,7 @@
 package test
 
 // Every place that names a govulncheck release must agree with the pin in .polyforge/Dockerfile.verify, the scanner the gate runs.
-// The places in mustName must keep naming one, so that dropping it is caught as well. conformance/golden/ is recorded output and
+// The places in govulnMustName must keep naming one, so that dropping it is caught as well. conformance/golden/ is recorded output and
 // is not read.
 
 import (
