@@ -120,7 +120,7 @@ test('两个同名的工作空间文件夹：404 页说清楚原因', T, async t
   for (const path of ['/files/demo', '/files/demo/report/', '/files/demo/report/assets/a.css']) {
     const reply = await at(path);
     assert.equal(reply.status, 404, path);
-    assert.match(reply.text, /有两个工作空间的文件夹都叫 demo，请在设置里改掉一个/, path);
+    assert.match(reply.text, /有两个工作空间的文件夹都叫 demo，打不开。请把其中一个文件夹改名后重新添加，或在设置里注销一个/, path);
   }
   assert.doesNotMatch((await at('/files/other/')).text, /文件夹都叫/);
 });

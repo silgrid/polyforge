@@ -56,12 +56,12 @@ test('连不上 AIHub 只写一次日志: one line when the connection is lost, 
   await inboxLoop({
     async inbox() {
       if (++round === 12) stop.abort();
-      if (round !== 11) throw new Error('fetch failed: ECONNREFUSED');
+      if (round !== 11) throw new Error(round > 5 ? 'AUTH-401: key revoked' : 'fetch failed: ECONNREFUSED');
       return { queries: [], messages: [] };
     },
     async answerQuery() {},
   }, 'm-1', '/nonexistent', {} as never, stop.signal, line => logs.push(line));
-  assert.deepEqual(logs, ['fetch failed: ECONNREFUSED', 'AIHub 连上了', 'fetch failed: ECONNREFUSED']);
+  assert.deepEqual(logs, ['fetch failed: ECONNREFUSED', 'AUTH-401: key revoked', 'AIHub 连上了', 'AUTH-401: key revoked']);
   assert.deepEqual(waits, Array(11).fill(1000));
 });
 
