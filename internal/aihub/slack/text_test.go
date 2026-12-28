@@ -41,6 +41,8 @@ func TestSlackTextIn(t *testing.T) {
 			"好 :thumbsup::party_us:", "好 👍🏻:party_us:"},
 		{"address", rich(section(`{"type":"link","url":"https://a.test/x?a=1&b=2"},{"type":"text","text":" 和 "},{"type":"link","url":"http://b.test","text":"b.test"},{"type":"text","text":"，"},{"type":"link","url":"https://c.test","text":"这页"}`)),
 			"", "https://a.test/x?a=1&b=2 和 b.test，这页 https://c.test"},
+		{"address named by its end", rich(section(`{"type":"link","url":"https://a.test/team/deploy","text":"deploy"},{"type":"text","text":" "},{"type":"link","url":"mailto:a@b.test","text":"a@b.test"},{"type":"text","text":" "},{"type":"link","url":"https://a.test","text":"https://a.test"}`)),
+			"", "deploy https://a.test/team/deploy a@b.test https://a.test"},
 		{"bold and &", rich(section(`{"type":"text","text":"a & b < c","style":{"bold":true}}`)), "*a &amp; b &lt; c*", "a & b < c"},
 		{"list", rich(section(`{"type":"text","text":"要做：\n"}`),
 			`{"type":"rich_text_list","style":"bullet","indent":0,"elements":[`+section(`{"type":"text","text":"一"}`)+`,`+section(`{"type":"text","text":"二"}`)+`]}`,

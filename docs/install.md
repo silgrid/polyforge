@@ -528,13 +528,15 @@ Before connecting, know that:
 
 - What is sent through the app, messages and a work item's questions included,
   is stored by Slack, and the workspace's admins may be able to read it.
-- The Tokens are kept in the AIHub's data directory and are in no snapshot.
-  After a restore, or an upgrade that failed and went back by itself, fill them
-  in again; the bindings are still there.
+- The Tokens are kept in the AIHub's data directory and are in no snapshot and
+  no deploy backup. After a restore, or an upgrade that failed and went back by
+  itself, fill them in again; the bindings are still there, and everybody gets
+  the first private message again.
 - What someone types in Slack during the tens of seconds the AIHub restarts or
   is offline may not arrive. Send it again when no reaction follows.
 - **断开** clears everybody's binding. **更换 Token** keeps them within the same
-  workspace, and clears them when the new Token is of another one.
+  workspace, and clears them when the new Token is of another one. With a new
+  app in the same workspace, everybody gets the first private message again.
 
 ## Dependency-audit tools
 

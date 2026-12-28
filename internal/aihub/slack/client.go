@@ -27,9 +27,11 @@ func (e *Error) Error() string { return e.Code }
 
 var httpClient = &http.Client{Timeout: 10 * time.Second}
 
+// Workspace is where a bot token belongs, and the app's own user there.
 type Workspace struct {
 	ID   string `json:"team_id"`
 	Name string `json:"team"`
+	Bot  string `json:"user_id"`
 }
 
 func (c *Client) Workspace(ctx context.Context) (w Workspace, err error) {

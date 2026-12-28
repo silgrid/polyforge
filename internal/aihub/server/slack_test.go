@@ -34,7 +34,7 @@ const (
 func newSlackEnv(t *testing.T, run func(*Server, context.Context)) *slackEnv {
 	t.Helper()
 	e := &slackEnv{srvEnv: newSrvEnv(t), fake: slacktest.New(t)}
-	e.fake.Team(botToken, "T1")
+	e.fake.Team(botToken, "T1", "B1")
 	e.srv.slack.url = e.fake.URL
 	e.srv.slack.now = func() time.Time { return time.Now().Add(time.Duration(e.later.Load())) }
 	ctx, stop := context.WithCancel(context.Background())
@@ -240,7 +240,7 @@ func TestSlackSettingsReplace(t *testing.T) {
 	e := newSlackEnv(t, (*Server).receiveSlack)
 	e.connect(t)
 	e.bind(t, e.key, "U1")
-	e.fake.Team("xoxb-new", "T1")
+	e.fake.Team("xoxb-new", "T1", "B1")
 	e.call(t, 200, "PUT", "/api/v1/slack", e.key, api.SlackTokens{BotToken: "xoxb-new", AppToken: appToken}, nil)
 	e.fake.Connected(2)
 	if got := e.status(t, e.key); !got.Bound {
@@ -252,11 +252,33 @@ func TestSlackSettingsReplace(t *testing.T) {
 	}
 }
 
+func TestSlackSettingsOtherApp(t *testing.T) {
+	e := newSlackEnv(t, (*Server).receiveSlack)
+	e.connect(t)
+	e.bind(t, e.key, "U1")
+	e.srv.sendSlack(t.Context())
+	e.hears(t, "U1", "已接好。", 1)
+	e.connect(t)
+	e.srv.sendSlack(t.Context())
+	e.hears(t, "U1", "已接好。", 1)
+	replaced := api.SlackTokens{BotToken: "xoxb-again", AppToken: appToken}
+	e.fake.Team(replaced.BotToken, "T1", "B9")
+	e.call(t, 200, "PUT", "/api/v1/slack", e.key, replaced, nil)
+	e.srv.sendSlack(t.Context())
+	e.hears(t, "U1", "已接好。", 2)
+	if err := os.Remove(filepath.Join(e.dataDir, SlackFile)); err != nil {
+		t.Fatal(err)
+	}
+	e.call(t, 200, "PUT", "/api/v1/slack", e.key, replaced, nil)
+	e.srv.sendSlack(t.Context())
+	e.hears(t, "U1", "已接好。", 3)
+}
+
 func TestSlackSettingsOtherWorkspace(t *testing.T) {
 	e := newSlackEnv(t, (*Server).receiveSlack)
 	e.connect(t)
 	e.bind(t, e.key, "U1")
-	e.fake.Team("xoxb-theirs", "T2")
+	e.fake.Team("xoxb-theirs", "T2", "B2")
 	e.call(t, 200, "PUT", "/api/v1/slack", e.key, api.SlackTokens{BotToken: "xoxb-theirs", AppToken: appToken}, nil)
 	if got := e.status(t, e.key); got.Bound || got.Workspace != "Team T2" {
 		t.Fatalf("after another workspace's tokens: %+v", got)
@@ -274,6 +296,7 @@ func TestSlackSettingsDisconnect(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.dataDir, SlackFile)); !os.IsNotExist(err) {
 		t.Fatalf("the token file: %v", err)
 	}
+	e.fake.Until("the connection closes", func() bool { return e.fake.Open() == 0 })
 	e.connect(t)
 	if n := e.fake.Opened(); n != 2 || e.status(t, e.key).Bound {
 		t.Fatalf("%d connections, want none between the two; bound %v", n, e.status(t, e.key).Bound)

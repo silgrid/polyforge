@@ -109,10 +109,11 @@ func inline(nodes []node) (string, bool) {
 		case "emoji":
 			out.WriteString(emoji(n))
 		case "link":
-			switch {
-			case n.Text == "":
+			_, address, _ := strings.Cut(n.URL, ":")
+			switch n.Text {
+			case "":
 				out.WriteString(n.URL)
-			case strings.HasSuffix(n.URL, n.Text):
+			case n.URL, strings.TrimPrefix(address, "//"):
 				out.WriteString(n.Text)
 			default:
 				out.WriteString(n.Text + " " + n.URL)

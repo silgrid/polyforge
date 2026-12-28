@@ -383,6 +383,7 @@ func retentionWorld(t *testing.T) (*deployWorld, string) {
 	seedBackups(t, srv, false, "aihub-backup-v2.2.5-20260501T000000Z")
 	wf(t, filepath.Join(srv, "aihub-backup-v0.1.0-20250101T000000Z"), "a file, not a backup dir\n", 0o644)
 	wf(t, filepath.Join(srv, "aihub", "bootstrap-admin.key"), "k_secret\n", 0o600)
+	wf(t, filepath.Join(srv, "aihub", "slack.json"), "{}\n", 0o600)
 	return d, srv
 }
 
@@ -421,8 +422,10 @@ func TestDeployBackupRetention(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(nb[0], ".verified")); err != nil {
 		t.Errorf("%s is not marked verified: %v", nb[0], err)
 	}
-	if _, err := os.Stat(filepath.Join(nb[0], "bootstrap-admin.key")); !os.IsNotExist(err) {
-		t.Errorf("%s carries bootstrap-admin.key (%v)", nb[0], err)
+	for _, secret := range []string{"bootstrap-admin.key", "slack.json"} {
+		if _, err := os.Stat(filepath.Join(nb[0], secret)); !os.IsNotExist(err) {
+			t.Errorf("%s carries %s (%v)", nb[0], secret, err)
+		}
 	}
 }
 

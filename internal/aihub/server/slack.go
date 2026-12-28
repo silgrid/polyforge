@@ -120,6 +120,11 @@ func (s *Server) hConnectSlack(w http.ResponseWriter, r *http.Request, idn *iden
 	if err := atomicfile.Write(filepath.Join(s.DataDir, SlackFile), raw, 0o600); err != nil {
 		return err
 	}
+	if old == nil || old.Team.Bot != cfg.Team.Bot {
+		if err := s.Slack.ForgetDMs(); err != nil {
+			return err
+		}
+	}
 	s.restartSlack()
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }

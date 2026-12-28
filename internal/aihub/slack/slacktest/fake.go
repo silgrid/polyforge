@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,16 +29,19 @@ type Post struct {
 	Blocks  []json.RawMessage `json:"blocks"`
 }
 
+type wire struct{}
+
 // Fake answers any token of Teams. A private chat with U1 is DU1.
 type Fake struct {
 	t   testing.TB
 	URL string
 
 	mu     sync.Mutex
-	teams  map[string]string
+	teams  map[string][2]string
 	refuse map[string]string
 	posts  []Post
 	conns  []*websocket.Conn
+	wire   *net.TCPConn
 	opened int
 	serial int
 	silent bool
@@ -44,15 +49,17 @@ type Fake struct {
 }
 
 func New(t testing.TB) *Fake {
-	f := &Fake{t: t, teams: map[string]string{}, refuse: map[string]string{}, acks: map[string]chan json.RawMessage{}}
-	ts := httptest.NewServer(f)
+	f := &Fake{t: t, teams: map[string][2]string{}, refuse: map[string]string{}, acks: map[string]chan json.RawMessage{}}
+	ts := httptest.NewUnstartedServer(f)
+	ts.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, wire{}, c) }
+	ts.Start()
 	f.URL = ts.URL
 	t.Cleanup(func() { f.Drop(); ts.Close() })
 	return f
 }
 
-// Team makes token the bot token of a workspace.
-func (f *Fake) Team(token, id string) { f.set(func() { f.teams[token] = id }) }
+// Team makes token the token of a workspace's app, whose own user is bot.
+func (f *Fake) Team(token, id, bot string) { f.set(func() { f.teams[token] = [2]string{id, bot} }) }
 
 // Refuse makes a method, or a post to a channel, fail with code; "" lets it work again.
 func (f *Fake) Refuse(what, code string) { f.set(func() { f.refuse[what] = code }) }
@@ -74,6 +81,12 @@ func (f *Fake) Posts() (posts []Post) {
 // Opened counts the connections made since the start.
 func (f *Fake) Opened() (n int) {
 	f.set(func() { n = f.opened })
+	return n
+}
+
+// Open counts the connections up now.
+func (f *Fake) Open() (n int) {
+	f.set(func() { n = len(f.conns) })
 	return n
 }
 
@@ -147,12 +160,24 @@ func (f *Fake) Command(user, text string) string {
 // Type sends a line user typed in the private chat; fields add to the event or change it.
 func (f *Fake) Type(user, text string, fields map[string]any) {
 	f.t.Helper()
+	f.Send("events_api", f.typed(user, text, fields))
+}
+
+// TypeAndReset sends the line and resets the connection before it can be acknowledged.
+func (f *Fake) TypeAndReset(user, text string, fields map[string]any) {
+	f.t.Helper()
+	f.write(map[string]any{"type": "events_api", "envelope_id": "reset", "payload": f.typed(user, text, fields)})
+	_ = f.wire.SetLinger(0)
+	_ = f.wire.Close()
+}
+
+func (f *Fake) typed(user, text string, fields map[string]any) map[string]any {
 	event := map[string]any{"type": "message", "channel_type": "im", "channel": "D" + user, "user": user, "text": text}
 	f.set(func() { f.serial++; event["ts"] = fmt.Sprintf("1700000000.%06d", f.serial) })
 	for k, v := range fields {
 		event[k] = v
 	}
-	f.Send("events_api", map[string]any{"type": "event_callback", "event": event})
+	return map[string]any{"type": "event_callback", "event": event}
 }
 
 // Click presses a button that carries value on the message ts.
@@ -186,7 +211,7 @@ func (f *Fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch method {
 		case "auth.test":
-			answer["team_id"], answer["team"] = team, "Team "+team
+			answer["team_id"], answer["team"], answer["user_id"] = team[0], "Team "+team[0], team[1]
 		case "apps.connections.open":
 			answer["url"] = "ws" + strings.TrimPrefix(f.URL, "http") + "/link?ticket=one-time-ticket"
 		case "chat.postMessage", "chat.update":
@@ -213,7 +238,13 @@ func (f *Fake) socket(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"type":"hello"}`))
 	var silent bool
-	f.set(func() { f.conns = append(f.conns, conn); f.opened++; silent = f.silent })
+	f.set(func() {
+		f.conns = append(f.conns, conn)
+		f.wire = r.Context().Value(wire{}).(*net.TCPConn)
+		f.opened++
+		silent = f.silent
+	})
+	defer f.set(func() { f.conns = slices.DeleteFunc(f.conns, func(c *websocket.Conn) bool { return c == conn }) })
 	if silent {
 		<-r.Context().Done()
 		return

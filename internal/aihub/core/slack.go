@@ -83,6 +83,12 @@ func (m *SlackManager) SetDM(p SlackPerson, dm string) error {
 	return err
 }
 
+// ForgetDMs drops every private chat, which belongs to one app; the next round greets everybody in a new one.
+func (m *SlackManager) ForgetDMs() error {
+	_, err := m.db.Exec(`UPDATE slack_users SET dm=''`)
+	return err
+}
+
 func (m *SlackManager) Unbind(userID string) error {
 	_, err := m.db.Exec(`DELETE FROM slack_users WHERE user_id=?1`, userID)
 	return err

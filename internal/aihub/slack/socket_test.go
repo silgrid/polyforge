@@ -3,6 +3,7 @@ package slack_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -132,6 +133,23 @@ func TestSlackSocketRecover(t *testing.T) {
 	})
 	fake.Refuse("apps.connections.open", "")
 	fake.Until("back by itself", func() bool { online, err := got.state(); return online && err == nil })
+}
+
+func TestSlackSocketUnacknowledged(t *testing.T) {
+	fake, got := connect(t, nil)
+	for n := range 10 {
+		fake.Connected(2*n + 1)
+		line := map[string]any{"ts": fmt.Sprintf("17.%d", n)}
+		text := fmt.Sprintf("line-%d.", n)
+		fake.TypeAndReset("U1", text, line)
+		fake.Connected(2*n + 2)
+		fake.Type("U1", text, line)
+		fake.Until("the line", func() bool { return strings.Contains(got.got(), text) })
+		if all := got.got(); strings.Count(all, text) != 1 {
+			t.Fatalf("handled %s", all)
+		}
+		fake.Drop()
+	}
 }
 
 func TestSlackSocketDuplicate(t *testing.T) {

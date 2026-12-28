@@ -137,11 +137,13 @@ func (s *Socket) read(ctx context.Context, conn *websocket.Conn, work chan<- fun
 			continue
 		}
 		raw, _ = json.Marshal(ack)
-		if err := conn.Write(ctx, websocket.MessageText, raw); err != nil {
-			return false
-		}
+		err = conn.Write(ctx, websocket.MessageText, raw)
+		// Handled even when unacknowledged: what Slack then sends again is dropped as repeated.
 		if handle != nil {
 			work <- handle
+		}
+		if err != nil {
+			return false
 		}
 	}
 }
