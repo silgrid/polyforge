@@ -19,11 +19,11 @@ import type { WakeCause } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
 import './session-tools.css';
 
-/** Opens a sub-agent card's detail panel (SessionView): one whose runtime named it (`agent.agentId`) offers 「查看详情」. */
+/** SessionView's; a card whose runtime named its agent (`agent.agentId`) offers it. */
 export const AgentDetailContext = createContext<((run: ToolRun) => void) | undefined>(undefined);
 
 
-/** A tool call's state (a step of a sub-agent's too), and a sub-agent's or background task's. */
+/** The first for a tool call (a step of a sub-agent's too), the second for a sub-agent or background task. */
 export const toolStateLabel = { running: '运行中', success: '已完成', error: '失败', unknown: '结果未知' } as const;
 export const agentLabel = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
 const agentState = { running: 'running', completed: 'success', failed: 'error', stopped: 'unknown' } as const;
@@ -42,8 +42,7 @@ function oneLine(text: string, limit = 120): string {
   return clipped.length < text.length && !clipped.endsWith('…') ? `${clipped} …` : clipped;
 }
 
-/** A readable action for known Pi and Claude tools; other tools keep their name. */
-/** What a known call does: its verb, and the path, command or pattern it does it to (a tool card's head). */
+/** Undefined for a tool the page does not know: it keeps its own name. */
 function toolAction(name: string, args?: ToolArgs): { verb: string; subject?: string } | undefined {
   const path = argText(args, 'file_path', 'path', 'notebook_path');
   const action = (verb: string, subject?: string) => subject ? { verb, subject: oneLine(subject) } : undefined;
@@ -93,7 +92,7 @@ function ToolOutput({ output, label }: { output: string; label: string }) {
 
 const hunkHeader = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
 
-/** `headers`: show the file headers; a card that names its one file starts at the first hunk (design session-showcase.js). */
+/** `headers`: a card that names its one file hides them and starts at the first hunk. */
 function DiffView({ patch, headers }: { patch: string; headers: boolean }) {
   // Lines left in the current hunk, from its header; outside a hunk lines are file headers, as between the
   // files of a multi-file patch. A bare @@ separates replacements in a patch built from call arguments,
@@ -221,7 +220,6 @@ function EditCard({ run }: { run: ToolRun }) {
   </details>;
 }
 
-/** A completion the program refused: what is missing and what is there. */
 function CheckCard({ check: { missing, present } }: { check: CheckResult }) {
   return <div className="session-check" role="group" aria-label="完成检查没过">
     <p><b>完成检查没过</b>，缺 {missing.length} 项</p>
@@ -243,7 +241,6 @@ export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: {
   const preview = output?.trim().split('\n', 1)[0];
   const action = toolAction(run.name, run.args);
   const title = toolTitle(run.name, run.args);
-  // pi-web's card head: what the call does in the card's tone, then what it does it to in the preview's type.
   const plain = <details className="session-tool" data-tool-key={run.key} data-state={run.status} data-inline={inline || undefined}>
     <summary>
       <span className="session-tool-label">
@@ -267,21 +264,17 @@ export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: {
 
 const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(run) || parseCheck(run.result));
 
-// Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
-// positions do): keyed by connection, session, the turn's anchor and whether the turn was answered — with how many
-// replies its process holds and how many wakes it had, which a wake-up's new answer raises and the history's copy of a
-// live reply keeps.
+// Kept across the remount a tab switch causes. The key's count of replies and wakes grows with a wake-up's new answer,
+// and stays the same for the history's copy of a live reply.
 const foldStates = new Map<string, boolean>();
 
-/** A finished turn's process, or a wake's, under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
+/** Folded, its rows are not mounted. */
 function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: {
   id: string; label: ReactNode; defaultOpen: boolean;
-  /** A wake's line: how many rows it hides folded. */
   wake?: number;
-  /** A card inside is to be shown (the running list): the fold opens, as pi-web's does for a search hit. */
+  /** A card inside is to be shown: the fold opens. */
   reveal: boolean;
   children: ReactNode;
-  /** The rows after the fold, which read differently with the process folded. */
   after: (open: boolean) => ReactNode;
 }) {
   const [open, setOpen] = useState(() => foldStates.get(id) ?? defaultOpen);
@@ -291,8 +284,8 @@ function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: 
     foldStates.set(id, true);
     setOpen(true);
   }, [reveal, id]);
-  // A wake's line keeps its place while earlier rows of it are read, which names it anew.
-  useEffect(() => { if (open !== defaultOpen) foldStates.set(id, open); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- the name alone changed
+  // The line keeps its fold while earlier rows of the wake are read, which name it anew.
+  useEffect(() => { if (open !== defaultOpen) foldStates.set(id, open); }, [id]); // The name alone changed.
   const toggle = <button type="button" className="session-process-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
     title={open ? '收起过程' : '展开过程'} onClick={() => {
       foldStates.set(id, !open);
@@ -308,7 +301,7 @@ function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: 
   </div>{after(open)}</>;
 }
 
-/** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
+/** `message` is rendered once its turn says whether it shows its model. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: HistoryNotice; role?: Message['role'] | 'notice'; key?: string;
   timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; account?: boolean; silent?: boolean; thinking?: boolean;
@@ -316,8 +309,8 @@ type Row = {
 };
 
 /**
- * A folded turn's answer apart (pi-web getFinalAnswerViews): its text under the fold, its thinking at the end of the
- * fold. Kept per message, so the rows render again only when the message changes (MessageRow is memoized).
+ * A folded turn's answer: its text under the fold, its thinking at the end of the fold. Kept per message, so the rows
+ * render again only when the message changes (MessageRow is memoized).
  */
 const answerViews = new WeakMap<Message, { answer: Message; thought: Message }>();
 function answerView(value: Message) {
@@ -332,14 +325,14 @@ function answerView(value: Message) {
 }
 
 /**
- * How a reply reads in its turn: `switched` when it shows the model that wrote it, which differs from the one before it;
- * `final` when it is the answer of a turn that ended, which alone keeps its actions row under it.
+ * `switched`: another model wrote it than the one before it. `final`: the answer of a turn that ended, which alone
+ * keeps its actions row.
  */
 export type MessageLook = { switched: boolean; final: boolean };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
 
-/** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
+/** `id`: background work's; the card whose sub-agent has it, or whose result names it. */
 export type NoticeTarget = (id: string) => ToolRun | undefined;
 
 const noticeFailed = ({ source, text }: HistoryNotice) => {
@@ -348,7 +341,7 @@ const noticeFailed = ({ source, text }: HistoryNotice) => {
   return parsed?.kind !== 'compaction' && parsed?.status === 'failed';
 };
 
-/** What a notice's work is called: its call's description, else the notice's own words for it; `card`: that call's. */
+/** `card`: the call that started the work, whose description names it before the notice's own words. */
 function noticeTitle(text: string, target?: NoticeTarget): { title: string; label?: string; card?: ToolRun } {
   const parsed = parseNotice(text);
   if (!parsed || parsed.kind === 'compaction') { const title = parsed ? '上下文已压缩' : text.split('\n', 1)[0]!; return { title, label: title }; }
@@ -396,8 +389,8 @@ function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target
   </div>;
 }
 
-// A live call's card made with its saved row, the same object while neither changed (nor the sub-agent it shows): a
-// card renders by identity (ToolCard), so an update of one call renders that call's card only.
+// The same object while neither the call nor its saved row changed: a card renders by identity (ToolCard), so an update
+// of one call renders that call's card only.
 const overlays = new WeakMap<ToolRun, { saved: ToolRun | undefined; agent: ToolRun['agent']; value: ToolRun }>();
 function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent'], make: () => ToolRun): ToolRun {
   const held = overlays.get(run);
@@ -407,7 +400,7 @@ function overlay(run: ToolRun, saved: ToolRun | undefined, agent: ToolRun['agent
   return value;
 }
 
-// A card the history keeps as running, with how the notice of its end says it ended.
+// For a card the history keeps as running, whose end only a notice tells.
 const noticedRuns = new WeakMap<ToolRun, ToolRun>();
 function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
   let value = noticedRuns.get(run);
@@ -415,46 +408,46 @@ function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
   return value;
 }
 
-/** A call that started work the turn does not wait for. */
+/** Work the turn does not wait for. */
 const launches = (run: ToolRun) => run.name === 'bg_run' || run.name === 'Monitor' || run.args?.run_in_background === true || run.agent?.background === true
   || /^Command [^\n]*background/.test(run.result ?? ''); // Claude moved a running command there
 
-/** Memoized: it lays out the whole transcript, so it renders only when a prop changes (SessionList keeps them). */
+/** It lays out the whole transcript, so it renders only when a prop changes (SessionList keeps them). */
 export const SessionTools = memo(function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, speaking = false, runtimeModel,
   working = false, activity, waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
-  /** Where each live message came among this page's live messages and calls (SessionView's arrival count). */
+  /** SessionView's arrival count, over live messages and calls together. */
   arrivals?: WeakMap<Message, number>;
   renderMessage: (message: Message, index: number, look: MessageLook) => ReactNode;
-  /** A turn's head: the harness, and the model when one is known; `streaming`: the turn's reply is streaming. */
+  /** `streaming`: the turn's reply is streaming. */
   renderHead: (model?: ModelRef, streaming?: boolean) => ReactNode;
-  /** The reply still streaming. */
   streamed?: ReactNode;
-  /** The model writes a reply, shown or not (thinking it hides, a call's arguments): the last turn's head has its rate. */
+  /**
+   * The model writes a reply, shown or not (thinking it hides, a call's arguments): the last turn's head has its rate.
+   */
   replying?: boolean;
-  /** The reply still streaming has text, not thinking alone. */
+  /** It has text, not thinking alone. */
   speaking?: boolean;
-  /** The model the runtime runs with: it heads the turn in progress until a reply records its own. */
+  /** It heads the turn in progress until a reply records its own. */
   runtimeModel?: ModelRef;
-  /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
+  /** Nothing streams and no call of the turn runs: a line says it is at work. */
   working?: boolean;
-  /** What the turn's reply is at while it shows no text (thinking, a call's arguments): the at-work line names it. */
+  /** What the reply is at while it shows no text (thinking, a call's arguments). */
   activity?: TurnActivity;
-  /** When the host took the prompt the model has not answered yet: the at-work line says it is waited for. */
+  /** When the host took the prompt the model has not answered yet. */
   waitingSince?: number;
   /** The last turn is in progress: it stays unfolded. */
   running?: boolean;
   /** The last turn was stopped or failed in this connection: its process stays open. */
   interrupted?: boolean;
-  /** Identifies the session for the folds' remembered state. */
+  /** Identifies the session in foldStates. */
   foldKey?: string;
   /** The key of a tool card to show: the fold that holds it opens. */
   reveal?: string;
-  /** The cards of background sub-agents still running as the runtime reports them: they report on after their turn. */
+  /** Cards of background sub-agents still running: they report on after their turn. */
   background?: ReadonlySet<string>;
-  /** Shows a tool card (by its key): a notice's 「定位」 to the card that started its work. */
   onLocate?: (key: string) => void;
 }) {
   const cards = new Map<string, ToolRun>();
@@ -481,8 +474,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     }
   }
 
-  // A background sub-agent's end that reached the history only as the notice of its end (its card was saved running): the
-  // card says how it ended rather than 结果未知.
+  // Its card was saved running: it says how the work ended rather than 结果未知.
   const ends = new Map<string, SubagentRun['status']>();
   for (const notice of history.notices ?? []) {
     const parsed = notice.source === 'subagent' ? parseNotice(notice.text) : undefined;
@@ -570,7 +562,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       const row = list[index];
       const { node, run, message } = row;
       if (message && row.silent && list[index + 1]?.run && !list[index + 1].run!.agent) {
-        // Thinking alone and the calls it made: one model call, one card (pi-web MessageView: its blocks together).
+        // Thinking alone and the calls it made: one model call, one card.
         const calls: ReactNode[] = [];
         for (; list[index + 1]?.run && !list[index + 1].run!.agent; index++) calls.push(card(list[index + 1].run!, false));
         nodes.push(<div key={`call:${row.key}`} className="session-call">
@@ -586,7 +578,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       } else if (!run) {
         nodes.push(node);
       } else if (run.agent) {
-        // Consecutive sub-agents form one group, as one turn usually starts them together.
+        // One turn usually starts them together.
         const group: ToolRun[] = [];
         for (; list[index]?.run?.agent; index++) group.push(list[index].run!);
         index--;
@@ -603,7 +595,6 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     return nodes;
   }
 
-  /** A wake's line: what woke the turn, how it ended, what it started and how many calls it made. */
   function wakeLine(list: Row[]) {
     // The page begins inside it: how many calls it made is not known yet.
     const woken = list[0] === rows[0] ? history.wake : undefined;
@@ -632,7 +623,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   const turns = layoutTurns(rows, { running, interrupted, runtimeModel, inWake: history.wake !== undefined });
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
-    // The reply still streaming comes last: it is the last turn's.
+    // The reply still streaming is the last turn's.
     const streaming = Boolean(streamed || replying) && index === turns.length - 1;
     const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming)}</Fragment>;
     if (turn.kind === 'flat') {
@@ -652,16 +643,11 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       turn.process.filter(row => shown.includes(row) || (row.run && parseCheck(row.run.result))), { switched: turn.switchedFolded }))];
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
-      // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
-      // a turn a wake-up continued folds again under its new answer.
-      // A page that starts inside a wake has only the wake's line.
+      // Re-keyed when the answer arrives: a turn first shown unanswered folds once it is answered, and a turn a wake-up
+      // continued folds again under its new answer. A page that starts inside a wake has only the wake's line.
       turn.process.length || final?.thinking || !wake ? <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
-        // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
-        // over its reply.
-        // Folded, the last reply of each earlier round shows after the head, then the round in progress or the
-        // answer, and the calls after it of a turn that stopped on one; each shows its model when that is not the one
-        // shown before it.
+        // Each reply shows its model when that is not the one shown before it, which differs folded and open.
         after={open => [...folded(open),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final, ...after], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
@@ -679,14 +665,15 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   });
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
-    {/* The at-work line stands at the bottom of the messages whenever the turn runs and waits for no answer. */}
     <WorkingLine activity={activity} working={working} waitingSince={waitingSince} call={runningCall(runs)} replying={speaking} />
   </section>;
 });
 
-/** The unfinished call the turn waits for, named as its card is (description first); several at once name the last
- * started one and count the rest. A call only seen by its progress, or one running in the background (a sub-agent that
- * outlives its call, replayed as a start and a snapshot, or a backgrounded command), is not one. */
+/**
+ * The last started one names the line. A call only seen by its progress, or one running in the background (a sub-agent
+ * that outlives its call, replayed as a start and a snapshot, or a backgrounded command), is not one the turn waits
+ * for.
+ */
 export function runningCall(runs: ToolRuns): RunningCall | undefined {
   const running = Array.from(runs.current.values()).filter(run => run.status === 'running' && !run.ended && !run.unanchored
     && run.startedAt !== undefined && run.agent?.background !== true && run.args?.run_in_background !== true);

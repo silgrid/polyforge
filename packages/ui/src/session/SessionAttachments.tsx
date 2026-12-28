@@ -5,7 +5,7 @@ import { checkImageLimits, imageLimits, imageMime, invalidImageText, readBase64 
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import './session-attachments.css';
 
-/** One pending attachment: images travel inline with the prompt, other files are uploaded first. */
+/** Images travel inline with the prompt, other files are uploaded first. */
 export type ComposerAttachment = { name: string; size: number } & (
   | { kind: 'image'; image: ImageAttachment }
   | { kind: 'file'; path: string }
@@ -19,7 +19,7 @@ const attachmentLimitText = '每条消息最多 8 个附件，合计不超过 20
 
 const isImage = (file: File) => imageTypes.has(file.type);
 
-/** Throw the message to show when adding `files` to `current` would break a limit (uploads are checked only here). */
+/** Throws the message to show; uploads are checked only here. */
 export function checkAttachmentLimits(current: readonly ComposerAttachment[], files: readonly File[]): void {
   const total = [...current, ...files].reduce((sum, item) => sum + item.size, 0);
   if (current.length + files.length > maxAttachments || total > maxAttachmentBytes) throw new Error(attachmentLimitText);
@@ -52,17 +52,16 @@ export async function prepareAttachments(files: readonly File[], upload: (file: 
 
 type Props = {
   value: readonly ComposerAttachment[];
-  /** Validate, read and append the chosen files. */
   onAdd(files: File[]): void;
   onRemove(index: number): void;
   disabled?: boolean;
   busy?: boolean;
-  /** Rendered above the pending list, such as memory references. */
+  /** Rendered above the pending list. */
   children?: ReactNode;
-  /** The message textarea and the send/stop actions: the box holds only these (owner 2026-12-03, pi-web ComposerBox). */
+  /** The box holds only the textarea and the send/stop actions. */
   field: ReactNode;
   actions: ReactNode;
-  /** The row under the box, after 添加附件: model, Effort, 权限档 and the context use. */
+  /** The row under the box. */
   tools: ReactNode;
 };
 

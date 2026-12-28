@@ -22,19 +22,17 @@ import './agent-rounds.css';
 
 const endpoint = '/api/agent-rounds';
 type Groups = Record<AgentRoundGroup, number>;
-/** How many rows of a group show at first, and more with each step. */
 const steps: Groups = { pending: 20, away: 20, local: 10, done: 20 };
 const labels: Record<AgentRoundGroup, string> = { pending: '待处理', away: '其他主机', local: '本机', done: '已归档' };
-/** The most rows of a group the host answers. */
+/** The host answers no more rows of a group. */
 const maxRows = 1000;
-/** As many waiting rounds are read while some are given to a session, shown or not: only a row tells whether it still is. */
+/** Read while some waiting rounds are given to a session, shown or not: only a row tells whether it still is. */
 const takenRows = 200;
 
 const at = ({ id, profile }: Pick<AgentRound, 'id' | 'profile'>, action = '') =>
   `${endpoint}/${encodeURIComponent(id)}${action}${profile === undefined ? '' : `?${new URLSearchParams({ profile })}`}`;
 
-// Which groups are folded is this device's choice, as the rail's fold is (useDesktop.tsx): it stays out of the client
-// state, which every device shares.
+// This device's choice, so it stays out of the client state, which every device shares.
 const foldKey = 'polyforge.agent-folded';
 function storedFolds(): ReadonlySet<AgentRoundGroup> {
   try {
@@ -48,9 +46,8 @@ function storeFolds(folded: ReadonlySet<AgentRoundGroup>) {
 }
 
 /**
- * What the owner's agents dealt with, read again every 15 s. A closed tab asks for the counts alone, a folded group for
- * its count, so the unread count shows on a closed panel too: what waits for the owner, and the reminders not read yet.
- * `drafted`: when a draft for the owner's chats last changed, which reads them at once.
+ * A closed tab asks for the counts alone and a folded group for its count, so the unread count shows on a closed panel
+ * too. `drafted`: when a draft for the owner's chats last changed, which reads the rounds at once.
  */
 export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id: string) => string | undefined, drafted?: string) {
   const [data, setData] = useState<AgentIndex>();
@@ -60,9 +57,9 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
   const [shown, setShown] = useState(steps);
   const [folded, setFolded] = useState(storedFolds);
   const [unfinished, setUnfinished] = useState(false);
-  /** A round is open: the folded groups are read too, as it may be in one of them. */
+  /** The folded groups are read too: the open round may be in one of them. */
   const [watching, setWatching] = useState(false);
-  /** Counts the answers: what a round open here was marked meanwhile is none. */
+  /** Counts the answers: a round marked here between two of them is none. */
   const [answers, setAnswers] = useState(0);
   const taken = useTakenRounds(sessionName);
   taken.useSettled(data);
@@ -111,7 +108,7 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
         const more = change[group as AgentRoundGroup] = left.length - rows.length + Number(done && group === 'done');
         return [group, { total: total + more, rows: left }];
       }));
-      // Its AIHub's part goes along, for a next read that AIHub does not answer.
+      // The AIHub's own part goes along, for a next read that AIHub does not answer.
       return { ...current, groups, hubs: current.hubs.map(hub => hub.profile !== row.profile ? hub
         : { ...hub, total: Object.fromEntries(agentRoundGroups.map(group => [group, (hub.total[group] ?? 0) + (change[group] ?? 0)])) }) };
     }),
@@ -121,7 +118,7 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
 }
 type Rounds = ReturnType<typeof useAgentRounds>;
 
-/** The reminders of one kind are one card, by the start of their IDs; what is no known kind goes to the last. */
+/** By the start of their IDs; what is no known kind goes to the last. */
 const reminderKinds = [
   { prefix: 'ready-wait:', title: (count: number) => `${count} 张票提交后一直没开跑` },
   { prefix: 'failure:', title: (count: number) => `${count} 条回复没有送到` },
@@ -136,7 +133,6 @@ function reminderCards(notices: AgentNotice[]) {
 }
 
 function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof reminderCards>; onOpenWorkItem?: (id: string) => void }) {
-  // Several letters to one session read as one line.
   const undelivered = (rows: AgentNotice[]) => {
     const counts = Map.groupBy(rows, ({ session }) => session ? `会话「${session}」没有收到` : '一个已经不在的会话');
     return [...counts].map(([line, { length }]) => <li key={line}><span>{line}{length > 1 && `（${length} 条）`}</span></li>);
@@ -149,10 +145,10 @@ function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof rem
   </details>);
 }
 
-/** Of a draft: the owner may still end it. */
+/** The owner may still end such a draft. */
 const waiting = ({ state }: OpenRound) => state !== 'sent' && state !== 'done';
 
-/** A round as it is open: `state` is not known right after it was taken back from 已归档. */
+/** `state` is not known right after the round was taken back from 已归档. */
 type OpenRound = Omit<AgentRound, 'state'> & { state?: AgentRound['state'] };
 function RoundState({ state, taken }: Pick<OpenRound, 'state'> & { taken?: { name: string } }) {
   if (taken) return <span className="agent-round-state" title={taken.name}>已交给「{shortName(taken.name)}」</span>;
@@ -174,7 +170,7 @@ function Group({ group, rounds, children }: { group: AgentRoundGroup; rounds: Ro
   </section>;
 }
 
-/** The letters of the open round, read again when it got another one; those read before stay meanwhile. */
+/** Read again when the round got another one; those read before stay meanwhile. */
 function useLetters(round: OpenRound | undefined) {
   const [read, setRead] = useState<{ key: string; letters?: AgentRoundLetter[]; error?: string }>();
   const [again, setAgain] = useState(0);
@@ -191,16 +187,13 @@ function useLetters(round: OpenRound | undefined) {
       else setRead(before => ({ ...(before?.key === key && before), key, error: errorText(caught) }));
     });
     return () => controller.abort();
-  }, [key, round?.lastId, round?.state, again]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, round?.lastId, round?.state, again]);
   return read?.key === key ? read : undefined;
 }
 
 const reminders = 'reminders';
 
-/**
- * Agent: every round of letters the owner's agents wrote and the replies they draft, in four groups, under the system reminders. There is nothing to
- * write in: what is to be said is said in a session. A phone shows the list or the open round.
- */
+/** There is nothing to write in: what is to be said is said in a session. */
 export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
   open: boolean; rounds: Rounds; listWidth: number; onOpenWorkItem?: (id: string) => void;
   onOpenSession: (id: string) => void; onTake: (taken: TakenRound, anchor: HTMLElement) => void;
@@ -216,15 +209,15 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
   const listed = place && data!.groups[place]!.rows.find(row => roundKey(row) === roundKey(chosen as OpenRound));
   const placed = useRef<AgentRoundGroup>(undefined);
   // One that left the rows shown stays open as it last stood.
-  useEffect(() => { if (listed) { placed.current = place; setChosen(listed); } }, [listed]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Unless its whole group is there without it: then nobody knows how it stands.
+  useEffect(() => { if (listed) { placed.current = place; setChosen(listed); } }, [listed]);
+  // A round whose whole group is there without it closes: nobody knows how it stands.
   useEffect(() => {
     const { rows, total } = (placed.current && data?.groups[placed.current]) ?? {};
     if (listed || !open || !rows || rows.length < total!) return;
     setChosen(current => current && current !== reminders && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined } : current);
-  }, [rounds.answers]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rounds.answers]);
   const round = chosen === reminders ? undefined : listed ?? chosen;
-  useEffect(() => rounds.setWatching(Boolean(round)), [Boolean(round)]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => rounds.setWatching(Boolean(round)), [Boolean(round)]);
   const taken = round && rounds.taken.by(round);
   const reminding = chosen === reminders && cards.length > 0;
   const read = useLetters(open ? round : undefined);
@@ -232,7 +225,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
   useStreamEnd(stream, letters && `${read!.key} ${letters.at(-1)?.id}`);
   const refs = useWorkRefs(onOpenWorkItem);
 
-  // The reminders are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
+  // One that fails stays unread and is tried again with the next read.
   const unseen = open && reminding ? notices.filter(notice => !notice.read).map(notice => notice.id).join('\n') : '';
   useEffect(() => {
     if (!unseen) return;
@@ -244,11 +237,11 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
         if (done.length && !controller.signal.aborted) rounds.read(done);
       });
     return () => controller.abort();
-  }, [unseen, data]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [unseen, data]);
 
   function choose(next: typeof chosen) {
     setChosen(next);
-    // On a phone what was pressed gives way to what it opened.
+    // On a phone the button pressed gives way to what it opened.
     requestAnimationFrame(() => { if (back.current?.checkVisibility()) back.current.focus({ preventScroll: true }); });
   }
   function leave() {

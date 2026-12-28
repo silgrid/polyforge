@@ -6,7 +6,6 @@ import './attachment-list.css';
 
 type PendingAttachment = { name: string; size: number; image?: AttachedImage };
 
-/** The attachments that wait to be sent: an image's zoomable thumbnail or a file's icon, the name, the size and 移除. */
 export function AttachmentList({ value, label, onRemove, disabled }: {
   value: readonly PendingAttachment[]; label: string; onRemove?: (index: number) => void; disabled?: boolean;
 }) {

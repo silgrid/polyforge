@@ -1,13 +1,9 @@
 .session-view {
-  /* Colours come from the document tokens (style.css :root / [data-theme='dark']). */
-  /* Shell preferences: data-chat-width on <html> and --pf-chat-font-size. */
+  /* Set from the shell's preferences, as --pf-chat-font-size is. */
   --session-chat-width: 100%;
-  /* The message column: the transcript's inline padding inside the chat width (pi-web's 16px); the dock below uses the
-     same column. The chat width is the whole session by default (owner 2026-12-03: no narrower reading width). */
+  /* The dock uses the same column as the transcript. The chat width is the whole session by default. */
   --session-gutter: 16px;
-  /* The turn rail at the right edge with its line, 70% of its former 13 px (owner 2026-12-04); 7 px on a phone, below. */
   --session-rail-width: 9.1px;
-  /* The owner's own messages. */
   --session-user-bg: #e4efec;
   position: relative;
   display: grid;
@@ -96,9 +92,7 @@
   overflow-anchor: none;
 }
 
-/* 「回到最新消息」 over the thread's foot, centred, so it stays above the dock (the queue and the composer). pi-web's
-   .chat-scroll-to-bottom: small and faint over the text, clear under the pointer or the keyboard's focus; it fades and
-   rises in and out. Hidden, it stays mounted for its fade but is out of reach (visibility). */
+/* Hidden, it stays mounted for its fade but is out of reach (visibility). */
 .session-view .session-jump-latest {
   position: absolute;
   z-index: 2;
@@ -143,7 +137,6 @@
   height: 16px;
 }
 
-/* The dot of a reply that came meanwhile: inside the button, it fades and clears with it. */
 .session-jump-unseen {
   position: absolute;
   inset-block-start: 2px;
@@ -155,7 +148,7 @@
   background: var(--blue);
 }
 
-/* A finger: the same small circle, pressed anywhere within 44 px around it. */
+/* A finger presses it anywhere within 44 px around it. */
 @media (pointer: coarse) {
   .session-view .session-jump-latest::before {
     position: absolute;
@@ -189,7 +182,7 @@
   min-width: 0;
 }
 
-/* The next page loads as it comes near (SessionView's IntersectionObserver); the button stays for keyboard use. */
+/* The next page loads as it comes near; the button stays for keyboard use. */
 .session-transcript > .session-older {
   justify-self: center;
 }
@@ -266,7 +259,6 @@
   row-gap: 4px;
 }
 
-/* A turn's head, once per turn: pi-web's small line over a reply (MessageView.tsx model label), no avatar. */
 .session-turn-head {
   display: flex;
   align-items: center;
@@ -289,9 +281,7 @@
   font-size: inherit;
 }
 
-/* While the turn's reply streams: its estimated output tokens and tokens per second beside the model (pi-web
-   MessageView), in numbers of one width so the line holds still as they change. pi-web's four rate colours are the
-   theme's: from 50 t/s blue, from 30 green, from 15 amber, below red. The fastest fills its badge with the accent: 雾青's
+/* Numbers of one width, so the line holds still as they change. The fastest fills its badge with the accent: 雾青's
    accent is a teal close to its green, and the fill tells the two apart in every theme. */
 .session-stream-rate {
   display: flex;
@@ -332,7 +322,7 @@
 .session-stream-tps[data-tier='fair'] { --stream-rate: var(--amber); --stream-rate-bg: var(--amber-bg); }
 .session-stream-tps[data-tier='slow'] { --stream-rate: var(--red); --stream-rate-bg: var(--red-bg); }
 
-/* What the head heads sits 4px under it (pi-web's margin-bottom 4px). */
+/* What the head heads sits 4px under it: the thread's gap is 16px. */
 .session-turn-head + * {
   margin-block-start: -12px;
 }
@@ -345,7 +335,6 @@
   line-height: 1.7;
 }
 
-/* The prompt: a round bubble on the right, as wide as its text up to 70%, a long one scrolling inside 300px. */
 .session-message[data-role='user'] .session-message-body {
   flex: 0 1 auto;
   max-width: 70%;
@@ -366,7 +355,6 @@
   outline: none;
 }
 
-/* The reply's model in the head's lighter type; a reply written by another model than the one before it names it. */
 .session-model-name {
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -380,14 +368,11 @@
   line-height: 1.5;
 }
 
-/* The prompt 「从此处编辑」 is editing: pi-web's accent-tinted block. */
 .session-message[data-editing] .session-message-body {
   background: color-mix(in srgb, var(--blue) 14%, var(--session-user-bg));
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--blue) 62%, var(--session-user-bg));
 }
 
-/* A sent message the host has not shown yet (pending-send.ts): at the end of the conversation at once,
-   its state under it — 正在发送… in the actions' muted type, a refusal in red with 重试 / 改后重发 beside it. */
 .session-message[data-pending='sending'] .session-message-body {
   opacity: 0.72;
 }
@@ -433,10 +418,8 @@
   font-size: inherit;
 }
 
-/* pi-web's message actions (MessageView.tsx): 复制 · 从此处编辑 · 新会话 under a prompt, 复制 under every reply (in a row of its
-   own, never over the text), shown on
-   hover or focus (owner 2026-12-03); a phone has no hover: a tap on the message shows them, a second tap or a tap
-   elsewhere hides them (owner 2026-12-04, SessionMessage.tsx). The time always shows, at the row's end. */
+/* A row of its own, never over the text, shown on hover or focus; a phone has no hover: a tap on the message shows
+   it (SessionMessage.tsx). */
 .session-message-actions {
   display: flex;
   align-items: center;
@@ -490,8 +473,8 @@
   color: var(--blue);
 }
 
-/* No hover on a phone: tapped (data-actions-shown) or with keyboard focus. A tap on the message focuses it, which shows
-   nothing; a hidden button takes no tap, so a finger on the row shows it rather than pressing what it cannot see. */
+/* A tap on the message focuses it, which shows nothing; a hidden button takes no tap, so a finger on the row shows
+   it rather than pressing what it cannot see. */
 @media (hover: none) {
   .session-message:is([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain {
     opacity: 1;
@@ -501,9 +484,8 @@
     pointer-events: none;
   }
 
-  /* At rest, on a phone (a touch tablet keeps its rows, as a computer), a row with no time takes no line (
-     a phone writes a time only ten minutes or more after the message before), nor the message's gap above it; its
-     buttons stay in the tab order, and a tap or the keyboard's focus shows the row, and the time, again. */
+  /* At rest on a phone (not a touch tablet) a row with no time takes no line, nor the message's gap above it; its
+     buttons stay in the tab order. */
   .app-shell[data-phone] .session-message:not([data-actions-shown], :focus-visible, :has(:focus-visible))
     > .session-message-actions:not(:has(> time, [data-active], [data-copied])) {
     height: 0;
@@ -628,9 +610,8 @@
   overflow-wrap: anywhere;
 }
 
-/* Markdown in a reply: session-markdown.css, with SafeSessionMarkdown. */
+/* Markdown in a reply: session-markdown.css. */
 
-/* pi-web's thread: every block 16px under the one before it, turns included; all of them start at the column's edge. */
 .session-tools {
   display: grid;
   width: 100%;
@@ -638,8 +619,6 @@
   gap: 16px;
 }
 
-/* Background work that ended and woke the agent: one line inside the turn it continues, in the look of its tool rows;
-   open, the command and where its output is. Why a turn failed stays a red card. */
 .session-notice-row {
   display: grid;
   min-width: 0;
@@ -726,7 +705,6 @@
   white-space: nowrap;
 }
 
-/* Which account the next message goes to: a small line, no card. */
 .session-account-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; overflow-wrap: anywhere; }
 
 /* Why a turn failed is read whole, on a phone too. */
@@ -807,8 +785,7 @@
   user-select: text;
 }
 
-/* While a turn runs with nothing streaming and no tool running: a line that it is at work (design: undefined; plan §P1-4).
-   Under the turn's head it continues the turn, in line with the reply text. */
+/* Under the turn's head it continues the turn, in line with the reply text. */
 .session-working {
   display: flex;
   align-items: center;
@@ -830,7 +807,6 @@
   text-overflow: ellipsis;
 }
 
-/* What the at-work line counts: a thinking block's seconds, the size of a call's arguments, a running call's time. */
 .session-working-detail {
   flex: none;
   font-variant-numeric: tabular-nums;
@@ -860,7 +836,6 @@
   40% { opacity: 1; }
 }
 
-/* A finished turn's process folds under one line (pi-web ProcessDetailsGroup): plain text, no box, its rows 8px under it. */
 .session-process,
 .session-process-body {
   display: grid;
@@ -947,9 +922,6 @@
   min-width: 0;
 }
 
-/* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
-   the muted tone; open while the model thinks and no text has come. Folded, the line is the summary's first line, cut
-   with an ellipsis, and how long it thought at the end. */
 .session-thinking {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1027,14 +999,11 @@
   user-select: text;
 }
 
-/* A tool call is one grey line: the chevron, the call, its state right after it, what it does or
-   says; opened, its content on a light sheet under the name. */
 .session-tool {
   min-width: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1));
 }
 
-/* One model call's thinking and the calls it made: one block, 6px apart inside (pi-web's message blocks). */
 .session-call {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1046,7 +1015,7 @@
   margin-block-end: 0;
 }
 
-/* Consecutive calls stay together: 4px apart in the thread, as in an open process. */
+/* 4px apart in the thread, as in an open process. */
 .session-tools > .session-tool + .session-tool {
   margin-block-start: -12px;
 }
@@ -1074,7 +1043,6 @@
   outline-offset: 1px;
 }
 
-/* The call's name; a plain call has no icon (an edit or a sub-agent keeps its kind's). */
 .session-tool-label {
   display: flex;
   align-items: baseline;
@@ -1108,13 +1076,11 @@
   white-space: nowrap;
 }
 
-/* What the call does it to. */
 .session-tool-subject {
   color: var(--muted);
   font: 400 calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono);
 }
 
-/* The chevron leads the line: to the right, down when open, as the process line's. */
 .session-tool > summary > .session-icon {
   order: -1;
   align-self: center;
@@ -1129,7 +1095,6 @@
   transform: none;
 }
 
-/* What the call says so far, after its state. */
 .session-tool-preview {
   order: 2;
   flex: 1 1 0;
@@ -1163,7 +1128,7 @@
   color: var(--dim);
 }
 
-/* The state follows the name. A finished call's is for a screen reader only, but a sub-agent's always shows. */
+/* A finished call's state is for a screen reader only, but a sub-agent's always shows. */
 .session-tool-status {
   order: 1;
   flex: none;
@@ -1186,7 +1151,6 @@
   color: var(--blue);
 }
 
-/* A running call's state pulses a dot. */
 .session-tool[data-state='running'] .session-tool-status::before {
   display: inline-block;
   width: 6px;
@@ -1200,7 +1164,6 @@
   animation: session-working-pulse 1.2s ease-in-out infinite;
 }
 
-/* A failed or unknown one is a small filled label. */
 .session-tool:is([data-state='error'], [data-state='unknown']) .session-tool-status {
   padding: 0 6px;
   border-radius: var(--r4);
@@ -1283,7 +1246,6 @@
   padding-inline-end: var(--session-rail-width);
 }
 
-/* The notices, the meta row and the composer share the message column; no rule above them (owner 2026-12-03). */
 .session-dock-column {
   display: flex;
   flex-direction: column;
@@ -1314,7 +1276,6 @@
   display: none;
 }
 
-/* A notice with its own action (已核对, 取消编辑). */
 .session-notice-action {
   display: flex;
   align-items: center;
@@ -1322,7 +1283,7 @@
   gap: 0 8px;
 }
 
-/* Ongoing states above the composer; one-off receipts are toasts (ui/toast). */
+/* One-off receipts are toasts (ui/toast) instead. */
 .session-notice {
   margin: 0;
   padding: 6px 9px;
@@ -1341,7 +1302,6 @@
   padding-left: 18px;
 }
 
-/* Several files match a reply's file link (FileLinks.tsx): one button per file, then 取消. */
 .session-file-choices {
   display: grid;
   gap: 4px;
@@ -1370,7 +1330,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The other workspace a match lies in, before its path (FILELINK2). */
 .session-file-choice-workspace {
   margin-inline-end: 2px;
   color: var(--muted);
@@ -1385,8 +1344,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1));
 }
 
-/* The thread's shape while its history is read: a prompt on the right, replies and a call on the left, as the rows
-   that replace it stand. */
+/* As the rows that replace it stand. */
 .history-skeleton {
   display: grid;
   gap: 14px;
@@ -1431,7 +1389,6 @@
   to { background-position: -100% 0; }
 }
 
-/* The first read failed with nothing to show: why, and its retry. */
 .history-failure {
   display: grid;
   justify-items: center;
@@ -1446,7 +1403,6 @@
   overflow-wrap: anywhere;
 }
 
-/* A session without any history yet (design panes.js empty('开启一段新对话。')). */
 .session-empty-note {
   justify-self: stretch;
   padding: 28px 18px;
@@ -1477,7 +1433,7 @@
   font-weight: var(--pf-ui-bold);
 }
 
-/* Only the rows scroll: a long queue does not push the composer off the screen (pi-web). */
+/* Only the rows scroll: a long queue does not push the composer off the screen. */
 .session-send-queue ol {
   display: grid;
   gap: 2px;
@@ -1534,7 +1490,6 @@
   gap: 8px;
 }
 
-/* Above the composer box: the place, the state and 总结 (owner 2026-12-03). */
 .session-meta {
   display: flex;
   flex: none;
@@ -1560,7 +1515,6 @@
   margin-inline-start: auto;
 }
 
-/* Under the box, one slim row (owner 2026-12-03, pi-web's bottom bar): 添加附件, model, Effort, 权限档, the context use. */
 .session-composer-bar {
   container-type: inline-size;
   display: flex;
@@ -1617,7 +1571,6 @@
   filter: brightness(.96);
 }
 
-/* The feedback confirmation above the 反馈 button: one question, an optional reason, and two choices. */
 .session-feedback-confirm {
   display: grid;
   gap: 8px;
@@ -1658,8 +1611,8 @@
   }
 }
 
-/* A finger presses it anywhere within 44 px of height: the pill keeps its look, the row 10 px more room above it, inside
-   the dock's scrolling box that would clip the press area, which reaches up more than down, clear of the composer. */
+/* A finger presses it anywhere within 44 px of height. The row has 10 px more room above it, inside the dock's
+   scrolling box that would clip the press area, which reaches up more than down, clear of the composer. */
 @media (any-pointer: coarse) {
   .session-view .session-meta {
     padding-top: 10px;
@@ -1746,7 +1699,6 @@
   color: var(--muted);
 }
 
-/* The composer (owner 2026-12-03, pi-web ComposerBox): a box with only the textarea and 发送/停止, the slim row under it. */
 .session-composer {
   flex: none;
   min-width: 0;
@@ -1758,7 +1710,7 @@
   padding: 8px 8px 8px 14px;
   border-radius: var(--r20);
   background: var(--surface);
-  /* Its outline, a hairline that a state widens to 1px, over a soft lift. */
+  /* A hairline that a state widens to 1px. */
   --box-line: 0 0 0 var(--hair) var(--line-box);
   box-shadow: var(--box-line), 0 4px 16px var(--lift), 0 0 24px var(--lift);
   transition: box-shadow .15s;
@@ -1777,8 +1729,7 @@
   --box-line: 0 0 0 1px var(--blue);
 }
 
-/* One line that grows with the text up to 200px; the buttons keep to its bottom line. A running turn's 立即引导 / 排队后续
-   wrap under the text when the box is too narrow for them beside it. */
+/* The buttons keep to the text's bottom line, and wrap under it when the box is too narrow. */
 .session-input-row {
   display: flex;
   flex-wrap: wrap;
@@ -1807,7 +1758,6 @@
   outline: none;
 }
 
-/* A placeholder keeps one line however narrow the box; a long one ends in an ellipsis (owner 2026-12-03). */
 .session-input-row > textarea::placeholder {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1931,8 +1881,6 @@
   background: transparent;
 }
 
-/* Text with no border and, since owner 2026-12-04, no chevron (pi-web ModelSelector): a hover or press shows a soft
-   background. */
 .session-view .session-chip:not(:disabled, [aria-disabled='true']):is(:hover, :active) {
   background: var(--hover);
   color: var(--text);
@@ -1972,8 +1920,7 @@
   color: var(--blue);
 }
 
-/* The context use's band (context-level.ts) colours the ring, its percent and the detail's bar: under 70% green, 70%–90%
-   yellow, over 90% red; unknown keeps the neutral colours. */
+/* The bands are context-level.ts's; unknown keeps the neutral colours. */
 :is(.session-context-meter, .session-context-bar)[data-level='low'] { --context-color: var(--green); }
 :is(.session-context-meter, .session-context-bar)[data-level='mid'] { --context-color: var(--amber); }
 :is(.session-context-meter, .session-context-bar)[data-level='high'] { --context-color: var(--red); }
@@ -1982,7 +1929,6 @@
   color: var(--context-color);
 }
 
-/* The context use: a small ring and its percent; the tokens are in the title and the detail. */
 .session-context-meter {
   flex: none;
   gap: 5px;
@@ -2000,7 +1946,7 @@
   display: none;
 }
 
-/* Embedded sessions spell out an unreported usage in place of the dash; the main session page keeps the dash. */
+/* The main session page keeps the dash instead. */
 .session-view .session-context-meter[data-unknown] strong {
   display: none;
 }
@@ -2023,7 +1969,6 @@
   background: var(--blue-bg);
 }
 
-/* The usage detail opens centred over the window, like the design's dialog. */
 .session-context-detail {
   box-sizing: border-box;
   width: min(360px, calc(100vw - 32px));
@@ -2079,7 +2024,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Used share of the window; the dashed mark is the auto-compaction threshold. */
+/* The dashed mark is the auto-compaction threshold. */
 .session-context-bar {
   position: relative;
   height: 6px;
@@ -2157,7 +2102,6 @@
   gap: 8px;
 }
 
-/* Derived rows span both columns. */
 .session-context-totals .session-context-wide {
   grid-column: 1 / -1;
 }
@@ -2216,10 +2160,9 @@
   border-color: currentColor;
 }
 
-/* The composer's buttons — 引导, 排队, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
-    as tall as the textarea's one row, so
-   the box keeps its height and the last button sits as far from its right edge as from its top and bottom. A 普通屏's
-   larger 界面字号 makes the row taller (30px × the scale): the buttons rise by half the difference to stay on its middle. */
+/* 30 px, as tall as the textarea's one row, so the box keeps its height and the last button sits as far from its
+   right edge as from its top and bottom. A larger 界面字号 makes the row taller (30px × the scale): the buttons rise by
+   half the difference to stay on its middle. */
 .session-composer .session-send-group {
   margin-block-end: max(0px, (30px * var(--pf-ui-scale, 1) - 30px) / 2);
 }
@@ -2299,7 +2242,6 @@
   overflow-wrap: anywhere;
 }
 
-/* The design's .btn: 600, r8. */
 .session-dialog-content .session-actions > button {
   min-height: 28px;
   border-radius: var(--r8);
@@ -2318,8 +2260,7 @@
 }
 
 @media (max-width: 700px) {
-  /* The turn rail as wide as the current turn's dot, 6 px beside its line, and the dots one size smaller (owner
-     2026-12-05): 3 px, the current turn's 6 px across the rail. */
+  /* As wide as the current turn's dot. */
   .session-view {
     --session-rail-width: 7px;
   }
@@ -2361,10 +2302,8 @@
   }
 }
 
-/* A phone's touch screen (plan-android §2.4): approve and answer 32 px tall, the composer's stop, steer and queue 36, each pressed
-   within 44 (desktop-surfaces.css);
-   long diff and code lines scroll inside their block instead of widening the
-   conversation. */
+/* Every control is pressed within 44 px whatever it is painted (desktop-surfaces.css); long diff and code lines
+   scroll inside their block instead of widening the conversation. */
 @media (max-width: 700px) and (pointer: coarse) {
   /* A finger misses the 7 px rail: a marker also takes taps over its line and the transcript's right gutter (23 px in
      all), where no text runs, so the messages stay theirs to tap and select. The list scrolls in place of the rail and
@@ -2395,7 +2334,6 @@
     content: '';
   }
 
-  /* A step's line is a finger tall. */
   .session-tool > summary,
   .session-view .session-notice-row:not([data-source='error']) .session-notice-toggle {
     min-height: 32px;
@@ -2408,12 +2346,12 @@
     min-height: var(--phone-button);
   }
 
-  /* Answers in two rows whose reaches do not meet. */
+  /* Two rows whose reaches do not meet. */
   .session-dialog-content .session-actions {
     gap: 12px 8px;
   }
 
-  /* The composer's own buttons are as tall as the textarea's one row. */
+  /* As tall as the textarea's one row. */
   .session-view .session-actions > .session-command {
     width: var(--phone-field);
     height: var(--phone-field);
@@ -2427,8 +2365,7 @@
     margin-block-end: 0;
   }
 
-  /* The row under the box (添加附件, model, Effort, 权限, the context use) is 30 px: a phone keeps the height for the
-     thread; each chip stays a finger wide (model-controls.css). */
+  /* 30 px: a phone keeps the height for the thread; each chip stays a finger wide (model-controls.css). */
   .session-composer-bar {
     padding-top: 2px;
   }
@@ -2477,8 +2414,6 @@
   padding-block-end: 0;
 }
 
-/* A step's or a ticket butler's session: the AI's replies on the left, on the right each input under who it is from —
-   the system grey, another AI's pale, the owner's own deeper. */
 .session-transcript[data-ticket] .session-message[data-role='assistant'] {
   max-width: 92%;
 }

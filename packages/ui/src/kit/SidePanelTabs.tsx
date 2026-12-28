@@ -2,33 +2,30 @@ import { useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import './side-panel-tabs.css';
 
-/** One tab of a side panel's header. */
 export type SidePanelTab = {
   id: string;
   label: string;
-  /** The tooltip, e.g. a file's relative path or a terminal's host and directory. */
+  /** The tooltip. */
   title?: string;
   icon?: ReactNode;
-  /** After the label: a count, a status dot. */
   badge?: ReactNode;
-  /** Kept at the strip's start while the other tabs scroll (the files panel's tree). */
+  /** Kept at the strip's start while the other tabs scroll. */
   pinned?: boolean;
-  /** A closable tab's close button label, e.g. 「关闭 a.md」; closing also takes a middle click or Delete. */
+  /** Closing also takes a middle click or Delete. */
   closeLabel?: string;
 };
 
 type Props = {
-  /** The tab list's accessible name. */
   label: string;
   tabs: readonly SidePanelTab[];
   active: string;
-  /** The tab panel's element id; each tab's own id is sidePanelTabId(panelId, index). */
+  /** Each tab's own id is sidePanelTabId(panelId, index). */
   panelId: string;
   onSelect: (id: string) => void;
   onClose?: (id: string) => void;
-  /** Controls between the strip and the collapse button (refresh, 「+」 …); they never scroll away. */
+  /** They never scroll away. */
   actions?: ReactNode;
-  /** The collapse button's label; it starts with 「关闭」, which the App's panel focus looks for. */
+  /** It must start with 「关闭」, which the App's panel focus looks for. */
   collapseLabel: string;
   onCollapse: () => void;
   closeIcon: ReactNode;
@@ -36,10 +33,6 @@ type Props = {
 
 export const sidePanelTabId = (panelId: string, index: number) => `${panelId}-tab-${index}`;
 
-/**
- * A side panel's header: its own row of tabs (role=tablist, roving focus, ←/→/Home/End, Delete closes) that scrolls
- * sideways with the wheel, and on the right the panel's actions and its collapse button.
- */
 export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose, actions, collapseLabel, onCollapse, closeIcon }: Props) {
   const strip = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
@@ -55,7 +48,7 @@ export function SidePanelTabs({ label, tabs, active, panelId, onSelect, onClose,
     }
     const tab = bar?.querySelector<HTMLElement>('[data-active="true"]');
     if (!bar || !tab || !bar.clientWidth) return;
-    // Scroll only the strip; a pinned tab covers the strip's start.
+    // The strip alone: scrollIntoView would move the page around it. A pinned tab covers the strip's start.
     const pinned = tab.dataset.pinned ? 0 : bar.querySelector<HTMLElement>('[data-pinned="true"]')?.offsetWidth ?? 0;
     const rect = tab.getBoundingClientRect();
     const viewport = bar.getBoundingClientRect();

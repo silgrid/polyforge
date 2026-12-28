@@ -2,10 +2,7 @@ import { useRef } from 'react';
 
 export type SidebarSide = 'left' | 'right';
 
-/**
- * A vertical handle that drags (or with ←/→/Home/End steps) the width of the column on its `side`: the left rail, the
- * right panel, or a column inside a panel (the files panel's tree: `label` and `className` name it).
- */
+/** `side`: the left rail or the right panel; `label` and `className` name a column inside a panel. */
 export function SidebarResize({ side, width, min, max, onResize, label, className }: {
   side: SidebarSide; width: number; min: number; max: number; onResize: (width: number) => void;
   label?: string; className?: string;

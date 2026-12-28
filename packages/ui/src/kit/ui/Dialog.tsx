@@ -9,12 +9,12 @@ export type DialogProps = {
   title: ReactNode;
   /** Esc, the close button, and a dialog the browser closes all call this; the caller unmounts the dialog to close it. */
   onClose: () => void;
-  /** Footer band, right aligned; Buttons in it render at the small size. */
+  /** Buttons in it render at the small size. */
   footer?: ReactNode;
   /** small 380px (a sentence and two buttons), medium 460px (forms, default), large 640px. */
   size?: DialogSize;
   children?: ReactNode;
-  /** Id of the title element; generated when omitted. */
+  /** Generated when omitted. */
   labelledBy?: string;
   describedBy?: string;
   /** Wraps body and footer in a form: Enter in a field and a type="submit" Button submit it. The submit default is already prevented. */
@@ -26,9 +26,9 @@ export type DialogProps = {
 const fields = 'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled)';
 
 /**
- * A modal dialog that is open while it is mounted (showModal, so the page behind is inert).
- * Initial focus: an element with autoFocus or data-autofocus, else the body's first field, else the close button.
- * Unmounting returns focus to the element that had it when the dialog opened.
+ * It is open while it is mounted (showModal, so the page behind is inert). Initial focus: an element with autoFocus or
+ * data-autofocus, else the body's first field, else the close button. Unmounting returns focus to the element that had
+ * it when the dialog opened.
  */
 export function Dialog({ title, onClose, footer, size = 'medium', children, labelledBy, describedBy, onSubmit, className,
   closeLabel = '关闭' }: DialogProps) {
@@ -92,9 +92,9 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
 }
 
 /**
- * Owner 12-03: a dialog's ×, Esc and 取消 close it at any time, also while it works. A read it was doing is aborted; a
- * write goes on, and once the dialog is gone it tells how the write ended in a toast, never a pretend 「已取消」.
- * `current` turns true when the calling component unmounts (its dialog closed): the write's code reads it to choose.
+ * A dialog's ×, Esc and 取消 close it at any time, also while it works. A read it was doing is aborted; a write goes on,
+ * and once the dialog is gone it tells how the write ended in a toast, never a pretend 「已取消」. `current` turns true when
+ * the calling component unmounts (its dialog closed): the write's code reads it to choose.
  */
 export function useClosed(): { readonly current: boolean } {
   const closed = useRef(false);
@@ -109,9 +109,7 @@ export type ConfirmDialogProps = {
   title: ReactNode;
   message: ReactNode;
   confirmLabel: string;
-  /** Defaults to 取消. */
   cancelLabel?: string;
-  /** Paints the confirm button red (kind danger); whether a feature uses it is that feature's call. */
   danger?: boolean;
   onConfirm: () => void;
   /**
@@ -119,11 +117,11 @@ export type ConfirmDialogProps = {
    * how it ended in a toast once the dialog is gone.
    */
   onCancel: () => void;
-  /** While the confirmed action runs: the confirm button is disabled; cancel, Esc and close still close the dialog. */
+  /** The confirm button is disabled; cancel, Esc and close still close the dialog. */
   busy?: boolean;
 };
 
-/** A small dialog asking to confirm one action. Focus starts on cancel. */
+/** Focus starts on cancel. */
 export function ConfirmDialog({ title, message, confirmLabel, cancelLabel = '取消', danger, onConfirm, onCancel, busy }: ConfirmDialogProps) {
   const messageId = useId();
   return <Dialog size="small" title={title} describedBy={messageId} onClose={onCancel}

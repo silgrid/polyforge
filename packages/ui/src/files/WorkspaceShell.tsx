@@ -24,37 +24,32 @@ import type { Theme } from '@polyforge/ui/kit/theme';
 import '@xterm/xterm/css/xterm.css';
 import './workspace-shell.css';
 
-/**
- * A view fetched when first shown, its stand-in meanwhile and on a fetch failure: the app's own lazy view (desktop's
- * lazy-view.tsx), which the app passes in — the panel lives here, its chunking with the app.
- */
+/** The app's own lazy view, passed in: the panel lives here, its chunking with the app. */
 type Lazy = {
   view: <P extends object>(load: () => Promise<ComponentType<P>>, standin: (props: P, failed: boolean) => ReactNode) => ComponentType<P>;
-  /** The stand-in's words: what it is loading, and a failure's title, sentence and action. */
   copy: { loading: (what: string) => string; failed: (what: string) => string; why: string; reload: string };
 };
 
-/** A stored session, and `path` a folder below its directory the terminal starts in instead (`cwd` names that folder then). */
+/** `path`: a folder below the session's directory the terminal starts in instead (`cwd` names that folder then). */
 type Session = { id: string; cwd: string; path?: string };
 type Status = 'connecting' | 'reconnecting' | 'ready' | 'exited' | 'error';
 /**
- * A terminal tab: 「终端 n」 (n is never reused while the panel lives), the session whose directory it starts in (none:
- * the workspace root), `run`, the run's id and its first channel on the page's event stream (a restart takes a new one;
- * each attach a new channel), and `host`, the terminal's id on the host once it started (a run mounted with one attaches
- * that terminal instead of starting one).
+ * `n` is never reused while the panel lives. `run` is also the first channel on the page's event stream; a restart
+ * takes a new one. `host` is the terminal's id on the host: a run mounted with one attaches that terminal instead of
+ * starting one.
  */
 type Tab = { n: number; run: string; session?: Session; status: Status; notice: string; host?: string };
 
-/** Terminals one page runs at once, the host's cap for a page's event stream. */
+/** The host's cap for a page's event stream. */
 const maxTerminals = 4;
-/** The input waiting for the host, at most; an input is sent whole or not at all. */
+/** An input is sent whole or not at all. */
 const maxPendingBytes = 64 * 1024;
 const queueFullText = '终端输入队列已满，此次输入未发送。';
 const tooLargeText = '一次输入超过终端的输入上限（64 KB），未发送；请分段粘贴。';
 const connectionTimeoutMs = 20_000;
 /**
- * How long the page tries to attach a terminal again after its stream dropped: the host keeps a detached terminal for
- * 30 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the page stops trying a little later.
+ * The host keeps a detached terminal for 30 minutes (workspace-shell.ts detachedGraceMs) and answers `gone` after; the
+ * page stops trying a little later.
  */
 const reconnectMs = 30 * 60_000 + 15_000;
 const retryDelaysMs = [250, 1_000, 2_000, 4_000, 8_000];
@@ -66,13 +61,11 @@ const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 const copyKeys = mac ? '⌘C' : 'Ctrl+C';
 const pasteKeys = mac ? '⌘V' : 'Ctrl+V';
 
-// ---- On a phone (usePhone; M-TERM) ----
-/** A−/A+ in the tab bar: this panel's text size only (设置's 字号 is not changed), within these. */
+/** This panel's text size only: 设置's 字号 is not changed. */
 const phoneFontSizes = { min: 10, max: 20 } as const;
-/** A finger held this long, moving at most `longPressSlop` px, opens the terminal menu (WebKit fires no contextmenu). */
+/** A long press by hand: WebKit fires no contextmenu. */
 const longPressMs = 500;
 const longPressSlop = 8;
-/** How long a note stays in the status line between the terminal and the key bar. */
 const hintMs = 4_000;
 const disconnectedText = '已断开 · 30 分钟内重新连上可接着用';
 /** A phone has no Ctrl+V: without the app's readClipboard or the browser's read, the soft keyboard's own clipboard pastes. */
@@ -81,7 +74,6 @@ const noModifiers: Modifiers = { ctrl: false, alt: false };
 /** Pressed, a key bar or menu button keeps the focus in the terminal, so the soft keyboard neither closes nor reopens. */
 const keepFocus = (event: SyntheticEvent) => event.preventDefault();
 
-/** What a terminal takes from 设置 › 界面 › 终端. */
 function terminalOptions(preferences: TerminalPreferences) {
   return {
     scrollback: preferences.terminalScrollback, cursorStyle: preferences.terminalCursorStyle, cursorBlink: preferences.terminalCursorBlink,
@@ -90,10 +82,9 @@ function terminalOptions(preferences: TerminalPreferences) {
 }
 
 /**
- * xterm's DOM renderer writes its cell, cursor, selection and colour rules into <style> elements in the screen, and the
- * page's CSP (style-src 'self', index.html) refuses those: the cursor and the selection never showed and the rows lost
- * their font. Their text is mirrored into a constructed stylesheet, which the CSP does not govern. Only the style
- * elements are watched, not the rows.
+ * xterm's DOM renderer writes its cell, cursor, selection and colour rules into <style> elements, which the page's CSP
+ * (style-src 'self', index.html) refuses. Their text is mirrored into a constructed stylesheet, which the CSP does not
+ * govern. Only the style elements are watched, not the rows.
  */
 function adoptTerminalStyles(screen: Element): () => void {
   const sheet = new CSSStyleSheet();
@@ -112,7 +103,7 @@ function adoptTerminalStyles(screen: Element): () => void {
   };
 }
 
-/** Copies the terminal's selection; Ctrl+C then clears it, so the next Ctrl+C interrupts. `done` gets what was copied. */
+/** Ctrl+C clears the selection, so the next Ctrl+C interrupts. */
 function copySelection(terminal: Terminal, notify: (text: string) => void, clear = false, done?: (text: string) => void) {
   const text = terminal.getSelection();
   if (!text) return;
@@ -123,7 +114,7 @@ function copySelection(terminal: Terminal, notify: (text: string) => void, clear
   }, () => notify('浏览器拒绝了复制，请重试。'));
 }
 
-/** The buffer's rows `from` to `to` (excluded), a wrapped row joined to the one before, trailing blank rows dropped. */
+/** `to` is excluded; a wrapped row is joined to the one before, trailing blank rows are dropped. */
 function bufferLines(terminal: Terminal, from: number, to: number): string[] {
   const buffer = terminal.buffer.active;
   const rows: string[] = [];
@@ -139,16 +130,11 @@ function bufferLines(terminal: Terminal, from: number, to: number): string[] {
   return rows;
 }
 
-/** The rows the terminal shows (「复制全部可见内容」). */
 const visibleText = (terminal: Terminal) =>
   bufferLines(terminal, terminal.buffer.active.viewportY, terminal.buffer.active.viewportY + terminal.rows).join('\n');
-/**
- * The rows 「选择文字」 shows at most: the last ones of a longer buffer (a scrollback of up to 100 000 rows laid out as
- * selectable text held a phone for a second or two, B19); 复制全部 still copies the whole buffer.
- */
+/** 100 000 rows laid out as selectable text held a phone for a second or two; 复制全部 still copies the whole buffer. */
 const snapshotRows = 5_000;
 
-/** The page's selection within `element` as text; a selection reaching outside it is cut at its edges. */
 function selectedIn(element: HTMLElement): string {
   const selection = getSelection();
   if (!selection?.rangeCount || selection.isCollapsed) return '';
@@ -179,27 +165,20 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
 }
 
 /**
- * One terminal run: an xterm and its channel on the page's event stream. Short requests start it, send input and stop
- * it; unmounting stops it. It stays mounted while its tab lives, hidden when another tab is shown. When the stream drops
- * (a network blip, a sleeping laptop) the host keeps the terminal running, and the run attaches it again on a new
- * stream, asking for the output after the bytes it has; mounted with the tab's `host` (a reloaded page), it attaches
- * that terminal from its first kept byte instead of starting one. While it tries again the page's connection bar says
- * so (its `terminal` link, ConnectionBar.tsx), and the bar's 「立即重试」 attaches at once; the panel only marks the tab.
- *
- * On a phone (`phone`) it adds what a touch screen lacks: a key bar under the terminal (KeyBar) with sticky Ctrl and Alt,
- * a status line above it, a long press for the menu, 「复制全部可见内容」 and 「选择文字」 (a finger cannot drag xterm's
- * selection: TextSnapshot shows the buffer as text the system selects), 粘贴 through the app, a banner with
- * 「重新连接」 while the stream is down, and two fixes for the soft keyboard: a word selected by a double tap spares
- * the next composed word, and a selection outlives the keyboard opening. None of its buttons takes the focus from
- * the terminal, so the keyboard stays where it is. `fontSize`: A−/A+'s size; `colors`: the palette's (terminal-themes.ts),
- * a constant per palette, so a new one is a new object.
+ * long-ok: what a run keeps alive and what a phone needs.
+ * Unmounting stops the terminal, so a run stays mounted while its tab lives, hidden when another is shown. When the
+ * stream drops the host keeps the terminal running, and the run attaches it again on a new stream, asking for the
+ * output after the bytes it has; mounted with the tab's `host` (a reloaded page), from its first kept byte.
+ * On a phone it adds what a touch screen lacks (KeyBar, TextSnapshot: a finger cannot drag xterm's selection) and two
+ * fixes for the soft keyboard, below. None of its buttons takes the focus from the terminal, so the keyboard stays
+ * where it is.
+ * `colors` is a constant per palette (terminal-themes.ts), so a new one is a new object.
  */
 type RunProps = {
   tab: Tab; active: boolean; shown: boolean; phone: boolean; fontSize?: number; preferences: TerminalPreferences; colors: ITheme; transport: Transport;
   connection: string; onStatus: (run: string, status: Status, notice?: string) => void; onHost: (run: string, host: string) => void;
   onRestart: () => void;
 };
-/** xterm and its fit addon: their own chunk (LazyRun). */
 type Xterm = { Terminal: typeof Terminal; FitAddon: typeof FitAddon };
 
 function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, colors, transport, connection, onStatus, onHost, onRestart }:
@@ -222,16 +201,13 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
   // Read by the terminal's own handlers, which live as long as the run: a phone browser may turn across the layout.
   const onAPhone = useRef(phone);
   onAPhone.current = phone;
-  // The sticky modifiers, and the status line's note (a modifier waiting, what was sent or copied, the size).
   const [armed, setArmedState] = useState<Modifiers>(noModifiers);
   const armedNow = useRef<Modifiers>(noModifiers);
   const [hint, setHint] = useState('');
   const hintTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // Whether the terminal has the focus, which keeps a phone's soft keyboard up.
+  // A phone's soft keyboard is up while the terminal has the focus.
   const [typing, setTyping] = useState(false);
-  // A finger held on the terminal: its long press opens the menu.
   const press = useRef<{ id: number; x: number; y: number; timer: ReturnType<typeof setTimeout> }>(undefined);
-  // 「选择文字」's view while it is open (TextSnapshot).
   const [snapshot, setSnapshot] = useState<Snapshot>();
   function arm(next: Modifiers) {
     armedNow.current = next;
@@ -242,7 +218,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setHint(text);
     hintTimer.current = setTimeout(() => setHint(''), hintMs);
   }
-  /** Sends `bytes`, what `key` makes with the modifiers waiting, and lets them go. */
   function sendArmed(terminal: Terminal, key: string, mods: Modifiers, bytes: string) {
     arm(noModifiers);
     say(`已发送 ${comboLabel(key, mods)}`);
@@ -260,9 +235,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     let channel = tab.run;
     const address = () => ({ key: connection, terminal: channel });
     let ready = false;
-    // Set once the host ended the terminal (exit, gone): there is nothing left to close.
+    // The host ended the terminal: nothing is left to close.
     let ended = false;
-    // The terminal's id on the host (its `ready`), and the bytes of its output this run has: an attach asks for the rest.
+    // An attach asks for the output after these bytes.
     let host = tab.host;
     let received = 0;
     // Counts the attaches: input queued for an earlier one fails with its stream and is dropped, not reported.
@@ -271,12 +246,12 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     let retries = 0;
     // Attempts after the deadline: a laptop that slept past it gets a few on waking, so the host can answer `gone`.
     let late = 0;
-    // Only the latest start's answer counts: an earlier attach that answers late must not undo a newer one.
+    // An earlier attach that answers late must not undo a newer one.
     let attempt = 0;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let pendingBytes = 0;
     let queue = Promise.resolve();
-    // Input waits for the host's terminal-ready (disableStdin): there is nothing to send it to before.
+    // There is nothing to send input to before the host's terminal-ready.
     const terminal = new xterm.Terminal({
       ...latest.current, disableStdin: true, screenReaderMode: true, lineHeight: 1.25, theme: palette.current,
     });
@@ -285,15 +260,13 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     terminal.loadAddon(fit);
     terminal.open(element);
     const releaseStyles = adoptTerminalStyles(element.querySelector('.xterm-screen')!);
-    // Do not let terminal output create links or write the local clipboard.
+    // Terminal output must not create links or write the local clipboard.
     terminal.parser.registerOscHandler(8, () => true);
     terminal.parser.registerOscHandler(52, () => true);
-    // xterm's selection is not the page's: ⌘C / Ctrl+C copy it here (copyText, with its fallback outside a secure
-    // context), and Ctrl+C without one goes to the terminal as an interrupt. ⌘V / Ctrl+V are left to the browser, whose
-    // paste event xterm takes (outside a secure context as well); the key itself is not sent.
+    // xterm's selection is not the page's: ⌘C / Ctrl+C copy it here, and Ctrl+C without one goes to the terminal as an
+    // interrupt. ⌘V / Ctrl+V are left to the browser, whose paste event xterm takes (outside a secure context as well).
     terminal.attachCustomKeyEventHandler(event => {
-      // A phone's sticky Ctrl or Alt takes the next key that has its own keydown (a keyboard's, the iPhone's soft keys);
-      // an IME's keydown (229) is taken from its text instead (typed, below).
+      // An IME's keydown (229) says nothing: its text is taken instead (typed, below).
       const mods = armedNow.current;
       if ((mods.ctrl || mods.alt) && event.type === 'keydown' && !event.isComposing && event.keyCode !== 229
         && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -314,9 +287,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       }
       return false;
     });
-    // A soft keyboard's text after a sticky modifier: typed text (insertText) is replaced by the modified bytes; a
-    // composed word (Gboard composes even a single letter) cannot be stopped, so its first letter is sent modified at
-    // once and taken off the word when the IME commits it (`consumed`, onData below).
+    // A soft keyboard's text after a sticky modifier: insertText is replaced by the modified bytes; a composed word
+    // (Gboard composes even a single letter) cannot be stopped, so its first letter is sent modified at once and taken
+    // off the word when the IME commits it (`consumed`, onData below).
     let consumed = '';
     const typed = (event: InputEvent) => {
       const mods = armedNow.current;
@@ -333,9 +306,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     };
     element.addEventListener('beforeinput', typed, true);
     const textarea = terminal.textarea!;
-    // On Linux (Android too) xterm puts a selection into its input field, selected, for the primary selection. The
-    // next composition then replaces it, and xterm, counting the composition from the field's old end, sends nothing:
-    // the composed word is lost (M-SPIKE defect A). A phone has no primary selection: the field is emptied at once.
+    // On Linux (Android too) xterm puts a selection into its input field, selected, for the primary selection. The next
+    // composition replaces it, and xterm, counting from the field's old end, sends nothing: the composed word is lost.
+    // A phone has no primary selection: the field is emptied at once.
     const dropSelection = () => {
       if (onAPhone.current && textarea.selectionStart !== textarea.selectionEnd) textarea.value = '';
     };
@@ -351,8 +324,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       ended = true;
     };
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
-    // Set while the run tries to attach its terminal again; the page's connection bar shows it, and its 「立即重试」
-    // starts the next attempt now instead of after the pause.
+    // Set while the run tries to attach its terminal again; the connection bar's 「立即重试」 starts the next attempt now
+    // instead of after the pause.
     let reconnecting = false;
     const link = connectionLink('terminal', () => {
       if (!reconnecting || signal.aborted) return;
@@ -371,7 +344,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       setInputNotice('');
       report.current(run, next, message);
     };
-    /** The stream dropped, or an attach failed: tries again after a growing pause until the host's grace is over. */
+    /** Tries again after a growing pause until the host's grace is over. */
     const reconnect = () => {
       if (signal.aborted) return;
       clearTimeout(readyTimer);
@@ -396,7 +369,6 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       retryTimer = setTimeout(start, retryDelaysMs[retries] ?? retryMaxMs);
       retries++;
     };
-    /** Starts the terminal, or attaches it once the host named it. */
     const start = () => {
       if (signal.aborted) return;
       const attaching = host;
@@ -418,11 +390,13 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
         finish('error', errorText(error));
       });
     };
-    // A refused input's note goes once an input is taken; 「队列已满」 also once the queue has drained. A resize is no
-    // input (the note itself refits the terminal), and 「超过上限」 stays when the queue drains: what was queued before
-    // it (the resize sent on ready, say) finishing says nothing about it.
+    // 「超过上限」 stays when the queue drains: what was queued before it (the resize sent on ready, say) finishing says
+    // nothing about it. A resize is no input: the note itself refits the terminal.
     const clearRefusal = () => setInputNotice(current => current === queueFullText || current === tooLargeText ? '' : current);
-    /** Queues the commands of one input (a paste's requests): all of them, or none when they do not fit. */
+    /**
+     * All of one input's commands (a paste's requests), or none when they do not fit: half a paste would run its
+     * complete lines and drop the rest.
+     */
     const enqueue = (...commands: TerminalCommand[]) => {
       if (!ready || signal.aborted) return;
       const costs = commands.map(command => command.type === 'input' ? encoder.encode(command.data).length + 64 : 64);
@@ -440,8 +414,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
           if (!signal.aborted && current === generation) await call(transport, 'terminalInput', { ...address(), ...command });
         }).catch((error: unknown) => {
           if (current !== generation) return;
-          // Input fails first when the network went (the stream may take its idle timeout to end): a terminal the host
-          // named is attached again, not ended; the input is lost.
+          // Input fails first when the network went (the stream may take its idle timeout to end): the terminal is
+          // attached again, not ended; the input is lost.
           if (host) reconnect();
           else finish('error', errorText(error));
         }).finally(() => {
@@ -455,7 +429,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       if (event.type === 'terminal-ready' && !ready) {
         ready = true;
         clearTimeout(readyTimer);
-        // Output the host has discarded (beyond its buffer while detached, or before a reload) is said, not shown.
+        // The host's buffer is bounded, and a detach can outlast it.
         if (event.offset !== undefined && event.offset > received) {
           terminal.write(`${received ? '\r\n' : ''}\x1b[2m[更早的输出超出主机缓冲，未能恢复]\x1b[0m\r\n`);
         }
@@ -507,9 +481,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       enqueue(...commands);
     });
     const onResize = terminal.onResize(() => enqueue({ type: 'resize', ...dimensions(terminal) }));
-    // A hidden run has no size: it fits and repaints once shown. xterm drops the selection when the rows change; on a
-    // phone they change whenever the soft keyboard opens or closes (a double tap opens it), so a selection whose columns
-    // stay is put back (M-SPIKE defect B): the rows only move between the screen and the history.
+    // A hidden run has no size: it fits once shown. xterm drops the selection when the rows change, and on a phone they
+    // change whenever the soft keyboard opens or closes (a double tap opens it), so a selection whose columns stay is
+    // put back.
     const resize = () => {
       if (!element.clientWidth || !element.clientHeight) return;
       const kept = onAPhone.current ? terminal.getSelectionPosition() : undefined;
@@ -524,7 +498,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
-    // A page that goes away (a reload too) leaves its terminals to the host, which keeps them for a page to attach.
+    // The host keeps the terminals of a page that goes away (a reload too) for a page to attach.
     if (host) deadline = Date.now() + reconnectMs;
     start();
     return () => {
@@ -545,11 +519,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       view.current = undefined;
       refit.current = undefined;
     };
-  // A run keeps its tab's session and connection: they do not change under it.
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A run's session and connection do not change under it.
+  }, []);
 
-  // A changed setting applies to the running terminal at once; a new font or size fits it to the panel again. On a phone
-  // the status line names the size and the columns it leaves (A−/A+).
   const { scrollback, cursorStyle, cursorBlink, fontFamily, fontSize: size } = options;
   useEffect(() => {
     const terminal = view.current;
@@ -560,22 +532,21 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     terminal.options = changed as ITerminalOptions;
     if ('fontFamily' in changed || 'fontSize' in changed) refit.current?.();
     if ('fontSize' in changed && phone && shown) say(`字号 ${size} · 约 ${terminal.cols} 列`);
-  }, [scrollback, cursorStyle, cursorBlink, fontFamily, size]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A new palette repaints the running terminal; xterm rewrites its colour rules, which adoptTerminalStyles carries over.
+  }, [scrollback, cursorStyle, cursorBlink, fontFamily, size]);
+  // xterm rewrites its colour rules, which adoptTerminalStyles carries over.
   useEffect(() => {
     const terminal = view.current;
     if (terminal && terminal.options.theme !== colors) terminal.options.theme = colors;
   }, [colors]);
 
-  // The tab shown takes the keyboard, also when the panel is shown again: a focused cursor blinks.
-  useEffect(() => { if (shown && tab.status === 'ready') view.current?.focus(); }, [shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The tab shown takes the keyboard: a focused cursor blinks.
+  useEffect(() => { if (shown && tab.status === 'ready') view.current?.focus(); }, [shown]);
   useEffect(() => {
     if (shown) return;
     setMenu(undefined);
     setSnapshot(undefined);
   }, [shown]);
-  // A phone's back gesture closes the menu first, and 「选择文字」's view (mobile-shell.ts; they lie over the panel as the
-  // drawer does).
+  // They lie over the panel as the drawer does.
   useBackLayer('drawer', phone && Boolean(menu), () => setMenu(undefined));
   useBackLayer('drawer', Boolean(snapshot), () => closeSnapshot());
 
@@ -586,13 +557,13 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setMenu({ x: x - box.left, y: y - box.top, selection: terminal.hasSelection() });
   }
   function openMenu(event: ReactMouseEvent) {
-    // Instead of the browser's menu, which knows nothing of xterm's selection (Android's long press brings it too).
+    // The browser's menu knows nothing of xterm's selection (Android's long press brings it too).
     event.preventDefault();
     menuAt(event.clientX, event.clientY);
   }
-  // A long press of a finger opens the menu where it is: WebKit fires no contextmenu for it. The mouse events its
-  // release may make are swallowed: a mousedown would start a new selection in xterm (dropping the one the menu is
-  // for), a click would land on an item. They come before the next finger's pointerdown, or soon after the release.
+  // WebKit fires no contextmenu for a long press. The mouse events its release may make are swallowed: a mousedown
+  // would start a new selection in xterm (dropping the one the menu is for), a click would land on an item. They come
+  // before the next finger's pointerdown, or soon after the release.
   function pressStart(event: ReactPointerEvent) {
     if (!phone || event.pointerType !== 'touch') return;
     pressEnd();
@@ -626,7 +597,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     clearTimeout(press.current?.timer);
     press.current = undefined;
   }
-  // On a phone the menu leaves the focus where it was: the keyboard stays up, or down.
+  // On a phone the menu leaves the soft keyboard as it was.
   function act(work: (terminal: Terminal) => void) {
     const terminal = view.current;
     setMenu(undefined);
@@ -639,11 +610,10 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     setInputNotice('');
     void copyText(text).then(() => copied(text), () => setInputNotice('浏览器拒绝了复制，请重试。'));
   }
-  // 「选择文字」 takes the keyboard away while it is open, so nothing typed goes to the terminal under it; closing it gives
-  // the keyboard back only to a terminal that had it, as the menu leaves the focus where it was.
+  // The keyboard goes away so nothing typed reaches the terminal under the view; closing gives it back only to a
+  // terminal that had it.
   function openSnapshot(terminal: Terminal) {
     const { background, foreground, selectionBackground } = terminal.options.theme ?? {};
-    // Its whole buffer, the scrollback and the screen.
     const rows = bufferLines(terminal, 0, terminal.buffer.active.length);
     setSnapshot({
       all: rows.join('\n'), text: rows.slice(-snapshotRows).join('\n'), rows: rows.length, typing: document.activeElement === terminal.textarea,
@@ -655,11 +625,9 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
     if (snapshot?.typing) view.current?.focus();
     setSnapshot(undefined);
   }
-  // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither. 粘贴 reads
-  // first and names the keys only when the read is refused (a browser that asks and is told no, a Mac app
-  // whose host sessions refuse every permission). A phone app reads it for the page (readClipboard; the
-  // Android app refuses the page's own read, M-SPIKE §2); a phone without it, and without the browser's read, has no
-  // keys to name: the soft keyboard's own clipboard pastes.
+  // Reading the clipboard needs a secure context and the browser's permission; ⌘V / Ctrl+V need neither, so the note
+  // names the keys once the read is refused. A phone has no keys to name: its app reads the clipboard for the page (the
+  // Android app refuses the page's own read), else the soft keyboard's own clipboard pastes.
   const readable = clipboardReadable();
   async function paste(terminal: Terminal) {
     setInputNotice('');
@@ -693,14 +661,13 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       <span role="status">{tab.notice}</span>
     </div> : phone && tab.status === 'reconnecting' ? <div className="workspace-shell-controls">
       <span role="status">{disconnectedText}</span>
-      {/* As the connection bar's 「立即重试」: every link down tries again now, this terminal's attach with them. */}
+      {/* Retries every link that is down, this terminal's with them. */}
       <button type="button" onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={retryConnections}>重新连接</button>
     </div> : <span className="shell-visually-hidden" role="status">{tab.status === 'ready' ? '已连接' : '正在连接…'}</span>}
     {inputNotice && !phone && <p className="workspace-shell-info" role="alert">{inputNotice}</p>}
     <div className="workspace-shell-terminal" ref={container} onContextMenu={openMenu} onPointerDown={pressStart}
       onPointerMove={pressMove} onPointerUp={pressEnd} onPointerCancel={pressEnd} />
     {phone && !ended && <>
-      {/* 「选择文字」's view shows the notes while it is open. */}
       <div className="workspace-shell-hint" aria-live="polite">
         {snapshot ? null : inputNotice ? <span role="alert">{inputNotice}</span> : waiting ? `${waiting} 已按下，作用于下一个键` : hint}
       </div>
@@ -732,17 +699,14 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
 }
 
 /**
- * 「选择文字」's snapshot: the whole buffer's text (`all`, 复制全部), the last snapshotRows of it shown (`text`) and how many
- * rows it has, whether the terminal had the keyboard, and the terminal's colours and line height.
+ * `rows`: how many the whole buffer has; `text` is the last snapshotRows of them. `typing`: the terminal had the
+ * keyboard.
  */
 type Snapshot = { all: string; text: string; rows: number; typing: boolean; look: CSSProperties };
 
 /**
- * 「选择文字」 on a phone: the terminal's buffer (the scrollback and the screen, a wrapped line whole; its last snapshotRows) as plain text
- * over the run, which a finger selects the system's way, with its handles and its own 复制. A snapshot in the terminal's
- * colours (taken when it opened; output after it stays out) and font (A−/A+ apply), opened at its end. 复制所选
- * copies what is selected in it, 复制全部 all of it; 关闭 or the back gesture (useBackLayer) close it. Its buttons take
- * no focus, and its colours and font are set from script, which the page's CSP allows (style-src 'self').
+ * The terminal's buffer as plain text over the run, which a finger selects the system's way. Its colours and font are
+ * set from script, which the page's CSP allows (style-src 'self'); output after it opened stays out.
  */
 function TextSnapshot({ snapshot, font, status, onCopy, onEmpty, onClose }: {
   snapshot: Snapshot; font: CSSProperties; status: ReactNode; onCopy: (text: string) => void; onEmpty: () => void; onClose: () => void;
@@ -783,7 +747,7 @@ const keyboardIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none"
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="1.5" y="3" width="13" height="7.5" rx="1.25" />
   <path d="M4 5.5h.01M6.5 5.5h.01M9 5.5h.01M11.5 5.5h.01M5 8h6M6 13l2 1.5 2-1.5" /></svg>;
 
-/** The key bar's keys besides the modifiers: [label, accessible name, KeyboardEvent key]. */
+/** [label, accessible name, KeyboardEvent key] */
 const barKeys: [string, string, string][] = [
   ['Esc', 'Esc', 'Escape'], ['Tab', 'Tab', 'Tab'],
 ];
@@ -792,11 +756,7 @@ const barMoves: [string, string, string][] = [
   ['|', '|', '|'], ['~', '~', '~'], ['/', '/', '/'], ['-', '-', '-'],
 ];
 
-/**
- * A phone's key bar under the terminal (design: client-phone-terminal.png): the keys a soft keyboard lacks, sticky Ctrl
- * and Alt (pressed once, for the next key; pressed again, let go), 粘贴, and at its end, not scrolling away, the soft
- * keyboard's toggle. A pressed button keeps the focus in the terminal (keepFocus), so the keyboard does not move.
- */
+/** The keys a soft keyboard lacks; its own toggle stays at the end, not scrolling away. */
 function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboard }: {
   armed: Modifiers; disabled: boolean; typing: boolean; onKey: (key: string) => void;
   onModifier: (name: keyof Modifiers) => void; onPaste: () => void; onKeyboard: () => void;
@@ -822,11 +782,7 @@ function KeyBar({ armed, disabled, typing, onKey, onModifier, onPaste, onKeyboar
 
 type MenuItem = { label: string; keys?: string; disabled?: boolean; title?: string; run: () => void };
 
-/**
- * The terminal's own right-click menu at the pointer, kept inside its run. ↑/↓/Home/End move, Esc closes it back to the
- * terminal; a click or the focus elsewhere closes it. On a phone (a long press) it takes no focus, so the soft keyboard
- * stays where it is, and a tap outside it closes it.
- */
+/** On a phone it takes no focus, so the soft keyboard stays where it is. */
 function TerminalMenu({ at, bounds, items, phone, onClose }: {
   at: { x: number; y: number }; bounds: RefObject<HTMLDivElement | null>; items: MenuItem[]; phone: boolean; onClose: (focus: boolean) => void;
 }) {
@@ -881,16 +837,13 @@ const plusIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" str
 const chevronIcon = <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.25"
   strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5" /></svg>;
 
-/**
- * A terminal run once xterm is there: xterm is a chunk of its own (the app's lazy view), fetched when the first
- * terminal starts — the panel opened, or a reloaded page attaching its kept terminals. Meanwhile the shown run says so.
- */
+/** xterm is a chunk of its own, fetched when the first terminal starts. */
 const loadXterm = () => Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit')]).then(([{ Terminal }, { FitAddon }]) => {
   const xterm = { Terminal, FitAddon };
   return (props: RunProps) => <TerminalRun xterm={xterm} {...props} />;
 });
 
-/** The runs' lazy view, one per `lazy` (the app passes one for the page's life): a new one per run would restart its load. */
+/** One per `lazy`: a new view per run would restart its load. */
 const runViews = new WeakMap<Lazy, ComponentType<RunProps>>();
 
 function LazyRun({ lazy, ...props }: RunProps & { lazy: Lazy }) {
@@ -904,7 +857,7 @@ function LazyRun({ lazy, ...props }: RunProps & { lazy: Lazy }) {
   return <View {...props} />;
 }
 
-/** The tabs a reloaded page attaches again, per host address, in the tab's own sessionStorage (a new window starts none). */
+/** sessionStorage: a new window starts none. */
 const storageKey = (origin: string) => `polyforge.workspace-shell.${origin}`;
 type Kept = { n: number; host: string; session?: Session };
 
@@ -931,26 +884,19 @@ function keepTabs(origin: string, tabs: Tab[]) {
 }
 
 /**
- * The Shell panel: one tab per terminal, at most `maxTerminals`. The App mounts it once per host connection and hides
- * it (`hidden`) while another panel is shown or the panel is collapsed, so its terminals keep running; they end with
- * the connection or the page. Shown for the first time, it starts 「终端 1」 in the workspace root (the host's
- * PF_STATION_WORKSPACE, where every workspace is; HOME stays the host's own). 「+」 starts another there; its menu also
- * starts one in the selected session's directory. Closing a tab stops its terminal; an ended one keeps its
- * tab until it is restarted or closed. The running tabs are kept in the page's sessionStorage: after a reload (or a new
- * connection to the same host) the panel attaches their terminals again instead of starting one. On a phone its tab bar
- * is 44 px high and carries A−/A+, which size this panel's text only (TerminalRun has the rest of the phone's terminal).
- * The panel and its terminals take the palette 设置 names; 跟随界面 picks one by `theme`, the page's theme shown.
+ * Mounted once per host connection and hidden while another panel is shown, so its terminals keep running; they end
+ * with the connection or the page. An ended terminal keeps its tab until it is restarted or closed. The running tabs
+ * are kept in sessionStorage: after a reload the panel attaches their terminals again. 「终端 1」 starts in the workspace
+ * root (the host's PF_STATION_WORKSPACE); HOME stays the host's own.
  */
 export function WorkspaceShell({ session, transport, connection, origin, station, onClose, hidden, preferences, theme, request, lazy }: {
   session?: Session; transport: Transport; connection?: string; onClose: () => void; hidden: boolean;
-  /** The host's address, which its kept tabs go by, and its name, which a rename changes. */
+  /** `origin` is what its kept tabs go by; `station` its name, which a rename changes. */
   origin: string; station: string;
-  /** 「在终端打开」 (the file tree): a new terminal in this place, once per `serial`. */
+  /** One terminal per `serial`. */
   request?: { at: Session; serial: number };
-  /** 设置 › 界面 › 终端; a change applies to the running terminals at once. */
   preferences: TerminalPreferences;
   theme: Theme;
-  /** The app's lazy view: xterm loads as a chunk of its own, once for the page's life. */
   lazy: Lazy;
 }) {
   const panelId = useId();
@@ -962,7 +908,7 @@ export function WorkspaceShell({ session, transport, connection, origin, station
   const menu = useRef<HTMLDetailsElement>(null);
   const full = tabs.length >= maxTerminals;
   const phone = usePhone();
-  // A−/A+: undefined until pressed, then this panel's size (设置's 字号 is kept).
+  // Undefined until pressed: then 设置's 字号 stays out of it.
   const [fontSize, setFontSize] = useState<number>();
   const size = fontSize ?? preferences.terminalFontSize;
   const resize = (step: number) => setFontSize(Math.min(phoneFontSizes.max, Math.max(phoneFontSizes.min, size + step)));
@@ -995,14 +941,14 @@ export function WorkspaceShell({ session, transport, connection, origin, station
     served.current = request.serial;
     started.current = true;
     create(request.at);
-  }, [request, connection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [request, connection]);
 
   // Opening Shell starts a terminal once; after the last tab is closed it waits for 「新建终端」.
   useEffect(() => {
     if (hidden || !connection || started.current) return;
     started.current = true;
     create();
-  }, [hidden, connection]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [hidden, connection]);
 
   const fullTitle = `每个页面最多 ${maxTerminals} 个终端`;
   const pick = (at?: Session) => {

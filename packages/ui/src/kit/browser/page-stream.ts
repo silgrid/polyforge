@@ -1,6 +1,5 @@
-// The page's one event stream and its channels : every watched session and every
-// terminal is a channel on one SSE stream, ended and opened again by the connection bar's links, the page coming back
-// and the network changing.
+// Every watched session and every terminal is a channel on one SSE stream, which the connection bar's links, the page
+// coming back and the network changing end and open again.
 import { connectionSnapshot, retryConnections, subscribeConnection } from '../connection-status.ts';
 import { probeRequests } from '../request-links.ts';
 import { notePageStream, noteStreamEnd, type PageStreamDebug, type StreamEnd } from '../page-debug.ts';
@@ -9,43 +8,39 @@ import { errorText, record, sse } from '@polyforge/contract';
 import type { Event } from '@polyforge/contract';
 import type { PageClient } from '@polyforge/contract';
 
-/** What a stream needs of the page client: its event stream and the channels' short requests on it. */
 export type StreamApi = Pick<PageClient, 'openStream' | 'streamCommand'>;
 
 export type ChannelListener = {
-  /** One event of the channel (`seq`: a session event's place in its journal); a throw ends the channel with the error's text. */
+  /** `seq`: a session event's place in its journal. A throw ends the channel with the error's text. */
   event(value: unknown, seq?: number): void;
-  /** The channel ended without the page closing it: the stream closed, or the host ended the channel. */
+  /** The channel ended without the page closing it. */
   lost(text: string): void;
 };
 
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
 /** Room for a phone's radio waking cold and a TLS handshake; a stream not open by then is opened again. */
 export const openTimeoutMs = 10_000;
-/** The host's heartbeat: equal to station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
+/** Must equal apps/station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
 export const hostHeartbeatMs = 2_000;
-/** Three of the host's heartbeats without a frame: dropped. */
+/** Three heartbeats without a frame: the stream counts as dropped. */
 export const idleTimeoutMs = 3 * hostHeartbeatMs;
 /**
  * A page that stalled (a starved process, a busy or frozen tab) runs its due timers before the frames that came
- * meanwhile are read: a watchdog that fires waits this much more, and any frame read by then keeps the stream.
+ * meanwhile are read: a watchdog that fires waits this much more.
  */
 export const stallGraceMs = 50;
 
-/** What the stream's owner hears: its first frame came (`opened`); it ended (`lost`: by itself, with channels still on it). */
+/** `opened`: its first frame came. `lost`: it ended by itself, with channels still on it. */
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
 
 /**
  * One heartbeat and a round trip: a stream this quiet when the page comes back or the network changes has likely died
- * without a close (a phone's network switched or slept), so it is not left to the watchdog (idleTimeoutMs).
+ * without a close (a phone's network switched or slept), so it is not left to the watchdog.
  */
 export const wakeStaleMs = 3_000;
 const liveStreams = new Set<PageStream>();
 
-/**
- * The page came back (visible again), the system went online or its network changed (Wi-Fi to cellular, say): a stream
- * gone quiet ends now, and every link that is down reconnects at once.
- */
+/** For a page visible again, the system online or its network changed. */
 export function wakeStreams(now = Date.now()) {
   for (const stream of [...liveStreams]) stream.expireIfQuiet(now);
   retryConnections();
@@ -56,8 +51,8 @@ let networkWatched = false;
 function watchNetwork() {
   if (networkWatched) return;
   networkWatched = true;
-  // The host answered a short request again after none did: the path is back, so a stream still quiet or still opening
-  // from the outage (its packets in a long retransmit backoff) is replaced now rather than at its own timeout.
+  // A short request answered again after none did: the path is back, so a stream still quiet or still opening from the
+  // outage (its packets in a long retransmit backoff) is replaced now rather than at its own timeout.
   let requestsDown = false;
   subscribeConnection(() => {
     const down = connectionSnapshot().sources.includes('request');
@@ -72,7 +67,7 @@ function watchNetwork() {
   page.document?.addEventListener('visibilitychange', () => { if (page.document?.visibilityState === 'visible') wakeStreams(); });
 }
 
-// The page's newest stream and its first frame's `mine`, until that stream ends (loginStreams).
+// `mine`: from the stream's first frame (loginStreams).
 let counted: { stream: PageStream; mine: number } | undefined;
 const loginStreamsListeners = new Set<() => void>();
 
@@ -87,16 +82,15 @@ function countLoginStreams(next: { stream: PageStream; mine: number } | undefine
 }
 
 /**
- * This login's event streams on the host as the page's newest stream's first frame counted them, that stream included
- * (`{type:'stream', id, mine}`, station/src/event-stream.ts); null before that frame, from a host that sends no
- * count, and once that stream ended. The connection bar's HTTP/1.1 hint reads it (renderer/ConnectionBar.tsx): it is
- * assigned as the stream goes, no request and no timer of its own.
+ * This login's event streams on the host, this page's included, as the newest stream's first frame counted them
+ * (`{type:'stream', id, mine}`, apps/station/src/event-stream.ts); null before that frame, from a host that sends no
+ * count, and once that stream ended.
  */
 export function loginStreams(): number | null {
   return counted?.mine ?? null;
 }
 
-/** Hears loginStreams change. Returns the unsubscribe. */
+/** Returns the unsubscribe. */
 export function onLoginStreams(listener: () => void): () => void {
   loginStreamsListeners.add(listener);
   return () => { loginStreamsListeners.delete(listener); };
@@ -106,8 +100,8 @@ type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
 
 /**
- * Listens to the host-wide frames of every page stream: those without a channel other than the heartbeat, such as
- * `{type:'host-memory'}`, and each stream's first frame, `{type:'stream'}`. Returns the unsubscribe.
+ * The host-wide frames are those without a channel other than the heartbeat, such as `{type:'host-memory'}`, and each
+ * stream's first, `{type:'stream'}`. Returns the unsubscribe.
  */
 export function onHostNotice(listener: HostNoticeListener): () => void {
   hostNotices.add(listener);
@@ -115,9 +109,9 @@ export function onHostNotice(listener: HostNoticeListener): () => void {
 }
 
 /**
- * The page's one event stream (`GET /api/stream`, station/service.md「Event stream」). Every watched session
- * and every terminal is a channel on it, opened and closed with short POSTs. It opens when the first channel needs it;
- * when it ends, every channel still on it is told (`lost`), and the next channel opens a new stream.
+ * `GET /api/stream` (apps/station/service.md「Event stream」); channels open and close with short POSTs. It opens when
+ * the first channel needs it; when it ends, every channel still on it is told (`lost`), and the next channel opens a
+ * new stream.
  */
 export class PageStream {
   private readonly controller = new AbortController();
@@ -130,7 +124,7 @@ export class PageStream {
   private expired = false;
   private readonly api: StreamApi;
   private readonly hooks: StreamHooks;
-  // The 调试 panel's (debug(), page-debug.ts): only assigned as the stream goes. Each channel's action, by its listener.
+  // For the 调试 panel (page-debug.ts). `actions`: each channel's, by its listener.
   private readonly createdAt = Date.now();
   private openedAt?: number;
   private lastFrameAt?: number;
@@ -149,14 +143,14 @@ export class PageStream {
     void this.read();
   }
 
-  /** Ends the stream as timed out when its last frame, or its start if none came yet, is older than wakeStaleMs (wakeStreams). */
+  /** Older: its last frame, or its start if none came yet. */
   expireIfQuiet(now: number) {
     if (this.ended || now - (this.lastFrameAt ?? this.createdAt) <= wakeStaleMs) return;
     this.expired = true;
     this.controller.abort();
   }
 
-  /** What the 调试 panel reads (page-debug.ts); `id` only for its `?stream=`. */
+  /** For the 调试 panel (page-debug.ts); `id` only for its `?stream=`. */
   debug(): PageStreamDebug {
     const actions = [...this.channels.values()].map(listener => this.actions.get(listener));
     return {
@@ -167,8 +161,8 @@ export class PageStream {
   }
 
   /**
-   * Adds a channel, then asks the host for it (`watch` a session or `shell` to start a terminal). Rejects when the host
-   * refused it or the stream ended first; the channel is then gone and `listener` is not told.
+   * Rejects when the host refused the channel or the stream ended first; the channel is then gone and `listener` is not
+   * told.
    */
   async open(action: 'watch' | 'shell', channel: string, body: Record<string, unknown>, listener: ChannelListener) {
     if (this.ended) throw new Error(closedText);
@@ -190,15 +184,15 @@ export class PageStream {
     }
   }
 
-  /** Terminal input or a new size, on an open terminal channel. */
+  /** For an open terminal channel. */
   async command(channel: string, body: Record<string, unknown>) {
     if (!this.channels.has(channel)) throw new Error('终端已关闭。');
     await this.api.streamCommand(await this.id.promise, 'shell', { channel, ...body });
   }
 
   /**
-   * The page closes a channel: an unwatch or a stopped terminal. `terminal`, a terminal's host id, stops that terminal
-   * also when this stream does not hold it (its own stream dropped).
+   * `terminal`, a terminal's host id, stops that terminal also when this stream does not hold it (its own stream
+   * dropped).
    */
   close(channel: string, terminal?: string) {
     if (this.channels.delete(channel) || terminal) this.tell(channel, terminal);
@@ -213,7 +207,7 @@ export class PageStream {
     this.closing.add(request);
   }
 
-  /** Ends the stream without telling its channels (a disconnect or a host switch). */
+  /** Its channels are not told. */
   end() {
     this.channels.clear();
     this.finish(closedText, false, 'page');
@@ -290,10 +284,7 @@ export class PageStream {
   }
 }
 
-/**
- * A terminal channel's event (workspace-shell.ts): `ready` (the terminal's host id and the offset of the output that
- * follows), base64 `output`, then `exit` when the host ended it.
- */
+/** `ready` has the terminal's host id and the offset of the output that follows; `output` is base64. */
 export function terminalEvent(value: unknown): Event {
   const event = record(value);
   if (event.type === 'ready') {

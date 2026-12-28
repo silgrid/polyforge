@@ -7,7 +7,7 @@ import { readTicketInput } from './ticket-input.ts';
 import type { TicketMembers } from './ticket-input.ts';
 import { excerpt } from './useSessionPane.tsx';
 
-/** A user message of the session: `message` once it is loaded, `text` the start of it before. */
+/** `message` once it is loaded, `text` its start before. */
 export type Turn = { key: string; entryId?: string; text: string; message?: Message };
 /** Makes turn `key` the current one, or without a key the one the thread shows at its top. */
 export type TrackTurn = (key?: string) => void;
@@ -15,7 +15,6 @@ export type TrackTurn = (key?: string) => void;
 /** A turn counts as read from this far under the thread's top. */
 const margin = 40;
 
-/** 「会话轮次」: a marker per turn of the whole session, the turn being read the bigger one. */
 export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, track, ticketInputs, members, onJump }: {
   turns: readonly Turn[]; seeking?: string; targetPrefix: string; rail: RefObject<HTMLElement | null>; thread: RefObject<HTMLElement | null>;
   follow: RefObject<boolean>; track: Ref<TrackTurn>; ticketInputs: boolean; members: TicketMembers; onJump: (turn: Turn) => Promise<void>;
@@ -49,9 +48,9 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
     return turns[Math.max(0, (loaded[low] ?? turns.length) - 1)]!.key;
   }
 
-  // A new turn is the one read by a reader at the bottom, also in a thread too short to scroll.
+  // A reader at the bottom reads the new turn, also in a thread too short to scroll.
   useLayoutEffect(() => { if (follow.current) setReading(undefined); }, [turns.length, follow]);
-  // The current marker stays in view. The rail scrolls on a desktop, its list on a phone (session-view.css).
+  // The rail scrolls on a desktop, its list on a phone (session-view.css).
   useLayoutEffect(() => {
     const nav = rail.current!;
     const list = nav.querySelector('ol')!;

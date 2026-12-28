@@ -1,13 +1,12 @@
-// The page's short requests to its host — the transport's (pi-web.ts) and the pages' own (renderer/host-login.ts hostJson,
-// file routes) — report through here: each reporter has its own `request` link, and an answer to any of them brings them
-// all up, since the host answered. While one is down the host is asked something cheap at once on 「立即重试」, the
-// system's network or the page coming back, and by itself on `probeMs` (the last repeating) from each probe's start, not
-// its end: after a long outage a probe sent during it can sit in TCP's retransmit backoff well past the path's return,
-// and only a fresh one notices that soon.
+// The page's short requests to its host report through here: each reporter has its own `request` link, and an answer to
+// any of them brings them all up, since the host answered. While one is down the host is asked something cheap at once
+// on 「立即重试」, the system's network or the page coming back, and by itself on `probeMs` (the last repeating) from each
+// probe's start, not its end: after a long outage a probe sent during it can sit in TCP's retransmit backoff well past
+// the path's return, and only a fresh one notices that soon.
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 
-/** Asks the host something cheap; resolves whether it answered (the probe's own request reports as any other). */
+/** Resolves whether the host answered (the probe's own request reports as any other). */
 export type Probe = () => Promise<boolean>;
 
 export const probeMs = [1_000, 2_000, 2_000];
@@ -20,7 +19,7 @@ export const probeTimeoutMs = 2_000;
 export type RequestReporter = {
   /** No answer from the host (`detail`: the cause as it came, for diagnosis). */
   down(detail: string): void;
-  /** The reporter is gone (its transport closed): its link stops counting. */
+  /** Its transport closed: its link stops counting. */
   dispose(): void;
 };
 
@@ -56,7 +55,6 @@ export class RequestLinks {
     };
   }
 
-  /** The host answered a request: every reporter's link is up. */
   answered() {
     for (const entry of this.reporters) {
       if (!entry.down) continue;
@@ -67,7 +65,7 @@ export class RequestLinks {
     this.stop();
   }
 
-  /** Asks the host now, while some reporter is down (the links' retry, the page coming back); the next one is scheduled. */
+  /** Only while some reporter is down; the next one is scheduled. */
   probeNow() {
     this.stop();
     const entry = [...this.reporters].reverse().find(item => item.down);
@@ -99,9 +97,7 @@ export class RequestLinks {
 const page = new RequestLinks(retry => connectionLink('request', retry),
   { set: (run, ms) => setTimeout(run, ms), clear: timer => clearTimeout(timer as ReturnType<typeof setTimeout>) });
 
-/** A reporter of the page's short requests; `probe` asks its host something cheap. */
 export const requestReporter = (probe: Probe): RequestReporter => page.reporter(probe);
-/** The host answered one of the page's short requests. */
 export const requestAnswered = () => page.answered();
-/** Asks the host now if some short request link is down (the page came back, the network changed). */
+/** For the page coming back or its network changing. */
 export const probeRequests = () => page.probeNow();

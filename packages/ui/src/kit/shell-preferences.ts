@@ -2,16 +2,15 @@ import type { ThemeChoice } from './ui/theme.ts';
 import { terminalThemeChoices } from './terminal-themes.ts';
 
 export type SettingsPreferences = {
-  /** `system` follows the operating system's light or dark setting. */
   theme?: ThemeChoice;
-  /** Whole px (rangePreferences below), kept as its digits as the presets were. */
+  /** Whole px (rangePreferences below), kept as its digits. */
   chatFontSize?: `${number}`;
   /** 界面字号: the sidebar title's whole px, kept apart for a 普通屏 and a 高清屏 (uiFontSizeKey below). */
   uiFontSizeStandard?: `${number}`;
   uiFontSizeHighDpi?: `${number}`;
   chatContentWidth?: 'narrow' | 'moderate' | 'tiled';
   chatSendKey?: 'enter' | 'modifier';
-  /** Whole px in 10 px steps (rangePreferences below), kept as its digits as the presets were. */
+  /** Whole px in 10 px steps (rangePreferences below), kept as its digits. */
   paneMinWidth?: `${number}`;
   compact?: boolean;
   /** 显示思考过程: a reply's thinking summary above its text; off, only 「思考中」 while the model thinks. */
@@ -31,7 +30,6 @@ export type SettingsPreferences = {
 
 type TerminalKey = 'terminalScrollback' | 'terminalCursorStyle' | 'terminalCursorBlink' | 'terminalFont' | 'terminalFontCustom' | 'terminalFontSize'
   | 'terminalTheme';
-/** The Shell panel's terminals (WorkspaceShell.tsx), set under 设置 › 界面 › 终端. */
 export type TerminalPreferences = Required<Pick<SettingsPreferences, TerminalKey>>;
 export type TerminalFont = TerminalPreferences['terminalFont'];
 
@@ -39,14 +37,12 @@ export type TerminalFont = TerminalPreferences['terminalFont'];
 export type ShellPreferences = Required<Pick<SettingsPreferences, 'chatFontSize' | 'uiFontSizeStandard' | 'uiFontSizeHighDpi' |
   'chatContentWidth' | 'chatSendKey' | 'paneMinWidth' | 'compact' | 'chatShowThinking'>> & TerminalPreferences;
 
-/** Lines each terminal keeps above its screen, and the font sizes it takes. */
+/** `scrollbackRange` is in lines. */
 export const scrollbackRange = { min: 1_000, max: 100_000 } as const;
 export const terminalFontSizes = { min: 11, max: 20 } as const;
 /**
- * The preferences set with a slider in 设置 › 界面 (InlineRange), kept as their digits: whole px from min in steps.
- * 对话字号 is pi-web's (12–24, step 1); 界面字号 is the sidebar title's size (11–18), one for each kind of screen;
- * 窗格最小宽度 is 600–1980 px (a stored value outside the range reads as the default) in
- * pi-web's 10 px steps.
+ * The preferences set with a slider, kept as their digits: whole px from min in steps. 界面字号 has one for each kind of
+ * screen; a stored value outside its range reads as the default.
  */
 export const rangePreferences = {
   chatFontSize: { min: 12, max: 24, step: 1 },
@@ -57,7 +53,7 @@ export const rangePreferences = {
 export type RangePreference = keyof typeof rangePreferences;
 const maxFontStack = 200;
 
-/** The preset fonts: a name and its font stack. A font the machine lacks falls back to its monospace face. */
+/** A font the machine lacks falls back to its monospace face. */
 export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [string, string]> = {
   system: ['系统等宽', 'ui-monospace, SFMono-Regular, Menlo, monospace'],
   menlo: ['Menlo', 'Menlo, monospace'],
@@ -67,9 +63,7 @@ export const terminalFonts: Record<Exclude<TerminalFont, 'custom'>, readonly [st
   'cascadia-code': ['Cascadia Code', '"Cascadia Code", monospace'],
 };
 
-// The defaults match the rendering before these preferences existed (the terminal's colours are the palette 默认), except
-// the terminal history (owner: 10 000 lines) and 界面字号 on a 普通屏, one px over the design's 12 (its small
-// text read as blurred on a 1x screen).
+// 界面字号 on a 普通屏 is one px over the design's 12: its small text read as blurred on a 1x screen.
 export const defaultPreferences: ShellPreferences = {
   chatFontSize: '14', uiFontSizeStandard: '13', uiFontSizeHighDpi: '12',
   chatContentWidth: 'tiled', chatSendKey: 'enter', paneMinWidth: '640', compact: false, chatShowThinking: true,
@@ -88,7 +82,6 @@ const choices = {
 const within = (value: unknown, range: { min: number; max: number }): value is number =>
   Number.isInteger(value) && (value as number) >= range.min && (value as number) <= range.max;
 
-/** Why a history length typed in 设置 is refused, if it is. */
 export function scrollbackProblem(value: string): string | undefined {
   if (!/^\d+$/.test(value) || !within(Number(value), scrollbackRange)) return `请填写 ${scrollbackRange.min}–${scrollbackRange.max} 的整数。`;
 }
@@ -101,13 +94,12 @@ export function fontStackProblem(value: string): string | undefined {
   const stack = value.trim();
   if (!stack) return '请填写字体名称，多个用逗号分隔。';
   if (stack.length > maxFontStack) return `字体不能超过 ${maxFontStack} 个字符。`;
-  // eslint-disable-next-line no-control-regex
   if (/[;{}()<>\\/:@!*\u0000-\u001f\u007f]/.test(stack) || (stack.split('"').length - 1) % 2 || (stack.split("'").length - 1) % 2) {
     return '只能填写字体名称（可加引号），多个用逗号分隔。';
   }
 }
 
-/** The font stack a terminal draws with: the preset's, or the custom one ending in the monospace face. */
+/** The custom one ends in the monospace face. */
 export function terminalFontFamily(preferences: Pick<TerminalPreferences, 'terminalFont' | 'terminalFontCustom'>): string {
   const custom = preferences.terminalFontCustom.trim();
   if (preferences.terminalFont !== 'custom') return terminalFonts[preferences.terminalFont][1];
@@ -120,7 +112,7 @@ export function terminalPreferences(state: TerminalPreferences): TerminalPrefere
   return { terminalScrollback, terminalCursorStyle, terminalCursorBlink, terminalFont, terminalFontCustom, terminalFontSize, terminalTheme };
 }
 
-/** Keeps only known values; anything else falls back to the current value. */
+/** An unknown value falls back to the current one. */
 export function mergePreferences(current: ShellPreferences, patch: unknown): ShellPreferences {
   if (!patch || typeof patch !== 'object') return current;
   const values = patch as Record<string, unknown>;
@@ -144,7 +136,7 @@ export function mergePreferences(current: ShellPreferences, patch: unknown): She
   return next;
 }
 
-/** The 界面字号 kept for this kind of screen: a 高清屏 (devicePixelRatio ≥ 1.5, screen-density.ts) or a 普通屏. */
+/** By screen-density.ts. */
 export const uiFontSizeKey = (highDpi: boolean) => highDpi ? 'uiFontSizeHighDpi' : 'uiFontSizeStandard';
 
 /** How much the interface text grows: 界面字号 over the sidebar title's design size, 12 px. */

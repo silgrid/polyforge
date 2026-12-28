@@ -52,7 +52,7 @@
   color: var(--muted);
 }
 
-/* Doubled: above the button styles of the view that shows the list, such as .session-view's. */
+/* Doubled to outrank the button styles of the view that shows the list, such as .session-view's. */
 .attachment-list.attachment-list button {
   display: grid;
   place-items: center;

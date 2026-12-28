@@ -2,18 +2,17 @@ import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Event } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '../kit/format.ts';
 
-/** A part of the reply that shows no text while the model writes it (contract.ts `activity`). */
+/** A part of the reply that shows no text (contract.ts `activity`). */
 export type ActivityItem = { kind: 'thinking'; since: number } | { kind: 'toolcall'; toolName: string; id?: string; bytes: number };
 type ActivityEvent = Extract<Event, { type: 'activity' }>;
 
 /**
- * What the turn's reply is at while it shows no text — thinking, or writing a call's arguments — kept out of SessionView's
- * state as the streamed reply is (SessionMessage.tsx StreamedReply): a call's size frames render only the at-work line.
+ * Kept out of SessionView's state as the streamed reply is (SessionMessage.tsx StreamedReply): a call's size frames
+ * render only the at-work line.
  */
 export class TurnActivity {
   private readonly items = new Map<number, ActivityItem>();
   private readonly listeners = new Set<() => void>();
-  /** The retry of the model call that failed, until the model writes again. */
   retry?: { attempt: number; maxAttempts: number };
 
   /** The part the model writes now: the last one that started and has not ended. */
@@ -21,7 +20,7 @@ export class TurnActivity {
     return [...this.items.values()].at(-1);
   }
 
-  /** The calls whose arguments are being written: each one's content index and its size so far. */
+  /** Each one's content index and size so far. */
   get calls(): [index: number, bytes: number][] {
     return [...this.items].flatMap(([index, item]) => item.kind === 'toolcall' ? [[index, item.bytes] as [number, number]] : []);
   }
@@ -38,20 +37,18 @@ export class TurnActivity {
     if (this.items.delete(index)) this.changed();
   }
 
-  /** A call started running: whatever part wrote its arguments is done (its end may come after its start). */
+  /** Whatever part wrote the call's arguments is done: its end may come after the call's start. */
   endCall(id: string) {
     let ended = false;
     for (const [index, item] of this.items) if (item.kind === 'toolcall' && item.id === id) ended = this.items.delete(index);
     if (ended) this.changed();
   }
 
-  /** The turn ended, or the view joined it again: nothing is being written that the view knows of. */
   clear() {
     this.retrying(undefined);
     this.restart();
   }
 
-  /** The turn started, or its model is called again: nothing is written yet. */
   restart() {
     if (!this.items.size) return;
     this.items.clear();
@@ -76,19 +73,11 @@ export class TurnActivity {
 
 export const atWork = <span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>;
 
-// How long the model may stay silent after the host took a prompt before the line says it is slow (still waited for).
 const slowAfterMs = 20_000;
 
-/** The call the turn waits for: its wording (description or command, verb, or tool name) and when it started. */
 export type RunningCall = { label: string; startedAt?: number };
 
-/**
- * The turn's at-work line, shown while the turn runs and waits for no answer: a failed call made again alone; otherwise
- * thinking (its seconds) or writing a call's arguments (its size); the call the turn waits for, with the time since it
- * started (`formatDuration`); a reply being written (`speaking`); the model waited for since `waitingSince` (its
- * seconds, past slowAfterMs 「模型响应较慢，仍在等待…」); else 「正在处理」. The changing count is not announced, only the
- * line: its detail is hidden from screen readers.
- */
+/** The changing count is not announced, only the line: its detail is hidden from screen readers. */
 export function WorkingLine({ activity, working, waitingSince, call, replying = false }:
   { activity?: TurnActivity; working: boolean; waitingSince?: number; call?: RunningCall; replying?: boolean }) {
   const [writing, setItem] = useState(activity?.current);

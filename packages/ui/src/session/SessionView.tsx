@@ -7,10 +7,9 @@ import './session-view.css';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
 import { useSessionPane, emptyComposer, type SessionPanelProps, type PanelProps, type ComposerState } from './useSessionPane.tsx';
-/** `transcriptEnd` shows after the last message and scrolls with it: a ticket's question to the owner. */
+/** It scrolls with the last message. */
 type WithEnd<T> = T & { transcriptEnd?: ReactNode };
 
-/** The conversation page's session: the panel as the page's main landmark, its composer kept by App per session. */
 export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landmark' | 'composer' | 'updateComposer'> & {
   session: Session; composer: ComposerState; updateComposer: PanelProps['updateComposer']; onSettled: () => void;
 }) {

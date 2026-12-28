@@ -18,21 +18,20 @@ type Row = { key: string; label: string; description?: string; disabled?: boolea
 type Picker = 'harness' | 'model' | 'effort';
 
 /**
- * The Harness of a session that has no message yet (design: the composer's harness chip of a new session). Choosing
- * another one starts the conversation over in a new session of that Harness; `blocked` says why one cannot run.
+ * For a session that has no message yet. Choosing another Harness starts the conversation over in a new session of that
+ * Harness; `blocked` says why one cannot run.
  */
 export type HarnessChoice = {
   current: Harness;
   options: readonly { id: Harness; label: string; blocked?: string }[];
-  /** A switch is under way. */
   busy?: boolean;
   choose: (id: Harness) => void;
   onManage?: () => void;
 };
 
 /**
- * What the pickers read and change: a session's options (useSessionOptions), or a step's next-dispatch candidate in the
- * run detail's step settings — one Harness → 模型 → Effort control for both.
+ * A session's options (useSessionOptions), or a step's next-dispatch candidate in the run detail's step settings: one
+ * control for both.
  */
 export type ModelPickerSource = {
   value?: Pick<HarnessOptions, 'requested' | 'runtime' | 'catalog'> & Partial<Pick<HarnessOptions, 'locked'>>;
@@ -73,7 +72,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
     // A session bounds the menu to its pane; everywhere else the viewport bounds it.
     const host = anchor?.closest('.session-view');
     if (!open || !popup || !anchor) return;
-    // The menu is as wide as its rows, up to 320px and the bounds (desktop-surfaces.css .composer-choice-menu).
+    // As wide as its rows, up to 320px (model-controls.css) and the bounds.
     const place = () => {
       const chip = anchor.getBoundingClientRect();
       const bounds = host?.getBoundingClientRect() ?? {

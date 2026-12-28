@@ -4,22 +4,14 @@ import type { Session } from '@polyforge/contract';
 import { pickerRows, readableTitle } from './pane-picker.ts';
 import { Button } from '../kit/ui/Button.tsx';
 
-// A split pane's empty state (App.tsx): 「选择会话」's dialog and the 「新建会话」 menu beside it.
-
 type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' | 'workspace' }>;
 
-/**
- * 「在当前窗格打开会话」's body: a search over the sessions, each row a title of at most two lines over one line of
- * workspace · Harness · status, so a long title grows its own row and never covers the next.
- */
 export function SessionPicker({ rows, empty = '暂无会话', removedWorkspaceTitle, describe, status, onOpen, icon: Icon }: {
   rows: Session[];
-  /** Why `rows` is empty. */
   empty?: string;
   removedWorkspaceTitle: string;
-  /** Workspace · Harness. */
   describe: (row: Session) => string;
-  /** Where else it is open (「已在窗格 2 打开」), if anywhere. */
+  /** Where else it is open, if anywhere. */
   status: (row: Session) => string | undefined;
   onOpen: (row: Session) => void;
   icon: PickerIcon;
@@ -47,12 +39,11 @@ export function SessionPicker({ rows, empty = '暂无会话', removedWorkspaceTi
   </div>;
 }
 
-/** A workspace the menu offers: its projects already read as one line (「未配置项目」 when none). */
+/** `projects`: the project names already read as one line (「未配置项目」 when none). */
 export type MenuWorkspace = { path: string; name: string; projects: string };
 
 /**
- * 「新建会话」 beside 「选择会话」: one workspace starts the session at once; more open a menu of them (on hover, a click,
- * or ↓ / Enter / Space from the keyboard), and none open a menu that sends the owner to 设置 to add one. `workspaces`
+ * One workspace starts the session at once, more open a menu, none a menu that sends the owner to 设置. `workspaces`
  * undefined: not read yet, so the button waits rather than guess.
  */
 export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace, icon: Icon }: {
@@ -71,8 +62,7 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
   const items = () => [...menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []];
   const off = disabled || !workspaces;
 
-  // The menu sits in the top layer, so a pane's scrolling or clipping never cuts it; it opens under the button, or over
-  // it when the window has no room below.
+  // The top layer: a pane's scrolling or clipping never cuts the menu.
   useLayoutEffect(() => {
     const popup = menu.current;
     if (!open || !popup || !button.current) return;
@@ -94,7 +84,6 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
       if (popup.matches(':popover-open')) popup.hidePopover();
     };
   }, [open]);
-  // A press outside closes it.
   useEffect(() => {
     if (!open) return;
     const outside = (event: Event) => { if (!root.current?.contains(event.target as Node)) setOpen(undefined); };

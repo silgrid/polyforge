@@ -1,5 +1,4 @@
-// The history's pictures : a sent message's or a tool result's images as thumbnails that zoom on a
-// click (ImageZoom.tsx); an image the host left out over a limit names why, one that fails to load is 「[图片]」.
+// An image the host left out over a limit names why; one that fails to load is 「[图片]」.
 import { createContext, useContext, useState } from 'react';
 import type { HistoryImage } from '@polyforge/contract';
 import { ImageZoom } from '../kit/ImageZoom.tsx';
@@ -7,7 +6,7 @@ import { historyImageLabel, historyImageName, historyImageUrl } from './history-
 import type { KeptImage } from './history-images.ts';
 import './history-images.css';
 
-/** The session whose image route a tool card's pictures come from (SessionView provides it around the thread). */
+/** SessionView provides it around the thread, for a tool card's pictures. */
 export const HistoryImageSession = createContext<string | undefined>(undefined);
 
 function Picture({ image, sessionId, label }: { image: KeptImage; sessionId: string; label: string }) {
@@ -19,7 +18,6 @@ function Picture({ image, sessionId, label }: { image: KeptImage; sessionId: str
   </ImageZoom>;
 }
 
-/** `kind` names the list and each picture: 「消息图片 1」, 「工具结果图片 1」. `sessionId` falls back to HistoryImageSession. */
 export function HistoryImages({ images, kind, sessionId }: { images: readonly HistoryImage[]; kind: '消息图片' | '工具结果图片'; sessionId?: string }) {
   const session = useContext(HistoryImageSession);
   const id = sessionId ?? session;

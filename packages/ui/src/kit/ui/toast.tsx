@@ -19,7 +19,7 @@ const dismiss = (id: number) => {
   publish();
 };
 
-/** Shows one transient message at the bottom right (4.2s by default); a newer message replaces it. Needs one mounted <ToastHost />. */
+/** A newer message replaces it. Needs one mounted <ToastHost />. */
 export function toast(message: string, { tone = 'info', durationMs = 4200 }: ToastOptions = {}) {
   current = { id: ++sequence, message, tone, durationMs };
   publish();

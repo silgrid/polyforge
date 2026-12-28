@@ -6,20 +6,17 @@ import type { MessageActions } from './SessionMessage.tsx';
 import { membersIn, readTicketInput } from './ticket-input.ts';
 import type { TicketInput, TicketMembers, TicketWords } from './ticket-input.ts';
 
-/** What the ticket's page around a step's or a butler's session knows of the steps its inputs name. */
+/** The ticket's page around the session provides it. */
 export const TicketWordsContext = createContext<TicketWords>({ stepLabel: id => id });
 
-/** The ticket's members, from the address books the session was given in the history read so far. */
+/** From the address books in the history read so far. */
 export function useTicketMembers(messages: readonly Message[], active: boolean): TicketMembers {
   const books = active ? messages.flatMap(({ role, text }) => role === 'user' && text.includes('## 地址簿') ? [text] : []) : [];
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- the texts themselves, whose number changes
+  // The texts themselves, whose number changes.
   return useMemo(() => membersIn(books), [books.length, books.at(-1)]);
 }
 
-/**
- * One user message of a step's or a ticket butler's session, on the right under who it is from: each input it holds in a
- * bubble of its own, program data in a sentence over its text. What the owner wrote is the session's own message row.
- */
+/** Each input a message holds gets a bubble of its own; what the owner wrote is the session's own message row. */
 export const TicketInputRow = memo(function TicketInputRow({ value, members, messageKey, targetId, selected, onError, sessionId, actions, edit, fork }: {
   value: Message; members: TicketMembers; messageKey: string; targetId: string; selected?: boolean; onError: (message: string) => void;
   sessionId: string; actions: MessageActions; edit?: 'ready' | 'editing'; fork?: 'ready' | 'busy';

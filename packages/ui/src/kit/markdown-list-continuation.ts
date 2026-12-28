@@ -1,6 +1,3 @@
-// Markdown list continuation in the message boxes (owner 2026-12-04), ported from pi-web
-// (lib/markdown-list-continuation.ts and the beforeinput listener in components/ChatInput.tsx).
-
 export interface TextareaEdit {
   start: number;
   end: number;
@@ -73,11 +70,7 @@ function nextListItemPrefix(item: ListItemPrefix): string {
   return `${item.indent}${marker}${item.spacing}${item.task ? '[ ] ' : ''}`;
 }
 
-/**
- * Returns the edit a line break should make in a Markdown list item: start the
- * next item, or clear an empty item so the list ends. Returns null when the
- * line break should be inserted unchanged.
- */
+/** Null when the line break should be inserted unchanged. An empty item is cleared, so the list ends. */
 export function getMarkdownListContinuation(
   value: string,
   selectionStart: number,
@@ -97,9 +90,8 @@ export function getMarkdownListContinuation(
   return { start: selectionStart, end: selectionStart, text: `\n${nextListItemPrefix(item)}` };
 }
 
-// Shift+Enter on a desktop, Enter where it does not send (a phone keyboard's input method, the Ctrl/⌘+Enter send mode,
-// the boxes Enter never sends from): every newline the textarea inserts arrives here, while input method confirmations
-// and sends do not.
+// Every newline the textarea inserts arrives here (Shift+Enter, or Enter where it does not send), while input method
+// confirmations and sends do not.
 function continueList(event: InputEvent) {
   if (event.inputType !== 'insertLineBreak' || event.isComposing) return;
   const textarea = event.currentTarget as HTMLTextAreaElement;
@@ -111,7 +103,7 @@ function continueList(event: InputEvent) {
   document.execCommand(edit.text ? 'insertText' : 'delete', false, edit.text);
 }
 
-/** A textarea's ref: its line breaks continue Markdown lists. Returns the cleanup React calls when the textarea goes. */
+/** Returns the cleanup React calls when the textarea goes. */
 export function continueMarkdownLists(textarea: HTMLTextAreaElement | null) {
   if (!textarea) return;
   textarea.addEventListener('beforeinput', continueList);

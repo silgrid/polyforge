@@ -1,8 +1,6 @@
 import type { SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/contract';
 import type { HistoryImage, ToolEvent } from '@polyforge/contract';
 
-// The calls a page saw live, by turn (SessionView's reducer; SessionTools.tsx lays them out with the history's).
-
 export type ToolRun = {
   key: string;
   name: string;
@@ -13,17 +11,16 @@ export type ToolRun = {
   args?: ToolArgs;
   diff?: ToolDiff;
   agent?: SubagentRun;
-  /** An isolated Pi sub-agent's worktree, named by the call's end (SubagentWorktree.tsx). */
+  /** Named by the call's end. */
   worktree?: SubagentWorktree;
-  /** The pictures of its result the host kept (history-images.ts). */
   images?: HistoryImage[];
-  /** When this page saw the call start (epoch ms); unknown for one picked up after a reconnect. */
+  /** Epoch ms; unknown for a call picked up after a reconnect. */
   startedAt?: number;
-  /** Where the call's first report came among this page's live messages and calls (SessionView's arrival count). */
+  /** SessionView's arrival count, over live messages and calls together. */
   seq?: number;
   /**
-   * Known only from a sub-agent's report, its call never seen by this page (a background one reporting after a turn the
-   * page has not loaded): it has no place in the transcript, the running list shows it.
+   * Known only from a sub-agent's report, its call never seen by this page: it has no place in the transcript, the
+   * running list shows it.
    */
   unanchored?: true;
 };
@@ -31,7 +28,7 @@ export type ToolRun = {
 export type ToolRuns = {
   turn: number;
   finished: boolean;
-  /** A live stream reports a running turn, so running calls and sub-agents can still report their end. */
+  /** The stream reports a running turn, so running calls and sub-agents can still report their end. */
   live: boolean;
   previous: ToolRun[];
   current: ReadonlyMap<string, ToolRun>;
@@ -39,7 +36,7 @@ export type ToolRuns = {
 
 export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, previous: [], current: new Map() };
 
-/** `seenAt`: when the page received the event, for a call's start; `seq`: its place in the page's arrival order. */
+/** `seenAt`: when the page received the event; `seq`: its place in the page's arrival order. */
 export type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' }
   /** `before`: the arrival count when the read started; a live call that came before it and the read does not hold lies before its tail. */
   | { type: 'history'; keys: ReadonlySet<string>; before?: number };
@@ -60,14 +57,14 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
   }
   if (action.type === 'stream-running') return state.live ? state : { ...state, live: true };
   if (action.type === 'history') {
-    // The history was read again: a call of an earlier turn it does not hold lies before what the page shows (the read
-    // is its tail, pi-web.ts history), and a refreshed page would not show it either — nor a call of the turn that just
-    // ended, once its turn has. Only a call still running stays, to report its end.
+    // The read is the history's tail: a call of an earlier turn it does not hold lies before what the page shows, and a
+    // refreshed page would not show it either — nor a call of the turn that just ended. Only a call still running
+    // stays, to report its end.
     const kept = (run: ToolRun) => action.keys.has(run.key) || run.status === 'running' || run.agent?.status === 'running';
     const previous = state.previous.filter(kept);
     const ended = state.finished && !state.live;
-    // While the turn runs, the calls that came after the read started may not be in it yet (pi-web keepStreamedMessages),
-    // and one a gap left unknown may still run.
+    // While the turn runs, the calls that came after the read started may not be in it yet, and one a gap left unknown
+    // may still run.
     const since = (run: ToolRun) => action.before === undefined || run.seq === undefined || run.seq > action.before;
     const current = [...state.current].filter(([, run]) => kept(run) || (!ended && (since(run) || run.status === 'unknown')));
     if (previous.length === state.previous.length && current.length === state.current.size) return state;

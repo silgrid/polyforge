@@ -40,17 +40,15 @@ const utf8 = new TextEncoder();
 type Project = { name: string; members: string[] };
 type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
-  /** The signed-in user's ID: only the group's creator may delete it. */
+  /** Only the group's creator may delete it. */
   owner?: string;
   /** The AIHub is too old to keep the mark of a session's text and to bound what newcomers of a group see. */
   outdated?: true;
-  /** Why the AIHub takes no images. */
   imagesUnavailable?: string;
 };
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
 type Attempt = { phase: 'sending' } | { phase: 'rejected' | 'unknown' | 'reviewed'; error: string };
-/** 团队's list column's width (px) and its bounds. */
 type ListWidth = { width: number; min: number; max: number };
 type Props = {
   open: boolean;
@@ -58,21 +56,19 @@ type Props = {
   icon: PanelIcon;
   onClose: () => void;
   onUnread: (count: number) => void;
-  /** 「@AI」: a session is picked for a chat's messages; absent for a paired device, which reaches none. */
+  /** Absent for a paired device, which reaches no session. */
   onAsk?: (ask: ChatAsk) => void;
-  /** Opens a work item by the reference a message carries: a `wi_…` ID or a `<project>#<seq>` slug. */
+  /** `id`: a `wi_…` ID or a `<project>#<seq>` slug. */
   onOpenWorkItem?: (id: string) => void;
-  /** The contact list width the owner chose; the workstation keeps it with the page's UI state. */
+  /** The workstation keeps it with the page's UI state. */
   contactsWidth?: number;
   onContactsWidth: (width: number) => void;
-  /** The session's workspace: its first AIHub is read until the owner picks one; see useHub. */
+  /** Its first AIHub is read until the owner picks one (useHub). */
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
-  /** How a session of this host is called; undefined for one archived or deleted. */
+  /** Undefined for a session archived or deleted. */
   sessionName: (id: string) => string | undefined;
-  /** Opens a session of this host. */
   onOpenSession: (id: string) => void;
-  /** 「选会话处理」: a session is picked for a round nobody took. */
   onTakeRound: (taken: TakenRound, anchor: HTMLElement) => void;
 };
 
@@ -90,7 +86,7 @@ async function readThread(params: Params, id: string, signal: AbortSignal): Prom
   return { messages, unread, newestSeq } as Thread;
 }
 
-/** Marks a conversation the owner opened as read up to the sequence it showed; returns the server's remaining unread count. */
+/** Returns the server's remaining unread count. */
 async function markRead(params: Params, id: string, seq: number, signal: AbortSignal): Promise<number> {
   const { unread } = await hostJson(at(`${endpoint}/${encodeURIComponent(id)}/read`, params),
     { method: 'POST', body: { seq }, signal, timeoutMs: 30_000 });
@@ -98,7 +94,7 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
   return unread;
 }
 
-/** Sends to a contact (`to`) or into a group (`conversation`); images may go without a word. */
+/** Images may go without a word. */
 async function postMessage(params: Params, target: { to: string } | { conversation: string }, words: string, pictures: readonly PreparedImage[],
   extra: { reply_to?: string; draft?: string }, signal: AbortSignal) {
   const text = words.trim() ? words : '';
@@ -117,22 +113,20 @@ const threadKey = (id: string) => `thread:${id}`;
 const withEntry = <T,>(entries: Map<string, T>, key: string, value: T) => new Map(entries).set(key, value);
 const mergeMessages = (history: Message[], sent: Message[]) => [...new Map([...history, ...sent].map(message => [message.id, message])).values()];
 const newer = (a: Preview | undefined, b: Preview | undefined) => !a || (b && Date.parse(b.createdAt) > Date.parse(a.createdAt)) ? b : a;
-/** What a contact's row shows of a message: its start, as the row is cut at its end. */
 const summary = (text: string) => plainLines(text.slice(0, 200)).join(' ') || text;
-/** The start of a message being answered, on one line. */
 const excerpt = (text: string) => Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
 const goneText = (name: string) => `群「${name}」已被删除或你已不在群内，已从列表移除。`;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Work item references in a message body: a `wi_…` ID, or a slug of a project this Cell maps (`slugs`, as a pattern). */
+/** `slugs`: the projects this Cell maps, as a pattern. */
 function workItemPattern(slugs: string) {
   return new RegExp(`(?<![\\w#/-])(?:wi_[A-Za-z0-9]{1,64}${slugs ? `|(?:${slugs})#\\d+` : ''})(?![\\w-])`, 'g');
 }
 
 
 /**
- * 建群: a name and at least one member picked from the contacts. ×, Esc and 取消 close it at any time; a
- * create under way goes on, and a toast says how it ended (`closed` in onCreated; onUnknown when it may have made the group).
+ * Closing goes on with a create under way, and a toast says how it ended (`closed` in onCreated; onUnknown when it may
+ * have made the group).
  */
 function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
   params: Params; contacts: Contact[]; onClose: (unknown: boolean) => void; onCreated: (conversation: Conversation, closed: boolean) => void;
@@ -187,8 +181,8 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
 }
 
 /**
- * The AIHub 团队 reads: every workspace's AIHubs, each once. Until the owner picks one it is the first of the session's
- * workspace, then of the one last picked in a data view (as useScope chooses a workspace), then the first there is.
+ * Until the owner picks one it is the first of the session's workspace, then of the one last picked in a data view (as
+ * useScope chooses a workspace), then the first there is.
  */
 function useHub(session: DataScope | undefined, enabled: boolean, workspaces: ScopeWorkspaces): Scope {
   const range = useScope(undefined, 'cell', workspaces, enabled);
@@ -206,15 +200,13 @@ function useHub(session: DataScope | undefined, enabled: boolean, workspaces: Sc
   const option = range.options.find(row => row.key === picked) ?? range.options.find(row => row.profile === home) ?? range.option;
   const profile = option?.profile;
   // Renewed with every index read, as useScope's own.
-  const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]); // eslint-disable-line react-hooks/exhaustive-deps
+  const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]);
   const waits = range.status.kind === 'ready' && !home && !stateKnown;
   return { ...range, ...waits && { status: { kind: 'loading' } }, option, params: params as Scope['params'], selectOption: setPicked };
 }
 
 /**
- * The messages panel: 团队 (one AIHub's conversations, contacts, projects and groups) and Agent (what the owner's agents
- * dealt with, on this host and at every AIHub). The head is one row: the tabs with their unread counts, 团队's AIHub, 刷新
- * and ×. Both tabs stay mounted, so each keeps its draft, what it has open and its unread count while the other shows; the
+ * Both tabs stay mounted, so each keeps its draft, what it has open and its unread count while the other shows; the
  * team inbox remounts per AIHub.
  */
 export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ...props }: Props) {
@@ -240,15 +232,14 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
     observer.observe(panel.current!);
     return () => observer.disconnect();
   }, []);
-  // A phone's width, as the styles have it; the panel changes its own with it, which renders this again.
+  // The styles' phone width; the panel's own width changes with it, which renders this again.
   const phone = window.innerWidth <= 700;
   const min = Math.min(phone ? 88 : 106, Math.floor(room * .4));
   const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
   const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
-  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px); a phone's chat needs the room.
+  // A phone's chat needs the room.
   const list = { min, max, width: clampWidth(contactsWidth ?? (phone ? 104 : Math.min(210, Math.max(106, room * .36)))) };
 
-  // A round's row says more than a contact's: it opens wider.
   const agentWidth = Math.max(list.width, clampWidth(Math.min(250, room * .45)));
 
   const tabs: { key: typeof tab; label: string; count: number }[] = [{ key: 'team', label: '团队', count: blocked ? 0 : teamUnread },
@@ -293,11 +284,11 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
-  // What a session wrote into a message box, as it was put there: its draft's ID says so when the text goes out.
+  // Its draft's ID goes out with the text while the box still holds it.
   const [filled, setFilled] = useState(() => new Map<string, { id: string; text: string }>());
   const boxes = useRef(drafts);
   boxes.current = drafts;
-  /** Each text a box held while it was a session's: an undo that brings one back brings its mark back. */
+  /** An undo that brings one of these back brings the box's mark back. */
   const held = useRef(new Map<string, { fill: { id: string; text: string }; texts: Set<string> }>());
   const chatImages = useChatImages(listing?.imagesUnavailable);
   const picker = useRef<HTMLButtonElement>(null);
@@ -313,16 +304,14 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const [replying, setReplying] = useState<Message>();
-  /** The messages picked for 「@AI」, while the owner picks. */
   const [picked, setPicked] = useState<ReadonlySet<string>>();
   const [membersShown, setMembersShown] = useState(false);
-  // Whether the removal's confirmation is still on screen: closing it never waits for the delete.
+  // Closing the confirmation never waits for the delete.
   const removalShown = useRef(removal);
   removalShown.current = removal;
   const closed = useClosed();
   const stream = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  /** Set by whoever leaves the picking for the message box. */
   const toBox = useRef(false);
   const composer = useCallback((node: HTMLTextAreaElement | null) => {
     box.current = node;
@@ -387,8 +376,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     return () => controller.abort();
   }, [params, refresh]);
 
-  // As the AIHub page does: every 15 s while the page is visible (and at once when it shows again) the list and the
-  // open conversation are read again in place; a failed list read keeps what is shown, the next one tries again.
+  // A failed list read keeps what is shown; the next one tries again.
   const [poll, setPoll] = useState(0);
   usePoll(() => { if (!sendRequest.current) setPoll(value => value + 1); }, 15_000, [], false);
   useEffect(() => {
@@ -396,9 +384,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     const controller = new AbortController();
     void readListing(params, controller.signal).then(next => { if (!controller.signal.aborted) setListing(next); }, () => undefined);
     return () => controller.abort();
-  }, [poll]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [poll]);
 
-  // Reconcile a newly indexed direct conversation with a draft for a contact with no conversation yet.
+  // A contact without a conversation may hold a draft: it moves to the conversation the index now names.
   useLayoutEffect(() => {
     if (!listing || listing.unavailable !== undefined) return;
     setBindings(current => {
@@ -413,7 +401,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     });
   }, [listing, drafts, chatImages.pending]);
 
-  /** A group that is gone, or that the owner left, leaves the list at once; the next refresh agrees with the server. */
+  /** At once; the next refresh agrees with the server. */
   function dropGroup(groupId: string, name: string, text = goneText(name)) {
     setListing(current => current && { ...current, conversations: current.conversations.filter(row => row.id !== groupId) });
     setSelected(current => current === (bindings.get(groupId) ?? threadKey(groupId)) ? undefined : current);
@@ -445,7 +433,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       if (controller.signal.aborted) return;
       setHistories(current => withEntry(current, id, messages));
       setUnread(unread);
-      // The conversation is on screen: acknowledge what it shows. A failed acknowledgement keeps the server's count.
+      // A failed acknowledgement keeps the server's count.
       if (unread > 0 && newestSeq !== undefined) {
         void markRead(params, id, newestSeq, controller.signal).then(remaining => {
           if (!controller.signal.aborted) setUnread(remaining);
@@ -466,11 +454,11 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       else setDetailResult({ id, token: refresh, error: errorText(error) });
     });
     return () => controller.abort();
-  }, [open, refreshing, available, key, id, refresh, params, poll]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, refreshing, available, key, id, refresh, params, poll]);
 
   useEffect(() => () => sendRequest.current?.abort(), []);
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
-  // Whoever picks messages reads up in the chat.
+  // No jump to the end while the owner picks messages higher up.
   useStreamEnd(stream, open && id !== undefined ? messages.at(-1)?.id : undefined, picked !== undefined);
   const slugs = projects.map(project => escapeRegExp(project.name)).join('|');
   const named = useMemo(() => workItemPattern(slugs), [slugs]);
@@ -613,14 +601,13 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     return message.senderName || (sender ? row.conversation?.memberNames?.[sender] || contactNames.get(sender) || sender : '对方');
   }
 
-  /** What a message answers: who wrote it and how it starts; one that is not among the messages shown is only said to be earlier. */
+  /** One that is not among the messages shown is only said to be earlier. */
   function answered({ replyTo }: Message, row: Row) {
     if (replyTo === undefined) return null;
     const source = messages.find(message => message.id === replyTo);
     return <p className="team-messages-quoted">{source ? `${senderName(source, row)}：${excerpt(source.text)}` : '引用了更早的一条消息'}</p>;
   }
 
-  /** 「@AI」: hands messages of the open chat, in its order, to a session the shell lets the owner pick. */
   function askAI(anchor: HTMLElement, ids: ReadonlySet<string>, row: Row) {
     onAsk!({
       anchor,
@@ -666,7 +653,6 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     setPoll(value => value + 1);
   }
 
-  /** Leaves the open chat; its unsent words stay. */
   function leaveThread() {
     setRemoval(undefined);
     setReplying(undefined);
@@ -726,7 +712,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     }} onUnknown={reload} onCreated={(conversation, background) => {
       setListing(current => current && !current.conversations.some(row => row.id === conversation.id)
         ? { ...current, conversations: [...current.conversations, conversation] } : current);
-      // Made after its dialog closed: listed, while the panel stays on what the owner opened since.
+      // Made after its dialog closed: the panel stays on what the owner opened since.
       if (background) return;
       setCreating(false);
       setNotice(undefined);

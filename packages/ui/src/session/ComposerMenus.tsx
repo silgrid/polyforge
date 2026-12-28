@@ -1,7 +1,4 @@
-// The composer's two menus : 「/」 at the
-// start of the message lists the commands (the page's own, then the session's from the host), 「@」 after whitespace lists
-// the sessions this one can write to (this host's, then the other hosts') and the files below its working directory. One popup over the message box serves both: ↑↓ move, Tab and Enter
-// choose, Esc closes it until the token changes; a touch chooses by tapping.
+// 「/」 opens only at the start of the message, 「@」 after whitespace. Esc closes the popup until the token changes.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
 import type { SessionCommands } from '@polyforge/contract';
@@ -19,36 +16,31 @@ import { relativeTime } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
 import './composer-menu.css';
 
-/** How long a session's command list and file index are shown again without asking the host. */
 const fresh = 10_000;
 type Loaded<T> = { value?: T; error?: string; loading: boolean; at: number };
-/** How an option is chosen: Tab, Enter (a keyboard's), or a tap or click. */
+/** Enter is a keyboard's; 'tap' a click too. */
 type Choice = 'tab' | 'enter' | 'tap';
 const nothing = { loading: false, at: 0 };
-/** How many pages of rows each group of the 「@」 menu shows; 「…」 adds one. */
 const firstPages = { local: 1, others: 1, files: 1 };
 type AtGroup = keyof typeof firstPages;
-/** What an arrow key can stop on, by its key: rows that arrive above the marked one leave the mark on it. */
+/** Marked by its key: rows that arrive above the marked one leave the mark on it. */
 type Option = { key: string } & ({ command: PaletteCommand } | { file: FileEntry } | { mention: MentionRow } | { more: AtGroup });
 
 type Options = {
   transport: Transport; connectionKey: string; sessionId: string;
   draft: string;
-  /** The message box; the menus write into it as typing does, so its own undo steps back over a completion. */
+  /** The menus write into it as typing does, so its own undo steps back over a completion. */
   input: RefObject<HTMLTextAreaElement | null>;
-  /** The composer takes input (not a read-only or archived session). */
   enabled: boolean;
-  /** /new is offered. */
   canCreate: boolean;
-  /** On a phone Enter breaks the line (owner 2026-12-05): a tap chooses, Tab still does with a keyboard. */
+  /** On a phone Enter breaks the line: a tap chooses, Tab still does with a keyboard. */
   phone: boolean;
-  /** Runs one of the page's own commands, chosen with Enter or a tap (slash-commands.ts choiceRuns). */
   run: (name: BuiltinCommand['name']) => void;
-  /** Takes a session chosen with 「@」; without it the menu lists files only. */
+  /** Without it the menu lists files only. */
   mention?: (session: SessionMention) => void;
 };
 
-/** Replaces `start..end` of the message box as typing would, and leaves the caret `caret` characters into `text`. */
+/** `caret`: characters into `text`. */
 function write(box: HTMLTextAreaElement, start: number, end: number, text: string, caret = text.length) {
   box.focus();
   box.setSelectionRange(start, end);
@@ -79,7 +71,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (dismissed !== undefined && token !== dismissed) setDismissed(undefined);
   }, [token, dismissed]);
 
-  // The lists are read when their menu opens, and again once they are older than `fresh`.
   useEffect(() => {
     if (kind !== 'slash' || commands.loading || Date.now() - commands.at < fresh) return;
     setCommands(current => ({ ...current, loading: true }));
@@ -101,7 +92,6 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   const files = useMemo(() => kind === 'at' ? filterFileEntries(index.value?.entries ?? [], at?.query ?? '') : undefined,
     [kind, index.value, at?.query]);
   const sessions = useMentionSearch(sessionId, mention && kind === 'at' ? at?.query : undefined);
-  // Every word, and every opening, starts from each group's first rows.
   useEffect(() => setShown(firstPages), [token, kind]);
   const page = <T,>(group: AtGroup, rows: readonly T[], option: (row: T) => Option, next?: string): Option[] =>
     [...rows.slice(0, shown[group] * pageRows).map(option), ...(rows.length > shown[group] * pageRows || next ? [{ key: `more:${group}`, more: group }] : [])];
@@ -122,8 +112,8 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (first !== undefined) setActive({ token: token!, key: first });
   }, [first, token]);
 
-  // The popup is in the top layer (the dock under it scrolls and would clip it), as wide as the composer, its bottom on
-  // the composer's top, and never past the pane's top; the chosen row stays in view.
+  // In the top layer: the dock under it scrolls and would clip it. It never passes the pane's top, and the chosen row
+  // stays in view.
   useLayoutEffect(() => {
     const element = popup.current;
     const form = input.current?.closest('form');
@@ -179,7 +169,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     remember(box);
     mention?.(row);
   }
-  /** 「…」: the group's next page of rows, after the row the mark goes back to. */
+  /** The mark goes back to the group's last row, before the new page. */
   async function showMore(group: AtGroup) {
     const last = groups![group].at(-2);
     setShown(pages => ({ ...pages, [group]: pages[group] + 1 }));
@@ -193,7 +183,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     else void showMore(option.more);
   }
 
-  /** The message box's keys while a menu is open; true when the menu took the key. */
+  /** True when the menu took the key. */
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     // An input method composing text keeps its arrows, Enter and Tab.
     if (!kind || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return false;
@@ -217,8 +207,8 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   }
 
   /**
-   * Why this session takes no /compact — the host's `unavailable` (a butler session) — read now when the palette has not read the session's commands lately; undefined when it takes one or the
-   * host could not say.
+   * The host's `unavailable` (a butler session), read now when the palette has not read the session's commands lately;
+   * undefined when it takes /compact or the host could not say.
    */
   async function compactRefusal(): Promise<string | undefined> {
     if (commands.value && Date.now() - commands.at < fresh) return commands.value.unavailable;

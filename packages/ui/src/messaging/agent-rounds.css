@@ -1,7 +1,5 @@
-/* Agent, in 团队's two columns (team-messages.css): the groups of rounds, and the open round. */
 .agent-unfinished { flex: none; display: flex; align-items: center; gap: 7px; min-height: 36px; padding-inline: 8px; border-bottom: var(--hair) solid var(--line); }
 .agent-group + .agent-group { margin-top: 10px; }
-/* The head stays at the top while its rows scroll under it. */
 .agent-group > h3 { position: sticky; top: 0; z-index: 1; border-block: var(--hair) solid var(--line); background: var(--sub); }
 .agent-group > h3 > button { justify-content: start; gap: 8px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
 .agent-group > h3 > button::after { content: '▾' / ''; margin-inline-start: auto; color: var(--muted); font-weight: 400; }
@@ -38,7 +36,6 @@
 .agent-taking p { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .agent-taking div > div { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .agent-back.shell-button { display: none; }
-/* A phone shows the list, and in its place the round pressed in it. */
 @media (max-width: 700px) {
   .team-messages-columns.agent-columns { grid-template-columns: minmax(0, 1fr); }
   .agent-columns > * { grid-area: 1 / 1; }

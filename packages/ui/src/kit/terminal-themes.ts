@@ -4,10 +4,9 @@ import type { SettingsPreferences } from './shell-preferences.ts';
 import { themeScheme } from './ui/theme.ts';
 import type { Theme } from './ui/theme.ts';
 
-/** 设置 › 界面 › 终端 › 主题: a palette, or `follow`, which takes one by the page's own theme (terminalTheme below). */
+/** `follow` takes one by the page's own theme (terminalTheme below). */
 export type TerminalThemeChoice = NonNullable<SettingsPreferences['terminalTheme']>;
 export type TerminalPalette = Exclude<TerminalThemeChoice, 'follow'>;
-/** The colours every palette gives xterm: the screen's, the cursor's, the selection's and the 16 ANSI colours. */
 type Colors = Required<Pick<ITheme, 'foreground' | 'background' | 'cursor' | 'cursorAccent' | 'selectionBackground' | 'black' | 'red' |
   'green' | 'yellow' | 'blue' | 'magenta' | 'cyan' | 'white' | 'brightBlack' | 'brightRed' | 'brightGreen' | 'brightYellow' | 'brightBlue' |
   'brightMagenta' | 'brightCyan' | 'brightWhite'>> & Pick<ITheme, 'selectionForeground'>;
@@ -15,26 +14,28 @@ type Colors = Required<Pick<ITheme, 'foreground' | 'background' | 'cursor' | 'cu
 type Panel = { muted: string; line: string; button: string; buttonHover: string; buttonLine: string; buttonText: string };
 export type TerminalThemeSpec = { label: string; colors: Colors; panel?: Panel };
 
-/** The ANSI colours in xterm's order (ITheme), as the previews in 设置 draw them: the eight colours, then their bright ones. */
+/** In xterm's order (ITheme), as the previews in 设置 draw them. */
 export const ansiKeys = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white', 'brightBlack', 'brightRed', 'brightGreen',
   'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite'] as const satisfies readonly (keyof Colors)[];
 
 /**
- * The palettes, in 设置's order; NOTICE names each one's upstream, its copyright and its licence. 默认 is the terminal's
- * colours before there was a choice: its screen, cursor and selection, xterm's own ANSI colours (xterm.js ThemeService,
- * MIT) and cursor accent, and the panel's colours as they were in workspace-shell.css, so nothing changes for whoever
- * never picks one. The others are their upstream's terminal colours:
- * - One Dark: Binaryify/OneDark-Pro themes/OneDark-Pro.json (MIT), terminal.*; the cursor is its editorCursor.foreground.
+ * long-ok: each palette's source, its licence and where it departs from the source.
+ * In 设置's order; NOTICE names each one's upstream, its copyright and its licence.
+ * - 默认: xterm's own ANSI colours (xterm.js ThemeService, MIT) and cursor accent.
+ * - One Dark: Binaryify/OneDark-Pro themes/OneDark-Pro.json (MIT), terminal.*; the cursor is its
+ * editorCursor.foreground.
  * - Dracula: dracula/windows-terminal dracula.json (MIT).
  * - Nord: nordtheme/alacritty src/nord.yaml (MIT).
- * - Solarized Dark / Light: altercation/solarized (MIT), ANSI from xresources/solarized, the screen, cursor and selection
- *   from iterm2-colors-solarized (base03/base0 and base3/base00; the selection is base02/base2 under base1/base01).
- *   为可读性偏离上游: upstream's Dark brightBlack is base03 and Light's brightWhite base3, each its palette's background, so
- *   text in it did not show; Dark takes base01 (#586e75) and Light base1 (#93a1a1) instead.
- * - Gruvbox Dark: morhetz/gruvbox colors/gruvbox.vim (MIT/X11), its terminal_color_* and Visual (bg3) for the selection.
- * - Tokyo Night: folke/tokyonight.nvim extras/kitty/tokyonight_night.conf (the repository's LICENSE: Apache-2.0; the file's
- *   own header says MIT). Its values are recast here as an object: this table modifies that file's material.
- * - GitHub Light: primer/github-vscode-theme src/theme.js and src/colors.js (MIT), on @primer/primitives 7.10.0 (MIT) light.
+ * - Solarized Dark / Light: altercation/solarized (MIT), ANSI from xresources/solarized, the screen, cursor and
+ * selection from iterm2-colors-solarized (base03/base0 and base3/base00; the selection is base02/base2 under
+ * base1/base01). Upstream's Dark brightBlack is base03 and Light's brightWhite base3, each its palette's background, so
+ * text in it did not show: Dark takes base01 (#586e75) and Light base1 (#93a1a1) instead.
+ * - Gruvbox Dark: morhetz/gruvbox colors/gruvbox.vim (MIT/X11), its terminal_color_* and Visual (bg3) for the
+ * selection.
+ * - Tokyo Night: folke/tokyonight.nvim extras/kitty/tokyonight_night.conf (the repository's LICENSE: Apache-2.0; the
+ * file's own header says MIT). Its values are recast here as an object: this table modifies that file's material.
+ * - GitHub Light: primer/github-vscode-theme src/theme.js and src/colors.js (MIT), on @primer/primitives 7.10.0 (MIT)
+ * light.
  */
 export const terminalThemes: Readonly<Record<TerminalPalette, TerminalThemeSpec>> = {
   default: {
@@ -124,24 +125,20 @@ export const terminalThemes: Readonly<Record<TerminalPalette, TerminalThemeSpec>
   },
 };
 
-/** 设置's choices in order: 默认, 跟随界面, then the palettes. */
 export const terminalThemeChoices: readonly (readonly [TerminalThemeChoice, string])[] = [
   ['default', terminalThemes.default.label], ['follow', '跟随界面'],
   ...Object.entries(terminalThemes).filter(([key]) => key !== 'default').map(([key, spec]) => [key as TerminalPalette, spec.label] as const),
 ];
 
-/** 跟随界面: a light page (浅色, 雾青) takes GitHub Light, a dark one 默认. */
 export const followPalette = (page: Theme): TerminalPalette => themeScheme(page) === 'light' ? 'github-light' : 'default';
 
-/** The palette a choice shows on a page of theme `page`. */
 export function terminalTheme(choice: TerminalThemeChoice, page: Theme): TerminalThemeSpec {
   return terminalThemes[choice === 'follow' ? followPalette(page) : choice];
 }
 
 /**
- * The colours of the panel around the terminal (workspace-shell.css, app-shell.css): its screen's background and text, a
- * muted text for notes, a rule, the buttons, and the focus ring in the cursor's colour. A palette that names no panel
- * colours has them mixed from its text into its background.
+ * A palette that names no panel colours has them mixed from its text into its background; the focus ring is in the
+ * cursor's colour.
  */
 export function terminalPanelStyle({ colors, panel }: TerminalThemeSpec): CSSProperties {
   const mix = (percent: number) => `color-mix(in srgb, ${colors.foreground} ${percent}%, ${colors.background})`;

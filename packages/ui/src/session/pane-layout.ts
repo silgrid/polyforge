@@ -7,11 +7,10 @@ export const minPaneHeight = 230;
 
 export type Axis = 'columns' | 'rows';
 /**
- * A 网页 tab: a page of the host's preview origin in an iframe of the host page (WebTab.tsx). One per
- * `base` (preview-link.ts previewTarget): a dev server's port, `/preview/<port>`, or a static page's folder or file,
- * `/files/<workspace>/<name>`. Its id — `web:<port>`, `web:<base>` — never names a session (session ids are
- * [A-Za-z0-9_-]). `path` is the page's place under `base`, `title` its document's title or the base's name, `loads` how
- * often the owner opened an address in it again (each loads the page anew).
+ * One tab per `base` (preview-link.ts previewTarget): a dev server's port, `/preview/<port>`, or a static page's folder
+ * or file, `/files/<workspace>/<name>`. Its id — `web:<port>`, `web:<base>` — never names a session (session ids are
+ * [A-Za-z0-9_-]). `path` is under `base`; `loads` counts how often the owner opened an address in it again (each loads
+ * the page anew).
  */
 export type WebTab = { kind: 'web'; id: string; base: string; path: string; title: string; loads: number };
 export type Tab = Session | WebTab;
@@ -22,7 +21,7 @@ function validWebPath(base: string, path: string): boolean {
   const target = previewTarget(`${base}${path}`);
   return target?.base === base && target.path === path;
 }
-/** The tab a preview address opens in; undefined for one no tab shows. */
+/** Undefined for an address no tab shows. */
 export function webTab(address: string): WebTab | undefined {
   const target = previewTarget(address);
   return target && { kind: 'web', id: `web:${basePort(target.base) ?? target.base}`, ...target, title: baseName(target.base), loads: 0 };
@@ -31,24 +30,22 @@ export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
 export type PaneNode = Pane | Split;
 export type PaneLayout = { tree: PaneNode; selected: number; nextId: number; reveal: number };
-/** Before the tab now at `index` of `pane`; its number of tabs is the end. */
+/** Before the tab now at `index`; the pane's number of tabs is the end. */
 export type TabPlace = { pane: number; index: number };
 export type PaneAction =
   | { type: 'reset' }
   | { type: 'restore'; layout: PaneLayout }
   | { type: 'select'; pane: number }
-  /** `after`: a new tab goes right after that tab of the same pane (else last). */
+  /** `after`: right after that tab of the same pane, else last. */
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
   /**
-   * A 网页 tab's page moved (its path) or named itself (its title, kept when absent); the tab stays where it is. A path
-   * the page did not report itself (a reply's link to an open tab) moves the page there (WebTab.tsx); `reload` loads it
-   * anew even where it is.
+   * The page moved or named itself (`title`, kept when absent). A path the page did not report itself moves the page
+   * there (WebTab.tsx); `reload` loads it anew even where it is.
    */
   | { type: 'web-page'; id: string; path: string; title?: string; reload?: boolean }
-  /** Puts `row` in the place of the tab `id` and makes it active; without that tab it opens `row` in `pane`. */
+  /** Without the tab `id` it opens `row` in `pane`. */
   | { type: 'replace'; id: string; row: Session; pane: number }
   | { type: 'close-tab'; pane: number; id: string }
-  /** Takes the tab `id` out of its pane, as a close does, and puts it there, active. */
   | { type: 'move'; id: string } & TabPlace
   | { type: 'split'; pane: number; axis: Axis }
   | { type: 'merge'; pane: number }
@@ -62,10 +59,7 @@ export function listPanes(node: PaneNode): Pane[] {
   return node.kind === 'pane' ? [node] : [...listPanes(node.first), ...listPanes(node.second)];
 }
 
-/**
- * Where a step back (-1) or on (1) takes the tab at `index` of `pane`: past the pane's end into the near end of the one
- * beside it in `panes`, undefined when there is none.
- */
+/** Past the pane's end into the near end of the one beside it in `panes`, undefined when there is none. */
 export function tabStep(panes: Pane[], pane: number, index: number, step: -1 | 1): TabPlace | undefined {
   const at = panes.findIndex(item => item.id === pane);
   const to = step < 0 ? index - 1 : index + 2;
@@ -233,9 +227,8 @@ export function placePanes(tree: PaneNode, width: number, height: number, paneWi
   return items;
 }
 
-// A saved layout keeps session ids, each 网页 tab as its id and path — `web:<port><path>`, a static page's
-// `web:/files/<workspace>/…` — and each page tab as its id (an older page finds no session by those and skips them);
-// restoring maps the ids back to the current session list.
+// Tabs are saved as ids: a session's, a 网页 tab's `web:<port><path>` or `web:/files/<workspace>/…`. Restoring maps them
+// back to the current session list.
 export type SavedPaneNode =
   | { kind: 'pane'; id: number; tabs: string[]; active?: string }
   | { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: SavedPaneNode; second: SavedPaneNode };
@@ -251,7 +244,7 @@ export function savePaneLayout({ tree, selected, nextId }: PaneLayout): SavedPan
   return { tree: saveNode(tree), selected, nextId };
 }
 
-/** The 网页 tab a saved layout names; undefined for a session's id and for an address not in its resolved form. */
+/** Undefined for a session's id and for an address not in its resolved form. */
 function savedWebTab(id: string): WebTab | undefined {
   const [, port, files] = /^web:(?:([1-9][0-9]{0,4}\/.*)|(\/files\/.*))$/s.exec(id) ?? [];
   const address = port ? `/preview/${port}` : files;
@@ -261,7 +254,7 @@ function savedWebTab(id: string): WebTab | undefined {
 
 const validId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
-/** Rebuilds a stored layout. Sessions missing from `rows` are skipped; malformed input yields undefined. */
+/** Sessions missing from `rows` are skipped; malformed input yields undefined. */
 export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): PaneLayout | undefined {
   if (!saved || typeof saved !== 'object') return undefined;
   const { tree, selected, nextId } = saved as Record<string, unknown>;

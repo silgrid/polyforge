@@ -1,36 +1,31 @@
-// The files panel's editor (FileView, FileEditor): which text file it may edit, the open files' edits per session — kept
-// in the page while a tab, the session or the panel changes, so leaving one loses nothing — and the save
-// (PUT file-text, packages/files/src/files.ts) with its conflict check.
+// The open files' edits are kept in the page while a tab, the session or the panel changes, so leaving one loses
+// nothing. A save is PUT file-text (packages/files/src/files.ts) with a version check.
 import { useSyncExternalStore } from 'react';
 import { errorText } from '@polyforge/contract';
 import { fetchWithLogin } from '../kit/host-login.ts';
 
 export type LineEnding = 'lf' | 'crlf';
 
-/** What an edit starts from: the file's text with LF line breaks (a textarea's own), its version, its line ending. */
+/** `text` has LF line breaks (a textarea's own); `eol` is what the file had. */
 export type EditBase = { text: string; version: string; eol: LineEnding };
 
-/** The preview fields the editor reads (file-preview's reply). */
+/** The preview fields the editor reads. */
 export type PreviewText = { text: string; truncated: boolean; version?: string; writable?: boolean };
 
 /**
- * The file's line ending, or undefined when it mixes them (CRLF beside LF, a lone CR): a textarea turns every line
- * break into LF, so only a file with one kind is saved back as it was.
+ * Undefined for mixed endings: a textarea turns every line break into LF, so only a file with one kind is saved back as
+ * it was.
  */
 export function lineEnding(text: string): LineEnding | undefined {
   if (!text.includes('\r')) return 'lf';
   return /\r(?!\n)|(?<!\r)\n/.test(text) ? undefined : 'crlf';
 }
 
-/** The text a save writes: the editor's LF line breaks as the file had them. */
 export function fileText(text: string, eol: LineEnding): string {
   return eol === 'crlf' ? text.replaceAll('\n', '\r\n') : text;
 }
 
-/**
- * Where an edit of this preview starts, or why the file stays read-only (a sentence for the panel; null when the host
- * offers no edit at all — a reply without a version — and there is nothing to explain).
- */
+/** `readOnly`: the reason the panel shows; null when the host offers no edit at all (a reply without a version). */
 export function editBase(preview: PreviewText): EditBase | { readOnly: string | null } {
   if (preview.truncated) return { readOnly: '超过 256 KB 的文件只读。' };
   if (!preview.version) return { readOnly: null };
@@ -40,12 +35,12 @@ export function editBase(preview: PreviewText): EditBase | { readOnly: string | 
   return { text: eol === 'crlf' ? preview.text.replaceAll('\r\n', '\n') : preview.text, version: preview.version, eol };
 }
 
-/** How a save ended: the host's new version; the file changed since it was read (412); or why it failed. */
+/** 'changed': the host's version is not the one the edit started from (412). */
 export type SaveOutcome = { kind: 'saved'; version: string } | { kind: 'changed' } | { kind: 'failed'; message: string };
-/** One save: the file's whole new text, and the version it replaces, or `*` for whatever is there (「仍然覆盖」). */
+/** `version`: the one this save replaces, or `*` for whatever is there (「仍然覆盖」). */
 export type SaveSender = (sessionId: string, path: string, text: string, version: string) => Promise<SaveOutcome>;
 
-/** Why the host refused a save, in the page's language (the host's own words are English, except its Chinese refusals). */
+/** The host's own words are English, except its Chinese refusals. */
 export function saveFailure(status: number, error?: string): string {
   if (status === 401) return '主机登录已失效，请重新登录后再保存。';
   if (status === 403) return '主机不能改写此文件（无写入权限、有其他硬链接，或会话目录已不可用），未保存。';
@@ -57,7 +52,6 @@ export function saveFailure(status: number, error?: string): string {
   return `无法保存（HTTP ${status}）。`;
 }
 
-/** PUT file-text: the session file's new text against the version the editor read. */
 export const saveFileText: SaveSender = async (sessionId, path, text, version) => {
   let response: Response;
   try {
@@ -75,11 +69,7 @@ export const saveFileText: SaveSender = async (sessionId, path, text, version) =
   return { kind: 'saved', version: body.version };
 };
 
-/**
- * One open file's edit: `base` is the host's text as last read or saved, `text` the editor's. `saving` while a save
- * runs; `outcome` the last save's end until the next edit or save: 'saved', 'changed' (the file changed elsewhere:
- * 重新载入 or 仍然覆盖) or a failure's message.
- */
+/** `base` is the host's text as last read or saved. `outcome` stands until the next edit or save. */
 export type FileEdit = {
   base: EditBase;
   text: string;
@@ -94,12 +84,11 @@ export const isDirty = (edit: FileEdit | undefined) => Boolean(edit && edit.text
 const key = (sessionId: string, path: string) => `${sessionId}\n${path}`;
 const noPaths: readonly string[] = [];
 
-/** The open files' edits of every session in this page, and their saves (`send`: saveFileText; tests pass their own). */
 export function createFileEdits(send: SaveSender) {
   const edits = new Map<string, FileEdit>();
   const listeners = new Set<() => void>();
   let serial = 0;
-  // Per session, the dirty paths, rebuilt on change so a snapshot is stable between changes (useSyncExternalStore).
+  // Rebuilt on change only: useSyncExternalStore needs a stable snapshot between changes.
   let dirty = new Map<string, readonly string[]>();
   const changed = (id: string, path: string, edit: FileEdit | undefined) => {
     if (edit) edits.set(key(id, path), edit);
@@ -123,14 +112,11 @@ export function createFileEdits(send: SaveSender) {
       return () => { listeners.delete(listener); };
     },
     get: (id: string, path: string): FileEdit | undefined => edits.get(key(id, path)),
-    /** The paths of the session with unsaved changes, in the order they were opened. */
     dirtyPaths: (id: string): readonly string[] => dirty.get(id) ?? noPaths,
-    /** Whether any session in the page has unsaved changes (leaving the page asks first). */
     anyDirty: () => dirty.size > 0,
     /**
-     * A new read of the file (opened, its tab shown again, 刷新文件): an edit with unsaved changes stays as it is — its
-     * save still names the version it started from, so a change made elsewhere meanwhile comes back as 'changed' —
-     * any other starts again from the read.
+     * An edit with unsaved changes stays: its save still names the version it started from, so a change made elsewhere
+     * meanwhile comes back as 'changed'.
      */
     load(id: string, path: string, base: EditBase) {
       const edit = edits.get(key(id, path));
@@ -141,14 +127,10 @@ export function createFileEdits(send: SaveSender) {
       const edit = edits.get(key(id, path));
       if (edit && edit.text !== text) changed(id, path, { ...edit, text, outcome: undefined });
     },
-    /** Drops the file's edit, unsaved changes too (重新载入, 不保存, a closed tab). */
     discard(id: string, path: string) {
       if (edits.has(key(id, path))) changed(id, path, undefined);
     },
-    /**
-     * Saves the editor's text (a clean edit sends nothing) against the version it started from, or over whatever the
-     * file holds with `overwrite`. Typing meanwhile stays: the saved text becomes the base and the rest stays unsaved.
-     */
+    /** Typing meanwhile stays: the saved text becomes the base and the rest stays unsaved. */
     async save(id: string, path: string, { overwrite = false } = {}) {
       const edit = edits.get(key(id, path));
       if (!edit || edit.saving || !isDirty(edit)) return;
@@ -169,20 +151,17 @@ export function createFileEdits(send: SaveSender) {
 
 export type FileEdits = ReturnType<typeof createFileEdits>;
 
-/** The page's edits. */
 export const fileEdits = createFileEdits(saveFileText);
 
-/** A file's edit in `edits` (re-rendered on each change). */
 export function useFileEdit(id: string, path: string, edits: FileEdits = fileEdits): FileEdit | undefined {
   return useSyncExternalStore(edits.subscribe, () => edits.get(id, path), () => undefined);
 }
 
-/** A session's paths with unsaved changes (for the tabs' marks). */
 export function useDirtyPaths(id: string | undefined, edits: FileEdits = fileEdits): readonly string[] {
   return useSyncExternalStore(edits.subscribe, () => id ? edits.dirtyPaths(id) : noPaths, () => noPaths);
 }
 
-/** The indentation Tab inserts: a tab where the file indents with tabs (or must: Makefiles, Go), else spaces by the file's step (4 by default). */
+/** A tab where the file indents with tabs (or must: Makefiles, Go), else spaces by the file's step (4 by default). */
 export function indentUnit(text: string, path: string): string {
   const name = path.split('/').pop()?.toLowerCase() ?? '';
   let tabs = 0;
@@ -203,15 +182,9 @@ export function indentUnit(text: string, path: string): string {
   return ' '.repeat(step);
 }
 
-/** A replacement of `value` from `from` to `to` by `text`, then the selection `start`–`end`. */
 export type Replacement = { from: number; to: number; text: string; start: number; end: number };
 
-/**
- * Tab and Shift+Tab in the editor, as VS Code: Tab with a caret or within one line puts `unit` in place of the
- * selection; Tab across lines indents each non-empty line; Shift+Tab takes one level off each line it touches (a tab,
- * or up to the unit's width of spaces). Undefined when nothing changes. A selection that ends at a line's start leaves
- * that line alone.
- */
+/** As VS Code. Undefined when nothing changes. A selection that ends at a line's start leaves that line alone. */
 export function indentSelection(value: string, start: number, end: number, unit: string, outdent: boolean): Replacement | undefined {
   const multiline = value.slice(start, end).includes('\n');
   if (!outdent && !multiline) return { from: start, to: end, text: unit, start: start + unit.length, end: start + unit.length };

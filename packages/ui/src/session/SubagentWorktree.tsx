@@ -8,9 +8,8 @@ import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
 /**
- * The git worktree of a Pi sub-agent started with `isolation: "worktree"` (pi-extensions/PROTOCOL.md §11): its branch,
- * path and state, what it holds now (read from the host), and 「移除 worktree」 (asked twice) once the agent ended and
- * kept it. Shown in the sub-agent's detail drawer and on its card.
+ * For a Pi sub-agent started with `isolation: "worktree"` (pi-extensions/PROTOCOL.md §11), in its detail drawer and on
+ * its card.
  */
 
 export type WorktreeActions = {
@@ -18,14 +17,13 @@ export type WorktreeActions = {
   remove(agentId: string): Promise<SubagentWorktreeState>;
 };
 
-/** The session's worktree calls, for the cards (SessionView provides them). */
+/** SessionView provides them. */
 export const WorktreeActionsContext = createContext<WorktreeActions | undefined>(undefined);
 
 const stateLabel = { active: '子 Agent 正在其中工作', kept: '已保留（有改动）', removed: '已移除' } as const;
 
 /**
- * `worktree`: as last reported (an event or the tool row); `running`: the agent still runs. The live state is read when
- * the panel is first seen (inside a closed card: when the card opens) and again once the agent ended.
+ * `worktree` is as last reported; the live state is read when the panel is first seen and again once the agent ended.
  */
 export function WorktreePanel({ worktree, running, read, remove }: {
   worktree: Pick<SubagentWorktree, 'path' | 'branch' | 'state'>;
@@ -111,7 +109,7 @@ export function WorktreePanel({ worktree, running, read, remove }: {
   </section>;
 }
 
-/** A card's worktree (its tool row names the agent): the session's calls from context, static without them. */
+/** Static without the session's calls from context. */
 export function CardWorktree({ worktree, running }: { worktree: SubagentWorktree; running: boolean }) {
   const actions = useContext(WorktreeActionsContext);
   const agentId = worktree.agentId;

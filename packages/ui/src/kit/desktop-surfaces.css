@@ -1,10 +1,8 @@
-/* Desktop surfaces shared by every feature: dialog, menu, toast, button, field, select and overlay focus rings
-   (split-prototype desktop-surfaces.css, index.html:13-20). Tokens live in style.css. Rules here do not depend
-   on load order against style.css: element rules agree on values, class rules outrank element rules. */
+/* Rules here do not depend on load order against style.css: element rules agree on values, class rules outrank
+   element rules. */
 
 .desktop-icon { width: 18px; height: 18px; flex: none; }
 
-/* Buttons: regular 30px/13px, small 28px/12px, radius 8. */
 .desktop-button {
   display: inline-flex;
   flex: none;
@@ -39,7 +37,6 @@
   border-color: color-mix(in srgb, var(--red) 86%, var(--text));
   background: color-mix(in srgb, var(--red) 86%, var(--text));
 }
-/* Pressed feedback: every kind deepens and sinks 1px for 100ms; disabled/aria-disabled never do. */
 .desktop-button:not(:disabled, [aria-disabled='true']):active { transform: translateY(1px); }
 .desktop-button:is([data-kind='secondary'], [data-kind='plain'], [data-kind='icon']):where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false']), [aria-selected='true'])):not(:disabled, [aria-disabled='true']):active {
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
@@ -54,7 +51,7 @@
   border-color: color-mix(in srgb, var(--red) 82%, black 18%);
   background: color-mix(in srgb, var(--red) 82%, black 18%);
 }
-/* Busy: the label holds the button's width invisibly (and keeps its accessible name) under a centred CSS spinner. */
+/* The label holds the button's width invisibly (and keeps its accessible name) under the spinner. */
 .desktop-button[data-busy='true'] { position: relative; }
 .desktop-button-busy-content { display: inline-flex; align-items: center; gap: inherit; opacity: 0; }
 .desktop-button-spinner {
@@ -76,7 +73,6 @@
   .desktop-button-spinner { animation-duration: 2.4s; }
 }
 
-/* Dialogs: fixed head and footer bands, one scrolling body (desktop-surfaces.css:15-84); text at the design's 1.55. */
 .desktop-dialog {
   width: min(460px, calc(100% - 24px));
   max-width: none;
@@ -89,7 +85,7 @@
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-dialog-shadow);
-  /* The body's 14px/1.55 (index.html body), set here so a dialog mounted in a 13px panel or the settings looks the same. */
+  /* Set here so a dialog mounted in a 13px panel or the settings looks the same. */
   font-size: calc(14px * var(--pf-ui-scale, 1));
   line-height: 1.55;
   overflow-wrap: anywhere;
@@ -105,7 +101,7 @@
   padding: 6px 12px;
   background: var(--sub);
 }
-/* The title bar 10% lower than the footer (41 → 37px with its 28px ×); a phone keeps its height. */
+/* The title bar is lower than the footer; a phone keeps its height. */
 .desktop-dialog-head { justify-content: space-between; padding-block: 4px; border-bottom: var(--hair) solid var(--line); }
 @media (max-width: 700px) and (pointer: coarse) { .desktop-dialog-head { padding-block: 6px; } }
 .desktop-dialog-head h2 { min-width: 0; margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); line-height: 1.4; overflow-wrap: anywhere; }
@@ -121,7 +117,6 @@
   overscroll-behavior: contain;
 }
 .desktop-dialog-message { white-space: pre-wrap; }
-/* A tab bar (settings/ui.tsx PageTabs), in 设置 and in a dialog: a line under the tabs, the shown one's in blue. */
 .desktop-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: var(--hair) solid var(--line); }
 .desktop-dialog-body > .desktop-tabs { margin: -6px 0 2px; }
 .desktop-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
@@ -130,7 +125,6 @@
 .desktop-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: var(--pf-ui-bold); }
 .desktop-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .desktop-tabs [role='tab']:disabled { opacity: .55; cursor: default; }
-/* A confirmed action's dialog (ui/ConfirmAction.tsx): its points, anything more, and a failure that stays in it. */
 .desktop-confirm { display: grid; gap: 8px; white-space: normal; }
 .desktop-confirm > p { margin: 0; }
 .desktop-confirm-points { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
@@ -138,9 +132,9 @@
 .desktop-confirm-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; row-gap: max(5px, var(--phone-tap) - var(--phone-button)); border-top: var(--hair) solid var(--line); }
 .desktop-dialog-footer .desktop-button { min-height: calc(28px * var(--pf-ui-scale, 1)); padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* A phone's buttons: the painted box is --phone-button, and ::before reaches over it, above and below, to --phone-tap
-   (an icon button's to the sides too); a box as tall as that needs none. Where buttons wrap, the rows stand
-   --phone-tap less --phone-button apart, so that two reaches do not meet. */
+/* A phone's painted box is --phone-button tall, and ::before reaches over it, above and below, to --phone-tap (an
+   icon button's to the sides too). Where buttons wrap, the rows stand --phone-tap less --phone-button apart, so
+   that two reaches do not meet. */
 @media (max-width: 700px) and (pointer: coarse) {
   .desktop-button, .desktop-button[data-size='small'], .desktop-dialog-footer .desktop-button { min-height: var(--phone-button); padding-inline: 12px; }
   .desktop-button[data-kind='primary'] { padding-inline: 14px; }
@@ -159,14 +153,12 @@
   :where(.desktop-button[data-kind='icon'], .run-icon-button, .run-step-popover-close, .run-flyout-close, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-add-row-more, .pf-quota-login)::before {
     inset-inline: min(0px, (100% - var(--phone-tap)) / 2); }
 }
-/* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never
-   reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself no-drag
-   (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows (12px from the top;
-   the body starts below them). So a modal dialog's head band — these and Settings' (.pf-settings-head) — is no-drag.
-   Not the dialog itself: Electron then frees the whole window, and the rows beside a dialog do not move it. */
+/* In the Mac app's inset title bar (app-shell.css) the toolbar and brand rows move the window, and a press there
+   never reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself
+   no-drag (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows. Not
+   the dialog itself: Electron then frees the whole window, and the rows beside a dialog do not move it. */
 dialog:modal > header { -webkit-app-region: no-drag; }
 
-/* Fields: 12px label, 30px controls, radius 8 (desktop-surfaces.css:67-73, index.html:18). */
 .desktop-field, .desktop-field > label { display: grid; gap: 4px; min-width: 0; }
 .desktop-field-label { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .desktop-field :is(input:not([type='checkbox'], [type='radio']), textarea, select) {
@@ -180,25 +172,21 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-field textarea { resize: vertical; }
 .desktop-field-hint { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-field-error { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* An action's slow sentence and kept failure beside its button (useAction/ActionFeedback). */
 .desktop-action-feedback { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0;
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-action-feedback-slow { color: var(--muted); }
 .desktop-action-feedback-error { color: var(--red); overflow-wrap: anywhere; }
-/* A form-level error, e.g. the workstation refused the submit (index.html:18 .form-error); pf's reasons keep their lines. */
+/* pf's reasons keep their lines. */
 .desktop-form-error { margin: 0; padding: 8px 9px; border-radius: var(--r12); background: var(--red-bg); color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); white-space: pre-wrap; }
-/* ErrorDetail: the sentence keeps the caller's colour; the raw reason folds under 「详情」 in muted text. */
 .desktop-error { display: grid; gap: 4px; min-width: 0; }
 .desktop-error > p { margin: 0; }
 .desktop-error-detail { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-error-detail > summary { width: max-content; cursor: pointer; }
 .desktop-error-detail > pre { margin: 4px 0 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* 「复制」 under the reason: a text button in the detail's own grey, its result beside it. */
 .desktop-error-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
 .desktop-error-copy > button { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; cursor: pointer; }
 .desktop-error-copy > button:hover { text-decoration: underline; }
 
-/* Empty and unavailable states of a data page: a bordered card, centred icon tile, title, muted explanation, actions. */
 .desktop-empty {
   display: grid;
   justify-items: center;
@@ -222,11 +210,10 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-empty-text[role='alert'] { color: var(--red); }
 .desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
-/* A dialog's bands are chrome, out of a selection; the dialog body stays copyable. */
+/* The dialog body stays copyable. */
 .desktop-dialog-head, .desktop-dialog-footer { user-select: none; }
 
-/* Toast: bottom right, menu radius and shadow, 12px (desktop-surfaces.css:88-93,188; index.html:20). Its host
-   .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
+/* The host .desktop-toast-host stays rendered (empty, no box), so the live region exists before a message arrives. */
 .desktop-toast {
   position: fixed;
   inset: auto 18px calc(17px + var(--pf-keyboard-inset, 0px)) auto;
@@ -244,23 +231,22 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 }
 .desktop-toast[data-tone='error'] { color: var(--red); }
 
-/* A select opens the platform's picker and shows no arrow, on a phone too (owner 2026-12-24); it tints under the pointer. */
+/* It opens the platform's picker and shows no arrow. */
 select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: var(--r8); line-height: normal; appearance: none; text-overflow: ellipsis; }
 select:hover:not(:disabled) { background-color: var(--hover); }
 
-/* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */
+/* Elsewhere style.css offsets the focus ring 3px; an overlay or a menu would clip it. */
 :is(.desktop-dialog, [role='menu'], [role='listbox'], [popover]) :is(button, summary):focus-visible { outline-offset: -2px; }
 
-/* What slides with the Android app's keyboard (mobile-shell.ts) is ready to: a part that first becomes movable as the
+/* Set before the slide with the Android app's keyboard (mobile-shell.ts): a part that first becomes movable as the
    slide starts, and stops being so at its end, lays a long session out once more each time. */
 html[data-shell='android'] [data-keyboard-slide] [data-slide] { will-change: translate; }
 
-/* Sliding with the keyboard (mobile-shell.ts), the composer passes over the messages: they show neither through it nor
-   under it. */
+/* Sliding with the keyboard, the composer passes over the messages: they show neither through it nor under it. */
 [data-sliding] [data-slide='input'] { background: var(--surface); box-shadow: 0 100vh 0 100vh var(--surface); }
 
-/* A soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts; 0 elsewhere): a dialog centres in the
-   part above it and keeps its fields in view. */
+/* A dialog centres in the part of the page a soft keyboard leaves (--pf-keyboard-inset, mobile-shell.ts; 0
+   elsewhere). */
 .desktop-dialog[open] {
   inset-block-end: var(--pf-keyboard-inset, 0px);
   max-height: calc(100dvh - 24px - var(--pf-keyboard-inset, 0px) - env(safe-area-inset-top, 0px) - var(--pf-safe-bottom));

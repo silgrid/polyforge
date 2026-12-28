@@ -1,14 +1,12 @@
-// The words of a round of agent letters: who is on its sides, how it stands, and what a session that takes it over reads.
 import type { AgentParty, AgentRound, AgentRoundLetter, AgentRoundState } from '@polyforge/contract';
 
 export const roundStates: Record<AgentRoundState, string> = {
   pending: '待处理', waiting: '没回', working: '处理中', answered: '已回', undelivered: '没送到', done: '办完了',
   drafted: '写好了，没发', unwritten: '没写出来', sent: '已发送',
 };
-/** The states that ask something of the owner. */
 export const asksOwner = (state?: AgentRoundState) => state === 'pending' || state === 'undelivered' || state === 'drafted';
 
-/** A side as a row names it; `letter`: as the head of a letter does. */
+/** `letter`: as the head of a letter names it. */
 export function partyName({ mine, person = '', chat, agent, name, workItem, host }: AgentParty, letter = false): string {
   if (chat !== undefined) return `和${chat}的聊天`;
   const whose = mine ? '' : `${person}的`;
@@ -19,16 +17,15 @@ export function partyName({ mine, person = '', chat, agent, name, workItem, host
 }
 export const roundParties = ({ from, to }: Pick<AgentRound, 'from' | 'to'>) => `${partyName(from)} → ${partyName(to)}`;
 
-/** The side 「打开会话」 goes to: whose turn it is, else the other, of those on this host. */
+/** Whose turn it is first, of the sides on this host. */
 export function openable({ from, to, state }: { from: AgentParty; to: AgentParty; state?: AgentRoundState }): AgentParty | undefined {
   const sides = state === 'waiting' || state === 'working' ? [to, from] : [from, to];
   return sides.find(side => side.session) ?? sides.find(side => side.mine && side.wi);
 }
 
-/** A round nobody took, with all its letters; `onTaken` hears which session it is given to. */
 export type TakenRound = { round: Pick<AgentRound, 'from' | 'profile' | 'lastId'>; letters: AgentRoundLetter[]; onTaken: (session: string) => void };
 const nameChars = 20;
-/** A session's name where there is little room: one nobody named goes by its first message. */
+/** A session nobody named goes by its first message, which is long. */
 export const shortName = (name: string) => Array.from(name).length > nameChars ? `${Array.from(name).slice(0, nameChars).join('')}…` : name;
 
 /** What goes into the message box of the session that takes a round over; the owner adds `wish`, or a word, and sends it. */

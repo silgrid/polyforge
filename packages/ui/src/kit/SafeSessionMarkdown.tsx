@@ -20,7 +20,7 @@ import { remarkWorkRefs } from './work-ref.ts';
 import './code-highlight.css';
 import './session-markdown.css';
 
-// Match pi-web's limit for running the Markdown pipeline on large messages.
+// Past this the Markdown pipeline is too slow: the message shows as plain text.
 const MAX_MARKDOWN_CHARS = 100_000;
 // A preview path in a reply's text is a link too (preview-link.ts).
 const remarkPlugins = [remarkGfm, remarkPreviewLinks];
@@ -52,29 +52,27 @@ const nodeText = (node: ElementContent): string => node.type === 'text' ? node.v
 
 
 /**
- * Where a text's work-item references (work-ref.ts) open on the work page: given there (a bare `#N` naming `project`'s)
- * and around the sessions (only `project#N`); the chat gives a pattern of its own (`named`). Elsewhere they stay text.
+ * `project`: what a bare `#N` names; around the sessions there is none, and only `project#N` is a reference. `named`:
+ * the chat's own pattern. Without a provider references stay text.
  */
 export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void } | undefined>(undefined);
 
-/** A reference the work-ref plugin marked: a link-styled button that opens the work item on the work page. */
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
   const refs = useContext(WorkRefs);
   if (!refs) return <>{children}</>;
   return <button type="button" className="session-work-ref" title={`在工单页打开 ${reference}`} onClick={() => refs.open(reference)}>{children}</button>;
 }
 
-/** The session whose working directory a reply's relative image paths name; none outside a session's messages. */
+/** What a reply's relative image paths are read from; none outside a session's messages. */
 const ImageSession = createContext<string | undefined>(undefined);
-/** Inside a link the image is the link's: no zoom button within it (pi-web MarkdownBody's insideLink). */
+/** Inside a link the image is the link's: no zoom button within it. */
 const InsideLink = createContext(false);
 /** Off where another host's words stand: a preview address in them would open this host's port. */
 const Previews = createContext(true);
 
 /**
- * A reply's `![alt](src)`: a data image, or a picture in the session's directory read through its file route, shown
- * as pi-web shows one (MessageView) and zoomed on a click (ImageZoom.tsx). Anything else — a web address, an absolute
- * path, an image that does not load — stays the 「[图片]」 placeholder.
+ * Anything but a data image or a picture in the session's directory (a web address, an absolute path, an image that
+ * does not load) stays the 「[图片]」 placeholder.
  */
 function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
   const sessionId = useContext(ImageSession);
@@ -90,9 +88,8 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
 }
 
 /**
- * A reply's link: a web address opens in a new tab, followed in a session's reply by an icon that opens the workspace's
- * copy when it points to a repository's source file (FileLinkIcon); a file's path (file-link.ts) opens in the files panel
- * when the reply is a session's (FileLinks.tsx), else it stays text, as any other href does.
+ * A file's path opens in the files panel only in a session's reply (FileLinks.tsx); else it stays text, as any other
+ * href does.
  */
 function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const open = useFileLinkOpen();
@@ -109,10 +106,8 @@ function MarkdownLink({ href, title, children }: { href?: string; title?: string
 }
 
 /**
- * A preview address (preview-link.ts): the host's /preview/<port>/ or a static page — at its preview origin when the
- * host names one, else through the address the page uses. A plain click opens it in a 网页 tab (WebTab.tsx); with ⌘, Ctrl
- * or Shift, a middle click, and for a file no tab shows, in a page of its own. On a phone a port has no tab and keeps
- * the host's address: the Android app opens that one itself.
+ * At its preview origin when the host names one, else through the address the page uses. On a phone a port has no tab
+ * and keeps the host's address: the Android app opens that one itself.
  */
 function PreviewLink({ href, title, children }: { href: string; title?: string; children?: ReactNode }) {
   const openWebTab = useContext(OpenWebTabContext);
@@ -128,10 +123,7 @@ function PreviewLink({ href, title, children }: { href: string; title?: string; 
     }}>{children}</a>;
 }
 
-/**
- * Inline code (a fence is CodeBlock's): a preview address opens the preview; a file's path in a session's reply opens in
- * the files panel (file-link.ts).
- */
+/** A fence is CodeBlock's. */
 function InlineCode({ children }: { children?: ReactNode }) {
   const open = useFileLinkOpen();
   const insideLink = useContext(InsideLink);
@@ -143,9 +135,8 @@ function InlineCode({ children }: { children?: ReactNode }) {
 }
 
 /**
- * A fenced block as a card: its language and 复制 over the code, coloured by the language (code-highlight.ts); plain until
- * the grammar loads, and while the reply streams. A diagram's card (MarkdownDiagram.tsx) puts `actions` in the head
- * before 复制 and `note` over the code.
+ * Plain until the grammar loads, and while the reply streams. `actions` and `note` are a diagram's
+ * (MarkdownDiagram.tsx).
  */
 function CodeBlock({ code, language, highlight, actions, note }: {
   code: string; language?: string; highlight: boolean; actions?: ReactNode; note?: ReactNode;
@@ -177,7 +168,7 @@ function markdownComponents(highlight: boolean): Components {
       const classes = code.properties.className;
       const language = (Array.isArray(classes) ? classes : []).map(String).find(name => name.startsWith('language-'))?.slice(9);
       const text = nodeText(code);
-      // A settled reply's ```svg and ```mermaid fences are pictures; while it streams they stay code.
+      // While the reply streams a picture's fence stays code.
       const diagram = language?.toLowerCase();
       if (diagram !== 'svg' && diagram !== 'mermaid') return <CodeBlock code={text} language={language} highlight={highlight} />;
       return <MarkdownDiagram code={text} language={diagram} streaming={!highlight} source={({ actions, note }) =>
@@ -205,7 +196,7 @@ function RawMessage({ text }: { text: string }) {
   return <pre className="session-markdown-raw" tabIndex={0}>{text}</pre>;
 }
 
-// Even short messages can exceed the parser's stack with deeply nested markup.
+// Even a short message can exceed the parser's stack with deeply nested markup.
 class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
 
@@ -220,9 +211,8 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
 
 export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, asWritten = false, sessionId }: {
   text: string; streaming?: boolean;
-  /** A chat's text or a letter's (as-written.ts), its preview addresses no links. */
+  /** A chat's text or a letter's (as-written.ts): its preview addresses are no links. */
   asWritten?: boolean;
-  /** A session's message: its relative image paths name pictures in the session's working directory. */
   sessionId?: string;
 }) {
   const refs = useContext(WorkRefs);

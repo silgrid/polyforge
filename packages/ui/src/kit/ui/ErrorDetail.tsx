@@ -7,21 +7,20 @@ import '../desktop-surfaces.css';
 export type ErrorDetailProps = {
   /** One sentence: what happened and what to do. */
   children: ReactNode;
-  /** The workstation's or pf's own wording, folded under 「详情」; omitted or equal to the sentence shows no fold. */
+  /** The workstation's or pf's own wording; omitted or equal to the sentence shows no fold. */
   detail?: string;
   /** `alert` for a failure (default), `status` for a polite note, `note` for a reason beside a sentence that already announced it. */
   role?: 'alert' | 'status' | 'note';
   className?: string;
 };
 
-/** pf's or the host's own words a refusal carries beside its sentence, shown under 「详情」; empty without. */
+/** Empty without. */
 export const failureDetail = (failure: unknown) =>
   failure instanceof Error && 'detail' in failure && typeof failure.detail === 'string' ? failure.detail : '';
 
 /**
- * A failure shown in a page or dialog: a short sentence, the raw reason collapsed beneath it with 「复制」, which copies
- * the sentence and the reason (what the owner sends when asking why; the one way a failure's detail shows).
- * Beside it 「反馈这个问题」 opens the feedback dialog with both, where the page mounts one.
+ * 「复制」 copies the sentence and the reason: what the owner sends when asking why. 「反馈这个问题」 shows where the page mounts
+ * the feedback dialog.
  */
 export function ErrorDetail({ children, detail, role = 'alert', className }: ErrorDetailProps) {
   const extra = detail?.trim();

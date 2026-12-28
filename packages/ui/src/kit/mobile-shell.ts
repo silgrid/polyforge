@@ -1,15 +1,13 @@
-// The Android app's shell around this page (plan-android §2.2–§2.4): detection,
-// the back gesture's overlay stack and the soft keyboard. A Mac app and a browser are detected as no shell; the stack and
-// the keyboard inset then stay idle.
+// The phone app's shell around this page: detection, the back gesture's overlay stack and the soft keyboard. A Mac app
+// and a browser are no shell: the stack and the keyboard inset stay idle there.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PageBridge } from './page-bridge.ts';
 
-/** The phone app this page may run in. */
 export type ShellPlatform = 'android';
 
 /**
- * Appended to the WebView's user agent by the phone app — Android `settings.userAgentString += " PolyforgeAndroid/<v>"`:
- * the fallback when the bridge did not arrive (a WebView without document-start scripts).
+ * Appended to the WebView's user agent by the phone app: the fallback when the bridge did not arrive (a WebView without
+ * document-start scripts).
  */
 export const shellUserAgentTokens = { android: 'PolyforgeAndroid/' } as const satisfies Record<ShellPlatform, string>;
 
@@ -25,20 +23,17 @@ export function shellPlatform(app: Bridge | undefined, userAgent: string): Shell
 
 let platform: ShellPlatform | undefined;
 /**
- * Which phone app this page runs in, undefined in a Mac app or a browser; fixed once installMobileShell ran. The host
- * menu lists the app's saved hosts (app-hosts.ts), and the side panel is chosen for the
- * visit only (App.tsx).
+ * Undefined in a Mac app or a browser; fixed once installMobileShell ran. The host menu lists the app's saved hosts
+ * (app-hosts.ts), and the side panel is chosen for the visit only (App.tsx).
  */
 export const phoneShell = () => platform;
 
-// ---- A phone ----
-
-/** The phone layout, as the stylesheets write it (jobs-pane.css, session-view.css …): a touch screen up to 700 px wide. */
+/** As the stylesheets write it (jobs-pane.css, session-view.css …). */
 const phoneLayout = '(max-width: 700px) and (pointer: coarse)';
 
 /**
- * A phone: the phone app, at any width (turned sideways too), or a browser at the phone layout. There Enter
- * only breaks the line in a message box, and its send button sends (owner 2026-12-05).
+ * The phone app at any width (turned sideways too), or a browser at the phone layout. There Enter only breaks the line
+ * in a message box, and its send button sends.
  */
 export const onPhone = (win: Window = window) => platform !== undefined || win.matchMedia(phoneLayout).matches;
 
@@ -48,26 +43,20 @@ function watchPhone(change: () => void) {
   return () => media.removeEventListener('change', change);
 }
 
-/** onPhone for a render: it follows the window across the phone layout's width. */
+/** onPhone for a render. */
 export const usePhone = () => useSyncExternalStore(watchPhone, () => onPhone(), () => false);
 
-/*
- * A phone keeps the main things (「移动端把主要的功能应用上就可以了」): sessions, the work
- * items and answering, team messages, hosts, memory, the terminal; files, 工作流 and AIHub (只看我的) read only. What
- * only a desktop has is not rendered on a phone at all — the drawer's workspace menu, the panes' split, a
- * file's editor, 「下次派发设置」, AIHub's ops view and its management, and 设置's desktop pages (settings/nav.tsx
- * desktopOnly) and rows. A link that still lands on one says this instead.
- */
+/* What only a desktop has is not rendered on a phone at all: the drawer's workspace menu, the panes' split, a
+   file's editor, 「下次派发设置」, AIHub's ops view and its management, and 设置's desktop pages (settings/nav.tsx
+   desktopOnly) and rows. A link that still lands on one says this instead. */
 export const desktopOnlyText = '请在电脑或平板上操作。';
 
-// ---- The back gesture's overlay stack ----
-
 /**
- * What a back press (Android's back button or gesture) closes, top first after the page's modal dialogs, popovers and menus (found in the DOM): the
- * navigation drawer (drawn over everything else), a level inside the right panel (the files panel's editor back to the
- * file, the file back to the tree), the right panel, a detail's 「返回列表」 (`[data-back-action]`, found in the DOM), a data page
- * (工单, 记忆) back to the conversations, a 网页 tab a link opened back to that link's session, and an open conversation
- * back to the session list.
+ * What a back press (Android's back button or gesture) closes, top first, after the page's modal dialogs, popovers and
+ * menus (found in the DOM): the navigation drawer (drawn over everything else), a level inside the right panel (the
+ * files panel's editor back to the file, the file back to the tree), the right panel, a detail's 「返回列表」
+ * (`[data-back-action]`, found in the DOM), a data page back to the conversations, a 网页 tab a link opened back to that
+ * link's session, and an open conversation back to the session list.
  */
 export type BackRank = 'drawer' | 'panel-level' | 'panel' | 'detail' | 'page' | 'session';
 const ranks: readonly BackRank[] = ['drawer', 'panel-level', 'panel', 'detail', 'page', 'session'];
@@ -86,7 +75,6 @@ export function registerBackLayer(rank: BackRank, close: () => boolean | void) {
   };
 }
 
-/** The layers in the order a back press tries them. */
 export function backOrder(list: readonly BackLayer[]) {
   return list.map((layer, at) => ({ layer, at }))
     .sort((a, b) => ranks.indexOf(a.layer.rank) - ranks.indexOf(b.layer.rank) || b.at - a.at)
@@ -162,7 +150,6 @@ function closeMenu(doc: Document) {
   return false;
 }
 
-/** A visible 「返回列表」 of a list → detail page (work items, memory), the last one in the page. */
 function closeDetail(doc: Document) {
   const back = [...doc.querySelectorAll<HTMLElement>('[data-back-action]')].filter(shown).at(-1);
   if (!back) return false;
@@ -179,16 +166,14 @@ function historyBack(win: Window) {
 }
 
 /**
- * One back press, as Esc would close things: dialog → popover → menu → drawer → a level in the right panel → right panel → detail → page →
- * conversation → this origin's history. False: nothing left, the app goes on (its host list or the background).
+ * As Esc would close things: dialog → popover → menu → drawer → a level in the right panel → right panel → detail →
+ * page → conversation → this origin's history. False: nothing left, the app goes on (its host list or the background).
  */
 export function handleBack(doc: Document = document, win: Window = window) {
   return closeDialog(doc) || closePopover(doc) || closeMenu(doc)
     || closeLayers(layers, 'drawer', 'detail') || closeDetail(doc) || closeLayers(layers, 'page')
     || historyBack(win);
 }
-
-// ---- The soft keyboard ----
 
 /**
  * How much of the layout viewport the soft keyboard covers. Zero where the browser shrinks the page for it (Chrome with
@@ -246,14 +231,15 @@ const slideMotion = 'translate 285ms cubic-bezier(0.2, 0, 0, 1)';
 const moved = (part: Element) => parseFloat(getComputedStyle(part).translate.split(' ')[1] ?? '0');
 
 /**
+ * long-ok: the slide's order and what each rule prevents.
  * The Android app's keyboard covers the page, and the app says its final height once, as it starts to move
  * (`onKeyboard`). What the field stands in slides along: a `data-keyboard-slide` block with one `data-slide="list"`
  * around its scrolling messages (moved itself, a scroller is painted from end to end), the other `data-slide` parts
- * going with the composer. The page is laid out once, at the taller size
- * of the two, before a closing slide and in the frame an opening one ends in, so no frame of the slide lays it out and
- * neither end jumps. That layout is written on the two elements it changes: a variable on the root restyles the whole
- * page, a long session's every message, so dialogs hear of the height there only once the slide is over. A field
- * elsewhere (设置, a dialog) is laid out at once and scrolled in.
+ * going with the composer.
+ * The page is laid out once, at the taller size of the two, before a closing slide and in the frame an opening one ends
+ * in, so no frame of the slide lays it out and neither end jumps. That layout is written on the two elements it
+ * changes: a variable on the root restyles the whole page, a long session's every message, so dialogs hear of the
+ * height there only once the slide is over. A field elsewhere (设置, a dialog) is laid out at once and scrolled in.
  */
 function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
   const reveal = watchField(win);

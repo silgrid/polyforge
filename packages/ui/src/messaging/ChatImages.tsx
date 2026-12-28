@@ -1,5 +1,3 @@
-// The images of the team chat: the ones that wait in each chat's message box with the button that picks them, and the ones
-// a message shows.
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { errorText, type ImageAttachment } from '@polyforge/contract';
 import { checkImageLimits, shrinkImage, type PreparedImage } from '../kit/image-attachments.ts';
@@ -10,7 +8,7 @@ import { at, request, type Message, type MessageImage, type Params } from './tea
 
 const none: readonly PreparedImage[] = [];
 
-/** The images each chat's box holds until they are sent; a reload forgets them. `unavailable`: why the AIHub takes none. */
+/** A reload forgets the pending images. `unavailable`: why the AIHub takes none. */
 export function useChatImages(unavailable: string | undefined) {
   const [pending, setPending] = useState<ReadonlyMap<string, readonly PreparedImage[]>>(() => new Map());
   // What is read of a file later joins what the box holds by then.
@@ -50,7 +48,6 @@ export function useChatImages(unavailable: string | undefined) {
   };
 }
 
-/** The button that picks images, and beside it why none can be, what is being done or what went wrong. */
 export function ImagePicker({ button, unavailable, reading, error, onPick }: {
   button: RefObject<HTMLButtonElement | null>; unavailable?: string; reading: boolean; error?: string; onPick: (files: File[]) => void;
 }) {
@@ -78,14 +75,14 @@ function Picture({ src, image, label }: { src: string; image: MessageImage; labe
     const again = new Image();
     again.onload = () => setFailed(false);
     again.src = src;
-  }, [image]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [image]);
   if (failed) return <span className="team-messages-image-note">图片打不开</span>;
   return <ImageZoom src={src} alt={label} name={`图片.${extensions[image.mime]}`} mime={image.mime as ImageAttachment['mimeType']}>
     <img src={src} alt={label} loading="lazy" decoding="async" onError={() => setFailed(true)} />
   </ImageZoom>;
 }
 
-/** A message's images, each in a frame of one height whether it is there yet or not. `onDeleted`: the owner's own, to be deleted. */
+/** Each frame has one height whether its image is there yet or not. `onDeleted`: only for the owner's own. */
 export function MessageImages({ message, params, onDeleted }: { message: Message; params: Params; onDeleted?: (image: string) => void }) {
   const [removal, setRemoval] = useState<{ id: string; busy?: true; error?: string }>();
   // Whether the confirmation is still on screen: closing it never waits for the delete.
@@ -93,7 +90,6 @@ export function MessageImages({ message, params, onDeleted }: { message: Message
   shown.current = removal;
   const closed = useClosed();
   const root = useRef<HTMLDivElement>(null);
-  /** The place of an image that goes with the focus in it. */
   const leaving = useRef<number>(undefined);
   useLayoutEffect(() => {
     const place = leaving.current === undefined ? undefined : root.current?.children[leaving.current];

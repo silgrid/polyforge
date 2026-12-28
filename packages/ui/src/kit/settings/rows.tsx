@@ -4,12 +4,7 @@ import { InlineGroup, useInlineGroup } from './inline.tsx';
 import { Button, Icon } from './ui.tsx';
 import './rows.css';
 
-/*
- * What a desktop's settings row opens under itself: a form on one line with its key and 「取消」, or the rest of what the
- * row's name stands for. The rows above it stay; it comes into view whole where it fits.
- */
-
-/** A ref for what opens in place: it scrolls into view, and again as its contents arrive. */
+/** It scrolls into view, and again as its contents arrive. */
 export function reveal(node: HTMLElement | null) {
   if (!node) return;
   const show = () => node.scrollIntoView({ block: 'nearest' });
@@ -19,13 +14,13 @@ export function reveal(node: HTMLElement | null) {
   return () => watch.disconnect();
 }
 
-/** The one row of a list that is open: `fold(id)` gives a FoldRow its state. */
+/** One row of a list is open at a time; `fold(id)` gives a FoldRow its state. */
 export function useFold() {
   const [shown, show] = useState<string>();
   return (id: string) => ({ open: shown === id, onToggle: () => show(shown === id ? undefined : id) });
 }
 
-/** A list's row: its name opens its values in place, under it (no children: nothing to open); `note` is a muted line under the name; `still`: what it opens keeps growing, so the list does not scroll to it. */
+/** No children: nothing to open. `still`: what it opens keeps growing, so the list does not scroll to it. */
 export function FoldRow({ name, note, control, still, open = false, onToggle, children, ...data }: {
   name: ReactNode; note?: ReactNode; control?: ReactNode; still?: boolean; open?: boolean; onToggle?: () => void; children?: ReactNode;
   role?: string; 'aria-label'?: string; 'data-status'?: string;
@@ -45,15 +40,14 @@ export const Under = ({ children, label }: { children: ReactNode; label?: string
   <div ref={reveal} className="pf-set-under" role={label && 'group'} aria-label={label}>{children}</div>;
 
 type FormProps<V extends Record<string, unknown>> = {
-  /** The form's starting draft. */
   values: V;
   validate?: (draft: V) => string | undefined;
   onSave: (draft: V) => void | Promise<void>;
-  /** The form's fields, with layout="bare" (a placeholder says what each is). */
+  /** With layout="bare" (a placeholder says what each is). */
   children: ReactNode;
 };
 
-/** The form; only Esc and 「取消」 close it (`onClose`), never the focus leaving it. */
+/** Only Esc and 「取消」 close it (`onClose`), never the focus leaving it. */
 export function RowForm<V extends Record<string, unknown>>({ label, submit, onClose, children, ...form }: FormProps<V> & {
   label: string; submit: string; onClose: () => void;
 }) {
@@ -72,10 +66,9 @@ function FormKeys({ submit, onCancel }: { submit: string; onCancel: () => void }
   </span>;
 }
 
-/** 「添加…」 as a list's last row: its form takes the row's place; closed, the row takes the focus back. */
+/** Its form takes the row's place; closed, the row takes the focus back. */
 export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = label, disabled, onSave, ...form }: FormProps<V> & {
   label: string;
-  /** The form's accessible name. */
   groupLabel?: string;
   disabled?: boolean;
 }) {
@@ -91,6 +84,6 @@ export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = 
     : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}>{label}</button></div>;
 }
 
-/** × at a list row's end; `label` says what goes. */
+/** `label` says what goes. */
 export const RemoveButton = ({ label, ...button }: { label: string; disabled?: boolean; onClick: () => void }) =>
   <Button size="small" kind="icon" icon={<Icon name="close" />} aria-label={label} title={label} {...button} />;

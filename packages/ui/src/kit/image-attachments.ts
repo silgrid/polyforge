@@ -1,10 +1,9 @@
-// The images a message carries, for the session's composer and the team chat: taking them from a paste, reading them and
-// their limits, and the chat's smaller copy of a large one. AttachmentList.tsx shows the pending ones.
+// For the session's composer and the team chat.
 import { messageImageLimits, type ImageAttachment } from '@polyforge/contract';
 
 export type AttachedImage = Pick<ImageAttachment, 'mimeType' | 'data'>;
 
-/** What one message carries: a session's prompt (packages/files/src/images.ts) and a chat message (AIHub) take the same. */
+/** A session's prompt (packages/files/src/images.ts) and a chat message (AIHub) take the same. */
 export const imageLimits = {
   ...messageImageLimits,
   text: '最多发送 4 张图片，单张不超过 2 MB，合计不超过 4 MB。',
@@ -12,21 +11,21 @@ export const imageLimits = {
 export const invalidImageText = '图片无效，请选择 PNG、JPEG、GIF 或 WebP。';
 const readFailed = '无法读取图片，请重试。';
 
-/** Throw imageLimits.text when adding `added` to `current` would break a limit. */
+/** Throws imageLimits.text when adding `added` to `current` would break a limit. */
 export function checkImageLimits(current: readonly { size: number }[], added: readonly { size: number }[]): void {
   const total = [...current, ...added].reduce((sum, image) => sum + image.size, 0);
   if (current.length + added.length > imageLimits.count || total > imageLimits.totalBytes
     || added.some(image => image.size > imageLimits.bytes)) throw new Error(imageLimits.text);
 }
 
-/** Capture clipboard files synchronously in the paste event. */
+/** Synchronously, in the paste event: the clipboard is empty after it. */
 export function pastedFiles(clipboard: DataTransfer): File[] {
   const files = Array.from(clipboard.files);
   if (files.length) return files;
   return Array.from(clipboard.items, item => item.kind === 'file' ? item.getAsFile() : null).filter(file => file !== null);
 }
 
-/** The image type the bytes themselves say, from their base64. */
+/** As the bytes themselves say, from their base64. */
 export function imageMime(data: string): ImageAttachment['mimeType'] | undefined {
   // Twelve decoded bytes cover all the signatures checked by the workstation.
   const header = atob(data.slice(0, 16));
@@ -52,7 +51,7 @@ export function readBase64(file: Blob): Promise<string> {
   });
 }
 
-/** An image ready to send; `size` counts the bytes `data` holds. */
+/** `size` counts the bytes `data` holds. */
 export type PreparedImage = AttachedImage & { size: number; name: string };
 
 // Above either, a picture is written again: small text in a screenshot still reads at this many pixels and this quality.
@@ -88,9 +87,9 @@ async function redraw(picture: ImageBitmap, scale: number): Promise<Blob> {
 }
 
 /**
- * The image as a chat sends it: a large one scaled down and written again, unless that makes the file larger; a GIF
- * (its frames) and a small one as they are. A format only this browser opens, such as HEIC, is always written again.
- * Throws the message to show when it cannot be sent; checkImageLimits() still judges the result.
+ * A large one is scaled down and written again, unless that makes the file larger; a GIF (its frames) and a small one
+ * stay as they are. A format only this browser opens, such as HEIC, is always written again. Throws the message to show
+ * when it cannot be sent; checkImageLimits() still judges the result.
  */
 export async function shrinkImage(file: File): Promise<PreparedImage> {
   const name = file.name || '粘贴的图片';

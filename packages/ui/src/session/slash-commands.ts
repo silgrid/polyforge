@@ -1,8 +1,6 @@
-// The composer's 「/」 palette : the page's own commands, the session's commands
-// the host lists (get_commands), and the palette's filter, ported from pi-web (components/ChatInput.tsx).
 import type { SessionCommand } from '@polyforge/contract';
 
-/** A command the page runs itself: /compact through the message (the host compacts), /model and /new in the page. */
+/** /compact goes as the message (the host compacts), /model and /new run in the page. */
 export type BuiltinCommand = { name: 'compact' | 'model' | 'new'; description: string; source: 'builtin' };
 export type PaletteCommand = SessionCommand | BuiltinCommand;
 type Source = PaletteCommand['source'];
@@ -18,34 +16,30 @@ const sourceLabels: Record<Source, string> = { builtin: '内置', extension: '�
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
 /**
- * The page's commands, then the session's; a session command named like one of the page's is the page's. `canCompact`
- * false: the host offers the session none of the Harness's commands (its `unavailable`: a butler
- * session), whose runtime refuses /compact too.
+ * A session command named like one of the page's is the page's. `canCompact` false: the host offers the session none of
+ * the harness's commands (its `unavailable`: a butler session), whose runtime refuses /compact too.
  */
 export function paletteCommands(session: readonly SessionCommand[], { canCreate, canCompact = true }: { canCreate: boolean; canCompact?: boolean }): PaletteCommand[] {
   const own = builtinCommands.filter(command => (command.name !== 'new' || canCreate) && (command.name !== 'compact' || canCompact));
   return [...own, ...session.filter(command => !own.some(builtin => builtin.name === command.name))];
 }
 
-/** The palette's query, lower-cased: the draft is one word after a slash at its very start. null: the palette is closed. */
+/** null: the palette is closed. */
 export function slashQuery(draft: string): string | null {
   return draft.startsWith('/') && !/\s/.test(draft.slice(1)) ? draft.slice(1).toLowerCase() : null;
 }
 
 /**
- * How choosing `command` from the palette acts on `draft`: Tab writes `/name ` into the box; Enter runs one of the page's
- * own only when the draft is that command typed out (pi-web's submitsSlashCommandOnEnter), so 「/」 then Enter runs
- * nothing; a tap runs /model and /new, and writes /compact into the box (it can take instructions, and cannot be undone).
+ * Tab writes `/name ` into the box. Enter runs one of the page's own only when the draft is that command typed out, so
+ * 「/」 then Enter runs nothing. A tap runs /model and /new but writes /compact into the box: it can take instructions,
+ * and cannot be undone.
  */
 export function choiceRuns(command: PaletteCommand, draft: string, how: 'tab' | 'enter' | 'tap'): boolean {
   if (command.source !== 'builtin') return false;
   return how === 'enter' ? draft.trim() === `/${command.name}` : how === 'tap' && command.name !== 'compact';
 }
 
-/**
- * A draft that is one of the page's commands among `available`, to run instead of sending: `/compact` with the rest as
- * its instructions, `/model` and `/new` alone.
- */
+/** /compact takes the rest as its instructions, /model and /new stand alone. */
 export function builtinDraft(draft: string, available: readonly PaletteCommand[]): { name: BuiltinCommand['name']; argument: string } | undefined {
   const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(draft.trim());
   const command = match && available.find(item => item.source === 'builtin' && item.name === match[1]);
@@ -54,8 +48,8 @@ export function builtinDraft(draft: string, available: readonly PaletteCommand[]
   return argument && command.name !== 'compact' ? undefined : { name: command.name, argument };
 }
 
-// Pi's TUI matches a skill by its bare name, so `/copy` finds `skill:copy-text` by prefix; the full `skill:<name>` still
-// matches a query that spells the prefix.
+// `/copy` finds `skill:copy-text` by prefix, as in Pi's TUI; the full `skill:<name>` still matches a query that spells
+// the prefix.
 function rank(command: PaletteCommand, query: string): number {
   const name = command.name.toLowerCase();
   const bare = command.source === 'skill' && name.startsWith('skill:') ? name.slice('skill:'.length) : name;
@@ -65,10 +59,7 @@ function rank(command: PaletteCommand, query: string): number {
   return 3;
 }
 
-/**
- * The palette's matches for a lower-cased query: by name (exact, prefix, substring), and by description only when no
- * name matches, so `/copy` does not list every skill whose description says "copy". Then by source and name.
- */
+/** By description only when no name matches, so `/copy` does not list every skill whose description says "copy". */
 export function filterCommands(commands: readonly PaletteCommand[], query: string): PaletteCommand[] {
   const ranked = commands.map(command => ({ command, rank: rank(command, query) }));
   const byName = ranked.filter(item => item.rank < 3);
@@ -77,7 +68,7 @@ export function filterCommands(commands: readonly PaletteCommand[], query: strin
     collator.compare(a.command.name, b.command.name)).map(item => item.command);
 }
 
-/** The matches by source, each with its place in `ordered`: the order the palette shows and the arrow keys walk. */
+/** The order the palette shows and the arrow keys walk. */
 export function groupCommands(commands: readonly PaletteCommand[]) {
   let index = 0;
   const groups = (Object.keys(sourceOrder) as Source[]).map(source => ({

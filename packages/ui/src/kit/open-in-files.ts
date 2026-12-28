@@ -1,15 +1,13 @@
-// 「在文件浏览器里打开」: one entry for the whole page. The App provides
-// it (OpenInFilesContext) around the conversations and the side panel; a caller hands it a session, a path and maybe a
-// line, and the files panel opens there: the tree unfolded down to the file, its tab shown, the line scrolled to and
-// marked. Nothing changes on screen until the host confirmed the path; a failure only comes back, in words the caller
-// may show.
+// 「在文件浏览器里打开」, provided by the App around the conversations and the side panel: the files panel opens at the path, the
+// tree unfolded down to the file, the line scrolled to and marked. Nothing changes on screen until the host confirmed
+// the path; a failure only comes back, in words the caller may show.
 import { createContext, useContext } from 'react';
 import { sessionFileDownloadUrl } from './file-download.ts';
 import { fetchWithLogin } from './host-login.ts';
 
 /**
- * Another registered workspace than the session's directory, where the host found a reply's file (FILELINK2,
- * file-link.ts): its place id — what the host's file routes take instead of a session's — its name and its folder.
+ * A registered workspace other than the session's directory, where the host found a reply's file (file-link.ts). `id`
+ * is its place id: what the host's file routes take instead of a session's.
  */
 export type FilesWorkspace = { id: string; name: string; path: string };
 
@@ -36,18 +34,15 @@ export type OpenInFiles = (request: OpenInFilesRequest) => Promise<OpenInFilesRe
 
 export const OpenInFilesContext = createContext<OpenInFiles | undefined>(undefined);
 
-/** The page's entry; undefined outside the App, where a path keeps its old behaviour. */
+/** Undefined outside the App, where a path stays text. */
 export function useOpenInFiles(): OpenInFiles | undefined {
   return useContext(OpenInFilesContext);
 }
 
-/**
- * What the App asks the files panel to show once the host confirmed it (App.tsx → FileExplorer.tsx); `place` is what
- * the panel reads: the session's id, or the workspace's place id.
- */
+/** `place`: the session's id, or the workspace's place id. */
 export type FileReveal = { place: string; path: string; kind: 'file' | 'directory'; line?: number; serial: number };
 
-// The host's path rules (packages/files/src/files.ts requestPath).
+// As the host's (packages/files/src/files.ts requestPath).
 const maxPathBytes = 4096;
 const maxPathDepth = 64;
 const validName = (name: string) => Boolean(name) && new TextEncoder().encode(name).byteLength <= 255 &&
@@ -89,7 +84,7 @@ export function sessionRelativePath(cwd: string, path: string): { path: string }
   return { path: relative };
 }
 
-/** What the host says about a path below a session's directory (or a workspace's folder, by its place id). */
+/** `sessionId`: or a workspace's place id. */
 export type PathProbe = (sessionId: string, path: string) =>
   Promise<{ kind: 'file' | 'directory' } | { status: number } | { network: true }>;
 
@@ -115,8 +110,8 @@ export const probeSessionPath: PathProbe = async (sessionId, path) => {
 };
 
 /**
- * A failure and its words (interface.md §3); `status` is the host's answer for `unavailable`, none when unreachable;
- * `workspace` the name of the workspace the path was to open in, not the session's directory.
+ * `status` is the host's answer for `unavailable`, none when unreachable; `workspace` the name of the workspace the
+ * path was to open in, when not the session's directory.
  */
 export function openInFilesFailure(reason: OpenInFilesFailure, path: string, status?: number, workspace?: string): OpenInFilesResult {
   const where = workspace === undefined ? '会话目录' : `工作空间 ${workspace} `;
@@ -131,7 +126,7 @@ export function openInFilesFailure(reason: OpenInFilesFailure, path: string, sta
   return { ok: false, reason, message };
 }
 
-/** The checks before anything shows: the session, the path's place (the session's directory or the workspace's folder), then the host. */
+/** Before anything shows. */
 export async function resolveOpenInFiles(request: OpenInFilesRequest, session: { id: string; cwd: string } | undefined,
   probe: PathProbe): Promise<OpenInFilesResult> {
   const { workspace } = request;
@@ -149,5 +144,4 @@ export async function resolveOpenInFiles(request: OpenInFilesRequest, session: {
   return failure('unavailable', found.status);
 }
 
-/** A target line, when the request names one. */
 export const targetLine = (line: unknown) => typeof line === 'number' && Number.isSafeInteger(line) && line > 0 ? line : undefined;

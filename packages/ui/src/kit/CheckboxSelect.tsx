@@ -2,19 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
 import './list-filters.css';
 
-// The list toolbars' controls (工单, 任务, 记忆, and the data views' scope): a multi-choice dropdown (CheckboxSelect), a
-// single-choice one (ChoiceSelect) and the search box that collapses to a magnifier in a narrow list column (ListSearch).
-
-/** A named selection the popover offers above the options, e.g. 全部 (every value). */
+/** Offered above the options, e.g. 全部 (every value). */
 export type CheckboxPreset = { label: string; values: readonly string[] };
 
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every(value => b.includes(value));
 
-/**
- * What both dropdowns share: a button that opens a popover of native inputs. Enter, Space or ↓ on the button opens it
- * with focus in it (`focusOnOpen` picks the input); ↑/↓ move between the inputs; Esc closes it and focus returns to the
- * button; focus or a press outside closes it.
- */
+/** What both dropdowns share. `focusOnOpen` picks the input a keyboard opening focuses. */
 function usePopover(selector: string, focusOnOpen: (inputs: HTMLInputElement[]) => HTMLInputElement | undefined) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -48,7 +41,7 @@ function usePopover(selector: string, focusOnOpen: (inputs: HTMLInputElement[]) 
       document.removeEventListener('focusin', focus, true);
       document.removeEventListener('keydown', key, true);
     };
-  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open]);
 
   function close() {
     setOpen(false);
@@ -64,12 +57,13 @@ function usePopover(selector: string, focusOnOpen: (inputs: HTMLInputElement[]) 
       }
     },
     onClick(event: MouseEvent) {
-      // A keyboard click (Enter, Space: detail 0) moves focus into the popover; a pointer click leaves it on the button.
+      // A keyboard click (Enter, Space) has detail 0 and moves focus into the popover; a pointer click leaves it on the
+      // button.
       focusFirst.current = event.detail === 0;
       setOpen(value => !value);
     },
   };
-  /** Esc and ↑/↓ in the popover; `more` handles any other key first and returns whether it did. */
+  /** `more` handles any other key first and returns whether it did. */
   function onPopupKey(event: KeyboardEvent, more?: (event: KeyboardEvent, list: HTMLInputElement[]) => boolean) {
     const list = inputs();
     if (more?.(event, list)) return;
@@ -87,21 +81,16 @@ function usePopover(selector: string, focusOnOpen: (inputs: HTMLInputElement[]) 
   return { open, root, popup, triggerProps, close, onPopupKey };
 }
 
-/**
- * A dropdown of checkboxes (multi-select): a button showing `summary` that opens a popover with the presets, then one
- * checkbox per option. At least one option stays selected (the last checked box, and a preset already in effect, are
- * disabled). Keyboard as usePopover; Enter or ↓ opens it on the first box that can change.
- */
+/** At least one option stays selected: the last checked box, and a preset already in effect, are disabled. */
 export function CheckboxSelect({ label, options, selected, onChange, summary, spoken = summary, presets = [], className }: {
-  /** The accessible name of the button (with `spoken`) and of the popover's group. */
   label: string;
   options: readonly string[];
   selected: readonly string[];
-  /** The new selection, in `options` order. */
+  /** In `options` order. */
   onChange: (values: string[]) => void;
   /** The button's face. */
   summary: string;
-  /** The selection as the button's accessible name says it, when the face is shorter (状态 for 全部状态). */
+  /** For the accessible name, when the face is shorter (状态 for 全部状态). */
   spoken?: string;
   presets?: readonly CheckboxPreset[];
   className?: string;
@@ -110,7 +99,7 @@ export function CheckboxSelect({ label, options, selected, onChange, summary, sp
   const { open, root, popup, triggerProps, onPopupKey } = usePopover('input[type="checkbox"]', list => list[0]);
   const change = (values: string[]) => {
     onChange(values);
-    // A box the change disables (the preset now in effect, the last one checked) drops focus: keep it in the popover.
+    // A box the change disables drops focus: keep it in the popover.
     requestAnimationFrame(() => {
       if (popup.current && !popup.current.contains(document.activeElement)) popup.current.focus();
     });
@@ -144,25 +133,19 @@ export function CheckboxSelect({ label, options, selected, onChange, summary, sp
   </div>;
 }
 
-/** One choice of a ChoiceSelect: `label` in the list, `title` its tooltip there. */
+/** `title`: its tooltip in the list. */
 export type Choice = { value: string; label: string; title?: string };
-/** Choices under a heading (`label`, e.g. a workspace's name); a group without one lists its choices bare. */
+/** A group without a `label` lists its choices bare. */
 export type ChoiceGroup = { key: string; label?: string; choices: readonly Choice[] };
 
-/**
- * A single-choice dropdown in the CheckboxSelect's popover: a button whose face (`summary`) may be shorter than the
- * choice it names (类型 for 全部类型, a project's name for its 「AIHub·项目」), and a popover of radio buttons, grouped
- * under headings when `groups` name them. Keyboard as usePopover; Enter or ↓ opens it on the selected choice, Space or
- * Enter picks the focused one and closes it, a letter moves to the next choice that starts with it.
- */
+/** `summary`, the button's face, may be shorter than the choice it names (类型 for 全部类型). */
 export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, title, disabled, className }: {
-  /** The accessible name of the button (with `spoken`) and of the popover's group. */
   label: string;
   groups: readonly ChoiceGroup[];
   value: string;
   onChange: (value: string) => void;
   summary: string;
-  /** The selection as the button's accessible name says it; the selected choice's label by default. */
+  /** For the accessible name; the selected choice's label by default. */
   spoken?: string;
   title?: string;
   disabled?: boolean;
@@ -202,7 +185,7 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
     return false;
   };
   const radio = (choice: Choice) => <label key={choice.value} className="checkbox-select-option" title={choice.title}>
-    {/* Picked on click (a press, or Space): a click on the checked one closes the popover too. */}
+    {/* On click, not change: a click on the checked one closes the popover too. */}
     <input type="radio" name={id} value={choice.value} checked={choice.value === value} readOnly onClick={() => choose(choice.value)} />
     <span className="choice-select-label">{choice.label}</span>
   </label>;
@@ -225,13 +208,11 @@ const editable = (target: EventTarget | null) => target instanceof HTMLElement &
   (target.isContentEditable || target.closest('input, textarea, select, [contenteditable]') !== null);
 
 /**
- * A list's search box. Where the list column is narrow (list-filters.css, by the toolbar's container width) it collapses
- * to a magnifier that is still the search box itself, so the keyboard and screen readers meet one control: a press or
- * focus opens it across the row, so does typing in it or 「/」 on the page (focus outside any field); Esc on an empty box,
- * or focus leaving it empty, collapses it; with text it stays open, Esc clearing the text first.
+ * Where the list column is narrow (list-filters.css, by the toolbar's container width) it collapses to a magnifier that
+ * is still the search box itself, so the keyboard and screen readers meet one control.
  */
 export function ListSearch({ label, value, onChange, icon, className }: {
-  /** The box's accessible name and placeholder. */
+  /** The accessible name and the placeholder. */
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -244,7 +225,7 @@ export function ListSearch({ label, value, onChange, icon, className }: {
     const key = (event: globalThis.KeyboardEvent) => {
       const box = input.current;
       if (event.key !== '/' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || editable(event.target)) return;
-      // The page this box is on, when it shows: another view's search stays out of it.
+      // Another view's search stays out of a 「/」 on this page.
       const page = box?.closest('main');
       if (!box || !box.checkVisibility({ visibilityProperty: true })) return;
       if (event.target !== document.body && !(event.target instanceof Node && page?.contains(event.target))) return;
