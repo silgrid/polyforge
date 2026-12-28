@@ -97,6 +97,8 @@ export const fileTools: Readonly<Record<string, string>> = Object.freeze({ edit:
 export const actingTools: readonly string[] = Object.freeze(['Agent', 'steer_subagent', 'bg_stop']);
 export const bundleReadOnlyTools: readonly string[] = Object.freeze(['bg_status', 'bg_output', 'get_subagent_result']);
 
+const mcpReadOnlyTools: readonly string[] = ['list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource'];
+
 export type Verdict =
   | { readonly kind: 'allow' }
   | { readonly kind: 'block'; readonly reason: string }
@@ -205,10 +207,11 @@ export function judge(policy: PolicyConfig, toolName: string, input: unknown, wh
   const args = typeof input === 'object' && input !== null && !Array.isArray(input) ? input as Record<string, unknown> : {};
   if (Object.hasOwn(commandTools, toolName)) return judgeCommand(policy, toolName, args);
   if (Object.hasOwn(fileTools, toolName)) return judgeFile(policy, toolName, args, where);
-  if (actingTools.includes(toolName)) {
+  if (actingTools.includes(toolName) || toolName.startsWith('mcp__')) {
     return policy.autonomy === 'full' ? { kind: 'allow' }
       : { kind: 'confirm', title: title(toolName), message: clip(JSON.stringify(args)) };
   }
-  if (policy.readOnlyTools.includes(toolName) || bundleReadOnlyTools.includes(toolName)) return { kind: 'allow' };
+  if (toolName === 'codemode' || mcpReadOnlyTools.includes(toolName) ||
+      policy.readOnlyTools.includes(toolName) || bundleReadOnlyTools.includes(toolName)) return { kind: 'allow' };
   return { kind: 'block', reason: reasons.unknown(toolName) };
 }

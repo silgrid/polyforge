@@ -77,7 +77,7 @@ test('parsePolicy refuses anything else: Pi then does not start', T, () => {
 
 test('a tool the policy does not know is blocked; read-only tools pass; a writing tool cannot be declared read-only', T, () => {
   const policy = policyOf(presets.guard);
-  for (const tool of ['web_fetch', 'mcp__x__y', 'powershell', 'workspace_write', 'wf_apply_patch']) {
+  for (const tool of ['web_fetch', 'powershell', 'workspace_write', 'wf_apply_patch']) {
     assert.equal(blocked(judge(policy, tool, {}, where)), reasons.unknown(tool));
   }
   for (const tool of [...piReadOnlyTools, ...bundleReadOnlyTools]) assert.deepEqual(judge(policy, tool, {}, where), { kind: 'allow' }, tool);
@@ -90,6 +90,22 @@ test('every Bundle tool is classified: none falls to the unknown-tool block', T,
   const known = new Set([...Object.keys(commandTools), ...Object.keys(fileTools), ...actingTools, ...bundleReadOnlyTools]);
   for (const tool of [...BG_TOOL_NAMES, ...SUBAGENT_TOOLS]) assert.ok(known.has(tool), tool);
   assert.deepEqual([...known].filter(tool => !['bash', 'edit', 'write'].includes(tool)).sort(), [...BG_TOOL_NAMES, ...SUBAGENT_TOOLS].sort());
+});
+
+test('MCP: codemode itself passes and each tool its script calls is judged; an MCP tool asks unless full, reading resources never does', T, () => {
+  const ask = policyOf(presets.ask);
+  const readOnly = policyOf({ files: 'read-only' });
+  const lookup = 'mcp__good__lookup';
+  assert.deepEqual(judge(ask, lookup, { q: 'x' }, where), { kind: 'confirm', title: `pi 请求使用 ${lookup}`, message: '{"q":"x"}' });
+  assert.equal(judge(policyOf({ autonomy: 'edits' }), lookup, {}, where).kind, 'confirm');
+  assert.deepEqual(judge(policyOf(presets.guard), lookup, {}, where), { kind: 'allow' });
+  assert.deepEqual(judge(readOnly, lookup, {}, where), { kind: 'allow' });
+  for (const policy of [ask, policyOf(presets.guard), readOnly]) {
+    for (const tool of ['codemode', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource']) {
+      assert.deepEqual(judge(policy, tool, {}, where), { kind: 'allow' }, tool);
+    }
+  }
+  for (const tool of ['edit', 'write']) assert.equal(blocked(judge(readOnly, tool, { path: 'a.ts' }, where)), reasons.readOnly());
 });
 
 test('deny blocks a command with the fixed reason; confirm asks first and names what it hit (bash and bg_run alike)', T, () => {

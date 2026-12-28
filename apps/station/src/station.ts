@@ -12,7 +12,7 @@ import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter } from '@polyforge/session/host';
-import { createClientState, type Config, createHarnessEnv, createModelConnections } from '@polyforge/settings/host';
+import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
 import { workspacePlaceId, type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
@@ -27,7 +27,7 @@ import { emptyLocalCardFacts } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
-import { createHarnessInstructions } from '@polyforge/session/host';
+import { createHarnessInstructions, createHarnessMcp } from '@polyforge/session/host';
 import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillProblems } from '@polyforge/session/host';
 import { polyforgeDataRoot } from '@polyforge/session/host';
@@ -158,6 +158,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
   const harnessEnv = createHarnessEnv({ state });
+  const harnessMcp = createHarnessMcp({ state, executable, piEnv: () => piVariables(state) });
   const harnessInstructions = createHarnessInstructions();
   const piConnectionNames = (): ReadonlyMap<string, string> => {
     try {
@@ -346,7 +347,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...projectSettingsPages(services, pf.configPath || defaultConfigPath()),
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
-    ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessInstructions, subagentSettings, sessionDefaults,
+    ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,
       settings, clientState, native: !!config.native, catalogsChanged }),
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,

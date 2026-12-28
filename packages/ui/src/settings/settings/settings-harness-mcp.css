@@ -1,0 +1,3 @@
+.pf-settings .pf-mcp-secrets { flex: 1 1 100%; }
+.pf-settings .pf-mcp-sign-in { display: block; }
+.pf-settings .pf-mcp-sign-in code { user-select: text; overflow-wrap: anywhere; }

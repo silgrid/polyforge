@@ -43,12 +43,15 @@ export function claudeAccount(state: string): ClaudeAccount {
     mcpArgs: picked === firstAccount ? [] : userMcpArgs() };
 }
 
-function userMcpArgs(): string[] {
-  const file = join(homedir(), '.claude.json');
-  // Claude Code refuses to start on a file without `mcpServers` (2.1.355), and most have none.
-  try { return object(object(JSON.parse(readFileSync(file, 'utf8')))?.mcpServers) ? [`--mcp-config=${file}`] : []; }
-  catch { return []; }
+const userConfigFile = () => join(homedir(), '.claude.json');
+
+export function claudeMcpServers(): Record<string, unknown> | undefined {
+  try { return object(object(JSON.parse(readFileSync(userConfigFile(), 'utf8')))?.mcpServers); }
+  catch { return; }
 }
+
+/** Claude Code refuses to start on a file without `mcpServers` (2.1.355), and most have none. */
+const userMcpArgs = (): string[] => claudeMcpServers() ? [`--mcp-config=${userConfigFile()}`] : [];
 
 export function withClaudeSettings(args: readonly string[], settings: ClaudeAccount['settings']): string[] {
   if (!settings) return [...args];

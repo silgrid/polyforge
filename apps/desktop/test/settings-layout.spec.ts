@@ -153,7 +153,7 @@ test('Harness menu rows select Pi or Claude Code in place; the page keeps its ta
   await pickSettings(page, 'Harness', 'Pi');
   const detail = settingsPage(page);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
+  await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'MCP', 'AGENTS.md']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeHidden();

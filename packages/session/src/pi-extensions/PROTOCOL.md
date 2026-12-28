@@ -18,6 +18,8 @@
 - 授权点（`packages/session/src/access`）决定原生会话的启动参数（`adapters/pi.ts`）：
   - 「全部放行」（或没有授权点）：内置工具 `read,bash,grep,find,ls,edit,write,ask_question` 加上面 7 个，argv 与 dev.30 逐字节相同，
     不加载策略扩展；Bundle 扩展加载失败时，本会话与之后的会话不带它们重来一次（自检记录）。
+  - MCP：`~/.pi/agent/mcp.json` 的 `mcpServers` 里有服务、又没有不许联网时，不带 `--no-mcp`，`--tools` 末尾加 `codemode`
+    （Pi 默认经它调用 MCP 工具）；其余情况带 `--no-mcp`、没有 `codemode`。步骤会话和子代理（§8）总带 `--no-mcp`。
   - 其他软约束点：`--tools` 用编译出的内置工具（`files: read-only` 去掉 `edit`、`write`）加上面 7 个，Bundle 扩展的 `-e` 之后再加
     `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY`（§12）。
     **启动失败（包括策略或 Bundle 扩展加载失败）就是本会话失败，不退回不带扩展启动**（Bundle 扩展的失败照样记进自检，之后的会话不再带它们，但仍带策略）。
@@ -509,6 +511,9 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 | 写文件：`edit`、`write`（`path`） | 写入范围检查 | 写入范围检查 | 写入范围检查，通过后先问 |
 | Bundle 的动作工具：`Agent`、`steer_subagent`、`bg_stop` | 放行 | 先问 | 先问 |
 | 只读：配置的 `readOnlyTools`（Pi 的 `read,grep,find,ls,ask_question` 加主机传入的）与 `bg_status,bg_output,get_subagent_result` | 放行 | 放行 | 放行 |
+| MCP 工具：`mcp__*` | 放行 | 先问 | 先问 |
+| `codemode`（它的脚本调用的每个工具照样各自按本表判定） | 放行 | 放行 | 放行 |
+| 读 MCP 资源：`list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` | 放行 | 放行 | 放行 |
 | 其他任何工具 | 拦 | 拦 | 拦 |
 
 - 命令与写文件工具先按自己的类判定，配置的只读名单不能把它们变成只读。
@@ -516,7 +521,8 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
   （`@` 前缀、`~`、`file://`、相对 cwd）得到目标，取它的真实路径（已存在就跟随符号链接；不存在就取最近一级存在的祖先的真实路径再接上余下部分），
   不在任何根（同样取真实路径）之下就拦。悬空符号链接、环、中间段不是目录：说不清落在哪里，也拦。
 - `files: read-only` 时 `--tools` 本来就不含 `edit`、`write`（编译器去掉），扩展再兜底拦一次；命令照常（软约束）。
-- `network`：Pi 没有联网工具（已 `--offline --no-mcp`），扩展不需要再去掉什么。
+- `files: read-only` 只管这台机器上的文件：MCP 工具照上表判定，它可能在外部系统里写东西。
+- `network`：Pi 没有联网工具；不许联网时启动参数带 `--no-mcp`（§1），扩展不需要再去掉什么。
 - **先问**：`ctx.ui.confirm(标题, 正文, {signal})`，RPC 下即 `extension_ui_request{method:'confirm'}`，走主机现有的对话框。
   标题 `pi 请求使用 <工具>`；命令的正文是命令本身，confirm 命中时加一行 `需确认的动作：<动作>（<命中的段>）`；写文件的正文是路径。
   中止本轮会撤掉对话框（当作拒绝）。没有 UI（`ctx.hasUI` 为假，例如 json/print 模式）时不问、直接拦。

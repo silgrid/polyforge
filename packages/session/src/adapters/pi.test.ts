@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { compilePiSession, normalize, presets } from '../access/index.ts';
+import type { Access } from '../access/index.ts';
 import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
@@ -151,8 +152,8 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
 });
 
 const extensionArgs = ['-e', '/bundle/station/pi-extensions/bg-tasks/index.ts', '-e', '/bundle/station/pi-extensions/subagents/index.ts'];
-const nativeArgs = (input: { id: string; stateDir: string }, tools: string, extensions: string[] = []) => ['--mode', 'rpc',
-  '--session-dir', input.stateDir, '--session-id', input.id, '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
+const nativeArgs = (input: { id: string; stateDir: string }, tools: string, extensions: string[] = [], mcp = false) => ['--mode', 'rpc',
+  '--session-dir', input.stateDir, '--session-id', input.id, '--offline', '--no-approve', ...(mcp ? [] : ['--no-mcp']), '--no-prompt-templates',
   '--tools', tools, '--append-system-prompt', SESSION_RULES, ...extensions];
 const baseTools = 'read,bash,grep,find,ls,edit,write,ask_question';
 
@@ -337,6 +338,35 @@ test('a read-only soft point leaves edit and write out of --tools; without the B
   runtime.close();
   assert.equal(await exit, undefined);
   assert.deepEqual(await launches(), [nativeArgs(input, 'read,bash,grep,find,ls,ask_question', ['-e', policyPath])]);
+});
+
+test('with MCP servers configured a native session leaves --no-mcp out and gets codemode; without servers, without network and as a step it stays as before', { timeout: 10_000 }, async t => {
+  const { dir, input } = await fixture(t);
+  const { launches } = await policyFixture(dir);
+  const bundle = 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result';
+  const extensions: PiExtensions = { ...checkedExtensions(), launch: async () => ({ args: extensionArgs, tools: bundle.split(',') }) };
+  const launched = async (access: Access | undefined, hasMcp: boolean) => {
+    const exit = Promise.withResolvers<Error | undefined>();
+    const runtime = await createPiAdapter(undefined, extensions, policyPath, undefined, undefined, () => hasMcp)
+      .start({ ...input, access, onExit: exit.resolve });
+    runtime.close();
+    assert.equal(await exit.promise, undefined);
+    return (await launches()).at(-1);
+  };
+  const policy = [...extensionArgs, '-e', policyPath];
+  assert.deepEqual(await launched(undefined, true), nativeArgs(input, `${baseTools},${bundle},codemode`, extensionArgs, true));
+  assert.deepEqual(await launched(presets.ask, true), nativeArgs(input, `${baseTools},${bundle},codemode`, policy, true));
+  assert.deepEqual(await launched(normalize({ ...presets['allow-all'], files: 'read-only' }), true),
+    nativeArgs(input, `read,bash,grep,find,ls,ask_question,${bundle},codemode`, policy, true));
+  assert.deepEqual(await launched(undefined, false), nativeArgs(input, `${baseTools},${bundle}`, extensionArgs));
+  assert.deepEqual(await launched(normalize({ ...presets['allow-all'], network: 'off' }), true), nativeArgs(input, `${baseTools},${bundle}`, policy));
+
+  const step = await createPiAdapter(undefined, extensions, policyPath, undefined, undefined, () => true)
+    .start({ ...input, dispatch: { kind: 'step', env: {} } });
+  later(t, () => step.close());
+  const args = (await launches()).at(-1)!;
+  assert.ok(args.includes('--no-mcp'));
+  assert.ok(!args[args.indexOf('--tools') + 1]!.split(',').includes('codemode'));
 });
 
 test('a soft start that dies loading the policy or a Bundle extension is the session\'s failure: never a start without the policy', { timeout: 5_000 }, async t => {
