@@ -505,11 +505,6 @@ export class World {
     }) });
   }
 
-  async start(): Promise<this> {
-    await this.face.load();
-    return this;
-  }
-
   /** identity defaults to the user face. */
   async req(method: string, path: string, body = '', identity: Identity = { kind: 'user', profile: '' }): Promise<{ code: number; body: string; json: any }> {
     const res: EngineResponse = await this.router.dispatch({ method, path, body: body === '' ? null : Buffer.from(body) }, identity);

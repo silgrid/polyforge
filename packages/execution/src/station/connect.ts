@@ -318,7 +318,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await manual.load();
     await catalogue();
     await syncStepAgentDir(stepAgent);
-    await analysis.load();
     await tasks.recover();
     await manual.reconcile(checks.manualGone);
   }

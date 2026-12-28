@@ -20,8 +20,6 @@ export class CellTaskFace {
     this.ports = ports;
   }
 
-  async load(): Promise<void> {}
-
   /** Once; newTaskManager does it. */
   bindTasks(tasks: AnalysisTasks): void {
     if (this.#tasks !== null) throw new Error('analysis face: a task manager is already bound');

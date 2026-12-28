@@ -74,7 +74,7 @@ test('after a station crash a Mac ends what still names the work item, with what
     require('node:fs').writeFileSync(process.env.CHILD, String(c.pid)); setInterval(() => {}, 1000);`], { env: marked(wi, daemonID, { CHILD: file }) }).pid!;
   const other = o.start(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: marked(wi, 'another-station') }).pid!;
   const child = await readPid(file);
-  await reapOrphans({ wi, daemonID, capsuleDir: '' });
+  await reapOrphans({ wi, daemonID });
   assert.deepEqual(await Promise.all([left, child, other].map(alive)), [false, false, true]);
 }));
 

@@ -5,7 +5,7 @@ import { ReporterMachine, type TaskRecord as Task } from '@polyforge/session/ser
 import { T, World, waitFor } from './fixtures.ts';
 
 test('TaskSpawnListShowCancel: the list row carries the bounded summary only; cancel ends it interrupted; unknown is 404', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'look around' });
     const list = await w.req('GET', '/task/list');
@@ -31,7 +31,7 @@ test('TaskSpawnListShowCancel: the list row carries the bounded summary only; ca
 });
 
 test('TaskListRowCarriesReporterAndReportTail: stored reporter (machine when empty), the last report line of a finished task', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const long = 'a'.repeat(150) + '字'.repeat(100);
     const cps = [...long];
@@ -82,7 +82,7 @@ test('TaskListRowCarriesReporterAndReportTail: stored reporter (machine when emp
 });
 
 test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write is refused', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'peer' });
     const as = w.taskIdentity(tk.id);
@@ -109,7 +109,7 @@ test('TaskPeerIsRefusedEverythingButItsReadFace: a task token reads; every write
 });
 
 test('the task memory face: a running task reads its own project only; the user face and a step token are refused', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'mem' });
     const as = w.taskIdentity(tk.id);
@@ -142,7 +142,7 @@ test('the task memory face: a running task reads its own project only; the user 
 });
 
 test('task memory search forwards neither a browse cursor nor a sort order', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'browse shape' });
     w.hub.memAnswer = '{"items":[{"id":"mem_1","type":"experience.debug","title":"t"}]}';
@@ -160,7 +160,7 @@ const drainText =
   'this Cell is draining for a pending connection rotation (server → key): new submits, automatic claims and task spawns are refused and nothing is queued — retry once the Cell switched; queries, answers, resume and cancel of existing work go on';
 
 test('a pending rotation refuses task admission and holds nothing', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     w.drain = new PfError('DAEMON-409', drainText);
     await assert.rejects(w.tasks.spawn({ project: 'proj', prompt: 'x' }), (e: Error) => e.message.includes('pending connection rotation') && e.message.includes('nothing is queued'));
@@ -172,7 +172,7 @@ test('a pending rotation refuses task admission and holds nothing', T, async () 
 });
 
 test('a running task holds the connection until cancellation', T, async () => {
-  const w = await new World().start();
+  const w = new World();
   try {
     const tk = await w.tasks.spawn({ project: 'proj', prompt: 'x' });
     assert.equal(w.face.tasksHeld(), 1, 'a running one-off task keeps the Cell from safe-idle');

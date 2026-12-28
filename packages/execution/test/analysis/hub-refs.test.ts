@@ -7,7 +7,7 @@ const ref = 'proj#42';
 const path = '/api/v1/work-items/proj%2342';
 
 test('the move to ready sends the whole slug to the dependency route', T, async t => {
-  const w = await new World().start();
+  const w = new World();
   t.after(() => w.dispose());
   w.hub.ticket(ref, '', { status: 'draft' });
   await moveToReady(w.hub.client, { ...(await w.hub.client.getWorkItem(ref)), id: 'proj%2342', content: '## 分析\n\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #3\n' }, false);

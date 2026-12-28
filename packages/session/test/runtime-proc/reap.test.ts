@@ -18,7 +18,7 @@ test('TestEnvMarkerSweepRequiresBothMarkers', { timeout: 30_000 }, () => owning(
   const a = o.start('sleep', ['300'], { env: marked(wi, daemonA) }).pid!;
   const b = o.start('sleep', ['300'], { env: marked(wi, daemonB) }).pid!;
   assert.ok(await until(async () => (await scanEnvMarker(wi, daemonB)).length === 1));
-  await reapOrphans({ wi, capsuleDir: await o.tempDir('cap'), daemonID: daemonA, ...quiet });
+  await reapOrphans({ wi, daemonID: daemonA, ...quiet });
   assert.ok(await until(async () => !await alive(a)), "daemon A's own marked process must be swept");
   assert.ok(await alive(b), "daemon A's sweep killed daemon B's process for the same WI id");
   assert.deepEqual(await scanEnvMarker(wi, daemonA), []);
@@ -51,7 +51,6 @@ test('after station SIGKILL the marker sweep collects the setsid step tree and t
   const daemonID = runMarker('daemon-g3');
   o.marker(wi, daemonID);
   const dir = await o.tempDir('g3');
-  const capsuleDir = join(dir, 'capsule');
   const stepPidFile = join(dir, 'step.pid'), escPidFile = join(dir, 'esc.pid');
   const station = o.start(process.execPath, ['-e', stationJS], {
     env: { PATH: process.env.PATH, WI: wi, DAEMON: daemonID, STEP_JS: stepJS, STEP_PID: stepPidFile, ESC_PID: escPidFile },
@@ -68,7 +67,7 @@ test('after station SIGKILL the marker sweep collects the setsid step tree and t
   await gone;
   for (const p of [...stepGroup, escPid]) assert.ok(await alive(p), `orphan ${p} died with the station`);
 
-  await reapOrphans({ wi, capsuleDir, daemonID, ...quiet });
+  await reapOrphans({ wi, daemonID, ...quiet });
   for (const p of [...stepGroup, escPid]) assert.ok(await until(async () => !await alive(p)), `orphan ${p} survived the reap`);
   assert.deepEqual(await scanEnvMarker(wi, daemonID), []);
 }));

@@ -17,7 +17,7 @@ const without = (label: string) => scope.filter(line => !line.startsWith(label))
 const conclusion = (verdict: string) => `审查方式：子代理\n结论：${verdict}\n\n- 漏了一个测试`;
 
 async function world(t: TestContext) {
-  const w = await new World().start();
+  const w = new World();
   t.after(() => w.dispose());
   const ticket = (over: Partial<Ticket> = {}) => w.hub.ticket('proj#42', body(), { status: 'draft', source: 'human', ...over });
   const review = (request: { content?: string; skip?: string; by?: string }, identity?: Identity) =>
