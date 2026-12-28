@@ -19,6 +19,7 @@ export interface DashboardSource extends WorkReads {
   projects(at: ReadAt): Promise<unknown>;
   project(at: ReadAt, name: string): Promise<unknown>;
   machines(at: ReadAt): Promise<unknown>;
+  users(at: ReadAt): Promise<unknown>;
   live(at: ReadAt, input: { project: string; mine: string; machine: string }): Promise<api.FleetLive | PfRefusal>;
 }
 
@@ -264,6 +265,12 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       : { failure: readFailure('机器列表', '读取机器列表', 'machines list', at(profile), readTimeoutMs, result, '机器列表（machines）') };
   });
 
+  const userNamesRead = (profile: string) => shared(['users list', profile], keptMs, async (): Promise<Read<Map<string, string>>> => {
+    const result = await source.users(at(profile));
+    const items = result instanceof PfRefusal ? [] : (record(result) as { items: api.User[] | null } | undefined)?.items ?? [];
+    return { value: new Map(items.map(user => [user.id, user.display_name])) };
+  });
+
   const itemRead = (profile: string, wi: string) => shared(['file show', profile, wi], keptMs, async (): Promise<Read<Data>> => {
     const result = await source.show(at(profile), wi);
     const value = result instanceof PfRefusal ? undefined : record(result);
@@ -504,8 +511,8 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const failures: ReadFailure[] = [];
     if (who.failure) failures.push(who.failure);
     if (listed?.value) {
-      const [running, paused, live] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false),
-        liveRead(profile, '', 'ops')]);
+      const [running, paused, live, names] = await Promise.all([wideRead(profile, 'running', '', '', false), wideRead(profile, 'paused', '', '', false),
+        liveRead(profile, '', 'ops'), userNamesRead(profile)]);
       verify();
       const slugs = new Map([...running.value?.rows ?? [], ...paused.value?.rows ?? []].map(row => [row.id, row.slug]));
       const reported = new Map(live.value ? liveOf(live.value).machines.flatMap(machine =>
@@ -514,7 +521,8 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         const machine = record(value);
         const id = line(machine?.id, 128);
         if (!machine || !id) return [];
-        const operator = line(machine.operator_id, 128);
+        const operatorId = line(machine.operator_id, 128);
+        const operator = operatorId && (names.value?.get(operatorId) || operatorId);
         const role = line(machine.role, 64);
         const launcher = line(machine.launcher, 64);
         const version = line(machine.runtime_version, 128);

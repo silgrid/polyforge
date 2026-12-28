@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 type contactsAnswer struct {
@@ -100,13 +101,85 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 	if _, err := e.db.Exec(`UPDATE users SET display_name='' WHERE id=?1`, mate.ID); err != nil {
 		t.Fatal(err)
 	}
-	code, raw, answer := readContacts(t, e, adminKey.Plain, "alpha", "")
-	if want := map[string]any{e.adminID: "root", member.ID: "Member Mia", mate.ID: ""}; code != http.StatusOK || !reflect.DeepEqual(contactNames(t, answer), want) {
-		t.Fatalf("admin read by name: %d %s, want %v", code, raw, want)
+	code, raw, answer := readContacts(t, e, memberKey.Plain, "alpha", "")
+	if want := map[string]any{e.adminID: "root", mate.ID: ""}; code != http.StatusOK || !reflect.DeepEqual(contactNames(t, answer), want) {
+		t.Fatalf("member read by name: %d %s, want %v", code, raw, want)
+	}
+	if code, raw, _ := readContacts(t, e, adminKey.Plain, "alpha", ""); code != http.StatusOK || !strings.Contains(string(raw), `"contacts":[]`) {
+		t.Fatalf("an admin outside the project: %d %s, want no contacts", code, raw)
 	}
 	if code, raw, _ := readContacts(t, e, e.key, "nope", ""); code != http.StatusNotFound {
 		t.Fatalf("unknown project: %d %s", code, raw)
 	}
+}
+
+func (h mailHost) contacts(t *testing.T, project, query string) map[string]any {
+	t.Helper()
+	code, raw, answer := readContacts(t, h.e, h.key, project, query)
+	if code != http.StatusOK {
+		t.Fatalf("contacts of %s: %d %s", project, code, raw)
+	}
+	return contactNames(t, answer)
+}
+
+func TestContactsAreWhomALetterReaches(t *testing.T) {
+	t.Run("an admin outside the project", func(t *testing.T) {
+		e, _, bob := mailPeople(t)
+		carol, _ := memberUser(t, e, "carol", "writer")
+		machine, err := e.admin.CreateUser("machine", "", "writer", "machine")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ada, err := e.admin.CreateUser("ada", "ada@example.com", "admin", "human")
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := e.admin.CreateAPIKey(ada.ID, "ada", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		admin := newMailHost(t, e, ada.ID, key.Plain, "m-ada")
+		admin.reports(t, "s-ada")
+		reaches := func(when string, want map[string]any) {
+			t.Helper()
+			if got := admin.contacts(t, "alpha", ""); !reflect.DeepEqual(got, want) {
+				t.Fatalf("%s the contacts are %v, want %v", when, got, want)
+			}
+			for _, person := range []string{bob.user, carol} {
+				if _, listed := want[person]; listed {
+					admin.writes(t, "agent:s-ada", person, when)
+				} else {
+					admin.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:s-ada", person, when))
+				}
+			}
+		}
+		reaches("with no shared project", map[string]any{})
+		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, ada.ID); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range [][2]string{{"beta", bob.user}, {"beta", machine.ID}, {"alpha", machine.ID}} {
+			if err := e.admin.AddMember(e.adminProjectID(t, m[0]), m[1], "writer"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reaches("with bob in beta", map[string]any{bob.user: "bob"})
+		if _, err := e.admin.DeactivateProject("alpha"); err != nil {
+			t.Fatal(err)
+		}
+		reaches("with alpha deactivated and beta active", map[string]any{bob.user: "bob"})
+	})
+	t.Run("a member who asks for their own row", func(t *testing.T) {
+		e, alice, bob := mailPeople(t)
+		if got, want := alice.contacts(t, "alpha", "?include_caller=true"), (map[string]any{e.adminID: "root", alice.user: "alice", bob.user: "bob"}); !reflect.DeepEqual(got, want) {
+			t.Fatalf("contacts = %v, want %v", got, want)
+		}
+		if _, err := e.admin.DeactivateProject("alpha"); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := alice.contacts(t, "alpha", "?include_caller=true"), (map[string]any{alice.user: "alice"}); !reflect.DeepEqual(got, want) {
+			t.Fatalf("contacts of the deactivated project = %v, want %v", got, want)
+		}
+	})
 }
 
 func TestAihubMemberContactsRefusals(t *testing.T) {

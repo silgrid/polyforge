@@ -52,7 +52,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       return ok({});
     }
     if (req.method === 'GET' && req.path === '/api/v1/machines') {
-      return admin ? ok({ machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] }) : refuse('AUTH-403', 'admin role required');
+      return admin ? ok({ machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' }] }) : refuse('AUTH-403', 'admin role required');
     }
     if (req.method === 'PUT' && req.path === '/api/v1/machines/laptop/primary') {
       if (me.id !== 'usr_admin') return refuse('AUTH-403', 'operator required');

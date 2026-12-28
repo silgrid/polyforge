@@ -1,5 +1,5 @@
 import { api, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
-import { fleetLive, machinesList, projectsGet, projectsList } from '@polyforge/hub';
+import { fleetLive, machinesList, projectsGet, projectsList, usersList } from '@polyforge/hub';
 import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
 import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
 import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
@@ -54,6 +54,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     project: (at, project) => call('projects get', at, async ctx => jsonOf(await projectsGet(ctx, { project }))),
     live: (at, input) => call('fleet live', at, async ctx => (await fleetLive(ctx, input)).live),
     machines: at => call('machines list', at, async ctx => jsonOf(await machinesList(ctx))),
+    users: at => call('users list', at, async ctx => jsonOf(await usersList(ctx))),
   } });
   const source: WorkSource = {
     ...reads,

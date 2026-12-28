@@ -27,7 +27,10 @@ function snapshot(items: Item[]) {
     } },
     types: {
       dir, truncated: false, items,
-      builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }, { name: 'explore', description: 'Read-only exploration' }],
+      builtins: {
+        pi: [{ name: 'general-purpose', description: '通用' }, { name: 'explore', description: '只读' }],
+        claude: ['general-purpose', 'Explore', 'Plan', 'claude', 'statusline-setup'].map(name => ({ name, description: `${name} 的用途` })),
+      },
       tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
       thinking: ['off', 'low', 'high'],
     },
@@ -80,8 +83,8 @@ test('custom types: list with where the files live, invalid files with their err
   await openHarness(page);
   await expect(types(page)).toBeVisible();
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
-  await typesSection(page).getByRole('button', { name: /^说明：两个 Harness 共用/ }).click();
-  await expect(typesSection(page).getByRole('tooltip')).toHaveText(`两个 Harness 共用，文件在 ${dir}`);
+  await typesSection(page).getByRole('button', { name: /^说明：自己建的类型两个 Harness 共用/ }).click();
+  await expect(typesSection(page).getByRole('tooltip')).toHaveText(`自己建的类型两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
   await expect(types(page).getByText('内置', { exact: true })).toHaveCount(2);
   for (const badge of await types(page).getByText('内置', { exact: true }).all()) expect((await badge.boundingBox())!.height).toBeLessThan(24);
@@ -228,7 +231,7 @@ test('a host from before SA3 sends no types: the 子代理 section shows without
   await expect(typesSection(page)).toHaveCount(0);
 });
 
-test('each Harness lists the types it can use: Pi its built-in ones and those with Pi tools, Claude Code those with Claude tools; a broken file shows on both; a new type starts with that Harness\'s tools', async ({ page }) => {
+test('each Harness lists the types it can use: its built-in ones first, then those with its tools; a broken file shows on both; a new type starts with that Harness\'s tools', async ({ page }) => {
   const items: Item[] = [
     itemOf({ name: 'pi-only', description: 'Pi only', prompt: 'x', model: 'inherit', piTools: ['read'] }),
     itemOf({ name: 'both', description: 'Both', prompt: 'x', model: 'inherit', piTools: ['read'], claudeTools: ['Read'] }),
@@ -240,11 +243,33 @@ test('each Harness lists the types it can use: Pi its built-in ones and those wi
   await expect.poll(() => listed(page)).toEqual(['general-purpose', 'explore', 'pi-only', 'both', 'broken']);
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(() => listed(page)).toEqual(['both', 'claude-only', 'broken']);
+  await expect.poll(() => listed(page)).toEqual(['general-purpose', 'Explore', 'Plan', 'claude', 'statusline-setup', 'both', 'claude-only', 'broken']);
+  const plan = typeRow(page, 'Plan');
+  await expect(plan).toContainText('Plan 的用途');
+  await expect(plan.getByText('内置', { exact: true })).toBeVisible();
+  await expect(plan.getByRole('button')).toHaveCount(0);
+  await plan.click();
+  await expect(editor(page)).toHaveCount(0);
   await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
   await expect(editor(page).getByLabel('给 Claude Code 用')).toBeChecked();
   await expect(editor(page).getByLabel('给 Pi 用')).not.toBeChecked();
   await expect(editor(page).getByLabel('Claude Code 工具')).toHaveValue('Read, Grep, Glob');
   await editor(page).getByRole('button', { name: '取消', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
+});
+
+test('with no type of the owner\'s own the built-in ones still show, and a line says whether there are none at all or none for this Harness', async ({ page }) => {
+  const items: Item[] = [];
+  await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
+  await openHarness(page, 'Claude Code');
+  await expect.poll(() => listed(page)).toEqual(['general-purpose', 'Explore', 'Plan', 'claude', 'statusline-setup']);
+  await expect(types(page).getByText('还没有自己建的类型。', { exact: true })).toBeVisible();
+  items.push(itemOf({ name: 'pi-only', description: 'Pi only', prompt: 'x', model: 'inherit', piTools: ['read'] }));
+  await page.reload();
+  await openHarness(page, 'Claude Code');
+  await expect(types(page).getByText('还没有给 Claude Code 用的自建类型。', { exact: true })).toBeVisible();
+  items.splice(0, 1, itemOf({ name: 'claude-only', description: 'Claude only', prompt: 'x', model: 'inherit', claudeTools: ['Read'] }));
+  await page.reload();
+  await openHarness(page);
+  await expect(types(page).getByText('还没有给 Pi 用的自建类型。', { exact: true })).toBeVisible();
 });

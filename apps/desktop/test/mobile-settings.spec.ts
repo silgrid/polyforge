@@ -210,7 +210,7 @@ test.describe('in the page, a phone browser', () => {
       types: { dir: '/home/station/.pi/agent/polyforge/agents', truncated: false, items: [{ file: '/home/station/.pi/agent/polyforge/agents/critic.md',
         name: 'critic', valid: true, errors: [], fields: { name: 'critic', description: 'Critiques', piTools: ['read'], model: 'inherit' },
         harnesses: { pi: { label: 'Pi', model: '跟随「子代理模型」设置' } } }],
-        builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
+        builtins: { pi: [{ name: 'general-purpose', description: '通用：读写文件' }], claude: [{ name: 'Explore', description: '只读：快速找到代码在哪里' }] },
         tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
         thinking: ['off', 'low', 'high'] } } }));
     await signInWith(page);
@@ -224,6 +224,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(subagents.getByRole('combobox', { name: '子代理模型', exact: true })).toHaveValue('parent');
     const types = settings(page).getByRole('region', { name: '可用类型', exact: true });
     await expect(types.locator('[data-type="critic"]')).toBeVisible();
+    await expect(types.getByRole('listitem').first()).toHaveText('general-purpose内置通用：读写文件');
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
     await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);

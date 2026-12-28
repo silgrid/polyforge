@@ -55,7 +55,14 @@ test('create, list, edit (unknown keys kept), rename and delete a type; each cha
   const empty = await service.read(noop);
   assert.deepEqual(empty.types.items, []);
   assert.equal(empty.types.dir, join(dataRoot, 'agents'));
-  assert.deepEqual(empty.types.builtins.map(item => item.name), ['general-purpose', 'explore']);
+  assert.deepEqual(empty.types.builtins, {
+    pi: [{ name: 'general-purpose', description: '通用：读写文件、跑命令，做多步的活' }, { name: 'explore', description: '只读：在代码里找东西，回一份摘要' }],
+    claude: [{ name: 'general-purpose', description: '通用：查资料、找代码，做多步的活' }, { name: 'Explore', description: '只读：快速找到代码在哪里' },
+      { name: 'Plan', description: '想实现方案：列步骤、关键文件和取舍' }, { name: 'claude', description: '没有更合适的类型时用它' },
+      { name: 'statusline-setup', description: '设置 Claude Code 的状态栏' }],
+  });
+  const builtin = [...empty.types.builtins.pi, ...empty.types.builtins.claude].map(item => item.name.toLowerCase());
+  assert.deepEqual([...new Set(builtin)].sort(), [...empty.types.reserved].sort());
   await assert.rejects(readdir(dataRoot), { code: 'ENOENT' });
 
   const created = await service.writeType({ action: 'save', type: reviewer }, noop);

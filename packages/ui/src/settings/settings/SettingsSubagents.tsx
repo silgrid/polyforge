@@ -98,8 +98,8 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
         </>}
     </SettingsSection>
     {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"
-      help={phone ? `两个 Harness 共用这些类型，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`
-        : `两个 Harness 共用，文件在 ${snapshot.types.dir}`}>
+      help={phone ? `自己建的类型两个 Harness 共用，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`
+        : `自己建的类型两个 Harness 共用，文件在 ${snapshot.types.dir}`}>
       <SubagentTypesSection types={snapshot.types} harness={harnessFacts[harness].features.subagents && harness === 'pi' ? 'pi' : 'claude'} save={saveType} />
       {phone && <SettingBlock><p className="pf-settings-muted" role="note">在电脑上编辑自定义类型。</p></SettingBlock>}
     </SettingsSection>}

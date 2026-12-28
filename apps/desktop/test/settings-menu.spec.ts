@@ -163,7 +163,7 @@ const chain = { value: 'default', options: [{ value: 'default', label: '主机�
 const manyTypes = {
   harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 }, model: chain },
     claude: { enabled: true, limit: { value: null, min: 1, max: 32, native: 20 }, model: chain } },
-  types: { dir: '/fixture/agents', truncated: false, builtins: [{ name: 'explore', description: '只读查找' }], thinking: ['low'], tools: { pi: ['read'], claude: ['Read'] },
+  types: { dir: '/fixture/agents', truncated: false, builtins: { pi: [{ name: 'explore', description: '只读查找' }], claude: [{ name: 'Explore', description: '只读查找' }] }, thinking: ['low'], tools: { pi: ['read'], claude: ['Read'] },
     items: many(30, index => ({ file: `/fixture/agents/type-${index}.md`, name: `type-${index}`, valid: true, errors: [], harnesses: { pi: { label: 'Pi', model: '跟随' }, claude: { label: 'Claude Code', model: '跟随' } },
       fields: { name: `type-${index}`, description: '审查改动', prompt: 'x', model: 'inherit', piTools: ['read'], claudeTools: ['Read'] } })) },
 };

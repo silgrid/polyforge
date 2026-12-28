@@ -40,7 +40,7 @@ const subagents = {
     { file: '/home/station/.pi/agent/polyforge/agents/broken.md', name: 'broken', valid: false,
       errors: ['pi-tools 里有不允许的工具：Agent。只能用 read, bash, edit, write, grep, find, ls（子代理不能再派子代理）。'],
       fields: { name: 'broken', description: '一段比较长的自定义类型说明，用来检查窄屏换行', piTools: ['read'], model: 'inherit' } }],
-    builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
+    builtins: { pi: [{ name: 'general-purpose', description: '通用：读写文件、跑命令，做多步的活' }], claude: [] },
     tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
     thinking: ['off', 'low', 'high'] },
 };
@@ -95,7 +95,7 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
     await settings(page).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
     await fits(page, 'AGENTS.md');
     await settings(page).getByRole('tab', { name: '子代理', exact: true }).click();
-    await settings(page).getByRole('button', { name: /^说明：两个 Harness 共用/ }).click();
+    await settings(page).getByRole('button', { name: /^说明：自己建的类型两个 Harness 共用/ }).click();
     await expect(page.locator('[role="tooltip"]:visible')).toBeVisible();
     await fits(page, '子代理说明');
     await page.keyboard.press('Escape');

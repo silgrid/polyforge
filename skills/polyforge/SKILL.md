@@ -84,7 +84,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | check messages / inbox / 收信 / 看看有没有消息 / 有哪些消息 | `verbs/message.md` (list; `--before` pages backwards) | AIHub |
 | acknowledge / mark read / 标为已读 / 确认看过消息 | `verbs/message.md` (ack; read cursor only) | AIHub |
 | read one message / 看那条消息 | `verbs/message.md` (show) | AIHub |
-| who can I message / list my contacts / 我能联系谁 / 联系人列表 | `verbs/message.md` (contacts; union of the mapped projects' human co-members) | AIHub |
+| who can I message / list my contacts / 我能联系谁 / 联系人列表 | `verbs/message.md` (contacts; the mapped projects' people a letter reaches) | AIHub |
 | start a group / add someone to the group / leave the group / delete the group / who is in it / 建群 / 拉人进群 / 退群 / 删群 / 解散群 / 群里有谁 | `verbs/message.md` (group create/add/leave/delete, members; post with `send --conversation`) | AIHub |
 | analyze a message / turn a message into a prompt / 分析这条消息 / 把这条消息整理成 prompt | `verbs/message.md` (`pf msg show`, then analyze or restate it yourself — no verb does it) | AIHub + session |
 | owner-directed code work on a project repo / upgrade a library / bump the dependency / fix this bug in the repo / change the code / make it do X / refactor X / 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X | `verbs/execute-intent.md` (execution intent → execution ticket: `file create --bundle <lane>` + `submit`; the session agent never hand-executes) | AIHub + daemon |
