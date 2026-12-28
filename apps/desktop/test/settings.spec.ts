@@ -1753,6 +1753,10 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await goToSettings(page, 'Harness');
   await expect(readState.getByRole('alert')).toHaveText('模型连接读取暂不可用。');
   await expect(readState.getByRole('button', { name: '重试', exact: true })).toBeVisible();
+  const top = async (part: Locator) => (await part.filter({ visible: true }).first().boundingBox())!.y;
+  const title = settingsPage(page).locator('.pf-settings-page-head h2'), at = await top(title);
+  expect(await top(readState)).toBeGreaterThan(at);
+  expect(await top(readState)).toBeGreaterThan(await top(settingsPage(page).getByRole('tablist')));
 
   await page.unroute(`${origin}/api/settings/connections`);
   rejectReads = true;
@@ -1763,6 +1767,11 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   await goToSettings(page, 'Git 与 GitHub');
   await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(readState).toHaveCount(0);
+  await goToSettings(page, 'Harness');
+  rejectReads = false;
+  await readState.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(readState).toHaveCount(0);
+  expect(await top(title), 'the title stays where it was').toBe(at);
 });
 
 test('the engine-down sentence shows once atop each AIHub page and 工作空间', async ({ page }) => {

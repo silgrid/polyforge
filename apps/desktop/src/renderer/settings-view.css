@@ -90,7 +90,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-page-head > div > .pf-settings-page-scope ~ p { flex-basis: 100%; }
 .pf-settings-notices { display: grid; gap: 4px; margin-bottom: 10px; }
 .pf-settings-notice { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-notice[data-tone='error'] { color: var(--red); }
+.pf-settings-notice[data-tone='error'], .pf-set-page > .pf-settings-error { padding: 8px 12px; border-radius: var(--r8); background: var(--red-bg); color: var(--red); }
+.pf-set-page > .pf-settings-error { margin: 0 0 10px; }
+.pf-settings-notice .pf-settings-error { margin: 0; }
 .pf-settings-notice > .pf-settings-read-state { margin: 0; }
 .pf-settings .pf-settings-more { justify-self: start; padding: 0; border: 0; background: none; color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-settings-split { display: grid; gap: 16px; max-width: 1120px; }
@@ -328,7 +330,7 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings[data-phone] .desktop-dialog-close.desktop-button { width: var(--phone-button); }
 .pf-settings[data-phone] .desktop-dialog-footer .desktop-button { font-size: inherit; }
-.pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: var(--r8); background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings .desktop-dialog-body > small { display: block; }
 .pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }
 .pf-settings-download-bar { position: relative; height: 4px; border-radius: 2px; background: var(--line-solid); overflow: hidden; }
@@ -365,6 +367,8 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings .pf-set-group-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .pf-settings .pf-set-card { border: var(--hair) solid var(--line-box); border-radius: var(--r12); background: var(--surface); }
+.pf-settings[data-theme='dark'] .pf-set-card { border-color: var(--line-soft); background: #262629; }
+.pf-settings[data-theme='dark'] .pf-set-card :where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select:not(:hover)) { background-color: #1e1e20; }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,

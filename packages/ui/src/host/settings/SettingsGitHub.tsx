@@ -204,7 +204,7 @@ export function SettingsGitHub({ connected, revision }: {
         </>}
         </div>
 
-        {loggingIn && job.step === 'authorize' && job.code && <SettingBlock><div className="pf-settings-panel pf-settings-github-device" role="group" aria-label="GitHub 设备码登录">
+        {loggingIn && job.step === 'authorize' && job.code && <SettingBlock><div className="pf-settings-github-device" role="group" aria-label="GitHub 设备码登录">
           <p>在 GitHub 页面输入这个一次性验证码，并授权 GitHub CLI：</p>
           <div className="pf-settings-github-code-line">
             <output className="pf-settings-github-code" aria-label="一次性验证码">{job.code}</output>
@@ -218,7 +218,7 @@ export function SettingsGitHub({ connected, revision }: {
           </p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div></SettingBlock>}
-        {loggingIn && job.step !== 'authorize' && <SettingBlock><div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
+        {loggingIn && job.step !== 'authorize' && <SettingBlock><div className="pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
           <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
         </div></SettingBlock>}
@@ -233,7 +233,7 @@ export function SettingsGitHub({ connected, revision }: {
             {gh?.state !== 'ready' && !installing && <Button size="small" icon={<Icon name="download" />} disabled={blocked}
               onClick={() => void run({ action: 'install' })}>{gh?.state === 'missing' ? '安装 gh' : '更新 gh'}</Button>}
           </SettingRow></div>
-          {installing && <SettingBlock><div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
+          {installing && <SettingBlock><div className="pf-settings-github-progress" role="group" aria-label="gh 安装进度">
             <p role="status">{installText(job)} · 已用 {formatDuration(job.elapsedMs + since)}</p>
             {job.step === 'download' && <DownloadBar download={job.download} />}
             {job.kind === 'login' && <small className="pf-settings-muted">装好后接着登录 GitHub。</small>}

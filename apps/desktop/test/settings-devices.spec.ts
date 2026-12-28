@@ -1,6 +1,7 @@
 // carries: packages/ui/src/host/settings/SettingsDevices.tsx, packages/ui/src/host/devices/index.ts, apps/desktop/src/renderer/settings/android-app.ts, packages/ui/src/host/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
+import { bare } from './finger-target.ts';
 import { expectFits, signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '@polyforge/ui/kit/state';
@@ -113,6 +114,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
   await expect(panel(page).getByText(lan, { exact: true })).toBeVisible();
   await expect(panel(page).getByText('明文', { exact: true })).toBeVisible();
+  for (const part of [panel(page), panel(page).locator('.pf-settings-devices-scan')]) expect(await bare(part)).toBe(true);
   const warning = panel(page).getByRole('note');
   await expect(warning).toContainText('明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。');
   await warning.getByRole('button', { name: '明文说明', exact: true }).click();

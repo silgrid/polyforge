@@ -53,7 +53,7 @@
 .pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall]:has(.pf-set-under) { max-height: none; }
 .pf-settings .pf-levels legend { font-size: 0; }
 .pf-settings .pf-levels .pf-inline-check-options { gap: 4px; }
-.pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: var(--hair) solid var(--line); border-radius: var(--r8); cursor: pointer; }
-.pf-settings .pf-levels label:has(:checked) { border-color: transparent; background: var(--blue-bg); color: var(--blue); }
+.pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: var(--hair) solid transparent; border-radius: var(--r8); background: var(--hover); cursor: pointer; }
+.pf-settings .pf-levels label:has(:checked) { border-color: color-mix(in srgb, var(--blue) 35%, transparent); background: var(--blue-bg); color: var(--blue); }
 .pf-settings .pf-levels label:has(:focus-visible) { outline: 2px solid var(--blue); }
 .pf-settings .pf-levels input { position: absolute; inset: 0; opacity: 0; }

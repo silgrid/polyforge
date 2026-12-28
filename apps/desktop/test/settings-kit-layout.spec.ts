@@ -357,9 +357,9 @@ test('advanced folds by default, opens and closes, and states how many settings 
 
 test('cards and help bubbles follow the light, dark and mist theme tokens', async ({ page }) => {
   const expected = {
-    light: { surface: 'rgb(255, 255, 255)', text: 'rgb(36, 36, 40)', line: 'rgba(20, 22, 30, 0.13)' },
-    dark: { surface: 'rgb(26, 26, 28)', text: 'rgb(232, 232, 235)', line: 'rgba(255, 255, 255, 0.14)' },
-    mist: { surface: 'rgb(244, 248, 247)', text: 'rgb(32, 46, 43)', line: 'rgba(24, 70, 54, 0.22)' },
+    light: { card: 'rgb(255, 255, 255)', surface: 'rgb(255, 255, 255)', text: 'rgb(36, 36, 40)', line: 'rgba(20, 22, 30, 0.13)' },
+    dark: { card: 'rgb(38, 38, 41)', surface: 'rgb(26, 26, 28)', text: 'rgb(232, 232, 235)', line: 'rgba(255, 255, 255, 0.09)' },
+    mist: { card: 'rgb(244, 248, 247)', surface: 'rgb(244, 248, 247)', text: 'rgb(32, 46, 43)', line: 'rgba(24, 70, 54, 0.22)' },
   } as const;
   for (const theme of ['light', 'dark', 'mist'] as const) {
     await mount(page, `shell(<PageBody>
@@ -370,8 +370,11 @@ test('cards and help bubbles follow the light, dark and mist theme tokens', asyn
       </SettingsSection>
     </PageBody>)`, { theme });
     const card = page.locator('.pf-set-card');
-    await expect(card).toHaveCSS('background-color', expected[theme].surface);
+    await expect(card).toHaveCSS('background-color', expected[theme].card);
     await expect(card).toHaveCSS('border-color', expected[theme].line);
+    const [onPage, onCard, inField] = await page.locator('.pf-settings, .pf-set-card, #theme').evaluateAll(parts => parts.map(part =>
+      Number(/rgba?\((\d+)/.exec(getComputedStyle(part).backgroundColor)![1])));
+    if (theme === 'dark') { expect(onCard).toBeGreaterThan(onPage); expect(inField).toBeLessThan(onCard); }
     const trigger = page.locator('.pf-set-tip-button');
     await trigger.click();
     const bubble = page.locator('[role="tooltip"]');
