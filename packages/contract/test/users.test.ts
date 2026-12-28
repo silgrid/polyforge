@@ -1,7 +1,7 @@
 // carries: packages/contract/src/users.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { displayNameIssue, isUserKind, isUserRole, userEmailRequired, validUserEmail } from '../src/users.ts';
+import { displayNameIssue, gitEmailIssue, gitNameIssue, isUserKind, isUserRole, userEmailRequired, validUserEmail } from '../src/users.ts';
 
 test('a display name is non-blank, at most 64 characters and without control characters', { timeout: 10_000 }, () => {
   assert.equal(displayNameIssue('张三'), undefined);
@@ -23,6 +23,13 @@ test('a user email is one address of at most 254 characters, required for humans
   assert.equal(userEmailRequired('human', 'a@example.test'), false);
   assert.equal(userEmailRequired('machine', ''), false);
   assert.equal(userEmailRequired('machine', undefined), false);
+});
+
+test('a git name is at most 100 characters without control characters or angle brackets, a git email at most 254', { timeout: 10_000 }, () => {
+  for (const name of ['a\tb', 'x'.repeat(101)]) assert.match(gitNameIssue(name, false)!, /^名字不能超过 100 个字符/, JSON.stringify(name));
+  assert.equal(gitNameIssue('x'.repeat(100), true), undefined);
+  assert.match(gitEmailIssue(`${'a'.repeat(250)}@b.cd`)!, /^请填写有效的邮箱/);
+  assert.equal(gitEmailIssue(`${'a'.repeat(249)}@b.cd`), undefined);
 });
 
 test('user kinds and roles accept only the values AIHub holds', { timeout: 10_000 }, () => {

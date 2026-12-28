@@ -32,6 +32,18 @@ export function displayNameIssue(value: string): 'blank' | 'long' | 'control' | 
   if (controls.test(value)) return 'control';
 }
 
+/** No `<` or `>`: git's ident syntax. */
+export function gitNameIssue(value: unknown, required: boolean): string | undefined {
+  const name = typeof value === 'string' ? value.trim() : value ?? '';
+  if (name === '') return required ? '请填写名字。' : undefined;
+  if (typeof name !== 'string' || name.length > 100 || /[<>\u0000-\u001f\u007f]/.test(name)) return '名字不能超过 100 个字符，也不能含 < > 或换行。';
+}
+
+export function gitEmailIssue(value: unknown): string | undefined {
+  const email = typeof value === 'string' ? value.trim() : '';
+  if (email.length > userEmailChars || !/^[^\s<>@]+@[^\s<>@]+$/.test(email)) return '请填写有效的邮箱，例如 you@example.com。';
+}
+
 export function isUserKind(value: unknown): value is UserKind {
   return value === 'human' || value === 'machine';
 }

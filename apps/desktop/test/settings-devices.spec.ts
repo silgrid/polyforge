@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/settings/SettingsDevices.tsx, packages/ui/src/settings/settings/devices-client.ts, apps/desktop/src/renderer/settings/android-app.ts, apps/desktop/src/renderer/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
+// carries: packages/ui/src/host/settings/SettingsDevices.tsx, packages/ui/src/host/devices/index.ts, apps/desktop/src/renderer/settings/android-app.ts, packages/ui/src/host/settings/settings-devices.css, apps/desktop/src/renderer/PairLanding.tsx, apps/desktop/src/renderer/pair-landing.css, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/SettingsView.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { expectFits, signIn } from './page-fixture.ts';
