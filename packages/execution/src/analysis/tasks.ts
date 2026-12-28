@@ -19,16 +19,16 @@ import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';
 import type { TaskManagerBase } from './deps.ts';
-import type { AnalysisFace } from './face.ts';
+import type { CellTaskFace } from './face.ts';
 
-export function newTaskManager(face: AnalysisFace, base: TaskManagerBase): Manager {
+export function newTaskManager(face: CellTaskFace, base: TaskManagerBase): Manager {
   const m = new Manager({ ...base, ...face.taskHooks(), slots: face.ports.slots });
   face.bindTasks(m);
   return m;
 }
 
 /** The project's own workspace: an unmapped project is refused, never widened to another workspace. */
-export function taskWorkDir(face: AnalysisFace, project: string): string {
+export function taskWorkDir(face: CellTaskFace, project: string): string {
   try {
     return face.ports.workspaceFor(project);
   } catch {
@@ -63,7 +63,7 @@ export type TaskListRow = Task & { prompt_summary: string; reporter: string; rep
 const taskRow = (row: TaskListRow) =>
   ({ ...wire(Task, row) as Task, prompt_summary: row.prompt_summary, reporter: row.reporter, report_tail: row.report_tail });
 
-export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse> {
+export async function taskListRoute(face: CellTaskFace): Promise<EngineResponse> {
   let ts: Task[];
   try {
     ts = await face.boundTasks().list();
@@ -84,7 +84,7 @@ export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse>
   return answerJSON(200, JSON.stringify({ now: formatTime(face.now()), tasks: rows.map(taskRow) }));
 }
 
-export async function taskShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function taskShowRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   try {
     return answerJSON(200, marshal(Task, withoutReporterFacts(await face.boundTasks().show(req.params.id ?? ''))));
   } catch (err) {
@@ -92,7 +92,7 @@ export async function taskShowRoute(face: AnalysisFace, req: RouteRequest): Prom
   }
 }
 
-export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function taskCancelRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   try {
     await face.boundTasks().cancel(id);
@@ -103,7 +103,7 @@ export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Pr
 }
 
 /** The project of the running task the caller's token names, or the refusal; path is the request's unescaped path. */
-async function taskProject(face: AnalysisFace, req: RouteRequest, path: string): Promise<{ project: string } | { answer: EngineResponse }> {
+async function taskProject(face: CellTaskFace, req: RouteRequest, path: string): Promise<{ project: string } | { answer: EngineResponse }> {
   const id = req.identity;
   if (id.kind !== 'task') {
     return { answer: answerError(ERROR_CODES.ErrDaemonForbidden, path + ': serves task agents only (the caller is no task process of this daemon)') };
@@ -124,19 +124,19 @@ async function taskProject(face: AnalysisFace, req: RouteRequest, path: string):
   return { project };
 }
 
-function memCell(face: AnalysisFace): StepHubContext {
+function memCell(face: CellTaskFace): StepHubContext {
   return {
     hub: face.ports.hub,
   };
 }
 
-export async function taskSearchRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function taskSearchRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const p = await taskProject(face, req, '/task/memories/search');
   if ('answer' in p) return p.answer;
   return forwardMemorySearchQuery(memCell(face), new URLSearchParams(req.rawQuery), p.project, 'a task of ' + p.project);
 }
 
-export async function taskMemoryRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
+export async function taskMemoryRoute(face: CellTaskFace, req: RouteRequest): Promise<EngineResponse> {
   const id = req.params.id ?? '';
   const p = await taskProject(face, req, '/task/memories/' + id);
   if ('answer' in p) return p.answer;

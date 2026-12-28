@@ -9,7 +9,7 @@ import { taskWorkDir } from './tasks.ts';
 const retiredFiles = ['analysis-queue.json', 'analysis-leases.json'];
 const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 
-export class AnalysisFace {
+export class CellTaskFace {
   readonly ports: AnalysisPorts;
   #tasks: AnalysisTasks | null = null;
   #held = 0;

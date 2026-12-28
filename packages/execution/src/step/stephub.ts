@@ -11,7 +11,6 @@ import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
 import { fileKeyed } from './keyedfile.ts';
 import type { StepCall } from './stepcall.ts';
-import type { StepHub } from './types.ts';
 
 /**
  * No step writes these, whatever its hub.attrs lists: the holding daemon's current step and AIHub's parked seal.
@@ -200,7 +199,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
 }
 
 async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<{ op: stepcall.Op } | { answer: EngineResponse }> {
-  const { wi, step, project, attempt, session } = sc.j;
+  const { wi, step, project, round, session } = sc.j;
   const msg = await sc.cell.message?.(op.per_owner!, project);
   const dispatch = msg?.dispatch;
   const formal = msg !== undefined && msg.from === 'owner' && (msg.source === undefined || msg.source === 'user') &&
@@ -209,7 +208,7 @@ async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<
     (msg.step === undefined || msg.step === step) &&
     msg.ref?.wi === wi && (!msg.ref.step || msg.ref.step === step) && msg.at >= sc.started &&
     (dispatch?.step === undefined || dispatch.step === step) &&
-    (dispatch?.round === undefined || dispatch.round === attempt) &&
+    (dispatch?.round === undefined || dispatch.round === round) &&
     (dispatch?.session === undefined || session === undefined || dispatch.session === session);
   if (!formal || !msg) {
     return { answer: answerError(ERROR_CODES.ErrDaemonBadInput, `hub: ${at}attrs refused: --per-owner ${op.per_owner} names no owner message to step ${step} in its current round`) };
@@ -250,19 +249,17 @@ export async function stepFileSource(hub: Pick<AihubClient, 'getWorkItem'>, wi: 
   }
 }
 
-export function stepHubSink(hub: SinkHub | StepHub, sourceOf: ((step: string) => Promise<string>) | null = null) {
-  const client = (): SinkHub => hub;
+export function stepHubSink(hub: SinkHub, sourceOf: ((step: string) => Promise<string>) | null = null) {
   return {
     async file(_signal: AbortSignal | null, op: stepcall.Op, step: string) {
       const source = sourceOf === null ? '' : await sourceOf(step);
-      return fileKeyed(client(), op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, source, op.relations ?? null);
+      return fileKeyed(hub, op.project ?? '', op.lane ?? '', op.key ?? '', op.goal ?? '', op.content ?? '', op.priority ?? '', op.labels ?? null, source, op.relations ?? null);
     },
     /**
      * A fence refusal (CORE-409) whose key already holds the value is no failure: a resumed round repeats a write that was
      * made before its execution was recorded.
      */
     async attrs(_signal: AbortSignal | null, op: stepcall.Op, _step?: string) {
-      const c = client();
       const req: { key: string; value: unknown; if?: Record<string, unknown> | null; owner_message?: typeof op.owner_message } = {
         key: op.name ?? '',
         value: op.value,
@@ -273,14 +270,14 @@ export function stepHubSink(hub: SinkHub | StepHub, sourceOf: ((step: string) =>
         req.if = fence;
       }
       try {
-        await c.writeAttrs(op.target ?? '', req as Parameters<SinkHub['writeAttrs']>[1]);
+        await hub.writeAttrs(op.target ?? '', req as Parameters<SinkHub['writeAttrs']>[1]);
         return;
       } catch (err) {
         const ae = asPfError(err);
         if (ae === null || ae.code !== ERROR_CODES.ErrCoreConflict) throw err;
         let cur;
         try {
-          cur = await c.getWorkItem(op.target ?? '');
+          cur = await hub.getWorkItem(op.target ?? '');
         } catch {
           throw err;
         }

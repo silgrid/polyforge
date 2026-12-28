@@ -8,17 +8,18 @@ import { bindSocket } from '@polyforge/contract/host';
 import type { EngineResponse } from '@polyforge/contract/host';
 import type { Route, RouteRequest, SocketRegistrar } from '@polyforge/contract/host';
 import type { AnalysisDeps } from './deps.ts';
-import type { AnalysisFace } from './face.ts';
+import type { CellTaskFace } from './face.ts';
 import { taskCancelRoute, taskListRoute, taskMemoryRoute, taskSearchRoute, taskShowRoute } from './tasks.ts';
 import { laneAnalysisListRoute, laneAnalysisShowRoute, laneAnalysisStartRoute } from './lane_analysis.ts';
 
 export type { AnalysisDeps, AnalysisHub, AnalysisPorts, AnalysisTasks, TaskHooks, TaskManagerBase } from './deps.ts';
-export { AnalysisFace } from './face.ts';
+export { CellTaskFace } from './face.ts';
+export * from './lane-stats.ts';
 export { newTaskManager, taskWorkDir, taskErr, type TaskListRow } from './tasks.ts';
 export { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
 export type { LaneAnalysis, LaneAnalysisRequest } from './lane_analysis.ts';
 
-type Handler = (face: AnalysisFace, req: RouteRequest) => Promise<EngineResponse>;
+type Handler = (face: CellTaskFace, req: RouteRequest) => Promise<EngineResponse>;
 
 function faceRoute(operation: import('@polyforge/contract').Operation, h: Handler): Route<AnalysisDeps> {
   return bindSocket<AnalysisDeps>(operation, 'cell', deps => req => {

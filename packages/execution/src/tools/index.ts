@@ -21,7 +21,6 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { capsuleDir, returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
-import { isReplanBlock, ReplanReasonPrefix } from '../workflow/prep.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
@@ -56,6 +55,13 @@ export type ToolInputs = {
   '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
 };
+
+/** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
+export const ReplanReasonPrefix = 'replan: ';
+
+export function isReplanBlock(reason: string | null | undefined): boolean {
+  return (reason ?? '').startsWith(ReplanReasonPrefix);
+}
 
 export function draftReason(ledger: readonly LedgerEntry[]): string | undefined {
   const change = ledger.findLast(e => e.change.kind !== 'run.settings')?.change;

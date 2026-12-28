@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { Sessions } from '@polyforge/session/service';
 import { withLaneWrite } from '@polyforge/workflow';
-import { ensureLaneSession } from '../src/workflow/lane-session.ts';
+import { ensureLaneSession } from '../src/station/lane-session.ts';
 
 test('ensureLaneSession reconciles inside the write turn and probes the harness outside it', async t => {
   const custom = await mkdtemp(join(tmpdir(), 'lane-session-'));
