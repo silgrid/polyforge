@@ -9,8 +9,10 @@ import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
+import { StepSettings, useStepSettingsRead, type StepModels, type StepSettingsRead } from './StepSettings.tsx';
 import { StoppedElsewhere } from './StoppedElsewhere.tsx';
 import { butlerStateLabels, restartButler, type ButlerPending } from './butler-client.ts';
+import { dispatchClient } from './dispatch-client.ts';
 import { runSteps, stateIcon, stateText, stepWord, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -19,13 +21,6 @@ import './run-view.css';
 export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers };
 /** Its next round never comes: nothing of a step can be set any more. */
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
-export type RunSettings = {
-  skipped: readonly string[];
-  render: (step: string | undefined, sessionStep?: boolean) => ReactNode;
-  reload: () => void;
-};
-export type RunSettingsTarget = { wi: string; profile: string; readOnly: boolean };
-export type RunSettingsHook = (target: RunSettingsTarget) => RunSettings;
 export type ButlerSessionSlots = {
   beforeComposer?: ReactNode; transcriptEnd?: ReactNode; placeholder?: string;
   /** What the composer sends is the owner's formal answer, given to this instead of the session. */
@@ -45,14 +40,14 @@ export type RunViewProps = {
   project: string;
   wi: string;
   title?: string;
+  workspace?: string;
   labels: WorkLabels;
-  catalogs?: SettingsHarnessCatalogs;
+  models?: StepModels;
   phone?: boolean;
   renderStep: RenderStep;
   /** The owner's unanswered questions of this ticket, asked here whatever state it is in. */
   asks?: readonly ButlerPending[];
   onAnswered?: () => void;
-  useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
   takingOver?: 'taking' | 'waiting';
   /** The ticket is parked: without a run here, where and why it stopped is said instead. */
@@ -64,19 +59,19 @@ const actionText: Record<RunDecisionView['action'], string> = {
 };
 
 /** The step settings are read again when the run moves to another step. */
-export function useRunSteps({ header, ledger, members }: RunSnapshot, settings?: RunSettings): RunSteps {
+export function useRunSteps({ header, ledger, members }: RunSnapshot, settings: StepSettingsRead): RunSteps {
   const now = useNow(1000, true);
   // Every read brings members of its own, so their identity tells when they were read.
   const readAt = useMemo(() => Date.now(), [members]);
-  const view = useMemo(() => runSteps({ header, ledger, now, readAt, woken: members?.woken, quota: members?.quota, ...(settings ? { skip: settings.skipped } : {}) }),
-    [header, ledger, now, readAt, members, settings?.skipped]);
+  const view = useMemo(() => runSteps({ header, ledger, now, readAt, woken: members?.woken, quota: members?.quota, skip: settings.skipped }),
+    [header, ledger, now, readAt, members, settings.skipped]);
   const stepKey = `${view.running ?? ''}|${view.current ?? ''}`;
   const previousStep = useRef(stepKey);
   useEffect(() => {
     if (previousStep.current === stepKey) return;
     previousStep.current = stepKey;
-    settings?.reload();
-  }, [stepKey, settings?.reload]);
+    settings.reload();
+  }, [stepKey, settings.reload]);
   return view;
 }
 
@@ -336,10 +331,11 @@ export function useTicketWords(snapshot: RunSnapshot | undefined, title: string 
 }
 
 function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers }) {
-  const { snapshot, hub, project, wi, labels, catalogs, phone = false, renderStep, answers, useSettings, ticketButler } = props;
+  const { snapshot, hub, project, wi, workspace, labels, models, phone = false, renderStep, answers, ticketButler } = props;
   const { header } = snapshot;
   const root = useRef<HTMLDivElement>(null);
-  const settings = useSettings?.({ wi, profile: hub, readOnly: phone });
+  const client = useMemo(() => dispatchClient(wi, hub, workspace), [wi, hub, workspace]);
+  const settings = useStepSettingsRead(client);
   const view = useRunSteps(snapshot, settings);
   const [manual, setManual] = useState<string>();
   const selectedId = manual && view.steps.some(step => step.id === manual) ? manual : view.defaultStep;
@@ -383,8 +379,9 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
       waitingId={waiting ? view.defaultStep : undefined} onSelect={id => setManual(id)} />
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
-      {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={catalogs}
-        place={placePopover} renderStep={renderStep} settings={runEnded(snapshot.run) ? undefined : settings?.render(selected.id, sessionStep)} />
+      {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={models?.catalogs}
+        place={placePopover} renderStep={renderStep} settings={runEnded(snapshot.run) ? undefined
+          : <StepSettings client={client} models={models} read={settings} step={selected.id} readOnly={phone} stepLabel={labels.stepLabel} sessionStep={sessionStep} />} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
       {view.whole.length > 0 && <DecisionFold label="整票决定" listLabel="整票决定"
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen />}
@@ -395,6 +392,6 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
           {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
       : runningRows}
     {view.steps.filter(step => step.state === 'running').map(step => <RunningStepRow key={step.id} step={step}
-      labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} slot={runningSlot} />)}
+      labels={labels} catalogs={models?.catalogs} renderStep={renderStep} place={placePopover} slot={runningSlot} />)}
   </div></TicketWordsContext>;
 }

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workspace/step-settings.css, packages/ui/src/workspace/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx
+// carries: packages/ui/src/execution/StepSettings.tsx, packages/ui/src/execution/step-settings.css, packages/ui/src/execution/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx
 // 步骤设置 in isolation. Adding models has no four-row cap.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -14,7 +14,7 @@ const components = () => parts ??= buildSync({
   write: false, bundle: true, jsx: 'automatic', globalName: 'parts', loader: { '.css': 'empty' },
   stdin: { loader: 'ts', resolveDir: resolve(root, 'apps/desktop/test'), contents: `export * as React from 'react';
     export { createRoot } from 'react-dom/client';
-    export { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';` },
+    export { StepSettings, useStepSettingsRead } from '@polyforge/ui/execution';` },
 }).outputFiles[0].text;
 const bundle = (code: string) => components() + transformSync(`const { React, createRoot, StepSettings, useStepSettingsRead } = parts;
   const { useMemo, useState } = React;
@@ -168,7 +168,7 @@ test('能跳过时开关提示会跳过，跳过后的步骤写原样', async ({
   const box = page.getByRole('switch', { name: '跳过 review' });
   await expect(box).toBeEnabled();
   await expect(page.getByTitle('跳过后，此步骤不再派发')).toContainText('下一次轮到它时直接过');
-  for (const file of ['apps/desktop/src/renderer/tokens.css', 'apps/desktop/src/renderer/style.css', 'packages/ui/src/workspace/step-settings.css'])
+  for (const file of ['apps/desktop/src/renderer/tokens.css', 'apps/desktop/src/renderer/style.css', 'packages/ui/src/execution/step-settings.css'])
     await page.addStyleTag({ content: readFileSync(resolve(root, file), 'utf8') });
   for (const theme of ['light', 'dark', 'mist']) for (const checked of [false, true]) {
     const ratio = await box.evaluate((input: HTMLInputElement, [theme, checked]) => {

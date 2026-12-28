@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
+// carries: packages/ui/src/execution/**, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
