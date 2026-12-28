@@ -10,7 +10,7 @@ import { select } from '../select.mjs';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
-// checkout: a repository whose first commit holds `before`; change() writes more files (null: deletes) and commits them.
+// change() writes more files (null: deletes) and commits them.
 function checkout(t, before) {
   const dir = mkdtempSync(join(tmpdir(), 'pf-repeat-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -30,7 +30,6 @@ function checkout(t, before) {
   return { dir, base, change, runs: name => readFileSync(join(dir, 'runs', name), 'utf8').length };
 }
 
-// a test body that leaves one byte in runs/NAME a run
 const ran = (name, up) => `mkdirSync('${up}runs', { recursive: true }); appendFileSync('${up}runs/${name}', 'x');`;
 const fs = `import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';\n`;
 const quiet = { spin: 0, log: () => {} };

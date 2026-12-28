@@ -1,24 +1,11 @@
-// Command fragments works the files a repository declares fragmented in
-// .polyforge/fragments.conf (internal/docfrag: a head file plus one fragment
-// per work item, assembled by a release). It works on the checkout it runs
-// in, or the one -C names, and never commits.
+// Command fragments works the files .polyforge/fragments.conf declares fragmented: a head file plus one fragment per work item,
+// assembled by a release. It never commits.
 //
-//	go run ./tools/fragments [-C dir] compose <file>   print the file as a release assembles it
-//	go run ./tools/fragments [-C dir] check            fragment shapes; no direct append beside waiting fragments
-//	go run ./tools/fragments [-C dir] assemble         write each file's assembly, delete its fragments (release prep)
-//	go run ./tools/fragments [-C dir] adopt [-tag T]   move sections appended past the latest tag (or T) into fragments
-//	go run ./tools/fragments [-C dir] composed [-with P]... <command>
-//	                                                  run the bash command in a throwaway clone of HEAD whose fragments are assembled
-//
-// composed is the release's view before the release: the clone (its tags
-// included) gets assemble's result committed, -with copies each named
-// untracked path (a build output a test needs) from the checkout into it,
-// and the command runs at its root. Uncommitted changes are not in it. The
-// clone is removed afterwards; a killed run leaves only its directory
-// under $TMPDIR (fragments-composed-*).
-//
-// Exit 0 on success, 1 on a refusal or a failed composed command, 2 on a
-// usage error.
+//	compose <file>                   print the file as a release assembles it
+//	check                            fragment shapes; no direct append beside waiting fragments
+//	assemble                         write each file's assembly, delete its fragments (release prep)
+//	adopt [-tag T]                   move sections appended past the latest tag (or T) into fragments
+//	composed [-with P]... <command>  run a command on the assembled tree, in a throwaway clone of HEAD; -with copies in an untracked path
 package main
 
 import (
@@ -176,8 +163,7 @@ func composed(root string, with []string, command string, stdout, stderr io.Writ
 	}
 	defer os.RemoveAll(tmp)
 	tree := filepath.Join(tmp, "tree")
-	// --shared borrows the checkout's objects instead of copying them; the
-	// clone lives only as long as this run.
+	// --shared borrows the checkout's objects: the clone lives only as long as this run.
 	if _, err := gitOut(root, "clone", "-q", "--shared", "--no-checkout", root, tree); err != nil {
 		return err
 	}
@@ -193,9 +179,7 @@ func composed(root string, with []string, command string, stdout, stderr io.Writ
 		return err
 	}
 	if len(done) > 0 {
-		// The release commits its assembly before it tags; tests that list
-		// tracked files must see the fragments gone, as they will be. The
-		// throwaway commit is never pushed, so no hook judges it.
+		// The release commits its assembly before it tags, so tests that list tracked files must see the fragments gone.
 		if _, err := gitOut(tree, "-c", "user.name=fragments", "-c", "user.email=fragments@example.invalid", "-c", "commit.gpgsign=false",
 			"commit", "-q", "--no-verify", "-a", "-m", "assemble the fragments"); err != nil {
 			return err

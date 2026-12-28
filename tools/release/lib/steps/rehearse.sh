@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# rehearse: the whole publish once more on a throwaway copy of the mirror (W/channel/rehearse/root), with the very
-# pf-channel the VM runs (same file, sha256 checked by publish-vm) and the very upload: promote --dry-run and
-# --confirm, the live pointers equal the stage's, every envelope verifies with DIST_PUBKEY and every reference resolves,
-# prune --dry-run never touches the independently computed retained set, and a revert to the snapshot taken before
-# restores every pointer. A local directory, not a container: what can differ on the VM (sshd, rrsync, Caddy, TLS) is
-# checked by vm-check.sh and by publish-vm's own HTTPS post-check, while everything that decides what gets published
-# runs here byte for byte.
+# rehearse: the whole publish once more on a throwaway copy of the mirror, with the pf-channel the VM runs and the very upload:
+# promote, verify every envelope and reference, prune --dry-run (which must never touch the independently computed retained set) and a
+# revert. A local directory, not a container: what can differ on the VM (sshd, rrsync, Caddy, TLS) is vm-check.sh's and publish-vm's,
+# while everything that decides what gets published runs here byte for byte.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -24,9 +21,7 @@ fi
 rm -rf "$RH"
 mkdir -p "$root"
 if [[ -d $MIRROR_ROOT ]]; then
-  # Hard links when a probe link from the mirror into the run directory works (can_hardlink); else (another
-  # filesystem, or another mount of the same one: the release data under the home, the run directory on a bind mount)
-  # a full copy. pf-channel never writes a file in place either way (ledger.tsv aside).
+  # Hard links where they work, else a full copy; pf-channel never writes a file in place either way (ledger.tsv aside).
   if can_hardlink "$MIRROR_ROOT" "$root"; then say "rehearse：镜像目录硬链接到 $root"; cp -al "$MIRROR_ROOT/." "$root/"
   else say "rehearse：镜像目录链不过来（跨文件系统或跨挂载点），完整复制到 $root"; cp -a --reflink=auto "$MIRROR_ROOT/." "$root/"; fi
   rm -rf "$root/incoming"
@@ -62,7 +57,6 @@ overlap=$(jq -n --slurpfile d "$RH/prune-dry.json" --slurpfile k "$RH/retain.jso
 [[ $overlap == '[]' ]] || die "rehearse：修剪清单碰到保留集合：$overlap"
 say "修剪 dry-run：删 $(jq '.delete | length' "$RH/prune-dry.json") 个，保留集合 $(jq '.keep | length' "$RH/retain.json") 个，不相交"
 
-# The rollback path of this very run: back to the pointers before promote.
 before_sha=$(sha256sum "$RH/before.json" | cut -d ' ' -f1)
 pfc_at "$root" revert "$DIST_CHANNEL" --snapshot - --confirm "$before_sha" < "$RH/before.json" > "$RH/revert.json" ||
   die 'rehearse：revert 演练失败'

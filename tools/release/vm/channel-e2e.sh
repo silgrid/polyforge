@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# channel-e2e.sh [WORK_DIR]: the S1 proof on the real VM, channel `test` only, dummy artifacts signed by a throwaway
-# Ed25519 key made here (never the bundle key). Every step is a real release step (lib/steps/*.sh) or a forced
-# command of the publishing account; nothing touches release/rc/dev, the site or Caddy.
-#   v1 stage → rehearse → publish-vm → HTTPS download + sha256 → overwrite attempt refused (stage and VM) →
-#   v2..v6 → prune-vm (5 kept) → revert --snapshot to the state before v6 (VM and mirror) → rc.1 published over the
-#   dev builds (SemVer: dev.N < rc.N, the beta's version shape) → ledger only grew →
-#   purge-test (VM and mirror; the ledger keeps every row) → final status.
-# WORK_DIR (default scratch/sessions/<UTC>-d26A-channel-e2e-<hex>): keys/ (the private key is deleted at exit), w<N>/ (each release's W), e2e.log,
-# summary.tsv (step, expected rc, rc), vm-final.json. Exit 0 = every step as expected.
+# channel-e2e.sh [WORK_DIR]: the channel pipeline on the real VM, channel `test` only, dummy artifacts signed by a throwaway key made
+# here. Nothing touches release/rc/dev, the site or Caddy. publish and an overwrite attempt, five more versions, prune, revert by
+# snapshot, an rc over the dev builds, then purge-test on VM and mirror (the ledger keeps every row).
+# WORK_DIR (default scratch/sessions/<UTC>-d26A-channel-e2e-<hex>): keys/, w<N>/ (each release's W), e2e.log, summary.tsv (step,
+# expected rc, rc), vm-final.json. Exit 0 = every step as expected.
 # The bash -c snippets read their own $1.. at run time: single quotes are meant.
 # shellcheck disable=SC2016
 set -uo pipefail
@@ -113,8 +109,7 @@ pfc_at "$MIRROR_ROOT" status --json --verify > "$E/mirror-after-revert.json"
 step 'revert：VM 与镜像目录一致' 0 test "$(channel_view "$E/vm-after-revert.json" test)" = "$(channel_view "$E/mirror-after-revert.json" test)"
 abort_if_bad
 
-# An rc after the dev builds (the rc milestones ship as X.Y.Z-rc.N): stage, the VM's pf-channel and the hosts take it as newer
-# than every X.Y.Z-dev.N by SemVer precedence, so it goes live over v5 (and over v6, whose files are still there).
+# rc.N sorts after dev.N by SemVer precedence, on the VM and on the hosts, so it goes live over the dev builds.
 step 'rc.1：stage → rehearse → publish-vm（rc 排在全部 dev 之后）' 0 release_as "$base-rc.1" wrc1 stage rehearse publish-vm
 step 'rc.1：https 上 mac 是 rc.1' 0 test "$(https_version mac)" = "$base-rc.1"
 step 'rc.1：https 上 bundle/amd64 是 rc.1' 0 test "$(https_version bundle/amd64)" = "$base-rc.1"
@@ -124,7 +119,7 @@ step 'ledger：发布前的内容原样是现在的前缀，且更长' 0 bash -c
 step 'ledger：VM 上是 append-only（chattr +a）' 0 test "$(jq -r .ledger.append_only "$E/vm-after-revert.json")" = true
 abort_if_bad
 
-# Clean up channels/test (plan: content goes, the ledger stays).
+# Content goes, the ledger stays.
 step '清理：VM purge-test' 0 pub_ssh purge-test --confirm test
 step '清理：镜像目录 purge-test' 0 pfc_at "$MIRROR_ROOT" purge-test --confirm test
 rm -f "$MIRROR"/snapshots/*-test-*.json

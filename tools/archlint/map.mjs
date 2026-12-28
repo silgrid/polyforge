@@ -19,7 +19,6 @@ for (const { allowed } of rules.values()) {
   }
 }
 
-// The module of each Go package under internal/common.
 const common = { api: 'contract', atomicfile: 'kernel', capsule: 'execution', crashpoint: 'kernel', machinesign: 'hub', secretpat: 'kernel' };
 
 export function owner(path) {

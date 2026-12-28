@@ -1,5 +1,3 @@
-// post.test.mjs: tools/gate/post.sh against a stand-in gh: it checks the result first, then comments, sets the pf-gate
-// status from the verdict and re-runs the failed gate-verify runs; nothing goes out for a commit GitHub lacks.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';

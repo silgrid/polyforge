@@ -1,21 +1,7 @@
 #!/usr/bin/env bash
-# preflight: everything this run relies on, checked before anything is built or published.
-#  - the release worktree: this kit's checkout (common.sh REPO) clean (no change, no untracked file), HEAD detached
-#    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
-#  - the local gate: the repository's pinned public key (tools/gate/release-public.pem) is the release signing key's,
-#    and HEAD has a signed gate result that verifies with it, with every group a release needs and every item 0,
-#    none flaky unless VERSION is a dev version (common.sh gate_result_check); a rehearsal only reports it;
-#  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
-#    key id under the key name dev is DEV_KEY_ID (the keyId the clients pin);
-#  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
-#    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
-#    a rehearsal asks nothing online (its key is the run's throwaway one, its channel test);
-#  - the checkout's packers and signers (bundle/native-package.mjs, native-envelope.mjs, lib/envelope.mjs, site/build.mjs, the client's
-#    package scripts);
-#  - the external fixtures (Playwright browsers, GTK libraries, certutil, rcodesign, DMG tools);
-#  - host/full: an arm64 container runs (uname -m = aarch64: binfmt's qemu-aarch64 is registered for the shared AIHub's
-#    arm64 image) and docker buildx is there; host-smoke can start a privileged container.
-# A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
+# preflight: everything this run relies on, checked before anything is built or published. A dry run evaluates the local, read-only
+# checks. The signing key is only checked for its file mode, never read. A rehearsal asks nothing online and only reports a missing
+# gate result.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -52,7 +38,6 @@ deps_intact() {
   cmp -s "$DEPS/SYMLINKS.txt" <(cd "$DEPS" && find . -type l -printf 'symlink %p -> %l\n' | LC_ALL=C sort) ||
     { echo "$DEPS 的符号链接与 SYMLINKS.txt 不同"; return 1; }
 }
-# The local preflight checks the mirror's series pointers; staging also checks the index.
 mirror_newer() {
   local v
   [[ -d $MIRROR_ROOT ]] || { echo "没有镜像目录 $MIRROR_ROOT"; return 1; }
@@ -83,7 +68,7 @@ tls_days() {   # both sites' certificates are valid for 14 more days
       { echo "$host 的证书 14 天内到期或取不到"; return 1; }
   done
 }
-apk_source_ok() {   # app/full: a pinned APK carries its source archive (android-pin.sh's 4th argument, lane TESTA)
+apk_source_ok() {   # the pinned APK carries its source archive (android-pin.sh)
   local rec=$ARTIFACTS/android/$VERSION/android.json
   [[ -e $rec ]] || { echo "本版本没有 APK（$rec 不存在）：不发 android"; return 0; }
   if ! jq -e '.sourceSha256 | type == "string" and test("^[0-9a-f]{64}$")' "$rec" > /dev/null ||

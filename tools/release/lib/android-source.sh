@@ -1,9 +1,6 @@
 # shellcheck shell=bash
-# android-source.sh: the Android source snapshot shared by android-pin.sh, android-smoke and tools/dev-build.sh.
-
-# android_snapshot SRC DEST: the Android source tree SRC copied to DEST without build outputs, Gradle and Kotlin
-# caches, local.properties and __pycache__, but with build/tsbridge/{tsbridge.aar,licenses-go.json} (the reproducible
-# AAR the app links: build-aar.sh). android-pin.sh archives it next to the APK; rebuilds start from the same snapshot.
+# android_snapshot SRC DEST: SRC without build outputs, caches and local.properties, but with the tsbridge AAR the app links. The one
+# snapshot for android-pin.sh, android-smoke and tools/dev-build.sh, so that a rebuild starts from the archived tree.
 android_snapshot() {
   local src=$1 dest=$2 f
   [[ -f $src/app/build.gradle.kts && -f $src/build/tsbridge/tsbridge.aar ]] || { echo "android: $src 不是带 tsbridge.aar 的 V/android 源码" >&2; return 1; }

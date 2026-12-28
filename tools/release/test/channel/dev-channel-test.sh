@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# dev-publish end to end against a fake VM: the six input files (and Android source snapshot) with their .sha256 and
-# .content-digest sidecars, the optional five AIHub files, the version read from them, content-based series selection
-# (host group / Mac / Linux / Android / AIHub), native-envelope signing (minClient from the tar, content digest from
-# the sidecar), stage.mjs signing the Mac/Linux/Android/AIHub envelopes, Android pin/same-source/gate with the fixed
-# Redroid skip, install-mac-dev.sh rendered only with the Mac series, the full stage -> rehearse -> publish-vm ->
-# prune-vm pipeline on channel dev, the all-unchanged refusal, the local annotated tag after an AIHub publish (in a
-# temp clone, never the real repo) and no release state.
-# Throwaway key, temp config, temp mirror/VM: no network, no real key, no real channel.
+# dev-publish end to end against a fake VM: throwaway key, temp config, mirror and VM, a temp clone for the tag. No network, no real key,
+# no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -269,7 +263,6 @@ v2=0.3.0-dev.$today.2
 make_input "$T/in1" "$v1" seed1
 make_input "$T/in2" "$v2" seed2
 
-# Input validation and CLI restrictions.
 B=$T/bad-in; make_input "$B" "$v1"; rm "$B/Polyforge-$v1-arm64.dmg.sha256"
 rc_is 'dev-publish：缺 .sha256 → 失败' 1 dev_release --from "$B"
 B=$T/bad-in2; make_input "$B" "$v1"; printf '%064d  Polyforge-%s-arm64.dmg\n' 0 "$v1" > "$B/Polyforge-$v1-arm64.dmg.sha256"
@@ -382,7 +375,6 @@ ok 'v2：运行目录、指针与别名为 v2，v1 文件仍保留，发布状�
   test -f "$2/dl/channels/dev/mac/Polyforge-$4-arm64.dmg" &&
   [[ ! -e $5/state/last-release.env && ! -e $5/state/releases.tsv ]]' _ "$R2" "$VMROOT" "$v2" "$v1" "$T"
 
-# Input versions not newer than the channel, or incomplete, do not publish or change pointers.
 rc_is 'dev-publish：v1 不比频道现有的 v2 新 → 失败' 1 dev_release --from "$T/in1"
 B=$T/bad-in4; v3=0.3.0-dev.$today.3; make_input "$B" "$v3"; rm "$B/polyforge-host-$v3-darwin-arm64.tar"
 rc_is 'dev-publish：输入缺一件 → 失败' 1 dev_release --from "$B"
@@ -390,7 +382,6 @@ ok '失败后 VM 的 dev 指针仍是 v2，发布状态仍未写' bash -c '
   python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$1/dl/channels/dev/mac/manifest.json" "$2" &&
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
 
-# Client package checks run before signing: ASAR entries, outer/unpacked entries, and missing/unreadable app.asar.
 B=$T/bad-node-mac; make_input "$B" "$v3"; repack_file "$B" "$v3" mac out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
 blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
 B=$T/bad-node-linux; make_input "$B" "$v3"; repack_file "$B" "$v3" linux out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
@@ -420,7 +411,6 @@ ok '被拒的客户端包没有上线（dev 指针仍是 v2）' bash -c '
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
 
 MIRROR_ROOT=$MIRROR/root
-# Same content as live v2 with a newer version: no series changed, fresh and dry-run refuse before creating a run.
 make_input "$T/same" "$v3" seed2
 before=$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)
 blocked 'dev-publish：全部系列内容未变 → 拒绝' '内容没有变化' dev_release --from "$T/same"
@@ -526,7 +516,7 @@ ok 'linux-only v6：Linux 到 v6、主机留 v4、Mac 留 v5；install-mac-dev.s
   ! grep -q "/channels/dev/mac/" "$2/channel/post-check.txt"' \
   _ "$VMROOT" "$R6" "$v6" "$v4" "$v5" "$install_sha5" "$v2"
 
-# A live dev manifest without contentDigest (older channel data) counts as changed for its series only.
+# A live manifest without contentDigest counts as changed, for its own series only.
 v7=0.3.0-dev.$today.7
 oldrun=20261221T000000Z-dev-0-3-0-dev-20261221-7
 old=$T/oldrun
@@ -629,7 +619,6 @@ B=$T/reuse-version; make_input "$B" "$v11" seed11
 ok '同一版本重建不报存档冲突并发布成功' dev_release --from "$B"
 ok '同版本重试后 android 指针为 v11' test "$(jq -r .payload "$VMROOT/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version)" = "$v11"
 
-# Optional AIHub inputs: five files from dev-build.sh aihub with sidecars; all five required when any is present.
 v12=0.3.0-dev.$today.12
 make_input "$T/in12" "$v12" seed11; make_aihub "$REPO" "$T/in12" "$v12" ai12
 aihub_files=("polyforge-aihub-deploy-$v12.tar.gz" "polyforge-aihub-$v12-arm64.tar.zst" "polyforge-aihub-$v12-amd64.tar.zst" "polyforge-aihub-$v12-arm64.json" "polyforge-aihub-$v12-amd64.json")

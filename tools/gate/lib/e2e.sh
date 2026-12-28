@@ -1,27 +1,18 @@
 #!/usr/bin/env bash
-# e2e.sh dev|network|list <suite>|rerun dev|network|<suite> <test>: the Go acceptance harness
-# (test/e2e-parallel.sh) against this tree's binaries (GATE_BIN).
-#   dev       every test that runs nowhere else, the development entry (this tree's TS station from source), the
-#             harness's E2E_JOBS; the two tests that read the live npm registry and vuln.go.dev left to `network`, the
-#             tests of a suite to `list`, the documentation tests Q.docs-pins runs to it; the harness's durations are
-#             kept for later gates in $GATE_RECORDS/e2e-durations when the run ends
-#   network   those two, outside the network namespace
-#   list S    the tests marked `// suite: S` on their func line (kill9: crash recovery; entry: what an agent may not
-#             do) against the release entry, in six parallel lanes, each its own workspace, logs and durations cache;
-#             the split is balanced by the durations kept across gates in $GATE_RECORDS/e2e-durations, read directly
-#             (replaced as a whole by mv; list never copies or writes it), the names it does not know dealt evenly
-#   rerun M T one test T alone, against the entry its run M (dev, network or a suite) has
-# A suite without a marked test fails the run.
-# The release entry is the workstation service from source with its in-process engine, a direct argv (the harness
-# knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
+# e2e.sh dev|network|list <suite>|rerun dev|network|<suite> <test>: the acceptance harness against this tree's binaries.
+#   dev       every test that runs nowhere else, against the development entry
+#   network   the two tests that read the live npm registry and vuln.go.dev, outside the network namespace
+#   list S    the tests marked `// suite: S` on their func line, against the release entry, in six parallel lanes; a suite
+#             without one fails. The split is balanced by $GATE_RECORDS/e2e-durations, which list only reads
+#   rerun M T one test T alone, against the entry its run M has
+# The release entry is a direct argv: the harness knows the engine process by its last element, src.ts.
 set -uo pipefail
 : "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}" "${GATE_RECORDS:?}"
 net='^(TestDependencyAuditRequiresExemptionForFindings|TestDependencyAuditDistinguishesMissingToolFromUnreachableSource)$'
 mode=${1:-}
-# The top-level tests whose func line matches an extended regexp, one name per line.
 tests() { grep -hE "^func Test[A-Za-z0-9_]*\(.*$1" test/*_test.go | sed -E 's/^func ([A-Za-z0-9_]+).*/\1/' | LC_ALL=C sort; }
 suite_tests() { tests "// suite: $1\$" | grep . || { echo "e2e.sh: no test is marked // suite: $1" >&2; return 1; }; }
-# The tests Q.docs-pins runs, by its own -run and -skip.
+# By Q.docs-pins' own -run and -skip.
 docs_pins() {
   local row run skip
   row=$(awk -F'\t' '$1 == "item" && $2 == "Q" && $3 == "docs-pins" { print $6 }' tools/gate/groups.tsv)
@@ -33,13 +24,12 @@ docs_pins() {
 env=(XDG_CACHE_HOME="$GATE_OUT/cache" PF_UNDER_TEST="$GATE_BIN/pf" FAKEPI_BIN="$GATE_BIN/fakepi" AIHUB_UNDER_TEST="$GATE_BIN/aihub" GOWORK=off)
 durations=$GATE_RECORDS/e2e-durations
 cache=$GATE_OUT/cache/polyforge/e2e-durations
-# Seed the dev harness cache from the durations kept across gates, if any.
 load_durations() {
   [[ -f $durations ]] || return 0
   mkdir -p "$(dirname "$cache")"
   cp "$durations" "$cache"
 }
-# Keep this run's measured durations, atomically via a temp file in the records directory.
+# Atomic: a gate beside this one may be reading it.
 save_durations() {
   [[ -f $cache ]] || return 0
   mkdir -p "$GATE_RECORDS"
@@ -49,7 +39,6 @@ save_durations() {
   rm -f "$tmp"
   return 1
 }
-# release_entry WORKSPACE: the release entry, serving WORKSPACE.
 release_entry() {
   mkdir -p "$1"
   echo "ts /usr/bin/env PF_STATION_PASSWORD=gate-station PF_STATION_WORKSPACE=$1 $GATE_NODE --import $PWD/tools/gate/lib/station-env.mjs --conditions=source $PWD/apps/station/src/src.ts"
@@ -72,8 +61,8 @@ case $mode in
     durs=(); [[ -f $known ]] && durs=("$known")
     shards=$GATE_OUT/e2e-$suite.shards
     rm -rf "$shards"; mkdir -p "$shards"
-    # deal every name to the lightest lane, the ones the cache timed first (a station of one lane never shares a
-    # workspace, a log or a port with another: station-env.mjs gives each process its own)
+    # the lightest lane next, the names the cache timed first; a station of one lane never shares a workspace, a log or a port
+    # with another
     awk -v n="$lanes" -v out="$shards" '
       FNR == NR { nm[++m] = $1; next }
       { d[$1] = $2 }

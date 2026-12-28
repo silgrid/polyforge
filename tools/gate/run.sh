@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# tools/gate/run.sh: run the local gate in this checkout. When the host can
-# create mount and network namespaces, gate.sh runs directly; otherwise a
-# temporary container starts from the current container's image and mounts.
-# Arguments and the exit code pass through unchanged. A run that ended with
-# flaky tests (gate.sh names its flaky.tsv in its output) then files a ticket
-# for each; inside a workflow step the lane does that.
+# Runs the local gate in this checkout: directly when the host can create mount and network namespaces, else in a temporary
+# container of the current container's image and mounts. A run that ended with flaky tests files a ticket for each; inside a
+# workflow step the lane does that.
 set -uo pipefail
 
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
@@ -13,9 +10,8 @@ cd "$REPO" || exit 2
 log=$(mktemp) || exit 1
 trap 'rm -f "$log"' EXIT
 
-# run_gate CMD...: runs the gate as CMD, files the flaky tests and exits with
-# its code. CMD is a background job so that a signal here reaches it at once;
-# env undoes the ignored SIGINT and SIGQUIT such a job starts with.
+# CMD is a background job so that a signal here reaches it at once; env undoes the ignored SIGINT and SIGQUIT such a job starts
+# with.
 run_gate() {
   local rc gate output list
   exec 3> >(exec tee -i "$log")

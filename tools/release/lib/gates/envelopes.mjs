@@ -1,9 +1,6 @@
-// Release gate 2b (lib/gates/envelopes.mjs; from REL6's envelopes-verify.mjs): every staged envelope verifies with the
-// channel's live public key, as hosts verify it.
+// Release gate 2b: every staged envelope verifies with the channel's live public key, as hosts verify it.
 // Usage: node envelopes.mjs ENVELOPE_MJS PUBKEY KEY_ID CHANNEL VERSION UPLOAD_FILES_DIR
-//   every *.json under UPLOAD_FILES_DIR/dl: verifyEnvelope with PUBKEY and KEY_ID; a payload's channel (when it names
-//   one) is CHANNEL and its version (when it names one) VERSION. One PASS/FAIL line each; exit 0 = no FAIL and at least
-//   one envelope.
+//   every *.json under UPLOAD_FILES_DIR/dl; a payload that names a channel or version must name these. No envelope at all fails.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { createPublicKey } from 'node:crypto';
 import { join, relative } from 'node:path';

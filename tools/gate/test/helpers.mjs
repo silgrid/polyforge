@@ -1,5 +1,3 @@
-// helpers.mjs: what the gate's tests share — a throwaway Ed25519 pair, a gate record of every group groups.tsv lists
-// and its signed result.
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +20,6 @@ export function tempDir(t) {
   return d;
 }
 
-/** A gate record of COMMIT: every group of groups.tsv (or GROUPS), one item each with RC (or RCS[group]). */
 export function record(commit, { rc = '0', rcs = {}, groups = allGroups, release = 'yes', tools } = {}) {
   const lines = [`commit\t${commit}`, ...(tools ?? ['lock\tabc', 'node\tv24.22.2', 'npm\t11.19.1', 'go\tgo version go1.26.11 linux/amd64',
     'playwright\t1.61.1 chromium-1', 'env.umask\t0022', 'env.tool.node\t/somewhere/private/bin/node']),

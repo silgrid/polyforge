@@ -1,23 +1,14 @@
 #!/usr/bin/env bash
-# gates (host, client, full): the five security gates of a release as one step, on exactly the bytes
-# this run uploads (W/channel/upload from stage), after stage and before rehearse: nothing reaches the VM unless every
-# gate passes. One report, W/gates/report.txt (a PASS/FAIL/SKIP line per gate, then each gate's lines); any FAIL fails
-# the step. Read only outside W/gates and the scan cache.
-#  1. secrets: lib/gates/secret-scan.py --self-test (throwaway keys), then every uploaded file, nested archives to depth
-#     8, for the signing key (DIST_KEY = KEY on release and rc; stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
-#     key on stdin is the channel's) and generic secrets; known
-#     harmless matches in lib/gates/secret-allow.tsv; cache STATE_DIR/scan-cache (unchanged content is replayed);
-#     hits W/gates/secret-hits.tsv (categories, member paths, match digests: never content);
-#  2. trust chain: the mirror's live dl/keys/dev.pem is DIST_PUBKEY (key id DEV_KEY_ID: release and rc); every staged
-#     envelope verifies with it (lib/gates/envelopes.mjs); app.asar and install-mac*.sh carry that key only, the shared
-#     AIHub is the Bundles' built-in one (lib/gates/trust-chain.py). A rehearsal's test channel has no published key:
-#     its anchor is DIST_PUBKEY itself, and the Mac app, which pins the public channels' key in its code, must carry
-#     the dev key only;
-#  3. test knobs: the knob-audit step (before stage) ended 0 and W/knob-audit/report.txt has no FAIL line;
-#  4. APK (when one is staged): the APK's own source's android/e2e/check_apk_hooks.py --owner (W/android-src from
-#     android-smoke, else V/android), aapt2 from android_build_tools;
-#  5. VM exposure: vm/vm-check.sh (read only) exits 0 (RELEASE_VM_CHECK: another script, the unit tests' stub); SKIP in
-#     a rehearsal, which asks nothing online.
+# gates: the security gates of a release on exactly the bytes this run uploads, after stage and before rehearse. One report,
+# W/gates/report.txt; any FAIL fails the step. long-ok: what each gate proves, and what a rehearsal leaves out.
+#  1. secrets: every uploaded file, nested archives included, for the signing key (stdin only) and generic secrets. The hits file
+#     holds categories, paths and match digests, never content.
+#  2. trust chain: the mirror's live public key is DIST_PUBKEY, every staged envelope verifies with it, the Mac app and the
+#     installers carry that key only, and the shared AIHub is the Bundles' built-in one. A rehearsal's channel has no published
+#     key, so DIST_PUBKEY itself is the anchor, and the Mac app must carry the dev key only.
+#  3. test knobs: the knob-audit step ended 0 and its report has no FAIL line.
+#  4. APK, when one is staged: its own source's check_apk_hooks.py --owner.
+#  5. VM exposure: vm/vm-check.sh, read only; SKIP in a rehearsal, which asks nothing online.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -80,8 +71,8 @@ trust() {
     mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"
     installs=("$up/files/site/install-mac.sh")
   fi
-  # --upload: the shared AIHub's archive and deploy package against its envelope, and its aihub against the same
-  # upload's native Bundle; an upload without aihub manifests passes that part
+  # --upload also checks the shared AIHub's archive and package against its envelope and the same upload's native Bundle; an upload
+  # without aihub manifests passes that part
   local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --upload "$up/files")
   [[ -z $mac || $REHEARSAL == 1 ]] || args+=(--mac-zip "$mac")
   local script

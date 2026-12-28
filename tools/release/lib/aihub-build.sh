@@ -1,15 +1,13 @@
 # shellcheck shell=bash
-# lib/aihub-build.sh: the shared AIHub's helpers, build loop and deploy package, sourced by lib/common.sh (the kit's
-# steps) and by tools/dev-build.sh. Nothing here reads the release config: paths, versions and revisions are arguments,
-# and only this file knows the image architectures (ARCHES). The dry-run-aware runners live here too so both callers
-# print and run the same commands.
+# The shared AIHub's images and deploy package, for the kit's steps (lib/common.sh) and tools/dev-build.sh. Nothing here reads the
+# release config: paths, versions and revisions are arguments.
 
 # shellcheck source=entry.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/entry.sh"
 
 ARCHES=(arm64 amd64)                             # the shared AIHub's image architectures
 
-# ---------------------------------------------------------------- dry-run aware runners
+# In a dry run (DRY=1) these print the command instead of running it.
 dry() { [[ ${DRY:-0} == 1 ]]; }
 shq() { local out='' a; for a in "$@"; do out+="$(printf '%q' "$a") "; done; printf '%s' "${out% }"; }
 note() { if dry; then printf '    # %s\n' "$*"; fi; }   # a dry-run explanation line
@@ -30,19 +28,14 @@ dryval() {   # dryval PLACEHOLDER CMD...: CMD's output, or PLACEHOLDER in a dry 
   if dry; then printf '%s' "$placeholder"; else "$@"; fi
 }
 
-# aihub_deploy_ready DEPLOY_SH: the deploy package's deploy.sh has the server mode (--on-server) the Mac app's
-# 「升级…」 runs it in on the AIHub's server; without it the release's aihub series could not be installed.
+# Without the server mode the Mac app's 「升级…」 could not install the release's aihub series.
 aihub_deploy_ready() {
   grep -q -e '--on-server' "$1" 2> /dev/null && return 0
   echo "$1 没有服务器模式（--on-server）：Mac 应用的「升级…」在 AIHub 的服务器上用它装部署包，没有它这一版的 aihub 系列装不上（deploy.sh 的服务器模式）" >&2
   return 1
 }
-# aihub_kit SRC OUT EPOCH VERSIONS: the shared AIHub's deploy package from the source tree SRC → OUT: deploy.sh
-# (SRC/.polyforge/deploy.sh, mode 755), sql/<version>/ (SRC/deploy/sql's version directories, which deploy.sh's
-# on-server mode applies; embed.go stays out; sealed by sql/SHA256SUMS, one line per file, which deploy.sh checks),
-# docker-compose.yml (the production shape, for reference) and released-versions (the file VERSIONS: the versions a
-# server may run, released_versions). A gzip'd tar of sorted names, owner 0, every mtime EPOCH and no gzip time: one
-# snapshot and one VERSIONS, one set of bytes.
+# SRC's deploy.sh, docker-compose.yml, sql/<version>/ sealed by sql/SHA256SUMS, and VERSIONS as released-versions. Sorted names,
+# owner 0, every mtime EPOCH and no gzip time: one snapshot and one VERSIONS make one set of bytes.
 aihub_kit() {
   local src=$1 out=$2 epoch=$3 versions=$4 tmp d rc
   [[ -f $versions ]] || { echo "aihub_kit：没有版本清单 $versions" >&2; return 1; }
@@ -58,8 +51,7 @@ aihub_kit() {
     [[ -d $d ]] || continue
     cp -R "$d" "$tmp/kit/sql/" || { rm -rf "$tmp"; return 1; }
   done
-  # sql/SHA256SUMS seals the SQL tree (deploy.sh --on-server checks every file and refuses one it does not name);
-  # released-versions: the versions a server may run (a running pre-release that is not one is refused there)
+  # deploy.sh --on-server refuses a file the seal does not name, and a running pre-release that is not in released-versions
   (cd "$tmp/kit/sql" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | xargs -r sha256sum) > "$tmp/SHA256SUMS" &&
     mv "$tmp/SHA256SUMS" "$tmp/kit/sql/SHA256SUMS" && cp "$versions" "$tmp/kit/released-versions" || { rm -rf "$tmp"; return 1; }
   chmod -R u=rwX,go=rX "$tmp/kit" && chmod 755 "$tmp/kit/deploy.sh" &&
@@ -69,9 +61,8 @@ aihub_kit() {
   rm -rf "$tmp"
   return "$rc"
 }
-# shipped_revs REPO STATE_DIR: the revisions whose deploy/sql a shared AIHub may run: every v* tag of REPO (the GHCR
-# releases and the tagged ones), and the commit of every release this kit recorded (STATE_DIR/releases.tsv, column 6:
-# a Bundle channel release has no tag). released_versions REPO STATE_DIR: their versions (v-prefixed), sorted, each once.
+# shipped_revs REPO STATE_DIR: the revisions whose deploy/sql a shared AIHub may run: every v* tag, and the commit of every recorded
+# release (STATE_DIR/releases.tsv, column 6), as a Bundle channel release has no tag. released_versions: their versions.
 shipped_revs() {
   local repo=$1 state_dir=${2:-}
   git -C "$repo" tag -l 'v[0-9]*' || return
@@ -86,12 +77,9 @@ released_versions() {
       awk -F '\t' '$1 ~ /^[0-9]+\.[0-9]+\.[0-9]+/ { print "v" $1 }' "$state_dir/releases.tsv"
   } | LC_ALL=C sort -u
 }
-# sql_frozen REPO COMMIT REV...: the frozen rule (AGENTS.md "Release and deploy") at release
-# time: every deploy/sql/<v> of COMMIT's tree that a shipped revision REV also carries must be REV's, byte for byte
-# (the same git tree) - the retired internal v2.4-v2.20 line excepted, as deploy.sh excepts it. A
-# server that took the old upgrade.sql reads an edited one as applied (its probe is structural) and never runs the
-# change; deploy.sh --on-server has no git to compare, so this check, when the package is cut, is the one there.
-# Prints each dir that differs (and the revision), fails when any does or a revision cannot be read.
+# sql_frozen REPO COMMIT REV...: every deploy/sql/<v> that a shipped revision also carries must be the same git tree, the retired
+# v2.x line excepted, as in deploy.sh. A server that took the old upgrade.sql reads an edited one as applied and never runs the
+# change, and deploy.sh --on-server has no git to compare: this check is the only one there. Prints each dir that differs.
 sql_frozen() {
   local repo=$1 c=$2 v want rev got bad=0 dirs
   shift 2
@@ -108,12 +96,8 @@ sql_frozen() {
   done
   return "$bad"
 }
-# aihub_image_ok ARCH VERSION TAR INSPECT WANT_SHA GOT_SHA GOT_VERSION HTTP_CODE: checks of a built shared AIHub image,
-# without Docker. INSPECT is the loaded image's docker image inspect, TAR the archive BuildKit wrote in the same build;
-# the rest is what the build read from the image. Passes when the image is linux/ARCH, starts /aihub (Entrypoint[0], no
-# Cmd), the archive's index.json names one manifest and its manifest.json's Config is the image's ID, /aihub's sha256 is
-# WANT_SHA (64 hex), `/aihub --version` is exactly vVERSION and the probe got an HTTP status; prints that manifest's
-# digest. A failed check says which, on stderr.
+# Checks a built image without Docker: INSPECT is the loaded image's docker inspect, TAR the archive of the same build, the rest
+# what the build read from the image. Prints the archive's manifest digest; a failed check says which on stderr.
 aihub_image_ok() {
   local arch=$1 v=$2 tar=$3 inspect=$4 want=$5 got=$6 version=$7 code=$8 id digest
   id=$(jq -r '.[0].Id // ""' "$inspect" 2> /dev/null)
@@ -131,10 +115,8 @@ aihub_image_ok() {
   [[ $code =~ ^[1-5][0-9][0-9]$ ]] || { echo "无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 没有 HTTP 应答（「$code」）" >&2; return 1; }
   printf '%s\n' "$digest"
 }
-# aihub_items W VERSION: stage.sh's aihub items (vm/lib/stage.mjs's shape), one JSON line per arch from
-# W/aihub/polyforge-aihub-<v>-<arch>.json: its archive beside it, the deploy package, imageId, manifestDigest and the
-# image's aihub sha256. Fails for a description that is not that arch's.
-# Optional DIR holds the files directly instead of W/aihub.
+# stage.sh's aihub items (vm/lib/stage.mjs has their shape), one JSON line per arch; fails for a description that is not that arch's.
+# DIR: the files' directory, instead of W/aihub.
 aihub_items() {
   local v=$2 dir=${3:-$1/aihub} arch f
   for arch in "${ARCHES[@]}"; do
@@ -146,11 +128,7 @@ aihub_items() {
   done
 }
 
-# ---------------------------------------------------------------- build and deploy package
-# aihub_deploy_package SRC OUT VERSION REPO COMMIT STATE_DIR VERSIONS_FILE: cut OUT/polyforge-aihub-deploy-VERSION.tar.gz
-# from SRC only when SRC's deploy/sql directories are those every shipped revision carries (sql_frozen against REPO's
-# tags and STATE_DIR/releases.tsv); VERSIONS_FILE receives released_versions (REPO, STATE_DIR). Writes the package's
-# .sha256 and prints its line; dry-run prints the notes instead. No deploy package when the frozen rule fails.
+# Cuts the package only when sql_frozen holds. VERSIONS_FILE receives released_versions.
 aihub_deploy_package() {
   local src=$1 out=$2 version=$3 repo=$4 commit=$5 state_dir=$6 versions_file=$7
   local kit=polyforge-aihub-deploy-$version.tar.gz frozen epoch
@@ -166,12 +144,9 @@ aihub_deploy_package() {
   printf '%s\n' "部署包 $kit $(stat -c %s "$out/$kit") B sha256 $(cut -d ' ' -f1 "$out/$kit.sha256")"
 }
 
-# aihub_build_images SRC OUT VERSION ARTIFACTS LOGS PREFIX BUILDER LOCK: per ARCHES arch, build the image from
-# SRC/deploy/Dockerfile with ARTIFACTS/linux-<arch>/aihub (checked against ARTIFACTS/SHA256SUMS), load it as
-# PREFIXaihub:<arch> and write the archive BuildKit emits in the same build, check it with aihub_image_ok, then write
-# OUT/polyforge-aihub-VERSION-<arch>.tar.zst (+ .sha256) and its .json description. BUILDER is created and removed here
-# (its docker-container driver runs the arm64 build under QEMU and probes the image); LOCK serializes heavy builds.
-# The uncompressed archives and build contexts are removed; loaded images are left for the caller to clean up.
+# Per arch: the image from SRC/deploy/Dockerfile with ARTIFACTS/linux-<arch>/aihub (checked against ARTIFACTS/SHA256SUMS), loaded and
+# written as BuildKit's own archive in the same build, checked with aihub_image_ok, then compressed into OUT. BUILDER is created and
+# removed here; LOCK serializes heavy builds; the loaded images are the caller's to remove.
 aihub_build_images() (
   local src=$1 out=$2 version=$3 artifacts=$4 logs=$5 prefix=$6 builder=$7 lock=$8
   local arch tag ctx file want got version_out probe answered code digest id created=0
@@ -193,7 +168,7 @@ aihub_build_images() (
     ctx=$out/ctx-$arch
     file=polyforge-aihub-$version-$arch.tar.zst
     run mkdir -p "$ctx"
-    # Modes set, not inherited: the Dockerfile's COPY keeps the context's, and a release shell's umask 077 built aihub 0700.
+    # Modes set, not inherited: the Dockerfile's COPY keeps the context's.
     run install -m 0755 "$artifacts/linux-$arch/aihub" "$ctx/aihub"
     run install -m 0644 "$src/deploy/Dockerfile" "$ctx/Dockerfile"
     run_in "$ctx" "$logs/aihub-image-$arch.log" flock "$lock" docker buildx build --builder "$builder" \
@@ -228,7 +203,6 @@ aihub_build_images() (
       '{platform: $p, imageId: $i, manifestDigest: $d, aihub: {sha256: $a}}' > "$out/${file%.tar.zst}.json"
     printf '%s\n' "aihub $tag $id（manifest $digest；/aihub = pf 的 linux-$arch/aihub，$version_out，HTTP $answered）→ $file $(stat -c %s "$out/$file") B"
   done
-  # the channel files hold the archives now (zstd): the uncompressed ones and the build contexts go
   run rm -f "$out/image-amd64.tar" "$out/image-arm64.tar"
   run rm -rf "$out/ctx-amd64" "$out/ctx-arm64"
   run docker buildx rm "$builder"

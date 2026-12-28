@@ -1,20 +1,9 @@
-# ticket-ref: every pull request's title names a work item, as the
-# comment lint counts one (tools/commentlint -ticket-ref: the rules named
-# "ticket" in .polyforge/comment-lint.conf). The repository's branch rules
-# make this check required on the default branch.
-#
-# A workflow of its own, not a job of pf-ci.yml: editing the title must
-# re-run this check, and must not re-run every gate.
-#
-# The conf is read from the base branch's commit, not from the pull
-# request: a pull request cannot loosen the rule it is judged by, and a
-# conflicting pull request (no test merge) is still judged. The title
-# reaches the shell through the environment, never through an expression
-# in run:, so it is data and not script.
-#
-# The job id is the check-run name the branch rules require:
-# test/pf344_ticket_ref_ci_test.go pins it. Renaming it leaves the
-# required check pending forever.
+# Every pull request's title names a work item, by the "ticket" rules of .polyforge/comment-lint.conf. A workflow of its own:
+# editing the title must re-run this check, not every gate. The conf is read from the base branch's commit, so a pull request
+# cannot loosen the rule it is judged by and a conflicting one is still judged. The title reaches the shell through the
+# environment, never through an expression in run:, so it is data and not script.
+# The branch rules require the check by the job id; renaming it leaves the required check pending forever
+# (test/pf344_ticket_ref_ci_test.go pins it).
 name: pf ticket-ref
 
 on:

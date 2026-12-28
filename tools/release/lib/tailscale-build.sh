@@ -1,10 +1,7 @@
 # shellcheck shell=bash
-# lib/tailscale-build.sh: the darwin Tailscale build, sourced by lib/common.sh and by tools/dev-build.sh (the dev
-# host build ships the same node the kit's tailscale_source_dir does; a dev checkout keeps this file beside both).
-# tailscale_build VERSION DIR: cross-build the darwin/arm64 tailscale and tailscaled from the tailscale.com module
-# VERSION, plus that module source's LICENSE, into DIR (the caller moves it into place; nothing half-built is kept).
-# The build module copies the tailscale.com module's own go.mod/go.sum — so its release's own requirements, verified
-# against its go.sum, are the inputs — and builds with the ts_omit_logtail tag the shipped node uses (no logtail).
+# tailscale_build VERSION DIR: the darwin/arm64 tailscale and tailscaled of module tailscale.com@VERSION plus its LICENSE, for
+# lib/common.sh and tools/dev-build.sh. The build module takes over tailscale.com's own go.mod and go.sum, so the inputs are that
+# release's own requirements. ts_omit_logtail: the shipped node sends no logs.
 tailscale_build() {
   local version=$1 out=$2 work src rc=0
   rm -rf -- "$out" && mkdir -p -- "$out" || return 1

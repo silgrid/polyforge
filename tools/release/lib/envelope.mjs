@@ -1,13 +1,11 @@
 #!/usr/bin/env node
-// Signs the self-hosted distribution channels' single-file envelopes and computes key ids; reading one is
-// packages/contract/src/envelope.ts (its header holds the format), which verifyEnvelope wraps with Node's Ed25519. A
-// tree that runs this file carries that module and what it imports (versions.ts, release-order.mjs) beside it.
-//
-// CLI (exit 0 = ok, 1 = refused / invalid, 2 = usage):
+// Signs the distribution channels' envelopes and computes key ids. The format and the reading are packages/contract/src/envelope.ts:
+// a tree that runs this file carries that module and what it imports (versions.ts, release-order.mjs) beside it.
+// long-ok: command line reference. Exit 0 = ok, 1 = refused or invalid, 2 = usage.
 //   node envelope.mjs key-id --name NAME --public-key PEM
 //   node envelope.mjs sign --name NAME PAYLOAD OUT [PAYLOAD OUT ...] < PRIVATE_KEY_PEM
-//       The Ed25519 private key is read from standard input only (never argv, environment or a file path). One
-//       process signs every envelope of a release. OUT must not exist yet: an envelope is never overwritten.
+//       The Ed25519 private key comes on standard input only, never argv, environment or a file path; one process signs every
+//       envelope of a release. An existing OUT is never overwritten.
 //   node envelope.mjs verify --public-key PEM [--key-id ID] [--kind K] [--channel C] [--version V] ENVELOPE [--payload-out FILE]
 //       Verifies and prints the payload bytes (to stdout, or FILE).
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
@@ -21,7 +19,7 @@ const namePattern = /^[a-z][a-z0-9]{0,15}$/;
 export { checkPayload, EnvelopeError, maxEnvelopeBytes };
 const fail = message => { throw new EnvelopeError('manifest-invalid', message); };
 
-/** The key id of PUBLIC_KEY (a KeyObject or PEM) under NAME: NAME-<first 16 hex of sha256(SPKI DER)>. */
+/** NAME-<first 16 hex of sha256(SPKI DER)>. */
 export function keyIdFor(publicKey, name) {
   if (!namePattern.test(name ?? '')) fail(`Invalid key name: ${JSON.stringify(name)} (want ${namePattern}).`);
   const key = typeof publicKey === 'string' || Buffer.isBuffer(publicKey) ? createPublicKey(publicKey) : publicKey;
@@ -29,7 +27,6 @@ export function keyIdFor(publicKey, name) {
   return `${name}-${createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16)}`;
 }
 
-/** Envelope bytes for PAYLOAD_BYTES, signed with PRIVATE_KEY (Ed25519 KeyObject) under key NAME. */
 export function createEnvelope(payloadBytes, privateKey, name) {
   if (privateKey?.asymmetricKeyType !== 'ed25519' || privateKey.type !== 'private') fail('Expected an Ed25519 private key.');
   checkPayload(payloadBytes);
@@ -42,10 +39,7 @@ export function createEnvelope(payloadBytes, privateKey, name) {
   return envelope;
 }
 
-/**
- * Verifies ENVELOPE_BYTES with PUBLIC_KEY (PEM or KeyObject): its key id must name this public key, and EXPECT's
- * fields (keyId, kind, channel, version) hold when given. Returns {keyId, payloadBytes, payload}; throws EnvelopeError.
- */
+/** Also requires EXPECT's fields (keyId, kind, channel, version) when given; throws EnvelopeError. */
 export function verifyEnvelope(envelopeBytes, publicKey, expect = {}) {
   const key = typeof publicKey === 'string' || Buffer.isBuffer(publicKey) ? createPublicKey(publicKey) : publicKey;
   const { keyId, payloadBytes, payload } = readEnvelope(envelopeBytes, expect,

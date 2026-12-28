@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# pf: this release's pf artifact in W/pf-artifact, the one every later step uses, built from the frozen commit itself:
-#   <platform>/pf      the TS pf, one JavaScript file (the Bundle's bin/pf.mjs, run by bin/pf on the release's own
-#                      Node), the same bytes for every platform: apps/pf/scripts/build.mjs of the snapshot
-#                      W/source (its dependencies are the deps step's npm ci), stamped <version> (no v: the native
-#                      packer compares it with the Bundle's version) and the commit;
-#   <platform>/aihub   the built-in AIHub (station/aihub/aihub in the Bundle; `pf aihub` hands over to it): the freeze's
-#                      W/source.tar unpacked into W/pf-src (W/source stays the snapshot), then per platform
-#                      `make dev-build VERSION=v<version> COMMIT=<commit>` with GOOS/GOARCH — the Go executable of
-#                      cmd/aihub; linux-amd64 and linux-arm64 are also the shared AIHub's (aihub step);
-#   darwin-arm64/pf-pty  the station's terminal helper on a Mac (cmd/pf-pty, bin/pf-pty in the darwin Bundle);
-#   <platform>/workflows, <platform>/skills/{polyforge,output-format,lane-authoring,ticket-talk,polyforge-feedback,project-onboarding}   from the same tar;
-#   SHA256SUMS (pf, aihub and pf-pty), BUILD-INFO (version=, commit=).
-# Platforms: PLATFORMS (common.sh). package builds the station itself from the snapshot and stamps it with pf's version.
+# pf: this release's pf artifact in W/pf-artifact, which every later step uses, built from the frozen commit:
+#   <platform>/pf          the TS pf, one JavaScript file with the same bytes everywhere, stamped <version> without a v: the native
+#                          packer compares it with the Bundle's version
+#   <platform>/aihub       the built-in AIHub, by `make dev-build`; the linux ones are also the shared AIHub's
+#   darwin-arm64/pf-pty    the station's terminal helper on a Mac
+#   <platform>/workflows, <platform>/skills, SHA256SUMS, BUILD-INFO
+# It builds in W/pf-src, so that W/source stays the snapshot.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

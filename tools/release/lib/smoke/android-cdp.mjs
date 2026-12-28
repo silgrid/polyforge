@@ -1,7 +1,5 @@
-// android-cdp.mjs: evaluates one expression in the Android shell's WebView page over the DevTools protocol (debuggable
-// builds only: the Redroid smoke build) and prints its JSON value. The caller forwards the WebView's devtools socket to
-// a local port first (adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>). Same protocol use as
-// V/android/e2e/cdp.mjs (AND2); kept here so the release kit does not depend on the Android lane's test files.
+// android-cdp.mjs: evaluates one expression in the Android shell's WebView page over the DevTools protocol (debuggable builds only) and
+// prints its JSON value. The caller first runs adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>.
 //   node android-cdp.mjs <port> '<expression>'
 const [port, expression] = process.argv.slice(2);
 const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();

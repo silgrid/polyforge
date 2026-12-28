@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# pin.sh pi|govulncheck: the tool on PATH against the version .polyforge/Dockerfile.verify pins (the one place both
-# pins are written): govulncheck exactly that version (the dependency audit's verdict depends on it); pi that version
-# or newer (the acceptance harness's production subagent proof drives the real pi the host's steps run).
+# pin.sh pi|govulncheck: the tool on PATH against .polyforge/Dockerfile.verify's pin. govulncheck must be exactly that version (the
+# audit's verdict depends on it), pi that one or newer.
 set -uo pipefail
 df=.polyforge/Dockerfile.verify
 case ${1:-} in

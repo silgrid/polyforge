@@ -171,7 +171,6 @@ class Promote(unittest.TestCase):
         again = promote(r, run, '0.0.1-dev.1')
         self.assertTrue(all(a['action'] == 'skip' for a in again['actions']), 'a resumed promote skips identical bytes')
         self.assertEqual(r.ledger(), before)
-        # Pointers are kept in pointers/ for revert.
         self.assertTrue(os.path.exists(r.path(f'pointers/{sha(files["dl/channels/test/mac/manifest.json"])}')))
 
     def test_native_tar_reference_and_prune(self):
@@ -209,13 +208,11 @@ class Promote(unittest.TestCase):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
         tree, ledger = r.tree(), r.ledger()
-        # Same artifact name, other bytes (with a newer manifest pointing at it).
         evil = r.mac('0.0.1-dev.2')
         evil['dl/channels/test/mac/Polyforge-0.0.1-dev.1-arm64.zip'] = b'other bytes'
         rc, _, err = call('promote', r.run('0.0.1-dev.2', evil), '--confirm', '0.0.1-dev.2')
         self.assertEqual(rc, 1, err)
         self.assertIn('refusing to overwrite', err)
-        # Same manifest-<v>.json name with other bytes.
         again = r.mac('0.0.1-dev.1', zip_bytes=b'zip 0.0.1-dev.1')
         again['dl/channels/test/mac/manifest-0.0.1-dev.1.json'] = envelope(
             {'schema': 2, 'kind': 'mac-app', 'channel': CH, 'version': '0.0.1-dev.1', 'published': '2026-12-03T00:00:00Z',
@@ -230,18 +227,15 @@ class Promote(unittest.TestCase):
         rc, _, err = call('promote', older, '--confirm', '0.0.1-dev.1')
         self.assertEqual(rc, 1)
         self.assertIn('not newer', err)
-        # Same version, other pointer bytes.
         same = r.mac('0.0.1-dev.2')
         same['dl/channels/test/index.json'] = envelope({'schema': 2, 'kind': 'channel-index', 'channel': CH,
                                                        'version': '0.0.1-dev.2', 'published': '2026-12-09T00:00:00Z'})
         self.assertEqual(call('promote', r.run('0.0.1-dev.2', same), '--confirm', '0.0.1-dev.2')[0], 1)
-        # Pointer must be byte-identical to its manifest-<v>.json.
         bad = r.mac('0.0.1-dev.3')
         bad['dl/channels/test/mac/manifest.json'] = r.mac('0.0.1-dev.3', zip_bytes=b'x')['dl/channels/test/mac/manifest.json']
         rc, _, err = call('promote', r.run('0.0.1-dev.3', bad), '--confirm', '0.0.1-dev.3')
         self.assertEqual(rc, 1)
         self.assertIn('byte-identical', err)
-        # A manifest whose kind does not fit its directory.
         wrong = r.mac('0.0.1-dev.4')
         wrong['dl/channels/test/android/manifest-0.0.1-dev.4.json'] = wrong.pop('dl/channels/test/mac/manifest-0.0.1-dev.4.json')
         self.assertEqual(call('promote', r.run('0.0.1-dev.4', wrong), '--confirm', '0.0.1-dev.4')[0], 1)
@@ -408,7 +402,6 @@ class Prune(unittest.TestCase):
         self.assertEqual(len(pruned), 4)
         self.assertTrue(all(row[5] != '-' and row[4] != '-' for row in pruned), 'prune rows keep published, add pruned')
         self.assertEqual(json.loads(call('prune', CH, '--dry-run')[1])['delete'], [], 'idempotent')
-        # A pruned name is never reused with other bytes.
         reuse = r.mac('0.0.1-dev.7')
         reuse['dl/channels/test/mac/Polyforge-0.0.1-dev.1-arm64.zip'] = b'new bytes'
         rc, _, err = call('promote', r.run('0.0.1-dev.7', reuse), '--dry-run')
@@ -432,7 +425,7 @@ class Prune(unittest.TestCase):
         r = self.r
         for n in range(1, 8):
             self.publish(n)
-        # Stop v7 and v6 by going back to v2 (still published): current = v2, previous = v7.
+        # Back to v2 (still published): current = v2, the one before it = v7.
         self.assertEqual(call('revert', CH, 'mac', '--to-version', '0.0.1-dev.2', '--confirm', '0.0.1-dev.2')[0], 0)
         plan = json.loads(call('prune', CH, '--dry-run')[1])
         self.assertEqual(plan['retained']['mac'], ['0.0.1-dev.7', '0.0.1-dev.6', '0.0.1-dev.5', '0.0.1-dev.4',
@@ -550,7 +543,6 @@ class Revert(unittest.TestCase):
         call('prune', CH, '--confirm', plan['sha256'])
         self.assertEqual(call('revert', CH, 'mac', '--to-version', '0.0.1-dev.1', '--confirm', '0.0.1-dev.1')[0], 1,
                          'a pruned version cannot be restored')
-        # After a revert a newer version publishes normally.
         promote(r, r.run('0.0.1-dev.7', r.mac('0.0.1-dev.7')), '0.0.1-dev.7')
 
 
@@ -753,7 +745,6 @@ class Aliases(unittest.TestCase):
         promote(r, r.run('0.0.1-dev.2', r.mac('0.0.1-dev.2')), '0.0.1-dev.2')
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.2-arm64.zip')
         self.assertIsNone(self.alias('mac.dmg'))
-        # Reverting to the release with a DMG brings its alias back.
         self.assertEqual(call('revert', CH, 'mac', '--to-version', '0.0.1-dev.1', '--confirm', '0.0.1-dev.1')[0], 0)
         self.assertEqual(self.alias('mac.dmg'), 'Polyforge-0.0.1-dev.1-arm64.dmg')
 

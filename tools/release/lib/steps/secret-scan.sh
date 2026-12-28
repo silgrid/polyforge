@@ -1,16 +1,7 @@
 #!/usr/bin/env bash
-# secret-scan: the run's logs (L), scripts and outputs (W) for the signing key (body lines and the PEM armor), any PEM
-# private key armor, a GitHub token or a password value; then the shipped artifacts' contents (the native host tars,
-# the Mac ZIP, the Linux client tar.gz, the shared AIHub's zstd images) for the signing key's body and a GitHub token.
-# Only file
-# names are printed, never a match. The test fixtures' throwaway TLS keys (test-results, desktop smoke scratch) are
-# deleted first. Exit 1 on any hit.
-# The key is the channel's signing key DIST_KEY (dev: KEY; a rehearsal's throwaway one, the release's never read).
-# The key's body reaches grep -F only as its pattern list through a pipe (process substitution <(...)): no copy on
-# disk, never printed. Logs and scripts: grep -rlF (file names only). Artifact streams (unzip -p, tar -O): grep -cF, a
-# count read to the end (-l or -q would stop early, SIGPIPE the producer and, under pipefail, hide a hit); the script
-# prints only the artifact's name. The zstd images: zstd -dc into grep -acF. This and sign_native/sign_channel are the
-# key's only readers.
+# secret-scan: the run's logs, scripts and outputs for the signing key, any PEM private key, a GitHub token or a password value; then
+# the shipped artifacts' contents for the signing key's body and a GitHub token. Only file names are printed, never a match.
+# The key's body reaches grep -F only as its pattern list through a process substitution: no copy on disk, never printed.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -23,10 +14,8 @@ if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_body() { grep -v -- '-----' "$DIST_KEY"; }
 key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
-# Unpacked copies of what ships are skipped like bundle/: station/ (android-smoke's copy of
-# the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass
-# scans the component itself), and Playwright's raw trace resources (.playwright-artifacts-*: the page tests' fixture
-# passwords). rehearsal-key/ is a rehearsal's throwaway signing key, deleted when it exits.
+# Skipped like bundle/: station/ (android-smoke's copy, whose code carries the PEM armor as a regex; the artifact pass scans the
+# component itself) and Playwright's raw trace resources (the page tests' fixture passwords). rehearsal-key/ is a throwaway key.
 exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-dir=node_modules --exclude-dir=bundle
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir=aihub --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=station

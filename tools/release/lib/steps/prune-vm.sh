@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# prune-vm: plan-distribution v2 §4.3 on the VM and the mirror.
-#  1. VM and mirror `prune <ch> --dry-run`: the same deletion list (same sha256).
-#  2. stage.mjs retain on the mirror (an independent implementation of the retained set): the deletion list must not
-#     intersect it.
-#  3. VM `prune <ch> --confirm <sha256>`, then the mirror with the same sha256; VM and mirror agree afterwards; every
-#     deleted path answers 404 over HTTPS and every live pointer 200.
-# An empty deletion list changes nothing.
+# prune-vm: `prune` on the VM and the mirror. Both must list the same deletions, the list must not touch the retained set stage.mjs
+# computes independently, and both confirm the same sha256. Afterwards every deleted path answers 404 and every live pointer 200.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

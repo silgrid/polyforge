@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# run-check.sh NAME: one of the verify step's checks (VERIFY_ITEMS, lib/verify-items.sh: the same command and runner)
-# on this checkout — what the repository's release_check= lines run when a change touches their paths, so a check the
-# release seals is also what a work item's light verification ran. It needs this machine's release config (lib/config.sh:
-# the desktop libraries, certutil and the other deps the checks use) and the checkout's dependencies, installed as the
-# deps step installs them when node_modules is absent. test-desktop runs in a HEAD archive of its own (uncommitted
-# changes are not included) with its dependencies installed there, so the checkout's node_modules is neither read nor
-# written. Its output: the check's log;
-# exit: the check's exit code (2: it could not run — unknown name, no config, the install failed).
+# run-check.sh NAME: one of the verify step's checks (VERIFY_ITEMS, lib/verify-items.sh) on this checkout, with the same command and
+# runner. The repository's release_check= lines call it, so a check the release reuses is what a work item's verification ran.
+# It needs this machine's release config (lib/config.sh) and installs the dependencies when node_modules is absent. test-desktop runs
+# in an archive of HEAD: uncommitted changes are not included. Prints the check's log and exits with its code (2: it could not run).
 set -uo pipefail
 # shellcheck source=env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/env-settings.sh"

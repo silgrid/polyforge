@@ -1,13 +1,11 @@
 # shellcheck shell=bash
-# lib/rerun.sh: the red tests of a gate run, each rerun alone 20 times (lib/rerun.mjs) after every lane has ended.
+# The red tests of a gate run, each rerun alone 20 times (lib/rerun.mjs) after every lane has ended.
 
 # All reruns of a gate together, in seconds: a workflow step's one command has about 29 minutes, the gate takes 11.
 GATE_RERUN_LIMIT=900
 
-# gate_rerun_failed COMMIT: every failed item of GATE_OUT/codes.tsv whose tests can be told apart. One whose red tests
-# all pass every rerun is flaky: rc 0 and source `flaky` in codes.tsv, its tests in GATE_OUT/flaky.tsv
-# ("item<TAB>test<TAB>commit<TAB>log"); another keeps its failure, as does one not done within GATE_RERUN_LIMIT.
-# Output in GATE_OUT/<item>.rerun.log.
+# An item whose red tests all pass every rerun becomes rc 0 and source `flaky` in codes.tsv, its tests in GATE_OUT/flaky.tsv
+# ("item<TAB>test<TAB>commit<TAB>log"). Any other keeps its failure, as does one not done within GATE_RERUN_LIMIT.
 gate_rerun_failed() {
   local commit=$1 until=$((SECONDS + GATE_RERUN_LIMIT)) item rc log iso name out tests=$GATE_OUT/rerun.tests flaky=$GATE_OUT/flaky.tsv
   while IFS=$'\t' read -r item rc log _; do
@@ -31,7 +29,6 @@ gate_rerun_failed() {
     "$flaky" "$GATE_OUT/codes.tsv" > "$GATE_OUT/codes.tmp" && mv -f "$GATE_OUT/codes.tmp" "$GATE_OUT/codes.tsv"
 }
 
-# gate_rerun_item UNTIL ISOLATION ITEM LOG TESTS: rerun.mjs on ITEM, its whole process tree ended when SECONDS reaches UNTIL.
 gate_rerun_item() {
   local until=$1 iso=$2 run timer tree
   shift 2

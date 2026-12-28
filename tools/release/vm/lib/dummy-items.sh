@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# dummy-items.sh OUT CHANNEL VERSION SEED: a dummy release for the channel pipeline tests (run-tests.sh with a fake VM,
-# vm/channel-e2e.sh on the real VM, channel `test` only). Writes OUT/items.json plus
-#   Polyforge-<VERSION>-arm64.zip         a real ZIP holding VERSION.txt (unique per version and SEED)
-#   Polyforge-<VERSION>-linux-amd64.tar.gz  a real tar.gz holding VERSION.txt (the Linux client's series)
+# dummy-items.sh OUT CHANNEL VERSION SEED: a dummy release for the channel pipeline tests: OUT/items.json with a mac ZIP and a Linux
+# tar.gz, unique per version and SEED. Also run against the real VM, on channel `test` only.
 set -euo pipefail
 out=$1 channel=$2 version=$3 seed=$4
 [[ $channel == test ]] || { echo "dummy-items.sh: only channel test" >&2; exit 2; }

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# handoff: W/BUILD-INFO and W/handoff.md (Chinese): the commit, fingerprint, artifact sha256s, addresses, every step's — provenance-ok: handoff is this step's own name
-# result (verify: whether its checks came from a gate record), and for a release with clients the real-device list
-# (apps/TESTING-real-devices.md). When every earlier step ended 0 it also records this release as the last one in the
-# kit's state (STATE_DIR), which the next run starts from.
-# Usage: handoff.sh [--partial]   (--partial: dev-release.sh after a failed step; the state is left alone) (provenance-ok: handoff.sh is this script's own name)
+# W/BUILD-INFO and the run's Chinese summary, with the real-device list (apps/TESTING-real-devices.md) for a release with clients. When
+# every earlier step ended 0 it also records this release as the last one in STATE_DIR, which the next run starts from.
+# Usage: handoff.sh [--partial]   (--partial: after a failed step; the state is left alone)
 # The state variables are written by name (env_write).
 # shellcheck disable=SC2034
 set -uo pipefail
@@ -35,7 +33,7 @@ changes() {   # the git diff --name-status against the last release's commit, co
       "$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')"
   else echo '没有可比的提交'; fi
 }
-verify_from() {   # where the verify step's 14 checks came from: reused per check (reused-from.txt: name, commit, record)
+verify_from() {   # where the verify step's checks came from: reused per check (reused-from.txt: name, commit, record)
   # shellcheck disable=SC2016  # literal backticks: Markdown code
   if [[ -f $L/verify/reused-from.txt ]]; then
     awk -F '\t' -v all="${#VERIFY_ITEMS[@]}" '{ n[$2]++; names[$2] = names[$2] " " $1; rec[$2] = $3; total++ }
@@ -173,6 +171,6 @@ install -d -m 0700 "$STATE_DIR"
 LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit LAST_CHANNEL=$DIST_CHANNEL
 env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
-# version, mode, time, W, fingerprint, commit (the sixth column from dev.29: earlier releases shipped no commit)
+# version, mode, time, W, fingerprint, commit; column 6 is empty for a release that shipped no commit
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
 say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

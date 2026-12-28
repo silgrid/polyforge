@@ -42,10 +42,8 @@ function checkEdge(from, to, go = false, spec = '') {
   if (!go && !uiEntry && !modelEntry && root(from) !== root(to) && to.startsWith('packages/') && !/^packages\/[^/]+\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(to)) {
     note('deep', from, to);
   }
-  // Apps assemble; an application's production code (its src tree) imports
-  // no other application — test harnesses and build scripts boot the apps they
-  // test — and another package's src is reached through its name or its
-  // declared exports, never by a relative path.
+  // Test harnesses and build scripts boot the apps they test, so only an application's src may not import another application.
+  // Another package's src is reached through its name or its declared exports.
   if (/^apps\/[^/]+\/src\//.test(from) && to.startsWith('apps/') && root(from) !== root(to)) note('app', from, to);
   if (spec.startsWith('.') && root(from) !== root(to)
       && /^(?:apps|packages)\//.test(from) && /^packages\/[^/]+\/src\//.test(to)) note('relative', from, to);

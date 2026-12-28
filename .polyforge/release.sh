@@ -1,335 +1,59 @@
 #!/bin/sh
-# polyforge's own release procedure.
+# Releases the shared AIHub: one tag, one image, one GitHub release. Hosts get theirs from their Bundle (tools/release).
+# long-ok: an operator works from this text: usage, environment and the hard constraints in one place.
+# The flow and the version scheme: docs/reference/release.md.
 #
 # Usage:
-#   sh .polyforge/release.sh [patch] --pins <file>   release (default: patch)
+#   sh .polyforge/release.sh [patch] --pins <file>   release the green integrate batch's pinned commit
 #   sh .polyforge/release.sh --channel dev --version vX.Y.Z-rc.N|vX.Y.Z-rc.N.dev.M --commit <sha> \
-#        (--dry-run | --confirm <version>)          dev-channel release (below)
-#   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
+#        (--dry-run | --confirm <version>)          release a pre-release for deploy.sh, from a detached release worktree
+#   sh .polyforge/release.sh --verify <tag>          read-only audit of a formal release
 #   sh .polyforge/release.sh --help
+#   The pins file: {"batch": "<batch id>", "repos": {"<repo>": "<sha>", ...}}, one entry per repo the batch judged.
+#   Last lines on stdout: version=<tag>, commit=<sha>, notes=<release url>.
 #
-# The release object is the green integrate batch's pinned commits: the
-# release lane resolves the latest finished integrate batch of the default
-# branch, releasable only when green with no known red left unwaived, and
-# passes its pins with --pins - one JSON file, {"batch": "<batch id>",
-# "repos": {"<repo>": "<sha>", ...}}, one entry per repo the batch judged.
-# The repo this script runs in releases ITS pinned commit: the clone must
-# sit at it (HEAD is one of the pins' shas) and it must be on the origin default branch's
-# history (an ancestor-or-equal of origin/$BRANCH) - a pinned commit the
-# default branch has moved PAST still releases, exactly the shape the
-# origin-head release could not; one the branch does not carry refuses.
-# A run without --pins, or a pins file that is not that shape, refuses with
-# nothing built or published: the release object is never a branch head
-# and never guessed. An old script whose --help does not declare --pins is
-# refused by the lane with PF-RELEASE-PROCEDURE_CONTRACT before it runs.
+# Hard constraints:
+#   - nothing is ever deleted, overwritten or forced, and nothing is published before every check has passed;
+#   - the release object is stated (--pins or --commit), never a branch head and never guessed;
+#   - the origin's tags are the only source of versions: local tags are ignored, a failing ls-remote is fatal;
+#   - pushing the tag is the atomic claim of the version. A claimed version is never burned: a commit that already carries
+#     exactly one release tag resumes it, keeps what is published byte for byte and builds only what is missing;
+#   - an unreadable GitHub release or registry is a retryable refusal, never read as "missing";
+#   - no test gate runs here: the green batch's own full-gate run is the test evidence;
+#   - only a patch bump: minor and major need the owner's decision, which this script cannot judge;
+#   - the lane requires --help to declare --pins (PF-RELEASE-PROCEDURE_CONTRACT).
 #
-# Version scheme: vX.Y.Z semver. The floor is the highest semver among the tags
-# on ORIGIN (git ls-remote; local tags are ignored, and a failing ls-remote is
-# fatal - there is no silent fallback); the bump is applied to it. Versions
-# compare by plain SemVer precedence, with no version-line exception; --verify
-# judges a tag against every other one.
-# Suffixed versions: a repository that carries the optional
-# .polyforge/release.conf - lines `suffix=<name>` (one alphanumeric identifier
-# starting with a letter) and `upstream=<git url or path of the public
-# repository>`; a missing file is the scheme above, unchanged - releases
-# vX.Y.Z-<name>.N instead: X.Y.Z is the highest vX.Y.Z tag of UPSTREAM
-# (git ls-remote) whose commit is in HEAD's history, N is one more than the
-# highest N of vX.Y.Z-<name>.N on ORIGIN (1 when there is none). Only tags of
-# that shape are this line's releases: plain vX.Y.Z tags on origin (an older
-# line, possibly same-named as public releases on other commits) are never
-# read, and no tag of UPSTREAM is ever fetched into the local refs/tags. The
-# previous release (the PR-only and contract checks, the notes) is the highest
-# -<name>.N tag below the version on origin, else the public base tag itself,
-# each with the commit its own ls-remote reports. Resume and --verify judge
-# the same shape the same way. The
-# generated notes of the line's FIRST release (whose previous release is the
-# public base tag) list only the absorption's descendants (git log
-# --ancestry-path): the history before that point belongs to no version of
-# this line; between the line's own versions the plain range stands,
-# unchanged.
-# Bump guard (version line, CONTRIBUTING.md): only patch is released - with no
-# argument the bump is patch. minor and major are refused before anything runs
-# (zero side effects): a middle-number (minor) jump needs an explicit owner
-# ruling and a major one an architecture rebuild, neither of which this script
-# can judge.
-#
-# Dev channel: `--channel dev --version <version> --commit <sha>` releases
-# the shared AIHub of a pre-release - an rc vX.Y.Z-rc.N or a development
-# build vX.Y.Z-rc.N.dev.M / vX.Y.Z.dev.M (the versions tools/release ships
-# to hosts on the rc and dev channels) - so .polyforge/deploy.sh can deploy
-# it. Versions are admitted and ordered by the product's release order,
-# packages/contract/src/release-order.mjs beside this script (run with node;
-# docs/reference/release.md, "Polyforge release version order"): a
-# development build sorts below its anchor (v0.3.0-rc.4.dev.2 <
-# v0.3.0-rc.4). It publishes the same objects as a
-# formal release - the annotated tag, the image <image>:<tag>, a GitHub
-# release (marked --prerelease) carrying the same three assets - and runs
-# the same steps (the repository-identity check, the preflight, the
-# registry check, the resume, the workflow-contract check, the xrefs gate,
-# the build, the dependency audit, the image build, the claim, the publish),
-# with these differences, each because the check belongs to the formal
-# main line only:
-#   - the release object is --commit, never pins: the clone must be a clean
-#     release worktree whose HEAD is DETACHED at it (the dev channel's
-#     "release from a commit", tools/release/README.md), and the commit must
-#     already be on a branch of REMOTE (a tag push uploads its commit: a dev
-#     release never makes an unpushed commit public). The green integrate
-#     batch (--pins) is not read: the dev line has no AIHub integrate batch,
-#     and the notes say its test evidence is the dev channel's own release
-#     gates, which this script does not check;
-#   - the PR-only check is skipped: it judges main's first-parent history,
-#     and the dev line's first parents are lane merges, not merged PRs;
-#   - the version is --version, never computed: it must be an rc or a
-#     development version and be strictly above (the release order) every
-#     other release tag on ORIGIN; a commit already carrying another release
-#     tag on origin refuses. Date-form development tags (kind dev) are
-#     ignored by both checks: an rc is cut from their commit and ranks below
-#     them. --version's tag already on origin at the same
-#     commit is RESUMED exactly like a formal release; on another commit it
+# PR-only check: every first-parent commit since the previous release tag must be the recorded merge commit of a merged PR,
+# merge, squash or rebase alike. GitHub's commit-to-PR index is not consulted: it can be empty even for a merged PR's own
+# merge commit. A failed lookup is a retryable refusal, not a missing PR. Two exceptions, each printing an audit line:
+#   - OWNER_DIRECT_EMAILS: the exact author email, which is no proof against a forged author; a bridge for direct commits from
+#     before this rule. Never list the workspace or step-agent identity: an agent pushing straight to main is what this check
 #     refuses;
-#   - the binary is built from `git archive <commit>` (the whole tree) in a
-#     scratch directory and copied to artifacts/release-<tag>/aihub, so no
-#     ignored local file can reach the shipped bytes (the xrefs gate and the
-#     audit read the checkout, which is that commit);
-#   - publishing is public and cannot be undone, so it needs a person:
-#     --dry-run runs every check and the build and stops before the claim,
-#     printing what would be published (nothing pushed, no release made);
-#     a real run needs --confirm <the version again> and prints the same
-#     list before it pushes. Neither refuses before any work.
-# The dev tags never move the formal line: its version computation, its
-# resume and --verify read plain vX.Y.Z tags only (TAG_RE), and --verify
-# audits formal releases only. A repository with .polyforge/release.conf
-# (a suffixed line) has no dev channel: --channel refuses there.
+#   - RELEASE_ALLOW_COMMITS: full commit ids for one run, recorded in the notes; --verify of that release needs the same list.
+#     An entry outside the checked range refuses, so a stale list never passes silently.
+# Otherwise a commit without a merged PR blocks every release until a human decides how to cut the next one.
 #
-# Release, in order (nothing is published before a check passes):
-#   1. refuse a dirty worktree; read and validate the pins (python3 parses
-#      the JSON: batch a non-empty string, repos a non-empty map of full
-#      commit ids); fetch origin; refuse
-#      unless HEAD is one of the pins' commits and on origin/$BRANCH's
-#      history; when the pinned commit already carries exactly one release
-#      tag on origin, RESUME that version instead of computing one (see
-#      "Resume" below; two or more tags on it refuse); else compute the
-#      version from the origin tags; the
-#      preflight (step 1b''' below: tools, node major, the ghcr.io push
-#      credential - every problem in one message); refuse unless every commit that entered
-#      main since the previous release tag came through a merged PR or is an
-#      allowlisted owner-direct commit (the PR-only check below); a
-#      committed docs/release-notes/<tag>.md over GitHub's 125000-character
-#      release-notes limit refuses right here, before the gates (never
-#      truncated - see the notes step below); the
-#      workflow-contract check (step 1d below): refuse while
-#      packages/contract/lane-pending.md registers an incompatible
-#      change and LANE_FORMAT is still the previous release's, refuse a
-#      bump that leaves the list non-empty or moves the version by more than
-#      one; an empty list needs no bump; a previous release whose tree has
-#      no workflow contract makes this the first release with one, which
-#      must declare LANE_FORMAT 1 with an empty list; a fresh release
-#      (not a resume) refuses while its image tag already exists in the
-#      package (step 1b'''' below), so it never pushes over another build;
-#   2. design-doc cross-reference gate (docs/design/polyforge-vnext/tools/
-#      check-xrefs.py, the Makefile's `xrefs` check; python3 is REQUIRED here -
-#      unlike `make xrefs`, a release never skips it). The release runs NO
-#      test gate of its own: the green integrate batch's
-#      own full-gate run - the run that made the batch green, on exactly
-#      the pinned commits this script releases - is the test evidence, and
-#      the release notes name the batch (see "The green batch's pins"
-#      below). The dependency audit follows the binary build - step 3b
-#      below, the same gate the verification bar runs;
-#   3. build the binary (GOWORK=off make release VERSION=<tag>) -> the
-#      AIHub server's one binary, cmd/aihub for linux-amd64; build the image
-#      from it (the image stays linux/amd64-only, entrypoint `/aihub`)
-#      tagged ghcr.io/silgrid/polyforge-aihub:<tag>;
-#   4. git tag <tag> + git push origin <tag> (NO force): the atomic claim of the
-#      version. If the tag exists on origin the run stops, nothing published;
-#   5. docker push; write aihub-image.digest (the bare image digest
-#      sha256:<64 hex>, known only after the push; the canonical format that
-#      deploy.sh consumes); SHA256SUMS over the digest file (1 line);
-#      release-manifest.json
-#      (the tag, the commit, every payload with its sha256 and the
-#      aihub-first ordering statement - see manifest_of);
-#   6. gh release create <tag> with the 1 payload asset (the aihub image
-#      digest) + SHA256SUMS + release-manifest.json,
-#      notes from docs/release-notes/<tag>.md (generated from git log when
-#      absent), followed by an "## Integration batch" section naming the
-#      green integrate batch the release object came from, and the red
-#      batches that closed after it, for the owner's information (the
-#      committed notes file itself is never changed); the notes never
-#      exceed GitHub's 125000-character release-body limit, counted in bytes
-#      (>= the character count under UTF-8) and checked BEFORE the version is
-#      claimed: the generated commit list is cut to the newest commits within
-#      a byte budget and ends with a 「还有 N 个提交」 notice and a compare
-#      link on the previous release's commit id (never its tag name), and a
-#      committed notes file over the limit refuses the release (never
-#      truncated). The aihub image is published with the same tag (its
-#      binary ships inside it, never as an asset). A host's
-#      built-in AIHub never comes from here: it ships inside the host
-#      Bundle (tools/release).
-# Last lines on stdout: version=<tag>, commit=<sha>, notes=<release url>.
+# Dev channel (--channel dev) skips what belongs to the formal main line: the pins (the dev line has no integrate batch) and the
+# PR-only check (its first parents are lane merges). --commit must already be on a branch of the remote, because a tag push
+# uploads its commit; the binary is built from git archive, so no ignored local file reaches the shipped bytes. The formal path
+# never reads a dev tag.
 #
-# The green batch's pins: the release object and the test evidence.
-# The lane resolves the project's most recent green
-# integrate batch (pf run release-object: its record's main
-# is every judged repo's green head) and hands the whole group to this
-# script. This repo's own pin is released - the tag, the image, the
-# notes; the other repos' pins are the group this release
-# belongs to and ride the lane's release record, not this script's
-# publish. The batch's own full-gate run is the test evidence: gate.py ran
-# the verification's full plan on exactly these pinned commits inside the
-# container built from .polyforge/Dockerfile.verify and wrote the green tag
-# the batch record names - that is what a green batch IS - so this script
-# runs no test gate of its own (no green-tag check, no gate.py, no
-# `make test`): a green tag is never read here (tools/green-tag stays, for
-# the integrate workflow) and a green
-# tag is never written here. The release notes say the same, in an
-# "## Integration batch" section naming the batch - that section replaces
-# the old "## Test gate" one.
-# What the release still checks itself, before the claim: the pins
-# (step 1), the design-doc cross-reference gate (step 2), the PR-only
-# check, the workflow-contract check, the machine preflight and - after
-# the binary build - the dependency audit (step 3b). A red there is
-# this script's own refusal, never a test verdict.
+# Suffixed versions: with .polyforge/release.conf (suffix=<name>, upstream=<git url or path of the public repository>) the
+# version is vX.Y.Z-<name>.N on the highest upstream vX.Y.Z in HEAD's history. Plain vX.Y.Z tags on origin are never read, and
+# no upstream tag is fetched into the local tags. Such a repository has no dev channel.
 #
-# --verify <tag> (no mutation, no tests, no build): tag format; strict
-# monotonicity (the tag must be strictly greater than EVERY other release tag on
-# origin); the PR-only check over previous-tag..tag, owner-direct allowlist
-# included (needs the commits locally: git fetch origin first); release exists
-# with EXACTLY the 1 payload asset + SHA256SUMS + release-manifest.json
-# (a release that still carries the
-# pi-web tarball fails this check: it audits the current asset set only);
-# sha256sum -c SHA256SUMS on the downloaded assets; release-manifest.json is
-# exactly what manifest_of derives from the tag, its commit and SHA256SUMS;
-# aihub-image.digest is exactly sha256:<64 hex> and the registry digest of
-# ghcr.io/silgrid/polyforge-aihub:<tag> equals it.
-# Exit 0 iff all pass.
-#
-# PR-only check: main's FIRST-PARENT history from the previous
-# release tag to the released commit must consist only of commits GitHub records
-# as the merge commit of a merged PR - `gh api
-# repos/<repo>/pulls?state=closed&sort=updated&direction=desc`, the merged PR
-# whose merge_commit_sha is that commit. Both shapes a merged PR leaves behind
-# count: the two-parent merge commit `gh pr merge --merge` (the lanes' merge
-# step, run by the daemon) produces, and a squash/rebase PR's one-parent commit. The
-# commit->PR index (`commits/<sha>/pulls`, GraphQL associatedPullRequests, PR
-# search) is deliberately NOT consulted: GitHub's index can be empty even for a
-# merged PR's own merge commit, so an empty index answer must never be read as
-# "no PR".
-# Only rows GitHub reports as merged (merged_at set) are associations: a closed,
-# unmerged PR still carries its test-merge merge_commit_sha, which is not a
-# merged PR and must not pass. The merged-PR list is paged newest-updated first
-# and stops once a page predates the previous release - nothing merged after it
-# can sit on a later page. A page's OLDEST row is computed from every row,
-# merged or not (an unmerged PR still has updated_at), and every row keeps a
-# sha field ('-' when there is none), so a null merge_commit_sha can never read
-# as an empty field and truncate paging. The PR content itself is the
-# second-parent side of each merge and is not walked. A first-parent commit
-# the list does not carry, whose subject is GitHub's own merge message
-# ("Merge pull request #<n> from ..."), is confirmed by reading that one PR
-# (`pulls/<n>`): it passes only when that PR is merged and its
-# merge_commit_sha is exactly the commit (a second source for a list that
-# lags, never a weaker rule). A gh API failure is a refusal, never a pass -
-# and it is reported as what it is: "PR lookup failed ... retryable", never
-# as "without a merged PR", so a transient GitHub error is not mistaken for
-# a commit that bypassed review (the run is refused before the
-# version is claimed, so a retry costs no version). The initial version of
-# this check also demanded a two-parent merge commit; that shape half is gone so
-# that a PR merged as squash/rebase is judged by the same rule, while a commit
-# with no merged-PR record still refuses. A PR merged by hand (a local git merge
-# pushed with the pre-push hook's PF_ALLOW_MAIN_PUSH override) passes only if
-# GitHub records that very commit as the PR's merge commit; otherwise it is
-# refused - merge with gh pr merge --merge.
-# The one exception is the owner-direct allowlist (OWNER_DIRECT_EMAILS
-# below): a first-parent commit whose git AUTHOR EMAIL exactly equals an
-# allowlisted email passes whatever its shape, and each one prints an audit line
-# `PASS pr-only: owner-direct: <sha> <author email>` (release mode and --verify
-# alike). Author email only - name and committer are not consulted, and the
-# match is not proof against a forged author (accepted by the owner; the audit
-# line is the record). It does not launder anything: every other commit in the
-# range is still checked and any refusal blocks the release. The workspace /
-# step-agent identity (the workspace git user.email - the same identity every
-# step agent commits with) is deliberately NOT allowlisted: an agent
-# pushing straight to main is exactly what this gate must keep
-# refusing. The allowlist is read from the environment (OWNER_DIRECT_EMAILS,
-# empty by default; a fork may also carry its own value in this file). It is
-# a bridge for the owner's direct commits on main that predate the PR-only
-# rule: delete
-# it (and this paragraph) once every change goes through the standard
-# PR-review-merge route (the open-source route).
-# The second exception names commits, for one run: RELEASE_ALLOW_COMMITS lists
-# full commit ids (40 lowercase hex, separated by spaces, commas or newlines).
-# A first-parent commit it names passes with the audit line `PASS pr-only:
-# allowed: <sha> (RELEASE_ALLOW_COMMITS)`, and the release notes of a release
-# it lets through record each one under "PR-only exceptions" (--verify of that
-# release needs the same list). It fails closed: an entry that is not a full
-# commit id refuses before any work, and an entry that is no first-parent
-# commit of the checked range refuses too, so a stale or mistyped list never
-# passes silently. It launders nothing else: every other commit is still
-# checked.
-# Otherwise there is no override: a non-PR commit on the branch blocks every
-# release (each compares against the previous tag) until a human audits it and
-# decides how to cut the next release by hand.
-#
-# Nothing is ever deleted, overwritten or forced. If a step fails after the tag
-# was pushed, the script prints recovery instructions and does NOT undo anything.
-#
-# Resume: the claimed version is never burned. A run whose
-# HEAD (== origin/main) already carries exactly one release tag V on origin
-# resumes V instead of refusing or cutting a second version of the commit -
-# an earlier run that died after the claim (the tag pushed, then docker push
-# or gh release create failed), or a later lane that carries a finished
-# release on to its deploy. It reads what of V is published - the GitHub
-# release (absent, draft, or which of the 4 assets it has) and the registry
-# image (present with its digest, or answered not-found) - and:
-#   - V complete (published, all 4 assets): nothing runs; it prints the
-#     version/commit/notes lines (notes = the release page) and exits 0;
-#   - otherwise the preflight, the PR-only check (against V's previous tag)
-#     and the gates run (a tag proves a claim, not that the gates passed),
-#     then ONLY the missing parts are built and published: a published
-#     tarball or digest file is downloaded and kept byte for byte, an
-#     image already in the registry is kept, not rebuilt or pushed (the
-#     aihub binary is built only for an image still to build); a missing
-#     release is created, an existing one gets only its missing assets
-#     (gh release upload, never --clobber) and a draft is published.
-#     A resume holds no exclusive claim (another run may be publishing V), so
-#     it re-reads the release and the registry right before each publish
-#     action (docker push, the release create/upload) and refuses, with
-#     nothing more pushed, when either changed since it first read them or
-#     is unreadable.
-# Contradictions refuse with nothing published, for a human: V not the
-# highest tag of its line, assets this script never publishes, published
-# SHA256SUMS/release-manifest.json next to a missing payload (the sums name
-# bytes no rebuild reproduces), published assets that fail their SHA256SUMS,
-# a published digest the registry does not hold. An unreadable GitHub release
-# or registry is a retryable refusal, never read as "missing". A tag whose
-# commit is not origin/main's head cannot be resumed here.
-#
-# Environment overrides (mainly for the fake-env tests):
-#   RELEASE_XREFS_CMD   xrefs gate command        (default: python3 -I
-#                       docs/design/polyforge-vnext/tools/check-xrefs.py)
-#   RELEASE_AUDIT_CMD   dependency-audit override; otherwise run the repository
-#                       audit plan after the binary build and before publication
-#   RELEASE_BUILD_CMD   build command; sees TAG; must leave
-#                       artifacts/release-$TAG/aihub
-#                                                 (default: GOWORK=off make release VERSION=$TAG)
-#   RELEASE_IMAGE       image repository          (default: ghcr.io/silgrid/polyforge-aihub)
-#   RELEASE_GH_REPO     gh -R repo                (default: silgrid/polyforge,
-#                       this repository's own release repo).
-#                       Whatever it names, it must be the repo the tag is
-#                       pushed to: when RELEASE_REMOTE's configured URL is a
-#                       GitHub URL, a GH repo that differs from it refuses
-#                       before any work in both modes (pushed
-#                       the tag to one repo and created the release in
-#                       another, burning the version)
-#   RELEASE_REMOTE      git remote                (default: origin)
-#   RELEASE_BRANCH      branch HEAD must equal    (default: main)
-#   RELEASE_ALLOW_COMMITS  full commit ids that pass the PR-only check for
-#                       this run, recorded in the release notes (default:
-#                       none; see the PR-only check above)
-#   OWNER_DIRECT_EMAILS author emails whose direct commits pass the PR-only
-#                       check (default: none; see the PR-only check above)
-#   DOCKER_CONFIG       docker config dir (ghcr login check; default ~/.docker)
-# Each *_CMD override, when non-empty, runs via sh -c INSTEAD of its default;
-# unset or empty keeps the default. They are independent: each override
-# replaces only its own gate.
+# Environment (each *_CMD, when non-empty, runs via sh -c INSTEAD of its own gate; mainly for the fake-env tests):
+#   RELEASE_XREFS_CMD      default: python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py
+#   RELEASE_AUDIT_CMD      default: the repository's dependency audit, after the build
+#   RELEASE_BUILD_CMD      default: GOWORK=off make release VERSION=$TAG; sees TAG, must leave artifacts/release-$TAG/aihub
+#   RELEASE_IMAGE          image repository (default: ghcr.io/silgrid/polyforge-aihub)
+#   RELEASE_GH_REPO        gh -R repo (default: silgrid/polyforge); must be the repo the tag is pushed to
+#   RELEASE_REMOTE_IS      <owner>/<repo> of a remote whose URL is not a github.com one (default: none, which refuses)
+#   RELEASE_REMOTE         git remote (default: origin)
+#   RELEASE_BRANCH         the branch whose history must hold the released commit (default: main)
+#   RELEASE_ALLOW_COMMITS  see the PR-only check (default: none)
+#   OWNER_DIRECT_EMAILS    see the PR-only check (default: none)
+#   DOCKER_CONFIG          docker config dir, for the ghcr login check (default: ~/.docker)
 set -eu
 
 REMOTE="${RELEASE_REMOTE:-origin}"
@@ -337,46 +61,29 @@ BRANCH="${RELEASE_BRANCH:-main}"
 IMAGE="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
 GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
-# The product's release order (see "Dev channel" in the header), read
-# beside this script before the run moves to the repository's top level.
+# Resolved before the run moves to the repository's top level.
 RELEASE_ORDER_MJS="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/packages/contract/src/release-order.mjs"
-# Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
-# GitHub rejects a release body over 125000 characters (gh release create
-# fails on it); counted in BYTES here - under UTF-8 that is the character
-# count or more, the conservative side - and always before the version is
-# claimed: nothing is published towards a limit the release would die on
-# later. The generated commit list is cut to NOTES_LIST_BUDGET bytes at
-# whole lines, keeping the newest commits (a notice and a compare link name
-# what was dropped); a committed docs/release-notes/<tag>.md over NOTES_MAX
-# refuses the release instead - never truncated, a human's text is the
-# human's to shorten (see notes_commit_list and the notes step below).
+# GitHub rejects a release body over 125000 characters, and gh release create would die on it after the claim. Counted in BYTES,
+# the conservative side under UTF-8, and always before the claim. The generated list is cut to its budget; a committed notes
+# file over the limit refuses instead: a human's text is the human's to shorten.
 NOTES_MAX=125000
 NOTES_LIST_BUDGET=120000
-# Owner-direct allowlist (see the PR-only check above): author
-# emails, space-separated, whose direct commits pass the PR-only check. Empty
-# by default - every change goes through PR-review-merge. Forks carrying
-# owner-direct history set OWNER_DIRECT_EMAILS in the environment (or their
-# own delta here).
 OWNER_DIRECT_EMAILS="${OWNER_DIRECT_EMAILS:-}"
 
 die() { echo "release: $*" >&2; exit 1; }
-# One run's named commits that pass the PR-only check (see the PR-only check
-# above): full commit ids, normalized to one space-separated list.
 ALLOW_COMMITS=$(printf '%s\n' "${RELEASE_ALLOW_COMMITS:-}" | tr ',\t\n' '   ' | tr -s ' ' | sed 's/^ //; s/ $//')
 for _a in $ALLOW_COMMITS; do
   printf '%s\n' "$_a" | grep -Eq '^[0-9a-f]{40}$' || die "RELEASE_ALLOW_COMMITS: '$_a' is not a full commit id (40 lowercase hex digits); nothing built or published"
 done
 gh_() { gh "$@" -R "$GH_REPO"; }
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
-# gh_repo_of <url>: the <owner>/<repo> of a github.com URL (https, ssh or scp
-# form); empty for anything else (another host, an ssh host alias, a path).
+# The <owner>/<repo> of a github.com URL (https, ssh or scp form); empty for anything else.
 gh_repo_of() {
   printf '%s\n' "$1" | sed 's#/*$##; s#\.git$##' | sed -n 's#^.*github\.com[:/]\([^/][^/]*/[^/][^/]*\)$#\1#p' || true
 }
-# remote_urls: every CONFIGURED url of REMOTE, fetch and push (url.*.insteadOf
-# is deliberately not expanded: the configured name is the identity).
+# url.*.insteadOf is deliberately not expanded: the configured name is the identity.
 remote_urls() {
   { git config --get-all "remote.$REMOTE.url"; git config --get-all "remote.$REMOTE.pushurl"; } 2>/dev/null || true
 }
@@ -399,40 +106,29 @@ nothing, a real run needs --confirm <the version again>.
 USAGE
 }
 
-# ls_tags: raw `git ls-remote --tags` output of the remote ("<sha> <ref>" lines,
-# annotated tags also as <ref>^{}); returns non-zero when ls-remote fails.
 ls_tags() {
   git ls-remote --tags "$REMOTE" 2>/dev/null
 }
-# tags_of <ls-remote output> [<regex>]: release tags (TAG_RE, else <regex>),
-# one per line (peeled refs folded).
+# tags_of <ls-remote output> [<regex>]
 tags_of() {
   printf '%s\n' "$1" | sed -n 's|^[0-9a-f]*[[:space:]]*refs/tags/||p' | sed 's/\^{}$//' | grep -E "${2:-$TAG_RE}" | sort -Vu || true
 }
-# tags_at <ls-remote output> <commit>: release tags (TAG_RE) whose commit
-# (peeled for annotated tags, direct for lightweight ones) is <commit>.
+# tags_at <ls-remote output> <commit>: an annotated tag counts by the commit it is peeled to.
 tags_at() {
   printf '%s\n' "$1" | awk -v c="$2" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | grep -E "$TAG_RE" | sort -Vu || true
 }
 
-# tag_commit <ls-remote output> <tag>: the commit <tag> points at (peeled for
-# an annotated tag, direct for a lightweight one); empty when absent.
+# tag_commit <ls-remote output> <tag>: peeled for an annotated tag; empty when absent.
 tag_commit() {
   _p=$(printf '%s\n' "$1" | awk -v r="refs/tags/$2^{}" '$2 == r {print $1; exit}')
   [ -n "$_p" ] || _p=$(printf '%s\n' "$1" | awk -v r="refs/tags/$2" '$2 == r {print $1; exit}')
   printf '%s' "$_p"
 }
-# merged_pr_commits <floor commit>: prints the merge_commit_sha of every merged
-# PR that can have been merged after <floor commit> (see the PR-only check
-# above). The closed-PR list is read newest-updated first, one page per call;
-# paging stops at the first page whose OLDEST row predates the floor (a merged
-# PR's updated_at is never older than its merged_at, so nothing merged after the
-# floor can sit on a later page), on an empty page, or at a hard page cap that
-# only a paging-ignoring server can reach - stopping early can only refuse,
-# never launder. A row is emitted only when merged_at is set; every page keeps
-# its oldest-row timestamp working by emitting "-" for a non-merged row's sha,
-# and the oldest is read from every row, merged or not. Returns non-zero when a
-# read fails.
+# The merge_commit_sha of every PR merged since the floor commit. Newest-updated first; paging stops at the first page whose
+# OLDEST row, merged or not, predates the floor: updated_at is never older than merged_at, so nothing merged later is on a
+# later page. The page cap only stops a server that ignores paging; stopping early can only refuse, never launder. A closed,
+# unmerged PR still has a test-merge merge_commit_sha, so only rows with merged_at count; every other row emits "-", as an
+# empty field would shift the row and break paging.
 merged_pr_commits() {
   _floor=$(git log -1 --format=%ct "$1" 2>/dev/null) || return 1
   _page=1
@@ -447,11 +143,8 @@ merged_pr_commits() {
     _page=$((_page + 1))
   done
 }
-# pr_of_merge_message <sha>: confirms <sha> through the one PR its GitHub merge
-# subject names ("Merge pull request #<n> from ..."). Prints "yes" when that PR
-# is merged with merge_commit_sha == <sha>, "no" otherwise (no such subject, no
-# such PR - HTTP 404, e.g. a merge subject carried over from another repo -,
-# an unmerged PR, another sha); returns non-zero when the read itself failed.
+# A second source for a list that lags, never a weaker rule: the PR named by GitHub's own merge subject must be merged with
+# exactly this merge_commit_sha. A 404 is "no": the subject may come from another repository. Non-zero when the read failed.
 pr_of_merge_message() {
   _n=$(git log -1 --format=%s "$1" | sed -n 's/^Merge pull request #\([0-9][0-9]*\) from .*/\1/p')
   [ -n "$_n" ] || { echo no; return 0; }
@@ -461,14 +154,8 @@ pr_of_merge_message() {
   fi
   case "$_r" in "- "*) echo no ;; *" $1") echo yes ;; *) echo no ;; esac
 }
-# non_pr_commits <from> <to>: prints one "<sha> (<why>)" line per first-parent
-# commit in <from>..<to> that is not recorded as a merged PR's merge commit (see
-# the PR-only check above), one "lookup-failed: <sha>" line per commit whose
-# PR lookup failed (gh's error is left in $PR_ERR), and one "owner-direct:
-# <sha> <email>" line per commit whose author email is in OWNER_DIRECT_EMAILS,
-# and one "allowed: <sha> (RELEASE_ALLOW_COMMITS)" line per commit the run's
-# list names; prints nothing when all of them are merged-PR commits. Returns
-# non-zero when the range cannot be walked.
+# One line per first-parent commit in <from>..<to> that is no merged PR's merge commit: "<sha> (<why>)", "lookup-failed: <sha>",
+# "owner-direct: <sha> <email>" or "allowed: <sha> ...". Non-zero when the range cannot be walked.
 non_pr_commits() {
   _list=$(git rev-list --first-parent "$1..$2") || return 1
   if _merged=$(merged_pr_commits "$1"); then _gh=ok; else _gh=failed; _merged=""; fi
@@ -485,12 +172,8 @@ non_pr_commits() {
     fi
   done
 }
-# pr_only_check <prev tag> <prev commit> <commit>: one "owner-direct: <sha>
-# <email>" line per allowlisted commit and one "allowed: <sha> ..." line per
-# named commit in prev..commit, then the refusal reasons unless every other
-# first-parent commit came through a merged PR and every named commit is one
-# of the range's first-parent commits. Callers split the two with
-# owner_direct_of / pr_only_why_of.
+# pr_only_check <prev tag> <prev commit> <commit>: the audit lines of the allowed commits, then the refusal reasons;
+# owner_direct_of and pr_only_why_of split the two.
 pr_only_check() {
   [ -n "$2" ] || { echo "the commit of previous release tag $1 is unknown (not on $REMOTE${UPSTREAM:+ or $UPSTREAM})"; return; }
   git cat-file -e "$2^{commit}" 2>/dev/null || { echo "previous release tag $1 ($2) is not available locally (git fetch $REMOTE first)"; return; }
@@ -512,9 +195,7 @@ pr_only_check() {
 }
 owner_direct_of() { printf '%s\n' "$1" | grep -E '^(owner-direct|allowed): ' || true; }
 pr_only_why_of() { printf '%s\n' "$1" | grep -Ev '^(owner-direct|allowed): ' | grep . || true; }
-# manifest_of <tag> <commit> <SHA256SUMS file>: release-manifest.json, one
-# canonical byte form - release mode writes it and --verify re-derives it from
-# the downloaded SHA256SUMS and compares bytes, so no JSON parser is needed.
+# One canonical byte form: --verify derives it again and compares bytes, so no JSON parser is needed.
 manifest_of() {
   printf '{\n  "tag": "%s",\n  "commit": "%s",\n' "$1" "$2"
   printf '  "order": "the aihub image is published with this tag",\n'
@@ -522,22 +203,10 @@ manifest_of() {
   awk 'NF == 2 { sub(/^\*/, "", $2); printf "%s    {\"name\": \"%s\", \"sha256\": \"%s\"}", (n++ ? ",\n" : ""), $2, $1 } END { print "" }' "$3"
   printf '  ]\n}\n'
 }
-# notes_commit_list: the generated notes' commit list for the range
-# $PREVCOMMIT..HEAD, newest first. The first release of a suffixed line
-# (its previous release the public base tag) lists only the absorption's
-# descendants: the history before that point belongs to no version of this
-# line, and --ancestry-path keeps the commits that descend from the base,
-# so the replacement commit's other side - the line absorbed away - is
-# never listed; between the line's own versions the plain range stands,
-# unchanged. The list must leave room for the header and the sections
-# appended after it, so it is cut to NOTES_LIST_BUDGET bytes at whole
-# lines, keeping the NEWEST commits; when lines were dropped, the list ends
-# with a notice naming their count and a compare link built on the
-# previous release's COMMIT id (never its tag name: a downstream origin
-# may carry an older tag of the same name on another commit). Bytes, not
-# characters: LC_ALL=C makes awk's length count bytes (>= the character
-# count under UTF-8, the conservative side), and the cut lands on whole
-# lines, never inside a character.
+# The generated notes' commits, newest first, cut to NOTES_LIST_BUDGET at whole lines with LC_ALL=C (awk's length then counts
+# bytes). A suffixed line's first release lists only the descendants of the public base (--ancestry-path): the history before it
+# belongs to no version of this line. The compare link uses the previous release's COMMIT id: a downstream origin may carry an
+# older tag of the same name on another commit.
 notes_commit_list() {
   _anc=""
   if [ -n "$SUFFIX" ]; then
@@ -554,15 +223,9 @@ notes_commit_list() {
       printf "还有 %d 个提交未列出（GitHub 发版说明上限 %d 字节，保留最新的提交）：https://github.com/%s/compare/%s...%s\n", _drop, max, repo, base, tip }
   ' "$WORK/notes.log"
 }
-# rank_against <semver tags> <tag>: how <tag> ranks among the OTHER tags (the
-# monotonicity rule --verify judges and a resumed release must satisfy): sets
-# NOTGT (every other tag whose key is >= <tag>'s - a newer release, or a
-# spelling like v1.02.0 of the same key), HIGH (the highest other tag below
-# <tag>: its previous release) and OTHERS (how many tags were compared). A
-# suffixed tag (vX.Y.Z-<name>.N, all of one name) is keyed on its four
-# numbers, and with no lower suffixed tag its previous
-# release is its public base vX.Y.Z on UPSTREAM. HIGHC: HIGH's commit, read
-# from the ls-remote HIGH comes from (LS, or ULS for the public base).
+# Sets NOTGT (every other tag not below <tag>; a spelling like v1.02.0 has the same key), HIGH (the previous release), HIGHC (its
+# commit) and OTHERS (how many were compared). With no lower suffixed tag, a suffixed tag's previous release is its public base
+# on UPSTREAM.
 key() {
   if [ -n "$SUFFIX" ]; then
     printf '%s\n' "$1" | sed 's/^v//; s/-[^.]*\././' | awk -F. '{printf "%012d%012d%012d%012d", $1, $2, $3, $4}'
@@ -571,12 +234,8 @@ key() {
   fi
 }
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
-# release_order admit <tag>: 0 when <tag> is a dev-channel version (an rc
-# or a development build). release_order filter: the release tags among the
-# lines on stdin, except date-form development builds (kind dev).
-# release_order rank <tag>: of the release tags on stdin
-# other than <tag>, prints "notgt" and every one not below <tag>, then
-# "prev" and the highest one below it.
+# release_order admit <tag> | filter | rank <tag>, tags on stdin. filter drops the date-form development tags (kind dev). rank
+# prints "notgt" with every tag not below <tag>, then "prev" with the highest one below it.
 release_order() {
   command -v node >/dev/null 2>&1 || die "node is not on PATH: the dev channel admits and orders versions with $RELEASE_ORDER_MJS; nothing built or published"
   # shellcheck disable=SC2016 # the quoted text is JavaScript for node, not shell
@@ -622,11 +281,8 @@ rank_against() {
     HIGH=${2%-"$SUFFIX".*}; HIGHC=$(tag_commit "$ULS" "$HIGH")
   fi
 }
-# registry_digest <ref>: prints the registry's manifest digest of <ref> and
-# returns 0; returns 1 when the registry answered that <ref> does not exist,
-# 2 when it could not be read at all (its error on stderr). Only an explicit
-# not-found answer is "absent": an unreadable registry is never taken for a
-# missing image, so a resume never pushes over an image it could not see.
+# Returns 1 when the registry answered that <ref> does not exist, 2 when it could not be read: an unreadable registry is never
+# taken for a missing image, so a resume never pushes over an image it could not see.
 registry_digest() {
   if _o=$(docker buildx imagetools inspect "$1" 2>&1); then
     printf '%s\n' "$_o" | awk '/^Digest:/{print $2; exit}'; return 0
@@ -636,8 +292,7 @@ registry_digest() {
     *"not found"*|*"manifest unknown"*|*MANIFEST_UNKNOWN*) return 1 ;;
     *) printf '%s\n' "$_o" | tail -n 1 >&2; return 2 ;;   # unreadable: never guess
   esac
-  # no buildx: `docker manifest inspect -v` prints the manifest's own digest
-  # as "digest" inside "Descriptor"; the config and layer digests are not it.
+  # no buildx: the manifest's own digest is the one inside "Descriptor"; the config and layer digests are not it
   if _o=$(docker manifest inspect -v "$1" 2>&1); then
     printf '%s\n' "$_o" | sed -n '/"Descriptor"/,/}/s/.*"[Dd]igest": *"\(sha256:[0-9a-f]*\)".*/\1/p' | head -1; return 0
   fi
@@ -650,8 +305,7 @@ case "${1:-}" in
   -h|--help) usage; echo; echo "--verify <tag> checks an already published release without changing anything."; exit 0 ;;
 esac
 
-# The optional suffix configuration (see "Suffixed versions" above), read
-# before any work in both modes; a malformed one refuses.
+# Read before any work in both modes.
 if _top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$_top/$RELEASE_CONF" ]; then
   SUFFIX=$(sed -n 's/^suffix=//p' "$_top/$RELEASE_CONF" | tail -n 1)
   UPSTREAM=$(sed -n 's/^upstream=//p' "$_top/$RELEASE_CONF" | tail -n 1)
@@ -661,14 +315,9 @@ if _top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -f "$_top/$RELEASE_CON
   TAG_RE="^v[0-9]+\.[0-9]+\.[0-9]+-$SUFFIX\.[0-9]+\$"
 fi
 
-# The tag (git push REMOTE) and the release (gh -R GH_REPO) must land in ONE
-# repository: the default is the internal release repo, and every configured
-# URL of REMOTE - url and pushurl, the push goes to the latter - that names a
-# github.com repo must name GH_REPO. A URL this cannot read as a github.com
-# repo (another host, an ssh host alias, a path) fails closed: it refuses
-# unless RELEASE_REMOTE_IS=<owner>/<repo> states which GitHub repo REMOTE is,
-# and that must be GH_REPO too. Checked before any work in both modes; --help
-# stays available regardless.
+# The tag (git push) and the release (gh -R) must land in ONE repository, or the version is claimed in one and published in
+# another. Every configured URL counts, pushurl too: the push goes there. One that is not a github.com URL refuses unless
+# RELEASE_REMOTE_IS states the repository.
 if [ -n "${RELEASE_GH_REPO:-}" ]; then _src="RELEASE_GH_REPO"; else _src="the default; RELEASE_GH_REPO is unset"; fi
 _unread=""
 for _u in $(remote_urls); do
@@ -685,7 +334,6 @@ if [ -n "$_unread" ]; then
     || die "the tag goes to $REMOTE (RELEASE_REMOTE_IS=$RELEASE_REMOTE_IS) but gh would publish to $GH_REPO ($_src): a release must live where its tag is; nothing done"
 fi
 
-# ---------------------------------------------------------------- verify mode
 if [ "${1:-}" = "--verify" ]; then
   VTAG="${2:-}"
   [ -n "$VTAG" ] || { usage >&2; exit 2; }
@@ -714,7 +362,6 @@ if [ "${1:-}" = "--verify" ]; then
     else
       pass "monotonic: $VTAG > every other tag on $REMOTE (highest other $HIGH)"
     fi
-    # PR-only: what entered the branch between the previous release and this one.
     VC=$(tag_commit "${LS:-}" "$VTAG")
     if [ -z "$VC" ]; then
       fail "pr-only: commit of $VTAG unknown on $REMOTE"
@@ -739,8 +386,6 @@ if [ "${1:-}" = "--verify" ]; then
   VWORK=$(mktemp -d "${TMPDIR:-/tmp}/release-verify.XXXXXX")
   trap 'rm -rf "$VWORK"' EXIT INT TERM
 
-  # 2. release exists with exactly the 1 payload asset + SHA256SUMS +
-  # release-manifest.json.
   WANT=$(printf '%s\n' SHA256SUMS aihub-image.digest \
     release-manifest.json | LC_ALL=C sort)
   if gh_ release view "$VTAG" --json assets,body -q '.assets[].name' >"$VWORK/assets.raw" 2>"$VWORK/view.err"; then
@@ -780,9 +425,7 @@ if [ "${1:-}" = "--verify" ]; then
     fi
     GOTD=$(docker buildx imagetools inspect "$IMAGE:$VTAG" 2>/dev/null | awk '/^Digest:/{print $2; exit}' || true)
     if [ -z "$GOTD" ]; then
-      # no buildx: `docker manifest inspect -v` prints the manifest's own
-      # digest as "digest" (lowercase) inside "Descriptor"; the config and
-      # layer digests that follow are not it.
+      # no buildx: the manifest's own digest is the one inside "Descriptor"; the config and layer digests are not it
       GOTD=$(docker manifest inspect -v "$IMAGE:$VTAG" 2>/dev/null | sed -n '/"Descriptor"/,/}/s/.*"[Dd]igest": *"\(sha256:[0-9a-f]*\)".*/\1/p' | head -1 || true)
     fi
     if [ -z "$GOTD" ]; then
@@ -801,11 +444,6 @@ if [ "${1:-}" = "--verify" ]; then
   exit 1
 fi
 
-# --------------------------------------------------------------- release mode
-# The arguments: one optional bump (patch, the default) and the required
-# --pins <file> (the green integrate batch's pins - the release object);
-# or the dev channel's --channel dev --version --commit and --dry-run |
-# --confirm (see "Dev channel" in the header).
 BUMP="patch"; BUMP_SET=""
 PINS=""
 CHANNEL=""; DEV=""; DEV_VERSION=""; DEV_COMMIT=""; DEV_DRY=""; DEV_CONFIRM=""; DEV_CONFIRM_SET=""
@@ -833,7 +471,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ -n "$CHANNEL$DEV_VERSION$DEV_COMMIT$DEV_DRY$DEV_CONFIRM_SET" ]; then
-  # the dev channel: every refusal here comes before any work
   [ "$CHANNEL" = dev ] || die "--channel \"$CHANNEL\": the one channel is dev, and --version, --commit, --dry-run and --confirm belong to it; nothing built or published"
   DEV=1
   [ -z "$PINS$BUMP_SET" ] || die "--channel dev takes no --pins and no bump: its release object is --commit and its version --version; nothing built or published"
@@ -857,8 +494,6 @@ fi
 cd "$(git rev-parse --show-toplevel)"
 
 if [ -n "$DEV" ]; then
-  # 1 (dev). a clean release worktree detached at --commit, the commit
-  # already on a branch of REMOTE (the tag push must not publish it).
   [ -z "$(git status --porcelain)" ] || die "worktree is dirty: a dev release ships one commit from a clean release worktree; nothing built or published"
   if _br=$(git symbolic-ref -q --short HEAD); then
     die "HEAD is on branch $_br: a dev release runs in a release worktree detached at the commit it ships (git checkout --detach $DEV_COMMIT); nothing built or published"
@@ -874,13 +509,9 @@ if [ -n "$DEV" ]; then
 else
 # 1. clean tree, the pins, HEAD on the pins' commit and on the default branch.
 [ -z "$(git status --porcelain)" ] || die "worktree is dirty; commit or stash first"
-# python3 is a hard prerequisite BEFORE the preflight: the pins file is parsed
-# with it, so a machine without it refuses here, naming it (the preflight
-# reports every tool together, but this one is needed before it can run).
+# before the preflight, which reports every tool together: the pins file is parsed with python3
 command -v python3 >/dev/null 2>&1 || die "python3 is not on PATH: the green batch's pins file (--pins) is parsed with it, and so are the default xrefs gate and the dependency audit's scope engine - install it and run again; nothing built or published, no version claimed"
-# The pins file is parsed and validated with python3: batch a non-empty
-# string, repos a non-empty map of full commit ids. PINS_SHAS carries the
-# shas one per line for the HEAD membership check; BATCH the batch's id.
+# PINS_SHAS carries the shas one per line, for the HEAD membership check.
 PINS_EVAL=$(python3 -c '
 import json, sys
 try:
@@ -921,11 +552,7 @@ if [ -n "$SUFFIX" ]; then
 fi
 RESUME=""; PREVCOMMIT=""
 if [ -n "$DEV" ]; then
-  # 1b (dev). the version is --version: its tag on origin at this commit is
-  # resumed, on another commit refused; this commit under another release
-  # tag refuses; it must rank above every other release tag on origin
-  # (release_order). Date-form development tags (kind dev) are ignored by
-  # both checks: an rc is cut from their commit and ranks below them.
+  # Date-form development tags (kind dev) are ignored by both checks: an rc is cut from their commit and ranks below them.
   TAG="$DEV_VERSION"
   _tc=$(tag_commit "$LS" "$TAG")
   if [ -n "$_tc" ] && [ "$_tc" != "$COMMIT" ]; then
@@ -946,10 +573,8 @@ if [ -n "$DEV" ]; then
     echo "release: dev channel: version $TAG (previous release ${PREVTAG:-none}), commit $COMMIT"
   fi
 else
-# A commit that already carries its release tag on origin is never released as
-# a second version: that release is RESUMED. An earlier run may
-# have died after the claim, or a later lane may carry it on to
-# deploy; refusing such a run burns the version for nothing.
+# A commit that already carries its release tag is RESUMED, never released as a second version: an earlier run may have died
+# after the claim, or a later lane carries it on to deploy.
 HEADTAGS=$(tags_at "$LS" "$COMMIT")
 case "$(printf '%s\n' "$HEADTAGS" | grep -c . || true)" in
   0)
@@ -1000,12 +625,8 @@ printf '%s\n' $ASSETS >"$WORK/assets.want"
 REL_EXISTS=""; REL_DRAFT=""; REL_ASSETS=""
 has_asset() { printf '%s\n' "$REL_ASSETS" | grep -qx "$1"; }
 NEED_IMAGE=1; DIGEST=""
-# A resume publishes into a version another run may be publishing too (a
-# second lane, a hand run, an orphaned earlier run): unlike a fresh release it
-# holds no exclusive claim. So it snapshots what is published when it reads
-# it, and re-reads both right before each publish action (resume_recheck):
-# any change, or an unreadable state, refuses with nothing
-# more pushed - it never publishes from a stale picture.
+# Unlike a fresh release, a resume holds no exclusive claim: another run may be publishing the same version. So it re-reads the
+# release and the registry right before each publish action, and refuses when either changed or cannot be read.
 REL_SNAP=""; REG_SNAP=""; PUSHED_BY_RUN=""
 rel_snap_of() {   # <exists> <draft> <asset names>: one comparable line
   if [ -n "$1" ]; then
@@ -1042,10 +663,8 @@ resume_recheck() {   # <the action about to run>
   echo "release: resume $TAG: re-read before $1 - unchanged"
 }
 
-# 1b''. resume: read what of $TAG is already published (read-only). Done:
-# kept as published (downloaded, never re-uploaded or re-pushed). Missing:
-# built and published below. Contradictory (a published file the checksums
-# do not cover, a digest the registry does not hold): a human decides.
+# 1b''. resume: what is published is kept (never re-uploaded or re-pushed), what is missing is built below, and a contradiction
+# (a published file the checksums do not cover, a digest the registry does not hold) is for a human.
 if [ -n "$RESUME" ]; then
   if REL_ASSETS=$(gh_ release view "$TAG" --json assets -q '.assets[].name' 2>"$WORK/view.err"); then
     REL_EXISTS=1
@@ -1074,7 +693,6 @@ if [ -n "$RESUME" ]; then
       has_asset "$_a" || die "release $TAG already carries SHA256SUMS or release-manifest.json but lacks $_a: they describe bytes this run cannot reproduce - a human decides; nothing published"
     done
   fi
-  # the published payloads (and checksums), byte for byte
   if [ -n "$REL_EXISTS" ] && [ -n "$REL_ASSETS" ]; then
     mkdir "$WORK/dl"
     set --
@@ -1096,39 +714,17 @@ if [ -n "$RESUME" ]; then
   REL_SNAP=$(rel_snap_of "$REL_EXISTS" "$REL_DRAFT" "$REL_ASSETS")
 fi
 
-# 1b'''. preflight: every machine prerequisite of the rest of
-# the run is checked HERE, before the gates, the build and the claim, and
-# every problem is reported in ONE message. Without it a missing
-# prerequisite surfaces only in the middle of the run: the node major at
-# the build, the ghcr.io push credential (docker's config naming ghcr.io
-# is no proof the stored credential can push) - after the tag is claimed.
-#   - tools: git gh docker npm node sha256sum, plus make and go for the
-#     default build, and python3 always (the green batch's pins file is
-#     parsed with it; the default xrefs gate and the default dependency
-#     audit's scope engine need it too - python3 >= 3.12, an older one is a
-#     preflight problem, never a gate verdict), and, for the default
-#     dependency audit's Go surface (a root go.mod gives the engine's audit
-#     command its --go flag: govulncheck loads every Go package), go and
-#     govulncheck (the audit runs on the release host after
-#     the build);
-#   - node: its major must equal the repo-root .nvmrc's (when present) - for
-#     the build on this host;
-#   - the ghcr.io credential (an image on ghcr.io): a stored ghcr.io login is
-#     kept when it can read the image's repository (the previous tag's
-#     image; this cannot prove it can push, and the run says so); a stored
-#     login that cannot read, or no stored login, is replaced by / logged in
-#     with gh's token when that token carries write:packages (X-Oauth-Scopes)
-#     or its scopes are unreadable (a fine-grained token) - else a problem.
-#     A resume reads the registry only AFTER this, with the same identity it
-#     pushes with.
+# 1b'''. preflight: every machine prerequisite of the rest of the run, before the build and the claim, in ONE message.
+#   - go and govulncheck: the default dependency audit loads every Go package when there is a root go.mod;
+#   - the ghcr.io credential: a stored login that can read the image's repository is kept, though that cannot prove it can
+#     push. One that cannot read, or none, is replaced with gh's token when its scopes carry write:packages or cannot be
+#     read (a fine-grained token).
+# A resume reads the registry only AFTER this, with the identity it pushes with.
 PF_PROBLEMS=""
 pf_problem() { PF_PROBLEMS="$PF_PROBLEMS
   - $*"; }
 _need="git gh docker npm node sha256sum python3"
 [ -n "${RELEASE_BUILD_CMD:-}" ] || _need="$_need make go"
-# the default dependency audit's Go surface: a root go.mod
-# gives the engine's audit command --go, whose govulncheck loads every Go
-# package - so the release host needs go and govulncheck, checked HERE
 if [ -z "${RELEASE_AUDIT_CMD:-}" ] && [ -f go.mod ]; then
   _need="$_need go govulncheck"
 fi
@@ -1149,15 +745,12 @@ case "$IMAGE" in
   ghcr.io/*)
     _stored=""; [ -f "$DCFG" ] && grep -q 'ghcr\.io' "$DCFG" && _stored=1
     _scopes=$(gh api user -i 2>/dev/null | tr -d '\r' | sed -n 's/^[Xx]-[Oo][Aa]uth-[Ss]copes:[[:space:]]*//p' | head -n 1 || true)
-    # gh's token may log docker in for a push: its scopes carry
-    # write:packages, or they are unreadable (a fine-grained token)
     _ghok=1
     if [ -n "$_scopes" ]; then case ", $_scopes," in *", write:packages,"*) ;; *) _ghok="" ;; esac; fi
     _probe="$IMAGE:${PREVTAG:-$TAG}"
     _login=""
     if [ -n "$_stored" ]; then
-      # a stored login is kept unless it cannot even read the image's
-      # repository: replacing a working credential is not this script's call
+      # replacing a credential that works is not this script's call
       if registry_digest "$_probe" >/dev/null 2>"$WORK/probe.err"; then _pr=0; else _pr=$?; fi
       if [ "$_pr" -ne 2 ]; then
         echo "release: keeping the ghcr.io login stored in $DCFG: it reads $_probe. This preflight cannot prove it can push; a denied push leaves the version claimed and resumable - log in again (gh auth token | docker login ghcr.io -u <user> --password-stdin) and run again"
@@ -1182,8 +775,7 @@ esac
 [ -z "$PF_PROBLEMS" ] || die "preflight failed - nothing built or published, no version claimed; fix these and run again:$PF_PROBLEMS"
 echo "release: preflight passed (tools, node, registry credential)"
 
-# 1b, resume continued - after the preflight's registry login (the read and the push
-# use the same identity): the aihub image's state in the registry.
+# 1b, resume continued: after the preflight's login, so the read and the push use the same identity.
 if [ -n "$RESUME" ]; then
   REG_SNAP=$(registry_snapshot "$IMAGE:$TAG" aihub) || die "cannot read the registry state of $IMAGE:$TAG: $(head -n 1 "$WORK/reg.err-aihub") - retryable; nothing published"
   case "$REG_SNAP" in
@@ -1198,15 +790,8 @@ if [ -n "$RESUME" ]; then
   esac
 fi
 
-# 1b''''. a fresh release (not a resume) never pushes over an existing image
-# tag: the package may hold a tag this
-# repository never released (another line publishing to the same package,
-# or a release deleted by hand), and a push would overwrite it. The registry
-# is read with the identity the push uses (after the preflight's login),
-# through registry_digest: an image there refuses, an unreadable registry
-# refuses (retryable), and only an explicit not-found answer lets the
-# release go on. A resume of the same release keeps its own image as
-# before (1b above).
+# 1b''''. a fresh release never pushes over an existing image tag: the package may hold one this repository never released
+# (another line publishing to it, or a release deleted by hand). Only an explicit not-found lets the release go on.
 if [ -z "$RESUME" ]; then
   if registry_digest "$IMAGE:$TAG" >"$WORK/regdigest-aihub" 2>"$WORK/reg.err-aihub"; then _r=0; else _r=$?; fi
   case "$_r" in
@@ -1216,9 +801,7 @@ if [ -z "$RESUME" ]; then
   esac
 fi
 
-# 1c. PR-only: every commit that entered the branch since the previous release
-# came through a merged PR or is owner-direct (audited with a PASS line). A
-# resumed first release has no previous tag to check against.
+# 1c. PR-only. A resumed first release has no previous tag to check against.
 if [ -n "$DEV" ]; then
   echo "release: pr-only: skipped (dev channel: the check judges main's first-parent history; the dev line's first parents are lane merges)"
 elif [ -n "$PREVTAG" ]; then
@@ -1234,37 +817,18 @@ fi
 # one stays claimed, resumable).
 if [ -n "$RESUME" ]; then NOCLAIM="$TAG stays claimed and resumable"; else NOCLAIM="no version claimed ($TAG is still free)"; fi
 
-# A committed notes file is published as it is, so it must
-# respect GitHub's release-notes limit itself; refusing here, before the
-# gates and the build, costs no test-gate run. Over the limit the release
-# refuses - never truncated: a human's text is the human's to shorten. A
-# resume whose release already exists skips this (its notes are never
-# regenerated).
+# Before the build: a committed notes file is published as it is. A resume whose release exists never regenerates its notes.
 if [ -z "$REL_EXISTS" ] && [ -s "docs/release-notes/$TAG.md" ]; then
   _sz=$(wc -c <"docs/release-notes/$TAG.md")
   [ "$_sz" -le "$NOTES_MAX" ] || die "docs/release-notes/$TAG.md is $_sz bytes, over the $NOTES_MAX-byte GitHub release-notes limit - shorten the file and run again (a committed notes file is never truncated); nothing built or published, $NOCLAIM"
 fi
 
-# 1d. the workflow contract: LANE_FORMAT moves only on an
-# incompatible change, at most once per release, and an incompatible change
-# is registered in the pending list when it merges. Read the version of the
-# previous release and of HEAD, and count the list's entries (its lines
-# starting with "## "); anything unreadable refuses. An entry with the version
-# not bumped refuses with the way out; a bump releases only by one and with
-# the list emptied; an empty list needs no bump. A previous release whose
-# tree carries no workflow contract (no $CONTRACT_TS, or one without a
-# LANE_FORMAT line: a release from before the contract existed) makes
-# this the first release with one: it must declare LANE_FORMAT 1 and
-# an empty list. A resume judges against V's previous tag; a first release
-# has none.
+# 1d. the workflow contract: LANE_FORMAT moves only on an incompatible change, at most by one per release, and with the pending
+# list emptied. Anything unreadable refuses. A resume judges against the previous tag of the version it resumes.
 CONTRACT_TS="packages/contract/src/lane.ts"
 CONTRACT_PENDING="packages/contract/lane-pending.md"
-# contract_of <commit>: the workflow contract of <commit>'s tree - the
-# number of its one `export const LANE_FORMAT = <n>;` line of $CONTRACT_TS;
-# `none` when the tree carries no contract ($CONTRACT_TS absent, or present
-# without any `export const LANE_FORMAT` line); empty when it cannot be read
-# (the commit is not here, the line has another shape, or there is more
-# than one).
+# contract_of <commit>: its LANE_FORMAT; "none" when the tree carries no contract; empty when it cannot be read (the commit is
+# not here, or the line has another shape or more than one form).
 contract_of() {
   git cat-file -e "$1^{commit}" 2>/dev/null || return 0
   if ! git cat-file -e "$1:$CONTRACT_TS" 2>/dev/null; then echo none; return 0; fi
@@ -1286,7 +850,6 @@ if [ -n "$PREVTAG" ]; then
   P=$(printf '%s\n' "$_pend" | grep -c '^## ' || true)
 fi
 if [ -n "$PREVTAG" ] && [ "$V_PREV" = none ]; then
-  # the first release with a workflow contract: it starts at 1, nothing pending
   [ "$V_HEAD" -eq 1 ] || die "refusing to release: the previous release $PREVTAG carries no workflow contract ($CONTRACT_TS absent, or without a LANE_FORMAT line), so this is the first release with one and it starts at contract 1, but LANE_FORMAT is $V_HEAD - set it to 1 in a PR (including the format: line of every built-in lane), merge it, then release again; nothing built or published, $NOCLAIM"
   [ "$P" -eq 0 ] || die "refusing to release: this is the first release with a workflow contract (the previous release $PREVTAG carries none), which starts at contract 1 with nothing pending, but $CONTRACT_PENDING holds $P entr$([ "$P" -eq 1 ] && echo y || echo ies) - fold them into contract 1 and empty the list (keep its explanation) in a PR, merge it, then release again; nothing built or published, $NOCLAIM"
   echo "release: contract: 1 (the first release with a workflow contract; the previous release $PREVTAG has none), no incompatible change registered"
@@ -1306,13 +869,7 @@ else
   echo "release: contract: first release, no previous tag to compare against"
 fi
 
-# 2. the xrefs gate - the release's one check before the build (the
-# dependency audit follows it, after the binary). A resume runs it too:
-# a tag proves a claim, not that the checks passed (a hand-made tag carries
-# none), and the missing parts are built from this tree now. A failure
-# publishes nothing and claims no version (a resumed one stays claimed,
-# resumable). No test gate runs here: the green integrate batch's own
-# full-gate run is the test evidence (see the header).
+# 2. the xrefs gate. A resume runs it too: a tag proves a claim, not that the checks passed.
 echo "release: running the design-doc cross-reference check"
 XREFS="docs/design/polyforge-vnext/tools/check-xrefs.py"
 if [ -n "${RELEASE_XREFS_CMD:-}" ]; then
@@ -1328,9 +885,7 @@ fi
 export TAG
 ART="artifacts/release-$TAG"
 if [ -n "$NEED_IMAGE" ] && [ -n "$DEV" ]; then
-  # the dev channel builds from `git archive <commit>` (the whole tree) in
-  # the scratch directory, then copies the binary to $ART: no ignored
-  # local file reaches the shipped bytes
+  # no ignored local file may reach the shipped bytes
   SRC="$WORK/src"; mkdir "$SRC"
   git archive --format=tar "$COMMIT" | tar -x -C "$SRC" || die "git archive of $COMMIT failed; nothing published, $NOCLAIM"
   echo "release: dev channel: building $TAG from git archive $COMMIT"
@@ -1347,16 +902,7 @@ elif [ -n "$NEED_IMAGE" ]; then
   [ -f "$ART/aihub" ] || die "build did not produce the aihub binary, missing: $ART/aihub"
 fi
 
-# 3b. dependency-audit gate: one audit, one command - the release runs the
-# scope engine's own dependency-audit gate, the same `audit` command the
-# verification bar and main's CI run (including audit_prod_level), over
-# the same trees: the Go module and every npm tree with a lockfile - never
-# the one hardcoded tree of the old gate. It runs
-# after the binary build and unconditionally: the release runs no test gate (the
-# green integrate batch's own full-gate run is the test evidence), so
-# nothing can skip the audit - the advisory feed moves, a green batch says
-# nothing about today's advisories. RELEASE_AUDIT_CMD (mainly for the
-# fake-env tests) replaces the whole gate.
+# 3b. the dependency audit runs unconditionally, on a release from a green batch too: advisories change after the batch.
 echo "release: running dependency-audit gate"
 if [ -n "${RELEASE_AUDIT_CMD:-}" ]; then
   echo "release: dependency-audit gate: $RELEASE_AUDIT_CMD"
@@ -1376,14 +922,10 @@ if [ -n "$NEED_IMAGE" ]; then
   docker build -f deploy/Dockerfile -t "$IMAGE:$TAG" "$WORK/ctx"
 fi
 
-# release notes (never committed; only a release still to create needs them):
-# the committed docs/release-notes/<tag>.md as it is, or notes generated from
-# the log, then the "Test gate" record - both staged, the worktree untouched.
+# release notes: staged in $WORK, the worktree untouched; only a release still to create needs them
 NOTES="docs/release-notes/$TAG.md"
 if [ -z "$REL_EXISTS" ]; then
   if [ -s "$NOTES" ]; then
-    # Over the limit the file already refused before the
-    # gates (nothing built or published); here it only rides along.
     cp "$NOTES" "$WORK/notes.md"
   else
     {
@@ -1420,17 +962,13 @@ if [ -z "$REL_EXISTS" ]; then
       for _a in $ALLOW_COMMITS; do printf -- '- %s %s\n' "$_a" "$(git log -1 --format=%s "$_a")"; done
     } >>"$WORK/notes.md"
   fi
-  # The assembled notes (list or committed file plus the
-  # sections above) must respect the limit too - a release never dies on
-  # it after the claim (the generated list is cut by its budget; this
-  # catches a committed file that only the appended sections push over).
+  # The appended sections can push a committed file over the limit: checked before the claim.
   _sz=$(wc -c <"$WORK/notes.md")
   [ "$_sz" -le "$NOTES_MAX" ] || die "the release notes of $TAG assemble to $_sz bytes, over the $NOTES_MAX-byte GitHub release-notes limit - shorten docs/release-notes/$TAG.md (a committed notes file is never truncated; the generated list keeps the newest commits within the budget); nothing published, $NOCLAIM"
   NOTES="$WORK/notes.md"
 fi
 
-# The dev channel names what it is about to publish - public, not undoable -
-# and a --dry-run stops here, before the claim, with nothing published.
+# Public and not undoable, so it is named first; a --dry-run stops here, before the claim.
 if [ -n "$DEV" ]; then
   echo "release: dev channel: publishing $TAG means (public, cannot be undone):"
   if [ -z "$RESUME" ]; then echo "  - git push $REMOTE refs/tags/$TAG (annotated tag on $COMMIT)"; fi
@@ -1449,8 +987,7 @@ if [ -n "$DEV" ]; then
   echo "release: --confirm $TAG given - publishing"
 fi
 
-# 4. the atomic claim: tag push, no force. A resume claimed $TAG before.
-# The tag lands on the pinned commit - the batch's, never a branch tip.
+# 4. the atomic claim: tag push, no force, on the pinned commit, never a branch tip.
 if [ -z "$RESUME" ]; then
   git tag -a "$TAG" -m "release $TAG" "$COMMIT"
   if ! git push "$REMOTE" "refs/tags/$TAG"; then
@@ -1514,10 +1051,7 @@ if has_asset release-manifest.json && ! cmp -s "$WORK/dl/release-manifest.json" 
   POSTFAIL "the published release-manifest.json of $TAG is not the one its tag, commit and SHA256SUMS derive (a human decides)"
 fi
 
-# 6. GitHub release: the 1 payload asset (the aihub image digest) +
-# SHA256SUMS + release-manifest.json. A resume
-# whose release exists uploads only the missing assets (never --clobber)
-# and publishes a draft.
+# 6. GitHub release. A resume uploads only the missing assets (never --clobber) and publishes a draft.
 resume_recheck "the GitHub release update"
 if [ -z "$REL_EXISTS" ] && [ -n "$DEV" ]; then
   # the dev channel's release is a GitHub pre-release: never "Latest"

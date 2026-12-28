@@ -1,6 +1,4 @@
-# groups.tsv: the local gate's groups, items and plan; tools/gate/gate.sh validates the plan, runs the queue rows
-# first and then the lanes, and records groups and items in the order of their group and item rows.
-# Tab-separated; # starts a comment line. Four kinds of row:
+# The local gate's groups, items and plan (tools/gate/gate.sh). Tab-separated; # starts a comment line. Four kinds of row:
 #   group  NAME   REUSE  WHEN
 #     REUSE  never: runs every time; tree: an earlier passing run's result is taken when the tracked tree, this
 #            group's rows and the toolchain are the same; tree-except:<ERE>: the same, the paths the ERE matches left
