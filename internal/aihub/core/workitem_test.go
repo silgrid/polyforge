@@ -40,7 +40,7 @@ func patchBundle(t *testing.T, env *testEnv, id string, name *string) (*WIView, 
 	} else {
 		fields["bundle_name"] = json.RawMessage("null")
 	}
-	return env.WIs.Patch(id, fields, env.UserID)
+	return env.WIs.PatchJudged(id, fields, env.UserID, "")
 }
 
 func TestPatchBundleR2ThreeWay(t *testing.T) {
@@ -73,7 +73,7 @@ func TestPatchBundleR2ThreeWay(t *testing.T) {
 	if got.Status != api.StatusDraft {
 		t.Fatalf("unbind wrote a status: %s", got.Status)
 	}
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"bundle_digest": json.RawMessage(`"x"`)}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"bundle_digest": json.RawMessage(`"x"`)}, env.UserID, ""); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("bundle_digest field: want CORE-400 (not patchable), got %v", err)
 	}
 	if _, err := patchBundle(t, env, id, strPtrTest("")); !IsCode(err, api.ErrCoreBadInput) {
@@ -112,7 +112,7 @@ func TestPatchBundleWindowRefusals(t *testing.T) {
 	// with it the freeze.
 	requeued := mustCreateBound(t, env, "w140 force-end refusal", "w140-w-r3")
 	mustClaim(t, env, requeued)
-	if err := m.ForceEnd(requeued, "w140 unit force-end", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(requeued, "w140 unit force-end", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end %s: %v", requeued, err)
 	}
 	if _, err := patchBundle(t, env, requeued, strPtrTest("w140-w-r4")); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "IMMUTABLE" {
@@ -133,7 +133,7 @@ func TestPatchBundleWindowRefusals(t *testing.T) {
 func TestPatchBundleWaitingOnNotRefused(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateWI(t, env, "w140 waiting_on patch", nil, "")
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID, ""); err != nil {
 		t.Fatalf("patch waiting_on: %v", err)
 	}
 	got, err := patchBundle(t, env, id, strPtrTest("w140-wait-b"))
@@ -151,7 +151,7 @@ func TestPatchBundleWaitingOnNotRefused(t *testing.T) {
 func TestPatchBundleRepoInventoryUntouched(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "bravo", Goal: "w140 inventory untouched", Reporter: env.UserID,
 		BundleName:    strPtrTest("w140-inv-a"),
 		RepoInventory: names("app"),
@@ -181,13 +181,13 @@ func TestPatchBundleRepoInventoryUntouched(t *testing.T) {
 
 func TestBindBundleWithChildrenAllowed(t *testing.T) {
 	env2 := newEnv(t)
-	p2, err := env2.WIs.Create(CreateRequest{
+	p2, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 parent", Reporter: env2.UserID,
 	})
 	if err != nil {
 		t.Fatalf("create parent: %v", err)
 	}
-	c2, err := env2.WIs.Create(CreateRequest{
+	c2, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 child", Reporter: env2.UserID, ParentID: strPtrTest(p2.ID),
 	})
 	if err != nil {
@@ -209,14 +209,14 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 		t.Fatalf("accepted rename did not land: bundle_name = %v, want w140-sym-p2", got.BundleName)
 	}
 
-	q, err := env2.WIs.Create(CreateRequest{
+	q, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 bound ticket", Reporter: env2.UserID,
 		BundleName: strPtrTest("w140-sym-q"),
 	})
 	if err != nil {
 		t.Fatalf("create bound ticket: %v", err)
 	}
-	qc, err := env2.WIs.Create(CreateRequest{
+	qc, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 child under bound parent", Reporter: env2.UserID,
 		ParentID: strPtrTest(q.ID),
 	})
@@ -227,13 +227,13 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 		t.Fatalf("child parent_id = %v, want %s", qc.ParentID, q.ID)
 	}
 
-	r, err := env2.WIs.Create(CreateRequest{
+	r, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 unbound parent", Reporter: env2.UserID,
 	})
 	if err != nil {
 		t.Fatalf("create unbound parent: %v", err)
 	}
-	rc, err := env2.WIs.Create(CreateRequest{
+	rc, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 child under unbound parent", Reporter: env2.UserID,
 		ParentID: strPtrTest(r.ID),
 	})
@@ -248,7 +248,7 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if _, err := env2.WIs.Create(CreateRequest{
+	if _, _, err := env2.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "w140 grandchild", Reporter: env2.UserID,
 		ParentID: strPtrTest(rc.ID),
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "PARENT_DEPTH" {
@@ -266,7 +266,7 @@ func TestBindBundleWithChildrenAllowed(t *testing.T) {
 func TestBindBundleAndNewChildBothLand(t *testing.T) {
 	env := newEnv(t)
 	for i := 0; i < 10; i++ {
-		parent, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "w140 race2 parent", Reporter: env.UserID})
+		parent, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "w140 race2 parent", Reporter: env.UserID})
 		if err != nil {
 			t.Fatalf("create parent: %v", err)
 		}
@@ -282,7 +282,7 @@ func TestBindBundleAndNewChildBothLand(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, createErr = env.WIs.Create(CreateRequest{
+			_, _, createErr = env.WIs.CreateIdempotent(CreateRequest{
 				Project: "alpha", Goal: "w140 race2 child", Reporter: env.UserID, ParentID: strPtrTest(parent.ID),
 			})
 		}()
@@ -323,9 +323,9 @@ func TestPatchWaitingOnValueDomain(t *testing.T) {
 	id := mustCreateWI(t, env, "waiting_on value domain", nil, "")
 
 	patch := func(v string) (*WIView, error) {
-		return env.WIs.Patch(id, map[string]json.RawMessage{
+		return env.WIs.PatchJudged(id, map[string]json.RawMessage{
 			"waiting_on": json.RawMessage(`"` + v + `"`),
-		}, env.UserID)
+		}, env.UserID, "")
 	}
 	for _, live := range []string{"owner", "dependency:demo-bundle"} {
 		got, err := patch(live)
@@ -348,7 +348,7 @@ func TestPatchWaitingOnValueDomain(t *testing.T) {
 			t.Fatalf("the refused waiting_on=%q persisted (%v)", dead, got.WaitingOn)
 		}
 	}
-	got, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID)
+	got, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID, "")
 	if err != nil {
 		t.Fatalf("null clear: %v", err)
 	}
@@ -360,23 +360,23 @@ func TestPatchWaitingOnValueDomain(t *testing.T) {
 func TestGoalLimitCountedInRunes(t *testing.T) {
 	env := newEnv(t)
 	cjk := strings.Repeat("目", 500) // 1500 bytes
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: cjk, Reporter: env.UserID,
 	})
 	if err != nil {
 		t.Fatalf("create with a 500-character (1500-byte) goal refused: %v", err)
 	}
 	id := wi.ID
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"goal": json.RawMessage(`"` + cjk + `"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"goal": json.RawMessage(`"` + cjk + `"`)}, env.UserID, ""); err != nil {
 		t.Fatalf("PATCH with a 500-character goal refused: %v", err)
 	}
 	long := strings.Repeat("目", 501)
-	if _, err := env.WIs.Create(CreateRequest{
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: long, Reporter: env.UserID,
 	}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("create with a 501-character goal: want CORE-400, got %v", err)
 	}
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"goal": json.RawMessage(`"` + long + `"`)}, env.UserID); !IsCode(err, api.ErrCoreBadInput) {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"goal": json.RawMessage(`"` + long + `"`)}, env.UserID, ""); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("PATCH with a 501-character goal: want CORE-400, got %v", err)
 	}
 }

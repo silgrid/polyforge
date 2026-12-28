@@ -53,7 +53,7 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 	env, m := sessionEnv(t)
 	blocker := mustCreateExecWI(t, env, "blocker", nil, "")
 	ready := mustCreateExecWI(t, env, "ready dependent", nil, "")
-	draft, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "draft dependent", Reporter: env.UserID, BundleName: strPtrTest("demo-bundle")})
+	draft, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "draft dependent", Reporter: env.UserID, BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
 		t.Fatal(err)
 	}

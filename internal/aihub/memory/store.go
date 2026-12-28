@@ -287,18 +287,13 @@ func (s *Store) load(memID string) (*Entry, error) {
 	return &e, nil
 }
 
-// Search ANDs q's tokens: FTS5 trigram for ≥3-rune tokens, a substring check for
-// shorter ones, which a trigram index cannot answer and which are common in CJK.
-// memType is an exact type or an "X.*" prefix; allowed is the server's
-// visibility filter.
-func (s *Store) Search(q string, memType string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
-	return s.SearchMode(MatchAll, nil, q, memType, "", tags, limit, allowed)
-}
-
 // SearchMode is the one entry of search; match is MatchAll (or "") or MatchAny.
-// projects narrows the candidates INSIDE the SQL, so unreadable matches cost no
-// load: nil = every project, an empty non-nil set = nothing readable. allowed
-// still enforces the visibility tiers.
+// MatchAll ANDs q's tokens: FTS5 trigram for ≥3-rune tokens, a substring check
+// for shorter ones, which a trigram index cannot answer and which are common in
+// CJK. memType is an exact type or an "X.*" prefix. projects narrows the
+// candidates INSIDE the SQL, so unreadable matches cost no load: nil = every
+// project, an empty non-nil set = nothing readable. allowed still enforces the
+// visibility tiers.
 func (s *Store) SearchMode(match string, projects []string, q, memType, writerKind string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
 	switch match {
 	case "", MatchAll, MatchAny:

@@ -61,7 +61,7 @@ func TestProjectDeactivateNonTerminal(t *testing.T) {
 	driveTo(t, env, "w30", "running bundled ticket", api.StatusRunning)
 	driveTo(t, env, "w30", "paused bundled ticket", api.StatusPaused)
 	driveTo(t, env, "w30", "blocked bundled ticket", api.StatusParked)
-	if _, err := env.WIs.Create(CreateRequest{Project: "w30", Goal: "queued registry ticket", Reporter: env.UserID}); err != nil {
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "w30", Goal: "queued registry ticket", Reporter: env.UserID}); err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}
 	projID := projectIDOfTest(t, env, "w30")
@@ -109,7 +109,7 @@ func TestProjectDeactivateRestore(t *testing.T) {
 	env := w30StatusEnv(t)
 	w30Terminal(t, env, "wrapped ticket", api.StatusDone)
 	w30Terminal(t, env, "failed ticket", api.StatusFailed)
-	less, err := env.WIs.Create(CreateRequest{Project: "w30", Goal: "canceled registry ticket", Reporter: env.UserID})
+	less, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "w30", Goal: "canceled registry ticket", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("bundle-less create: %v", err)
 	}

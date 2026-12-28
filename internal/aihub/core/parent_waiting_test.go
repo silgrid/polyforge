@@ -261,7 +261,7 @@ func TestChildParentDependencyCycle(t *testing.T) {
 }
 
 func pwPatchParent(env *testEnv, id, raw string) (*WIView, error) {
-	return env.WIs.Patch(id, map[string]json.RawMessage{"parent_id": json.RawMessage(raw)}, env.UserID)
+	return env.WIs.PatchJudged(id, map[string]json.RawMessage{"parent_id": json.RawMessage(raw)}, env.UserID, "")
 }
 
 func pwParent(t *testing.T, env *testEnv, id string) string {

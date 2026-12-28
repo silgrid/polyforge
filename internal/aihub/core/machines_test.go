@@ -12,7 +12,7 @@ import (
 )
 
 func signedProof(callerID, keyB64 string) HeartbeatProof {
-	return HeartbeatProof{CallerID: callerID, Signed: true, KeyB64: keyB64}
+	return HeartbeatProof{CallerID: callerID, KeyB64: keyB64}
 }
 
 func unsignedProof(callerID string) HeartbeatProof { return HeartbeatProof{CallerID: callerID} }

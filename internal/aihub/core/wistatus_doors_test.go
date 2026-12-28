@@ -61,7 +61,7 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusReady); wi.WaitingOn != nil {
 		t.Fatalf("leaving needs_owner clears the owner wait: %v", *wi.WaitingOn)
 	}
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"dependency:x#1"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"dependency:x#1"`)}, env.UserID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr(api.StatusReady, api.StatusDraft); err != nil {
@@ -70,35 +70,35 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusDraft); wi.WaitingOn == nil || *wi.WaitingOn != "dependency:x#1" {
 		t.Fatalf("a dependency wait must survive: %v", wi.WaitingOn)
 	}
-	wi, err := env.WIs.Patch(id, map[string]json.RawMessage{
+	wi, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{
 		"content":    json.RawMessage(`"## 分析\nx"`),
 		"transition": json.RawMessage(`{"from":"draft","to":"needs_owner"}`),
-	}, env.UserID)
+	}, env.UserID, "")
 	if err != nil || wi.Status != api.StatusNeedsOwner || wi.Content == nil {
 		t.Fatalf("PATCH with transition: %v %+v", err, wi)
 	}
-	_, err = env.WIs.Patch(id, map[string]json.RawMessage{
+	_, err = env.WIs.PatchJudged(id, map[string]json.RawMessage{
 		"content":    json.RawMessage(`"lost"`),
 		"transition": json.RawMessage(`{"from":"draft","to":"ready"}`),
-	}, env.UserID)
+	}, env.UserID, "")
 	wantReason(t, err, api.ErrCoreConflict, "STATUS_CHANGED", "a PATCH whose move is stale")
 	if wi := mustStatus(t, env, id, api.StatusNeedsOwner); *wi.Content == "lost" {
 		t.Fatal("a refused move wrote the content")
 	}
 	// the unbound ticket above is needs_owner
-	wi, err = env.WIs.Patch(id, map[string]json.RawMessage{
+	wi, err = env.WIs.PatchJudged(id, map[string]json.RawMessage{
 		"bundle_name": json.RawMessage(`"develop"`),
 		"content":     json.RawMessage(`"## 分析\nconfirmed"`),
 		"transition":  json.RawMessage(`{"from":"needs_owner","to":"ready"}`),
-	}, env.UserID)
+	}, env.UserID, "")
 	if err != nil || wi.Status != api.StatusReady || wi.BundleName == nil || *wi.BundleName != "develop" || *wi.Content != "## 分析\nconfirmed" {
 		t.Fatalf("bind, write and move in one PATCH: %v %+v", err, wi)
 	}
-	_, err = env.WIs.Patch(id, map[string]json.RawMessage{
+	_, err = env.WIs.PatchJudged(id, map[string]json.RawMessage{
 		"bundle_name": json.RawMessage(`"epic"`),
 		"content":     json.RawMessage(`"lost"`),
 		"transition":  json.RawMessage(`{"from":"needs_owner","to":"ready"}`),
-	}, env.UserID)
+	}, env.UserID, "")
 	wantReason(t, err, api.ErrCoreConflict, "STATUS_CHANGED", "a stale bind-and-move")
 	if wi := mustStatus(t, env, id, api.StatusReady); *wi.BundleName != "develop" || *wi.Content == "lost" {
 		t.Fatalf("a refused move bound or wrote: %+v", wi)
@@ -196,7 +196,7 @@ func TestForceEndFromWrappingAndTheStepMark(t *testing.T) {
 	if err := m.End(id, api.SessionEndRequest{SessionID: secret, Status: api.StatusWrapping}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.ForceEnd(id, "host lost", env.UserID); err != nil {
+	if err := m.ForceEndGuarded(id, "host lost", env.UserID, ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end from wrapping: %v", err)
 	}
 	wi = mustStatus(t, env, id, api.StatusReady)
@@ -371,7 +371,8 @@ func TestCreateStatusAndSource(t *testing.T) {
 	env := newEnv(t)
 	bundle := strPtrTest("integrate")
 	create := func(status, source string, b *string) (*WIView, error) {
-		return env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID, Status: status, Source: source, BundleName: b})
+		wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID, Status: status, Source: source, BundleName: b})
+		return wi, err
 	}
 	for _, src := range []string{api.SourceHuman, api.SourceAI} {
 		if _, err := create(api.StatusReady, src, bundle); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "READY_NEEDS_BUTLER" {
@@ -463,19 +464,19 @@ func TestCreateRelationsAndKindsThatHoldNothingBack(t *testing.T) {
 	if err := env.WIs.AddDependency(fix.ID, culprit, api.KindFollowsUp); err != nil {
 		t.Fatalf("a follows_up edge back: %v", err)
 	}
-	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
 		Relations: []Relation{{Kind: "causes", From: culprit}}}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a bad relation kind: %v", err)
 	}
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "beta"}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.Create(CreateRequest{Project: "beta", Goal: "g", Reporter: env.UserID,
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "beta", Goal: "g", Reporter: env.UserID,
 		Relations: []Relation{{Kind: api.KindFixes, From: culprit}}}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a cross-project relation: %v", err)
 	}
 	before, _, _ := env.WIs.List(ListFilters{Project: "alpha"})
-	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
 		Relations: []Relation{{Kind: api.KindFixes, From: culprit}, {Kind: api.KindFollowsUp, From: "alpha#999"}}}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("an unknown relation target: %v", err)
 	}
@@ -504,7 +505,7 @@ func TestClaimForIsADeclaredStepsKeyTheClaimClears(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusReady); wi.Attrs[api.ClaimForKey] == nil {
 		t.Fatalf("claim_for not written: %v", wi.Attrs)
 	}
-	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
 		Attrs: map[string]any{api.ClaimForKey: map[string]any{"user": env.UserIDB, "reason": "fixes:x"}}}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a create planting claim_for: %v", err)
 	}

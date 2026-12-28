@@ -10,7 +10,7 @@ import (
 func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 	env := newEnv(t)
 
-	_, err := env.WIs.Create(CreateRequest{
+	_, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "flat split marker", Reporter: env.UserID,
 		Attrs: map[string]any{"split.origin": "wi_O"},
 	})
@@ -22,7 +22,7 @@ func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 		t.Fatalf("the refusal must name the key and the nested form it names: %v", err)
 	}
 
-	_, err = env.WIs.Create(CreateRequest{
+	_, _, err = env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "several flat keys", Reporter: env.UserID,
 		Attrs: map[string]any{"split.unit": "u", "split.origin": "o", "deploy.env": "prod"},
 	})
@@ -35,7 +35,7 @@ func TestCreateRefusesTopLevelDottedAttrKeys(t *testing.T) {
 		{"split": map[string]any{"origin": map[string]any{"deep": true}}},
 		{"team": "x"},
 	} {
-		if _, err := env.WIs.Create(CreateRequest{
+		if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 			Project: "alpha", Goal: "accepted shape", Reporter: env.UserID,
 			Attrs: attrs,
 		}); err != nil {

@@ -12,7 +12,7 @@ import (
 func ownerRegister(t *testing.T, env *testEnv, user, machine string) {
 	t.Helper()
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: machine, PublicKey: "pk-" + machine, Role: api.MachineRoleRunner},
-		HeartbeatProof{CallerID: user, Signed: true, KeyB64: "pk-" + machine}, nil); err != nil {
+		HeartbeatProof{CallerID: user, KeyB64: "pk-" + machine}, nil); err != nil {
 		t.Fatalf("register %s for %s: %v", machine, user, err)
 	}
 }
@@ -38,7 +38,7 @@ func ownerHeldFor(t *testing.T, env *testEnv, machine string) map[string]string 
 
 func ownerWI(t *testing.T, env *testEnv, goal, reporter string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: goal, Priority: api.PriorityNormal, Reporter: reporter, BundleName: strPtrTest("demo-bundle")})
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: goal, Priority: api.PriorityNormal, Reporter: reporter, BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestClaimOwnerEachUsersWorkItemsRunOnTheirOwnHost(t *testing.T) {
 
 	reassign := func(id string, user any) error {
 		raw, _ := json.Marshal(user)
-		_, err := env.WIs.Patch(id, map[string]json.RawMessage{"assignee": raw}, env.UserID)
+		_, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"assignee": raw}, env.UserID, "")
 		return err
 	}
 	if err := reassign(mine, env.UserIDB); err != nil {
@@ -140,7 +140,7 @@ func TestClaimOwnerOfflinePrimaryWaitsAndClaimForPicksTheExecutor(t *testing.T) 
 	stale := ownerWI(t, env, "the reporter's host is long gone", env.UserID)
 	wantHeld(t, ownerClaim(h, stale, env.UserIDB, "m-second"), "m-root")
 
-	fix, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "a fix for second's landing", Priority: api.PriorityNormal, Reporter: env.UserID,
+	fix, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "a fix for second's landing", Priority: api.PriorityNormal, Reporter: env.UserID,
 		BundleName: strPtrTest("demo-bundle"), Attrs: nil})
 	if err != nil {
 		t.Fatal(err)

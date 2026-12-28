@@ -30,7 +30,7 @@ func signedMachineFor(t *testing.T, e *srvEnv, machineID, operatorID string) (ed
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{
 		MachineID: machineID, PublicKey: pubB64,
 		Launcher: "pi-web", Role: "runner",
-	}, core.HeartbeatProof{CallerID: operatorID, Signed: true, KeyB64: pubB64}, nil); err != nil {
+	}, core.HeartbeatProof{CallerID: operatorID, KeyB64: pubB64}, nil); err != nil {
 		t.Fatalf("register %s: %v", machineID, err)
 	}
 	return priv, operatorID
@@ -115,7 +115,7 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	}
 
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{MachineID: "m-holder"},
-		core.HeartbeatProof{CallerID: e.adminID, Signed: true}, nil); err != nil {
+		core.HeartbeatProof{CallerID: e.adminID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	dereg := newRunningWI(t, e, "m-gone")
@@ -128,7 +128,7 @@ func TestProgressQueryTypedHolderBranches(t *testing.T) {
 	nocapKey := base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{
 		MachineID: "m-nocap", PublicKey: nocapKey,
-	}, core.HeartbeatProof{CallerID: e.adminID, Signed: true, KeyB64: nocapKey}, nil); err != nil {
+	}, core.HeartbeatProof{CallerID: e.adminID, KeyB64: nocapKey}, nil); err != nil {
 		t.Fatal(err)
 	}
 	nocap := newRunningWI(t, e, "m-nocap")
@@ -166,7 +166,7 @@ func relayHolder(t *testing.T, e *srvEnv, machineID string) func() int {
 	if _, err := e.admin.HeartbeatAuthorized(core.MachineHeartbeat{
 		MachineID: machineID, PublicKey: pubB64, Launcher: "pi-web", Role: "runner",
 		Capability: &capability,
-	}, core.HeartbeatProof{CallerID: e.adminID, Signed: true, KeyB64: pubB64}, nil); err != nil {
+	}, core.HeartbeatProof{CallerID: e.adminID, KeyB64: pubB64}, nil); err != nil {
 		t.Fatalf("register holder %s: %v", machineID, err)
 	}
 	done := make(chan struct{})

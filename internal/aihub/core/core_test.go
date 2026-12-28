@@ -60,7 +60,7 @@ func mustCreateWI(t *testing.T, env *testEnv, goal string, attrs map[string]any,
 	if priority == "" {
 		priority = api.PriorityNormal
 	}
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project:  "alpha",
 		Goal:     goal,
 		Attrs:    attrs,
@@ -79,7 +79,7 @@ func mustCreateExecWI(t *testing.T, env *testEnv, goal string, attrs map[string]
 	if priority == "" {
 		priority = api.PriorityNormal
 	}
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project:    "alpha",
 		Goal:       goal,
 		Attrs:      attrs,
@@ -104,7 +104,7 @@ func mustReady(t *testing.T, env *testEnv, id string) {
 // fileWI creates a work item the way filing on a lane does: ready once a lane
 // is bound.
 func fileWI(env *testEnv, req CreateRequest) (*WIView, error) {
-	wi, err := env.WIs.Create(req)
+	wi, _, err := env.WIs.CreateIdempotent(req)
 	if err != nil || wi.BundleName == nil {
 		return wi, err
 	}
@@ -131,7 +131,7 @@ func strPtrTest(s string) *string { return &s }
 
 func TestWorkItemCRUD(t *testing.T) {
 	env := newEnv(t)
-	wi, err := env.WIs.Create(CreateRequest{
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "do the thing", Reporter: env.UserID,
 		Labels: []string{"x"}, Priority: api.PriorityHigh,
 	})
@@ -160,10 +160,10 @@ func TestWorkItemCRUD(t *testing.T) {
 		t.Fatalf("get by path name %q: %v %v", pathName, got, err)
 	}
 	newGoal := "do it better"
-	updated, err := env.WIs.Patch(wi.ID, map[string]json.RawMessage{
+	updated, err := env.WIs.PatchJudged(wi.ID, map[string]json.RawMessage{
 		"goal":   json.RawMessage(`"` + newGoal + `"`),
 		"labels": json.RawMessage(`["a","b"]`),
-	}, env.UserID)
+	}, env.UserID, "")
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}
@@ -176,13 +176,13 @@ func TestWorkItemCRUD(t *testing.T) {
 	}
 	// parked_seal is Core-written and current_step the holding daemon's: a
 	// create can plant neither.
-	if _, err := env.WIs.Create(CreateRequest{
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "fake step", Reporter: env.UserID,
 		Attrs: map[string]any{api.CurrentStepKey: map[string]any{"step": "build"}},
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
 		t.Fatalf("a planted current_step not rejected: %v", err)
 	}
-	if _, err := env.WIs.Create(CreateRequest{
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "fake seal", Reporter: env.UserID,
 		Attrs: map[string]any{"parked_seal": map[string]any{"head": "abc123", "machine": "m9"}},
 	}); !IsCode(err, api.ErrCoreBadInput) || ErrorReason(err) != "EXECUTION_STATE_REJECTED" {
@@ -190,7 +190,7 @@ func TestWorkItemCRUD(t *testing.T) {
 	}
 	// Only the top-level reserved key is refused: a nested parked_seal is
 	// never read as a seal.
-	if _, err := env.WIs.Create(CreateRequest{
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "free attrs", Reporter: env.UserID,
 		Attrs: map[string]any{"step": "x", "custom": map[string]any{"parked_seal": "y"}},
 	}); err != nil {
@@ -198,7 +198,7 @@ func TestWorkItemCRUD(t *testing.T) {
 	}
 	// The bundle freezes at the first claim; this ticket was never claimed, so
 	// the PATCH renames it.
-	exec, err := env.WIs.Create(CreateRequest{
+	exec, _, err := env.WIs.CreateIdempotent(CreateRequest{
 		Project: "alpha", Goal: "exec ticket", Reporter: env.UserID,
 		BundleName: strPtrTest("demo-bundle"),
 	})
@@ -208,17 +208,17 @@ func TestWorkItemCRUD(t *testing.T) {
 	if exec.BundleName == nil || *exec.BundleName != "demo-bundle" {
 		t.Fatalf("bundle reference not persisted: %+v", exec)
 	}
-	patched, err := env.WIs.Patch(exec.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"other"`)}, env.UserID)
+	patched, err := env.WIs.PatchJudged(exec.ID, map[string]json.RawMessage{"bundle_name": json.RawMessage(`"other"`)}, env.UserID, "")
 	if err != nil {
 		t.Fatalf("bundle patch inside the R2 window (queued, never claimed) refused: %v", err)
 	}
 	if patched.BundleName == nil || *patched.BundleName != "other" {
 		t.Fatalf("bundle patch did not rename the reference: %+v", patched)
 	}
-	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "  ", Reporter: env.UserID}); !IsCode(err, api.ErrCoreBadInput) {
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "  ", Reporter: env.UserID}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("empty goal not rejected: %v", err)
 	}
-	if _, err := env.WIs.Create(CreateRequest{Project: "nope", Goal: "g", Reporter: env.UserID}); !IsCode(err, api.ErrCoreNotFound) {
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "nope", Goal: "g", Reporter: env.UserID}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("unknown project not 404: %v", err)
 	}
 }
@@ -228,7 +228,7 @@ func TestProjectNamedLikeAWorkItemIDResolves(t *testing.T) {
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "wi_tools"}, env.UserID); err != nil {
 		t.Fatalf("create project: %v", err)
 	}
-	wi, err := env.WIs.Create(CreateRequest{Project: "wi_tools", Goal: "first", Reporter: env.UserID})
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "wi_tools", Goal: "first", Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -258,7 +258,7 @@ func TestTerminalTransitions(t *testing.T) {
 	if _, err := env.WIs.Cancel(id, env.UserID, api.CancelRequest{}); !IsCode(err, api.ErrCoreGone) || ErrorReason(err) != "TERMINAL_STATE" {
 		t.Fatalf("cancel of terminal not refused CORE-410: %v", err)
 	}
-	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"goal": json.RawMessage(`"x"`)}, env.UserID); !IsCode(err, api.ErrCoreGone) {
+	if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"goal": json.RawMessage(`"x"`)}, env.UserID, ""); !IsCode(err, api.ErrCoreGone) {
 		t.Fatalf("terminal patch allowed: %v", err)
 	}
 }
@@ -283,7 +283,7 @@ func TestReadyQueueOrdering(t *testing.T) {
 		t.Fatalf("pause: %v", err)
 	}
 	wid := mustCreateWI(t, env, "waiting", nil, "")
-	if _, err := env.WIs.Patch(wid, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(wid, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID, ""); err != nil {
 		t.Fatalf("patch waiting_on: %v", err)
 	}
 

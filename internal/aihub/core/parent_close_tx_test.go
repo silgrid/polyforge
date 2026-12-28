@@ -13,7 +13,7 @@ import (
 
 func pcParent(t *testing.T, env *testEnv, goal string) string {
 	t.Helper()
-	wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: goal, Reporter: env.UserID})
+	wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: goal, Reporter: env.UserID})
 	if err != nil {
 		t.Fatalf("create parent: %v", err)
 	}
@@ -95,7 +95,7 @@ func TestParentLeftAloneWhenItMustNotClose(t *testing.T) {
 	if got := ctStatus(t, env, p); got != api.StatusReady {
 		t.Fatalf("a failed child keeps the parent ready, got %s", got)
 	}
-	d, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "draft plan", Reporter: env.UserID})
+	d, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "draft plan", Reporter: env.UserID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestParentClosesWhenItsLastOpenChildIsDetached(t *testing.T) {
 	unbound := func() string { return pcParent(t, env, "plan") }
 	bound := func() string { return mustCreateExecWI(t, env, "bound plan", nil, "") }
 	draft := func(p string) string {
-		wi, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "draft child", Reporter: env.UserID, ParentID: strPtrTest(p)})
+		wi, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "alpha", Goal: "draft child", Reporter: env.UserID, ParentID: strPtrTest(p)})
 		if err != nil {
 			t.Fatalf("create draft child: %v", err)
 		}

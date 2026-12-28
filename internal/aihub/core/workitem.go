@@ -175,11 +175,6 @@ func checkCreateAttrs(attrs map[string]any) error {
 	return nil
 }
 
-func (m *WIManager) Create(req CreateRequest) (*WIView, error) {
-	wi, _, err := m.CreateIdempotent(req)
-	return wi, err
-}
-
 // CreateIdempotent also answers whether the work item was filed now; false: the
 // idempotency key named an earlier one, answered unchanged.
 func (m *WIManager) CreateIdempotent(req CreateRequest) (*WIView, bool, error) {
@@ -847,20 +842,12 @@ func refuseUnbindWhileBlockingTx(tx *sql.Tx, wiID string) error {
 	return nil
 }
 
-// Patch updates the mutable field set; actor is who PATCHed, recorded on the
-// wi_content_updated event. Two body keys are conditions, not fields:
-//
-// expected_updated_at is the `updated_at` the writer read; a row that changed
-// since refuses the write (CONTENT_STALE).
-//
+// PatchJudged updates the mutable fields; the wi_content_updated event records
+// actor, the status_changed event basis, what the caller's gate found. Two body
+// keys are conditions, not fields: expected_updated_at is the `updated_at` the
+// writer read (a row changed since refuses the write, CONTENT_STALE), and
 // lease_fence lands the write only while that request still holds its lease, so
 // a machine whose analysis round was taken over cannot overwrite the new one.
-func (m *WIManager) Patch(idOrSlug string, fields map[string]json.RawMessage, actor string) (*WIView, error) {
-	return m.PatchJudged(idOrSlug, fields, actor, "")
-}
-
-// PatchJudged records basis, what the caller's gate found for the patch's
-// transition, on its status_changed event.
 func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessage, actor, basis string) (*WIView, error) {
 	expected := ""
 	if raw, ok := fields["expected_updated_at"]; ok {

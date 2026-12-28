@@ -48,32 +48,32 @@ func TestFtsRoundTrip(t *testing.T) {
 	e := newEnv(t)
 	entry := e.create(t, "The trigram index finds arbitrary substrings like xyzzyplugh.")
 
-	hits, err := e.store.Search("xyzzyplugh", "", nil, 10, nil)
+	hits, err := e.store.SearchMode(MatchAll, nil, "xyzzyplugh", "", "", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
 	if len(hits) != 1 || hits[0].ID != entry.ID {
 		t.Fatalf("round trip miss: %+v", hits)
 	}
-	hits, err = e.store.Search("zzyplu", "", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "zzyplu", "", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("substring miss: %v %+v", err, hits)
 	}
-	hits, err = e.store.Search("中", "", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "中", "", "", nil, 10, nil)
 	if err != nil || len(hits) != 0 {
 		// no CJK content yet
 		t.Fatalf("short token on empty: %v %+v", err, hits)
 	}
 	e.create(t, "中文检索必须覆盖两字词。")
-	hits, err = e.store.Search("中文", "", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "中文", "", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("CJK 2-rune widening miss: %v %+v", err, hits)
 	}
-	hits, err = e.store.Search("trigram", "experience.debug", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "trigram", "experience.debug", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("type filter: %v %+v", err, hits)
 	}
-	hits, err = e.store.Search("trigram", "fact.other", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "trigram", "fact.other", "", nil, 10, nil)
 	if err != nil || len(hits) != 0 {
 		t.Fatalf("type filter should exclude: %v", hits)
 	}
@@ -95,7 +95,7 @@ func TestFtsRoundTrip(t *testing.T) {
 	if _, err := e.store.Get(entry.ID); err == nil || err.(*APIError).Code != "MEM-404" {
 		t.Fatalf("redacted entry still served: %v", err)
 	}
-	if hits, _ = e.store.Search("xyzzyplugh", "", nil, 10, nil); len(hits) != 0 {
+	if hits, _ = e.store.SearchMode(MatchAll, nil, "xyzzyplugh", "", "", nil, 10, nil); len(hits) != 0 {
 		t.Fatalf("redacted entry still searchable")
 	}
 }
@@ -124,7 +124,7 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		return out
 	}
 
-	hits, err := e.store.Search("xylophone", "experience.*", nil, 10, nil)
+	hits, err := e.store.SearchMode(MatchAll, nil, "xylophone", "experience.*", "", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search experience.*: %v", err)
 	}
@@ -138,7 +138,7 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		}
 	}
 
-	hits, err = e.store.Search("xylophone", "fact.*", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "xylophone", "fact.*", "", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search fact.*: %v", err)
 	}
@@ -146,11 +146,11 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		t.Fatalf("fact.* hits = %v, want only fact.note", got)
 	}
 
-	hits, err = e.store.Search("xylophone", "experience.debug", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "xylophone", "experience.debug", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].Type != "experience.debug" {
 		t.Fatalf("exact hits = %+v err=%v, want only experience.debug", hits, err)
 	}
-	hits, err = e.store.Search("xylophone", "experience", nil, 10, nil)
+	hits, err = e.store.SearchMode(MatchAll, nil, "xylophone", "experience", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].Type != "experience" {
 		t.Fatalf("bare-type hits = %+v err=%v, want only the bare experience row", hits, err)
 	}
@@ -239,7 +239,7 @@ func TestSearchOperatorTokensQuoted(t *testing.T) {
 		{"***", 0},
 	}
 	for _, c := range cases {
-		hits, err := e.store.Search(c.q, "", nil, 10, nil)
+		hits, err := e.store.SearchMode(MatchAll, nil, c.q, "", "", nil, 10, nil)
 		if err != nil {
 			t.Fatalf("Search(%q): %v", c.q, err)
 		}
@@ -256,7 +256,7 @@ func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 	}
 	keep := e.create(t, "needle keep, a longer body so it ranks below every filler entry in the trigram index")
 	allowed := func(en *Entry) bool { return en.ID == keep.ID }
-	hits, err := e.store.Search("needle", "", nil, 1, allowed)
+	hits, err := e.store.SearchMode(MatchAll, nil, "needle", "", "", nil, 1, allowed)
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -269,11 +269,11 @@ func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 // host was lost.
 func TestIdempotentStepMemoryAcrossHosts(t *testing.T) {
 	e := newEnv(t)
-	wi, err := core.NewWIManager(e.db).Create(core.CreateRequest{Project: "alpha", Goal: "wrap me", Reporter: e.user})
+	wi, _, err := core.NewWIManager(e.db).CreateIdempotent(core.CreateRequest{Project: "alpha", Goal: "wrap me", Reporter: e.user})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := core.NewWIManager(e.db).Create(core.CreateRequest{Project: "alpha", Goal: "another", Reporter: e.user})
+	other, _, err := core.NewWIManager(e.db).CreateIdempotent(core.CreateRequest{Project: "alpha", Goal: "another", Reporter: e.user})
 	if err != nil {
 		t.Fatal(err)
 	}

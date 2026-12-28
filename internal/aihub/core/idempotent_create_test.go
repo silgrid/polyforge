@@ -60,8 +60,8 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	if err != nil || !c || other.ID == ids[0] {
 		t.Fatalf("the same key in another project files its own: %v %v", c, err)
 	}
-	a, _ := env.WIs.Create(req("alpha", ""))
-	b, _ := env.WIs.Create(req("alpha", ""))
+	a, _, _ := env.WIs.CreateIdempotent(req("alpha", ""))
+	b, _, _ := env.WIs.CreateIdempotent(req("alpha", ""))
 	if a.ID == b.ID {
 		t.Fatal("creates without a key must file one work item each")
 	}

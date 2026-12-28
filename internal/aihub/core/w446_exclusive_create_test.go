@@ -41,7 +41,7 @@ func TestExclusiveWorkItemCreate(t *testing.T) {
 		t.Fatalf("a refused create writes nothing: %d rows, want %d", got, before)
 	}
 
-	if _, err := env.WIs.Create(CreateRequest{Project: "p", Goal: "fix", Reporter: env.UserID,
+	if _, _, err := env.WIs.CreateIdempotent(CreateRequest{Project: "p", Goal: "fix", Reporter: env.UserID,
 		BundleName: strPtrTest("integrate")}); err != nil {
 		t.Fatalf("a non-exclusive create on the same bundle still succeeds: %v", err)
 	}

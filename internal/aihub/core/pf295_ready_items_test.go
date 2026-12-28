@@ -34,10 +34,10 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 	u := mk("alpha", "urgent", urgent, nil, "body")
 	run := mk("alpha", "running", strPtrTest("q-r"), nil, "big body")
 	pau := mk("alpha", "paused", strPtrTest("q-p"), nil, "big body")
-	if _, err := env.WIs.Patch(w, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(w, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"owner"`)}, env.UserID, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.WIs.Patch(u, map[string]json.RawMessage{"priority": json.RawMessage(`"urgent"`)}, env.UserID); err != nil {
+	if _, err := env.WIs.PatchJudged(u, map[string]json.RawMessage{"priority": json.RawMessage(`"urgent"`)}, env.UserID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := env.WIs.AddDependency(bq, d, "blocks"); err != nil {

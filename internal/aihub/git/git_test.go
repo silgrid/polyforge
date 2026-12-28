@@ -81,7 +81,7 @@ var bundleNameTest = "git-chain-bundle"
 // the session secret, which is the push password.
 func (e *gitEnv) claimWI(t *testing.T) (wiID, secret string) {
 	t.Helper()
-	wi, err := e.wis.Create(core.CreateRequest{
+	wi, _, err := e.wis.CreateIdempotent(core.CreateRequest{
 		Project: "alpha", Goal: "git chain test", Reporter: e.userID,
 		BundleName: &bundleNameTest,
 	})
@@ -313,7 +313,7 @@ func TestSessionPushAuthFencing(t *testing.T) {
 	}
 
 	newSecret := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	if err := e.sessions.ForceEnd(wiID, "machine lost", e.userID); err != nil {
+	if err := e.sessions.ForceEndGuarded(wiID, "machine lost", e.userID, core.ForceEndGuard{}); err != nil {
 		t.Fatalf("force-end: %v", err)
 	}
 	if _, err := e.sessions.Claim(wiID, api.SessionClaimRequest{
