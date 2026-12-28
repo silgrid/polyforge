@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { hide } from './page-requests.ts';
 
 // A real host service behind a proxy that takes the network away (test/conn-host-server.mjs). A send whose answer was
 // lost goes again with its request ID and runs once; a stream cut mid-reply catches up from the journal, without
@@ -340,4 +341,107 @@ test('a message taken while another tab was shown, its row off the page read, is
   await page.waitForTimeout(1_500);
   await expect(pane.getByText(/发送结果未知/)).toHaveCount(0);
   await expect(pane.getByRole('button', { name: '改后重发' })).toHaveCount(0);
+});
+
+/** What this page's pane asked the host about session `id` since the log had `from` entries. */
+async function asked(page: Page, id: string, from: number) {
+  const rows = (await hostLog(page)).slice(from);
+  return { watches: rows.filter(row => row.session === id).length, states: rows.filter(row => row.url === `/api/agent/${id}/lease`).length,
+    histories: rows.filter(row => row.method === 'GET' && row.url.startsWith(`/api/sessions/${id}`)).length };
+}
+/** Time passes for the page, its timers as they stand; then a heartbeat comes, so its stream still looks alive. */
+async function later(page: Page, ms: number) {
+  await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + ms);
+  await page.waitForTimeout(2_500);
+}
+
+test('a stream cut while the page is in the background is not tried again and no state is read, until the page is back: then at once', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const { id } = await control(page, 'session', { name: '后台断流' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '后台断流');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 后台断流');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await control(page, 'emit', { id, text: '甲' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲', { timeout: 20_000 });
+  await hide(page, true);
+  await page.waitForTimeout(500);
+  const before = (await hostLog(page)).length;
+  await control(page, 'cut');
+  await control(page, 'emit', { id, text: '乙' });
+  await page.waitForTimeout(4_000);
+  expect(await asked(page, id, before)).toEqual({ watches: 0, states: 0, histories: 0 });
+  // With the page's clock stopped, only what does not wait for a timer still happens.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1_000);
+  await hide(page, false);
+  await expect.poll(async () => (await asked(page, id, before)).watches, { timeout: 20_000 }).toBe(1);
+  await page.clock.resume();
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙', { timeout: 20_000 });
+  await control(page, 'settle', { id });
+  await expect(pane.getByText('甲乙', { exact: true })).toHaveCount(1, { timeout: 20_000 });
+});
+
+test('back after more than 20 s away, a watch that looks connected is made again and goes on from where it stood', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const { id } = await control(page, 'session', { name: '离开再回来' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '离开再回来');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 离开再回来');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await control(page, 'emit', { id, text: '甲' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲', { timeout: 20_000 });
+  const before = (await hostLog(page)).length;
+  await hide(page, true);
+  await later(page, 10_000);
+  await hide(page, false);
+  await page.waitForTimeout(1_000);
+  expect((await asked(page, id, before)).watches, 'a short absence').toBe(0);
+  await hide(page, true);
+  await later(page, 21_000);
+  await hide(page, false);
+  await expect.poll(async () => (await asked(page, id, before)).watches, { timeout: 20_000 }).toBe(1);
+  await control(page, 'emit', { id, text: '乙' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙', { timeout: 20_000 });
+  expect(await asked(page, id, before)).toMatchObject({ watches: 1, histories: 0 });
+  await control(page, 'settle', { id });
+  await expect(pane.getByText('甲乙', { exact: true })).toHaveCount(1, { timeout: 20_000 });
+});
+
+test('a stopped session with background work has its state read but is not watched, until 恢复 or the next message', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.clock.install();
+  const { id } = await control(page, 'session', { name: '停止之后' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '停止之后');
+  const composer = pane.getByRole('textbox', { name: '消息', exact: true });
+  const stopped = async (text: string) => {
+    await composer.fill(`hold ${text}`);
+    await pane.getByRole('button', { name: '发送', exact: true }).click();
+    // Only then does the host hold this turn.
+    await expect.poll(() => sent(page, id), { timeout: 20_000 }).toContain(`hold ${text}`);
+    await control(page, 'emit', { id, text });
+    await expect(pane.locator('[data-streaming]')).toContainText(text, { timeout: 20_000 });
+    await control(page, 'background', { id, task: { taskId: 'bg-1', kind: 'bash', label: '后台构建', status: 'running' } });
+    await pane.getByRole('button', { name: '停止', exact: true }).click();
+    await expect(pane.getByRole('button', { name: '恢复', exact: true })).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(500);
+    const from = (await hostLog(page)).length;
+    await later(page, 31_000);
+    await expect.poll(async () => (await asked(page, id, from)).states, { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect((await asked(page, id, from)).watches).toBe(0);
+    return from;
+  };
+  const first = await stopped('第一轮');
+  await expect(pane.getByRole('button', { name: /^后台：/ })).toBeVisible();
+  await pane.getByRole('button', { name: '恢复', exact: true }).click();
+  await expect.poll(async () => (await asked(page, id, first)).watches, { timeout: 20_000 }).toBe(1);
+  await expect(pane.getByRole('button', { name: '恢复', exact: true })).toHaveCount(0, { timeout: 20_000 });
+  const second = await stopped('第二轮');
+  await composer.fill('接着说');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(pane.getByText('回复：接着说', { exact: true })).toBeVisible({ timeout: 20_000 });
+  expect((await asked(page, id, second)).watches).toBe(1);
 });
