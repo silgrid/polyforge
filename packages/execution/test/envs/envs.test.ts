@@ -63,7 +63,7 @@ class Hub {
   }
   async writeAttrs(_id: string, req: api.AttrsWriteRequest) {
     this.writes.push(req);
-    this.attrs[req.key] = JSON.parse(String((req.value as { text: string }).text));
+    this.attrs[req.key] = req.value;
     return {} as api.WorkItem;
   }
 }

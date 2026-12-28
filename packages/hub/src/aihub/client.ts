@@ -1,18 +1,16 @@
 // The HTTP client for the AIHub server. Station code and the CLI's own process only: a step agent holds no AIHub key
 // (AGENTS.md "No aihub credentials in step agents") and reaches AIHub through the station.
-// conformance/tables/aihubclient-vectors.json holds it to Go's client byte for byte on the wire, net/http's own
-// behaviour included: headers, gzip, the redirect policy, Content-Length: 0 on a bodiless POST/PUT/PATCH.
+// conformance/tables/aihubclient-vectors.json holds its requests: headers, gzip, the redirect policy, Content-Length: 0
+// on a bodiless POST/PUT/PATCH, and the bodies by value.
 // A "raw" method answers the server's JSON value byte for byte, so --json hands it through verbatim.
 
 import type { KeyObject } from 'node:crypto';
 import { GoRawJSON } from '@polyforge/kernel';
-import { api, decode, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '@polyforge/contract/host';
-import { listValues, objectFields } from './fields.ts';
-import { encodeDocument, parseOrdered } from '@polyforge/contract/host';
+import { api, decode, go, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '@polyforge/contract/host';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';
 import { headerName, pathBytes, query, queryPart, responseText, segment, target, waitDuration } from './target.ts';
-import { CreateWorkItemRequest, type WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
+import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** A longer answer is cut, not refused. */
 export const MAX_ANSWER_BYTES = 32 << 20;
@@ -184,7 +182,7 @@ const JSON_WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
 /** The JSON value's bytes as sent (validated), surrounding whitespace cut. */
 function rawJSON(data: Buffer): Buffer {
   try {
-    parseOrdered(responseText(data));
+    JSON.parse(responseText(data));
   } catch (e) {
     throw new AihubDecodeError((e as Error).message, { cause: e });
   }
@@ -272,32 +270,31 @@ function fleetLivePath(f: FleetLiveQuery): string {
   return '/api/v1/fleet/live' + (enc ? '?' + enc : '');
 }
 
-function answerFields<T>(data: Buffer, read: (fields: Record<string, string>) => T): T {
-  try {
-    const text = data.length ? responseText(rawJSON(data)) : '{}';
-    return read(objectFields(text));
-  } catch (cause) {
-    throw new AihubDecodeError((cause as Error).message, { cause });
-  }
-}
+const listOf = <T>(t: GoType<T>): GoType<{ items?: T[] | null }> => go.struct('itemList', () => [go.field('items', go.slice(t))]);
 
-function workItems(data: Buffer): api.WorkItem[] | null {
-  return answerFields(data, fields => listValues(fields.items)?.map(raw => decode(api.WorkItem, raw) ?? {} as api.WorkItem) ?? null);
-}
+const workItems = (data: Buffer): api.WorkItem[] | null => decodeAs(listOf(api.WorkItem), data).items ?? null;
 
-function stringField(raw?: string): string | undefined {
-  if (!raw || raw === 'null') return undefined;
-  if (!raw.startsWith('"')) throw new Error('expected a string');
-  return JSON.parse(raw);
+/** What a ready row carries beside the work item. */
+interface ReadyFacts {
+  content_facts?: api.ContentFacts;
+  components?: string[] | null;
+  foundational?: boolean;
+  required_capabilities?: string[] | null;
+  waited_by?: number;
+  held_by?: string;
 }
+const ReadyFacts: GoType<ReadyFacts> = go.struct('aihubclient.ReadyFacts', () => [
+  go.field('content_facts', api.ContentFacts),
+  go.field('components', go.slice(go.string)),
+  go.field('foundational', go.bool),
+  go.field('required_capabilities', go.slice(go.string)),
+  go.field('waited_by', go.int),
+  go.field('held_by', go.string),
+]);
 
-function integerField(raw?: string): number | bigint | undefined {
-  if (!raw || raw === 'null') return undefined;
-  if (!/^-?\d+$/.test(raw)) throw new Error('expected an integer');
-  const n = BigInt(raw);
-  if (BigInt.asIntN(64, n) !== n) throw new Error('integer out of range');
-  return Number.isSafeInteger(Number(n)) ? Number(n) : n;
-}
+const ItemEvents: GoType<{ attrs?: { events?: WorkItemEvent[] | null } }> = go.struct('aihubclient.ItemEvents', () => [
+  go.field('attrs', go.struct('', () => [go.field('events', go.slice(WorkItemEvent))])),
+]);
 
 export interface ReadyItem {
   item: api.WorkItem;
@@ -493,7 +490,7 @@ export class AihubClient {
     const h = this.#stamp();
     let raw: Buffer | null = null;
     if (body !== undefined && body !== null) {
-      raw = Buffer.from(encodeDocument(body));
+      raw = Buffer.from(JSON.stringify(body));
       hset(h, 'Content-Type', 'application/json');
     }
     const ans = await this.#roundTrip(method, path, raw, h, opts?.signal);
@@ -542,7 +539,7 @@ export class AihubClient {
   /** The whole answer, a refusal included. */
   async #signedAnswer(method: string, path: string, body: unknown): Promise<Answer> {
     if (!this.machineKey || this.machineID === '') throw new AihubError(ERROR_CODES.ErrAuthUnauthorized, 'machine identity is not loaded');
-    const raw = body !== undefined && body !== null ? Buffer.from(encodeDocument(body)) : Buffer.alloc(0);
+    const raw = body !== undefined && body !== null ? Buffer.from(JSON.stringify(body)) : Buffer.alloc(0);
     const h = this.#stamp();
     if (body !== undefined && body !== null) hset(h, 'Content-Type', 'application/json');
     this.#signHeaders(h, method, path, raw);
@@ -571,21 +568,7 @@ export class AihubClient {
   /** The durable record of whether a ticket has run before. */
   async getWorkItemEvents(idOrSlug: string): Promise<WorkItemEvent[] | null> {
     const data = await this.#call('GET', '/api/v1/work-items/' + wi(idOrSlug) + '?include=events', undefined);
-    return answerFields(data, fields => {
-      const attrs = objectFields(fields.attrs ?? '{}');
-      return listValues(attrs.events)?.map(raw => {
-        const row = objectFields(raw);
-        const event: WorkItemEvent = {};
-        const id = integerField(row.id);
-        if (id !== undefined) event.id = id;
-        for (const k of ['created_at', 'actor', 'type'] as const) {
-          const s = stringField(row[k]);
-          if (s !== undefined) event[k] = s;
-        }
-        if (row.payload !== undefined) event.payload = new GoRawJSON(row.payload);
-        return event;
-      }) ?? null;
-    });
+    return decodeAs(ItemEvents, data).attrs?.events ?? null;
   }
 
   /** The ready queue's executable items, full rows. */
@@ -598,22 +581,16 @@ export class AihubClient {
     const q = new URLSearchParams({ view: 'items' });
     if (machine !== '') q.set('machine', machine);
     const data = await this.#call('GET', '/api/v1/projects/' + p(project) + '/ready-queue?' + query(q), undefined);
-    return answerFields(data, fields => (listValues(fields.items) ?? []).map(raw => {
-      const item = decode(api.WorkItem, raw) ?? {} as api.WorkItem;
-      const row = objectFields(raw);
-      const facts = row.content_facts ? decode(api.ContentFacts, row.content_facts) : undefined;
-      const components = listValues(row.components)?.map(v => stringField(v) ?? '');
-      const capabilities = listValues(row.required_capabilities)?.map(v => stringField(v) ?? '') ?? [];
-      const foundational = JSON.parse(row.foundational ?? 'false') ?? false;
-      if (typeof foundational !== 'boolean') throw new Error('expected a boolean');
-      stringField(row.claim_for);
+    const facts = decodeAs(listOf(ReadyFacts), data).items ?? [];
+    return (workItems(data) ?? []).map((item, i) => {
+      const { content_facts, components, foundational = false, required_capabilities, waited_by = 0, held_by = '' } = facts[i]!;
       return {
         item,
-        facts: facts ?? { acceptance: false, analysis: false },
-        claim: { waitedBy: Number(integerField(row.waited_by) ?? 0), capabilities, heldBy: stringField(row.held_by) ?? '' },
+        facts: content_facts ?? { acceptance: false, analysis: false },
+        claim: { waitedBy: waited_by, capabilities: required_capabilities ?? [], heldBy: held_by },
         ...(components ? { analysis: { components, foundational } } : {}),
       };
-    }));
+    });
   }
 
   createWorkItem(req: CreateWorkItemRequest): Promise<Buffer | null> {
@@ -941,7 +918,6 @@ export class AihubClient {
   }
   /** The server's answer unchanged, not even trimmed. */
   acknowledge(convID: string, seq: number | bigint): Promise<Buffer> {
-    // a bigint is marshalled exactly: go.int takes number | bigint
     return this.#call('POST', '/api/v1/messages/ack', new GoTypedBody(api.AckMessage, { conversation_id: convID, seq: seq as number }));
   }
 
@@ -992,13 +968,13 @@ export class AihubClient {
   /** The same end written again replaces its summary. */
   writeRunSummary(workItem: string, summary: unknown): Promise<api.RunSummaryRecord> {
     return this.#signedTyped(api.RunSummaryRecord, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/run-summary',
-      new GoTypedBody(api.RunSummaryWrite, { summary: new GoRawJSON(JSON.stringify(summary)), nonce: this.#nonce() }));
+      new GoTypedBody(api.RunSummaryWrite, { summary, nonce: this.#nonce() }));
   }
 
   /** Both at once. A machine without the ticket's analysis lease is refused CORE-409 ANALYSIS_LEASE_NOT_HELD. */
   writeAnalysisFacts(workItem: string, facts: AnalysisFacts): Promise<api.WorkItem> {
     return this.#signedTyped(api.WorkItem, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/analysis-facts',
-      new GoRawJSON(JSON.stringify({ components: facts.components, foundational: facts.foundational, nonce: this.#nonce() || undefined })));
+      { components: facts.components, foundational: facts.foundational, nonce: this.#nonce() || undefined });
   }
 
   /** Oldest first; state "" or "all" lists every state. */

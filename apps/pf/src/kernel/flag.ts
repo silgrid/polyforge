@@ -1,7 +1,7 @@
-// Go's flag package (ContinueOnError) as pf uses it: the same parsing, error lines and PrintDefaults layout.
+// pf's flags over Node's parseArgs: `-name` and `--name` alike, one line for an error, then the usage.
 
+import { parseArgs } from 'node:util';
 import { diagnosticString } from '@polyforge/kernel';
-import { durationNs, durationText } from './duration.ts';
 
 export interface Writer {
   write(chunk: string | Uint8Array): unknown;
@@ -18,11 +18,9 @@ export class FlagHelpError extends Error {
 export interface Value {
   string(): string;
   set(s: string): void;
-  /** true = the flag takes no separate argument */
-  isBoolFlag?(): boolean;
 }
 
-export type FlagKind = 'bool' | 'string' | 'int' | 'int64' | 'duration' | 'value';
+export type FlagKind = 'bool' | 'string' | 'int' | 'value';
 
 export interface Flag {
   name: string;
@@ -31,8 +29,6 @@ export interface Flag {
   /** the default as text */
   defValue: string;
   kind: FlagKind;
-  /** for kind 'value': the text of the type's zero value, whose default is not printed; default "" */
-  zeroString?: string;
 }
 
 export interface Ref<T> {
@@ -54,9 +50,6 @@ class BoolValue implements Value, Ref<boolean> {
     this.value = /^(?:1|t|T|TRUE|True|true)$/.test(s);
     if (!this.value && !/^(?:0|f|F|FALSE|False|false)$/.test(s)) throw new Error(errParse);
   }
-  isBoolFlag(): boolean {
-    return true;
-  }
 }
 
 class StringValue implements Value, Ref<string> {
@@ -72,71 +65,24 @@ class StringValue implements Value, Ref<string> {
   }
 }
 
-/** 64-bit, held exactly as a bigint. */
-abstract class IntValue implements Value {
-  protected v: bigint;
-  constructor(v: number | bigint) {
-    this.v = typeof v === 'bigint' ? v : BigInt(Math.trunc(v));
-  }
-  /** the exact value: what a flag forwarded to the wire as typed reads */
-  get big(): bigint {
-    return this.v;
+/** Decimal, with an optional sign. */
+class IntValue implements Value, Ref<number> {
+  value: number;
+  constructor(v: number) {
+    this.value = v;
   }
   string(): string {
-    return this.v.toString();
+    return String(this.value);
   }
   set(s: string): void {
-    const unsigned = s.replace(/^[+-]/, '');
-    // A leading zero is octal. A separator is also allowed immediately after a radix prefix.
-    if (!/^(?:0x_?[\da-f](?:_?[\da-f])*|0b_?[01](?:_?[01])*|0o?_?[0-7](?:_?[0-7])*|0|[1-9](?:_?\d)*)$/i.test(unsigned)) {
-      this.v = 0n;
-      throw new Error(errParse);
-    }
-    const digits = unsigned.replaceAll('_', '').replace(/^0(?=\d)/, '0o');
-    this.v = BigInt(digits) * (s.startsWith('-') ? -1n : 1n);
-    if (BigInt.asIntN(64, this.v) !== this.v) {
-      this.v = this.v < 0n ? -(1n << 63n) : (1n << 63n) - 1n;
-      throw new Error(errRange);
-    }
+    const n = /^[+-]?\d+$/.test(s) ? Number(s) : undefined;
+    this.value = Number.isSafeInteger(n) ? n! : 0;
+    if (n === undefined) throw new Error(errParse);
+    if (n !== this.value) throw new Error(errRange);
   }
 }
 
-/** value is exact within ±2^53 (the bounded counts and sizes); big always is. */
-export interface IntRef extends Ref<number> {
-  readonly big: bigint;
-}
-
-class IntNumberValue extends IntValue implements IntRef {
-  get value(): number {
-    return Number(this.v);
-  }
-}
-
-class Int64Value extends IntValue implements Ref<bigint> {
-  get value(): bigint {
-    return this.v;
-  }
-}
-
-class DurationValue implements Value, Ref<number> {
-  #ns: bigint;
-  constructor(ms: number) {
-    this.#ns = BigInt(Math.round(ms * 1e6));
-  }
-  get value(): number {
-    return Number(this.#ns) / 1e6;
-  }
-  string(): string {
-    return durationText(this.#ns);
-  }
-  set(s: string): void {
-    const ns = durationNs(s);
-    this.#ns = ns ?? 0n;
-    if (ns === null) throw new Error(errParse);
-  }
-}
-
-const ZERO: Record<Exclude<FlagKind, 'value'>, string> = { bool: 'false', string: '', int: '0', int64: '0', duration: '0s' };
+const ZERO: Record<FlagKind, string> = { bool: 'false', string: '', int: '0', value: '' };
 
 /** The message is already written to the set's output, with the usage. */
 export class FlagError extends Error {
@@ -160,11 +106,11 @@ export class FlagSet {
     this.output = output;
   }
 
-  #define(value: Value, name: string, usage: string, kind: FlagKind, zeroString?: string): void {
+  #define(value: Value, name: string, usage: string, kind: FlagKind): void {
     if (this.#formal.has(name)) throw new Error(`${this.name} flag redefined: ${name}`);
     if (name.startsWith('-')) throw new Error(`flag ${JSON.stringify(name)} begins with -`);
     if (name.includes('=')) throw new Error(`flag ${JSON.stringify(name)} contains =`);
-    this.#formal.set(name, { name, usage, value, defValue: value.string(), kind, zeroString });
+    this.#formal.set(name, { name, usage, value, defValue: value.string(), kind });
   }
 
   bool(name: string, value: boolean, usage: string): Ref<boolean> {
@@ -177,102 +123,82 @@ export class FlagSet {
     this.#define(v, name, usage, 'string');
     return v;
   }
-  int(name: string, value: number, usage: string): IntRef {
-    const v = new IntNumberValue(value);
+  int(name: string, value: number, usage: string): Ref<number> {
+    const v = new IntValue(value);
     this.#define(v, name, usage, 'int');
     return v;
   }
-  /** An exact bigint: a cursor or seq is forwarded as typed, never through a JS number. */
-  int64(name: string, value: number | bigint, usage: string): Ref<bigint> {
-    const v = new Int64Value(value);
-    this.#define(v, name, usage, 'int64');
-    return v;
-  }
-  /** The value and the default are in milliseconds. */
-  duration(name: string, valueMs: number, usage: string): Ref<number> {
-    const v = new DurationValue(valueMs);
-    this.#define(v, name, usage, 'duration');
-    return v;
-  }
-  /** zeroString is the text of the type's zero value: a default equal to it is not printed. */
-  var(value: Value, name: string, usage: string, zeroString?: string): void {
-    this.#define(value, name, usage, 'value', zeroString);
+  var(value: Value, name: string, usage: string): void {
+    this.#define(value, name, usage, 'value');
   }
 
-  #fail(msg: string): FlagError {
+  /** The value of a flag, by its name. */
+  text(name: string): string {
+    return this.#formal.get(name)!.value.string();
+  }
+  on(name: string): boolean {
+    return this.text(name) === 'true';
+  }
+  number(name: string): number {
+    return Number(this.text(name));
+  }
+
+  #fail(msg: string, rest: string[]): FlagError {
+    this.#args = rest;
     this.output.write(msg + '\n');
     this.printUsage();
     return new FlagError(msg);
   }
 
-  /** true when a flag was consumed */
-  #parseOne(): boolean {
-    if (this.#args.length === 0) return false;
-    const s = this.#args[0]!;
-    if (s.length < 2 || s[0] !== '-') return false;
-    let minuses = 1;
-    if (s[1] === '-') {
-      minuses++;
-      if (s.length === 2) {
-        this.#args = this.#args.slice(1);
-        return false;
-      }
-    }
-    let name = s.slice(minuses);
-    if (name.length === 0 || name[0] === '-' || name[0] === '=') throw this.#fail(`bad flag syntax: ${s}`);
-    this.#args = this.#args.slice(1);
-    let hasValue = false;
-    let value = '';
-    const eq = name.indexOf('=', 1);
-    if (eq > 0) {
-      value = name.slice(eq + 1);
-      hasValue = true;
-      name = name.slice(0, eq);
-    }
+  /** `t`, one flag of `args`: t.index is its word, the next word its value unless that is inline. */
+  #read(t: { name: string; index: number; value?: string; inlineValue?: boolean }, args: readonly string[]): void {
+    const { name } = t;
+    if (name === '' || name.startsWith('-') || name.startsWith('=')) throw this.#fail(`bad flag syntax: ${args[t.index]}`, args.slice(t.index));
+    const next = t.value !== undefined && !t.inlineValue;
+    const value = next ? args[t.index + 1]! : t.value;
+    const rest = args.slice(t.index + (next ? 2 : 1));
     const flag = this.#formal.get(name);
     if (!flag) {
       if (name === 'help' || name === 'h') {
         this.printUsage();
         throw new FlagHelpError();
       }
-      throw this.#fail(`flag provided but not defined: -${name}`);
+      throw this.#fail(`flag provided but not defined: -${name}`, rest);
     }
-    if (flag.value.isBoolFlag?.()) {
-      if (hasValue) {
-        try {
-          flag.value.set(value);
-        } catch (e) {
-          throw this.#fail(`invalid boolean value ${diagnosticString(value)} for -${name}: ${(e as Error).message}`);
-        }
-      } else {
-        try {
-          flag.value.set('true');
-        } catch (e) {
-          throw this.#fail(`invalid boolean flag ${name}: ${(e as Error).message}`);
-        }
-      }
-    } else {
-      if (!hasValue && this.#args.length > 0) {
-        hasValue = true;
-        value = this.#args[0]!;
-        this.#args = this.#args.slice(1);
-      }
-      if (!hasValue) throw this.#fail(`flag needs an argument: -${name}`);
-      try {
-        flag.value.set(value);
-      } catch (e) {
-        throw this.#fail(`invalid value ${diagnosticString(value)} for flag -${name}: ${(e as Error).message}`);
-      }
+    const bool = flag.kind === 'bool';
+    if (value === undefined && !bool) throw this.#fail(`flag needs an argument: -${name}`, rest);
+    try {
+      flag.value.set(value ?? 'true');
+    } catch (e) {
+      throw this.#fail(`invalid ${bool ? 'boolean value' : 'value'} ${diagnosticString(value!)} for ${bool ? '' : 'flag '}-${name}: ${(e as Error).message}`, rest);
     }
     this.#actual.set(name, flag);
-    return true;
   }
 
-  /** Consumes flags up to the first positional (or "--"); throws after writing the error and the usage. */
-  parse(args: readonly string[]): void {
-    this.#args = [...args];
-    while (this.#parseOne()) {
-      // each round consumed one flag
+  /**
+   * Reads the flags before the first positional, args() then holding it and the rest; with `anywhere` the flags between
+   * the positionals too. A "--" is dropped. Throws after writing the error and the usage.
+   */
+  parse(args: readonly string[], anywhere = false): void {
+    const options = Object.fromEntries([...this.#formal.values()].map((f) => [f.name, { type: f.kind === 'bool' ? 'boolean' as const : 'string' as const }]));
+    // parseArgs reads `-name` as single letters. A value may get the second dash too: values are taken from args.
+    const words = args.map((a) => a.replace(/^-(?=[^-])/, '--'));
+    this.#args = [];
+    // not strict: a value may start with "-"
+    for (const t of parseArgs({ args: words, options, strict: false, allowPositionals: true, tokens: true }).tokens) {
+      if (t.kind === 'option') {
+        this.#read(t, args);
+      } else if (!anywhere) {
+        this.#args = args.slice(t.kind === 'positional' ? t.index : t.index + 1);
+        return;
+      } else if (t.kind === 'positional') {
+        this.#args.push(args[t.index]!);
+      } else {
+        const before = this.#args;
+        this.parse(args.slice(t.index + 1), true);
+        this.#args = [...before, ...this.#args];
+        return;
+      }
     }
   }
   args(): string[] {
@@ -301,8 +227,7 @@ export class FlagSet {
       if (Buffer.byteLength(b) <= 4) b += '\t';
       else b += '\n    \t';
       b += usage.replaceAll('\n', '\n    \t');
-      const zero = flag.kind === 'value' ? (flag.zeroString ?? '') : ZERO[flag.kind];
-      if (flag.defValue !== zero) {
+      if (flag.defValue !== ZERO[flag.kind]) {
         b += flag.kind === 'string' ? ` (default ${diagnosticString(flag.defValue)})` : ` (default ${flag.defValue})`;
       }
       this.output.write(b + '\n');
@@ -331,26 +256,7 @@ export function unquoteUsage(f: Flag): { name: string; usage: string } {
       return { name, usage: usage.slice(0, i) + name + usage.slice(j + 1) };
     }
   }
-  let name = 'value';
-  switch (f.kind) {
-    case 'bool':
-      name = '';
-      break;
-    case 'duration':
-      name = 'duration';
-      break;
-    case 'int':
-    case 'int64':
-      name = 'int';
-      break;
-    case 'string':
-      name = 'string';
-      break;
-    case 'value':
-      if (f.value.isBoolFlag?.()) name = '';
-      break;
-  }
-  return { name, usage };
+  return { name: f.kind === 'bool' ? '' : f.kind, usage };
 }
 
 export function subFlags(cli: { readonly stderr: Writer }, name: string): FlagSet {
@@ -362,24 +268,8 @@ export function subFlags(cli: { readonly stderr: Writer }, name: string): FlagSe
  * over verbatim. Throws once the set printed the error and usage: the caller exits 2.
  */
 export function parseCommandArgs(fs: FlagSet, args: readonly string[]): string[] {
-  if (!fs.hasFlags()) {
-    fs.parse(args);
-    return fs.args();
-  }
-  const pos: string[] = [];
-  let rest = [...args];
-  for (;;) {
-    const before = rest.length;
-    fs.parse(rest);
-    const left = fs.args();
-    if (left.length === 0) return pos;
-    if (left.length === before) {
-      pos.push(left[0]!);
-      rest = left.slice(1);
-    } else {
-      rest = left;
-    }
-  }
+  fs.parse(args, fs.hasFlags());
+  return fs.args();
 }
 
 /** Records whether it was given (PATCH semantics). */

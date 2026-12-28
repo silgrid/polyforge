@@ -98,7 +98,7 @@ class FakeHub {
     return { claim: {}, work_item: {} };
   }
   async writeAttrs(id: string, req: any): Promise<any> {
-    this.calls.push({ op: 'attrs', arg: { id, key: req.key, value: JSON.parse(req.value.text) } });
+    this.calls.push({ op: 'attrs', arg: { id, key: req.key, value: req.value } });
     return {};
   }
   async addNote(id: string, req: any): Promise<any> {

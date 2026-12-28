@@ -4,7 +4,7 @@
 // vector replay (aihub-client.test.ts).
 
 import { GoRawJSON } from '@polyforge/kernel';
-import { decode, go, marshal, api, encodeDocument, OrderedObject, type GoType } from '@polyforge/contract/host';
+import { decode, go, marshal, api, type GoType } from '@polyforge/contract/host';
 import { AihubError, AihubClient, CreateWorkItemRequest, type WorkItemFilter } from '@polyforge/hub';
 
 /** A call; an argument is a JSON value, or a GoRawJSON holding the exact text Go decoded (number literals as written). */
@@ -87,10 +87,9 @@ export async function invoke(c: AihubClient, call: Call): Promise<Result> {
       case 'GetWorkItem':
         return okJSON(api.WorkItem, await c.getWorkItem(s(0)));
       case 'GetWorkItemEvents':
-        return { ok: { json: encodeDocument((await c.getWorkItemEvents(s(0)))?.map(e => new OrderedObject([
-          ['id', e.id ?? 0], ['created_at', e.created_at ?? ''], ['actor', e.actor || undefined],
-          ['type', e.type ?? ''], ['payload', e.payload ?? null],
-        ])) ?? null) } };
+        return { ok: { json: JSON.stringify((await c.getWorkItemEvents(s(0)))?.map(e => ({
+          id: e.id ?? 0, created_at: e.created_at ?? '', actor: e.actor || undefined, type: e.type ?? '', payload: e.payload ?? null,
+        })) ?? null) } };
       case 'Queue':
         return okJSON(go.slice(api.WorkItem), await c.queue(s(0)));
       case 'CreateWorkItem':

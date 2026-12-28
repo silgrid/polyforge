@@ -1,7 +1,6 @@
 import { GoRawJSON, diagnosticString as goQuote, WrappedError } from '@polyforge/kernel';
-import { go, marshal, api, wistatus } from '@polyforge/contract/host';
+import { api, trimSpace, wistatus } from '@polyforge/contract/host';
 import { type Relation } from '@polyforge/hub';
-import { trimSpace } from '../request.ts';
 
 export const HubGet = 'get';
 export const HubList = 'list';
@@ -125,7 +124,7 @@ export function resolveRefs(op: Op, refs: ReadonlyMap<string, string>): Op {
     } catch (e) {
       throw new WrappedError('the attrs value is unreadable: ', e);
     }
-    out.value = new GoRawJSON(marshal(go.any, walkStrings(v, resolve)));
+    out.value = new GoRawJSON(JSON.stringify(walkStrings(v, resolve)));
   }
   if (missing.length > 0) throw new Error(`the write references ${missing.join(', ')}, filed by no write made before it`);
   return out;
@@ -134,14 +133,6 @@ export function resolveRefs(op: Op, refs: ReadonlyMap<string, string>): Op {
 function walkStrings(v: unknown, fn: (s: string) => string): unknown {
   if (typeof v === 'string') return fn(v);
   if (Array.isArray(v)) return v.map((e) => walkStrings(e, fn));
-  if (v !== null && typeof v === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [k, e] of Object.entries(v as Record<string, unknown>)) {
-      const w = walkStrings(e, fn);
-      if (k === '__proto__') Object.defineProperty(out, k, { value: w, enumerable: true, writable: true, configurable: true });
-      else out[k] = w;
-    }
-    return out;
-  }
+  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, e]) => [k, walkStrings(e, fn)]));
   return v;
 }

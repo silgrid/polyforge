@@ -2,9 +2,8 @@ import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 import { resolve } from 'node:path';
 import { normalizeModels } from '@polyforge/settings';
-import { GoRawJSON } from '@polyforge/kernel';
 import { sessionLane } from '@polyforge/contract';
-import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, OrderedObject, rawMembers, replyString, wistatus } from '@polyforge/contract/host';
+import { api, cli as cliT, decode, ERROR_CODES, replyString, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrap, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
 import { claimTicket, submitAcceptanceCheck, submitPrecheck, submitReady, submitRefusal, submitTicket, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
@@ -23,8 +22,6 @@ import { envsUsage, opsEnvs } from './envs.ts';
 import { displayName } from '../../shared/wi.ts';
 import { closeName, objectOf, replyFields, stringField, text } from '../../shared/response.ts';
 
-const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
-const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
 const laneRule = (cli: CliContext): LaneRequires => (...lane) => cli.requiresAcceptance(...lane);
 
 export const submitVerb: Verb = {
@@ -46,22 +43,22 @@ export const submitVerb: Verb = {
     const id = args[0]!;
     cli.bindRef(id); // a <project>#<seq> names its Cell in a shared directory
     let models: string[] | null = null;
-    if (str(fs, 'models') !== '') {
+    if (fs.text('models') !== '') {
       try {
-        models = normalizeModels(str(fs, 'models').split(','));
+        models = normalizeModels(fs.text('models').split(','));
       } catch (e) {
         throw new WrappedError('submit: --models: ', e);
       }
     }
-    const bundle = str(fs, 'adopt-capsule');
-    if (flagOn(fs, 'session')) {
+    const bundle = fs.text('adopt-capsule');
+    if (fs.on('session')) {
       if (bundle !== '' || models !== null || fs.changed('priority')) throw new Error('submit: --session takes no --adopt-capsule, --models or --priority: no lane runs a session claim');
-      return submitSession(cli, id, flagOn(fs, 'allow-no-acceptance'), flagOn(fs, 'approve'));
+      return submitSession(cli, id, fs.on('allow-no-acceptance'), fs.on('approve'));
     }
-    if (bundle !== '') return submitAdopt(cli, id, bundle, str(fs, 'priority'), models);
+    if (bundle !== '') return submitAdopt(cli, id, bundle, fs.text('priority'), models);
     const ctx = await cli.opContext();
-    const { name, raw } = await submitTicket(ctx, { wi: id, laneRequires: laneRule(cli), approve: flagOn(fs, 'approve'),
-      allowNoAcceptance: flagOn(fs, 'allow-no-acceptance'), priority: str(fs, 'priority'), models });
+    const { name, raw } = await submitTicket(ctx, { wi: id, laneRequires: laneRule(cli), approve: fs.on('approve'),
+      allowNoAcceptance: fs.on('allow-no-acceptance'), priority: fs.text('priority'), models });
     finishRead(cli, raw, source => decode(cliT.SubmitResponse, source), (sr) => printSubmitted(cli, name, sr), true);
   },
 };
@@ -156,15 +153,7 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
   const { wi } = await submitPrecheck(ctx.hub, id);
   if (wi !== null) await submitReady(ctx.hub, wi, name);
   const sraw = await claimTicket(ctx, id, name, { priority, models });
-  // the claim answer's members plus "adopt", with sorted keys
-  let doc: Record<string, GoRawJSON>;
-  try {
-    doc = rawMembers(text(sraw));
-  } catch {
-    doc = {};
-  }
-  doc.adopt = new GoRawJSON(encodeDocument(new OrderedObject(Object.entries(out))));
-  const combined = Buffer.from(encodeDocument(doc), 'utf8');
+  const combined = Buffer.from(JSON.stringify({ ...objectOf(sraw), adopt: out }));
   finishRead(cli, combined, source => decode(cliT.SubmitResponse, source), (sr) => {
     if (!sr.accepted) return false;
     cli.stdout.write(adoptLine(name, ad) + '\n');
@@ -193,7 +182,7 @@ export const answerVerb: Verb = {
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('answer: expected exactly one work item id');
     cli.bindRef(args[0]!);
-    const input: AnswerInput = { wi: args[0]!, text: str(fs, 'text'), by: str(fs, 'by'), acceptLostWork: flagOn(fs, 'accept-lost-work') };
+    const input: AnswerInput = { wi: args[0]!, text: fs.text('text'), by: fs.text('by'), acceptLostWork: fs.on('accept-lost-work') };
     if (input.text === '') throw new Error('answer: --text is required');
     let res: AnswerResult;
     try {
@@ -217,7 +206,7 @@ export const pauseVerb: Verb = {
   usage: 'pf pause <id> | pf pause --host',
   setup(fs) { fs.bool('host', false, 'pause admissions across all Cells on this host'); },
   async run(cli, fs, args) {
-    if (flagOn(fs, 'host')) {
+    if (fs.on('host')) {
       if (args.length !== 0) throw new Error('pause --host: takes no work item');
       return changeHostPause(cli, true);
     }
@@ -232,7 +221,7 @@ export const resumeHostVerb: Verb = {
   usage: 'pf resume <id> | pf resume --host',
   setup(fs) { fs.bool('host', false, 'resume admissions across all Cells on this host'); },
   async run(cli, fs, args) {
-    if (flagOn(fs, 'host')) {
+    if (fs.on('host')) {
       if (args.length !== 0) throw new Error('resume --host: takes no work item');
       return changeHostPause(cli, false);
     }
@@ -262,7 +251,7 @@ export const wrapVerb: Verb = {
     const id = args[0]!;
     cli.bindRef(id);
     const reason = 'wrap';
-    const note = str(fs, 'note');
+    const note = fs.text('note');
     let raw: RawJSON;
     try {
       raw = await d.wrap(await cli.engine(), id, reason);
@@ -348,7 +337,7 @@ async function opsEndSession(cli: CliContext, args: string[]): Promise<void> {
   const hub = await cli.aihub();
   const name = await wiDisplayName(hub, id);
   await hub.forceEndSession(id, trimSpace(reason.value));
-  const raw = Buffer.from(encodeDocument({ work_item_id: id, status: wistatus.StatusReady }), 'utf8');
+  const raw = Buffer.from(JSON.stringify({ work_item_id: id, status: wistatus.StatusReady }));
   finish(cli, raw, () => {
     cli.stdout.write(`ended the session of ${name}; it is ready again — claim it on any daemon with \`pf submit ${id}\`\n` +
       '  the previous holder is fenced (its secret no longer matches)\n');

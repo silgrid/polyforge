@@ -6,9 +6,9 @@
 // is ai, so it waits for a maintainer's approval.
 
 import { diagnosticString as quoted } from '@polyforge/kernel';
-import { stepArgs, trimSpace } from '../request.ts';
+import { stepArgs } from '../request.ts';
 import { type GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, type api, compact, wistatus } from '@polyforge/contract/host';
+import { ERROR_CODES, type api, trimSpace, wistatus } from '@polyforge/contract/host';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
@@ -94,17 +94,17 @@ export async function followupVerb(sc: StepCall, verb: string, raw: GoRawJSON | 
       if (f.state === 'unclaimed' && f.occurrences >= EncodeCheckAt) {
         answer.encode_check = await fileEncodeCheck(hub, sc.j.project, sc.j.wi, f).catch(hubRefusal);
       }
-      return answerJSON(200, compact(JSON.stringify({
+      return answerJSON(200, JSON.stringify({
         followup: f, created: answer.created ?? false, linked: answer.linked ?? false,
         encode_check: answer.encode_check || undefined,
-      })));
+      }));
     }
     case 'followup.list': {
       const a = stepArgs(raw, { state: 'string', area: 'string', mine: 'bool' }) as { state?: string; area?: string; mine?: boolean };
       const l = await hub.followups(sc.j.project, { state: a.state || 'all', area: a.area ?? '', source: a.mine ? sc.j.wi : '' }).catch(hubRefusal);
-      return answerJSON(200, compact(JSON.stringify({
+      return answerJSON(200, JSON.stringify({
         followups: l.followups ?? null, total: l.total ?? 0, next: l.next || undefined,
-      })));
+      }));
     }
   }
   return answerError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb ${quoted(verb)} (followup.add, followup.list)`);

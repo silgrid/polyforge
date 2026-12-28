@@ -1,29 +1,11 @@
 import { lstatSync, readdirSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
-import { getSystemErrorMessage } from 'node:util';
-import { byteText, errorText } from '@polyforge/kernel';
+import { byteText, fileError as pathError } from '@polyforge/kernel';
+
+export { pathError };
 
 export const missing = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT';
 export const compareNames = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-
-// The report uses the filesystem wording, not libuv's syscall and path suffix.
-export function failureDetail(err: unknown): string {
-  const { code, errno } = err as NodeJS.ErrnoException;
-  switch (code) {
-    case 'ENOTDIR': return 'not a directory';
-    case 'EISDIR': return 'is a directory';
-    case 'ELOOP': return 'too many levels of symbolic links';
-    case 'ENAMETOOLONG': return 'file name too long';
-    case 'EIO': return 'input/output error';
-    case 'EBUSY': return 'device or resource busy';
-    case 'EEXIST': return 'file exists';
-    default: return errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(err);
-  }
-}
-
-export function pathError(action: string, path: string, cause: unknown): Error {
-  return Object.assign(new Error(`${action} ${path}: ${failureDetail(cause)}`, { cause }), { code: (cause as NodeJS.ErrnoException).code });
-}
 
 /** A symlink is reported as a symlink. */
 export interface DirEntry {

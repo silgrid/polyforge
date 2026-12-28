@@ -117,7 +117,7 @@ test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed 
   assert.equal(res.ack.delivered, true);
   assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
   assert.deepEqual(e.seen.map(x => `${x.method} ${x.path}`), ['POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/claim', 'POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/answer']);
-  assert.equal(e.seen[1]!.body, '{"origin":{"owner":"usr_1"},"resume":true}');
+  assert.equal(e.seen[1]!.body, '{"resume":true,"origin":{"owner":"usr_1"}}');
 
   // the hub unreachable at the claim: the daemon queues it and the words wait for the step
   const e3 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });

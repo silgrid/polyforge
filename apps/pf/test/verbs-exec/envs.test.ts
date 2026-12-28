@@ -63,6 +63,11 @@ test('ops envs set / list / show: the requests', T, async () => {
   assert.equal(e.seen[2]!.path, '/ops/envs/show?env=dev');
   assert.match(s.out(), /deploy: \.\/deploy\.sh/);
   await assert.rejects(opsEnvs(cliOf(e).cli, ['set', 'dev', 'NOEQUALS']), /want <env> NAME=VALUE/);
+  for (const args of [['list', '--project'], ['--project=', 'list'], ['show', 'dev', '-project', '']]) {
+    await assert.rejects(opsEnvs(cliOf(e).cli, args), { message: 'ops envs: --project needs a value' }, args.join(' '));
+  }
+  await assert.rejects(opsEnvs(cliOf(e).cli, ['list', '--wi', 'p#1']), { message: 'ops envs list: takes no --wi' });
+  assert.equal(e.seen.length, 3);
 });
 
 test('ops envs deploy: the outcome printed; a run that did not pass exits 1', T, async () => {

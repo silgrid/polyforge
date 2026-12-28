@@ -3,16 +3,16 @@
 
 export * from './output.ts';
 export { finishAs, finishOrRaw, itemList } from './management.ts';
-import { trimSpace } from '@polyforge/contract/host';
+import { trimSpace, type api } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 
-/** Aligned columns, a dash rule under the header, no trailing whitespace. Widths count bytes, not characters. */
+/** Aligned columns, a dash rule under the header, no trailing whitespace; a wide character counts as two columns. */
 export function printTable(w: Writer, headers: readonly string[], rows: readonly (readonly string[])[]): void {
-  const widths = headers.map(blen);
+  const widths = headers.map(columns);
   for (const row of rows) {
     row.forEach((cell, i) => {
-      if (i < widths.length && blen(cell) > widths[i]!) widths[i] = blen(cell);
+      if (i < widths.length) widths[i] = Math.max(widths[i]!, columns(cell));
     });
   }
   let b = headers.map((h, i) => (i === headers.length - 1 ? h : pad(h, widths[i]!))).join('  ') + '\n';
@@ -27,10 +27,13 @@ export function padRunes(text: string, width: number): string {
   return text + ' '.repeat(Math.max(0, width - [...text].length));
 }
 
-/** Pads to a byte width. */
+const wide = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/gu;
+/** Terminal columns: a CJK character takes two. */
+const columns = (s: string): number => [...s].length + (s.match(wide)?.length ?? 0);
+
+/** Pads to a display width. */
 export function pad(s: string, width: number): string {
-  const n = blen(s);
-  return n >= width ? s : s + ' '.repeat(width - n);
+  return s + ' '.repeat(Math.max(0, width - columns(s)));
 }
 /** At most max characters, the last one "…" when cut. */
 export function truncate(s: string, max: number): string {
@@ -38,6 +41,18 @@ export function truncate(s: string, max: number): string {
   if (r.length <= max) return s;
   if (max <= 1) return r.slice(0, max).join('');
   return r.slice(0, max - 1).join('') + '…';
+}
+/** One run note on a line. */
+export function noteLine(n: api.RunNote): string {
+  return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
+}
+/** What a deploy of an environment ended with; of names its kind or its project. */
+export function deployText(d: { env: string; of?: string; commit?: string; result?: string; detail?: string; evidence?: string; log?: string; log_tail?: string }): string {
+  let b = `env ${d.env} (${d.of ?? ''}) at ${(d.commit ?? '').slice(0, 12)}: ${d.result ?? ''}${d.detail ? ': ' + d.detail : ''}\n`;
+  if (d.evidence) b += `evidence ${d.evidence}\n`;
+  if (d.log !== undefined) b += `log: ${d.log}\n`;
+  if (d.log_tail) b += `--- output (tail, redacted)\n${d.log_tail}${d.log_tail.endsWith('\n') ? '' : '\n'}`;
+  return b;
 }
 export function nullable(v: string | null | undefined): string {
   return v === null || v === undefined ? '-' : v;
@@ -88,10 +103,6 @@ export function memoryAuthor(displayName: string, ownerID: string): string {
   if (displayName !== '') return displayName;
   if (ownerID !== '') return ownerID;
   return '-';
-}
-
-function blen(s: string): number {
-  return Buffer.byteLength(s, 'utf8');
 }
 
 export type { RawJSON };

@@ -6,7 +6,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, compact } from '@polyforge/contract/host';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerJSON } from '@polyforge/contract/host';
@@ -34,5 +34,5 @@ export async function envVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise
   if (env === '') return answerError(ERROR_CODES.ErrDaemonBadInput, 'env deploy: the environment is required: pf step env deploy <env>');
   const ans = await deploy({ wi: sc.j.wi, env, commits: await capsuleCommits(sc.j.capsuleDir) });
   const { env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence } = ans;
-  return answerJSON(200, compact(JSON.stringify({ env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence })));
+  return answerJSON(200, JSON.stringify({ env: name, kind, repo, commit, result, step, exit, detail, log_tail, evidence }));
 }

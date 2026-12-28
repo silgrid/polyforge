@@ -8,7 +8,8 @@ import { callBoundMs, maxCallMs } from '../../kernel/stepctx.ts';
 import type { CommandInput, ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
-function body(value: string) { return value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value; }
+/** A missing file is refused in node's own words, as a wrong flag of these commands is. */
+const textOf = (value: string) => value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 function parse(args: string[], strings: string[] = [], flags: string[] = []) {
   const options: Record<string, { type: 'string' | 'boolean'; multiple?: boolean }> = {};
   for (const key of strings) options[key.slice(2)] = { type: 'string', multiple: key === '--evidence' };
@@ -46,7 +47,7 @@ async function execute(args: string[], call: Call, signal?: AbortSignal) {
   return { exit, value };
 }
 
-export async function toolCommand(argv: string[], call: Call, signal?: AbortSignal, project?: string, handoff?: { stderr: Writer; read: typeof body }) {
+export async function toolCommand(argv: string[], call: Call, signal?: AbortSignal, project?: string, handoff?: { stderr: Writer; read: typeof textOf }) {
   const [verb, sub, ...args] = argv;
   const path = `/${verb}/${sub}` as keyof ToolInputs;
   const send = async (input: ToolInputs[keyof ToolInputs]) => ({ exit: 0, value: await call(path, input, signal) });
@@ -63,7 +64,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (parseCommandArgs(flags, args).length) throw new Error('Unexpected handoff argument');
     if (!status.value) throw new Error('Expected --status');
     if (!report.value) throw new Error('Expected --body');
-    return send({ status: status.value as 'done' | 'fail' | 'ask', body: (handoff?.read ?? body)(report.value) });
+    return send({ status: status.value as 'done' | 'fail' | 'ask', body: (handoff?.read ?? textOf)(report.value) });
   }
   if (path === '/run/landings' || path === '/run/known-red' || path === '/run/release-object') {
     const { values, positionals } = parse(args, ['--project', '--from', '--to', '--data']);
@@ -72,7 +73,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     if (path === '/run/known-red') {
       const [action = 'list'] = positionals;
       if (!['list', 'open', 'close'].includes(action) || positionals.length > 1) throw new Error('Expected list, open or close');
-      return send({ project: name, action: action as 'list' | 'open' | 'close', data: values.data && JSON.parse(body(values.data as string)) });
+      return send({ project: name, action: action as 'list' | 'open' | 'close', data: values.data && JSON.parse(textOf(values.data as string)) });
     }
     if (positionals.length) throw new Error('Unexpected project argument');
     return send({ project: name, from: values.from as string, to: values.to as string });
@@ -88,7 +89,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
       ...(values.harness !== undefined && { harness: values.harness }),
       ...(values.model !== undefined && { model: values.model }),
       ...(values.effort !== undefined && { effort: values.effort }),
-      ...(values.context !== undefined && { context: body(values.context as string) }),
+      ...(values.context !== undefined && { context: textOf(values.context as string) }),
       ...(values.resume && { resume: true }) });
   }
   const [wi, ...tail] = args;
@@ -117,14 +118,14 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
   if (path === '/run/evidence' || path === '/run/sync' || path === '/run/merge') {
     const { values, positionals } = parse(tail, path === '/run/evidence' ? ['--step', '--label', '--head'] : path === '/run/merge' ? ['--heads'] : [], path === '/run/sync' ? ['--continue'] : []);
     if (positionals.length) throw new Error('Unexpected argument');
-    if (values.heads) return send({ wi, heads: JSON.parse(body(values.heads as string)) });
+    if (values.heads) return send({ wi, heads: JSON.parse(textOf(values.heads as string)) });
     return send({ wi, ...values });
   }
   if (tail.length || !['/run/start', '/run/stop', '/run/show', '/run/publish', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
   return send({ wi });
 }
 
-export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?: typeof body) {
+export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?: typeof textOf) {
   const { exit, value } = await toolCommand(argv, async (path, input, signal) => {
     const op = toolOps.find(row => row.path === path);
     if (!op) throw new Error(`Unknown tool: ${path}`);

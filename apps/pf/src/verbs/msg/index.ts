@@ -1,4 +1,4 @@
-import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
+import { decode, api, marshal } from '@polyforge/contract/host';
 import { parseAddress, parseSendTarget } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
@@ -137,14 +137,13 @@ const msgVerb: Verb = {
       case 'list': {
         const f = subFlags(cli, 'msg list');
         const conv = f.string('conversation', '', 'conversation id (without it: list conversations)');
-        const after = f.int64('after', 0, 'only messages with seq above this cursor');
-        const before = f.int64('before', 0, 'only messages with seq below this cursor (backward page)');
+        const after = f.int('after', 0, 'only messages with seq above this cursor');
+        const before = f.int('before', 0, 'only messages with seq below this cursor (backward page)');
         const limit = f.int('limit', 0, 'page size (default 50, max 200)');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 0) throw new Error('msg list: no positional arguments');
         if (conv.value !== '') {
-          // every cursor and the page size go out exactly as typed, never through a JS number
-          const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.big });
+          const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.value });
           finishRead(cli, raw, source => decode(api.MessagePage, source), (p) => renderMessages(cli.stdout, p.messages));
           return;
         }
@@ -218,7 +217,7 @@ const msgVerb: Verb = {
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
           return finishLine(cli, raw, `acknowledged ${id.value}\n`);
         }
-        const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
+        const seq = f.int('seq', 0, 'sequence to acknowledge (without it: the newest message)');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
         // Without --seq the newest sequence is read first; an explicit one (0 or negative included) goes out unchanged: the
@@ -316,9 +315,7 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
       doc.contacts.push({ id: c.id, display_name: c.display_name, cell: profile });
     }
   }
-  const raw = Buffer.from(encodeDocument({ contacts: doc.contacts.map(c => new OrderedObject([
-    ['id', c.id ?? ''], ['display_name', c.display_name ?? ''], ['cell', c.cell],
-  ])) }));
+  const raw = Buffer.from(JSON.stringify(doc));
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 

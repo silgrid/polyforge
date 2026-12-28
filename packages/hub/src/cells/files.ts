@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 import { normalizeServer } from '@polyforge/settings';
 import { byteText, diagnosticString } from '@polyforge/kernel';
-import { compact, indent, OrderedObject, parseOrdered } from '@polyforge/contract/host';
+import { answerStrings } from '@polyforge/contract/host';
 import { privateKeyFromSeed, publicKeyRaw } from '../machinesign/index.ts';
 
 /** A Cell's AIHub identity domain. */
@@ -44,18 +44,9 @@ async function readIfExists(path: string): Promise<Buffer | null> {
   }
 }
 
-function readFields(raw: Uint8Array, keys: string[]) {
-  const fields: Record<string, string> = {};
+function readFields<K extends string>(raw: Uint8Array, keys: readonly K[]) {
   try {
-    const doc = parseOrdered(byteText(raw));
-    if (!(doc instanceof OrderedObject)) return null;
-    for (const [name, value] of doc.entries) {
-      const key = name.toLowerCase();
-      if (value === null || !keys.includes(key)) continue;
-      if (typeof value === 'string') fields[key] = value;
-      else return null;
-    }
-    return { fields };
+    return answerStrings(JSON.parse(byteText(raw)), keys, '');
   } catch {
     return null;
   }
@@ -69,13 +60,13 @@ export async function readIdentity(dir: string): Promise<HubIdentity | null> {
   } catch {
     return null;
   }
-  const id = readFields(raw, ['server', 'user'])?.fields;
+  const id = readFields(raw, ['server', 'user']);
   if (!id?.server) return null;
   return { server: id.server, user: id.user ?? '' };
 }
 
 export async function writeIdentity(dir: string, id: HubIdentity): Promise<void> {
-  const text = indent(compact(JSON.stringify({ server: id.server, user: id.user || undefined })), '', '  ') + '\n';
+  const text = JSON.stringify({ server: id.server, user: id.user || undefined }, null, 2) + '\n';
   await writeAsync(join(dir, IdentityFile), Buffer.from(text), 0o600);
 }
 
@@ -102,19 +93,13 @@ export async function readEffective(dir: string): Promise<EffectiveConnection | 
   } catch {
     return null;
   }
-  const doc = readFields(raw, ['api_key', 'pending_server']);
-  if (!doc?.fields.api_key) return null;
-  const e = doc.fields;
-  return {
-    apiKey: doc.fields.api_key,
-    ...((e.pending_server ?? '') !== '' && { pendingServer: e.pending_server }),
-  };
+  const e = readFields(raw, ['api_key', 'pending_server']);
+  if (!e?.api_key) return null;
+  return { apiKey: e.api_key, ...(e.pending_server && { pendingServer: e.pending_server }) };
 }
 
 export async function writeEffective(dir: string, e: EffectiveConnection): Promise<void> {
-  const text = compact(JSON.stringify({
-    api_key: e.apiKey, pending_server: e.pendingServer || undefined,
-  })) + '\n';
+  const text = JSON.stringify({ api_key: e.apiKey, pending_server: e.pendingServer || undefined }) + '\n';
   await writeAsync(join(dir, EffectiveFile), Buffer.from(text), 0o600);
 }
 

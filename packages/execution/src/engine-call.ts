@@ -5,7 +5,7 @@ import { escapeWorkItemRef, op } from '@polyforge/hub';
 import type { AihubClient } from '@polyforge/hub';
 import { diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
 import { client } from '@polyforge/contract';
-import { api, decode, encodeDocument, trimSpace } from '@polyforge/contract/host';
+import { api, decode, trimSpace } from '@polyforge/contract/host';
 import type { EngineTransport } from '@polyforge/contract/host';
 
 type RawJSON = Buffer;
@@ -58,7 +58,7 @@ export function stationClient(engine: EngineTransport) {
 export interface CallOptions {
   /** the encoded query, without "?" ("" = none) */
   query?: string;
-  /** Ordered documents retain field order; plain object keys are sorted. Null or undefined means no body. */
+  /** null or undefined: no body */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -72,7 +72,7 @@ export async function callEngine(engine: EngineTransport, method: string, path: 
   const headers: Record<string, string> = {};
   let payload: Buffer | null = null;
   if (opts.body !== undefined && opts.body !== null) {
-    payload = Buffer.from(encodeDocument(opts.body), 'utf8');
+    payload = Buffer.from(JSON.stringify(opts.body), 'utf8');
     headers['Content-Type'] = 'application/json';
   }
   let res;

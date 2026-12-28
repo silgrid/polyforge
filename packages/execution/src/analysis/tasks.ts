@@ -2,7 +2,7 @@
 // too, so its rows carry only a bounded summary of the prompt and the report's last line.
 
 import { diagnosticString as quoted } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument, formatTime, marshal, quote } from '@polyforge/contract/host';
+import { ERROR_CODES, formatTime, marshal, wire } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   ErrLimit,
@@ -60,10 +60,8 @@ function withoutReporterFacts(t: Task): Task {
 /** The report and the prompt are cleared; reporter is a member's display name or ReporterMachine. */
 export type TaskListRow = Task & { prompt_summary: string; reporter: string; report_tail: string };
 
-function taskRow(row: TaskListRow): string {
-  const task = marshal(Task, row);
-  return `${task.slice(0, -1)},"prompt_summary":${quote(row.prompt_summary)},"reporter":${quote(row.reporter)},"report_tail":${quote(row.report_tail)}}`;
-}
+const taskRow = (row: TaskListRow) =>
+  ({ ...wire(Task, row) as Task, prompt_summary: row.prompt_summary, reporter: row.reporter, report_tail: row.report_tail });
 
 export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse> {
   let ts: Task[];
@@ -83,7 +81,7 @@ export async function taskListRoute(face: AnalysisFace): Promise<EngineResponse>
       report_tail: t.state !== StateRunning ? reportTail(t.report ?? '') : '',
     };
   });
-  return answerJSON(200, `{"now":${quote(formatTime(face.now()))},"tasks":[${rows.map(taskRow).join(',')}]}`);
+  return answerJSON(200, JSON.stringify({ now: formatTime(face.now()), tasks: rows.map(taskRow) }));
 }
 
 export async function taskShowRoute(face: AnalysisFace, req: RouteRequest): Promise<EngineResponse> {
@@ -101,7 +99,7 @@ export async function taskCancelRoute(face: AnalysisFace, req: RouteRequest): Pr
   } catch (err) {
     return taskErr(err);
   }
-  return answerJSON(200, encodeDocument({ id, cancelling: true }));
+  return answerJSON(200, JSON.stringify({ id, cancelling: true }));
 }
 
 /** The project of the running task the caller's token names, or the refusal; path is the request's unescaped path. */

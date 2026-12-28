@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ERROR_CODES, TicketReviewChecksFailed, TicketReviewHeading, acceptanceProblems, answerJSON, briefOf, changeScopeOf, encodeDocument,
+  ERROR_CODES, TicketReviewChecksFailed, TicketReviewHeading, acceptanceProblems, answerJSON, briefOf, changeScopeOf,
   releasePlanOf, reviewVerdict, trimSpace, wistatus, withTicketReview,
   type ChangeScope, type EngineResponse, type RouteRequest, type TicketReviewReply,
 } from '@polyforge/contract/host';
@@ -163,5 +163,5 @@ export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): 
       .catch(err => ports.log(`daemon: review of ${t.id}: the ticket waits for its owner, but the comment failed: ${errorText(err)}`));
   }
   const reply: TicketReviewReply = { work_item_id: t.id, slug: t.slug, status, verdict, ...(binds ? { bound_bundle: lane } : {}) };
-  return answerJSON(200, encodeDocument(reply));
+  return answerJSON(200, JSON.stringify(reply));
 }

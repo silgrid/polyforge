@@ -1,38 +1,29 @@
-// Reads a pf op's answer, whose ordered members gojson keeps, as the cli views pf answers.
+// Reads a pf op's answer, as the cli views it.
 
-import { parseOrdered } from './gojson.ts';
-import { OrderedObject } from './gotype.ts';
+import { wrongKind } from './gojson.ts';
 
-function invalid(value: unknown, kind: string): never {
-  const actual = Array.isArray(value) ? 'array' : typeof value === 'bigint' ? 'number' : typeof value;
-  throw new Error(`json: cannot unmarshal ${actual} into Go value of kind ${kind}`);
+/** The document's own fields; a null document has none. */
+function fields(doc: unknown, name: string): Record<string, unknown> {
+  if (doc === null) return {};
+  if (typeof doc !== 'object' || Array.isArray(doc)) throw wrongKind(name, 'an object', doc);
+  return doc as Record<string, unknown>;
 }
 
-// Match names in wire order; null leaves an earlier string intact except for nullable fields.
-export function answerStrings<K extends string>(value: unknown, keys: readonly K[], name: string, nullable?: K) {
+/** The string fields among `keys`; a null one is left out. */
+export function answerStrings<K extends string>(value: unknown, keys: readonly K[], name: string) {
   const out: Partial<Record<K, string>> = {};
-  if (value === null) return out;
-  if (!(value instanceof OrderedObject)) invalid(value, `struct (cli.${name})`);
-  for (const [key, v] of value.entries) {
-    const k = keys.find(k => k === key.toUpperCase().toLowerCase());
-    if (!k) continue;
-    if (v === null) {
-      if (k === nullable) delete out[k];
-    } else if (typeof v === 'string') out[k] = v;
-    else invalid(v, 'string');
+  const from = fields(value, name);
+  for (const k of keys) {
+    const v = from[k] ?? undefined;
+    if (v === undefined) continue;
+    if (typeof v !== 'string') throw wrongKind(k, 'a string', v);
+    out[k] = v;
   }
   return out;
 }
 
 export function pageItems<T>(page: unknown, name: string, read: (row: unknown) => T): T[] {
-  if (page === null) return [];
-  if (!(page instanceof OrderedObject)) invalid(page, `struct (cli.${name})`);
-  let rows: T[] = [];
-  for (const [k, value] of page.entries) {
-    if (k.toUpperCase().toLowerCase() !== 'items') continue;
-    if (value === null) rows = [];
-    else if (Array.isArray(value)) rows = value.map(read);
-    else invalid(value, 'slice');
-  }
-  return rows;
+  const items = fields(page, name).items ?? [];
+  if (!Array.isArray(items)) throw wrongKind('items', 'a list', items);
+  return items.map(read);
 }

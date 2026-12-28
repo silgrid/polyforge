@@ -14,10 +14,10 @@ test('render: renderMemories reproduces the Go memory table (two goldens)', { ti
   assert.equal(e.text(), 'ID  TYPE  AUTHOR  WRITER  SUMMARY  UPDATED  TAGS\n--  ----  ------  ------  -------  -------  ----\n');
 });
 
-test('render: printTable pads by bytes (Go len), truncate cuts runes', { timeout: 10_000 }, () => {
+test('render: printTable aligns by display width, a Chinese character two columns; truncate cuts characters', { timeout: 10_000 }, () => {
   const w = new Sink();
-  printTable(w, ['A', 'B'], [['é', 'x'], ['ab', '']]);
-  assert.equal(w.text(), 'A   B\n--  -\né  x\nab\n'); // widths count bytes: "é" is 2, so it gets no padding
+  printTable(w, ['A', 'B'], [['é', 'x'], ['排队（中）', 'y'], ['abc', '']]);
+  assert.equal(w.text(), 'A           B\n----------  -\né           x\n排队（中）  y\nabc\n');
   assert.equal(truncate('héllo wörld', 5), 'héll…');
   assert.equal(truncate('abc', 3), 'abc');
   assert.equal(truncate('abc', 1), 'a');

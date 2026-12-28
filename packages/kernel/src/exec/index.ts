@@ -6,6 +6,7 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
+import { errorText } from '../errors/index.ts';
 
 export function isExecutableSync(p: string): boolean {
   try {
@@ -60,10 +61,10 @@ export function envObject(list: readonly string[]): Record<string, string> {
   return out;
 }
 
-/** One wording for a missing path, a bare name not found and a denied file; any other error keeps its own message. */
 export function startErrorText(file: string, err: unknown): string {
   const code = (err as NodeJS.ErrnoException | null)?.code;
-  if (code === 'ENOENT') return file.includes('/') ? `fork/exec ${file}: no such file or directory` : `exec: ${JSON.stringify(file)}: executable file not found in $PATH`;
-  if (code === 'EACCES') return `fork/exec ${file}: permission denied`;
-  return err instanceof Error ? err.message : String(err);
+  const why = code === 'EACCES' ? 'permission denied'
+    : code !== 'ENOENT' ? errorText(err)
+    : file.includes('/') ? 'no such file or directory' : 'not found on PATH';
+  return `cannot start ${file}: ${why}`;
 }

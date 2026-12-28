@@ -143,7 +143,7 @@ test('memoryShow: metadata verbatim, the body, the header decode; --json adds on
   assert.equal(shown.meta?.toString(), meta.trimEnd()); // without the trailing newline
   assert.equal(shown.body.toString(), 'a<b\n');
   assert.equal(shown.view.writer_kind, 'step');
-  assert.equal(memoryJSONWithContent(shown.meta, shown.body).toString(), meta.trimEnd().slice(0, -1) + ',"content":"a\\u003cb\\n"}');
+  assert.equal(memoryJSONWithContent(shown.meta, shown.body).toString(), meta.trimEnd().slice(0, -1) + ',"content":"a<b\\n"}');
   const t = fakeCtx({}, { 'GET /task/memories/mem_1': { body: JSON.stringify({ meta: JSON.parse(meta), content: 'body' }) } }, 'tsk_1');
   const viaTask = await memoryShow(t.ctx, { id: 'mem_1' });
   assert.equal(viaTask.body.toString(), 'body');

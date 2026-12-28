@@ -2,7 +2,7 @@
 // unreadable filesystem warns too, so it never looks healthy.
 
 import { statfsSync, statSync } from 'node:fs';
-import { failureDetail, pathError } from './gofs.ts';
+import { fileError, fileErrorText } from '@polyforge/kernel';
 import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 
 /** in percent */
@@ -22,13 +22,13 @@ export function statfsDisk(path: string): DiskFS | Error {
   try {
     st = statfsSync(path, { bigint: true });
   } catch (e) {
-    return new Error(failureDetail(e));
+    return new Error(fileErrorText(e));
   }
   let info;
   try {
     info = statSync(path, { bigint: true });
   } catch (e) {
-    return pathError('stat', path, e);
+    return fileError('stat', path, e);
   }
   const total = st.blocks * st.bsize;
   const free = st.bfree * st.bsize;

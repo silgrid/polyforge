@@ -5,26 +5,18 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolvePath } from '@polyforge/settings';
-import { environ } from '@polyforge/kernel';
 import { isRepoClone } from '@polyforge/workspace';
 import { readDir } from './gofs.ts';
 import { supportsHasconfig } from '../../git-identity.ts';
 import type { DoctorRun } from './ladder.ts';
-import { gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
+import { gitEnv, gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
 import { capRows, type Row } from './report.ts';
 import { seams } from './seams.ts';
 
 export const gitIdentityPage = '设置 › 主机 › Git 与 GitHub';
 
-/** Every inherited GIT_* and LC_ALL dropped. */
-function identityEnv(r: DoctorRun): string[] {
-  const out = environ(r.env).filter((kv) => !kv.startsWith('GIT_') && !kv.startsWith('LC_ALL='));
-  out.push('GIT_TERMINAL_PROMPT=0', 'LC_ALL=C', ...seams.identityEnv);
-  return out;
-}
-
 function git(r: DoctorRun, dir: string, ...args: string[]): Promise<ProcResult> {
-  return runProc('git', [...hardening, ...args], { dir, env: identityEnv(r), timeoutMs: gitTimeoutMs, selfPath: r.env.PATH ?? '' });
+  return runProc('git', [...hardening, ...args], { dir, env: { ...gitEnv(r.env), ...seams.identityEnv }, timeoutMs: gitTimeoutMs, selfPath: r.env.PATH ?? '' });
 }
 
 /** The last non-empty stderr line, else the error text. */

@@ -1,13 +1,13 @@
 // `pf feedback`: a public GitHub issue to the harness maintainers. The user sees the draft first; issue prints a prefilled
 // new-issue link they submit with their own account, and issue --submit files it with the host's gh instead.
 
-import { readFileSync } from 'node:fs';
 import { feedback, issue, preview, submit, type IssueResult, type SubmitResult } from '@polyforge/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { OpContext } from '@polyforge/execution';
+import { readValueOrStdin } from '../../shared/input.ts';
 
 const usage =
   'pf feedback preview [--wi WI] [--step S] [--log FILE]... [--include chat,code] [--error-code CODE] [--kind bug|suggestion] [--client-version V]\n' +
@@ -40,11 +40,6 @@ async function opContextOrNull(cli: CliContext): Promise<{ ctx: OpContext | null
   } catch (err) {
     return { ctx: null, err: err as Error };
   }
-}
-
-function readInput(cli: CliContext, from: string): string {
-  if (from === '-') return cli.stdin.readAll().toString('utf8');
-  return readFileSync(from, 'utf8');
 }
 
 const feedbackVerb: Verb = {
@@ -105,7 +100,7 @@ async function runIssue(cli: CliContext, args: readonly string[]): Promise<void>
   if (from.value === '') throw new Error('feedback issue: --from FILE (or - for stdin) is required: the draft pf feedback preview printed, after the user reviewed it');
   let draft: feedback.Draft;
   try {
-    draft = JSON.parse(readInput(cli, from.value)) as feedback.Draft;
+    draft = JSON.parse(readValueOrStdin(cli, from.value === '-' ? '-' : '@' + from.value)) as feedback.Draft;
   } catch (err) {
     throw new Error(`feedback issue: the draft is not readable JSON: ${(err as Error).message}`);
   }
