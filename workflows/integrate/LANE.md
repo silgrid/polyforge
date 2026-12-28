@@ -38,6 +38,12 @@ steps:
     back: [repair]
     owes: [{evidence: full-gate}, {file: artifacts/integrate/gate-decision.json}]
     hub: {verbs: [get, list, batch, file], attrs: [known_red, claim_for]}
+  - id: dev-release
+    run: session
+    brief: steps/dev-release.md
+    budget: 120m
+    owes: [{file: artifacts/integrate/dev-release.md}]
+    hub: {verbs: [get]}
   - id: close
     run: session
     brief: steps/close.md
@@ -52,6 +58,8 @@ steps:
 ## 正常路径
 collect → land → full-gate → close，由票管家收尾。首次和没有修补时从 collect 直接选 land，跳过修补、评审和全部落地工具。仅 full-gate 认定本批可修时走 repair → review → sync → publish → merge → land → full-gate。
 
+full-gate 全绿，而且 `artifacts/integrate/gate-decision.json` 的 `release_dev` 不空，先走 dev-release 再走 close；其余直接走 close。只有已知红也算红，不发。发的是本批固定提交，主干已有新落地也不追头、不推主干。
+
 ## 步骤
 用 `pf run landings --project <项目>`、`pf run known-red list --project <项目>` 给 collect 提供依据。collect 固定各仓目标 head，按第一父链列上批以来落地，读取活跃已知红和偶发史。repair 只在固定提交上用本票分支改测试或文档。每轮新开 review 独立审修改，核对逐项复验、`artifacts/review.md` 和 `artifacts/integrate/repair-plan.json`。
 
@@ -64,10 +72,11 @@ collect → land → full-gate → close，由票管家收尾。首次和没有�
 
 ### 门禁和收尾
 
-full-gate 在固定提交上用 `pf step run --heavy` 留 full-gate 证据，计划标了独占的用 `--exclusive`。全绿标记 `green/<日期>-<序号>`；失败按下节归因。close 登记结果、提交和后续票，由票管家收尾。
+full-gate 在固定提交上用 `pf step run --heavy` 留 full-gate 证据，计划标了独占的用 `--exclusive`。失败按下节归因。close 登记结果、提交和后续票，由票管家收尾：把 dev-release 交代的事写进 `artifacts/wrap.md` 的遗留；全绿标记 `green/<日期>-<序号>` 由 `pf run wrap` 打到远端，不用自己打。
 
 ## 何时问人
 正常判断不问人；不可修的失败走建票，不等人工放行。
+dev-release 交接 `ask` 时，把它的问题和选项原样写进 `--park --question`，发给 owner 并停票；答复后用 `pf agent start --role step <票> dev-release --resume --context '<答复原文>'` 续同一个会话。
 
 ## 硬底线
 先排除 AIHub 本分支仍有效且匹配的已知红；剩余失败只有同提交同命令单独重跑三次均通过、按原并行度整条命令对照也通过且此前未判偶发才可记偶发，保留全部证据。`new_red` 是排除已知红和偶发后仍失败的检查。
@@ -75,5 +84,7 @@ full-gate 在固定提交上用 `pf step run --heavy` 留 full-gate 证据，计
 
 ## 返工与停票
 重启先核对台账、实际 PR 和目标历史，已落地的不重复发布或合并。整组均未落地且仍满足本轮前提才从 sync 重新拿锁、逐仓复核。锁丢失、状态不明或持锁期间无法继续时用 `pf run decide <票> --park --question '<一句话问题>' --why <理由> --expect <当前步骤>@<轮次>` 停票释锁，保留现场；停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱。已确认部分落地或拒修时经 land 记实，未解决项交门禁建票。
+
+dev-release 失败不算返工，停票问人。它没交接就停了（超时、重启、会话断）时续开一次：会改动线上的命令有「开始」没有结果，就只报告现状、停票问人，不重发。owner 说不发或不再继续，就去 close，批次照样是绿的。
 
 仅当全部新增红均定位且只改测试或文档即可解决时回 repair；人工合并、修补拒绝或未能落地时改走建票；审查不通过也回 repair。超限停票并记录未解决项，不能重跑到绿。
