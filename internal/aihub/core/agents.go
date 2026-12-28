@@ -44,6 +44,7 @@ func machineName(id string) string { return strings.TrimPrefix(id, "m-") }
 
 func sharedProjectsSQL(projects, a, b string) string {
 	return `SELECT sj.value FROM json_each(` + projects + `) sj
+		JOIN projects sp ON sp.id=sj.value AND sp.status='active'
 		JOIN project_members sa ON sa.project_id=sj.value AND sa.user_id=` + a + `
 		JOIN project_members sb ON sb.project_id=sj.value AND sb.user_id=` + b
 }

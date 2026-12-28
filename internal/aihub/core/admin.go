@@ -820,14 +820,14 @@ func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, er
 }
 
 func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, includeCaller bool) ([]api.ProjectMemberContact, error) {
-	excludeCaller, args := "", []any{projectID}
-	if !includeCaller {
-		excludeCaller, args = " AND u.id<>?2", append(args, callerID)
+	who := `u.id<>?2 AND ` + colleaguesSQL("?2", "u.id")
+	if includeCaller {
+		who += ` OR u.id=?2`
 	}
 	rows, err := m.db.Query(`SELECT u.id, u.display_name
 		FROM project_members pm JOIN users u ON u.id=pm.user_id
-		WHERE pm.project_id=?1 AND u.kind='human'`+excludeCaller+`
-		ORDER BY u.display_name, u.id`, args...)
+		WHERE pm.project_id=?1 AND u.kind='human' AND (`+who+`)
+		ORDER BY u.display_name, u.id`, projectID, callerID)
 	if err != nil {
 		return nil, err
 	}

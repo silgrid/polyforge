@@ -51,13 +51,8 @@ func TestListProjectMemberContactsScope(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 4 {
-		t.Fatalf("non-member caller contacts = %+v, want the 4 human members", got)
-	}
-	for _, c := range got {
-		if c.ID == bot.ID || c.ID == env.UserIDB {
-			t.Fatalf("contacts carry a machine or the caller: %+v", got)
-		}
+	if len(got) != 0 {
+		t.Fatalf("contacts of a caller who shares no project = %+v, want none", got)
 	}
 
 	got, err = env.Admin.ListProjectMemberContacts(env.Project, env.UserID, true)
