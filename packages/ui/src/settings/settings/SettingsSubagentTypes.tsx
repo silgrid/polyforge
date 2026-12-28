@@ -17,7 +17,7 @@ export type TypeItem = {
   harnesses?: Partial<Record<'pi' | 'claude', { label: string; model: string }>>;
 };
 export type SubagentTypes = {
-  dir: string; truncated: boolean; items: TypeItem[]; builtins: { name: string; description: string }[];
+  dir: string; truncated: boolean; items: TypeItem[]; builtins: Record<'pi' | 'claude', { name: string; description: string }[]>;
   tools: { pi: string[]; claude: string[] }; thinking: string[];
 };
 type FieldErrors = Partial<Record<keyof TypeFields, string>>;
@@ -48,7 +48,7 @@ function readFields(value: unknown): TypeFields {
 export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
   const row = object(value);
   const tools = object(row?.tools);
-  if (!row || typeof row.dir !== 'string' || !Array.isArray(row.items) || !Array.isArray(row.builtins) || !strings(tools?.pi) ||
+  if (!row || typeof row.dir !== 'string' || !Array.isArray(row.items) || !object(row.builtins) || !strings(tools?.pi) ||
       !strings(tools?.claude) || !strings(row.thinking)) return;
   const items: TypeItem[] = [];
   for (const raw of row.items) {
@@ -61,9 +61,7 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
     }
     items.push({ file: item.file, name: item.name, valid: item.valid, errors: item.errors, fields: readFields(item.fields), harnesses });
   }
-  const builtins = row.builtins.map(object).filter(item => typeof item?.name === 'string' && typeof item.description === 'string')
-    .map(item => ({ name: item!.name as string, description: item!.description as string }));
-  return { dir: row.dir, truncated: row.truncated === true, items, builtins, tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
+  return { dir: row.dir, truncated: row.truncated === true, items, builtins: row.builtins as SubagentTypes['builtins'], tools: { pi: tools!.pi as string[], claude: tools!.claude as string[] }, thinking: row.thinking };
 }
 
 const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
@@ -72,7 +70,7 @@ export function SubagentTypesSection({ types, harness, save }: {
   types: SubagentTypes; harness: 'pi' | 'claude';
   save?: (input: Record<string, unknown>) => Promise<void>;
 }) {
-  const builtins = harness === 'pi' ? types.builtins : [];
+  const builtins = types.builtins[harness];
   const items = types.items.filter(item => !item.valid || item.harnesses?.[harness]);
   const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
   const phone = usePhone();
@@ -104,7 +102,7 @@ export function SubagentTypesSection({ types, harness, save }: {
   };
   const named = (name: string) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(name);
   const empty = !items.length && <p className="pf-settings-muted">{types.items.length
-    ? `还没有 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 能用的自定义类型。` : '还没有自定义类型。'}</p>;
+    ? `还没有给 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 用的自建类型。` : '还没有自己建的类型。'}</p>;
   const truncated = types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>;
   if (phone) return <SettingBlock><div className="pf-subagent-types" data-testid="subagent-types">
     <ul className="pf-subagent-types-list">
