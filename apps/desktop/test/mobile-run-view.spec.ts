@@ -135,7 +135,7 @@ test('on a phone this round and the next one line up', async ({ page }) => {
   const [roundText, usedText] = [await textOf(round), await textOf(used.locator('b'))];
   expect(Math.abs(roundText.top - usedText.top)).toBeLessThanOrEqual(1);
   expect(roundText.left).toBeGreaterThan(usedText.right);
-  await shot(page, 'RUN_SHOTS', `phone-${width}-one-round`);
+  await shot(page, `phone-${width}-one-round`);
   await next.tap();
   await expect(box.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
 
@@ -147,7 +147,7 @@ test('on a phone this round and the next one line up', async ({ page }) => {
     expect(x + wide).toBeLessThanOrEqual(width - 12);
   }
   await expect(next.locator('em').last()).toHaveText('备用 2');
-  await shot(page, 'RUN_SHOTS', `phone-${width}-long-name`);
+  await shot(page, `phone-${width}-long-name`);
 
   const again = [{ kind: 'step.handed_off', session: 'step-build-1' }, { kind: 'decision', action: 'next', target: 'review', why: '进入审查' }, { kind: 'step.started', step: 'review', session: 'step-r-1' },
     { kind: 'step.handed_off', session: 'step-r-1' }, { kind: 'decision', action: 'rework', target: 'build', why: '有阻断问题' }, started('step-review', opus)];
@@ -155,10 +155,10 @@ test('on a phone this round and the next one line up', async ({ page }) => {
   await linedUp();
   const rounds = (await box.getByRole('group', { name: '看哪一轮' }).boundingBox())!;
   expect(rounds.y + rounds.height).toBeLessThanOrEqual((await used.boundingBox())!.y + 6);
-  await shot(page, 'RUN_SHOTS', `phone-${width}-two-rounds`);
+  await shot(page, `phone-${width}-two-rounds`);
 
   await open([opus], [started('step-review', opus), { kind: 'step.handed_off', session: 'step-review' }], 'done');
   await expect(next).toHaveCount(0);
   expect((await box.locator('.step-flyout-model').boundingBox())!.height, 'one line is left').toBeLessThanOrEqual(24);
-  await shot(page, 'RUN_SHOTS', `phone-${width}-no-next`);
+  await shot(page, `phone-${width}-no-next`);
 });
