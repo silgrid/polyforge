@@ -259,8 +259,17 @@ test('贴了图、正在上传附件，关标签页先问', async ({ page, reque
   await expectAsks(page);
   await answer(page, '取消');
   expect(seen.deletes).toEqual([]);
+  await expectAsks(page);
+  await answer(page, '关掉');
+  await expect(tabs(page)).toHaveCount(0);
+  const answered = page.waitForResponse(/\/uploads\?/);
   uploaded.resolve();
-  await expect(attached).toHaveCount(1);
+  await answered;
+  let warned = false;
+  page.on('dialog', dialog => { warned = true; void dialog.accept(); });
+  await page.reload();
+  await expect(rail(page).getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
+  expect(warned).toBe(false);
 });
 
 test('带着预填内容（在会话里聊、来信），关标签页先问', async ({ page, request }) => {
@@ -362,7 +371,65 @@ test('发过话马上关标签页，不发删除，没有报错提示', async ({
   await listRead(page);
   await expect(asked(page)).toHaveCount(0);
   await expect(toast(page)).toHaveCount(0);
+  await expect(listed(page, '发完就关')).toBeVisible();
+  expect(seen).toEqual({ deletes: [], created: 1, prompts: ['发完就关'] });
+});
+
+for (const [why, data] of [['断网', {}], ['主机拒收', { reject: true }]] as const) {
+  test(`发完就关、请求失败（${why}），会话还在侧栏，点开能找回这句话`, async ({ page, request }) => {
+    await open(page, request, data);
+    const seen = await plus(page);
+    const closed = Promise.withResolvers<void>();
+    await page.route(`**/api/agent/${id}`, async route => {
+      if (route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+      await closed.promise;
+      return why === '断网' ? route.abort() : route.fallback();
+    });
+    await box(page).fill('发完就关掉的话');
+    const sending = page.waitForRequest(request => request.url().endsWith(`/api/agent/${id}`) && request.postDataJSON()?.type === 'prompt');
+    await send(page);
+    await sending;
+    await close(page, '发完就关掉的话');
+    await expect(tabs(page)).toHaveCount(0);
+    closed.resolve();
+    await listRead(page);
+    await listRead(page);
+    await expect(listed(page, '发完就关掉的话')).toBeVisible();
+    await listed(page, '发完就关掉的话').click();
+    await expect(selected(page).getByText('发完就关掉的话').first()).toBeVisible();
+    expect(seen.deletes).toEqual([]);
+  });
+}
+
+test('发送途中断了，关标签页先问', async ({ page, request }) => {
+  await open(page, request);
+  const seen = await plus(page);
+  await page.route(`**/api/agent/${id}`, route => route.request().postDataJSON()?.type === 'prompt' ? route.abort() : route.fallback());
+  await page.route(isList, route => route.abort());
+  await box(page).fill('断在半路');
+  await send(page);
+  await expect(selected(page).getByRole('region', { name: '待发送', exact: true })).toContainText('断在半路');
+  await selected(page).locator('.pane-tab-close').click();
+  await expect(asked(page)).toBeVisible();
+  await answer(page, '取消');
   expect(seen.deletes).toEqual([]);
+});
+
+test('第一句话发到了，后面的话还排着：没读到新列表时会话也留在侧栏', async ({ page, request }) => {
+  await open(page, request);
+  await plus(page);
+  await page.route(isList, route => route.abort());
+  await box(page).fill('第一句话');
+  await send(page);
+  await expect(selected(page).locator('[data-streaming]')).toBeVisible();
+  await page.route(`**/api/agent/${id}`, route => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 409, json: { error: 'Pi is compacting the context; send once it ends.', accepted: false, reason: 'pi-compacting' } }) : route.fallback());
+  await box(page).fill('排着的话');
+  await selected(page).getByRole('button', { name: '引导', exact: true }).click();
+  await expect(selected(page).getByRole('region', { name: '待发送', exact: true }).getByRole('listitem')).toHaveAttribute('data-state', 'held');
+  await box(page).fill('再写一句');
+  await expect(box(page)).toHaveValue('再写一句');
+  await expect(listed(page, '第一句话')).toBeVisible();
 });
 
 test('只起了名，关标签页不删', async ({ page, request }) => {

@@ -340,11 +340,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     sendQueue().list(id).some(item => item.state !== 'sending' && item.state !== 'delivered') || fileEdits.dirtyPaths(id).length > 0;
   useLayoutEffect(() => {
     if (!connection) return;
-    for (const { id, blank } of all) {
-      const pending = pendingOf(id);
-      if (blank && sendingIn(id)) patchSession(connection.key, id, { blank: false, title: namedBy(pending!.text) });
-      else if (blank === false && pending?.phase === 'sent') patchSession(connection.key, id, { blank: undefined });
-      else if (blank === false && pending?.phase === 'failed') patchSession(connection.key, id, { blank: true });
+    for (const { id, blank, title } of all) {
+      const pending = pendingOf(id), held = sendQueue().list(id).find(item => item.state === 'held');
+      const open = panes.some(pane => pane.tabs.some(tab => tab.id === id));
+      const said = open && !sendingIn(id) ? undefined : pending ?? held;
+      const back = pending?.phase === 'failed' ? pending : held;
+      if (blank && said) patchSession(connection.key, id, { blank: false, title: namedBy(said.text) });
+      else if (blank === false && !said && back && namedBy(back.text) === title) patchSession(connection.key, id, { blank: true });
     }
   });
   useEffect(() => {
