@@ -148,6 +148,9 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && path === '/api/v1/me') {
     return [200, { id: owner, display_name: 'E2E', user_type: 'human', role: cell === 'default' ? 'admin' : 'member' }];
   }
+  if (method === 'GET' && cell === 'default' && path === '/api/v1/users') {
+    return [200, { items: [{ id: owner, display_name: 'E2E', user_type: 'human', role: 'admin', api_tokens: [] }], total: 1 }];
+  }
   if (method === 'GET' && (match = /^\/api\/v1\/projects\/([^/]+)\/ready-queue$/.exec(path))) {
     const items = cell === 'default' ? hubs.items.filter(row => row.project === match[1] && row.status === 'ready') : [];
     return [200, { items }];

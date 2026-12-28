@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '../frame/index.ts';
 import { ClaudeContextUsage, claudeReportedModel } from '../parse/index.ts';
-import { claudeCommands, label, sessionCommands, usageStats } from '@polyforge/contract';
-import type { SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
+import { askedQuestions, claudeCommands, label, sessionCommands, usageStats } from '@polyforge/contract';
+import type { AskedQuestion, SessionCommand, UsageCategory, UsageStats } from '@polyforge/contract';
 import { CallProgress } from './call-progress.ts';
 import { claudeBackgroundWork } from './claude-background-work.ts';
 import { compactionNotice, DeliveryRefused, markTurn, modelMissing, roundMark, turnErrorNotice } from './types.ts';
@@ -129,31 +129,6 @@ function sessionUpdates(request: Frame): Frame[] {
   return updates;
 }
 
-type Question = { text: string; title: string; multi: boolean; options: Map<string, string>; other: string };
-
-function questions(input: Frame): Question[] {
-  if (!Array.isArray(input.questions)) return [];
-  const result: Question[] = [];
-  for (const raw of input.questions as unknown[]) {
-    const question = record(raw);
-    if (typeof question.question !== 'string' || !question.question || !Array.isArray(question.options)) return [];
-    const options = new Map<string, string>();
-    for (const rawOption of question.options as unknown[]) {
-      const option = record(rawOption);
-      if (typeof option.label !== 'string' || !option.label) return [];
-      const label = typeof option.description === 'string' && option.description ? `${option.label} — ${option.description}` : option.label;
-      if (options.has(label)) return [];
-      options.set(label, option.label);
-    }
-    if (!options.size || result.some(previous => previous.text === question.question)) return [];
-    const title = typeof question.header === 'string' && question.header ? `${question.header}: ${question.question}` : question.question;
-    let other = '其他…';
-    while (options.has(other)) other += '…';
-    result.push({ text: question.question, title, multi: question.multiSelect === true, options, other });
-  }
-  return result;
-}
-
 function approvalTitle(request: Frame, input: Frame): string {
   const summary = request.tool_name === 'Bash' && typeof input.command === 'string' ? input.command
     : typeof input.file_path === 'string' ? input.file_path : JSON.stringify(input);
@@ -176,10 +151,7 @@ type Approval = {
   input: Frame;
   title: string;
   updates: Frame[];
-  questions: Question[];
-  answers: Map<string, string>;
-  step: number;
-  freeText: boolean;
+  questions?: AskedQuestion[];
   dialogId?: string;
   expiresAt?: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -569,23 +541,16 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     const id = `claude-permission:${randomUUID()}`;
     approval.dialogId = id;
     const base = { type: 'extension_ui_request', id, ...(approval.expiresAt !== undefined && { expiresAt: approval.expiresAt }), ...(approval.agent && { agent: approval.agent }) };
-    const question = approval.questions[approval.step];
-    if (!question) {
-      emit({ ...base, method: 'select', title: approval.title, options: [allowOnce, ...(approval.updates.length ? [allowSession] : []), deny] });
-    } else if (question.multi || approval.freeText) {
-      const title = question.multi ? [question.title, ...question.options.keys()].join('\n') : question.title;
-      emit({ ...base, method: 'input', title, placeholder: question.multi ? '可选多项，用逗号分隔' : '输入你的回答' });
-    } else {
-      emit({ ...base, method: 'select', title: question.title, options: [...question.options.keys(), question.other] });
-    }
+    emit(approval.questions ? { ...base, method: 'questions', title: '', questions: approval.questions }
+      : { ...base, method: 'select', title: approval.title, options: [allowOnce, ...(approval.updates.length ? [allowSession] : []), deny] });
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
-    const ask = request.tool_name === 'AskUserQuestion' && isRecord(request.input) ? questions(request.input) : [];
+    const ask = request.tool_name === 'AskUserQuestion' && isRecord(request.input) ? askedQuestions(request.input.questions) : undefined;
     const agentId = typeof request.agent_id === 'string' && request.agent_id ? request.agent_id : undefined;
     const outlivesTurn = attended && agentId !== undefined;
     if ((!outlivesTurn && (!turn?.nativeActive || interrupt)) || typeof request.tool_name !== 'string' || !request.tool_name || !isRecord(request.input) ||
-        (request.tool_name === 'AskUserQuestion' && !ask.length)) {
+        (request.tool_name === 'AskUserQuestion' && !ask)) {
       void respond(nativeId, request.tool_use_id, { behavior: 'deny', message: 'Workstation cannot present this permission request' }).catch(fail);
       return;
     }
@@ -593,7 +558,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
       nativeId, toolUseId: request.tool_use_id, outlivesTurn,
       ...(agentId && { agent: background.agentName(agentId) ?? agentId }),
       input: request.input, title: approvalTitle(request, request.input), updates: native ? sessionUpdates(request) : [],
-      questions: ask, answers: new Map(), step: 0, freeText: false,
+      ...(ask && { questions: ask }),
     };
     if (!outlivesTurn) {
       approval.expiresAt = Date.now() + permissionTimeout;
@@ -946,36 +911,18 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         throw new Error('Claude permission request expired');
       }
       if (value.cancelled === true) return refuse(approval, 'The user denied this in Workstation');
+      if (approval.questions) {
+        const answers = value.answers as string[];
+        return decide(approval, { behavior: 'allow', decisionClassification: 'user_temporary',
+          updatedInput: { ...approval.input, answers: Object.fromEntries(approval.questions.map(({ question }, index) => [question, answers[index]])) } });
+      }
       const selected = value.value as string;
-      const question = approval.questions[approval.step];
-      if (!question) {
-        if (selected === deny) return refuse(approval, 'The user denied this in Workstation');
-        if (selected === allowOnce) return decide(approval, { behavior: 'allow', updatedInput: approval.input, decisionClassification: 'user_temporary' });
-        if (selected === allowSession && approval.updates.length) return decide(approval, {
-          behavior: 'allow', updatedInput: approval.input, updatedPermissions: approval.updates, decisionClassification: 'user_permanent',
-        });
-        throw new Error('Invalid Claude permission option');
-      }
-      if (!question.multi && !approval.freeText && !question.options.has(selected)) {
-        if (selected !== question.other) throw new Error('Invalid Claude question option');
-        closeDialog(approval);
-        approval.freeText = true;
-        show(approval);
-        return;
-      }
-      const answer = question.multi ? selected.split(/[,，]/).map(item => item.trim()).filter(Boolean).join(', ')
-        : approval.freeText ? selected.trim() : question.options.get(selected);
-      if (answer === undefined) throw new Error('Invalid Claude question option');
-      approval.answers.set(question.text, answer);
-      if (++approval.step < approval.questions.length) {
-        closeDialog(approval);
-        approval.freeText = false;
-        show(approval);
-        return;
-      }
-      await decide(approval, {
-        behavior: 'allow', updatedInput: { ...approval.input, answers: Object.fromEntries(approval.answers) }, decisionClassification: 'user_temporary',
+      if (selected === deny) return refuse(approval, 'The user denied this in Workstation');
+      if (selected === allowOnce) return decide(approval, { behavior: 'allow', updatedInput: approval.input, decisionClassification: 'user_temporary' });
+      if (selected === allowSession && approval.updates.length) return decide(approval, {
+        behavior: 'allow', updatedInput: approval.input, updatedPermissions: approval.updates, decisionClassification: 'user_permanent',
       });
+      throw new Error('Invalid Claude permission option');
     },
     async close() { close(); await frames.exited; },
   };

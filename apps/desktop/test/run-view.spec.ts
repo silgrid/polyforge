@@ -1109,7 +1109,7 @@ test('面板的步骤条: 步骤多时打开就滚到当前步骤，会话浮框
   await stepCell(page, '审查').click();
   await meter(stepFlyout(page)).click();
   const usage = page.locator('.session-context-detail[popover]:popover-open');
-  await expect(usage).toBeVisible();
+  await expect(usage).toBeInViewport({ ratio: 1 });
   await page.keyboard.press('Escape');
   await expect(usage).toHaveCount(0);
   await expect(stepFlyout(page)).toBeVisible();

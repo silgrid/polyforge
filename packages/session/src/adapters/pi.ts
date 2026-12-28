@@ -16,7 +16,7 @@ import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/host';
-import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundAgent, piBackgroundTask, piCallAgent, piExtensionHandshake } from '../pi-extensions.ts';
+import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundAgent, piBackgroundTask, piCallAgent, piExtensionHandshake, piQuestions } from '../pi-extensions.ts';
 import type { PiExtensionLaunch, PiExtensions } from '../pi-extensions.ts';
 import { POLICY_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import { STEP_WORKSPACE_RULES_ENV, WORKSPACES_ENV, workspaceRulesArgs } from '../pi-extensions/common.ts';
@@ -341,7 +341,7 @@ class PiRuntime implements Runtime {
   }
 
   async answer(id: string, value: RecordValue): Promise<void> {
-    const sent = this.write({ type: 'extension_ui_response', id, ...value });
+    const sent = this.write({ type: 'extension_ui_response', id, ...(value.answers ? { value: JSON.stringify(value.answers) } : value) });
     this.closeDialog(id);
     await sent;
   }
@@ -401,7 +401,11 @@ class PiRuntime implements Runtime {
       }
       const progress = piBackgroundAgent(event);
       if (progress) this.input.onEvent(progress);
-      else this.openDialog(event);
+      else {
+        const request = piQuestions(event);
+        if (request.method === 'questions' && !request.questions) this.sendDialogResponse(String(event.id), { cancelled: true });
+        else this.openDialog(request);
+      }
       return;
     }
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update' || event.type === 'tool_execution_end') {

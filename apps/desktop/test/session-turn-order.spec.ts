@@ -159,7 +159,7 @@ test('a turn read back mid-run continues in order: its stored rows first, then w
   await expect(heads(page)).toHaveCount(2);
 });
 
-test('every reply keeps 复制 in the row under its text, shown on hover or focus; only a turn\'s answer has its time there', async ({ page, request }) => {
+test('every reply keeps 复制 under its text, shown on hover or focus, with no room kept for it; only a turn\'s answer has its time there', async ({ page, request }) => {
   const at = (second: number) => Date.UTC(2026, 11, 1, 3, 0, second);
   const timed = (text: string, second: number) => ({ ...reply(text, 'glm-5.3', 'zai'), timestamp: at(second) });
   let rows: Row[] = [
@@ -194,8 +194,7 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
 
   await fold(page).click();
   await page.mouse.move(1, 1);
-  await expect.poll(() => look('先读第一份。')).toMatchObject({ position: 'static', opacity: '0', under: true });
-  expect((await look('先读第一份。')).extra).toBeGreaterThanOrEqual(22);
+  await expect.poll(() => look('先读第一份。')).toMatchObject({ position: 'absolute', opacity: '0', under: true, extra: 0 });
   await expect(group('先读第一份。').getByRole('button')).toHaveText(['复制']);
   await expect(group('先读第一份。').locator('time')).toHaveCount(0);
   await article('先读第一份。').hover();
@@ -224,7 +223,7 @@ test('every reply keeps 复制 in the row under its text, shown on hover or focu
   await expect(article('目录无误。')).toBeVisible();
   await page.mouse.move(1, 1);
   for (const text of ['先看目录。', '目录无误。']) {
-    await expect.poll(() => look(text)).toMatchObject({ position: 'static', opacity: '0', under: true });
+    await expect.poll(() => look(text)).toMatchObject({ position: 'absolute', opacity: '0', under: true });
     await expect(group(text).locator('time')).toHaveCount(0);
   }
   rows = [...rows, ['u2', user('再核对一次')], ['b1', timed('先看目录。', 10)], ['s1', call(43, 'bash', { command: 'ls' })],

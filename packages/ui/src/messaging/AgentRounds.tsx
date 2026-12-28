@@ -5,11 +5,12 @@ import type { AgentIndex, AgentNotice, AgentRound, AgentRoundGroup, AgentRoundLe
 import { useReadAgain } from '../kit/after-outage.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
-import { useBackLayer } from '../kit/mobile-shell.ts';
+import { useBackLayer, usePhone } from '../kit/mobile-shell.ts';
 import { ListEnd } from '../kit/PagedList.tsx';
 import { plainTitle } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
+import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, partyName, roundParties, roundStates, shortName, type TakenRound } from './agent-round.ts';
@@ -198,6 +199,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
   const [chosen, setChosen] = useState<OpenRound | typeof reminders>();
   const [marking, setMarking] = useState(false);
   const closed = useClosed();
+  const phone = usePhone();
   const back = useRef<HTMLButtonElement>(null), stream = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
   const place = chosen && chosen !== reminders
     ? agentRoundGroups.find(group => data?.groups[group]?.rows.some(row => roundKey(row) === roundKey(chosen))) : undefined;
@@ -280,7 +282,8 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
     return <ListEnd noun="来往" count={length} read={data} state={length < shown[group] && loading ? 'loading' : 'more'} onLoad={() => rounds.more(group, length)} />;
   };
   const target = round && round.state !== 'pending' ? openable(round) : undefined;
-  const backButton = <button ref={back} type="button" className="shell-button team-messages-link agent-back" onClick={leave}>‹ 列表</button>;
+  const backButton = <button ref={back} type="button" className={`shell-button agent-back ${phone ? 'shell-icon-button team-messages-back' : 'team-messages-link'}`} aria-label="返回列表" title="返回列表"
+    onClick={leave}><BackIcon />{!phone && '返回列表'}</button>;
 
   if (!data) return error ? <p className="team-messages-note" role="alert">{error}</p> : <p className="team-messages-note" role="status">正在读取…</p>;
   const groups = agentRoundGroups.filter(group => data.groups[group]?.total && !(group === 'done' && unfinished));

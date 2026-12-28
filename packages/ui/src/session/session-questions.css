@@ -1,0 +1,34 @@
+/* Room for a whole card, with the composer still in view below it. */
+.session-dock:has(.session-dialog) { max-height: 75dvh; }
+.session-notices:has(> .session-dialog) { max-height: max(100px, min(75dvh - 160px, 100dvh - var(--pf-keyboard-inset, 0px) - 240px)); scroll-padding-block: 44px; }
+
+.session-questions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
+.session-question-tabs { display: flex; gap: 2px; margin-inline-start: -4px; overflow-x: auto; scrollbar-width: none; }
+.session-dialog-content .session-question-tabs button { flex: none; min-height: 24px; padding: 1px 8px; border: 0; border-radius: var(--r8); background: transparent; color: var(--muted); }
+.session-dialog-content .session-question-tabs button[aria-selected='true'] { background: var(--nav-active); color: var(--text); }
+.session-question-tabs .session-icon { width: 12px; height: 12px; margin-inline-end: 4px; color: var(--green); vertical-align: -2px; }
+.session-dialog-body:has(.session-question-tabs) > .session-icon { margin-block-start: 4px; }
+
+/* All the panels share one cell: the card keeps its height when the tab changes. */
+.session-question-panels { display: grid; grid-template-columns: minmax(0, 1fr); }
+.session-question-panels > div { grid-area: 1 / 1; display: grid; align-content: start; gap: 6px; }
+.session-question-panels > div:not([data-shown]) { visibility: hidden; }
+.session-question-panels small { margin-inline-start: 8px; line-height: 1; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 400; }
+
+.session-dialog-option[role='checkbox'] > i { box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: var(--r4); background: transparent; }
+.session-dialog-option:is([aria-pressed='true'], [aria-checked='true']) > i { border-color: transparent; background: var(--blue); color: var(--surface); }
+.session-dialog-option .session-icon { width: 13px; height: 13px; stroke-width: 2.6; }
+
+.session-question-panels + .session-dialog-last { margin-block-start: -6px; }
+.session-question-own { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.session-question-own:has(> input) { flex-basis: 226px; }
+.session-question-own > .session-dialog-option:only-child { flex: 1; }
+.session-question-own > input { flex: 1; min-width: 0; min-height: 26px; margin-inline-start: 2px; padding: 2px 8px; }
+
+html[data-handheld] .session-dialog-body:has(.session-question-tabs) > .session-icon { margin-block-start: 8px; }
+html[data-handheld] .session-dialog-content .session-question-tabs button { min-height: 32px; }
+html[data-handheld] .session-question-own > input { min-height: 32px; }
+/* Over the keyboard the options scroll between the tabs and the last row. */
+html[data-handheld] .session-question-tabs { position: sticky; top: 0; z-index: 1; background: inherit; }
+html[data-handheld] .session-questions > .session-dialog-last { position: sticky; bottom: 0; background: inherit; }
+html[data-handheld] .session-dialog[data-method='questions'] :is(.session-dialog-body, .session-dialog-content, .session-questions) { background: inherit; }

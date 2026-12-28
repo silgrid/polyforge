@@ -60,7 +60,7 @@ export function Composer({ state: pane }: { state: Pane }) {
           <button type="button" className="session-link" disabled={sending} onClick={cancelEdit}>取消编辑</button></div>}
         {stopPending && status.running && <p className="session-notice" role="status">已发起停止，等待主机确认。</p>}
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
-        {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} session={session.title} onAnswer={value => answer(request, value)} />)}
+        {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
@@ -148,9 +148,9 @@ function SendActions({ pane }: { pane: Pane }) {
   return <div className="session-send-group">
     <div className="session-actions">
       {!session.archived && status.running && !status.awaiting && !onAnswer && <>
-        <button type="button" className="session-turn session-steer" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
+        <button type="button" className="session-turn" data-tap title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
-        <button type="button" className="session-turn session-followup" data-tap aria-keyshortcuts={followUpKeys}
+        <button type="button" className="session-turn" data-tap aria-keyshortcuts={followUpKeys}
           title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}

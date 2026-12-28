@@ -219,6 +219,8 @@ test('a session id the host list does not carry says so instead of showing anoth
   await page.goto(`${origin}/?session=missing-session`);
   const region = panel(page);
   await expect(region.getByRole('status')).toHaveText('会话不在主机会话列表中。');
+  const [box, words] = [(await region.boundingBox())!, (await region.locator('.desktop-empty').boundingBox())!];
+  expect(Math.abs(box.x + box.width / 2 - words.x - words.width / 2)).toBeLessThanOrEqual(1);
   await expect(region.getByLabel('消息', { exact: true })).toHaveCount(0);
 });
 

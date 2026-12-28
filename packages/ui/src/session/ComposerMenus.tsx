@@ -216,12 +216,10 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
         {!count && <p className="composer-menu-empty">没有匹配的命令。</p>}
         {palette.groups.map(group => <div key={group.source} className="composer-menu-group" role="group" aria-label={group.label}>
           <div className="composer-menu-group-title"><span>{group.label}</span><span>{group.items.length}</span></div>
-          <div className="composer-menu-cards">
-            {group.items.map(({ command, index: position }) => button(options[position], <>
-              <span className="composer-menu-name">/{command.name}</span>
-              {command.description && <span className="composer-menu-description">{command.description}</span>}
-            </>))}
-          </div>
+          {group.items.map(({ command, index: position }) => button(options[position], <>
+            <span className="composer-menu-name">/{command.name}</span>
+            {command.description && <span className="composer-menu-description">{command.description}</span>}
+          </>))}
         </div>)}
       </div>
       {note && <p className="composer-menu-note">{note}</p>}

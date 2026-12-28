@@ -362,7 +362,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await expect(row(page, '何澄')).toContainText('尚未开始会话');
   expect(teamCalls().filter(call => call.path !== endpoint)).toEqual([]);
   await openRow(page, '周遥');
-  await expect(thread(page).getByRole('button', { name: '← 消息列表', exact: true })).toBeFocused();
+  await expect(thread(page).getByRole('button', { name: '返回列表', exact: true })).toBeFocused();
   await expect(thread(page).getByText(original, { exact: true })).toBeVisible();
   await expect(toggle(page)).toHaveAccessibleDescription('1 条未读');
   expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
@@ -494,6 +494,11 @@ test('the contacts width and the open panel are kept across a reload, and the li
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
   await openRow(page, '周遥');
   await expect(divider).toHaveAttribute('aria-valuenow', '120');
+  const grip = () => divider.evaluate(node => getComputedStyle(node, '::before').backgroundColor);
+  await reply(page, '周遥').hover();
+  expect(await grip()).toBe('rgba(0, 0, 0, 0)');
+  await divider.hover();
+  await expect.poll(grip).not.toBe('rgba(0, 0, 0, 0)');
 });
 
 test('late history and send results stay with their conversation and connection', async ({ page }) => {
@@ -717,7 +722,7 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
   await openRow(page, '首期评审组');
   await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['何澄', 'usr_gone', '周遥（评审）']);
   index = index.filter(item => item.id !== 'team-review');
-  await thread(page).getByRole('button', { name: '← 消息列表', exact: true }).click();
+  await thread(page).getByRole('button', { name: '返回列表', exact: true }).click();
   await row(page, '首期评审组').click();
   await expect(panel(page).getByRole('status').filter({ hasText: '首期评审组' }))
     .toHaveText('群「首期评审组」已被删除或你已不在群内，已从列表移除。');
@@ -1877,6 +1882,9 @@ test('agent index: the four groups in order with their counts, who wrote whom an
   const said = (group: string) => roundRows(page, group).evaluateAll(rows => rows.map(row =>
     [row.querySelector('small')!.textContent, row.querySelector('.agent-round-state')!.textContent, row.querySelector('.agent-round-state')!.hasAttribute('data-asks')]));
   expect(await said('待处理')).toEqual([['张三的「登录改造」 → 你', '待处理', true], ['#640 的票管家 → 你', '待处理', true], ['李四的「环境」 → 你', '待处理', true]]);
+  const [asked, ours] = await Promise.all(['待处理', '本机'].map(name => agentGroup(page, name).evaluate(node =>
+    [node.querySelector('h3')!, node.querySelector(':scope > div')!].map(part => { const css = getComputedStyle(part); return [css.backgroundColor, css.borderInlineStartWidth]; }))));
+  expect(asked).toEqual(ours);
   expect(await said('其他主机')).toEqual([['张三的「登录改造」 → Pi 历史', '处理中', false], ['Pi 历史 → 部署（pf-dev）', '没送到', true]]);
   expect((await said('本机')).slice(0, 2)).toEqual([['Pi 历史 → #640 的票管家', '已回', false], ['Pi 历史 → Claude 历史', '没回', false]]);
   await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
@@ -2333,7 +2341,7 @@ for (const width of [390, 412]) test.describe(`${width} wide`, () => {
       await expect(openRound(page).getByRole('listitem').first()).toBeVisible();
       await expect(agentList(page)).toBeHidden();
       expect(await fits()).toBe(true);
-      const back = openRound(page).getByRole('button', { name: '‹ 列表', exact: true });
+      const back = openRound(page).getByRole('button', { name: '返回列表', exact: true });
       expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(40);
       if (title === 'https://example.com') await back.click();
     }
@@ -2614,20 +2622,32 @@ test('Markdown: a row and a title of one line show no marks, a quote as it was w
   await expect(head).toHaveAttribute('title', title);
 });
 
-test('Markdown: 引用 and @AI are faint until the pointer or the keyboard is on their message', async ({ page }) => {
+test('Markdown: 引用 and @AI are out of sight until the pointer or the keyboard is on their message, and take no room', async ({ page }) => {
   threads.set(zhouId, talk());
   await signIn(page, { origin });
   await toggle(page).click();
   await openRow(page, '周遥');
   const last = bubble(page, '好，我来补。'), quote = last.getByRole('button', { name: '引用', exact: true }), ask = last.getByRole('button', { name: '@AI', exact: true });
   await reply(page, '周遥').hover();
-  for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '0.45');
+  const both = last.locator('.team-messages-hover');
+  await expect(both).toHaveCSS('opacity', '0');
+  expect(await last.evaluate(node => {
+    const css = getComputedStyle(node), box = node.getBoundingClientRect();
+    const first = node.firstElementChild!.getBoundingClientRect(), text = node.querySelector('.session-markdown')!.getBoundingClientRect();
+    return { frame: css.borderTopWidth, corner: css.borderRadius, over: Math.round(first.top - box.top), under: Math.round(box.bottom - text.bottom) };
+  })).toEqual({ frame: '0px', corner: '20px', over: 8, under: 8 });
   await last.hover();
+  await expect(both).toHaveCSS('opacity', '1');
   for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '1');
   await reply(page, '周遥').hover();
-  await expect(quote).toHaveCSS('opacity', '0.45');
+  await expect(both).toHaveCSS('opacity', '0');
   await quote.focus();
-  for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '1');
+  await expect(both).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Tab');
+  await expect(ask).toBeFocused();
+  await expect(both).toHaveCSS('opacity', '1');
+  await quote.click();
+  await expect(thread(page).getByText('引用 你：好，我来补。', { exact: true })).toBeVisible();
 });
 
 for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
@@ -2656,6 +2676,7 @@ for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
     const buttons = await thread(page).getByRole('button', { name: /^(引用|@AI)$/ }).all();
     expect(buttons).toHaveLength(10);
     for (const button of buttons) await expect(button).toHaveCSS('opacity', '1');
+    for (const pair of await thread(page).locator('.team-messages-hover').all()) await expect(pair).toHaveCSS('opacity', '1');
     await page.setViewportSize({ width, height: 500 });
     await expect.poll(() => fromEnd(page), { timeout: 20_000 }).toBeLessThanOrEqual(1);
     await page.setViewportSize({ width, height: 844 });

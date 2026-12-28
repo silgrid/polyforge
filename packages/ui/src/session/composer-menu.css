@@ -8,7 +8,7 @@
   max-height: min(60dvh, 440px, var(--composer-menu-room, 100dvh));
   overflow: hidden;
   border: var(--hair) solid var(--line);
-  border-radius: var(--desktop-menu-radius);
+  border-radius: var(--r16);
   --hover: var(--glass-hover);
   --muted: var(--glass-muted);
   background: var(--glass);
@@ -24,8 +24,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-bottom: var(--hair) solid var(--line);
+  padding: 8px 12px 0;
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
 }
@@ -63,30 +62,26 @@
   font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
-.composer-menu-group + .composer-menu-group { margin-top: 6px; }
+.composer-menu-group + .composer-menu-group { margin-top: 4px; }
 
 .composer-menu-group-title {
   display: flex;
   gap: 6px;
-  padding: 2px 6px 4px;
+  padding: 6px 8px 2px;
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
-.composer-menu-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
-  gap: 4px;
-}
-
 .session-view .composer-menu [role='option'] {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   min-width: 0;
-  min-height: 28px;
+  min-height: 30px;
   padding: 5px 8px;
-  border: var(--hair) solid transparent;
-  border-radius: var(--r8);
+  border: 0;
+  border-radius: var(--r12);
   background: transparent;
   color: inherit;
   font-size: calc(12px * var(--pf-ui-scale, 1));
@@ -94,11 +89,8 @@
   text-align: start;
 }
 
-.session-view .composer-menu-cards [role='option'] { border-color: var(--line); }
-
 .session-view .composer-menu [role='option'][aria-selected='true'] {
-  border-color: var(--blue);
-  background: var(--blue-bg);
+  background: var(--hover);
 }
 
 .composer-menu-name {
@@ -106,28 +98,26 @@
   overflow: hidden;
   color: var(--text, inherit);
   font-family: var(--pf-font-mono);
-  font-weight: var(--pf-ui-bold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.composer-menu [aria-selected='true'] .composer-menu-name { color: var(--blue); }
+.composer-menu [role='option'] > .composer-menu-name { flex: none; max-width: 70%; }
 
 .composer-menu-description {
-  display: -webkit-box;
-  margin-top: 1px;
+  min-width: 0;
   overflow: hidden;
   color: var(--muted);
   font-size: calc(11px * var(--pf-ui-scale, 1));
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer-menu-file {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
 }
 
@@ -135,6 +125,7 @@
 
 .composer-menu-session {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -171,7 +162,7 @@
   font-size: calc(11px * var(--pf-ui-scale, 1));
 }
 
-.composer-menu-more { display: block; color: var(--muted); text-align: center; }
+.composer-menu-more { flex: 1; color: var(--muted); text-align: center; }
 
 .composer-menu-folder {
   min-width: 0;

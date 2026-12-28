@@ -1300,34 +1300,37 @@ test('host approval writes a scoped native decision only after an explicit answe
   ]);
 });
 
-test('AskUserQuestion supports native selections, multi-select and Other as sequential dialogs', testOptions, async t => {
+test('AskUserQuestion asks all its questions in one request and hands back one answer for each', testOptions, async t => {
   const h = await environment(t);
   const s = await h.launch();
   await s.runtime.prompt('question');
-  const first = await s.event('extension_ui_request');
-  assert.deepEqual(first.options, ['A — Alpha', '其他…']);
-  let from = s.events.length;
-  await s.answer(first, { value: 'A — Alpha' });
-  const second = await s.event('extension_ui_request', from);
-  assert.equal(second.method, 'input');
-  await assert.rejects(s.answer(first, { value: 'A — Alpha' }), /no longer pending/);
-  from = s.events.length;
-  await s.answer(second, { value: 'X， Y' });
-  const third = await s.event('extension_ui_request', from);
-  from = s.events.length;
-  await s.answer(third, { value: '其他…' });
-  const other = await s.event('extension_ui_request', from);
-  assert.equal(other.method, 'input');
-  assert.equal(other.expiresAt, first.expiresAt);
-  assert.equal(turns(await h.records()).length, 1);
-  await s.answer(other, { value: ' W ' });
+  const { method, questions, ...asked } = await s.event('extension_ui_request');
+  assert.equal(method, 'questions');
+  assert.deepEqual(questions, [
+    { question: 'Pick one?', header: 'Choice', options: [{ label: 'A', description: 'Alpha' }] },
+    { question: 'Pick several?', multiSelect: true, options: [{ label: 'X' }, { label: 'Y' }] },
+    { question: 'Custom choice?', options: [{ label: 'Z' }] },
+  ]);
+  assert.ok(asked.expiresAt > Date.now());
+  await s.answer(asked, { answers: ['A', 'X, Y', 'W'] });
   await s.event('agent_settled');
-  const reply = turns(await h.records())[1];
-  assert.equal(reply.response.response.behavior, 'allow');
-  assert.deepEqual(reply.response.response.updatedInput.answers, {
-    'Pick one?': 'A', 'Pick several?': 'X, Y', 'Custom choice?': 'W',
-  });
-  assert.deepEqual(s.events.filter(event => event.type === 'extension_ui_closed').map(event => event.id), [first.id, second.id, third.id, other.id]);
+  await assert.rejects(s.answer(asked, { answers: ['A', 'X', 'W'] }), /no longer pending/);
+  const replies = turns(await h.records());
+  assert.equal(replies.length, 2);
+  assert.equal(replies[1].response.response.behavior, 'allow');
+  assert.deepEqual(replies[1].response.response.updatedInput.answers, { 'Pick one?': 'A', 'Pick several?': 'X, Y', 'Custom choice?': 'W' });
+  assert.deepEqual(s.events.filter(event => event.type === 'extension_ui_request').length, 1);
+  assert.deepEqual(s.events.filter(event => event.type === 'extension_ui_closed').map(event => event.id), [asked.id]);
+});
+
+test('cancelling the questions refuses the whole ask', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('question');
+  await s.answer(await s.event('extension_ui_request'), { cancelled: true });
+  await s.event('agent_settled');
+  const { response } = turns(await h.records())[1].response;
+  assert.deepEqual([response.behavior, response.message], ['deny', 'The user denied this in Workstation']);
 });
 
 test('withdrawal and interrupt close requests without sending a permission decision', testOptions, async t => {
