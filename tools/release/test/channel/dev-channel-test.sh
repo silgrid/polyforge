@@ -683,7 +683,7 @@ openssl pkey -in "$T/test-key.pem" -pubout -out "$T/test-pub.pem" 2> /dev/null
 publish_channel() (
   local ch=$1 key=key pub=pub name=dev f=$T/in12 step
   export VERSION=$2 DIST_CHANNEL=$1 W=$T/ch-$2 L=$T/ch-$2/logs DRY=0 DIST_MAX_DISK_PCT=101 ENVELOPE_MJS=$KITDIR/lib/envelope.mjs
-  [[ $ch != test ]] || { key=test-key; pub=test-pub; name=test; }
+  [[ $ch != test ]] || { key=test-key; pub=test-pub; name="test"; }
   export DIST_KEY=$T/$key.pem DIST_PUBKEY=$T/$pub.pem DIST_KEY_NAME=$name
   mkdir -p "$L" "$W/channel-input" "$W/aihub"
   make_aihub "$REPO" "$W/aihub" "$VERSION" ai12

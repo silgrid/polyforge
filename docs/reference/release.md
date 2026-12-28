@@ -43,9 +43,8 @@ source as JS (`tools/release/gen-release-order.mjs`), which also generates
 the Go copy that picks the latest release tag for the upgrade notes
 (`internal/docfrag/releaseorder.go`). The shared vectors
 verify versions its existing grammar already admits; they do not generate
-the rule. `.polyforge/release.sh --channel dev` admits and ranks its
-`--version` by calling this module with node; `.polyforge/deploy.sh`, which
-also runs on the AIHub's server where there is no node, carries an awk port
+the rule. `.polyforge/deploy.sh`, which
+runs on the AIHub's server where there is no node, carries an awk port
 (`VORD_AWK`) that orders every comparison it makes — target against the
 running version, the downgrade refusal and which `deploy/sql/<version>`
 directories are candidates — and is tested against the shared vectors.
@@ -79,10 +78,10 @@ permission still in effect. Keep the owner's actual words with any exception.
    Only an explicit 【照发】 naming the document and line in the ticket's
    `## 已定` section settles a mismatch. Otherwise stop; do not edit
    the documents in the release step. The agent runs the repository's
-   `.polyforge/release.sh [bump] --pins <file>` in its session, recording
+   release script (`[bump] --pins <file>`) in its session, recording
    `release` evidence with `pf step run --heavy`.
 2. **Verify.** An independent session checks the published version against
-   the pinned commits and complete asset set (`release.sh --verify <version>`).
+   the pinned commits and complete asset set (the script's `--verify <version>`).
    Require `release-verify` evidence. A handoff alone is not proof.
 3. **Deploy.** Deploy only the verified version, using the project's own
    procedure. Use a heavy slot for the deploy command within the step's
@@ -102,7 +101,7 @@ same verified version.
 Per-repo procedure contract (the repo owns the procedure; the bundle
 only dispatches):
 
-- `.polyforge/release.sh [bump] --pins <file>` releases the green
+- `release.sh [bump] --pins <file>` in `.polyforge/` releases the green
   integrate batch's pinned commit of this repo (the pins file is the
   batch's whole group, `{batch, repos: {<name>: <sha>}}`; the clone must
   sit at its repo's pin, and the pin must be on the origin default
@@ -111,83 +110,41 @@ only dispatches):
   non-zero on any failure, and
   prints `version=<tag>`, `commit=<sha>`, `notes=<location>` lines at the
   end.
-- `.polyforge/release.sh --verify <version>` is a read-only audit of a
+- `release.sh --verify <version>` is a read-only audit of a
   published release (format, ordering, artifacts, integrity); exit 0
   only if all pass.
 - `.polyforge/deploy.sh <version> --confirm <version>` deploys exactly
   that version; production ends on it or rolled back, rollback exits
-  non-zero. Before a deploy — the first one on a machine, and the first
-  upgrade of a shared AIHub from the Mac app — check the deploy
-  configuration (`deploy.env`, or each Cell's `deploy-<profile>.env`)
-  against the server: `DEPLOY_LOCK_FILE` is the `.deploy.lock` beside
-  `COMPOSE_FILE`, `COMPOSE_FILE` is the compose file the aihub container
-  was started from (its `com.docker.compose.project.config_files` label),
-  `/data` is a bind mount, and the server has root SSH, Docker with the
-  compose plugin, python3 (SQLite 3.35 or newer), zstd, rsync, flock and
-  curl. `deploy.sh --preflight` and step 0 refuse the first two
-  otherwise; changing the file is a deployment change for the owner,
-  made while no deploy runs.
+  non-zero.
 
-This repository's own procedures are the authority for everything they
-do. The header comments of `.polyforge/release.sh`
-and [.polyforge/deploy.sh](../../.polyforge/deploy.sh) carry their usage, exit
-codes, environment and hard constraints;
-[what the two scripts rely on](#what-releasesh-and-deploysh-rely-on) explains
-the checks behind them. The
-shared AIHub ships before the host Bundle. In short:
-`release.sh` (vX.Y.Z, or vX.Y.Z-<name>.N with the suffix configuration
-below; patch bumps only — no argument means `patch`;
-`minor`/`major` are refused, a middle-number jump needs the owner's
-explicit word; the floor is the highest plain release tag on origin, by
-plain SemVer precedence) is the one
-release entry for every artifact of a tag: it
-publishes the one payload asset its header lists — `aihub-image.digest` —
-plus `SHA256SUMS` covering it and `release-manifest.json` (the tag, the
-commit, every payload with its sha256 and the ordering statement), and one
-image:
-`ghcr.io/silgrid/polyforge-aihub:<tag>`, built from the linux-amd64 build of
-`cmd/aihub` (`make release`) with the entrypoint `/aihub` (the image stays
-linux/amd64-only; another
-deployment names its own package with `RELEASE_IMAGE`, and `deploy.sh`
-with `GHCR_IMAGE`). A
-resume keeps the image that is already in the registry. GHCR creates the
-package on its first push, and a new package is private: once, an owner of
-the organization makes it public (the package's settings, "Danger Zone",
-"Change visibility", Public) so the image pulls without a login. A fresh release (not a resume) refuses
-before any build or claim when its image tag already exists in the
-package, so it never pushes over another build's image. The aihub image
-is published with the tag; `release.sh --verify` checks the exact asset
-set, `SHA256SUMS` and the manifest. Before
-anything is built, `release.sh` checks the lane format in
-`packages/contract/src/lane.ts` against the previous release. Pending
-incompatible changes are sections in `packages/contract/lane-pending.md`.
-They block release at the old `LANE_FORMAT`. In one change, advance the
-format by one, update every factory lane's `format`, and clear the entries
-but keep the explanation. Write an [upgrade fragment](../contributing.md#upgrade-notes-fragments)
-covering each incompatibility and how to drain affected work before the
-switch. Release preparation appends it to `docs/upgrade.md`.
-If the previous release has no such declaration,
-start at format 1 with an empty list. The [workflow contract](workflow-contract.md)
-describes the current shape. The release
-publishes no `pf` binary: a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
-([the distribution channels](#the-distribution-channels-release-rc-dev)
-below) and change only through the Bundle's update ([install](../install.md)).
-Promoting the server and updating hosts stay separate, manual decisions — a
-change on the host side only does not require the server to follow; an
-upgrade order is needed only for a change to the daemon↔aihub wire
-contract. `deploy.sh` promotes the image onto the aihub service host with
-seconds of downtime (no startup auto-migration, see
-[upgrade.md](../upgrade.md)), reading the new server's version with
-`/aihub -version`. It deploys onto a running AIHub of `v0.3.0-dev` or
-later only.
+This repository carries no such release script: its rc and formal versions, like its dev builds, go to
+[the distribution channels](#the-distribution-channels-release-rc-dev), and the shared AIHub is upgraded from there.
 
-`deploy.sh` deploys the AIHub path above and nothing else:
-`.polyforge/deploy.sh <version> --confirm <version>`,
-reachable by the release workflow's deploy step and a human operator (both
-need the confirmation).
+## The shared AIHub
 
-The same script has a second mode for the AIHub's own server:
-`./deploy.sh <version> --on-server --package <dir>`
+The shared AIHub ships before the host Bundles of the same release. There is one procedure for each job:
+
+- **Publish.** `tools/release/dev-release.sh` builds the image and the deploy package for both architectures and
+  publishes them on the run's channel ([procedure](../../tools/release/README.md)). It tags the commit `v<version>`
+  locally; push the tag yourself. Nothing else publishes an AIHub.
+- **First install.** The server needs root, Docker with the compose plugin, python3 (SQLite 3.35 or newer), zstd,
+  rsync, flock and curl.
+  1. Read `https://dl.polyforge.silgrid.ai/channels/<channel>/aihub/<arch>/manifest.json` (its `payload` is base64
+     JSON), and download the `file` and the `deploy.file` it names from the same directory; compare their sha256.
+  2. `zstd -dc <file> | docker load`, then `docker tag <the name it prints> polyforge/aihub:v<version>`.
+  3. Unpack the deploy package and copy its `docker-compose.yml` to a directory of its own. Set `image:` to that tag
+     and `<your-data-dir>` to an absolute path: an upgrade refuses a named volume. Start it with
+     `docker compose -p <project> up -d`.
+  4. Copy the first admin's key from `<your-data-dir>/bootstrap-admin.key`, then delete the file.
+- **Upgrade.** The Mac app's Settings › AIHub 「升级…」 (below).
+- **Go back.** An upgrade that fails goes back by itself. After one that succeeded, run the commands its log ends with,
+  under `/var/lib/polyforge-aihub-upgrade/runs/`: when it applied upgrade SQL, stop the AIHub and run the
+  `rollback.sql` files the log names first, newest first, one transaction each. There is no downgrade command.
+- **Copy a backup off the server.** An upgrade leaves its backup on the server only. Afterwards run
+  `tools/aihub-backup.sh <ssh target>:<backup dir> <local dir>`, with the `server backup` directory of the log's
+  summary. It compares every file on both sides and checks the database; it deletes no older copy.
+
+The upgrade runs `./deploy.sh <version> --on-server --package <dir>`
 (`--dry-run`, or `--confirm <version>` with any `--confirm-prune`), run
 from the deploy package the Bundle channel publishes beside the AIHub's
 image archive. The Mac app's Settings › AIHub 「升级…」 downloads both onto
@@ -202,54 +159,31 @@ it verifies. The package's `sql/` must match the `sql/SHA256SUMS` the
 release kit sealed it with (a missing `sql/` refuses, never reads as "no
 SQL"), and the release kit cuts no package whose `deploy/sql/<version>`
 dirs differ from any shipped revision's — every `v*` tag and every
-Bundle channel release it recorded (`sql_frozen`): server mode has no git
+Bundle channel release it recorded (`sql_frozen`): the script has no git
 to compare them again. A running pre-release must be one of the
 package's `released-versions`. `/data` must be a bind mount, and
 `BACKUP_KEEP` comes from `<compose dir>/.deploy.keep` (`all` or a number;
-default 3). The backup stays on the server (no off-host copy; the plan
-says so), and the mode only upgrades (`--force`, `--preflight`
-refused). Both modes take one lock, `<compose dir>/.deploy.lock` — a
-deploy configuration whose `DEPLOY_LOCK_FILE` names another file is
-refused, as is a `COMPOSE_FILE` that is not the container's own compose
-file — so a command line deploy and the Mac app's upgrade never run at
-once, and both print the plan once more as `@plan<TAB><key><TAB><value>`
+default 3). The mode only upgrades. One lock, `<compose dir>/.deploy.lock`,
+keeps two upgrades from running at once, and the plan is printed once more as `@plan<TAB><key><TAB><value>`
 lines (`from`, `to`, `sql`, `backup`, `prune`).
 
-### What release.sh and deploy.sh rely on
+### What deploy.sh relies on
 
-`release.sh`:
-
-- **PR-only check.** It pages the merged pull requests by update time until a page is older than the previous
-  release, and reads the pull request of a `Merge pull request #<n>` commit the list lacks once more on its own. Only
-  one with `merged_at` counts: a closed, unmerged pull request carries a `merge_commit_sha` too (its test merge).
-- **Resuming an unfinished release** is refused, for a person to settle, when the version is not the line's highest
-  tag, when it carries an asset the script never publishes, when `SHA256SUMS` or the manifest names an asset that is
-  missing, when a published asset does not match `SHA256SUMS`, or when the registry lacks the published digest. A
-  resume does not own the version, so each publishing action reads the remote again first and stops on a change.
-- **`--verify`** checks that the tag is higher than every other release tag on origin, the PR-only rule, exactly one
-  asset besides `SHA256SUMS` and `release-manifest.json`, the checksums, and that the registry's digest is the one in
-  `aihub-image.digest`.
-
-`deploy.sh`:
-
-- **Lock.** A background ssh session runs `flock -n <file> sh -c 'echo LOCKED; exec cat'` on the server: the lock
-  lives as long as that `cat`'s stdin, and there is no pid file to clean. After a network partition the server frees it
-  only once TCP or sshd times out, so it can outlive the script; that only holds back another deploy. The client
-  notices a lost session within about 60 seconds (`ServerAliveInterval` 15 × `ServerAliveCountMax` 4); noticed after
-  the switch, the rollback runs all the same.
+- **Lock.** `flock -n <file> sh -c 'echo LOCKED; exec cat'` holds it as long as that `cat`'s stdin is open: there is
+  no pid file to clean.
 - **What it keeps.** The old binary as `<root>/aihub-bin-<old version>-<time>` and the backup as
-  `aihub-backup-<version>-<time>`, on the server and under `BACKUP_ROOT`. A backup gets its `.verified` file once
+  `aihub-backup-<version>-<time>`, beside the data directory. A backup gets its `.verified` file once
   checked; one without it is never pruned.
 - **Backup check.** Every active memory in the snapshot carries its content; otherwise the deploy stops with nothing
   changed.
-- **Upgrade SQL** runs one transaction per script. When running it fails (ssh lost, say), the version's probe runs
+- **Upgrade SQL** runs one transaction per script. When running it fails, the version's probe runs
   again and a script it reports as applied gets its `rollback.sql` too. Tables with `expected_deltas` are counted
   before and after the SQL inside the window; the count after it is the baseline from then on.
 - **Compose file.** Only the aihub service's image, `build:`, `stop_grace_period` and the like change. Compose never
   builds the image, so recreating the container cannot bring the old binary back.
-- **Rollback image.** With no GHCR image of the old version, the running container's image is reused by its ID, only
+- **Rollback image.** The running container's image is reused by its ID, only
   when the version it prints is the old one; otherwise the deploy stops before any change.
-- **Server mode's image** is taken by `package.json`'s `imageId`, or `manifestDigest` under a containerd image store:
+- **The new image** is taken by `package.json`'s `imageId`, or `manifestDigest` under a containerd image store:
   the two stores name one image differently. The name inside the archive is never used and is removed after the load.
   The Mac app writes `package.json` (`version`, `arch`, `imageId`, `manifestDigest`, `archive`) from the signed
   envelope.
@@ -300,75 +234,7 @@ reverse_proxy aihub:8080
    `docker compose -p <project> up -d --no-deps aihub` (seconds of downtime).
    Keep the port on the loopback address: an upgrade checks the AIHub there.
 
-The deploy configuration follows the work item's Cell: the daemon gives
-every step process its Cell's facts — `PF_CELL` (the Cell's name),
-`PF_CELL_SERVER` (that Cell's server) and `PF_DEPLOY_ENV` (the deploy
-configuration file its deploys read: `deploy.env` for the default Cell,
-`deploy-<profile>.env` for a named one, in the Host configuration
-directory) — and `deploy.sh` reads that file when it is set, refusing,
-before any work, when it does not exist — a Cell
-never falls back to another Cell's configuration — and checks, before
-any network work, that the merged `AIHUB_HOST` names that Cell's server
-(`ssh -G` resolves an alias locally), refusing with both values otherwise;
-`--dry-run` and `--preflight` run the same check. A run without the Cell
-facts (a human operator) skips the target check and says so.
-
-One release work item deploys every deploy target of the machine. The daemon
-also gives every step process every serving Cell's facts — `PF_CELL_TARGETS`,
-one line per Cell: its profile, its server and its deploy configuration file —
-and every Cell whose deploy configuration file exists is one deploy target; a
-Cell without one (a client only) is not. With fewer than two targets the run
-is the single-target one above, unchanged. With two or more, `deploy.sh`
-checks before any network work — a real deploy, `--dry-run` and `--preflight`
-alike, the preflight naming every target first: the work item's Cell must be
-one of the targets; every target's configuration (the merged `AIHUB_HOST`)
-must point at its own Cell's server; no two targets may back up into the same
-`BACKUP_ROOT` — each refusal naming both sides. Then it deploys the work
-item's Cell first, the rest by name, each target in one clean subprocess that
-reads only its own Cell's configuration. The first failure stops the walk: the
-later targets are `not_attempted`, a target that already succeeded is never
-rolled back, and the exit code is the failed target's. Each target prints one
-line `target: <profile> status=<status> exit=<code> server=<server>` (status
-`deployed`, `already_deployed` — it ran the version already and was skipped —,
-`ok` for a `--dry-run` or `--preflight`, `rolled_back`, `rollback_failed`,
-`not_changed` or `not_attempted`) and the last line is `targets:
-<profile>=<status> ...`. The release lane's deploy step copies every `target:`
-line and that last line into its hand-off; a run that left some targets
-serving the version (`deployed` or `already_deployed`) before a failed one is
-production state `partial`, still a failure. Every run, one target or several,
-refuses a target running a foreign version line — a running version with a
-pre-release suffix this repo has no tag for (another fork's build): its schema
-and rollback are unknown here, so it is handled by hand (`not_changed`). A
-development build (`vX.Y.Z-rc.N.dev.M`) or date-form development version
-(`vX.Y.Z-dev.YYYYMMDD.N`, this repository's own channels) is no exception: a
-dev release carries its tag, so it passes like any release, and a dev build
-deployed by hand without a release record is handled by hand too.
-
-Both procedures check their machine before anything is published.
-`release.sh` runs a preflight after computing the version and before its
-checks — the tools (python3 among them, always: the green batch's pins
-file is parsed with it), the node major against `.nvmrc`, and the
-`ghcr.io` push credential (docker logs in with gh's token when that token
-carries `write:packages`, replacing a stale stored login) — and reports
-every problem in one message. The tools cover the default dependency
-audit too: Node for the audit command and Go and govulncheck when the
-repository root carries a
-go.mod
-(the audit's `--go` surface runs on the release host, after the build) —
-so a missing tool is a preflight problem, never a red audit after the
-test gate and the build. `deploy.sh --preflight`
-takes no version and changes nothing: the required variables, the local
-tools, gh's login, ssh `BatchMode` to `AIHUB_HOST`, the server tools,
-docker compose and the running container, every problem in one message;
-the release workflow's `release` step runs it before releasing.
-Both procedures refuse, before any work, a GitHub repository that is not
-the one the checkout's remote names (url and pushurl): `release.sh` with
-`RELEASE_GH_REPO` (default `silgrid/polyforge`), `deploy.sh` with
-`GH_REPO` (same default). A remote that is not a github.com URL refuses
-unless `RELEASE_REMOTE_IS` / `DEPLOY_REMOTE_IS` states the repository. A
-resumed release re-reads the GitHub release and the registry right before
-each publish action and refuses, with nothing more pushed, if either
-changed since its first read.
+### Upgrade SQL
 
 The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
 (running, target] by plain SemVer precedence, together with the schema the
@@ -397,32 +263,17 @@ embed.
 **A `deploy/sql/<version>` dir is frozen from the first tag whose tree
 carries it — a dev or rc tag included.** Its probe is structural, so a
 store that took the shipped `upgrade.sql` would read an edited one as
-applied and the new binary would run without the change. `deploy.sh`
-compares every dir the running version's tree and the target's tree share
-(and each candidate with its own tag, when that tag is here) and refuses a
-difference, even with `--force`; a fix ships as a new version dir. A
+applied and the new binary would run without the change. The release kit
+compares every dir with each shipped version's and refuses a
+difference; a fix ships as a new version dir. A
 comment or whitespace change is a difference too. The retired internal
-`v2.4.0` … `v2.20.x` dirs are outside the freeze, in `deploy.sh` and
-`sql_frozen` alike; the local gate's `Q.sql-frozen` runs `sql_frozen` on
-every commit at merge time, so an edited shipped dir is refused before it
-merges. This needs the running version's tag in the local repo (`git fetch --tags`)
-whenever the target's tree has a `deploy/sql` dir to compare.
-If `git` cannot list a tree's `deploy/sql` (a missing object of a partial
-or shallow clone), the deploy is refused.
-
-A downgrade (`v0.3.1` → `v0.3.0`) needs `--force`, and is refused when the
-running version's tree carries a `deploy/sql/<version>` dir the target's
-tree does not — that older binary would start on a schema it does not
-know, and `deploy.sh` runs no rollback SQL for a downgrade. By hand, with
-the service stopped: for each crossed version, newest first, whose
-`probe.sql` answers 0 (applied), run its `rollback.sql`; a version whose
-probe answers nonzero was never applied and needs nothing. A target whose
-tree carries every dir of the running one is allowed: `v0.3.0-rc.1` →
-`v0.3.0-dev.31` (both carry `v0.3.1`).
+`v2.4.0` … `v2.20.x` dirs are outside the freeze; the local gate's
+`Q.sql-frozen` runs `sql_frozen` on every commit at merge time, so an edited shipped dir is refused before it
+merges.
 
 A suffixed release version `vX.Y.Z-<name>.N` is ordered by SemVer 2.0
 precedence wherever `deploy.sh` compares versions — its
-upgrade/downgrade check and its upgrade-SQL plan: the core numerically,
+upgrade-only check and its upgrade-SQL plan: the core numerically,
 then a pre-release below its core release, pre-release identifiers one by
 one (numeric ones as numbers and below alphanumeric ones, alphanumeric ones
 in ASCII order, a shorter prefix first). So `v0.3.0-<name>.9` →
@@ -433,50 +284,9 @@ running version that is not a release tag (`dev`) has nothing to compare:
 `deploy.sh` refuses when it cannot read a release tag from the running
 aihub.
 
-`release.sh` cuts such a version only in a repository that carries the
-optional `.polyforge/release.conf` (`suffix=<name>`, one alphanumeric
-identifier starting with a letter; `upstream=<the public repository's git
-URL or path>`); without the file it releases exactly as above. With it,
-the version is `vX.Y.Z-<name>.N`: `vX.Y.Z` is the highest `vX.Y.Z` tag of
-`upstream` (`git ls-remote`) whose commit is in HEAD's history, `N` is one
-more than the highest `N` of `vX.Y.Z-<name>.N` on origin (1 when there is
-none). Plain `vX.Y.Z` tags on origin — an older line, possibly with the
-same names as public releases on other commits — are never read, and no
-upstream tag is fetched into the local tags, so they neither change the
-version nor conflict with it. The previous release (the PR-only and
-contract checks, the generated notes) is the highest `-<name>.N` tag below
-the version on origin, else the public base tag, each at the commit its own
-`ls-remote` reports; resume and `--verify` judge the same shape the same
-way. The name lives only in
-that file: the procedure names none. The generated notes of the line's
-first release (whose previous release is the public base tag) list only
-the absorption's descendants (`git log --ancestry-path`): the history
-before that point belongs to no version of this line; between the line's
-own versions the plain range stands, unchanged.
-
-```
- RELEASE: a work item on the `release` bundle (no platform release code)
- +-----------------------------------------------------------+
- | release (.polyforge/release.sh) -> verify (fresh judge,   |
- | release.sh --verify) -> deploy (.polyforge/deploy.sh)     |
- +----------------------------+----------------------------+
-                              |
-                              v
-               mono-repo git tag (single semver per tag)
-                              |
-                              v
-     GitHub release: aihub-image.digest, SHA256SUMS,
-     release-manifest.json
-                              |  +  ghcr.io aihub image <tag> (linux/amd64,
-                              |     cmd/aihub, entrypoint `/aihub`)
-                              v
- DEPLOYMENT: `deploy.sh` for the aihub host only; hosts update through
- their Bundle (the development channel below), never from this release
-```
-
 ## The distribution channels (release, rc, dev)
 
-Hosts do not take the formal release above: their software comes from the
+Hosts and the shared AIHub take their software from the
 distribution channels. There are three public channels, one mechanism:
 `release` (正式版), `rc` (预览版) and `dev` (开发版), each at
 `https://dl.polyforge.silgrid.ai/channels/<channel>/`; the channel name is the
@@ -524,36 +334,11 @@ The Bundle channel carries the shared AIHub too: the bundle and full runs build 
 architecture around the same `aihub` the Bundle's built-in AIHub ships
 (release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —
 the image archive and the deploy package under one signed envelope — for
-the Mac app's 「升级…」 above. The GHCR release of the shared AIHub stays
-the command line's source: `.polyforge/release.sh --channel dev --version
-<version> --commit <sha>` releases it — an rc `vX.Y.Z-rc.N` or a
-development build `vX.Y.Z-rc.N.dev.M` (`vX.Y.Z.dev.M` before a stable
-`vX.Y.Z`), tagged, imaged and released under that exact name, e.g.
-`v0.3.0-rc.4.dev.1` — and `.polyforge/deploy.sh` deploys it like any release, both
-ordering versions by the release order above (a development build below
-its anchor, a date-form development version after every pre-release of
-its core and below `X.dev.M` and the stable version) — still the only two
-entry points. The dev
-release publishes what a formal release does (the annotated tag, the image
-`ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
-three assets, marked a pre-release) and runs the same checks, except three
-that belong to the formal main line: it reads no green-batch pins (its notes
-say its test evidence is the dev channel's own release gates), it runs no
-PR-only check (the dev line's first parents are lane merges), and its
-version is `--version`, which must rank above every other release tag on
-origin, date-form development tags (kind dev) excepted. Its release object is `--commit`:
-a clean release worktree detached at that commit, the commit already on a
-branch of origin (a tag push would publish it otherwise); the binary is
-built from `git archive` of the commit. Publishing is public and cannot be
-undone: `--dry-run` runs every check and the build and stops before the
-claim, printing what it would publish; a real run needs `--confirm <the
-version again>`. The formal path never reads a dev tag, and `--verify`
-audits formal releases only.
+the Mac app's 「升级…」 above.
 
 A deploy deletes a backup only by name: step 5
-keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server and
-locally (default 3; `all` keeps every one, set in the environment or the
-deploy configuration file), and when the plan would delete any, the plan —
+keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server
+(default 3; `all` keeps every one), and when the plan would delete any, the plan —
 `--dry-run` included — lists them with the exact `--confirm-prune
 <name>,...` flag, and a real deploy refuses before any change until that
 flag names each one; step 5 then deletes only directories of that
@@ -589,28 +374,6 @@ a green tag as proof that a different tree passed.
   settlement, not just a summary colour. The batch record, not a plan digest
   or tag, identifies the verified commits. `pf run wrap` pushes the
   `green/<UTC day>-<n>` tag of a green batch.
-- **In the release.** Before claiming a version, check the pins and their
-  place on the default branch, design cross-references, PR policy, lane
-  format and machine prerequisites. After the build, run the dependency
-  audit again: advisories can change after a green batch. The command from
-  `node tools/gate/lib/audit.mjs` invokes `tools/audit-deps` for the
-  repository's dependency surfaces, including any production threshold.
-  `RELEASE_AUDIT_CMD` (the fake-environment tests) replaces the whole
-  audit gate. `release-manifest.json`, the assets and `release.sh
-  --verify` are unchanged.
-- **In the release (notes).** The release notes never exceed GitHub's
-  125000-character release-body limit: `release.sh` counts bytes (the
-  character count or more under UTF-8, the conservative side) and checks
-  every form BEFORE the version is claimed, so a release never dies on the
-  limit after the tag is pushed. The generated commit list is cut to the
-  newest commits within a byte budget and ends with a 「还有 N 个提交」
-  notice and a compare link on the previous release's commit id (never its
-  tag name: a downstream origin may carry an older tag of the same name on
-  another commit); a committed `docs/release-notes/<tag>.md` over the limit
-  refuses the release instead - never truncated, a human's text is the
-  human's to shorten. The first release of a suffixed line lists only the
-  absorption's descendants in its generated notes (see above); between the
-  line's own versions the range is unchanged.
 
 ## Build and test
 
@@ -661,9 +424,7 @@ slowest first by the durations every run merges into its cache;
 
 `make xrefs` checks the cross-references and section anchors of
 `docs/design/polyforge-vnext/` (archived docs excluded); it skips with a
-message when python3 is missing. `.polyforge/release.sh` runs the same
-check before its test gate ([The test gate](#the-test-gate)) and fails the
-release instead of skipping, so
+message when python3 is missing:
 run `make xrefs` whenever a change touches the design docs.
 
 Opt-in tests (skipped with a clear message unless their variable is set):
