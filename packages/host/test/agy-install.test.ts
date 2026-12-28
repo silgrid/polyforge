@@ -5,7 +5,7 @@ import { readdir, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import { digest, failures, fakeFetch, manifestFor, packageBytes, scratch } from './fixtures/agy-package.ts';
+import { digest, failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../test/fixtures/agy-package.ts';
 import { createAgyInstaller, minimumAgyVersion, type AgyManifest } from '../index.ts';
 
 const run = promisify(execFile);

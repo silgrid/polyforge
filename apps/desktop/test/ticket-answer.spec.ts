@@ -376,7 +376,8 @@ test('打了一半的字、焦点和读到的位置：来了提问、重读成�
   const kept = async () => {
     await expect(composer(page)).toHaveValue('打了一半');
     await expect(composer(page)).toBeFocused();
-    expect(Math.abs(await offset() - read)).toBeLessThanOrEqual(2);
+    // The line that comes or goes above the thread moves it for one frame, before the thread scrolls back to the row.
+    await expect.poll(async () => Math.abs(await offset() - read)).toBeLessThanOrEqual(2);
   };
   await broadcast(page);
   await expect(ask(detail, /冒烟测试/)).toBeVisible();

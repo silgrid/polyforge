@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
 import { createHarnesses } from '@polyforge/session/service';
 import { agyManagedLink, createAgyInstaller, type AgyInstaller } from '@polyforge/host/station';
-import { failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../../packages/host/test/fixtures/agy-package.ts';
+import { failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../../test/fixtures/agy-package.ts';
 import { pathWithout } from '../../../../test/ts/path.mts';
 
 const run = promisify(execFile);

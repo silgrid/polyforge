@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/renderer/lazy-view.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/app-shell.css
-// On a phone, a view whose chunk the host no longer has (lazy-view.tsx; lazy-views.spec.ts loads every one of them on a
+// On a phone, a view whose chunk the host does not have (lazy-view.tsx; lazy-views.spec.ts loads every one of them on a
 // desktop) shows 「无法加载…」 and 「重新加载」 where the view would be, on the whole screen as the view is.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
