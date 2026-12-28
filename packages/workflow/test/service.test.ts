@@ -245,7 +245,6 @@ test('reconciling recovers only recognized interrupted custom replacements', asy
   assert.equal((await lanes.read('note')).files['steps/work.md'], newFiles['steps/work.md']);
   assert.equal(existsSync(join(local, `.note.${suffix}.old`)), false);
   assert.equal(existsSync(join(local, `.note.${suffix}.tmp`)), false);
-  // Removing after an interrupted replacement does not resurrect the lane.
   await lanes.remove('note', { ifHash: contentHash(newFiles) });
   await lanes.reconcile();
   await assert.rejects(lanes.read('note'), laneCode('lane-not-found'));

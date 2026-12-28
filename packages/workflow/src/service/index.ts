@@ -22,7 +22,7 @@ export { withLaneWrite } from './queue.ts';
 export { contentHash, customWorkflowsDir, shortHash } from './installed.ts';
 export { copyMetaExists as laneCopyExists, copyDir as laneCopyDir, draftsRoot as laneDraftsDir } from './copies.ts';
 
-/** The session port station wires for an edit copy's bound workflow session. */
+/** Of an edit copy's bound workflow session. */
 export type LaneSessionPort = {
   busy(id: string): boolean;
   close(id: string): Promise<void> | void;
@@ -43,7 +43,7 @@ function handbookFile(part: string): string {
   return `_butler/${part}.md`;
 }
 
-/** Where a host's workflows are: the host package's own, and the directory of the custom ones. */
+/** `factory`: the host package's own workflows; `custom`: the directory of the custom ones. */
 export type LaneRoots = { factory: string; custom: string };
 export type WorkflowOptions = LaneRoots & { registry?: LaneRegistry; sessions?: LaneSessionPort };
 
@@ -51,7 +51,7 @@ export interface LaneRegistry {
   archive(name: string, version: number): Promise<LaneFiles>;
 }
 
-/** The AIHub registry as pinned tickets read it: one published version by number. */
+/** Pinned tickets read one published version by number. */
 export function laneRegistry(hub: { doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }): LaneRegistry {
   return {
     async archive(name, version) {
@@ -62,7 +62,7 @@ export function laneRegistry(hub: { doRaw(method: string, path: string, body?: u
   };
 }
 
-/** One lane directory read as it is, offline. An edit copy (`_drafts/<wf_id>`) takes its name from its LANE.md header. */
+/** Offline. An edit copy (`_drafts/<wf_id>`) takes its name from its LANE.md header. */
 export async function readLaneDirectory(path: string): Promise<LaneRead> {
   const dir = resolve(path), parent = dirname(dir);
   const draft = basename(parent) === '_drafts' && isCopyId(basename(dir));
@@ -78,9 +78,8 @@ export async function readLaneDirectory(path: string): Promise<LaneRead> {
 
 async function saveSnapshot(dir: string, files: LaneFiles) {
   for (const path of Object.keys(files)) relativeFile(path);
-  // Publish the header only after all the briefs it names exist. The point between them arms a
-  // kill -9 test of an interrupted claim snapshot (kernel at(), PF_CRASH_AT): the briefs are out,
-  // the header and the pin are not. Content-library writes never call this.
+  // Publish the header only after all the briefs it names exist. The crash point between them lets a test kill a claim
+  // snapshot with the briefs out, the header and the pin not. Content-library writes never call this.
   for (const path of Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'))) {
     if (path === 'LANE.md') at('lane.briefs-published');
     await writeAsync(join(dir, path), Buffer.from(files[path]), 0o644);
@@ -123,7 +122,7 @@ async function reconcileManifestLocked(custom: string, manifest: LaneManifest | 
 
 async function reconcileLocked(custom: string, sessions?: LaneSessionPort): Promise<LaneManifest | null> { await recoverCustomDirs(custom); return reconcileManifestLocked(custom, await readLaneManifest(custom), sessions); }
 
-/** Reconcile the custom lanes and edit copies; the caller holds the write queue. */
+/** The caller holds the write queue. */
 export async function reconcileLanes(custom: string, sessions?: LaneSessionPort): Promise<void> {
   await reconcileLocked(custom, sessions);
 }

@@ -1,7 +1,3 @@
-// lanes.ts — the lane reads over this host's one lane set: what pf's queue,
-// workflows and doctor verbs, the station's settings service and work-item
-// pages share (Go: internal/polyforge/cli/verbs_aihub.go's lane helpers).
-
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { workedBySession, type LaneHeader, type LanePin } from '@polyforge/contract';
@@ -22,15 +18,14 @@ export type InspectedLane = {
   sameNameAsBuiltin?: boolean;
 };
 
-/** What laneOf reads (pf's CliContext satisfies this structurally). */
 export interface LaneOfSource {
-  /** the station's lane directories, or null when it does not answer */
+  /** null when the station does not answer */
   laneRoots(): Promise<LaneRoots | null>;
   /** the routed Cell's AIHub, for a lane pinned to the registry */
   aihub(): Promise<{ doRaw(method: string, path: string, body?: unknown): Promise<Buffer | null> }>;
 }
 
-/** Every lane of the host with its header or its contract errors: a lane that does not load is listed, not skipped. */
+/** A lane that does not load is listed with its contract errors, not skipped. */
 export async function inspectLanes(roots: LaneRoots): Promise<InspectedLane[]> {
   if (!statSync(roots.factory).isDirectory()) {
     throw Object.assign(new Error(`${roots.factory}: not a directory`), { code: 'ENOTDIR', path: roots.factory });
@@ -44,7 +39,7 @@ export async function inspectLanes(roots: LaneRoots): Promise<InspectedLane[]> {
   });
 }
 
-/** The headers of every lane that loads (contract errors skip the lane). */
+/** A lane with contract errors is skipped. */
 export async function laneHeaders(roots: LaneRoots): Promise<LaneHeader[]> {
   return (await inspectLanes(roots)).flatMap(l => l.header ?? []);
 }
@@ -52,13 +47,13 @@ export async function laneHeaders(roots: LaneRoots): Promise<LaneHeader[]> {
 // Missing or unreadable lanes never exempt a work item from preparation.
 export function requiresAcceptance(lane: LaneHeader | null) { return lane?.acceptance !== 'none'; }
 
-/** One lane's header (null when the host has none of that name, or it is unreadable). */
+/** Null when the host has none of that name, or it is unreadable. */
 export async function laneFor(roots: LaneRoots | null, bundle: string): Promise<LaneHeader | null> {
   if (!roots) return null;
   try { return (await workflow(roots).lanes.read(bundle)).header; } catch { return null; }
 }
 
-/** pf's laneOf rule: the lane of one ticket — no station answers null; a registry-pinned lane reads the registry through the Cell's AIHub. */
+/** Null when no station answers. A registry-pinned lane reads the registry through the Cell's AIHub. */
 export async function laneOf(c: LaneOfSource, bundle: string, pin?: LanePin): Promise<LaneHeader | null> {
   const roots = await c.laneRoots();
   if (!roots || !pin) return laneFor(roots, bundle);
@@ -71,9 +66,8 @@ export async function laneOf(c: LaneOfSource, bundle: string, pin?: LanePin): Pr
 export interface LaneMissing { id: string; slug?: string; bundle: string; code: string }
 
 /**
- * The work items in preparation bound to a lane this host does not have
- * (WFC-123): a claim refuses them and they stay queued. null = none (or the
- * lanes are unreadable, which is the doctor row's own report).
+ * Work items in preparation whose lane this host does not have (WFC-123): a claim refuses them and they stay queued.
+ * null = none, or the lanes are unreadable, which is the doctor row's own report.
  */
 export async function missingLanes(roots: LaneRoots, items: readonly Partial<wire.WIView>[]): Promise<LaneMissing[] | null> {
   let names: Set<string>;
