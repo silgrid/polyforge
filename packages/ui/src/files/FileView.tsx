@@ -21,11 +21,10 @@ import './file-view.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
-/** The host's text preview cap (packages/files/src/files.ts). */
+/** The host's preview cap (packages/files/src/files.ts). */
 const previewCap = '256 KB';
 
 type Loaded =
-  /** `version` and `writable`: a whole file's, for the editor (file-edit.ts editBase). */
   | { kind: 'text'; text: string; truncated: boolean; size: number; version?: string; writable?: boolean }
   | { kind: 'image'; mime: string; data: string; size: number }
   | { kind: 'binary'; size?: number }
@@ -34,7 +33,7 @@ type Loaded =
 
 const byteCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
-/** One read of `file-preview` (text) or `file-image` (base64 bytes); a refusal the panel explains is not an error. */
+/** A refusal the panel explains is not an error. */
 async function readFile(sessionId: string, path: string, image: boolean, signal: AbortSignal): Promise<Loaded> {
   const { ok, status, body } = await readSessionRoute(sessionId, image ? 'file-image' : 'file-preview', path, signal);
   const size = byteCount(body.size) ? body.size : undefined;
@@ -47,10 +46,10 @@ async function readFile(sessionId: string, path: string, image: boolean, signal:
     version: body.version as string | undefined, writable: body.writable === true };
 }
 
-/** A line to scroll to and mark (open-in-files.ts); a new `serial` scrolls to it again. */
+/** A new `serial` scrolls to the same line again. */
 type LineTarget = { line: number; serial: number };
 
-/** Scrolls the file to its marked line once per request: not again on a 「刷新文件」 read. */
+/** Not again on a 「刷新文件」 read. */
 function useScrollToMark(mark: RefObject<HTMLElement | null>, serial: number | undefined) {
   useLayoutEffect(() => {
     if (serial !== undefined && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
@@ -59,10 +58,6 @@ function useScrollToMark(mark: RefObject<HTMLElement | null>, serial: number | u
 
 const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
 
-/**
- * Source with line numbers, highlighted when the grammar is known and the code within highlightLimits. A target line is
- * marked by a band behind its text (lines are 18px, the highlighted nodes stay whole) and a bold number.
- */
 function CodeBlock({ code, language, target }: { code: string; language?: CodeLanguage; target?: LineTarget }) {
   const highlight = Boolean(language) && withinHighlightLimits(code);
   const nodes = useHighlightedCode(code, highlight ? language : undefined);
@@ -85,7 +80,7 @@ function CodeBlock({ code, language, target }: { code: string; language?: CodeLa
   </>;
 }
 
-/** Where line `line` (1-based) starts and ends in `text`. */
+/** `line` is 1-based. */
 function lineRange(text: string, line: number): [number, number] {
   let start = 0;
   for (let index = 1; index < line; index++) start = text.indexOf('\n', start) + 1;
@@ -93,7 +88,6 @@ function lineRange(text: string, line: number): [number, number] {
   return [start, end < 0 ? text.length : end];
 }
 
-/** Other text, wrapped; a target line is a <mark> across the column. */
 function PlainText({ text, target }: { text: string; target?: LineTarget }) {
   const mark = useRef<HTMLElement>(null);
   useScrollToMark(mark, target?.serial);
@@ -118,8 +112,8 @@ function ImageView({ name, mime, data, size }: { name: string; mime: string; dat
 }
 
 /**
- * An SVG file as the session's ```svg fences show one (MarkdownDiagram.tsx): sanitised, inline, in the theme's text
- * colour; its source, under the reason, when it cannot be shown.
+ * As the session's ```svg fences (MarkdownDiagram.tsx): sanitised, inline, in the theme's text colour; its source when
+ * it cannot be shown.
  */
 function SvgFile({ name, text, size, language }: { name: string; text: string; size: number; language?: CodeLanguage }) {
   const picture = useSvgPicture(text);
@@ -136,7 +130,6 @@ function SvgFile({ name, text, size, language }: { name: string; text: string; s
 
 type Mode = 'preview' | 'source';
 
-/** A phone's files page header (design client-phone-file-view): back to the tree, and ⋯. */
 function BackIcon() {
   return <svg className="shell-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
     strokeLinejoin="round" aria-hidden="true"><path d="M13.5 8H2.7M6.5 4.5 3 8l3.5 3.5" /></svg>;
@@ -147,7 +140,6 @@ function MoreIcon() {
     aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
 }
 
-/** `onEdit`: the text is editable — its source shows in FileEditor, a rendered preview follows the edit. */
 function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   path: string; text: string; truncated: boolean; size: number; mode: Mode; target?: LineTarget; onEdit?: (text: string) => void;
 }) {
@@ -155,7 +147,7 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   const name = path.split('/').pop() ?? path;
   // A cut-off document is shown as source: rendering half a Markdown or JSON file would mislead.
   const rendered = mode === 'preview' && !truncated;
-  // Up to 256 KB of JSON: formatted once per text, not on each render (e.g. 「插入草稿」's).
+  // Once per text, not on each render: up to 256 KB of JSON.
   const formatted = useMemo(() => kind === 'json' && rendered ? formatJson(text) : undefined, [kind, rendered, text]);
   const language = codeLanguageForPath(path);
   if (kind === 'markdown' && rendered) return <div className="file-view-markdown"><SafeSessionMarkdown text={text} /></div>;
@@ -178,27 +170,19 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
 }
 
 /**
- * A file tab's content: a 28px bar (path, 预览/源码, 保存, 下载, 插入草稿) over the file rendered by its type. A new
- * `revision` reads the file again; the last read stays meanwhile. 「下载」 is the panel's (FileExplorer.tsx), as on the
- * file's row. A whole text file the host may replace is edited in place (file-edit.ts keeps the edit while the tab is
- * away; Ctrl/⌘+S or 「保存」 saves it; a file changed elsewhere offers 重新载入 or 仍然覆盖); any other says why it is
- * read-only.
- *
- * On a phone's files page (`phone`, FileExplorer.tsx; design client-phone-file-view) the file is only read (
- * editing is a computer's or a tablet's), under its own header: 返回 to the tree, its name over its path, and ⋯ (the
- * other view, 下载, 插入到草稿, 复制路径).
+ * The last read stays while a new `revision` is read. A whole text file the host may replace is edited in place
+ * (file-edit.ts keeps the edit while the tab is away); any other says why it is read-only. On a phone the file is only
+ * read.
  */
 export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target, phone }: {
   sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
-  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file, FILELINK2), not `path`. */
+  /** 「插入草稿」 writes the absolute path below this folder (another workspace's file), not `path`. */
   referenceRoot?: string;
-  /** The file's download is being prepared. */
   downloading?: boolean; onDownload: () => void;
-  /** A line to scroll to and mark (「在文件浏览器里打开」, open-in-files.ts). */
   target?: LineTarget;
   /**
-   * A phone's files page: `back` to the tree (返回文件列表); `active` while the panel shows, a back press then stepping out
-   * of the file — but a file a link opened (`linked`) leaves the press to the panel, back to the link.
+   * `active` while the panel shows: a back press then steps out of the file; one a link opened (`linked`) leaves the
+   * press to the panel, back to the link.
    */
   phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
@@ -210,19 +194,16 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   const [mode, setMode] = useState<Mode>(target ? 'source' : 'preview');
   useEffect(() => { if (target) setMode('source'); }, [target?.serial]);
   const [inserted, setInserted] = useState(0);
-  // 重新载入 after a conflict: the edit is dropped and the file read again.
   const [reloads, setReloads] = useState(0);
   const edit = useFileEdit(sessionId, path);
   const dirty = isDirty(edit);
-  /** A phone's 放弃修改 pressed once: the next press drops the edit. */
   const [dropping, setDropping] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     void readFile(sessionId, path, kind === 'image', controller.signal).then(
       value => {
         if (controller.signal.aborted) return;
-        // With the read, in one render: an editable file's edit starts (or an unsaved one stays); a read-only file
-        // drops a clean edit.
+        // In one render with the read. An unsaved edit stays; a read-only file drops a clean one.
         const base = value.kind === 'text' ? editBase(value) : undefined;
         if (base && !('readOnly' in base)) fileEdits.load(sessionId, path, base);
         else if (!isDirty(fileEdits.get(sessionId, path))) fileEdits.discard(sessionId, path);
@@ -243,7 +224,7 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];
   const save = (overwrite = false) => void fileEdits.save(sessionId, path, { overwrite });
   const name = path.split('/').pop() ?? path;
-  // Another workspace's file is its absolute path (FILELINK2's session rule), for 插入草稿 and a phone's 复制路径.
+  // Another workspace's file is named by its absolute path (the session rule for such files).
   const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
   const insert = () => {
     onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
@@ -290,8 +271,7 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         onClick={onDownload}>下载</button>
       <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>
     </div>}
-    {/* A phone only reads, but an edit made wider (a touch screen turned) and left unsaved says so here, to be saved or
-        dropped: never left where nobody sees it (polyforge#318). 放弃 asks once more in place. */}
+    {/* An edit made on a wider screen (a touch screen turned) and left unsaved is never left where nobody sees it. */}
     {phone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
       <span>有在更宽的屏幕上未保存的修改。</span>
       <span className="file-view-conflict-actions">
@@ -322,7 +302,6 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         {loaded?.kind === 'error' && <p className="file-view-note" role="alert">{loaded.message}</p>}
         {edit.text === '' && (phone || mode === 'preview' && switchable)
           ? <p className="file-view-note">{phone ? '此文件为空。' : `此文件为空，切到「${labels[1]}」编辑。`}</p>
-          // A phone only reads the file.
           : <TextView path={path} text={edit.text} truncated={false} mode={mode} target={target}
             onEdit={phone ? undefined : text => fileEdits.edit(sessionId, path, text)}
             size={kind === 'svg' ? new TextEncoder().encode(edit.text).length : loaded?.kind === 'text' ? loaded.size : 0} />}

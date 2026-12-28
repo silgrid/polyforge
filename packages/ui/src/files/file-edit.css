@@ -1,6 +1,5 @@
-/* The file editor (FileEditor.tsx): a transparent textarea over the highlighted text, both in .file-code's metrics. */
-/* The editor fills the file view's body, so a click below the last line still lands in it (at the end), and is as wide
-   as its longest line, so the sticky gutter stays in sight however far the body scrolls sideways. */
+/* It fills the file view's body, so a click below the last line still lands in it, and is as wide as its longest
+   line, so the sticky gutter stays in sight however far the body scrolls sideways. */
 .file-code.file-editor { width: max-content; min-width: 100%; min-height: 100%; }
 .file-editor-surface { position: relative; width: max-content; min-width: 100%; }
 /* One font for the layer, the textarea and the gutter: a pre's default (monospace) would differ from .file-code's. */
@@ -27,19 +26,15 @@
 }
 .file-editor .file-editor-input, .file-editor .file-editor-input:focus-visible { outline: none; }
 .file-editor-input::selection { background: color-mix(in srgb, var(--blue) 28%, transparent); color: transparent; }
-/* Focus: the gutter's edge turns blue and its numbers darker (the textarea draws no outline over the text). */
 .file-editor:focus-within .file-code-gutter { border-inline-end-color: var(--blue); color: var(--dim); }
-/* A window at the phone layout's width keeps 16px text in the editor (no zoom on focus in a touch browser), as the
-   other inputs do; a phone has no editor. */
+/* 16px text at the phone layout's width: a touch browser zooms on focus below it. */
 @media (max-width: 700px) {
   .file-code.file-editor { font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 22px; }
   .file-editor .file-code-line-mark { top: calc(6px + var(--line) * 22px); height: 22px; }
 }
 
-/* A file tab with unsaved edits (FileExplorer.tsx). */
 .file-tab-dirty { flex: none; margin-inline-start: 4px; color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); line-height: 1; }
 
-/* The file view's edit controls (FileView.tsx): the unsaved mark, 保存 and its outcome, the conflict's choices. */
 .file-view-dirty { flex: none; color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 1; }
 .file-view-saved { flex: none; color: var(--muted); }
 .file-view-save { flex: none; min-height: 22px; padding: 0 8px; border: 0; border-radius: var(--r6); background: var(--blue); color: var(--surface);

@@ -1,6 +1,5 @@
 .team-messages:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-/* One row (app-shell.css sets its height): the tabs, 团队's AIHub right after them, 刷新 and × at the right end. The AIHub
-   gives way first; the tabs keep their words. */
+/* The AIHub gives way first; the tabs keep their words. */
 .team-messages > header { gap: 8px; }
 .team-messages :is(h3, p) { margin: 0; }
 .team-messages .team-messages-link { color: var(--blue); }
@@ -21,7 +20,8 @@
   margin-inline-start: -6px; cursor: col-resize; touch-action: none; user-select: none; }
 .team-messages-divider::before { content: ''; width: 3px; height: 24px; border-radius: var(--r4); background: var(--muted); }
 .team-messages-divider:is(:hover, :focus-visible)::before { background: var(--blue); }
-/* SidebarResize's handle (app-shell.css .shell-resize) drawn as this panel's grip: no full-height bar, the focus ring kept. */
+/* SidebarResize's handle (app-shell.css .shell-resize) drawn as this panel's grip: no full-height bar, the focus
+   ring kept. */
 .shell-resize.team-messages-divider::after { content: none; }
 .shell-resize.team-messages-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
 .team-messages-contacts { container-type: inline-size; grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: var(--hair) solid var(--line); }
@@ -36,7 +36,6 @@
 .team-messages-contact-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .team-messages-list + .team-messages-list { border-top: var(--hair) solid var(--line); }
 .team-messages-list h3 { padding: 7px 8px 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-/* A name and its time, under them one line of text and the unread count; each line ends in an ellipsis. */
 .team-messages-row.shell-button { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 1px 6px; width: 100%; min-height: 48px; padding: 5px 8px; border-radius: 0; }
 .team-messages-row.shell-button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .team-messages-row:focus-visible { outline-offset: -2px; }
@@ -128,14 +127,12 @@
 }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
 .team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px; border-top: var(--hair) solid var(--line); }
-/* Over the message box: the reply a session drafts, the message quoted, how many are picked. */
 .team-messages-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 4px 10px; border-radius: var(--r8); background: var(--blue-bg); }
 .team-messages-strip > span[role='status'] { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .team-messages-strip button.team-messages-link { min-height: 26px; padding-inline: 2px; }
 .team-messages-strip-end { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .team-messages-strip > p { flex-basis: 100%; color: var(--red); overflow-wrap: anywhere; }
 .team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; corner-shape: round; animation: team-messages-spin 1s linear infinite; }
-/* A quote is cut at the end of its line. */
 .team-messages-strip[data-one-line] { flex-wrap: nowrap; }
 .team-messages-strip[data-one-line] > span[role='status'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes team-messages-spin { to { transform: rotate(1turn); } }
@@ -168,13 +165,11 @@
 .team-messages-thread-head small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .team-messages .team-messages-danger { color: var(--red); }
 .team-messages-thread-actions { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
-/* 建群's member list; the dialog itself is ui/Dialog. The legend reads as a field label. */
 .team-messages-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .team-messages-dialog legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .team-messages-dialog ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .team-messages-dialog li label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .team-messages-dialog li + li { border-top: var(--hair) solid var(--line); }
-/* 「成员」 of a group: who is in it, each with 「移出」 at the end of its line. */
 .team-messages-members h3 { margin: 0 0 4px; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .team-messages-members li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .team-messages-members li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -182,7 +177,6 @@
 .team-messages-members li > button { margin-inline-start: auto; }
 .team-messages-hint { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-removal-error { margin-top: 8px; }
-/* The reminders of one kind: its count and latest time, opened its tickets and reasons. */
 .team-messages-card { border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }
 .team-messages-card + .team-messages-card { margin-top: 10px; }
 .team-messages-card summary { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 10px; }

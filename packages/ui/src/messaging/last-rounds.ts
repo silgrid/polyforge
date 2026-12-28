@@ -1,9 +1,9 @@
 import type { AgentIndex, AgentRoundGroup } from '@polyforge/contract';
 
 /**
- * An answer as the page shows it: an AIHub that did not answer this time stands with the rows and counts it last gave this
- * page. `wanted`: how many rows of a group were asked for; undefined keeps those shown, as a closed tab does, and 0, a
- * folded group, keeps that AIHub's own for when it opens again.
+ * An AIHub that did not answer this time stands with the rows and counts it last gave. `wanted`: how many rows of a
+ * group were asked for; undefined (a closed tab) keeps those shown, 0 (a folded group) keeps that AIHub's own for when
+ * it opens again.
  */
 export function withLastRounds(next: AgentIndex, before: AgentIndex | undefined, wanted: (group: AgentRoundGroup) => number | undefined): AgentIndex {
   const silent = before?.hubs.filter(({ profile }) => next.missing.some(row => row.profile === profile)) ?? [];

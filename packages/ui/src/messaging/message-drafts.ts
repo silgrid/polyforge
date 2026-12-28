@@ -1,4 +1,3 @@
-// The replies sessions of this host draft for the owner's chats: their list, and handing a chat's messages to a session.
 import { useCallback, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { MessageDraft } from '@polyforge/contract/host';
@@ -11,24 +10,23 @@ const endpoint = '/api/message-drafts';
 const write = (path: string, body: unknown = {}) =>
   hostJson(path, { method: 'POST', body, signal: new AbortController().signal, timeoutMs: 30_000 }) as Promise<{ draft: MessageDraft }>;
 
-/** The messages of one chat a session is to answer, each under the name its writer goes by; the owner's own are 我. `images`: their IDs, the deleted ones left out. */
+/** `images`: their IDs, the deleted ones left out. */
 export type AskedMessages = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name'> & { messages: { id: string; from: string; text: string; images?: string[] }[] };
-/** 「@AI」: the shell has the session picked at `anchor`. `onMore`: the owner first picks more messages. */
+/** `onMore`: the owner first picks more messages. */
 export type ChatAsk = { anchor: HTMLElement; asked: AskedMessages; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
 
 export const askForDraft = async (asked: AskedMessages, session: string, note: string) => (await write(endpoint, { ...asked, session, note })).draft;
-/** 「停止」 or 「不要了」; one whose session does not stop is refused and stays as it is. */
+/** A session that does not stop refuses it, and the draft stays as it is. */
 export const endDraft = async (id: string) => (await write(`${endpoint}/${encodeURIComponent(id)}/done`)).draft;
 
 export const waits = ({ state }: MessageDraft) => state !== 'sent' && state !== 'done';
 
-// Which drafts stay out of the message box is this device's to remember, as the box's words are.
+// This device remembers it, as it does the box's words.
 const asideKey = 'polyforge.drafts-aside';
 function storedAside(): ReadonlySet<string> {
   try { return new Set(globalThis.localStorage?.getItem(asideKey)?.split(' ')); } catch { return new Set(); }
 }
 
-/** The drafts, read at once and again with every change the host tells of; none while not `enabled`. */
 export function useMessageDrafts(enabled: boolean) {
   const [drafts, setDrafts] = useState<MessageDraft[]>([]);
   const [error, setError] = useState<string>();
@@ -48,7 +46,7 @@ export function useMessageDrafts(enabled: boolean) {
     }
   }, [again]);
   return { drafts, error, aside,
-    /** One as it stands after what the owner did; a chat has one that waits. */
+    /** A chat has one draft that waits. */
     put: useCallback((draft: MessageDraft) => setDrafts(current => [draft, ...current.filter(row => row.id !== draft.id &&
       !(waits(draft) && waits(row) && row.profile === draft.profile && row.conversation === draft.conversation))]), []),
     /** Never put into the box by itself again: the owner cleared it, sent it or did not want it. */

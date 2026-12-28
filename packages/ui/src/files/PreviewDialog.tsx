@@ -1,11 +1,5 @@
-// 「端口」: the ports a dev server listens on
-// inside the host (packages/files/src/preview.ts, GET /api/preview/ports), each with its command, folder and who
-// started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」, opens a small popover above
-// it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
-// the address — the host's preview origin's when it names one; without one a row opens a page of its own.
-// On a phone (the drawer's 「端口」, the same icon and count) the same list is a dialog and a row opens a page of its own.
-// The ports the system handed out are folded into 「其他 N 个」, and the count leaves them out.
-// The list is read again every 5 s while it is open; the button's count every 30 s while the page is shown.
+// 「端口」: the ports a dev server listens on inside the host (packages/files/src/preview.ts), a popover on a desktop and a
+// dialog on a phone.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostJson } from '@polyforge/ui/kit/browser';
@@ -21,7 +15,7 @@ const idleMs = 30_000;
 const systemPorts = 32_768;
 const chosenCount = (ports?: PreviewPort[]) => ports?.filter(row => row.port < systemPorts).length;
 
-/** The host's port list, read at once and then every `everyMs` while the page is shown (none: once); `off`: not read. */
+/** Read at once, then every `everyMs` while the page is shown (none: once). */
 function usePorts(everyMs?: number, off = false) {
   const [read, setRead] = useState<Read>({ loading: true });
   const current = useRef<AbortController>(undefined);
@@ -59,7 +53,6 @@ function useReportedOrigin(origin: string | null | undefined, onOrigin?: OnOrigi
   }, [origin, onOrigin]);
 }
 
-/** Who started a port, in the page's words: the session's title, 终端, the work item; nothing when unknown. */
 export function ownerLabel(owner: PortOwner | null, sessionTitle: (id: string) => string | undefined): string | undefined {
   if (!owner) return undefined;
   if (owner.kind === 'terminal') return '终端';
@@ -71,8 +64,8 @@ const hint = <>开发服务器要以 <code>/preview/端口/</code> 为 base 启�
   与主机服务同一用户的端口。</>;
 
 /**
- * The list itself: the rows, or why there are none. `onOpen` opens a row in a 网页 tab; without it a row is a link.
- * `origin`: the host's preview origin, where a row's page opens and whose address is copied (none: this page's).
+ * `onOpen` opens a row in a 网页 tab; without it a row is a link. `origin`: the host's preview origin (none: this
+ * page's).
  */
 function PortRows({ read, sessionTitle, onOpen, origin }: {
   read: Read; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void; origin?: string | null;
@@ -110,12 +103,10 @@ function PortRows({ read, sessionTitle, onOpen, origin }: {
   </>;
 }
 
-/** 「ⓘ」: how a dev server serves under the host, folded away (ui-audit P-B1). */
 function Help() {
   return <details className="preview-help"><summary aria-label="端口说明" title="端口说明">ⓘ</summary><p className="muted">{hint}</p></details>;
 }
 
-/** The phone's 「端口」 (the drawer): a dialog; a row opens a page of its own. */
 export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; sessionTitle: (id: string) => string | undefined }) {
   const read = usePorts(openMs);
   return <Dialog title="端口" onClose={onClose} className="preview-dialog"
@@ -125,12 +116,10 @@ export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; 
   </Dialog>;
 }
 
-/** The count of the listening ports the user chose, on the 端口 icon's corner (none while it is not known or zero). */
 function Count({ count }: { count?: number }) {
   return count ? <span className="shell-preview-count" aria-hidden="true">{count}</span> : null;
 }
 
-/** The phone drawer's 端口: the desktop's icon and count; it opens the dialog through `onClick`. */
 export function PortsButton({ disabled, onClick, onOrigin, icon }: { disabled: boolean; onClick: () => void; onOrigin?: OnOrigin; icon: ReactNode }) {
   const read = usePorts(idleMs, disabled);
   const count = chosenCount(read.ports);
@@ -141,9 +130,7 @@ export function PortsButton({ disabled, onClick, onOrigin, icon }: { disabled: b
 }
 
 /**
- * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row
- * in a 网页 tab; without it (a host that names no preview origin) a row opens a page of its own (the Mac app's preview
- * window).
+ * Without `onOpen` (a host that names no preview origin) a row opens a page of its own (the Mac app's preview window).
  */
 export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }: {
   disabled: boolean; sessionTitle: (id: string) => string | undefined; onOpen?: (port: number) => void;
@@ -158,7 +145,6 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }:
   const origin = disabled ? undefined : read.origin;
   useReportedOrigin(origin, onOrigin);
 
-  /** Above the button, its left edge on the button's, inside the window. */
   function place() {
     const button = trigger.current?.getBoundingClientRect();
     const element = popup.current;
@@ -169,7 +155,7 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }:
   }
   useLayoutEffect(() => { if (open) place(); });
 
-  // As the version popover: closes on Esc, a press or focus outside, and the window losing focus (an iframe among them).
+  // The window losing focus counts as well: an iframe took it.
   useEffect(() => {
     if (!open) return;
     const element = popup.current;

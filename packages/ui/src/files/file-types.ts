@@ -1,8 +1,7 @@
-// How the files panel shows a file, decided by its name only (the host sends text or image bytes, nothing else).
+// Decided by the name only: the host sends text or image bytes, nothing else.
 import { codeLanguageForPath } from '../kit/code-highlight.ts';
 
 type FileKind = 'markdown' | 'json' | 'image' | 'svg' | 'code' | 'text';
-/** The tree's and tabs' monochrome icon for a file. */
 export type FileIconName = 'file' | 'markdown' | 'code' | 'json' | 'image' | 'config';
 
 const imageExtensions = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
@@ -39,8 +38,8 @@ export function fileIcon(path: string): FileIconName {
 }
 
 /**
- * JSON re-indented by two spaces, token by token, so every literal keeps its original text (a large integer or
- * `1.0` stays as written; JSON.stringify would change them). Undefined when the text is not valid JSON.
+ * Token by token, so every literal keeps its original text (JSON.stringify would change a large integer or `1.0`).
+ * Undefined when the text is not valid JSON.
  */
 export function formatJson(text: string): string | undefined {
   try { JSON.parse(text); } catch { return undefined; }
@@ -55,7 +54,6 @@ export function formatJson(text: string): string | undefined {
       out += text.slice(index, end + 1);
       index = end;
     } else if (character === '{' || character === '[') {
-      // An empty object or array stays on one line.
       let next = index + 1;
       while (/\s/.test(text[next])) next++;
       if (text[next] === (character === '{' ? '}' : ']')) {

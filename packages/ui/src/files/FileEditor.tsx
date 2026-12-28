@@ -8,9 +8,8 @@ import '../kit/code-highlight.css';
 import './file-edit.css';
 
 /**
- * Applies a change through the browser's own editing (execCommand insertText), so it is one step of the textarea's
- * native undo stack and fires the input event React listens to; where the browser refuses, setRangeText and an input
- * event (that step then has no undo).
+ * Through the browser's own editing (execCommand), so it is one step of the native undo stack and fires the input event
+ * React listens to; where the browser refuses, setRangeText (that step then has no undo).
  */
 function replace(textarea: HTMLTextAreaElement, change: Replacement) {
   textarea.setSelectionRange(change.from, change.to);
@@ -26,14 +25,10 @@ function replace(textarea: HTMLTextAreaElement, change: Replacement) {
 const numbers = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => from + index).join('\n');
 
 /**
- * The files panel's text editor: a transparent textarea over the highlighted
- * text in the same metrics (pi-web FileEditorOverlay), so caret and selection sit on the highlighted glyphs, beside a
- * line-number gutter. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the
- * text, so it never scrolls by itself. Undo and redo are the browser's own (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z, Ctrl+Y). Tab and
- * Shift+Tab indent by the file's own step (indentUnit); Enter keeps the line's indentation; Esc then Tab leaves the
- * editor (and a second Esc reaches the panel). Saving is the file view's (Ctrl/⌘+S, 「保存」). A `target` line
- * (「在文件浏览器里打开」) is marked as the read-only view marks it — a band behind the text, its number bold — and
- * scrolled to once per request.
+ * A transparent textarea over the highlighted text in the same metrics, so caret and selection sit on the highlighted
+ * glyphs. Lines do not wrap; the file view's body scrolls both ways and the textarea is as large as the text, so it
+ * never scrolls by itself. Esc then Tab leaves the editor (Tab alone indents). A `target` line is marked as the
+ * read-only view marks it and scrolled to once per request.
  */
 export function FileEditor({ path, value, onChange, target }: {
   path: string; value: string; onChange: (text: string) => void; target?: { line: number; serial: number };
@@ -52,8 +47,7 @@ export function FileEditor({ path, value, onChange, target }: {
     if (target && mark.current) scrollIntoContainer(mark.current, '.file-view-body');
   }, [target?.serial]);
   // The browser brings the focused field and the caret into view as though the body's left edge were free, and the
-  // sticky numbers cover it: the body's scroll padding is their width, kept as it changes (digits, text size). Without it
-  // a focus scrolled the first columns under the numbers, and Home on a line scrolled sideways put its start there.
+  // sticky numbers cover it: the body's scroll padding is their width, kept as it changes (digits, text size).
   const gutter = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => {
     const numbers = gutter.current!;
