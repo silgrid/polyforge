@@ -1,5 +1,6 @@
 import { attachClaude } from '../frame/index.ts';
 import { openClaude } from '../driver.ts';
+import { signalGroup } from '@polyforge/kernel';
 import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '@polyforge/contract';
 import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
@@ -50,7 +51,9 @@ export function probeClaudeMcp(executable: string, args: string[], cwd: string, 
 function probeClaude<T>(executable: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, read: (reply: unknown) => T | null | undefined,
   subtype = 'initialize', timeoutMs = 5000): Promise<T | null> {
   return new Promise(resolve => {
-    const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, true);
+    // Claude Code leaves behind an MCP server that outlives its stdin, so this question runs in a group of its own.
+    const grouped = subtype === 'mcp_status';
+    const child = openClaude(executable, ['--no-session-persistence', '--permission-prompts', 'none', ...args], cwd, env, !grouped);
     let bytes = 0;
     let done = false;
     const id = 'workstation-catalog';
@@ -59,8 +62,8 @@ function probeClaude<T>(executable: string, args: string[], cwd: string, env: No
       done = true;
       clearTimeout(timer);
       frames.closeInput();
-      const kill = setTimeout(() => child.kill('SIGKILL'), 1000).unref();
-      child.once('close', () => clearTimeout(kill));
+      const kill = setTimeout(() => grouped ? signalGroup(child, 'SIGKILL', true) : child.kill('SIGKILL'), 1000).unref();
+      if (!grouped) child.once('close', () => clearTimeout(kill));
       resolve(catalog);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);

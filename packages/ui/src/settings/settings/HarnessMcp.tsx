@@ -24,6 +24,7 @@ const stateLabels: Record<McpState, { label: string; tone?: BadgeTone }> = {
 };
 const serversOf = (value: unknown) => (value as { servers: McpServer[] }).servers;
 const required = (what: string) => (value: string) => value.trim() ? undefined : `请输入${what}。`;
+const urlProblem = (value: string) => /^https?:\/\//i.test(value.trim()) ? undefined : '网址要以 http:// 或 https:// 开头';
 
 function NewServerFields() {
   const { draft } = useInlineGroup<NewServer>();
@@ -31,7 +32,7 @@ function NewServerFields() {
   return <>
     <GroupField name="name" label="名称" mono validate={required('名称')} placeholder="docs" />
     <GroupSelect name="kind" label="类型" options={[{ value: 'url', label: '网址' }, { value: 'command', label: '命令' }]} />
-    <GroupField key={draft.kind} name="target" label={web ? '网址' : '命令'} mono validate={required(web ? '网址' : '命令')}
+    <GroupField key={draft.kind} name="target" label={web ? '网址' : '命令'} mono validate={web ? urlProblem : required('命令')}
       placeholder={web ? 'https://example.com/mcp' : 'npx -y @scope/server'} />
     <div className="pf-mcp-secrets" onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation(); }}>
       <GroupField name="secrets" label="密钥（可不填，每行一个）" multiline mono
@@ -56,8 +57,12 @@ export function HarnessMcp({ harness, active, disabled }: { harness: 'pi' | 'cla
   async function check() {
     const turn = ++latest.current;
     setChecked(({ servers }) => ({ busy: true, servers }));
-    const next = await post({ action: 'check' }).then(data => ({ servers: data.servers as CheckedServer[] }), error => ({ servers: [], error: errorText(error) }));
-    if (turn === latest.current) setChecked({ busy: false, ...next });
+    try {
+      const servers = (await post({ action: 'check' })).servers as CheckedServer[];
+      if (turn !== latest.current) return;
+      setLoad({ snapshot: servers });
+      setChecked({ busy: false, servers });
+    } catch (error) { if (turn === latest.current) setChecked({ busy: false, servers: [], error: errorText(error) }); }
   }
   useEffect(() => { if (active && !phone) void check(); }, [active, phone]);
   async function remove(name: string) {

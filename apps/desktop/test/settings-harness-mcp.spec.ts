@@ -77,8 +77,10 @@ test('each harness lists its own servers at once and their states when they come
 
   const checks = fixture.checks();
   fixture.lists.claude![0]!.state = 'connected';
+  fixture.lists.claude!.push({ name: 'terminal', address: 'localhost:3001', state: 'connected' });
   await section(page).getByRole('button', { name: '重新检查', exact: true }).click();
   await expect(row(page, 'search').getByText('已连接', { exact: true })).toBeVisible();
+  await expect(row(page, 'terminal')).toContainText('localhost:3001');
   expect(fixture.checks()).toBe(checks + 1);
   await expect(section(page)).not.toContainText('没连上的');
 });
@@ -97,6 +99,11 @@ test('a server is added by its URL or its command with secrets one per line, nev
   await expect(form).toContainText('已有 docs，要先删掉它再加。');
   expect(fixture.calls.some(([, body]) => (body as { action?: string } | null)?.action === 'add')).toBe(false);
   await form.getByLabel('名称', { exact: true }).fill('web');
+  await form.getByLabel('网址', { exact: true }).fill('new.example.test/mcp');
+  await form.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(form).toContainText('网址要以 http:// 或 https:// 开头');
+  expect(fixture.calls.some(([, body]) => (body as { action?: string } | null)?.action === 'add')).toBe(false);
+  await form.getByLabel('网址', { exact: true }).fill('https://new.example.test/mcp');
   const secrets = form.getByLabel('密钥（可不填，每行一个）', { exact: true });
   await secrets.pressSequentially('Authorization: Bearer x');
   await secrets.press('Enter');

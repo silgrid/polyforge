@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { later } from './teardown.ts';
 
-const cli = (harness: 'pi' | 'claude') => `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+const cli = (harness: 'pi' | 'claude') => `import { spawn } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 const home = process.env.HOME, args = process.argv.slice(2), claude = ${harness === 'claude'};
 const config = home + (claude ? '/.claude.json' : '/.pi/agent/mcp.json');
@@ -16,6 +17,11 @@ const save = () => writeFileSync(config, JSON.stringify({ ...read(config), mcpSe
 const refuse = text => { process.stderr.write(text + '\\n'); process.exit(1); };
 if (args[0] !== 'mcp') {
   log(call);
+  if (states.leaves) {
+    const server = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    server.unref();
+    log({ server: server.pid });
+  }
   let asked = 0;
   createInterface({ input: process.stdin }).on('line', line => {
     const { request_id, request } = JSON.parse(line);
@@ -47,7 +53,7 @@ if (args[0] !== 'mcp') {
 }
 `;
 
-type Call = { harness?: string; args?: string[]; input?: unknown; configDir?: string | null; token?: string | null; asked?: string };
+type Call = { harness?: string; args?: string[]; input?: unknown; configDir?: string | null; token?: string | null; asked?: string; server?: number };
 
 export function mcpHome(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'pf-harness-mcp-'));
@@ -72,7 +78,7 @@ export function mcpHome(t: TestContext) {
     root, home, state, binaries,
     servers: (harness: 'pi' | 'claude', mcpServers: Record<string, unknown>) =>
       writeFileSync(join(home, harness === 'pi' ? '.pi/agent/mcp.json' : '.claude.json'), JSON.stringify({ mcpServers })),
-    states: (states: { pi?: Record<string, string>; claude?: Record<string, string>; pendingFor?: number }) =>
+    states: (states: { pi?: Record<string, string>; claude?: Record<string, string>; pendingFor?: number; leaves?: boolean }) =>
       writeFileSync(join(home, 'states.json'), JSON.stringify(states)),
     calls: (): Call[] => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
   };

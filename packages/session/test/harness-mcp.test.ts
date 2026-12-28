@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { mcpHome } from '../../../test/fixtures/harness-mcp.mts';
+import { later } from '../../../test/fixtures/teardown.ts';
 import { createHarnessMcp } from '../src/harness/mcp.ts';
 import { saveAccounts } from '../src/harness/account/saved.ts';
 
@@ -11,7 +12,7 @@ const T = { timeout: 30_000 };
 const mcpOf = (h: ReturnType<typeof mcpHome>) => createHarnessMcp({ state: h.state, executable: harness => h.binaries[harness], piEnv: () => ({ OWN_TOKEN: 'own' }) });
 const names = { default: '默认账号', b: '第二个' };
 
-test('the list holds names and addresses alone: a host name, or the program and its first plain argument', T, t => {
+test('the list holds names and addresses alone: a host and its port, or the program and its first argument unless an option may take it', T, t => {
   const h = mcpHome(t);
   const mcp = mcpOf(h);
   for (const harness of ['pi', 'claude'] as const) {
@@ -20,10 +21,13 @@ test('the list holds names and addresses alone: a host name, or the program and 
       docs: { type: 'http', url: 'https://user:S-USER@docs.example.test/mcp/S-PATH?api_key=S-QUERY', headers: { Authorization: 'Bearer S-HEADER' } },
       files: { command: '/usr/local/bin/npx', args: ['-y', '@scope/server', '--token', 'S-ARG'], env: { TOKEN: 'S-ENV' } },
       bare: { command: 'server' },
+      local: { url: 'http://localhost:3001/mcp' },
+      key: { command: 'my-mcp-server', args: ['--api-key', 'S-VALUE'] },
+      from: { command: 'uvx', args: ['--from', 'git+https://S-GIT@example.test/o/r', 'srv'] },
     });
     const list = mcp.read(harness);
     assert.deepEqual(list, { servers: [{ name: 'docs', address: 'docs.example.test' }, { name: 'files', address: 'npx @scope/server' },
-      { name: 'bare', address: 'server' }] });
+      { name: 'bare', address: 'server' }, { name: 'local', address: 'localhost:3001' }, { name: 'key', address: 'my-mcp-server' }, { name: 'from', address: 'uvx' }] });
     assert.doesNotMatch(JSON.stringify(list), /S-/);
   }
   assert.deepEqual(h.calls(), []);
@@ -121,4 +125,17 @@ test('with no server there is nothing to start', T, async t => {
   const h = mcpHome(t);
   for (const harness of ['pi', 'claude'] as const) assert.deepEqual(await mcpOf(h).check(harness), { servers: [] });
   assert.deepEqual(h.calls(), []);
+});
+
+test('a server that outlives Claude Code goes with the check that started it', { timeout: 30_000 }, async t => {
+  const h = mcpHome(t);
+  h.servers('claude', { stays: { command: 'stays' } });
+  h.states({ claude: { stays: 'connected' }, leaves: true });
+  await mcpOf(h).check('claude');
+  const { server } = h.calls().find(call => call.server)!;
+  later(t, () => { try { process.kill(server!, 'SIGKILL'); } catch {} });
+  const alive = () => { try { process.kill(server!, 0); return true; } catch { return false; } };
+  assert.equal(alive(), true);
+  for (const end = Date.now() + 10_000; alive() && Date.now() < end;) await delay(50);
+  assert.equal(alive(), false);
 });

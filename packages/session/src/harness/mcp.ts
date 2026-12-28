@@ -18,9 +18,11 @@ const states: Record<string, McpState> = { connected: 'connected', 'needs-auth':
 
 function addressOf(value: unknown): string {
   const server = object(value);
-  if (typeof server?.url === 'string') return URL.parse(server.url)?.hostname ?? '';
+  if (typeof server?.url === 'string') return URL.parse(server.url)?.host ?? '';
   const args = Array.isArray(server?.args) ? server.args as string[] : [];
-  return [basename(String(server?.command ?? '')), args.find(arg => !arg.startsWith('-'))].filter(Boolean).join(' ');
+  const plain = args.findIndex(arg => !arg.startsWith('-'));
+  const optionValue = args[plain - 1]?.startsWith('--');
+  return [basename(String(server?.command ?? '')), optionValue ? undefined : args[plain]].filter(Boolean).join(' ');
 }
 
 function secretPairs(text: string, separator: ':' | '='): [string, string][] {
@@ -85,11 +87,10 @@ export function createHarnessMcp({ state, executable, piEnv }: {
   }
 
   async function check(harness: McpHarness): Promise<{ servers: (McpServer & { state: McpState; signIn?: string })[] }> {
-    const { servers } = read(harness);
-    if (!servers.length) return { servers: [] };
+    if (!read(harness).servers.length) return { servers: [] };
     const { rows, signIn } = await reported(harness);
     const said = new Map((rows as { name: string; status?: string; state?: string }[]).map(row => [row.name, states[row.status ?? row.state ?? '']]));
-    return { servers: servers.map(server => {
+    return { servers: read(harness).servers.map(server => {
       const state = said.get(server.name) ?? 'failed';
       return { ...server, state, ...(state === 'sign-in' && { signIn: signIn(server.name) }) };
     }) };
