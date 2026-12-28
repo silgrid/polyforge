@@ -1,4 +1,3 @@
-// A harness signed in with a quota, for the page's tests at a desktop's and a phone's size: what the host would answer.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { AccountEntry, AccountQuota, HarnessQuota, QuotaMeter } from '@polyforge/contract';
@@ -15,7 +14,7 @@ export const long: QuotaMeter[] = ['Gemini Models', 'Claude and GPT models'].fla
   { type: 'limit' as const, id: `${index}-5h`, label: `${group} 5 小时`, ...(index ? {} : { usedPercent: 42, resetsAt: at(25, 12, 45) }) },
 ]);
 
-/** Answers for `harness` as its host does; `quota` is what it keeps, `posts` what the page asked it. */
+/** `quota` is what the host keeps, `posts` what the page asked it. */
 export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', quota: HarnessQuota) {
   const host = { quota, signedIn: true, account: undefined as Partial<AccountEntry> | undefined, reads: 0, posts: [] as unknown[],
     post: undefined as ((body: Record<string, unknown>) => Promise<HarnessQuota>) | undefined };
@@ -36,7 +35,7 @@ export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', 
   return host;
 }
 
-/** A window's row or a balance's, by its label: the text of its parts. */
+/** By its label: the row of a window or a balance. */
 export const meter = (account: Locator, label: string) => account.getByRole('group', { name: label, exact: true });
 
 /** Nothing of the account is cut off or reaches past it, and no two parts of a row overlap. */

@@ -61,7 +61,7 @@ test('the next message to send is the first not sent, once every one before it r
 test('each row says where its message stands', { timeout: 5_000 }, () => {
   const now: QueueContext = { ...running, offline: false };
   const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
-  // A steer the turn took, and a message waiting for the turn's end as it should: no words.
+  // Neither a steer the turn took nor a message waiting for the turn's end as it should needs words.
   assert.equal(line([queued('a', 'delivered')], 0), '');
   assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '');
   assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0), '');
@@ -80,7 +80,7 @@ test('撤销 and 编辑 take back the message as the queue holds it at the press
   assert.equal(takeBack([held], 'a'), held);
   assert.equal(takeBack([queued('a', 'failed')], 'a')?.state, 'failed');
   assert.equal(takeBack([queued('a', 'unknown')], 'a')?.state, 'unknown');
-  // The send started (or the host took it) since the row was drawn: nothing to take back.
+  // The send started since the row was drawn: nothing to take back.
   assert.equal(takeBack([queued('a', 'sending')], 'a'), undefined);
   assert.equal(takeBack([queued('a', 'delivered')], 'a'), undefined);
   assert.equal(takeBack([], 'a'), undefined);

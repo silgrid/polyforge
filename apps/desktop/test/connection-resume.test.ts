@@ -1,7 +1,5 @@
 // carries: packages/ui/src/session/connection/index.ts packages/ui/src/kit/browser/page-stream.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts apps/station/src/event-stream.ts packages/session/src/host.ts apps/station/src/request-ids.ts
-// The page's connection to a real host service through a proxy that can cut it: a watch that lost its stream catches up
-// with exactly the events it missed, and a send whose answer was lost after the host ran it goes again with its request
-// ID without a second message.
+// The page against a real host service through a proxy that can cut it.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
@@ -43,7 +41,7 @@ function heldTurns() {
   return { adapter, turn };
 }
 
-/** A proxy in front of the station: `cut` drops every connection; `loseAnswer` lets the next matching request run, then drops its answer. */
+/** `cut` drops every connection; `loseAnswer` lets the next matching request run, then drops its answer. */
 async function cuttingProxy(t: TestContext, upstream: () => number) {
   const sockets = new Set<Socket>();
   const log: { method: string; url: string; replayed: boolean }[] = [];
@@ -104,7 +102,7 @@ async function fixture(t: TestContext) {
     await rm(root, { recursive: true, force: true });
   });
 
-  // A session made before the page connects, so its list holds it.
+  // Made before the page connects, so that its list holds it.
   const login = await fetch(`${origin}/api/web-auth`, { method: 'POST', headers: { 'content-type': 'application/json', origin },
     body: JSON.stringify({ password }) });
   const cookie = login.headers.get('set-cookie')!.split(';', 1)[0];
@@ -115,7 +113,7 @@ async function fixture(t: TestContext) {
   assert.ok(connected.ok, JSON.stringify(connected));
   const key = (connected.value as { key: string }).key;
 
-  /** The view's packets from `from` on, once `until` accepts the newest; the station, the proxy and the page share this process. */
+  /** The view's packets from `from` on, once `until` accepts the newest. */
   async function packetsUntil(from: number, until: (packet: EventPacket) => boolean) {
     for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
       const seen = packets.slice(from);
@@ -163,7 +161,7 @@ test('a watch whose stream was cut mid-reply catches up with exactly what it mis
   assert.deepEqual(after[0], { watch: 'view', event: { type: 'connected', running: true, resumed: true, resumable: true } });
   assert.deepEqual(texts(f.packets), ['a', 'b', 'c', 'd'], 'every delta once, in order');
   assert.ok(!after.some(packet => packet.event.type === 'lost'));
-  // Catching up read no history: only the new stream and its watch went to the host.
+  // Catching up read no history.
   assert.deepEqual(f.proxy.log.slice(reads).map(row => `${row.method} ${row.url.replace(/[a-f0-9-]{36}/g, '<id>')}`).filter(row => !row.includes('/lease')),
     ['GET /api/stream', 'POST /api/stream/<id>/watch']);
 });
@@ -177,7 +175,7 @@ test('a send whose answer was lost after the host ran it is AnswerLost; sent aga
   const lost = await f.ws.call('send', { ...view, text: 'only once', requestId: 'send-1' });
   assert.ok(!lost.ok && lost.outcome === 'unknown' && lost.answerLost, JSON.stringify(lost));
   assert.deepEqual(await f.userMessages(), ['only once'], 'the host ran it');
-  // The page saw its stream drop too (the proxy cut that connection); it watches again, then sends again.
+  // The proxy cut the page's stream too: it watches again, then sends again.
   if (f.packets.at(-1)?.event.type === 'lost') {
     await f.ws.call('watch', { ...view, resume: true });
     await f.packetsUntil(0, packet => packet.event.type === 'connected' && packet !== f.packets[0]);

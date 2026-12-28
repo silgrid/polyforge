@@ -8,7 +8,7 @@ import { conditionText } from '@polyforge/ui/host/git-identity';
 import { createGitIdentity } from '@polyforge/host/station';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
-  // a real git with a temporary HOME: nothing reads the machine's own ~/.gitconfig
+  // A temporary HOME: nothing reads the machine's own ~/.gitconfig.
   const home = await mkdtemp(join(tmpdir(), 'pf-git-identity-client-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   await writeFile(join(home, '.gitconfig'), '[user]\n\tname = Owner\n\temail = o@example.com\n'
@@ -31,7 +31,6 @@ test('the page reads what the real route answers for the owner sample, field by 
   ]);
   assert.equal(status.git.state, 'ready');
   assert.equal(status.file, '~/.gitconfig');
-  // the managed include files live under the config directory the service was given, named absolutely
   assert.equal(status.managedDir, join(home, '.config/polyforge/git-identity') + '/');
 });
 

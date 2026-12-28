@@ -1,7 +1,6 @@
 // carries: packages/ui/src/kit/request-links.ts, apps/desktop/src/renderer/connection-bar-state.ts, packages/ui/src/kit/browser/page-stream.ts, packages/ui/src/kit/page-debug.ts
-// A mobile link drops and comes back often: the page's short requests share one way back (an answer to any of them
-// clears them all), the bar waits longer while only short requests stall, a quiet stream ends when the page comes
-// back, and the 调试 copy keeps a log of the outages.
+// A mobile link drops and comes back often: the page's short requests share one way back (an answer to any of them clears
+// them all), and the bar waits longer while only short requests stall.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
@@ -11,7 +10,7 @@ import { PageStream, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
 import type { PageClient } from '@polyforge/contract';
 
-/** Timers the test runs by hand: `run()` fires the earliest one. */
+/** `run()` fires the earliest one. */
 function manualTimers() {
   const due: { run: () => void; ms: number }[] = [];
   return {

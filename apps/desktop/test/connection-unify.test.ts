@@ -1,6 +1,5 @@
 // carries: packages/ui/src/kit/connection-status.ts, packages/ui/src/kit/host-login.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
-// A lost connection is said once, by the page's connection bar: a read that got no answer (no connection, its own time
-// running out, a proxy that could not reach the host) reports to it and tells the place that read to say nothing
+// A read that got no answer reports to the page's connection bar and tells the place that read to say nothing
 // (connectionLost); a refusal the host answered, a lost login and a write whose outcome is unknown stay in place.
 import assert from 'node:assert/strict';
 import test, { afterEach } from 'node:test';
@@ -19,7 +18,6 @@ const failure = async (promise: Promise<unknown>) => {
   try { await promise; } catch (error) { return error; }
   assert.fail('expected a failure');
 };
-/** A link that records what it heard. */
 const recording = () => {
   const heard: string[] = [];
   return { heard, link: { down: (detail?: string) => { heard.push(`down ${detail ?? ''}`); }, up: () => { heard.push('up'); } } };
@@ -102,7 +100,7 @@ test('connectionLost: the transport\'s no answer and timeout; never a refusal, a
   }
 });
 
-/** A workstation on a host that answers the connect, then never answers until the request's signal aborts. */
+/** Answers the connect, then never until the request's signal aborts. */
 async function connectedThenSilent() {
   let silent = false;
   const replies: unknown[] = [{ enabled: false, authenticated: true }, { sessions: [], defaultCwd: '/workspace' },
@@ -130,7 +128,6 @@ test('a read whose time ran out reaches the page as no answer (unavailable), as 
 test('the side panel\'s lists that got no answer say nothing of their own: the failure is the connection bar\'s', { timeout: 10_000 }, async () => {
   const api = new PageTransport('https://station.test', true, (async () => { throw new TypeError('fetch failed'); }) as typeof globalThis.fetch);
   assert.ok(await failure(api.jobs()) instanceof HostUnavailable);
-  // The host's own refusal is still the list's reason.
   const refusing = new PageTransport('https://station.test', true, (async () => Response.json({ error: 'pf 不可用' }, { status: 500 })) as typeof globalThis.fetch);
   assert.deepEqual(await refusing.jobs(), { cards: null, error: '无法读取工单列表，请检查连接。', failures: [] });
   api.close();

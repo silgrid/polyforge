@@ -1,6 +1,6 @@
-// A passing test's pictures, a page or an element shot into the test's own output directory, are for a reader: nothing
-// asserts on them, so they are taken only with CLIENT_SHOTS=1 (playwright.config.ts). A shot the test reads (no path), one
-// into a directory a spec's own *_SHOTS variable names, and Playwright's own of a failure are taken always.
+// A passing test's pictures are for a reader: nothing asserts on them, so they are taken only with CLIENT_SHOTS=1. A shot
+// the test reads (no path), one into a directory a spec's own *_SHOTS variable names, and Playwright's own of a failure are
+// taken always.
 import { basename } from 'node:path';
 import { chromium, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';

@@ -128,10 +128,9 @@ test('a development client reads only the dev channel and compares minClient by 
   assert.ok(r);
   assert.deepEqual(r.channel, pin('dev'));
   assert.equal(r.selection.version, '0.3.0-dev.20261217.2');
-  // A minimum above the development client's base is refused.
+  // A minimum above the development client's base.
   const tooNew = await fixture({ [manifest('dev')]: () => response(envelope(devPayload({ minClient: '0.3.1-rc.1' }))) }, devOptions).read();
   assert.equal(tooNew, null);
-  // A non-development client never reads the dev channel, even when named as its selection.
   const publicRequests: string[] = [];
   const publicRead = await readNativeHostCatalogue(async url => {
     publicRequests.push(url);

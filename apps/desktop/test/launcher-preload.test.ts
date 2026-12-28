@@ -45,7 +45,6 @@ test('the launcher bridge reaches the main process through its own channels', as
     ['invoke', 'launcher:manage-workstation', 'r-0123456789abcdef'],
     ['invoke', 'launcher:force-quit'],
   ]);
-  // The native setup's own four channels.
   await bridge.nativeSetup.identity();
   await bridge.nativeSetup.connect({ host: 'h', port: 22, user: 'root', attempt: 'fixture-attempt' });
   await bridge.nativeSetup.action('session', { action: 'check' });

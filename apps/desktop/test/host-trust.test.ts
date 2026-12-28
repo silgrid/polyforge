@@ -1,5 +1,5 @@
-// The pinned-certificate verdicts (main/host-trust.ts): a partition's answer depends only on the leaf's SHA-256
-// matching the pinned certificate — no name, no system root — and a partition without a pin leaves it to Chromium.
+// A partition's answer depends only on the leaf's SHA-256 matching the pinned certificate — no name, no system root — and
+// a partition without a pin leaves it to Chromium.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { X509Certificate, createHash } from 'node:crypto';

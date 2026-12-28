@@ -2,14 +2,11 @@ import { readFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
 
-// The sidebar's brand block (App.tsx .shell-brand) as the owner's icon draws it (apps/brand): at 30 px
-// (25 px and 20% more) the small master (stem and ring), beside the name, centred on the name and version
-// lines together, the block as tall as the toolbar and the session tab bar together — a phone's drawer
-// gives it a height of its own (42 px).
-// A desktop's icon is 15% larger than that, 34.5 px; a phone's drawer has 26 px.
+// The sidebar's brand block draws the small master (apps/brand), as tall as the toolbar and the session tab bar together;
+// a phone's drawer has a height and an icon size of its own.
 const small = readFileSync('../brand/icon-small.svg', 'utf8').trim();
 
-/** The SVG a data: URL carries (Vite inlines a small asset as one, quotes as '). */
+/** The SVG a data: URL carries; Vite inlines a small asset as one, quotes as '. */
 function svgOf(src: string) {
   const base64 = 'data:image/svg+xml;base64,';
   if (src.startsWith(base64)) return Buffer.from(src.slice(base64.length), 'base64').toString('utf8').trim();
@@ -32,8 +29,7 @@ export async function expectBrandMark(brand: Locator, { height, size = 34.5 }: {
     return parseFloat(shell.getPropertyValue('--shell-toolbar-height')) + parseFloat(shell.getPropertyValue('--shell-tabs-height'));
   });
   expect(row.height).toBe(tall);
-  // Centred on the name (and its version line, when there is one) — its box and the glyphs' own height from the name's
-  // top to the version's bottom alike —, the name 8 px after it, all inside the row.
+  // Centred on the name and its version line, by its box and by the glyphs' own height.
   expect(Math.abs((icon.y + icon.height / 2) - (name.y + name.height / 2))).toBeLessThanOrEqual(1);
   const glyphs = await mark.locator('xpath=following-sibling::div[1]').evaluate(node => {
     const range = document.createRange();

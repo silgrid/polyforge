@@ -1,8 +1,6 @@
 // carries: packages/host/src/host-release.ts, apps/desktop/src/main/darwin-host-release.ts, apps/desktop/src/main/hostop-artifact.ts
-// The Mac's own host preparation (the one a host updates itself with) and a remote host's (a shell over the transport)
-// take different steps, not just different sources: Electron's fetch against curl, a deleted archive against one kept
-// for root setup. Both stay, and both run the same damaged inputs here: a tampered archive, a wrong version inside, and
-// the leftovers of an interrupted run.
+// The Mac's own host preparation and a remote host's (a shell over the transport) take different steps: Electron's fetch
+// against curl, a deleted archive against one kept for root setup. Both stay, and both run the same damaged inputs here.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -103,7 +101,7 @@ function fixture(t: TestContext, path: typeof paths[number]) {
   return { dir, meta, artifact, ...path.setup(dir) };
 }
 
-/** Nothing published at <releases>/<version> and no download half-written in .dl. */
+/** Nor a download half-written in .dl. */
 function nothingPublished(releases: string) {
   assert.equal(existsSync(join(releases, version)), false);
   for (const dir of [releases, join(releases, '.dl')]) assert.deepEqual(readdirSync(dir).filter(name => name.endsWith('.partial')), []);

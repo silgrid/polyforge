@@ -11,11 +11,9 @@ test('a path becomes one relative to the session directory', () => {
   assert.deepEqual(sessionRelativePath(cwd, 'src/./lib/../a.ts'), { path: 'src/a.ts' });
   assert.deepEqual(sessionRelativePath(cwd, '/work/repo/src/a.ts'), { path: 'src/a.ts' });
   assert.deepEqual(sessionRelativePath(`${cwd}/`, '/work/repo/src/a.ts'), { path: 'src/a.ts' });
-  // The directory itself.
   assert.deepEqual(sessionRelativePath(cwd, '/work/repo'), { path: '' });
   assert.deepEqual(sessionRelativePath(cwd, '.'), { path: '' });
   assert.deepEqual(sessionRelativePath(cwd, 'src/'), { path: 'src' });
-  // A root session directory holds every absolute path.
   assert.deepEqual(sessionRelativePath('/', '/etc/hosts'), { path: 'etc/hosts' });
   // Names with spaces, # and non-ASCII letters stay as they are.
   assert.deepEqual(sessionRelativePath(cwd, 'docs/design brief #1.md'), { path: 'docs/design brief #1.md' });
@@ -30,7 +28,6 @@ test('a path outside the session directory or one the host would refuse is not o
   assert.deepEqual(sessionRelativePath(cwd, '../a.ts'), { reason: 'outside' });
   assert.deepEqual(sessionRelativePath(cwd, 'src/../../a.ts'), { reason: 'outside' });
   assert.deepEqual(sessionRelativePath(cwd, '/work/repo/../other/a.ts'), { reason: 'outside' });
-  // The home directory is not the session directory.
   assert.deepEqual(sessionRelativePath(cwd, '~/notes.md'), { reason: 'outside' });
   assert.deepEqual(sessionRelativePath(cwd, ''), { reason: 'invalid' });
   assert.deepEqual(sessionRelativePath(cwd, 'src\\a.ts'), { reason: 'invalid' });
@@ -39,7 +36,7 @@ test('a path outside the session directory or one the host would refuse is not o
   assert.deepEqual(sessionRelativePath(cwd, Array.from({ length: 65 }, () => 'd').join('/')), { reason: 'invalid' });
 });
 
-/** A host double: `files` are regular files, `directories` directories; anything else answers `missing` (404). */
+/** Anything but `files` and `directories` answers `missing` (404). */
 function host(files: string[], directories: string[] = [], status?: number): { probe: PathProbe; asked: string[] } {
   const asked: string[] = [];
   return {

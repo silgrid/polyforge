@@ -1,4 +1,4 @@
-// The saved-host check bridge: status and start-host run through hostop over the saved SSH target with the app key.
+// status and start-host run through hostop over the saved SSH target with the app key.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -119,7 +119,7 @@ test('a dropped reused connection logs in once more on the next request', async 
 });
 
 type HeldClient = { _sock: { writable: boolean }; emit(name: string, ...args: unknown[]): boolean };
-/** Drops the server's side of `connection` and holds back the client's notice of it: commands fail, `alive` stays true. */
+/** Drops the server's side and holds back the client's notice of it: commands fail, `alive` stays true. */
 async function dropUnnoticed(server: Awaited<ReturnType<typeof fixture>>['server'], connection: unknown) {
   const held = connection as { alive: boolean; client: HeldClient };
   const emit = held.client.emit.bind(held.client);

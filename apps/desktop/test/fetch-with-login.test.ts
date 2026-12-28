@@ -4,13 +4,12 @@ import { WriteRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginFetch, loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
-// The pages that fetch on their own (work items, memory, the scope picker, AIHub, host update, settings) meet a lost
-// login like the transport does (pi-web.ts request): a 401 that says the host did nothing (a GET, or a write's with
-// `accepted: false`) renews the login once and the same request goes again once; anything else is the 401 it was.
+// A 401 that says the host did nothing (a GET, or a write's with `accepted: false`) renews the login once and the same
+// request goes again once; anything else is the 401 it was.
 const lost = (write: boolean) => Response.json(write ? { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' }
   : { error: '主机登录已失效，请重新登录。', accepted: false }, { status: 401 });
 
-/** A host whose login is gone until `relogin` runs; `served` lists the requests a route handled (not the 401s). */
+/** The login is gone until `relogin` runs; `served` lists the requests a route handled (not the 401s). */
 function expiringHost(answer: (path: string, init: RequestInit) => Response = () => Response.json({ ok: true })) {
   let signedIn = false;
   const served: string[] = [];
@@ -61,7 +60,6 @@ test('a write\'s 401 without accepted:false, the login request itself, and a sec
   sent.length = 0;
   const wrongKey = await loginFetch(answering(() => lost(true)), () => relogin)('/api/web-auth', { method: 'POST' });
   assert.deepEqual([wrongKey.status, renewals, sent], [401, 0, ['POST /api/web-auth']]);
-  // Still refused after the renewal: one renewal, one repeat, then that 401.
   sent.length = 0;
   const stuck = await loginFetch(answering(() => lost(false)), () => relogin)('/api/workspaces');
   assert.deepEqual([stuck.status, renewals, sent], [401, 1, ['GET /api/workspaces', 'GET /api/workspaces']]);
@@ -109,7 +107,7 @@ test('a session dialog answer whose login cannot be renewed is refused with the 
 
 test('when the page shows its own sign-in, the prompt and the notice give way and lost logins fail at once until it signs in', async () => {
   const renewal = loginRenewal({ app: () => undefined, now: () => 0, signIn: async () => undefined });
-  // After 「稍后」 the connection expires too: the page's login page is the one way back, the notice goes.
+  // After 「稍后」 the connection expires too: the page's login page is the one way back.
   const first = renewal.renew();
   renewal.cancel();
   await assert.rejects(first, { message: renewalText.declined });
@@ -125,7 +123,6 @@ test('when the page shows its own sign-in, the prompt and the notice give way an
   renewal.standDown();
   await assert.rejects(waiting, { message: renewalText.declined });
   assert.deepEqual(renewal.snapshot(), { declined: false });
-  // The page's own sign-in brings the prompt back for the next lost login.
   renewal.reset();
   void renewal.renew().catch(() => undefined);
   assert.deepEqual(renewal.snapshot().prompt, { busy: false });

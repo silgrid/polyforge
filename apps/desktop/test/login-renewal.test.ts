@@ -3,14 +3,13 @@ import test from 'node:test';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { loginRenewal, renewalText } from '@polyforge/ui/kit/browser';
 
-// A lost login (the session cookie expired, the host key rotated) on a request of the page: the station answers 401 from
-// its login check before any route runs (station.ts), a write's with `accepted: false`. The client renews the login once
-// and sends the same request again; anything else stays the error it was.
+// The station answers a lost login 401 from its login check before any route runs, a write's with `accepted: false`. The
+// client renews the login once and sends the same request again; anything else stays the error it was.
 const origin = 'https://work.example';
 const lost = (write: boolean) => Response.json(write ? { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' }
   : { error: '主机登录已失效，请重新登录。', accepted: false }, { status: 401 });
 
-/** A host whose login is gone until `relogin` runs; `served` counts the requests a route handled (not the 401s). */
+/** The login is gone until `relogin` runs; `served` counts the requests a route handled (not the 401s). */
 function expiringHost(handle: (url: URL, init: RequestInit) => Response) {
   let signedIn = false;
   const served: string[] = [];
@@ -50,7 +49,7 @@ test('a 401 that does not say the host did nothing, the login request itself, an
     sent.push(`${init.method} ${new URL(String(input)).pathname}`);
     return response();
   };
-  // A write's 401 without `accepted: false`: whether the host acted is not known, so it is never repeated.
+  // Without `accepted: false` whether the host acted is not known, so the write is never repeated.
   const bare = new PageTransport(origin, 'browser', answer(() => Response.json({ error: 'nope' }, { status: 401 })), relogin);
   await assert.rejects(bare.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' }), { status: 401 });
   assert.deepEqual([renewals, sent], [0, ['POST /api/polyforge/override']]);
@@ -58,7 +57,6 @@ test('a 401 that does not say the host did nothing, the login request itself, an
   sent.length = 0;
   await assert.rejects(bare.authenticate({ address: origin, auth: 'cookie', password: 'wrong' }), { status: 401 });
   assert.deepEqual([renewals, sent], [0, ['POST /api/web-auth']]);
-  // The host still refuses after the renewal: one renewal, one repeat, then the login's error.
   sent.length = 0;
   const stuck = new PageTransport(origin, 'browser', answer(() => lost(false)), relogin);
   await assert.rejects(stuck.jobs(), { status: 401 });
@@ -79,8 +77,6 @@ test('the event stream opens again after the renewal', async () => {
   assert.match(await new Response(body).text(), /"stream"/);
   assert.deepEqual([host.renewals(), host.served], [1, ['GET /api/stream']]);
 });
-
-// ---- The page's one renewal (renderer/host-login.ts) ----
 
 type Bridge = { workstations: { signInAgain?: (options?: { reload: false }) => Promise<unknown> } };
 const macApp = (result: () => unknown) => {
@@ -140,7 +136,6 @@ test('a cancelled prompt fails the waiting requests and asks no more until the u
   assert.equal(renewal.snapshot().declined, true);
   await assert.rejects(renewal.renew(), { message: renewalText.declined });
   assert.equal(renewal.snapshot().prompt, undefined);
-  // 「重新登录」 opens the prompt again; a sign-in ends the refusal.
   renewal.reopen();
   await renewal.submit('right');
   assert.deepEqual(renewal.snapshot(), { declined: false });
@@ -171,12 +166,11 @@ test('cancelling the prompt while it signs in aborts the sign-in (owner 12-03): 
   assert.equal(signals[0].aborted, true);
   assert.deepEqual(renewal.snapshot(), { declined: true });
   await assert.rejects(waiting, { message: renewalText.declined });
-  // The host's late answer changes nothing: no renewal, no error put back on a prompt that is gone.
+  // The host's late answer changes nothing.
   answers[0].resolve();
   await submitted;
   assert.deepEqual(renewal.snapshot(), { declined: true });
   await assert.rejects(renewal.renew(), { message: renewalText.declined });
-  // The next sign-in from 「重新登录」 is a fresh one.
   renewal.reopen();
   const again = renewal.submit('right');
   assert.equal(signals[1].aborted, false);
@@ -217,8 +211,8 @@ test('in the Android app the shell signs in again with the device credential, on
   await Promise.all([renewal.renew(), renewal.renew()]);
   assert.deepEqual(asked, [0]);
   assert.equal(renewal.snapshot().prompt, undefined);
-  // The device was removed or the host key rotated: the shell says so itself; the page fails the requests with a
-  // sentence and does not ask again for a minute (every device login it refuses counts towards the host's limit).
+  // The device was removed or the host key rotated: the shell says so itself, and the page does not ask again for a minute
+  // (every device login the host refuses counts towards its limit).
   answer = false;
   now = 10_000;
   await assert.rejects(renewal.renew(), { message: renewalText.shellFailed });

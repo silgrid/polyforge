@@ -1,6 +1,5 @@
 // carries: packages/ui/src/session/SessionDialog.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
-// Who asks, over an approval (session-dialog-source.spec.ts): the
-// session's name, and the sub-agent's when one of its sub-agents asks.
+// Who asks, over an approval: the session's name, and the sub-agent's when one of its sub-agents asks.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';

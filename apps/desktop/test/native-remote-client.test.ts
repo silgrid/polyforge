@@ -12,7 +12,7 @@ import { selfSigned } from './self-signed.ts';
 const hostDir = '/var/lib/polyforge/station/host';
 const releases = '/opt/polyforge/releases';
 const origin = 'https://box.test-tail.ts.net';
-// The address the remote-install dialog names: a host on its own, the port rides the picked pair.
+// A host on its own: the port rides the picked pair.
 const installAddress = '192.0.2.10';
 const sha256 = 'b'.repeat(64);
 const channelVersion = '0.3.0-rc.6';
@@ -23,16 +23,15 @@ const hostJson = JSON.stringify({ origin, preview: `${origin}:8443` });
 const previous = { version: '0.3.0-rc.4', current: '0.3.0-rc.5', snapshot: '20261211T093210Z-0.3.0-rc.4-to-0.3.0-rc.5' };
 const listening = (...ports: number[]) => ports.map(port => `LISTEN 0      128          *:${port}        *:*`).join('\n');
 
-/** The self-signed certificate the SSH flow reads at host/tls/server.crt, as openssl makes it for this suite. */
+/** The self-signed certificate the SSH flow reads at host/tls/server.crt, as openssl makes it. */
 const hostCert = selfSigned('box.test-tail.ts.net').cert;
 
-/** The candidate shape the preflight lists: the channel's signed one. */
 const channel = (v: string, name: 'release' | 'rc' | 'dev' = 'rc') => ({ version: v, source: { type: 'channel' as const, channel: name } });
 const candidate = { version: channelVersion, sha256: channelSha, url: channelUrl, channel: 'rc' as const };
 
 function fixture() {
   let saved: NativeIntent | null = null;
-  // The certificate the host serves, as `cat -- <state>/host/tls/server.crt` reads it; undefined: no such file.
+  // What `cat -- <state>/host/tls/server.crt` reads; undefined: no such file.
   let tlsCrt: string | undefined;
   // Releases unpacked on the fake host, by version: prepare adds them.
   const staged = new Map<string, { type: 'channel'; sha256: string }>();
@@ -152,7 +151,7 @@ test('a trusted root install prepares before launch and retains its intent acros
   assert.equal(check.checks.some(row => row.status === 'fail'), false);
   assert.equal(check.checks.find(row => row.id === 'linux')?.message, 'Linux amd64 已支持。');
   assert.deepEqual(check.versions, [channel(version)]);
-  // The release the host runs rides along: a same-version interruption can resume on it though no candidate lists it.
+  // A same-version interruption can resume on the release the host runs though no candidate lists it.
   assert.equal(check.installed, previous.current);
   assert.equal(check.port, 8443, 'the preflight names the page port it picked, the dialog\'s default');
   await flow.start({ kind: 'install', version, address: installAddress });
@@ -305,7 +304,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
   snapshot = false;
   await assert.rejects(flow.start({ kind: 'rollback', previous }), /快照/);
   snapshot = true;
-  // The rollback above is the one whose snapshot vanishes mid-flight (the cat hook above): its last check refuses it.
+  // This rollback is the one whose snapshot vanishes mid-flight (the cat hook above).
   const secondEvents: NativePrepareProgress[] = [];
   await assert.rejects(flow.start({ kind: 'rollback', previous }, event => secondEvents.push(event)),
     (error: Error) => error instanceof NativeClientError && /快照/.test(error.message));
@@ -598,7 +597,7 @@ const busyState: HostOpState = { v: 1, id: 'op_foreign', kind: 'upgrade', cmd: [
   client: 'phone', pid: 999, pidStart: '10', bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'running',
   step: 'migrate', to: '0.3.0-rc.6', touched: true, created: [], startedAt: '2026-12-16T02:00:00Z' };
 
-/** deps with a foreign operation the host names: busy while its owner lives, interrupted once it does not. */
+/** A foreign operation the host names: busy while its owner lives, interrupted once it does not. */
 function busyFixture(status: 'busy' | 'interrupted') {
   const f = fixture();
   const calls: string[] = [];
@@ -669,7 +668,7 @@ test('a foreign operation also shows after this client\'s own operation reached 
 test('a pf of the account\'s own is one warn row, and none when its socket is dead or absent', async () => {
   const absent = fixture();
   const flow = new NativeRemote(absent.deps);
-  // The fixture's shell answers like a host without a live account pf: no row at all.
+  // The fixture's shell answers like a host without a live account pf.
   assert.equal((await flow.preflight(undefined, { full: true })).checks.find(row => row.id === 'other-pf-daemon'), undefined);
   const f = fixture();
   const exec = f.deps.exec;
@@ -722,8 +721,8 @@ test('connect preflight reports incompatibility and an ordinary account seeing a
   const check = await new NativeRemote(f.deps).preflight();
   assert.equal(check.installedIncompatible, true);
   assert.deepEqual(check.connect?.incompatible, { installed: previous.current, minHost: '0.3.0-rc.6' });
-  // A leftover root host.json after a data-keeping uninstall (removeFiles leaves <state> intact) is not a root install:
-  // only a resolvable /opt/polyforge/current or a root station unit marks one.
+  // A leftover root host.json after a data-keeping uninstall (removeFiles leaves <state> intact) is not a root install: only
+  // a resolvable /opt/polyforge/current or a root station unit marks one.
   const g = fixture(); const base = g.deps.exec;
   let rootCurrent: string | undefined;
   g.deps.exec = async (argv, stdin) => {

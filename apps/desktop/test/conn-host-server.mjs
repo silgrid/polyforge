@@ -1,37 +1,32 @@
-// The page against a real host service, for test/connection-offline.spec.ts (CONN-MSG): the production web build
-// (vite.web.config.ts) served by the station itself (station/src/station.ts, PF_STATION_WEB) with a runtime the
-// test drives, behind a proxy that can take the network away. Prints `listening <port>` once ready.
-// CONN_H2=1: the proxy speaks HTTP/2 over TLS instead (a throwaway self-signed certificate made with openssl; the page's
-// origin https://127.0.0.1:<port>, a browser context with ignoreHTTPSErrors), as a host behind Caddy or tailscale serve:
-// for test/pool-hint.spec.ts, where the HTTP/1.1 hint must stay away. The network routes (network, cut, lose) are for
-// HTTP/1.1 only.
+// The page against a real host service: the production web build (vite.web.config.ts) served by the station itself with a
+// runtime the test drives, behind a proxy that can take the network away. Prints `listening <port>` once ready.
+// CONN_H2=1: the proxy speaks HTTP/2 over TLS (a throwaway self-signed certificate; https://127.0.0.1:<port>, a browser
+// context with ignoreHTTPSErrors), as a host behind Caddy or tailscale serve; network, cut and lose are for HTTP/1.1 only.
 //
-// Control routes (never forwarded):
+// Control routes, never forwarded (long-ok: they are this server's whole interface):
 //   POST /__conn/session {name}       a Pi session in the workspace, named; answers {id}
 //   POST /__conn/network {offline}    offline: every connection drops and every /api/ request is cut (the page shell still loads)
-//   POST /__conn/cut                  drops every connection once (the page's event stream with it)
+//   POST /__conn/cut                  drops every connection once
 //   POST /__conn/lose {path}          the next POST to `path` runs on the host, and its answer is dropped
-//   POST /__conn/stall {on}           on: every new /api/ request is held unanswered (the page's own timeout ends it); off:
-//                                     the held ones go on to the host, late, and requests flow again (a radio fade)
-//   POST /__conn/blackhole {on}       on: the network goes silent — every new /api/ request is held and every open event
-//                                     stream stops delivering, no error, no close; off: all of it goes on, late
+//   POST /__conn/stall {on}           on: every new /api/ request is held unanswered; off: they go on to the host, late (a radio fade)
+//   POST /__conn/blackhole {on}       on: every new /api/ request is held and every open event stream stops delivering, no
+//                                     error, no close; off: all of it goes on, late
 //   POST /__conn/refuse {path, status, error}  the next /api/ request to `path` gets the host's JSON refusal `error`
 //   POST /__conn/emit {id, text}      the held turn of session `id` streams `text`
-//   POST /__conn/event {id, event}    the held turn of session `id` emits a runtime event as it is (a tool call, say)
+//   POST /__conn/event {id, event}    the held turn emits a runtime event as it is (a tool call, say)
 //   POST /__conn/settle {id}          the held turn ends with the reply it streamed
-//   POST /__conn/update {id, event}   the held turn of session `id` sends `event` (a thinking or call frame, say)
+//   POST /__conn/update {id, event}   the held turn sends `event` (a thinking or call frame, say)
 //   POST /__conn/pace {start}         each runtime takes `start` ms to start, as a cold Harness does (0 by default)
-//   POST /__conn/ask {id}             the held turn of session `id` asks the owner a yes/no question (until it settles)
-//   POST /__conn/flood {id, count}    the held turn of session `id` reports its queue `count` times: the host's journal
-//                                     keeps no older event after enough of them, so a watch that lost its stream cannot
-//                                     catch up (host.ts journalEvents)
-//   POST /__conn/background {id, task} the runtime of session `id`, idle or not, reports background work `task` as it is
+//   POST /__conn/ask {id}             the held turn asks the owner a yes/no question (until it settles)
+//   POST /__conn/flood {id, count}    the held turn reports its queue `count` times, enough for the host's journal to drop
+//                                     older events: a watch that lost its stream cannot catch up (host.ts journalEvents)
+//   POST /__conn/background {id, task} the runtime of session `id`, idle or not, reports background work `task`
 //   POST /__conn/prompt {id, text}    session `id` runs prompt `text` as the host's own route takes it (its runtime starts)
 //   GET  /__conn/log                  the /api/ requests that reached the host: {method, url, replayed}
 //   GET  /__conn/sent?id=             the user messages in the session's history
 //   GET  /__conn/history?id=          every message of the session's history: [{role, text}]
-// A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (stamped with its time,
-// provider and model, no text yet); any other is answered at once with 「回复：<prompt>」.
+// A prompt starting with `hold` is held until /__conn/settle, its reply started as Pi starts one (its time, provider and
+// model, no text yet); any other is answered at once with 「回复：<prompt>」.
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
@@ -49,8 +44,7 @@ const password = 'conn-fixture-secret';
 const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
 const workspace = join(root, 'workspace');
 await mkdir(workspace);
-// The host reads its account's settings and runs its harnesses by itself: here it has a home of its own and no harness,
-// whatever the account that runs the tests is signed in to.
+// A home of its own and no harness, whatever the account that runs the tests is signed in to.
 process.env.HOME = join(root, 'home');
 await mkdir(process.env.HOME);
 for (const name of ['CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'POLYFORGE_DATA_DIR', 'POLYFORGE_CONFIG_DIR', 'XDG_CONFIG_HOME', 'PF_DAEMON_SOCKET']) delete process.env[name];
@@ -58,7 +52,7 @@ for (const name of ['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_AGY']) pro
 const web = await webBuild();
 
 const held = new Map();
-// Each live runtime's event sink, by session: background work reports also between turns.
+// Kept by session, not by turn: background work reports also between turns.
 const runtimes = new Map();
 const pace = { start: 0 };
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }], stopReason: 'stop', timestamp: Date.now() });
@@ -241,8 +235,7 @@ async function control(req, res, url) {
   answer(res, 404, { error: 'unknown control route' });
 }
 
-// HTTP/2 names the host in `:authority` and carries no connection-level headers: the request's go to the station as
-// HTTP/1.1 headers, and the station's connection-level ones stay behind.
+// HTTP/2 names the host in `:authority` and carries no connection-level headers; the station speaks HTTP/1.1.
 const hopHeaders = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade']);
 const upstreamHeaders = headers => h2
   ? { ...Object.fromEntries(Object.entries(headers).filter(([name]) => !name.startsWith(':'))), host: headers[':authority'] ?? headers.host }
@@ -297,8 +290,8 @@ const proxy = (req, res) => {
     }
   });
   forward.on('error', () => req.socket.destroy());
-  // The page went away before its answer ended (a closed tab, a reload, a cut): the host's side closes too, as behind a
-  // real proxy, so the host's count of a login's event streams (the HTTP/1.1 hint's) drops with it.
+  // The page went away before its answer ended: the host's side closes too, as behind a real proxy, so that the host's count
+  // of a login's event streams (the HTTP/1.1 hint's) drops with it.
   res.once('close', () => { if (!res.writableEnded && !answered?.complete) forward.destroy(); });
   req.pipe(forward);
 };

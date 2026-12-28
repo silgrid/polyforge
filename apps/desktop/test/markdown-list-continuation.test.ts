@@ -1,13 +1,11 @@
 // carries: packages/ui/src/kit/markdown-list-continuation.ts
-// Markdown list continuation in the message boxes, ported case for case from pi-web (lib/markdown-list-continuation.test.mjs).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getMarkdownListContinuation } from '@polyforge/ui/kit/browser';
 
 const timeout = 10_000;
 
-// "|" marks the caret. Returns the text and caret after the line break, or null when the textarea should insert a plain
-// newline.
+// "|" marks the caret. Null when the textarea should insert a plain newline.
 function breakLine(input: string) {
   const caret = input.indexOf('|');
   const value = input.slice(0, caret) + input.slice(caret + 1);

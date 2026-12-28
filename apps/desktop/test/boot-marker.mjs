@@ -1,13 +1,11 @@
-// The host page's boot marker as every test reads it (README「页面启动标记」): Playwright specs, the smokes
-// (workstation-e2e.mjs) and the release kit's UI smokes (R lib/smoke/*.mjs import this file from the release's client
-// source). The page sets <html data-pf-boot="ready"> once its first screen rendered, or data-pf-fatal="<code>"
-// with window.__pfFatal = { code, message, at } and the 「页面无法启动」 screen when it could not start.
-// `page` is any Playwright Page (also an Electron window).
+// The host page's boot marker (README「页面启动标记」) for the specs, the smokes and the release kit's UI smokes, which import
+// this file. <html data-pf-boot="ready"> once the first screen rendered; data-pf-fatal="<code>", window.__pfFatal and the
+// 「页面无法启动」 screen when it could not start. `page` is any Playwright Page, also an Electron window.
 
 /** @typedef {{ code: string, message: string, at: string }} BootFatal */
 /** @typedef {{ boot: 'ready' | 'fatal' | null, fatal: string | null, detail: BootFatal | null }} BootState */
 
-/** The marker now, without waiting. @returns {Promise<BootState>} */
+/** @returns {Promise<BootState>} */
 export function readBoot(page) {
   return page.evaluate(() => {
     const { pfBoot, pfFatal } = document.documentElement.dataset;
@@ -17,19 +15,18 @@ export function readBoot(page) {
   });
 }
 
-/** Waits until the page is ready or fatal (whichever first) and returns the marker. @returns {Promise<BootState>} */
+/** Waits until the page is ready or fatal, whichever comes first. @returns {Promise<BootState>} */
 export async function waitForBoot(page, timeout = 30_000) {
   await page.waitForFunction(() => document.documentElement.dataset.pfBoot === 'ready' ||
     document.documentElement.dataset.pfFatal !== undefined, undefined, { timeout });
   return readBoot(page);
 }
 
-/** One line for logs and assertion messages. */
 export function describeBoot(state) {
   return state.fatal ? `fatal ${state.fatal}: ${state.detail?.message ?? '(no window.__pfFatal)'}` : `boot ${state.boot ?? 'pending'}`;
 }
 
-/** Waits for the boot and throws unless the page is ready and not fatal. @returns {Promise<BootState>} */
+/** Throws unless the page is ready and not fatal. @returns {Promise<BootState>} */
 export async function expectBooted(page, timeout = 30_000) {
   const state = await waitForBoot(page, timeout).catch(async error => {
     if (error?.name !== 'TimeoutError') throw error;

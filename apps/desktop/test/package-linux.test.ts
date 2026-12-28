@@ -84,8 +84,7 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   assert.match(entry, /^Icon=polyforge-client$/m);
   assert.match(entry, /^StartupWMClass=polyforge-client$/m);
 
-  // The local dev client: its own productName in the packaged package.json (Electron's app name and userData) and
-  // desktop entry, with the same Linux layout.
+  // The local dev client: its own productName, which names Electron's app and userData.
   assert.equal(existsSync(join(app, 'resources/release.json')), false);
   rmSync(join(cwd, 'release'), { recursive: true, force: true });
   const devResult = spawnSync('npm', ['run', 'package:linux'], { cwd, encoding: 'utf8', env: {

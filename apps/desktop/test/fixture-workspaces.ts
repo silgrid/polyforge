@@ -1,4 +1,4 @@
-// The shell's workspace read for the fixtures that mount a data view without the shell: useDesktop's, over the page's own fetch.
+// For the fixtures that mount a data view without the shell: useDesktop's read, over the page's own fetch.
 import { workspaceIndex } from '@polyforge/contract';
 import type { Transport } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';

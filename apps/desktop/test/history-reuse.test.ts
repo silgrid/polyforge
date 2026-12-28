@@ -26,7 +26,6 @@ test('a read that changes nothing keeps the lists themselves', () => {
   const kept = reuseHistory(previous, read(['问', '答'], [{ ...tool }]));
   assert.equal(kept.messages, previous.messages);
   assert.equal(kept.tools, previous.tools);
-  // A call's new result is a new object, the list a new list.
   const ended = reuseHistory(previous, read(['问', '答'], [{ ...tool, result: '完成' } as History['tools'][number]]));
   assert.notEqual(ended.tools, previous.tools);
   assert.equal(ended.messages, previous.messages);

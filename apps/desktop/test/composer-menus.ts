@@ -1,7 +1,5 @@
 // carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/useMentionSearch.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
-// Shared by session-composer-menus.spec.ts (desktop) and mobile-composer-menus.spec.ts (phones): the composer's 「/」
-// command palette and 「@」 file menu, one popup over the message box. A keyboard walks
-// it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
+// A keyboard walks the menu with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playwright/test';
 import { createDirectory } from '@polyforge/messaging';
@@ -24,7 +22,6 @@ const release = async (page: Page, request: APIRequestContext) => {
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
 };
-/** Chooses the option named `name`: the highlighted one with Enter on a keyboard, a tap on a phone. */
 async function choose(page: Page, menu: Locator, name: string, kind: Kind) {
   const option = menu.locator('[role="option"]').filter({ has: page.locator('.composer-menu-name', { hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$`) }) });
   if (kind === 'touch') { await option.tap(); return; }
@@ -32,7 +29,6 @@ async function choose(page: Page, menu: Locator, name: string, kind: Kind) {
   await expect(chosen(menu)).toHaveText(name);
   await page.keyboard.press('Enter');
 }
-/** The popup sits over the message box, inside the screen. */
 async function checkPlaced(page: Page, menu: Locator) {
   await expect(menu).toBeVisible();
   const [popup, form] = [(await menu.boundingBox())!, (await page.locator('.session-composer-box').boundingBox())!];
@@ -50,14 +46,12 @@ async function checkPlaced(page: Page, menu: Locator) {
   await expect(menu.locator('.composer-menu-keys')).toHaveText('Tab / Enter');
 }
 
-/** 「/」: the palette opens, filters by name then description, completes a skill for sending and runs the page's own commands. */
 export async function checkSlashPalette(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const message = box(page);
   await expect(message).toHaveAttribute('placeholder', kind === 'touch' ? phoneIdlePlaceholder : idlePlaceholder);
   await expect(palette(page)).toHaveCount(0);
 
-  // Opening: the page's own commands, then the session's by source, each group with its count.
   await message.pressSequentially('/');
   const menu = palette(page);
   await checkPlaced(page, menu);
@@ -67,7 +61,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   await expect(chosen(menu)).toHaveText('/compact');
   await expect(menu.getByRole('option', { name: /\/skill:polyforge/ })).toContainText('把自然语言路由到 pf 动词');
 
-  // Filtering: a skill by its bare name; a description only when no name matches; nothing at all says so.
+  // By the bare name; by a description only when no name matches.
   await message.pressSequentially('data');
   await expect(menu.getByRole('status')).toHaveText('命令 · 1 个匹配项');
   expect(await names(menu)).toEqual(['/skill:dataviz']);
@@ -75,17 +69,17 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   expect(await names(menu)).toEqual(['/skill:dataviz']);
   await message.fill('/zzz');
   await expect(menu).toContainText('没有匹配的命令。');
-  // A second word ends the command: the palette closes, and an address is no command.
+  // A second word ends the command, and an address is no command.
   await message.fill('/skill:dataviz 画图');
   await expect(menu).toHaveCount(0);
   await message.fill('a/b');
   await expect(menu).toHaveCount(0);
 
-  // A skill is written into the box and waits for the rest of the message; nothing is sent by choosing it.
+  // A skill waits for the rest of the message: choosing it sends nothing.
   await message.fill('');
   await message.pressSequentially('/');
   if (kind === 'keys') {
-    // ↑↓ walk the list and stop at its ends; Esc closes it until the word changes.
+    // Esc closes the menu until the word changes.
     await page.keyboard.press('ArrowUp');
     await expect(chosen(menu)).toHaveText('/compact');
     await page.keyboard.press('ArrowDown');
@@ -109,7 +103,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   expect(skill.postDataJSON().message).toBe('/skill:polyforge 列出工单');
   await release(page, request);
 
-  // 「/」 then Enter runs nothing: the highlighted /compact is written into the box (SLASHFIX ①).
+  // 「/」 then Enter runs nothing: the highlighted command is only written into the box.
   const before = await prompts(request);
   if (kind === 'keys') {
     await message.pressSequentially('/');
@@ -121,7 +115,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
     expect(await prompts(request)).toBe(before);
     await message.fill('');
   }
-  // Choosing /compact from what was typed writes it into the box, for instructions; the next Enter or 发送 sends it.
+  // Chosen from a part of its name /compact is written, for instructions; the next Enter or 发送 sends it.
   await message.pressSequentially('/com');
   await expect(chosen(menu)).toHaveText('/compact');
   await choose(page, menu, '/compact', kind);
@@ -132,7 +126,6 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   const [instructed] = await Promise.all([page.waitForRequest(isPrompt), send()]);
   expect(instructed.postDataJSON()).toMatchObject({ type: 'prompt', message: '/compact 保留计划' });
   await expect(message).toHaveValue('');
-  // While that turn runs, a /compact is refused in the page and the draft stays.
   await message.pressSequentially('/compact');
   if (kind === 'keys') await page.keyboard.press('Enter');
   else {
@@ -144,20 +137,18 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   await release(page, request);
   await message.fill('');
   if (kind === 'keys') {
-    // /compact typed out runs at once with Enter.
     await message.pressSequentially('/compact');
     const [compact] = await Promise.all([page.waitForRequest(isPrompt), page.keyboard.press('Enter')]);
     expect(compact.postDataJSON()).toMatchObject({ type: 'prompt', message: '/compact' });
     await expect(message).toHaveValue('');
     await release(page, request);
-    // Part of a name and Enter completes it, whatever the command.
     await message.pressSequentially('/mo');
     await page.keyboard.press('Enter');
     await expect(message).toHaveValue('/model ');
     await message.fill('');
   }
 
-  // /model opens the model picker; nothing is sent. A keyboard runs it typed out, a tap at once.
+  // A keyboard runs /model typed out, a tap at once.
   const sent = await prompts(request);
   await message.pressSequentially(kind === 'keys' ? '/model' : '/mo');
   await choose(page, menu, '/model', kind);
@@ -168,7 +159,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   await page.keyboard.press('Escape');
   await expect(models).toHaveCount(0);
 
-  // /new opens a new session, as the sidebar's 「+」 does.
+  // As the sidebar's 「+」 does.
   await message.click();
   await message.pressSequentially('/new');
   await choose(page, menu, '/new', kind);
@@ -177,10 +168,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   expect(await prompts(request)).toBe(sent);
 }
 
-/**
- * A session whose Harness offers no commands (a butler session) lists the page's own but /compact,
- * which its runtime refuses, and says why; /compact typed out is stopped in the page.
- */
+/** A session whose Harness offers no commands (a butler's) lists the page's own but /compact, which its runtime refuses. */
 export async function checkCommandlessPalette(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   const reason = '工作流编辑会话和管家会话不提供扩展命令与技能。';
@@ -202,10 +190,7 @@ export async function checkCommandlessPalette(page: Page, request: APIRequestCon
   expect(await prompts(request)).toBe(0);
 }
 
-/**
- * /compact with an attachment is stopped in the page (the attachment would become its instructions or a prompt), and a
- * steer during a Pi compaction reads as the host's reason, the draft kept (SLASHFIX ③, B2).
- */
+/** An attachment would become /compact's instructions or a prompt; a steer while Pi compacts keeps its draft. */
 export async function checkCompactGuards(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   const message = box(page);
@@ -225,7 +210,7 @@ export async function checkCompactGuards(page: Page, request: APIRequestContext)
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await message.fill('压缩时插话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
-  // Pi takes no steer while it compacts: it waits in the send queue for the compaction's end, its row saying nothing; 编辑 puts it back.
+  // Pi takes no steer while it compacts: it waits in the send queue.
   const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '压缩时插话' });
   await expect(steer).toHaveAttribute('data-state', 'held');
   await expect(steer.getByRole('status')).toHaveCount(0);
@@ -235,7 +220,6 @@ export async function checkCompactGuards(page: Page, request: APIRequestContext)
   await release(page, request);
 }
 
-/** An input method composing text keeps Enter, Tab and the arrows while a menu is open (SLASHCMD 追加条款 2). */
 export async function checkComposingKeys(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   const message = box(page);
@@ -258,7 +242,7 @@ export async function checkComposingKeys(page: Page, request: APIRequestContext)
   expect(await prompts(request)).toBe(0);
 }
 
-/** A host that cannot list the commands (one before dev.30, a Harness that did not start) still offers the page's own. */
+/** An older host, or a Harness that did not start. */
 export async function checkPaletteWithoutHostList(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'get_commands'
@@ -269,12 +253,10 @@ export async function checkPaletteWithoutHostList(page: Page, request: APIReques
   expect(await names(menu)).toEqual(['/compact', '/model', '/new']);
 }
 
-/** 「@」: the file menu opens after whitespace, filters, drills into folders and writes the chosen path at the caret. */
 export async function checkFileMenu(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const message = box(page);
   const menu = fileMenu(page);
-  // An address is no file token.
   await message.pressSequentially('mail owner@example');
   await expect(menu).toHaveCount(0);
   await message.fill('');
@@ -284,7 +266,7 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   expect(await names(menu)).toHaveLength(firstRows(kind));
   expect((await names(menu)).slice(0, 4)).toEqual(['docs/', 'README.md', 'src/', 'my notes/']);
 
-  // Filtering by name; the chosen file closes its token with a space and the caret after it.
+  // The chosen file closes its token with a space, the caret after it.
   await message.pressSequentially('chat');
   await expect(menu.getByRole('status')).toHaveText('文件 · 2 个匹配项');
   expect(await names(menu)).toEqual(['ChatInput.tsx', 'chat.ts']);
@@ -314,7 +296,6 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   await message.fill('');
   await message.pressSequentially('@rea');
   if (kind === 'keys') {
-    // Tab chooses as Enter does; Esc closes the menu and leaves the text.
     await page.keyboard.press('Tab');
     await expect(message).toHaveValue('@README.md ');
     await message.pressSequentially('@src');
@@ -323,7 +304,6 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
     await expect(menu).toHaveCount(0);
     await expect(message).toHaveValue('@README.md @src');
   } else {
-    // A phone's Enter breaks the line (owner 2026-12-05); it chooses nothing.
     await page.keyboard.press('Enter');
     await expect(message).toHaveValue('@rea\n');
     await expect(menu).toHaveCount(0);
@@ -331,7 +311,6 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   expect(await prompts(request)).toBe(0);
 }
 
-/** An index the host's cap cut short says so in the menu's head, with how many files it lists. */
 export async function checkTruncatedIndex(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   await page.route('**/api/sessions/seed-pi/file-index', route => route.fulfill({ json: { files: ['a.md', 'b/c.md'], truncated: true } }));
@@ -341,16 +320,14 @@ export async function checkTruncatedIndex(page: Page, request: APIRequestContext
   await expect(menu.getByRole('status')).toHaveText('文件 · 3 个匹配项 · 只列出前 2 个文件');
 }
 
-/**
- * A draft written from outside the box (「从此处编辑」 here) opens no 「@」 menu by itself, even when it ends in a file token
- * and the box's caret was left further right by a longer message sent before; typing opens it as usual (SLASHFIX ④).
- */
+/** A draft written from outside the box opens no 「@」 menu by itself, even when it ends in a file token and a longer message
+ * sent before left the box's caret further right. */
 export async function checkEditedDraft(page: Page, request: APIRequestContext) {
   const asked = '看一下 @src/lib/chat.ts';
   await openComposerSession(page, request, '', [text('user', asked), text('assistant', '下一步先改输入框。')]);
   const message = box(page);
   const menu = fileMenu(page);
-  // A message with a file token, longer than the one edited below, sent first: its caret was the box's last known one.
+  // Longer than the message edited below: its caret was the box's last known one.
   await message.pressSequentially('先看 @README.md 再发一条比要编辑的那条更长的消息');
   await page.keyboard.press('Escape');
   await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
@@ -362,7 +339,6 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
   await expect(message).toBeFocused();
   await page.waitForTimeout(300);
   await expect(menu).toHaveCount(0);
-  // The user's own typing opens it.
   await message.press('End');
   await message.pressSequentially(' 和 @REA');
   await expect(menu).toBeVisible();
@@ -371,7 +347,7 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
 
 const hour = 3_600_000;
 const sessionId = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;
-/** Twelve sessions, this one among them, and a running ticket with its step and butler, as the host's own directory and page list them. */
+/** Twelve sessions, this one among them, and a running ticket with its step and butler. */
 const hostSessions: { id: string; ago: number; title?: string; firstMessage?: string; workspace?: string }[] = [
   ...Array.from({ length: 9 }, (_, index) => ({ id: sessionId(index + 1), ago: 40 - index, title: `旧会话 ${9 - index}` })),
   { id: sessionId(20), ago: 2, title: '登录 "改造"' },
@@ -411,7 +387,7 @@ const remoteAgents = [
   ...Array.from({ length: 7 }, (_, index) => remote(index + 4, `远处 ${index + 1}`)), remote(11, '修 #12 的按钮'),
 ];
 type AihubAnswer = { status?: number; json: object } | undefined;
-/** Answers the two session lists; `aihub` may refuse or hold an answer back. The searches asked of the AIHub, in order. */
+/** `aihub` may refuse or hold an answer back. Returns the searches asked of the AIHub, in order. */
 async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => AihubAnswer | Promise<AihubAnswer>) {
   const asked: { q: string | null; after: string | null; session: string | null }[] = [];
   await page.route(/\/api\/local-agents(\?|$)/, async route => route.fulfill({ json: await localAgents(new URL(route.request().url())) }));
@@ -433,7 +409,6 @@ const slow = { timeout: 20_000 };
 const firstRows = (kind: Kind) => kind === 'touch' ? 5 : 8;
 const more = (list: Locator, kind: Kind) => list.getByRole('option', { name: `再加载 ${firstRows(kind)} 个`, exact: true });
 
-/** An empty 「@」: eight (a phone: five) of this host's sessions, of the other hosts' and of the files; 「…」 adds as many to its own group. */
 export async function checkMentionGroups(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const asked = await routeSessions(page);
@@ -448,11 +423,9 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
   // The latest active first; a session nobody named goes by its first message's first 40 characters; no step, not this session.
   expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, ...[1, 2, 3, 4, 5].map(index => `旧会话 ${index}`)].slice(0, first));
   expect((await names(there)).slice(0, 4)).toEqual(['部署', '登录改造', '登录改造', '#652 的票管家']);
-  // Same name, two hosts: each row says where it is, with its project and when it was last active.
   const same = there.getByRole('option', { name: /^登录改造/ });
   await expect(same).toHaveText(['登录改造张三 · zhang-macpolyforge1小时前', '登录改造我的 pf-devpolyforge2小时前']);
   await expect(here.getByRole('option').nth(1)).toHaveText('登录 "改造"polyforge2小时前');
-  // A long name gives way: every row's time stays whole.
   for (const time of await here.locator('.composer-menu-time').all()) {
     expect(await time.evaluate(span => span.scrollWidth <= span.clientWidth + 1 && span.getBoundingClientRect().right <= span.closest('.composer-menu')!.getBoundingClientRect().right)).toBe(true);
   }
@@ -460,7 +433,7 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
   await page.screenshot({ path: info.outputPath(`mention-empty-${width}.png`), animations: 'disabled' });
 
   const press = async (list: Locator) => kind === 'touch' ? more(list, kind).tap() : more(list, kind).click();
-  // Twelve sessions in each group: a phone's second press shows the last two, and reads nothing more.
+  // A phone's second press shows the last two, and reads nothing more.
   for (const list of [here, there]) {
     for (const count of kind === 'touch' ? [10, 12] : [12]) {
       await press(list);
@@ -492,7 +465,7 @@ export async function checkMentionOnce(page: Page, request: APIRequestContext) {
   await expect(chosen(fileMenu(page))).toHaveText('README.md');
 }
 
-/** Typing on searches by session, host, teammate and project; an answer for an earlier word is dropped. */
+/** An answer for an earlier word is dropped. */
 export async function checkMentionSearch(page: Page, request: APIRequestContext, info: TestInfo) {
   await openComposerSession(page, request);
   let release = () => {};
@@ -512,7 +485,6 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   };
   await message.pressSequentially('@登');
   await expect.poll(() => asked.some(row => row.q === '登'), slow).toBe(true);
-  // Nothing of the other hosts yet: the search is said to go on.
   await expect(fileMenu(page).getByText('正在读取…')).toBeVisible(slow);
   await message.pressSequentially('录');
   await expect.poll(() => asked.some(row => row.q === '登录'), slow).toBe(true);
@@ -525,22 +497,18 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   await found('张三', [], ['登录改造', '#652 的票管家']);
   await found('zhang', [], ['登录改造', '#652 的票管家']);
   await found('web', [`第一行 ${'长'.repeat(36)}`], []);
-  // A butler is found by its number, its ticket's readable name and the words its row shows, on this host and on the others.
   for (const word of ['#640', 'polyforge#640', '#640的票管家']) await found(word, ['#640 的票管家'], []);
   for (const word of ['#652', 'polyforge#652', '#652的票管家']) await found(word, [], ['#652 的票管家']);
   await found('票管家', ['#640 的票管家'], ['#652 的票管家']);
-  // Typed in one go, a word is asked for once.
   const before = asked.length;
   await message.fill('');
   await message.fill('@部署');
   await expect(there.locator('.composer-menu-name')).toHaveText(['部署'], slow);
   expect(asked.slice(before).map(row => row.q)).toEqual(['部署']);
-  // An address opens nothing.
   await message.fill('foo@登录');
   await expect(fileMenu(page)).toHaveCount(0);
 }
 
-/** An answer that comes in above the marked row leaves the mark, and Enter, on it. */
 export async function checkMentionMark(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   let release = () => {};
@@ -559,7 +527,6 @@ export async function checkMentionMark(page: Page, request: APIRequestContext) {
   await expect(box(page)).toHaveValue('@src/components/ChatInput.tsx ');
 }
 
-/** The AIHub cannot be read: its group says why, this host's sessions and the files can be chosen as before. */
 export async function checkMentionWithoutAihub(page: Page, request: APIRequestContext, info: TestInfo) {
   await openComposerSession(page, request);
   const reason = 'AIHub 版本太旧，升级后才能选其他主机的会话。';
@@ -588,7 +555,7 @@ const sentText = (item: Request) => item.postDataJSON().message as string;
 const line = (name: string, place: string, address: string, profile = '') =>
   `- ${name}（${place}），地址 ${address}：用 \`pf ${profile}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`;
 
-/** The message goes to this session with each chosen session's address behind it; the box and the chips show names only. */
+/** The address goes behind the message; the box and the chips show names only. */
 export async function checkMentionSent(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   await routeSessions(page);
@@ -599,7 +566,6 @@ export async function checkMentionSent(page: Page, request: APIRequestContext, k
   await expect(fileMenu(page)).toHaveCount(0);
   await message.pressSequentially('和 @部');
   await pick(page, '其他主机', /部署/, kind);
-  // The same one again is one chip.
   await message.pressSequentially('@部');
   await pick(page, '其他主机', /部署/, kind);
   await expect(message).toHaveValue('请 @登录 改造 和 @部署 @部署 ');
@@ -615,7 +581,7 @@ export async function checkMentionSent(page: Page, request: APIRequestContext, k
   await expect(message).toHaveValue('');
 }
 
-/** A phone paired with the host lists the sessions as its owner's login does; one chosen goes out with its address. */
+/** A paired phone lists the sessions as its owner's login does. */
 export async function checkMentionOnDevice(page: Page, request: APIRequestContext) {
   await page.route('**/api/web-auth', async route => {
     const response = await route.fetch();
@@ -631,7 +597,7 @@ export async function checkMentionOnDevice(page: Page, request: APIRequestContex
   expect(sentText(prompt)).toBe(['@部署', '', '［要联系的会话］', line('部署', '我的 pf-dev', `agent:${sessionId(100)}@aihub`)].join('\n'));
 }
 
-/** A chip taken off takes its address with it; with several AIHubs connected the command names the one. */
+/** With several AIHubs connected the command names the one. */
 export async function checkMentionRemoved(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   await routeSessions(page, () => ({ json: { agents: [remote(0, '部署'), remoteAgents[3]], me: 'u_me', profile: 'work' } }));
@@ -655,7 +621,6 @@ export async function checkMentionRemoved(page: Page, request: APIRequestContext
   expect(sentText(plain)).toBe('@部署 ');
 }
 
-/** A message that did not go comes back into the composer with its chips. */
 export async function checkMentionRestored(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   await routeSessions(page);

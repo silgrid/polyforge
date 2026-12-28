@@ -1,10 +1,7 @@
 // carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
-// Shared by session-actions-chips.spec.ts (desktop) and mobile-actions-chips.spec.ts (phones), owner 2026-12-04:
-// - a message's actions (复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a reply) show as on the desktop: hidden until
-//   the message is hovered or a button has keyboard focus; a phone has no hover, so a tap on the message shows them and a
-//   second tap, or a tap elsewhere, hides them. The time always shows on a desktop; a phone's shows ten minutes or more
-//   after the last one shown, a closer one with the actions a tap shows (session-time.ts quietTimes).
-// - the composer's Harness, model and Effort pickers are their text only, without the chevron after it.
+// A message's actions are hidden until the message is hovered or a button has the keyboard's focus. A phone has no hover: a
+// tap on the message shows them, a second one or one elsewhere hides them. The time always shows on a desktop; on a phone
+// only ten minutes or more after the last one shown, a closer one with the actions (session-time.ts quietTimes).
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, TestInfo } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
@@ -14,22 +11,20 @@ import { cardOf, conversation, openPane, routeHistory, wake, world } from './run
 const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);
 export const text = (role: 'user' | 'assistant', value: string, minute: number) =>
   ({ role, content: [{ type: 'text', text: value }], timestamp: at(minute) });
-// Turn one: a reply before the answer (folded into the process, its 复制 floats at its top right) and the answer; turn two:
-// a prompt and its answer.
+// Turn one has a reply before the answer: it folds into the process, its 复制 floats at its top right.
 export const messages = [text('user', '第一问', 1), text('assistant', '先查一下', 2), text('assistant', '查完了', 3),
   text('user', '第二问', 4), text('assistant', '第二答', 5)];
-// The pickers' model and Effort (composer-layout.ts).
 const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] }, { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
 
 export const thread = (page: Page | Locator) => page.getByRole('region', { name: '会话历史' });
 export const message = (page: Page | Locator, value: string) => thread(page).getByRole('article').filter({ hasText: value });
 export const actions = (page: Page | Locator, value: string) => message(page, value).getByRole('group', { name: '消息操作' });
-/** The prompt's bubble or the reply's text: where a finger lands on the message. */
+/** Where a finger lands on the message. */
 export const body = (page: Page | Locator, value: string) => message(page, value).locator('.session-message-body');
 export const buttons = (page: Page | Locator, value: string) => actions(page, value).getByRole('button');
 
-/** seed-pi with the two turns above (or `history`, which keeps them), its first turn's process opened so the earlier reply shows. */
+/** seed-pi with the two turns above or `history`, its first turn's process opened so the earlier reply shows. */
 export async function openThread(page: Page, request: APIRequestContext, history: object[] = messages) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
@@ -49,7 +44,7 @@ export async function openThread(page: Page, request: APIRequestContext, history
   await expect(message(page, '先查一下')).toBeVisible();
 }
 
-/** From an open session, a new one with no message, whose composer offers the Harness: the tab bar's 「新建标签」. */
+/** A new session with no message, whose composer offers the Harness. */
 export async function openNewSession(page: Page) {
   await page.getByRole('button', { name: '新建标签', exact: true }).click();
   await expect(page.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('pi');
@@ -64,7 +59,7 @@ export const look = (button: Locator) => button.evaluate(el => {
   return { opacity: Math.round(opacity * 100) / 100, pointer: getComputedStyle(el).pointerEvents !== 'none' };
 });
 
-/** Every action button of the message shows (`true`) or is hidden (`false`); `pointer` also checks a hidden one takes no tap. */
+/** `pointer` also checks that a hidden button takes no tap. */
 export async function expectShown(page: Page | Locator, value: string, shown: boolean, pointer = false) {
   const list = buttons(page, value);
   const count = await list.count();
@@ -76,10 +71,7 @@ export async function expectShown(page: Page | Locator, value: string, shown: bo
   }
 }
 
-/**
- * The time stays shown under a prompt and a turn's answer whatever the buttons do. On a phone (`phone`) only the first
- * prompt's: the others, a minute apart, are quiet at rest (their rows take no line) — a tap on one shows its time.
- */
+/** On a phone only the first prompt's time shows at rest: the others, a minute apart, are quiet and their rows take no line. */
 export async function expectTimes(page: Page, phone = false) {
   for (const value of ['第一问', '查完了', '第二问', '第二答']) {
     const time = actions(page, value).locator('time');
@@ -93,7 +85,6 @@ export async function expectTimes(page: Page, phone = false) {
   }
 }
 
-/** Presses Tab until `target` has the focus (at most `limit` presses). */
 export async function tabTo(page: Page, target: Locator, limit = 20) {
   for (let n = 0; n < limit; n++) {
     if (await target.evaluate(el => el === document.activeElement)) return;
@@ -102,7 +93,6 @@ export async function tabTo(page: Page, target: Locator, limit = 20) {
   expect(await target.evaluate(el => el === document.activeElement), 'Tab reaches the button').toBe(true);
 }
 
-/** Tab reaches every action button from the first prompt on, and the focused button's row shows. */
 export async function expectKeyboardReach(page: Page) {
   await message(page, '第一问').focus();
   for (const value of ['第一问', '先查一下', '查完了', '第二问']) {
@@ -115,7 +105,6 @@ export async function expectKeyboardReach(page: Page) {
   }
 }
 
-/** A screenshot under the run's output, `<name>-phone-<width>.png` or `<name>-desktop-<width>.png`. */
 export async function shot(page: Page, info: TestInfo, name: string) {
   const width = page.viewportSize()!.width;
   const project = info.project.name.startsWith('phone-') ? info.project.name : `${info.project.name}-${width}`;
@@ -123,9 +112,8 @@ export async function shot(page: Page, info: TestInfo, name: string) {
 }
 
 /**
- * A picker is a button with its name and listbox, its text only: no chevron, no room kept for one past its least width,
- * and its height as before. `size`: 28 high on a desktop; 30 high and at least 44 wide on a touch phone, the width a
- * short name such as 「pi」 had with its chevron. It opens and closes as before.
+ * A picker is its text only: no chevron, and no room kept for one past its least width. `size`: at least 44 wide on a
+ * touch phone, where a short name such as 「pi」 would be narrower.
  */
 export async function checkPicker(page: Page, name: string, size: { height: number; width: number },
   open: (chip: Locator) => Promise<void>) {
@@ -154,7 +142,6 @@ export async function checkPicker(page: Page, name: string, size: { height: numb
   await expect(chip).toBeFocused();
 }
 
-/** A ticket butler's session in the 运行态 panel: an event of the host, a step's letter and the owner's message, each answered. */
 export async function openButler(page: Page) {
   const timestamp = Date.now() - 60_000;
   await routeHistory(page, 'butler-wi_a', [
@@ -170,7 +157,7 @@ export async function openButler(page: Page) {
   await expect(message(conversation(page), '大约十分钟。')).toBeVisible();
 }
 
-/** The tops and bottoms of a message's sender line, card and actions row, and the top of the message after it. */
+/** With the top of the message after it. */
 export const layout = (item: Locator) => item.evaluate(node => {
   const box = (part?: Element | null) => { const { top, bottom } = part!.getBoundingClientRect(); return { top, bottom, height: bottom - top }; };
   const all = [...node.closest('.session-thread')!.querySelectorAll('.session-message')];

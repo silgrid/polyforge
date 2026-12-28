@@ -1,8 +1,4 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/HistorySkeleton.tsx, packages/ui/src/session/history-cache.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
-// Opening a session (session-history-open.spec.ts on a desktop, mobile-session-history-open.spec.ts on a phone): the
-// thread's shape while the history is read, a word once the read is slow, a failed first read with its retry, the
-// latest 20 rows first and the earlier ones as the thread scrolls up, a session opened before shown at once, and the
-// composer's model and permission read beside the history, not after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -13,7 +9,7 @@ const rows = Array.from({ length: 60 }, (_, n) => n % 2
   : { role: 'user', content: [{ type: 'text', text: `第 ${n} 条提问` }] });
 const ids = rows.map((_, n) => `row-${n}`);
 
-/** seed-pi's history routed through a gate: answered, held until released, refused by the host, or left unanswered. */
+/** Answered, held until released, refused by the host, or left unanswered. */
 async function gate(page: Page) {
   const state = { mode: 'answer' as 'answer' | 'hold' | 'fail' | 'drop', requests: [] as string[], held: [] as Route[] };
   const answer = (route: Route) => {
@@ -68,7 +64,6 @@ export async function skeletonThenLatestRows(page: Page, request: APIRequestCont
   await expect(page.getByText('开启一段新对话。')).toHaveCount(0);
   const box = (await skeleton.boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  // Past 2 s the wait is said, with how long it has been.
   await expect(page.getByText(/仍在读取历史，已等待 \d+ 秒/)).toBeVisible({ timeout: 5_000 });
   expect(history.state.requests[0]).toBe('/api/sessions/seed-pi?tail=20');
   await history.release();
@@ -83,7 +78,7 @@ export async function skeletonThenLatestRows(page: Page, request: APIRequestCont
 
 /**
  * A first read the host refused (`fail`) says why; one without any answer (`drop`) leaves the why to the connection bar
- * and says the read goes again. Either offers a retry, and nothing reads as an empty session meanwhile.
+ * and says the read goes again. Nothing reads as an empty session meanwhile.
  */
 export async function failedReadAndRetry(page: Page, request: APIRequestContext, mode: 'fail' | 'drop') {
   const history = await connect(page, request);
@@ -122,10 +117,7 @@ export async function returnShowsLastContent(page: Page, request: APIRequestCont
   await expect(thread(page).getByText('第 59 条回答', { exact: true })).toBeVisible();
 }
 
-/**
- * The status is read beside the history: the composer's model and permission show while the history is still read. A
- * message queued before the page opened still waits for the history, which says whether it went, and then goes once.
- */
+/** A message queued before the page opened still waits for the history, which says whether it went. */
 export async function composerLineBesideHistory(page: Page, request: APIRequestContext) {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('queue-seeded')) return;
@@ -134,7 +126,6 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
       text: '打开前排好的消息', images: [], kind: 'prompt', state: 'held', queuedAt: Date.now(), seq: 1 }]));
   });
   const history = await connect(page, request);
-  // The session's model as the host reports it (the fixture reports none).
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
     ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
     : route.fallback());

@@ -1,4 +1,3 @@
-// A harness's accounts as a host keeps them, Claude Code's or Antigravity's, for the page's tests at a desktop's and a phone's size.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { AccountAction, AccountEntry, AccountGateway, AccountQuota, HarnessAccounts, HarnessQuota, QuotaInterval, SignInAction } from '@polyforge/contract';
@@ -20,7 +19,7 @@ export const work: Row = { id: 'work', name: '工作账号', state: 'signed-in' 
 export const connection = { id: 'claude-gateway', name: '团队网关', protocol: 'anthropic-messages', harness: 'claude', authentication: 'third-party',
   address: 'https://gateway.example.invalid', version: 'v1', hasApiKey: true, status: { label: '密钥已配置', tone: 'green' }, models: [] };
 
-/** `gateway`: a saved one, or, `manual`, a sign-in written by hand. `ready`: whether it has its key. */
+/** `gateway`: a saved one or, `manual`, a sign-in written by hand. `ready`: whether it has its key. */
 export async function serveAccounts(page: Page, { harness = 'claude', rows = [main], inUse = 'default', gateway, ready = true, quotas = {} }: {
   harness?: Several; rows?: Row[]; inUse?: string; gateway?: Pick<AccountGateway, 'name' | 'manual'>; ready?: boolean; quotas?: Record<string, AccountQuota>;
 } = {}) {
@@ -31,7 +30,7 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   const answer = (): HarnessAccounts => ({
     accounts: host.rows.map(({ id, name, state, organization }) => {
       const current = id === host.inUse, signedIn = state === 'signed-in';
-      // Antigravity's only account can be signed out though it is in use; it says no word for how it is signed in.
+      // Antigravity's only account can be signed out though it is in use.
       const leave = signedIn && (!current || harness === 'antigravity' && host.rows.length === 1);
       return { id, name, state, ...(harness === 'claude' && { detail: signedIn ? 'claude.ai' : 'none' }), ...(signedIn && organization && { organization }), ...(current && { inUse: true as const }), can: [
         ...(!current && signedIn ? ['enable' as const] : []), 'rename' as const, ...(leave ? ['sign-out' as const] : []),
@@ -82,7 +81,7 @@ export async function serveAccounts(page: Page, { harness = 'claude', rows = [ma
   return host;
 }
 
-/** Accounts, gateway and 添加账号 in one card; the interval in one of its own under it, as far off as two settings cards are. */
+/** The interval's card is as far off as two settings cards are. */
 export async function expectApart(auth: Locator, rows: string[]) {
   const page = auth.page();
   const card = (has: Locator) => auth.locator('.pf-set-card', { has }).last();
@@ -106,7 +105,7 @@ export async function expectApart(auth: Locator, rows: string[]) {
   expect(Math.abs(lower.y - upper.y - upper.height - gap)).toBeLessThanOrEqual(1);
 }
 
-/** Only `name`'s row is painted, all of it, as the one in use, its 使用中 solid; without a name none is. */
+/** Without a name no row is painted as the one in use. */
 export async function expectInUse(auth: Locator, name?: string) {
   await expect.poll(() => auth.getByRole('region').evaluateAll(rows => rows.flatMap(row => {
     const colour = (token: string) => {
@@ -124,7 +123,6 @@ export async function expectInUse(auth: Locator, name?: string) {
   }))).toEqual(name ? [{ row: name, painted: true, solid: true }] : []);
 }
 
-/** With a gateway a line saying so stands where 添加连接 does without; the gateway deleted, 添加连接 is back. */
 export async function expectOneGateway(auth: Locator) {
   const page = auth.page();
   const only = auth.getByText('API 网关只支持一个，要换就改现有的，或先删掉它。', { exact: true });
@@ -137,7 +135,7 @@ export async function expectOneGateway(auth: Locator) {
   await expect(only).toHaveCount(0);
 }
 
-/** Signs in to the host and opens 设置 › Harness › `harness`; answers with its 授权状态 card. */
+/** Answers with the 授权状态 card. */
 export async function openAccounts(page: Page, phone = false, harness: Several = 'claude') {
   await signIn(page);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();

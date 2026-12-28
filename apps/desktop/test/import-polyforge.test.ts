@@ -131,7 +131,6 @@ test('run refuses an unavailable offer and writes nothing', async t => {
   const missing = pair(t);
   assert.equal((await importFromPolyforge({ appData: missing.appData, userData: missing.userData })).ok, false);
   assert.deepEqual(readdirSync(missing.userData), []);
-  // A target outside the dev userData directory is refused before any write.
   const wrongDir = pair(t); seed(wrongDir.source);
   const other = join(wrongDir.appData, 'elsewhere');
   mkdirSync(other, { mode: 0o700 });
@@ -142,7 +141,7 @@ test('an interrupted import stays offered, resumes missing files, copies the lis
   const p = pair(t); seedTwoHosts(p.source);
   marker(p.userData, 'importing');
   mkdirSync(join(p.userData, 'ssh'), { mode: 0o700 });
-  // A partial copy from the interrupted attempt: this file must stay as it was, not be overwritten.
+  // A partial copy from the interrupted attempt stays as it is.
   writeFileSync(join(p.userData, 'ssh', 'known_hosts'), 'PARTIAL\n', { mode: 0o600 });
   assert.deepEqual(await importOffer({ ...p, appName: DEV_PRODUCT_NAME }), { available: true, source: p.source, hosts: 2 });
   const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });
@@ -158,7 +157,7 @@ test('an interrupted import stays offered, resumes missing files, copies the lis
 test('host count comes from the target list even when the list was skipped', async t => {
   const p = pair(t); seedTwoHosts(p.source);
   marker(p.userData, 'importing');
-  // The target already has a list with one host; resume skips it and reports that host count, not the source's two.
+  // The target's own list stays: resume skips it and reports its one host, not the source's two.
   writeFileSync(join(p.userData, 'remote-workstations.json'),
     '{"schema":1,"workstations":[{"id":"r-0123456789abcdef","name":"only","origin":"https://a.example"}]}\n', { mode: 0o600 });
   const result = await importFromPolyforge({ appData: p.appData, userData: p.userData });

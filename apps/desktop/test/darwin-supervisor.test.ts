@@ -20,7 +20,7 @@ function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) 
   const probes: { resolve: (ready: boolean) => void; reject: (error: Error) => void }[] = [];
   const alerts: string[] = [];
   let activeOp = false;
-  // The host's own Tailscale node: off unless a test turns it on (host.json's switch is the app's own read).
+  // The host's own Tailscale node: off unless a test turns it on.
   let nodeOn = false;
   const host = superviseDarwinHost({
     holdPath,
@@ -284,11 +284,9 @@ test('a service log opens 0600 under a missing state directory and rotates the o
   writeFileSync(`${file}.1`, 'the previous generation');
   const fd = openHostLog(file);
   closeSync(fd);
-  // The oversize file became the only kept generation; the fresh file starts empty and owner-only.
   assert.equal(statSync(file).size, 0);
   assert.equal(statSync(`${file}.1`).size, LOG_LIMIT + 1);
   assert.equal(statSync(file).mode & 0o777, 0o600);
-  // Under the limit nothing moves.
   writeFileSync(file, 'small');
   rotateHostLogIfOversize(file);
   assert.equal(statSync(file).size, 5);
@@ -306,7 +304,7 @@ test('the poll caps an oversize log by copying it aside and truncating the live 
   // The running child's own descriptor: an append fd on the file by name, held open across the rotation.
   const live = openSync(file, 'a');
   t.mock.timers.tick(200);
-  // The oversize content became the kept generation; the live file starts over and keeps taking the child's lines.
+  // The live file starts over and keeps taking the child's lines.
   assert.equal(statSync(`${file}.1`).size, LOG_LIMIT + 1);
   assert.equal(statSync(file).size, 0);
   writeSync(live, 'keeps writing\n');

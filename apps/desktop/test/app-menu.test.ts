@@ -26,13 +26,12 @@ test('the macOS app menu names Polyforge in Chinese, with 「检查更新…」 
     'unhide:全部显示', '—', 'quit:退出 Polyforge',
   ]);
   const entries = menu[0].submenu as MenuItemConstructorOptions[];
-  // Roles keep their standard accelerators: no role item overrides them. ⌘, opens 设置 (S5), as macOS apps do.
+  // Roles keep their standard accelerators.
   assert.ok(entries.filter(item => item.role).every(item => item.accelerator === undefined));
   assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
   (entries.find(item => item.id === 'update-mac-client')?.click as () => void)();
   (entries.find(item => item.id === 'open-settings')?.click as () => void)();
   assert.deepEqual(calls, ['checkClientUpdate', 'openSettings']);
-  // ⌘, is 设置's alone: the host list does not take it.
   const host = menu[2].submenu as MenuItemConstructorOptions[];
   assert.deepEqual(host.filter(item => item.accelerator === 'CmdOrCtrl+,').map(item => item.id), []);
 });
@@ -61,12 +60,12 @@ test('the edit and workstation menus keep their items; other platforms have no a
   const entries = workstation.submenu as MenuItemConstructorOptions[];
   assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
   assert.equal(entries.find(item => item.id === 'connection-settings')?.accelerator, undefined);
-  // On macOS the 主机 menu has the host list and no 「设置…」 of its own (the app menu has it).
+  // The app menu has 「设置…」 on macOS.
   assert.deepEqual(items(applicationMenu('darwin', all)[2]).slice(0, 2), ['connection-settings:切换主机', 'reload-workstation:刷新主机界面']);
 });
 
 test('the app is named Polyforge while userData stays in the polyforge-client directory', () => {
-  // Like Electron: userData follows the app name until a path is set for it.
+  // As in Electron, userData follows the app name until a path is set for it.
   const appData = '/Users/owner/Library/Application Support';
   let name = 'polyforge-client';
   let pinned: string | undefined;
@@ -84,7 +83,7 @@ test('the app is named Polyforge while userData stays in the polyforge-client di
 });
 
 test('the dev client keeps its own display name and userData directory, and its menus name it', () => {
-  // The packaged dev app carries top-level productName Polyforge Dev, so Electron's app name and userData use it.
+  // Electron takes the app name from the packaged top-level productName.
   const appData = '/Users/owner/Library/Application Support';
   let name = 'Polyforge Dev';
   let pinned: string | undefined;

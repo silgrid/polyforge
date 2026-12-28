@@ -7,8 +7,8 @@ import { PageTransport } from '@polyforge/ui/kit/requests';
 import type { PageClient } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
 
-// The 调试 panel's bookkeeping of the page's own requests and event stream (shared/page-debug.ts): it records each
-// attempt and the stream's frames without changing how either goes, and keeps no path beyond its first /api/ segment.
+// The bookkeeping records each attempt and the stream's frames without changing how either goes, and keeps no path beyond
+// its first /api/ segment.
 
 const streamId = '0f8c2a4e-1b3d-4c5e-8f6a-7b8c9d0e1f2a';
 const encoder = new TextEncoder();
@@ -47,7 +47,6 @@ test("a page transport request is in flight until its answer's headers, then cou
   assert.ok(readPageDebug().requests.samples.length >= 1);
   assert.equal(calls, 1);
 
-  // No answer: the request fails as it did, counted as failed.
   const failing = new PageTransport('http://host.test', true, (async () => { throw new TypeError('fetch failed'); }) as typeof fetch);
   const failedBefore = counts();
   await assert.rejects(failing.openStream(new AbortController().signal), /主机无响应/);
@@ -72,7 +71,7 @@ test("a page transport request is in flight until its answer's headers, then cou
 });
 
 test('bookkeeping that throws changes nothing: the request answers and the stream delivers', { timeout: 10_000 }, async t => {
-  // The request's bookkeeping fails (its clock throws): the request answers as before.
+  // The request's bookkeeping fails: the request answers as before.
   const api = new PageTransport('http://host.test', true, (async () => Response.json({ sessions: [] })) as typeof fetch);
   t.mock.method(Date, 'now', () => { throw new Error('clock gone'); });
   const response = await (api as unknown as { request(path: string, method: string, body: unknown, deadline: () => AbortSignal): Promise<Response> })
@@ -80,7 +79,7 @@ test('bookkeeping that throws changes nothing: the request answers and the strea
   t.mock.restoreAll();
   assert.equal(response.status, 200);
   api.close();
-  // The stream's and the Workstation's registration fail (no WeakRef): both work as before.
+  // The stream's and the Workstation's registration fail: both work as before.
   const OriginalWeakRef = globalThis.WeakRef;
   globalThis.WeakRef = class { constructor() { throw new Error('no WeakRef'); } } as unknown as WeakRefConstructor;
   let made: ReturnType<typeof pageStream>;
@@ -98,7 +97,7 @@ test('bookkeeping that throws changes nothing: the request answers and the strea
   stream.end();
 });
 
-/** A PageStream on a fake host: `feed` sends a frame, `close` ends the body as the host would, `fail` fails the open. */
+/** `feed` sends a frame, `close` ends the body as the host would, `fail` fails the open. */
 function pageStream(open?: (signal: AbortSignal) => Promise<ReadableStream<Uint8Array>>) {
   let push!: ReadableStreamDefaultController<Uint8Array>;
   const body = new ReadableStream<Uint8Array>({ start(controller) { push = controller; } });
@@ -146,7 +145,6 @@ test('the stream counts its frames and heartbeats, its channels by kind, and nam
   assert.equal(readPageDebug().stream?.id, streamId, "the page's newest stream is the one read");
   stream.close('w2');
   assert.equal(stream.debug().watches, 1);
-  // The host ends the body.
   close();
   await tick();
   await tick();
@@ -215,7 +213,7 @@ test("the login's streams: the newest stream's first frame counts them, until th
   first.feed({ type: 'stream', id: streamId, mine: 5 });
   await tick();
   assert.equal(loginStreams(), 5);
-  // A later stream of the page (after a drop) counts again; the old one ending changes nothing then.
+  // A later stream of the page counts again; the old one ending changes nothing then.
   const second = pageStream();
   second.feed({ type: 'stream', id: streamId, mine: 2 });
   await tick();
@@ -226,7 +224,7 @@ test("the login's streams: the newest stream's first frame counts them, until th
   assert.equal(loginStreams(), 2);
   second.stream.end();
   assert.equal(loginStreams(), null);
-  // A host without the count (dev.30), or a value that is no count: nothing.
+  // An older host sends no count.
   for (const mine of [undefined, 0, -1, 2.5, '5']) {
     const older = pageStream();
     older.feed({ type: 'stream', id: streamId, ...(mine !== undefined && { mine }) });

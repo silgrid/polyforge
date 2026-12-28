@@ -1,4 +1,4 @@
-// The host's three update routes for the specs of the update card, answered from `host` as it is when each request comes.
+// The host's three update routes, answered from `host` as it is when each request comes.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { HostUpdateCandidate, HostUpdateProgress } from '@polyforge/contract';
@@ -40,7 +40,6 @@ export async function fakeHostUpdate(page: Page, state: Partial<FakeHostUpdate> 
   return host;
 }
 
-/** Signs the browser in and opens the host page. */
 export async function openHostPage(page: Page, reset: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   await signIn(page);
@@ -50,7 +49,7 @@ export const offer = (page: Page) => page.getByRole('region', { name: '主机有
 export const updating = (page: Page) => page.getByRole('region', { name: '主机更新' });
 export const summary = (page: Page) => page.locator('.native-host-update-summary');
 
-/** The buttons that open the sidebar: a phone's or narrow window's, and the folded desktop sidebar's. */
+/** A phone's or narrow window's button, and the folded desktop sidebar's. */
 export const navButton = (page: Page) => page.getByRole('button', { name: /^会话导航/ });
 export const unfold = (page: Page) => page.getByRole('button', { name: /^展开侧栏/ });
 /** The closed sidebar's button says `mark` (nothing without one) and has a dot, red for `trouble`. */
@@ -67,7 +66,7 @@ export async function expectMark(button: Locator, mark?: string, trouble = false
   expect(painted.dot).toBe(trouble ? painted.red : painted.blue);
 }
 
-/** The card floats at the foot of the sidebar's list, above the foot's icons, and the list's last row scrolls clear of it. */
+/** The list's last row scrolls clear of the floating card. */
 export async function expectAtRailFoot(page: Page) {
   const at = (selector: string) => page.locator(selector).evaluate(element => {
     const { left, right, top, bottom } = element.getBoundingClientRect();
@@ -99,10 +98,7 @@ export async function expectAtRailFoot(page: Page) {
 const outage = async (page: Page, offline: boolean) =>
   expect((await page.request.post('/__fixture/outage', { data: { offline } })).ok()).toBe(true);
 
-/**
- * From the offered version through one update to the page's one refresh, the host gone in between. The sidebar, opened by
- * `button`, is closed (`close`) while the host is gone: that stops neither the reads nor the refresh.
- */
+/** The sidebar is closed (`close`) while the host is gone: that stops neither the reads nor the page's one refresh. */
 export async function followUpdate(page: Page, host: FakeHostUpdate, button: Locator, close: () => Promise<void>) {
   test.setTimeout(90_000);
   const slow = { timeout: 20_000 };

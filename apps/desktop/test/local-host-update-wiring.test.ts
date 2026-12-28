@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/main/index.ts
-// 「检查更新…」 asks this Mac's own host, as main/index.ts has it at that moment, for the version it could be updated to.
+// 「检查更新…」 asks this Mac's own host, as main/index.ts has it at that moment.
 import assert from 'node:assert/strict';
 import { stripTypeScriptTypes } from 'node:module';
 import { test } from 'node:test';

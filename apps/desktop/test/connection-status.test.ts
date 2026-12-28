@@ -4,8 +4,7 @@ import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf, restoredMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import type { BarState } from '../src/renderer/connection-bar-state.ts';
 
-// The page's one connection state (CONN-BAR interface.md): every link that talks to the host reports down / up, the
-// top bar shows the union.
+// Every link that talks to the host reports down and up; the top bar shows the union.
 
 test('the page is down while any link is down, since the first of them went', () => {
   let now = 1_000;
@@ -76,7 +75,7 @@ test('a subscriber that unsubscribes hears nothing more', () => {
   assert.equal(calls, 1);
 });
 
-/** Walks the bar through `steps` ([now, down, since]) and returns each phase. */
+/** `steps` are [now, down, since]. */
 function walk(steps: [number, boolean, number][]) {
   let bar: BarState = hiddenBar;
   return steps.map(([now, down, since]) => {

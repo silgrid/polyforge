@@ -9,7 +9,7 @@ import { detectOtherPf, otherPfProbe, otherPfRunning, otherPfSocket } from '../s
 
 type Home = { dir: string; socket: string };
 
-/** A home with the account pf's socket path in place (no daemon unless `live` makes one). */
+/** With the account pf's socket path in place, no daemon on it. */
 function home(t: import('node:test').TestContext): Home {
   const dir = mkdtempSync(join(tmpdir(), 'other-pf-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -18,7 +18,7 @@ function home(t: import('node:test').TestContext): Home {
   return { dir, socket };
 }
 
-/** A daemon bound to `socket`; closing it leaves the socket file behind, refused by the kernel. */
+/** Closing it leaves the socket file behind, refused by the kernel. */
 function listening(socket: string): Promise<Server> {
   return new Promise((resolve, reject) => {
     const server = createServer(() => {});
@@ -47,7 +47,7 @@ test('a pf daemon answering on the account socket is another pf running, remotel
   try {
     assert.equal(await detectOtherPf(live.dir), true);
     assert.equal(otherPfRunning(1), true);
-    // The same judgment over the remote shell probe: the live socket answers, the leftover only refuses.
+    // The same judgment over the remote shell probe.
     const run = (dir: string) => spawnSync('/bin/sh', ['-c', otherPfProbe], { encoding: 'utf8', env: { ...process.env, HOME: dir } });
     assert.equal(run(live.dir).status, 1);
     assert.equal(run((await stale(t)).dir).status, 0);

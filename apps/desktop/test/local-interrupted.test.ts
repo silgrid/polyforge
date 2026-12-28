@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/main/index.ts, apps/desktop/src/main/darwin-host.ts
-// A dead owner's local host-op.json waits for resume or clean instead of blocking start forever: the view, the
-// action answers and the stale-record rename are the same decisions the launcher sees.
+// A dead owner's local host-op.json waits for resume or clean instead of blocking start forever.
 import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,7 +79,6 @@ test('cleaning a dead record renames host-op.json to host-op.stale-<id>.json', (
     cleanupInterruptedOp(hostPaths);
     assert.equal(existsSync(hostPaths.hostOp), false);
     assert.equal(existsSync(join(home, 'host-op.stale-op-fixture.json')), true);
-    // No record is fine.
     cleanupInterruptedOp(hostPaths);
     assert.equal(parseHostOpState(JSON.stringify(state)).id, 'op-fixture');
   } finally { rmSync(home, { recursive: true, force: true }); }
