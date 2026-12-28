@@ -300,10 +300,7 @@ export class Workstation {
           // A resend of an unknown outcome is not checked: if the first one ran, the session moved on, and the host
           // answers the request ID as it did then.
           if (retry !== true) {
-            // A lease read that got no answer in time is the network's, as one that got none at all: nothing was sent.
-            const lease = await state.api.status(session.id).catch((error: unknown) => {
-              throw error instanceof TimedOut ? new HostUnavailable(error.message, { cause: error }) : error;
-            });
+            const lease = await state.api.status(session.id);
             // Subscribed anew meanwhile: nothing was sent either, and the queue sends it again.
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
