@@ -80,10 +80,8 @@ const controlPages: Record<string, (page: Page) => Promise<unknown>> = {
 
 const rest = async (page: Page) => {
   await page.mouse.move(2, 2);
-  await page.evaluate(async () => {
-    (document.activeElement as HTMLElement | null)?.blur();
-    await Promise.all(document.getAnimations().filter(motion => motion instanceof CSSTransition).map(motion => motion.finished.catch(() => {})));
-  });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.waitForFunction(() => document.getAnimations().every(motion => !(motion instanceof CSSTransition) || motion.playState === 'finished'));
 };
 
 type Looks = Map<string, Map<string, string[]>>;

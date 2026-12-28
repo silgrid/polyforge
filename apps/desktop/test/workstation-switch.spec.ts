@@ -359,9 +359,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(key).toHaveAttribute('aria-invalid', 'true');
   await expect(address).not.toHaveAttribute('aria-invalid', 'true');
   await expect(key).toHaveValue('wrong-key');
-  const settled = () => page.evaluate(async () => {
-    await Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished));
-  });
+  const settled = () => page.waitForFunction(() => document.getAnimations().every(motion => !(motion instanceof CSSTransition) || motion.playState === 'finished'));
   await settled();
   await page.screenshot({ path: info.outputPath('settings-host-key-refused-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
