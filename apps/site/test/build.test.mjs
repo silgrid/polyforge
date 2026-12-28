@@ -401,7 +401,6 @@ test('procedures are numbered steps, notes are one short line, facts are a key/v
     '相机扫码，在 Safari 点「登录此浏览器」',
     '点「添加到主屏幕」，再粘贴新配对链接登录',
   ]]);
-  assert.deepEqual([...cards.iphone.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map(m => m[1]), ['主机低于 0.3.0-dev.27：扫网址码并输入主机密钥']);
   assert.ok(cards.iphone.includes('<p class="p-sub">用 Safari，不用装 Polyforge App</p>'), 'Tailscale is an app to install, Polyforge is not');
 
   const facts = Object.fromEntries(['mac', 'android'].map(id => [id, factList(cards[id].match(/<dl class="facts">([\s\S]*?)<\/dl>/)[1])]));

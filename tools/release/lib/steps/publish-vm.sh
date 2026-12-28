@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # publish-vm: W/channel/upload onto the VM. Resuming is safe: pf-channel skips identical bytes.
 # long-ok: the order is the safety of a public publish, and the exit codes tell whether the VM went back.
-#  1. The VM's verified status becomes W/channel/vm-before.json, the restore point. Its helpers must be the kit's, the ledger
-#     append-only, the disk roomy, and its channel the mirror's (no out-of-band change).
+#  1. The VM's verified status is W/channel/vm-now.json. Its helpers must be the kit's, the ledger append-only, the disk roomy, and
+#     its channel the mirror's (no out-of-band change), or this run's while the mirror still is as before. Only then is it kept as
+#     vm-before.json, the restore point, which a resume never rewrites.
 #  2. rsync into incoming/<run>/, then promote --dry-run must cover the paths and bytes the rehearsal did.
 #  3. promote --confirm VERSION: exit 1 = refused, nothing changed; any other failure reverts to vm-before.json, exit 10.
 #  4. Over public HTTPS every new pointer, page and file must answer with the stage's bytes, a removed page with 404, and
@@ -68,19 +69,27 @@ revert_vm() {   # back to vm-before.json; exit 10 when the pointers are back, 1 
 }
 
 # 1. before
-pub_ssh status --json --verify > "$CW/vm-before.json" || die '取不到 VM 状态'
+pub_ssh status --json --verify > "$CW/vm-now.json" || die '取不到 VM 状态'
 pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-before.json"
-helpers=$(vm_helpers_current "$CW/vm-before.json" 2>&1) || die "$helpers"
-[[ $(jq -r .lock "$CW/vm-before.json") == free ]] || die 'VM 上 pf-channel 锁被占用'
-[[ $(jq -r .ledger.append_only "$CW/vm-before.json") == true ]] || die 'VM 的 ledger.tsv 不是 append-only（chattr +a）'
-(( $(jq -r .disk_used_pct "$CW/vm-before.json") < DIST_MAX_DISK_PCT )) || die "VM 磁盘已用 ≥ $DIST_MAX_DISK_PCT%"
-room=$(vm_room "$CW/vm-before.json" "$CW/upload" 2>&1) || die "VM 容量不够：$room"
-[[ -z $(status_problems "$CW/vm-before.json" "$ch") ]] || die "VM 上有字节与 ledger 不符或未登记的文件：$(status_problems "$CW/vm-before.json" "$ch" | head -5)"
-if [[ $(channel_view_resume "$CW/vm-before.json" "$ch" "$CW/plan.json") != "$(channel_view_resume "$CW/mirror-before.json" "$ch" "$CW/plan.json")" ]]; then
-  diff <(channel_view_resume "$CW/mirror-before.json" "$ch" "$CW/plan.json") <(channel_view_resume "$CW/vm-before.json" "$ch" "$CW/plan.json") | head -20 || true
+helpers=$(vm_helpers_current "$CW/vm-now.json" 2>&1) || die "$helpers"
+[[ $(jq -r .lock "$CW/vm-now.json") == free ]] || die 'VM 上 pf-channel 锁被占用'
+[[ $(jq -r .ledger.append_only "$CW/vm-now.json") == true ]] || die 'VM 的 ledger.tsv 不是 append-only（chattr +a）'
+(( $(jq -r .disk_used_pct "$CW/vm-now.json") < DIST_MAX_DISK_PCT )) || die "VM 磁盘已用 ≥ $DIST_MAX_DISK_PCT%"
+room=$(vm_room "$CW/vm-now.json" "$CW/upload" 2>&1) || die "VM 容量不够：$room"
+[[ -z $(status_problems "$CW/vm-now.json" "$ch") ]] || die "VM 上有字节与 ledger 不符或未登记的文件：$(status_problems "$CW/vm-now.json" "$ch" | head -5)"
+vm_view=$(channel_view_resume "$CW/vm-now.json" "$ch" "$CW/plan.json")
+mirror_view=$(channel_view_resume "$CW/mirror-before.json" "$ch" "$CW/plan.json")
+if [[ $vm_view == "$mirror_view" ]]; then
+  say "发布前：VM 与镜像目录一致（$(channel_view "$CW/vm-now.json" "$ch" | jq '.pointers | length') 个指针，$(channel_view "$CW/vm-now.json" "$ch" | jq '.files | length') 个文件）"
+elif [[ -f $CW/vm-before.json ]] && before_view=$(channel_view_resume "$CW/vm-before.json" "$ch" "$CW/plan.json") &&
+     [[ $mirror_view == "$before_view" && $vm_view == "$(jq -S --slurpfile p "$CW/plan.json" \
+       '.pointers += ($p[0].pointers | with_entries(select(.key | startswith("dl/"))))' <<< "$before_view")" ]]; then
+  say '续跑：VM 已换上本次的版本，镜像目录还是发布前的'
+else
+  diff <(echo "$mirror_view") <(echo "$vm_view") | head -20 || true
   die "VM 的 $ch 与镜像目录不一致（带外改动？）"
 fi
-say "发布前：VM 与镜像目录一致（$(channel_view "$CW/vm-before.json" "$ch" | jq '.pointers | length') 个指针，$(channel_view "$CW/vm-before.json" "$ch" | jq '.files | length') 个文件）"
+[[ -f $CW/vm-before.json ]] || cp "$CW/vm-now.json" "$CW/vm-before.json"
 
 # 2. upload
 pub_rsync "$CW/upload" "$run_name" || die 'rsync 上传失败（可续跑）'

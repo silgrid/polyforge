@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # dummy-items.sh OUT CHANNEL VERSION SEED: a dummy release for the channel pipeline tests: OUT/items.json with a mac ZIP and DMG and a
-# Linux tar.gz, unique per version and SEED. Also run against the real VM, on channel `test` only.
+# Linux tar.gz, unique per version and SEED.
 set -euo pipefail
 out=$1 channel=$2 version=$3 seed=$4
 [[ $channel == test ]] || { echo "dummy-items.sh: only channel test" >&2; exit 2; }

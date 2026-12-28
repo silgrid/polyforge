@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
 # The channel steps (stage, rehearse, publish-vm, prune-vm) end to end against a fake VM: a temp pf-channel root reached only through a
-# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does), rsync, curl and lsattr. Throwaway key and
+# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does; FAKE_SSH_DROP=<verb> loses that command), rsync, curl and lsattr. Throwaway key and
 # mirror: no VM, no network. The bash -c snippets read their own $1.. at run time: single quotes are meant.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KITDIR=$(cd -- "$HERE/../.." && pwd -P)
-# shellcheck source=../../lib/common.sh
-. "$KITDIR/lib/common.sh"
 T=$(mktemp -d)
 trap '[[ -n ${KEEP_T:-} ]] || rm -rf "$T"' EXIT
+# A config of its own: run by itself, the test never reads the operator's.
+printf 'PF_RELEASE_%s\n' DL_ORIGIN=https://dl.example.test SITE_ORIGIN=https://site.example.test VM_HOST=192.0.2.10 VM_PUB_USER=nobody \
+  "PUBLIC_KEY=$KITDIR/../gate/release-public.pem" {SIGNING_KEY,DATA_DIR,MIRROR,STATE_DIR,SCRATCH,VM_PUB_KEY}="$T/none" > "$T/release.env"
+export PF_RELEASE_CONFIG=$T/release.env
+# shellcheck source=../../lib/common.sh
+. "$KITDIR/lib/common.sh"
 pass=0 fail=0
 ok() { local n=$1; shift; if ( "$@" ) > "$T/out" 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$n"; tail -n 8 "$T/out" | sed 's/^/    /'; fi; }
 rc_is() { local n=$1 want=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
@@ -25,6 +29,7 @@ cat > "$T/bin/ssh" <<EOF
 #!/bin/bash
 # fake ssh: the last argument is the remote command; run it through the forced command as sshd would
 for a; do last=\$a; done
+[[ -z \${FAKE_SSH_DROP:-} || \$last != "\$FAKE_SSH_DROP"* ]] || { echo 'fake ssh: connection lost' >&2; exit 255; }
 SSH_ORIGINAL_COMMAND=\$last exec sh $T/target/pf-channel-ssh
 EOF
 cat > "$T/bin/rsync" <<EOF
@@ -74,7 +79,6 @@ release() {   # release N [STEP...]: run the steps for version base-dev.N in W=$
   mkdir -p "$L"
   if [[ ! -f $W/channel-input/items.json ]]; then
     bash "$VM_KIT/lib/dummy-items.sh" "$W/channel-input" test "$VERSION" "$seed" || return 1
-    # Home page files only here: dummy-items.sh also feeds channel-e2e.sh on the real VM, which must not touch them.
     mkdir -p "$W/site/verify"
     printf 'echo %s\n' "$VERSION" > "$W/site/install-mac.sh"
     printf '<p>%s</p>\n' "$VERSION" > "$W/site/verify/index.html"
@@ -92,6 +96,8 @@ in_w() {   # in_w N CMD...: CMD with the context of version base-dev.N
 }
 alias_is() { [[ $(cat "$VMROOT/latest/test/$1" 2> /dev/null) == "$2" && $(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null) == "$2" ]] ||
   { echo "alias $1: VM '$(cat "$VMROOT/latest/test/$1" 2> /dev/null)' mirror '$(cat "$MIRROR_ROOT/latest/test/$1" 2> /dev/null)' want '$2'"; return 1; }; }
+vm_tree() { (cd "$VMROOT" && find dl site -type f -exec sha256sum {} + | sort); }
+mirror_tree() { (cd "$MIRROR_ROOT" && find dl site -type f -exec sha256sum {} + | sort); }
 vm_pointer_version() { python3 -I -c 'import base64,json,sys; print(json.loads(base64.b64decode(json.load(open(sys.argv[1]))["payload"]))["version"])' "$VMROOT/dl/channels/test/$1/manifest.json"; }
 
 ok 'v1：stage → rehearse → publish-vm' release 1 stage rehearse publish-vm
@@ -168,6 +174,48 @@ ok 'refresh-aliases 后 VM 的 latest 别名是 v6' test "$(cat "$VMROOT/latest/
 ok 'ledger 只追加：早先的内容是现在的前缀，且更长' bash -c 'head -c "$(wc -c < "$2")" "$1/ledger.tsv" | cmp - "$2" && (( $(wc -c < "$1/ledger.tsv") > $(wc -c < "$2") ))' _ "$VMROOT" "$T/ledger-before.tsv"
 ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap"
 
+# Resuming a step that stopped between the VM and the mirror.
+snap_version() { jq -r '.channels.test.pointers["dl/channels/test/mac/manifest.json"].version' "$MIRROR/snapshots/$(cat "$T/w$1/channel/run").json"; }
+mirror_revert_to() { pfc_at "$MIRROR_ROOT" revert test --snapshot - --confirm "$(sha256sum < "$1" | cut -d ' ' -f1)" < "$1"; }
+both_revert_to() { revert_to "$1" && mirror_revert_to "$1"; }
+same_trees() { diff <(vm_tree) <(mirror_tree); }
+ok 'v8：stage → rehearse' release 8 stage rehearse
+rc_is '收尾断线续跑：两边都换成 v8 后 drop-incoming 断线，publish-vm 停下' 255 in_w 8 env FAKE_SSH_DROP=drop-incoming bash "$LIB/steps/publish-vm.sh"
+ok '收尾断线续跑：断线时 VM 已是 v8' test "$(vm_pointer_version mac)" = "$base-dev.8"
+ok '收尾断线续跑：续跑完成' in_w 8 bash "$LIB/steps/publish-vm.sh"
+ok '收尾断线续跑：快照仍是发布前的 v6' test "$(snap_version 8)" = "$base-dev.6"
+ok '收尾断线续跑：按快照回退' both_revert_to "$MIRROR/snapshots/$(cat "$T/w8/channel/run").json"
+ok '收尾断线续跑：回退后 VM 是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
+
+ok 'v9：stage → rehearse' release 9 stage rehearse
+printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in %s/incoming/*) echo "fake cp: No space left on device" >&2; exit 1 ;; esac\nexec /bin/cp "$@"\n' "$MIRROR_ROOT" > "$T/bin/cp"
+chmod +x "$T/bin/cp"
+rc_is '镜像目录换版失败续跑：VM 换成 v9 后镜像目录写不进去，publish-vm 停下' 1 in_w 9 bash "$LIB/steps/publish-vm.sh"
+rm "$T/bin/cp"
+ok '镜像目录换版失败续跑：VM 是 v9，镜像目录还是 v6' test "$(vm_pointer_version mac) $(cat "$MIRROR_ROOT/latest/test/mac")" = "$base-dev.9 Polyforge-$base-dev.6-arm64.zip"
+stray=dl/channels/test/mac/Polyforge-$base-dev.6-arm64.zip
+mv "$MIRROR_ROOT/$stray" "$T/stray"
+rc_is '镜像目录换版失败续跑：镜像目录又少了一个旧文件（带外改动），照旧停下' 1 in_w 9 bash "$LIB/steps/publish-vm.sh"
+mv "$T/stray" "$MIRROR_ROOT/$stray"
+ok '镜像目录换版失败续跑：续跑完成' in_w 9 bash "$LIB/steps/publish-vm.sh"
+ok '镜像目录换版失败续跑：两边都是 v9' alias_is mac "Polyforge-$base-dev.9-arm64.zip"
+ok '镜像目录换版失败续跑：两边文件相同' same_trees
+ok '镜像目录换版失败续跑：快照仍是发布前的 v6' test "$(snap_version 9)" = "$base-dev.6"
+
+vm_prune() { pub_ssh prune test --confirm "$(pub_ssh prune test --dry-run | jq -r .sha256)"; }
+old=dl/channels/test/mac/manifest-$base-dev.2.json
+ok '服务器先清完续跑：VM 修剪了，镜像目录还没有' vm_prune
+ok '服务器先清完续跑：v2 只在镜像目录里' bash -c '[[ ! -e $1/$3 && -e $2/$3 ]]' _ "$VMROOT" "$MIRROR_ROOT" "$old"
+extra=dl/channels/test/mac/Polyforge-$base-dev.1-arm64.zip
+printf 'extra' > "$VMROOT/$extra"
+rc_is '服务器先清完续跑：VM 要删镜像目录没有的文件 → 照旧停下' 1 in_w 9 bash "$LIB/steps/prune-vm.sh"
+ok '服务器先清完续跑：停下时两边都没删' bash -c '[[ -e $1/$3 && -e $2/$4 ]]' _ "$VMROOT" "$MIRROR_ROOT" "$extra" "$old"
+rm "$VMROOT/$extra"
+ok '服务器先清完续跑：续跑完成' in_w 9 bash "$LIB/steps/prune-vm.sh"
+ok '服务器先清完续跑：镜像目录里的 v2 没了' test ! -e "$MIRROR_ROOT/$old"
+ok '服务器先清完续跑：两边文件相同' same_trees
+ok '两边回到 v6' both_revert_to "$MIRROR/snapshots/$(cat "$T/w9/channel/run").json"
+
 # dev-release.sh site: the page is rebuilt by a copy of the checkout's apps/site and signer (SV, which the cases edit; SITE_V names its
 # root). DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
 SV=$T/sv/apps
@@ -183,8 +231,6 @@ site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with 
 }
 site_rel_in() { local d=$1; shift; RUN_DIR=$d site_rel "$@"; }   # site_rel_in RUN_DIR ARGS...: resume that run
 site_rel_to() { local o=$1; shift; site_rel "$@" > "$o" 2>&1; }  # site_rel_to OUT ARGS...: output kept in OUT
-vm_tree() { (cd "$VMROOT" && find dl site -type f -exec sha256sum {} + | sort); }
-mirror_tree() { (cd "$MIRROR_ROOT" && find dl site -type f -exec sha256sum {} + | sort); }
 touch "$T/seen-runs"
 newest_run() {   # the one run directory created since the last call (names can share a second: no sort by name)
   local d

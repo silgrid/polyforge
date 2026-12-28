@@ -617,8 +617,8 @@ rollback_text() {
   $ONQ "sed -i 's|image: $NEWIMG|image: $OLDIMG|' $COMPOSE_FILE"
   ${ON}docker compose -f $COMPOSE_FILE -p $COMPOSE_PROJECT up -d --no-deps $AIHUB_SERVICE
   ${ON}docker exec $AIHUB_CONTAINER /aihub -version   # must print $OLDVER
-  # (the pre-deploy compose file is kept as $COMPOSE_BAK, but its image/build keys
-  #  point at the stale v1.0.0 image - do NOT use it to roll back the binary)
+  # (the pre-deploy compose file is kept as $COMPOSE_BAK: it names the old version's image, so it
+  #  can be used as it is)
   # the schema: if upgrade SQL was applied this run, deploy.sh already ran the
   # rollback.sql of every applied version (descending, one transaction each)
   # BEFORE recreating the old image - the old binary must never see the
