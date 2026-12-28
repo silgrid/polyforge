@@ -1,41 +1,16 @@
-// Command commentlint finds provenance in code comments — work item
-// numbers, ruling dates, version provenance — in a revision's whole tree.
-// Comments state why and the constraints; history and provenance belong in
-// the tracker (AGENTS.md, "Comments").
+// Command commentlint judges the comments of a revision's tree, never the
+// working tree, by that tree's own .polyforge/comment-lint.conf.
+// long-ok: command line reference and what the markers mean.
 //
-//	go run ./tools/commentlint -all <rev>      count every comment line of rev's tree per rule (a backlog; exit 0)
-//	go run ./tools/commentlint -all-check <rev>
-//	                                           the same count, failing when a comment line hits a fail rule
-//	go run ./tools/commentlint -ticket-ref <rev> <title>
-//	                                           require a work item number in a pull request title
+//	commentlint -all <rev>                  count the hits per rule (exit 0)
+//	commentlint -all-check <rev>            exit 1 when a fail rule hits (the local gate's Q.comment-lint-all)
+//	commentlint -ticket-ref <rev> <title>   exit 1 unless a rule named "ticket" matches the pull request title
 //
-// It reads the revision's tree, never the working tree. The rules are the
-// repository's, .polyforge/comment-lint.conf in the judged tree:
-//
-//	fail=<name>|<regexp>   a hit fails the run
-//	warn=<name>|<regexp>   a hit is reported only
-//	long=<n>               a comment block over n lines fails, unless a line of it says "long-ok: <reason>"
-//	allow=<regexp>         text taken out before matching (a public upstream link)
-//	include=<glob>         judge only matching paths (default: every path)
-//	exclude=<glob>         never judge matching paths (* within a segment, ** across)
-//
-// A comment line carrying "provenance-ok: <reason>" is not judged; the
-// marker without a reason fails. Exit 0 when nothing fails, 1 when a rule
-// fails, 2 when the revision or the rules cannot be read.
-//
-// The whole-tree forms judge product code and tests alike with the same
-// rules: -all reports the backlog (per rule, per directory, per file) and
-// exits 0; -all-check answers the same count and exits 1 on every comment
-// line a fail rule hits (the local gate's Q.comment-lint-all row,
-// tools/gate/groups.tsv).
-//
-// -ticket-ref turns the rules named "ticket" around: the title passes when
-// one of them matches it (after the allow= patterns are taken out), so a
-// pull request title and a comment agree on what a work item number is.
-// pf CI's ticket-ref job (.github/workflows/pf-ticket-ref.yml) runs it with the base branch's conf, which the
-// pull request itself cannot loosen. Exit 0 on a match, 1 without one, 2
-// when rev, its conf or a ticket rule is missing: a required check that
-// passes everything would protect nothing.
+// A line carrying "provenance-ok: <reason>" is not judged; the marker
+// without a reason fails. Exit 2 when the revision, the conf or a ticket
+// rule cannot be read: a required check that passes everything would
+// protect nothing. pf CI (.github/workflows/pf-ticket-ref.yml) runs
+// -ticket-ref on the base branch, whose conf the pull request cannot loosen.
 package main
 
 import (
