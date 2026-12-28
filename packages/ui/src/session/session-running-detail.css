@@ -56,7 +56,7 @@
   box-sizing: border-box;
   width: calc(min(var(--frame-width), var(--session-chat-width)) - 2 * var(--session-gutter));
   height: var(--session-detail-height, auto);
-  max-height: min(var(--session-detail-height, min(60vh, 560px)), calc(var(--frame-height) - 12px));
+  max-height: min(var(--session-detail-height, min(60dvh, 560px)), calc(var(--frame-height) - 12px));
   min-height: 0;
   margin-inline: auto;
   padding: 0;
@@ -182,10 +182,6 @@ code.session-running-detail-kind {
 .session-running-detail-status[data-status='completed'] { color: var(--green); }
 .session-running-detail-status[data-status='failed'] { color: var(--red); }
 .session-running-detail-status[data-status='stopped'] { color: var(--amber); }
-
-@keyframes session-running-pulse {
-  50% { opacity: .5; }
-}
 
 @media (prefers-reduced-motion: reduce) {
   .session-running-detail-status[data-status='running'] { animation: none; }

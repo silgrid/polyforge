@@ -1495,6 +1495,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, { ok: true, sessionId: id });
         }
         if (!row) return json(response, { error: 'Session not found' }, 404);
+        // No permission table unless a spec routes one.
+        if (resource === 'permissions') return json(response, { error: 'Not found' }, 404);
         if (family === 'sessions' && method === 'GET') {
           const oldestEntryId = row.older ? 'fixture-tail' : undefined;
           if (resource === 'context' && row.older && new URL(request.url, 'http://localhost').searchParams.get('before') === oldestEntryId) {

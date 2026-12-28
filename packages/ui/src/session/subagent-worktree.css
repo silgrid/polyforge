@@ -60,10 +60,13 @@
 .subagent-worktree > button,
 .subagent-worktree-confirm button {
   min-height: 26px;
-  margin-top: 8px;
   padding: 2px 9px;
   font-size: calc(12px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium);
+}
+
+.subagent-worktree > button {
+  margin-top: 8px;
 }
 
 .subagent-worktree-confirm {
@@ -72,10 +75,6 @@
   align-items: center;
   gap: 6px;
   margin-top: 8px;
-}
-
-.subagent-worktree-confirm button {
-  margin-top: 0;
 }
 
 .subagent-worktree .subagent-worktree-danger {
