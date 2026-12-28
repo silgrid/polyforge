@@ -387,6 +387,24 @@ written after joining.
 A paired device sends, quotes and manages groups as the signed-in human; it
 has no 「@AI」, for it does not reach this host's sessions.
 
+### In Slack
+
+Once your AIHub is connected to Slack and you bound your account
+([connect a team's Slack](install.md#connect-a-teams-slack)), a message you have
+not read for 30 seconds reaches you there as a private message, in the sender's
+words. Whatever else is unread in the same chat comes in the same one; a picture
+is only named 「[图片]」. A chat left open on the screen counts as being read, so
+its messages do not go to Slack. Answer under that message, and your reply is in the chat
+under your name, as if you had written it here.
+
+- Replying counts as reading, up to the newest message Slack told you of. Seeing
+  it in Slack does not: the chat still shows it unread. What was already unread
+  before you bound the account is never sent, and a reply counts it as read too.
+- When a reply did not go out, the app says why under it: it looks like a secret,
+  it is too long, it carries a file, or you are no longer in the group.
+- 「有新消息时在 Slack 提醒我」 in a group's 「成员」 window turns Slack off for that
+  group, for you alone. Turned on again, it starts with the next message.
+
 ## What your agents wrote each other
 
 The message panel's Agent tab, beside 团队, lists every matter your agents

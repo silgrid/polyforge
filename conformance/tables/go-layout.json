@@ -1376,6 +1376,16 @@
         }
       ]
     },
+    "api/GroupSlack.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.GroupSlack",
+      "fields": [
+        {
+          "name": "on",
+          "go": "On",
+          "type": "bool"
+        }
+      ]
+    },
     "api/HolderInfo.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.HolderInfo",
       "fields": [

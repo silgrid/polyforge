@@ -66,8 +66,8 @@ func (m *SlackManager) Notices(userID string) ([]SlackNotice, int64, error) {
 	return out, upTo, rows.Err()
 }
 
-// Told records that p knows of everything up to eventID.
-func (m *SlackManager) Told(p SlackPerson, eventID int64) error {
+// NoticesTold records that p knows of everything up to eventID.
+func (m *SlackManager) NoticesTold(p SlackPerson, eventID int64) error {
 	_, err := m.db.Exec(`UPDATE slack_users SET event_id=?2 WHERE user_id=?1 AND event_id<?2`, p.UserID, eventID)
 	return err
 }

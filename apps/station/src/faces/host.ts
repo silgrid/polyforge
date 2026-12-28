@@ -1,7 +1,7 @@
 import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { projectsGet, whoami } from '@polyforge/hub';
-import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgGroupRemove, msgMessages, msgSend } from '@polyforge/messaging';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgGroupRemove, msgGroupSlack, msgMessages, msgSend } from '@polyforge/messaging';
 import { whoamiOf } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
@@ -46,6 +46,7 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
     addMembers: (target, conversation, members) => call(target, 'msg group add', async ctx => jsonOf(await msgGroupAdd(ctx, { conversation, members })), 8000),
     removeMember: (target, conversation, user) => call(target, 'msg group remove', async ctx => jsonOf(await msgGroupRemove(ctx, { conversation, user })), 8000),
     leave: (target, conversation) => call(target, 'msg group leave', async ctx => jsonOf(await msgGroupLeave(ctx, { conversation })), 8000),
+    slack: (target, conversation, on) => call(target, 'msg group slack', async ctx => jsonOf(await msgGroupSlack(ctx, { conversation, on })), 8000),
   };
 }
 
@@ -92,6 +93,7 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): Page
     'POST /api/team-groups/{id}/members': page(team.addMembers, async call => ({ ...conversation(call), body: await readJson(call.req, 16 * 1024) })),
     'DELETE /api/team-groups/{id}/members/{user}': page(team.removeMember, call => ({ ...conversation(call), user: call.params.user })),
     'POST /api/team-groups/{id}/leave': page(team.leaveGroup, conversation),
+    'POST /api/team-groups/{id}/slack': page(team.setGroupSlack, async call => ({ ...conversation(call), body: await readJson(call.req, 1024) })),
   };
 }
 

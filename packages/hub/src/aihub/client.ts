@@ -798,6 +798,9 @@ export class AihubClient {
   leaveGroup(convID: string): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/conversations/' + p(convID) + '/leave');
   }
+  setGroupSlack(convID: string, on: boolean): Promise<Buffer | null> {
+    return this.#raw('PUT', '/api/v1/conversations/' + p(convID) + '/slack', new GoTypedBody(api.GroupSlack, { on }));
+  }
   deleteGroup(convID: string): Promise<Buffer | null> {
     return this.#raw('DELETE', '/api/v1/conversations/' + p(convID));
   }

@@ -140,6 +140,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
 	m.HandleFunc("DELETE /api/v1/conversations/{id}/members/{user}", s.auth(s.hRemoveGroupMember))
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
+	m.HandleFunc("PUT /api/v1/conversations/{id}/slack", s.auth(s.hGroupSlack))
 	s.agentMailRoutes(m)
 	s.slackRoutes(m)
 	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))

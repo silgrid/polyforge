@@ -161,6 +161,15 @@
 .team-messages-members small, .team-messages-hint { color: var(--muted); }
 .team-messages-members li > button { margin-inline-start: auto; }
 .team-messages-hint { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.team-messages-switch { display: flex; align-items: center; gap: 10px; min-height: max(32px, var(--phone-tap)); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.team-messages-switch > span { flex: 1; min-width: 0; }
+.team-messages-switch > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border: 0; border-radius: 99px; corner-shape: round;
+  background: var(--muted); cursor: pointer; }
+.team-messages-switch > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--surface); }
+.team-messages-switch > input:checked { background: var(--blue); }
+.team-messages-switch > input:checked::before { transform: translateX(14px); }
+.team-messages-switch > input:disabled { opacity: .5; cursor: default; }
+@media (forced-colors: active) { .team-messages-switch > input { appearance: auto; width: 20px; } .team-messages-switch > input::before { content: none; } }
 .team-messages-removal-error { margin-top: 8px; }
 .team-messages-card { border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--sub); }
 .team-messages-card + .team-messages-card { margin-top: 10px; }

@@ -297,3 +297,64 @@ func TestChatRemoveMember(t *testing.T) {
 		t.Fatalf("carol reads %q after her return, want only what came after it", got)
 	}
 }
+
+func TestGroupSlackSwitch(t *testing.T) {
+	e := newSrvEnv(t)
+	p := groupPeers(t, e, "sw-alice", "sw-bob", "sw-carol", "sw-dave")
+	alice, bob, carol, dave := p[0], p[1], p[2], p[3]
+	do := func(want int, who groupPeer, method, path string, body, out any) string {
+		t.Helper()
+		code, raw := e.do(t, method, "/api/v1/"+path, who.key, body, out)
+		if code != want {
+			t.Fatalf("%s %s: %d %s, want %d", method, path, code, raw, want)
+		}
+		return string(raw)
+	}
+	var g api.Conversation
+	do(200, alice, "POST", "conversations", api.CreateGroup{Name: "switch", Members: []string{bob.id, carol.id}}, &g)
+	shown := func(who groupPeer) string {
+		t.Helper()
+		var one api.Conversation
+		var list api.ConversationsAnswer
+		do(200, who, "GET", "conversations/"+g.ID, nil, &one)
+		do(200, who, "GET", "conversations", nil, &list)
+		if len(list.Conversations) != 1 || list.Conversations[0].Slack != one.Slack {
+			t.Fatalf("the list %+v differs from %+v", list.Conversations, one)
+		}
+		return one.Slack
+	}
+	for _, who := range []groupPeer{alice, bob} {
+		if _, err := e.srv.Slack.Bind(who.id, "U"+who.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if raw := do(200, carol, "GET", "conversations", nil, nil); strings.Contains(raw, "slack") {
+		t.Fatalf("somebody without Slack sees %s", raw)
+	}
+	set := func(want int, who groupPeer, conv string, body any) {
+		t.Helper()
+		do(want, who, "PUT", "conversations/"+conv+"/slack", body, nil)
+	}
+	set(200, bob, g.ID, api.GroupSlack{On: false})
+	if a, b := shown(alice), shown(bob); a != api.SlackOn || b != api.SlackOff {
+		t.Fatalf("after bob turned his off: alice %q, bob %q", a, b)
+	}
+	set(200, bob, g.ID, api.GroupSlack{On: true})
+	if got := shown(bob); got != api.SlackOn {
+		t.Fatalf("on again: %q", got)
+	}
+	set(200, bob, g.ID, api.GroupSlack{On: false})
+	do(200, bob, "POST", "conversations/"+g.ID+"/leave", nil, nil)
+	do(200, alice, "POST", "conversations/"+g.ID+"/members", api.AddMembers{Members: []string{bob.id}}, nil)
+	if got := shown(bob); got != api.SlackOn {
+		t.Fatalf("after joining anew: %q", got)
+	}
+
+	set(http.StatusUnauthorized, groupPeer{}, g.ID, api.GroupSlack{})
+	set(http.StatusForbidden, dave, g.ID, api.GroupSlack{})
+	set(http.StatusNotFound, bob, "conv_nope", api.GroupSlack{})
+	set(http.StatusBadRequest, bob, g.ID, map[string]any{"on": false, "user": alice.id})
+	var direct api.Message
+	do(200, alice, "POST", "messages", api.SendMessage{To: bob.id, Text: "direct"}, &direct)
+	set(http.StatusBadRequest, bob, direct.ConversationID, api.GroupSlack{})
+}

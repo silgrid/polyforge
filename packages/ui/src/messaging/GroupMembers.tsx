@@ -20,7 +20,7 @@ type Parting = { user?: string; name: string };
 
 export function GroupMembers({ params, group, owner, contacts, onChanged, onReload, onGone, onClose }: {
   params: Params; group: Conversation; owner?: string; contacts: Contact[];
-  onChanged: (members: Pick<Conversation, 'members' | 'memberNames'>) => void; onReload: () => void;
+  onChanged: (change: Partial<Conversation>) => void; onReload: () => void;
   onGone: (text?: string) => void; onClose: () => void;
 }) {
   const closed = useClosed();
@@ -33,7 +33,7 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
   const others = contacts.filter(contact => !members.includes(contact.id));
   const called = (user: string) => user === owner ? '你' : memberNames[user] || contacts.find(contact => contact.id === user)?.name || user;
 
-  async function change(run: (signal: AbortSignal) => Promise<void>) {
+  async function change(run: (signal: AbortSignal) => Promise<void>, what = '成员', where = '名单') {
     setBusy(true);
     setFailure(undefined);
     try { await run(new AbortController().signal); }
@@ -41,8 +41,8 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
       if (error instanceof HostError && error.status === 404) return onGone();
       const unknown = outcomeUnknown(error);
       if (unknown) onReload();
-      const failed = unknown ? { error: '无法确认成员改了没有，请看名单核对。', detail: errorText(error) } : { error: errorText(error) };
-      if (closed.current) toast(`群「${name}」的成员没有改好：${failed.error}`, { tone: 'error' });
+      const failed = unknown ? { error: `无法确认${what}改了没有，请看${where}核对。`, detail: errorText(error) } : { error: errorText(error) };
+      if (closed.current) toast(`群「${name}」的${what}没有改好：${failed.error}`, { tone: 'error' });
       else setFailure(failed);
     } finally { if (!closed.current) { setBusy(false); setParting(undefined); } }
   }
@@ -51,6 +51,10 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
     setChosen([]);
     onChanged({ members: conversation.members, memberNames: conversation.memberNames });
   });
+  const remind = (on: boolean) => change(async signal => {
+    await request(groupAt(id, params, '/slack'), signal, { method: 'POST', body: { on } });
+    onChanged({ slack: on ? 'on' : 'off' });
+  }, '提醒', '开关');
   const part = ({ user }: Parting) => change(async signal => {
     if (user === undefined) {
       await request(groupAt(id, params, '/leave'), signal, { method: 'POST', body: {} });
@@ -65,6 +69,8 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
     onSubmit={() => { if (chosen.length && !busy) void add(); }}
     footer={creator ? <Button kind="primary" type="submit" disabled={busy || !chosen.length || members.length + chosen.length > groupMemberLimit + 1}>拉进群</Button>
       : <Button kind="danger" disabled={busy} onClick={() => setParting({ name })}>退出群聊</Button>}>
+    {group.slack && <label className="team-messages-switch"><span>有新消息时在 Slack 提醒我</span>
+      <input type="checkbox" role="switch" checked={group.slack === 'on'} disabled={busy} onChange={event => void remind(event.target.checked)} /></label>}
     <section className="team-messages-members" aria-label="群成员">
       <h3>{name} · {members.length} 人</h3>
       <ul>{members.map(user => <li key={user}><span>{called(user)}</span>

@@ -21,11 +21,11 @@ func (s *Server) sendSlackNotices(ctx context.Context, client *slack.Client, who
 		if _, err := client.Post(ctx, slack.Post{Channel: who.DM, Text: slackNotice(n)}); err != nil {
 			return err
 		}
-		if err := s.Slack.Told(who, n.EventID); err != nil {
+		if err := s.Slack.NoticesTold(who, n.EventID); err != nil {
 			return err
 		}
 	}
-	return s.Slack.Told(who, upTo)
+	return s.Slack.NoticesTold(who, upTo)
 }
 
 func slackNotice(n core.SlackNotice) string {

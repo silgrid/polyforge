@@ -253,6 +253,10 @@ The images go with their session: deleting it removes its directory, `images/` i
 
 `GET /api/team-message-images/{message}/{image}?profile=` reads one from AIHub, which judges whether the account may see the message: its own type, `private, max-age=31536000, immutable` and `nosniff`; an image never changes under its id, and the page asks for a deleted one no more. 404 once it is deleted or for a message the account may not see. The read ends when its page goes. `DELETE` on the same address deletes one image of the account's own message, 403 for anybody else's; deleting it again succeeds. The host keeps no copy.
 
+## Slack reminders of a group
+
+A group in `GET /api/team-messages` carries `slack: 'on' | 'off'` when the account bound Slack on that AIHub. `POST /api/team-groups/{id}/slack?profile=` with `{on: boolean}` sets the account's own reminders there and answers `{ok: true}`; 404 once it is not in the group. No step or task access.
+
 ## Event stream
 
 With the station bus installed, `POST /api/stream/<id>/watch` also accepts `{channel, topics: string[], since?: {epoch, seq}}`. This is a host-login channel, not available with a step token. Its `{channel, event}` carries one `Message` from `@polyforge/events` (including resets). A close removes the subscription; it uses neither a terminal nor a session slot.

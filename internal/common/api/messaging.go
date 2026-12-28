@@ -93,6 +93,10 @@ type AddMembers struct {
 	Members []string `json:"members"`
 }
 
+type GroupSlack struct {
+	On bool `json:"on"`
+}
+
 type MessagePage struct {
 	Messages []Message `json:"messages"`
 	LastSeq  int64     `json:"last_seq"`
