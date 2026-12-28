@@ -955,7 +955,7 @@ fi
 
 # The candidates are every deploy/sql dir of the target's tree after the running version, not a range of tags: an rc
 # sorts below its core release, and a dir's own tag may never have been fetched.
-tree_dirs "$TAG"; TAG_DIRS=$TREE_DIRS
+tree_dirs; TAG_DIRS=$TREE_DIRS
 _tmaj=${TAG#v}; _tmaj=${_tmaj%%.*}
 sql_tree_pick=$(printf '%s\n' "$TAG_DIRS" | grep -Ev "$RETIRED_SQL_RE" | LC_ALL=C awk -v tag="$TAG" -v old="$OLDVER" -v maj="$_tmaj" "$VORD_AWK"'
   $0 == "" || vord($0, old) <= 0 { next }
@@ -1106,7 +1106,7 @@ echo "== backups =="
 if [ -s "$WORK/prune.plan" ]; then
   echo "   this deploy DELETES for good, after its own backup verified (BACKUP_KEEP=$KEEP_BACKUPS): server $SRV_ROOT: $(words "$PLAN_SRV_PRUNE")"
   if [ -n "$PRUNE_UNCONFIRMED" ]; then
-    echo "   a real deploy refuses before any change until you decide: delete them with $PRUNE_FLAG, or keep every backup with BACKUP_KEEP=all (or keep more with BACKUP_KEEP=<N>)"
+    echo "   a real deploy refuses before any change until you decide: delete them with $PRUNE_FLAG, or write all (or a larger number) to $KEEP_FILE to keep them"
   else
     echo "   --confirm-prune names every one of them"
   fi
@@ -1136,7 +1136,7 @@ if [ -n "$DRY" ]; then
   exit 0
 fi
 if [ -n "$PRUNE_UNCONFIRMED" ]; then
-  die "REFUSED: this deploy would delete backup(s) that --confirm-prune does not name: $(words "$PRUNE_UNCONFIRMED")- read the list above, then run again with $PRUNE_FLAG to delete them, or with BACKUP_KEEP=all to keep every backup (nothing was changed)"
+  die "REFUSED: this deploy would delete backup(s) that --confirm-prune does not name: $(words "$PRUNE_UNCONFIRMED")- read the list above, then run again with $PRUNE_FLAG to delete them, or write all to $KEEP_FILE to keep every backup (nothing was changed)"
 fi
 
 step lock "server-side deploy lock"

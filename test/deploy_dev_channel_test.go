@@ -164,8 +164,8 @@ func TestDeployPruneNeedsConfirmation(t *testing.T) {
 			out, err := d.run("", append([]string{"v2.3.0", "--confirm", "v2.3.0"}, extra...)...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: this deploy would delete backup(s)") ||
 				!strings.Contains(out, "aihub-backup-v2.1.0-20260201T000000Z") || !strings.Contains(out, "--confirm-prune "+retentionPrune) ||
-				!strings.Contains(out, "BACKUP_KEEP=all") {
-				t.Fatalf("want exit 1 naming the backups, the flag and BACKUP_KEEP=all, got %v\n%s", err, out)
+				!strings.Contains(out, "write all to") {
+				t.Fatalf("want exit 1 naming the backups, the flag and the keep file, got %v\n%s", err, out)
 			}
 			if after := strings.Join(dirNames(t, srv), " "); after != before {
 				t.Errorf("a refused deploy changed the backup dirs:\n%s\n%s", before, after)
