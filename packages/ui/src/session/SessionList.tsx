@@ -1,17 +1,24 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import type { Message, ModelRef } from '@polyforge/contract';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
-import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx';
+import { MessageLocks, MessageRow, StreamingMessage, StreamRate } from './SessionMessage.tsx';
 import { TurnRail } from './TurnRail.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { AgentDetailContext, runningCall, SessionTools } from './SessionTools.tsx';
+import type { MessageLook } from './SessionTools.tsx';
+import { TicketInputRow } from './TicketInput.tsx';
+import { pendingStatus } from './pending-send.ts';
+import type { PendingSend } from './pending-send.ts';
+import { messageKey } from './reading-position.ts';
+import { modelDisplay } from '../kit/model-label.ts';
+import { quietTimes } from '../kit/session-time.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import { noSteering, SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
-
 
 /** `end`: what the host page adds after the last message; it scrolls with the transcript. */
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
@@ -20,9 +27,48 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll,
     phone, positionKey, runtimeModel, ticketInputs, members,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
-    messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
-    pendingLine, renderHead } = state;
-  const { thread, rail, distant, unseen, followReply, stayAtEnd } = scroll;
+    messages, catalogModels, editable, forkable, fork, editing, messageActions, canRefresh, refreshHistory, canRetry, retry, restore, harness, working,
+    turns, detailCard, shownDetail, messageLocks } = state;
+  const { thread, rail, distant, unseen, turnPrefix, turnTarget, followReply, stayAtEnd } = scroll;
+  // A phone writes a message's time only ten minutes or more after the one before.
+  const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
+  const pendingText = pending?.text;
+  const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
+  // Kept while nothing the rows show changes: a key typed in the composer then renders none of the transcript.
+  const renderMessage = useCallback((message: Message, index: number, { switched, final }: MessageLook) => {
+    const key = messageKey(message, index);
+    const entryId = message.entryId;
+    const user = message.role === 'user' && entryId !== undefined;
+    const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
+    const row = { value: message, messageKey: key, sessionId: id, selected: turnTarget === key, onError: setError, actions: messageActions,
+      edit: user && editable ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
+      fork: user && forkable ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
+    const targetId = `${turnPrefix}-${key}`;
+    if (ticketInputs && message.role === 'user') return <TicketInputRow key={key} {...row} targetId={targetId} members={members} />;
+    return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
+      targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;
+  }, [catalogModels, editable, editing, fork, forkable, id, members, messageActions, quiet, ticketInputs, turnPrefix, turnTarget]);
+
+  function pendingLine(sent: PendingSend) {
+    const line = pendingStatus(sent);
+    if (!line) return undefined;
+    const settled = sent.phase === 'failed' || sent.phase === 'unknown';
+    return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
+      <span>{line.text}</span>
+      {/* An unknown outcome is read back first: a retry could run it twice. */}
+      {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
+      {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
+      {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
+    </div>;
+  }
+
+  const renderHead = useCallback((model?: ModelRef, streaming = false) => {
+    const shown = model && modelDisplay(catalogModels, model);
+    return <div className="session-turn-head">
+      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
+      {streaming && <StreamRate reply={reply} activity={activity} />}
+    </div>;
+  }, [activity, catalogModels, harness, reply]);
   const streamedRow = useMemo(() => streaming ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
     : undefined, [followReply, id, reply, setError, streaming]);
   const ended = Boolean(end) && (!loading || Boolean(cached));
@@ -94,7 +140,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined} data-slide="button"
         tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={scroll.jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
-      {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={scroll.turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
+      {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}

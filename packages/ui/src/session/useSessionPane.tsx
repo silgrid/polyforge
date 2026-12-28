@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
+import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
 import { errorText, harnessFacts, harnessLabel, runtimeCapability } from '@polyforge/contract';
@@ -10,22 +10,18 @@ import { randomUuid } from '@polyforge/contract';
 import { usePullRefresh, usePullUpRefresh } from '../kit/pull-refresh.ts';
 import { checkAttachmentLimits, prepareAttachments } from './SessionAttachments.tsx';
 import { useFileLinks } from '../kit/FileLinks.tsx';
-import { pastedFiles } from '../kit/image-attachments.ts';
 import type { OpenDialog } from './SessionDialog.tsx';
-import { MessageRow, StreamRate, StreamedReply } from './SessionMessage.tsx';
+import { StreamedReply } from './SessionMessage.tsx';
 import type { MessageActions } from './SessionMessage.tsx';
-import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
+import { TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import type { Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { recentHistory } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
-import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
-import { modelDisplay } from '../kit/model-label.ts';
-import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { useSessionOptions } from '../kit/useSessionOptions.ts';
 import { uploadSessionFile } from '../kit/session-upload.ts';
 import { sessionPlace } from './session-place.ts';
@@ -36,10 +32,9 @@ import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
-import { quietTimes } from '../kit/session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
-import { draftOf, pendingStatus, restoreDraft, takeBack } from './pending-send.ts';
+import { draftOf, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
 import { emptyHistory } from './live/history.ts';
@@ -51,13 +46,12 @@ import { FeedbackContext } from '../kit/feedback/context.ts';
 import { reportPrompt } from './session-report.ts';
 import { composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
-import { readingPositions } from './reading-position.ts';
+import { messageKey, readingPositions } from './reading-position.ts';
 import { useThreadScroll } from './useThreadScroll.ts';
 import type { PanelProps } from './session-panel-props.ts';
 
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
-const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
@@ -526,10 +520,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
-  // A phone writes a message's time only ten minutes or more after the one before.
-  const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
-  const pendingText = pending?.text;
-  const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
   // A step's record knows its Harness from the run only.
   const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
@@ -539,8 +529,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping;
   const stopDisabled = stopping || stopPending;
-  const stopButton = <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
-    title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
   const members = useTicketMembers(messages, ticketInputs);
   // Every turn of the session as the host lists them, a loaded one by its message; those it has not listed yet follow.
   const turns = useMemo<Turn[]>(() => [...new Map<string, Turn>([
@@ -552,7 +540,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   ]).values()], [history.turns, messages]);
   const scroll = useThreadScroll({ positionKey, cached: Boolean(cached), history, live, streaming, tools, loading, paging, status, offline, turns,
     goTo, input, older: from => api.current?.older(from) });
-  const { thread, follow, turnPrefix, turnTarget } = scroll;
+  const { thread, follow } = scroll;
   const historyConnecting = phone && retrying && !scroll.distant;
   // The status is the card's for a sub-agent no background task reports on (a foreground one, one that already ended).
   // Its latest run counts: a sub-agent woken after its end runs again in a later turn.
@@ -566,11 +554,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const fromHere = (kind: 'steer' | 'followUp') => queuedMessages.filter(entry => entry.state === 'delivered' && entry.kind === kind).length;
   const elsewhere = status.running
     ? Math.max(0, queue.steeringCount - fromHere('steer')) + Math.max(0, queue.followUpCount - fromHere('followUp')) : 0;
-  // On a phone no key sends: Enter breaks the line and the buttons name no key.
-  const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
-  const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
-  const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
-  const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   const place = sessionPlace(location, session.cwd, harness);
   // Before the first message the Harness can still change: the conversation then starts in a session of the other one.
   const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streaming && !status.running && !status.awaiting && !pending;
@@ -590,30 +573,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     sendOutsideDraft(requestId, reportPrompt);
     return summary;
   }
-  const actions = <div className="session-send-group">
-    <div className="session-actions">
-      {/* Only while a turn runs: a steer goes into the turn, a follow-up after it. */}
-      {!session.archived && status.running && !status.awaiting && !onAnswer && <>
-        <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
-          aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
-        <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
-          title={keyed('这一轮结束后发送', followUpKeys)}
-          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
-      </>}
-      {onAnswer && showStop && stopButton}
-      {needsConfirmation && !session.archived && !onAnswer
-        ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
-        : showStop && !onAnswer ? stopButton
-        : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
-          title={keyed(onAnswer ? '发送正式答复' : '发送', sendShortcut)} aria-keyshortcuts={sendKeys}
-          disabled={onAnswer ? answering || !draft.trim() : !canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
-      {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
-        className="session-plain session-resume" title="重新连接运行时并回到空闲"
-        disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
-        onClick={() => void resume()}><SessionIcon name="refresh" />{resuming ? '恢复中…' : '恢复'}</button>}
-    </div>
-  </div>;
-
   const actionsLocked = !canOperate || forkPhase === 'submitting';
   // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
   const backgroundWork = tasks.some(task => task.kind !== 'cron');
@@ -630,31 +589,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // A workflow's session has no mailbox, and an answer takes words only.
     ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
-  const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
-    const text = event.target.value;
-    updateComposer(current => ({ ...current, draft: text }));
-    menus.onInput(event.target);
-  }} onSelect={event => menus.onCaret(event.currentTarget)} onPaste={event => {
-    const files = pastedFiles(event.clipboardData);
-    if (!files.length) return;
-    if (!event.clipboardData.getData('text/plain')) event.preventDefault();
-    void addAttachments(files);
-  }} onKeyDown={event => {
-    if (menus.onKeyDown(event)) return;
-    // Never send while an input method is still composing text, nor from a phone's keyboard.
-    if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    const modifier = event.ctrlKey || event.metaKey;
-    const followUp = event.altKey && !modifier;
-    if (followUp ? !status.running : event.altKey || modifier !== (sendKey === 'modifier')) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
-  }} placeholder={placeholder ?? (onAnswer ? '输入答复…' : status.running && !status.awaiting
-    // One line beside 引导, 排队 and 停止 on a 360 px phone.
-    ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
-    // A phone's box (360–412 px) shows the words whole only in their short form.
-    : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
-
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
   useLayoutEffect(() => { latestActions.current = { editFrom, cancelEdit, onFork }; });
@@ -669,43 +603,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     },
   }));
 
-  // Kept while nothing the rows show changes: a key typed in the composer then renders none of the transcript.
   const editable = forkAllowed && !record && !unavailable && !session.archived;
   const forkable = editable && !workflow && Boolean(onFork);
-  const renderMessage = useCallback((message: Message, index: number, { switched, final }: MessageLook) => {
-    const key = messageKey(message, index);
-    const entryId = message.entryId;
-    const user = message.role === 'user' && entryId !== undefined;
-    const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
-    const row = { value: message, messageKey: key, sessionId: id, selected: turnTarget === key, onError: setError, actions: messageActions,
-      edit: user && editable ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
-      fork: user && forkable ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
-    const targetId = `${turnPrefix}-${key}`;
-    if (ticketInputs && message.role === 'user') return <TicketInputRow key={key} {...row} targetId={targetId} members={members} />;
-    return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
-      targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;
-  }, [catalogModels, editable, editing, fork, forkable, id, members, messageActions, quiet, ticketInputs, turnPrefix, turnTarget]);
-
-  function pendingLine(sent: PendingSend) {
-    const line = pendingStatus(sent);
-    if (!line) return undefined;
-    const settled = sent.phase === 'failed' || sent.phase === 'unknown';
-    return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
-      <span>{line.text}</span>
-      {/* An unknown outcome is read back first: a retry could run it twice. */}
-      {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
-      {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
-      {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
-    </div>;
-  }
-
-  const renderHead = useCallback((model?: ModelRef, streaming = false) => {
-    const shown = model && modelDisplay(catalogModels, model);
-    return <div className="session-turn-head">
-      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
-      {streaming && <StreamRate reply={reply} activity={activity} />}
-    </div>;
-  }, [activity, catalogModels, harness, reply]);
   const locateCard = useCallback((key: string) => setReveal({ key }), []);
 
   // The card's fold opens on this render, then the card.
@@ -734,14 +633,15 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
-    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, api, phone, positionKey, runtimeModel,
+    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
-    messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
-    pendingLine, renderHead, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
+    messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
+    shownDetail, messageLocks, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
-    stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
+    stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, composerOpen, composerForm, menus,
+    draft, hasDraft, canSend, canDeliver, answering, onAnswer, sendKey, placeholder, inputRef,
     removeReference, removeMention, showThinking, landmark, record };
 }

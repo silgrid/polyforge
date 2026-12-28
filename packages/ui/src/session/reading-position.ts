@@ -1,3 +1,8 @@
+import type { Message } from '@polyforge/contract';
+
+/** How a row names itself in the thread (`data-message-key`). */
+export const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
+
 // Reading positions survive the remount that a tab switch causes.
 export type ReadingPosition = { follow: boolean; top: number; anchor?: { key: string; offset: number } };
 export const readingPositions = new Map<string, ReadingPosition>();

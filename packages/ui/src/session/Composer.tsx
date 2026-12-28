@@ -12,18 +12,22 @@ import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
 import type { Message, History } from '@polyforge/contract';
-import { continuation, excerpt } from './composer-state.ts';
+import { continuation, excerpt, messageLimit } from './composer-state.ts';
+import { pastedFiles } from '../kit/image-attachments.ts';
 import { type SessionLocation, forkUnknownText } from './session-panel-props.ts';
 import { sentAttachments } from '../kit/session-upload.ts';
 
-export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
+type Pane = ReturnType<typeof useSessionPane>;
+
+export function Composer({ state: pane }: { state: Pane }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
-    refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled, stopButton,
-    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, removeMention, landmark } = pane;
+    refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
+    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, landmark } = pane;
+  const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
     reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
@@ -71,7 +75,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
         {background}
-        {needsConfirmation && showStop && !session.archived && stopButton}
+        {needsConfirmation && showStop && !session.archived && stopButton(pane)}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
         {feedback && <FeedbackAction feedback={feedback} workspace={session.workspace ?? undefined}
@@ -95,7 +99,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
           <SessionAttachments value={attachments} disabled={attaching} busy={attaching}
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
-            field={textarea} actions={actions} tools={<>
+            field={<MessageBox pane={pane} />} actions={actions} tools={<>
               <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
@@ -123,6 +127,73 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
     </div></div>;
+}
+
+/** Not a component: 发送 turns into it in place, and a focused button keeps the focus. */
+function stopButton({ stopping, stopDisabled, needsConfirmation, stop }: Pane) {
+  return <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
+    title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
+}
+
+function SendActions({ pane }: { pane: Pane }) {
+  const { session, status, onAnswer, phone, sendKey, draft, hasDraft, canDeliver, canSend, noModels, switching, answering, showStop, needsConfirmation,
+    paused, resume, resuming, resumeFailed, loading, retrying, sending, sessionOptions, submit } = pane;
+  // On a phone no key sends: Enter breaks the line and the buttons name no key.
+  const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
+  const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
+  const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
+  const followUpKeys = !phone ? 'Alt+Enter' : undefined;
+  return <div className="session-send-group">
+    <div className="session-actions">
+      {/* Only while a turn runs: a steer goes into the turn, a follow-up after it. */}
+      {!session.archived && status.running && !status.awaiting && !onAnswer && <>
+        <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
+          aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
+        <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
+          title={keyed('这一轮结束后发送', followUpKeys)}
+          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
+      </>}
+      {onAnswer && showStop && stopButton(pane)}
+      {needsConfirmation && !session.archived && !onAnswer
+        ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
+        : showStop && !onAnswer ? stopButton(pane)
+        : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
+          title={keyed(onAnswer ? '发送正式答复' : '发送', sendShortcut)} aria-keyshortcuts={sendKeys}
+          disabled={onAnswer ? answering || !draft.trim() : !canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
+      {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
+        className="session-plain session-resume" title="重新连接运行时并回到空闲"
+        disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
+        onClick={() => void resume()}><SessionIcon name="refresh" />{resuming ? '恢复中…' : '恢复'}</button>}
+    </div>
+  </div>;
+}
+
+function MessageBox({ pane }: { pane: Pane }) {
+  const { session, status, onAnswer, phone, sendKey, draft, placeholder, inputRef, menus, updateComposer, addAttachments, submit } = pane;
+  return <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
+    const text = event.target.value;
+    updateComposer(current => ({ ...current, draft: text }));
+    menus.onInput(event.target);
+  }} onSelect={event => menus.onCaret(event.currentTarget)} onPaste={event => {
+    const files = pastedFiles(event.clipboardData);
+    if (!files.length) return;
+    if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+    void addAttachments(files);
+  }} onKeyDown={event => {
+    if (menus.onKeyDown(event)) return;
+    // Never send while an input method is still composing text, nor from a phone's keyboard.
+    if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    const modifier = event.ctrlKey || event.metaKey;
+    const followUp = event.altKey && !modifier;
+    if (followUp ? !status.running : event.altKey || modifier !== (sendKey === 'modifier')) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
+  }} placeholder={placeholder ?? (onAnswer ? '输入答复…' : status.running && !status.awaiting
+    // One line beside 引导, 排队 and 停止 on a 360 px phone.
+    ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
+    // A phone's box (360–412 px) shows the words whole only in their short form.
+    : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
 }
 
 function FeedbackAction({ feedback, workspace, refusal, summarize }: {
