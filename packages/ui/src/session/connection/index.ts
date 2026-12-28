@@ -7,7 +7,7 @@ import { onHostNotice, PageStream, terminalEvent } from '@polyforge/ui/kit/brows
 import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import type { Cursor as TopicCursor, Message } from '@polyforge/events';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, HttpError, runtimeCapability, TimedOut, WriteRefused } from '@polyforge/contract';
-import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Output, Session, TerminalCommand, WorkspaceBinding } from '@polyforge/contract';
+import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, Input, Output, Session, TerminalCommand } from '@polyforge/contract';
 import { agentEvent, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
 import type { PageConnection } from '@polyforge/contract';
 
@@ -61,6 +61,46 @@ const denied = (error: unknown): error is HttpError => error instanceof HttpErro
 function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
+
+type Forward<A extends Action> = {
+  run(api: PageConnection, input: Input<A>, signal?: AbortSignal): Promise<Output<A>>;
+  /** Only for a session of this page (listed, or a workflow session it ensured) whose harness can run; archived is fine. */
+  session: boolean;
+  /**
+   * Whether an answer that comes after the page moved to another host is an error. Not for a write to a session: told
+   * that it failed, the user sends it again.
+   */
+  sameHost: boolean;
+};
+
+/** The actions that hand their input to the host as it is. */
+const forwards: { [A in Action]?: Forward<A> } = {
+  jobs: { session: false, sameHost: true, run: api => api.jobs() },
+  jobDispatch: { session: false, sameHost: true, run: (api, { wi, profile }) => api.jobDispatch(wi, profile) },
+  jobOverride: { session: false, sameHost: true,
+    run: async (api, { wi, profile, step, change }) => api.jobOverride(wi, profile, step, jobDispatchChange(change)) },
+  workspaces: { session: false, sameHost: true, run: (api, _input, signal) => api.workspaces(signal) },
+  registerWorkspace: { session: false, sameHost: true, run: (api, { path }) => api.registerWorkspace(path) },
+  deregisterWorkspace: { session: false, sameHost: true, run: (api, { path }) => api.deregisterWorkspace(path) },
+  renameWorkspace: { session: false, sameHost: true, run: (api, { path, name }) => api.renameWorkspace(path, name.trim()) },
+  setWorkspaceDisabled: { session: false, sameHost: true, run: (api, { path, disabled }) => api.setWorkspaceDisabled(path, disabled) },
+  initWorkspace: { session: false, sameHost: true, run: (api, { path, profile }) => api.initWorkspace(path, profile) },
+  workspaceProjects: { session: false, sameHost: true, run: (api, { profile }, signal) => api.workspaceProjects(profile, signal) },
+  bindWorkspace: { session: false, sameHost: true, run: (api, input) => api.bindWorkspace(input) },
+  browseWorkspace: { session: false, sameHost: true, run: (api, { path, hidden }, signal) => api.browseWorkspace(path, hidden, signal) },
+  createWorkspaceFolder: { session: false, sameHost: true, run: (api, { parent, name, hidden }) => api.createWorkspaceFolder(parent, name, hidden) },
+  renameWorkspaceFolder: { session: false, sameHost: true, run: (api, { path, name, hidden }) => api.renameWorkspaceFolder(path, name, hidden) },
+  deleteWorkspaceFolder: { session: false, sameHost: true, run: (api, { path }) => api.deleteWorkspaceFolder(path) },
+  // A Step session is in no list, and its history and background work are still read.
+  history: { session: false, sameHost: false, run: (api, { id, before, tail, from }) => api.history(id, before, tail, from) },
+  backgroundOutput: { session: false, sameHost: false, run: (api, { id, taskId, before }) => api.backgroundOutput(id, taskId, before) },
+  backgroundTranscript: { session: false, sameHost: false, run: (api, { id, taskId }) => api.backgroundTranscript(id, taskId) },
+  stopBackground: { session: true, sameHost: false, run: (api, { id, taskId }) => api.stopBackground(id, taskId) },
+  detachAgent: { session: true, sameHost: false, run: (api, { id, taskId }) => api.detachAgent(id, taskId) },
+  steerBackground: { session: true, sameHost: false, run: (api, { id, taskId, message }) => api.steerBackground(id, taskId, message.trim()) },
+  subagentWorktree: { session: true, sameHost: false, run: (api, { id, taskId }) => api.subagentWorktree(id, taskId) },
+  removeSubagentWorktree: { session: true, sameHost: false, run: (api, { id, taskId }) => api.removeSubagentWorktree(id, taskId) },
+};
 
 export class Workstation {
   private active?: Active;
@@ -192,7 +232,8 @@ export class Workstation {
   /** `signal` stops the workspace reads that take one. */
   async call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Output<A>> {
     try {
-      return await this.perform(action, record(input), signal) as Output<A>;
+      const row = forwards[action];
+      return row ? await this.forward(row, input, signal) : await this.perform(action, record(input)) as Output<A>;
     } catch (error) {
       if (denied(error)) throw new HostRefused(error.message, { cause: error });
       // A read whose own time ran out got no answer either: the page tells both apart from the host's refusals.
@@ -201,22 +242,33 @@ export class Workstation {
     }
   }
 
-  private async perform(action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
+  private current(key: unknown): Active {
+    if (!this.active || key !== this.active.key) throw this.switched();
+    return this.active;
+  }
+
+  private async forward<A extends Action>(row: Forward<A>, input: Input<A>, signal?: AbortSignal) {
+    const { key, id } = input as { key: string; id?: string };
+    const state = this.current(key);
+    if (row.session) {
+      const session = state.sessions.get(id!) ?? state.workflowSessions.get(id!);
+      if (!session) throw new Error('会话不在当前主机的列表中。');
+      this.requireHarness(state, session.harness);
+    }
+    const result = await row.run(state.api, input, signal);
+    if (row.sameHost && this.active !== state) throw this.switched();
+    return result;
+  }
+
+  private requireHarness(state: Active, harness: Session['harness']) {
+    const unsupported = runtimeCapability(harness, effectiveClaude('unknown', state.harnesses), state.harnesses);
+    if (unsupported) throw new Error(unsupported);
+  }
+
+  private async perform(action: Action, input: Record<string, unknown>) {
     if (action === 'disconnect') return this.close();
     if (action === 'connect') return this.connect(input);
-    const state = this.active;
-    if (!state || input.key !== state.key) throw this.switched();
-    if (action === 'jobs') {
-      const result = await state.api.jobs();
-      if (this.active !== state) throw this.switched();
-      return result;
-    }
-    if (action === 'jobDispatch' || action === 'jobOverride') {
-      const result = action === 'jobDispatch' ? await state.api.jobDispatch(input.wi as string, input.profile as string)
-        : await state.api.jobOverride(input.wi as string, input.profile as string, input.step as string, jobDispatchChange(input.change));
-      if (this.active !== state) throw this.switched();
-      return result;
-    }
+    const state = this.current(input.key);
     if (action === 'jobDetail') {
       const detail = await state.api.jobDetail(input.wi as string, input.profile as string).catch(() => null);
       return this.active === state ? detail : null;
@@ -225,12 +277,6 @@ export class Workstation {
       const list = await state.api.list();
       for (const session of list.sessions) state.sessions.set(session.id, session);
       return list;
-    }
-    const workspace = this.workspaceAction(state.api, action, input, signal);
-    if (workspace) {
-      const result = await workspace;
-      if (this.active !== state) throw this.switched();
-      return result;
     }
     if (action === 'unwatch') {
       const watch = state.watches.get(input.watch as string);
@@ -266,15 +312,13 @@ export class Workstation {
       if (input.id !== undefined && !session) throw new Error('会话不在当前主机的列表中。');
       return this.openTerminal(state, session, input);
     }
-    const claude = effectiveClaude('unknown', state.harnesses);
     if (action === 'create') {
       const harness = input.harness as Harness;
       const installation = state.harnesses?.find(row => row.id === harness);
       if (installation && !harnessUsable(installation)) {
         throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
       }
-      const unsupported = runtimeCapability(harness, claude, state.harnesses);
-      if (unsupported) throw new Error(unsupported);
+      this.requireHarness(state, harness);
       const session = await state.api.create(harness, (input.cwd as string).trim());
       state.sessions.set(session.id, session);
       return session;
@@ -295,14 +339,8 @@ export class Workstation {
     const listed = state.sessions.get(id);
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
-    // Step sessions are not in the session list: history, background work's log and transcript, status and watch
-    // address them directly, while interactive actions need a listed session or a workflow session this page ensured.
-    if (action === 'history') {
-      return state.api.history(id, input.before as string | undefined, input.tail as number | undefined,
-        input.from as string | undefined);
-    }
-    if (action === 'backgroundOutput') return state.api.backgroundOutput(id, input.taskId as string, input.before as number | undefined);
-    if (action === 'backgroundTranscript') return state.api.backgroundTranscript(id, input.taskId as string);
+    // Step sessions are not in the session list: status and watch address them directly, while interactive actions need
+    // a listed session or a workflow session this page ensured.
     if (action === 'status') {
       if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
@@ -377,8 +415,7 @@ export class Workstation {
       await state.api.updateSession(session.id, { seenAt: input.at as number });
       return;
     }
-    const unsupported = runtimeCapability(session.harness, claude, state.harnesses);
-    if (unsupported) throw new Error(unsupported);
+    this.requireHarness(state, session.harness);
     if (action === 'fork') {
       if (session.archived || session.harness === 'unknown') throw new Error('只读会话无法创建分支。');
       const forkKey = JSON.stringify([state.api.origin, session.id]);
@@ -435,19 +472,6 @@ export class Workstation {
         } finally { state.sending.delete(session.id); }
         return;
       }
-      case 'stopBackground':
-      case 'detachAgent':
-      case 'steerBackground':
-      case 'subagentWorktree':
-      case 'removeSubagentWorktree': {
-        // The Pi extensions' ids: one plain path segment (pi-extensions/PROTOCOL.md §3).
-        const taskId = input.taskId as string;
-        if (action === 'stopBackground') return state.api.stopBackground(session.id, taskId);
-        if (action === 'detachAgent') return state.api.detachAgent(session.id, taskId);
-        if (action === 'steerBackground') return state.api.steerBackground(session.id, taskId, (input.message as string).trim());
-        if (action === 'subagentWorktree') return state.api.subagentWorktree(session.id, taskId);
-        return state.api.removeSubagentWorktree(session.id, taskId);
-      }
       case 'resume': {
         this.watched(state, session.id, input.watch);
         if (session.archived) throw new Error('归档会话无法恢复。');
@@ -484,25 +508,6 @@ export class Workstation {
         }
         return;
       }
-    }
-  }
-
-  /** Undefined for any other action. */
-  private workspaceAction(api: PageConnection, action: unknown, input: Record<string, unknown>, signal?: AbortSignal) {
-    switch (action) {
-      case 'workspaces': return api.workspaces(signal);
-      case 'registerWorkspace':
-      case 'deregisterWorkspace': return api[action](input.path as string);
-      case 'renameWorkspace': return api.renameWorkspace(input.path as string, (input.name as string).trim());
-      case 'setWorkspaceDisabled': return api.setWorkspaceDisabled(input.path as string, input.disabled as boolean);
-      case 'initWorkspace': return api.initWorkspace(input.path as string, input.profile as string | null);
-      case 'workspaceProjects': return api.workspaceProjects(input.profile as string, signal);
-      case 'bindWorkspace': return api.bindWorkspace(input as WorkspaceBinding);
-      case 'browseWorkspace': return api.browseWorkspace(input.path as string | undefined, input.hidden === true, signal);
-      case 'createWorkspaceFolder': return api.createWorkspaceFolder(input.parent as string, input.name as string, input.hidden === true);
-      case 'renameWorkspaceFolder': return api.renameWorkspaceFolder(input.path as string, input.name as string, input.hidden === true);
-      case 'deleteWorkspaceFolder': return api.deleteWorkspaceFolder(input.path as string);
-      default: return undefined;
     }
   }
 
