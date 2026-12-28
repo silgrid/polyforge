@@ -40,6 +40,7 @@ test('keyed filing on done signs the named bundle without a lane pin, even after
   assert.match(String(posted?.content), /integration-ticket-key: parent\/child/);
   assert.equal((await finish()).code, 200);
   assert.equal(f.hub.calls.filter(c => c.method === 'POST').length, 1);
+  assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });
 
 test('a replayed file answers the ticket filed under its key, never a second', T, async () => {
@@ -92,24 +93,6 @@ test('a fence refusal whose key holds the value written is no failure', T, async
   assert.equal(writes, 1, 'the repeated write is no failure and writes nothing again');
   await assert.rejects(sink.attrs(null, op('{"state":"reverted","repos":["app"]}')), /CORE-409/);
   await assert.rejects(sink.attrs(null, { ...op(merged), name: 'other' }), /CORE-400/);
-});
-
-test('the ticket is looked up and filed on its own lane', T, async () => {
-  const hub = new FakeHub();
-  const listed: string[] = [];
-  const created: string[] = [];
-  hub.handler = (c) => {
-    if (c.method === 'GET') {
-      const bundle = new URL('http://h' + c.path).searchParams.get('bundle');
-      if (bundle) listed.push(bundle);
-      return '{"items":[]}';
-    }
-    created.push(JSON.parse(c.body).bundle_name);
-    return '{"id":"wi_fix","slug":"p#101"}';
-  };
-  await stepHubSink(hub.client).file(null, { verb: stepcall.HubFile, lane: 'builder', key: 'k1', project: 'p', goal: 'fix it', content: 'c' }, 'collect');
-  assert.deepEqual([listed, created], [['builder'], ['builder']]);
-  assert.match(stepcall.checkOp({ verb: stepcall.HubFile, key: 'k2', goal: 'fix it', content: 'c' })?.message ?? '', /--lane is required/);
 });
 
 test('a ticket whose key starts with this key is another ticket', T, async () => {

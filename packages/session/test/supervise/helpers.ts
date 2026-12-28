@@ -1,9 +1,8 @@
-// Shared fixtures of the supervise tests: the fixed clock, newTrackerAt, recSink (the R11 signal
-// vocabulary), the signal replayer that feeds a parsed.json signal list into a Sink, and the replay of
-// replaySignal (session-storage records to signals, a test-side mapping, not a translator).
+// Shared fixtures of the supervise tests: the fixed clock, newTrackerAt, the signal replayer that feeds a parsed.json
+// signal list into a Sink, and replaySignal (session-storage records to signals, a test-side mapping, not a translator).
 
 import { readFileSync } from 'node:fs';
-import type { ExitInfo, OutputKind, Sink } from '../../src/parse/index.ts';
+import type { OutputKind, Sink } from '../../src/parse/index.ts';
 import { type Thresholds, Tracker, judge, type StepDead } from '../../src/supervise/index.ts';
 
 export const SEC = 1_000;
@@ -48,61 +47,6 @@ export function judgeAt(tr: Tracker, at: Date): StepDead | null {
   return judge(tr.snapshot(at), at, MIN);
 }
 
-/** Go: recSink — records the standard signals in the R11 vocabulary. */
-export class RecSink implements Sink {
-  log: string[] = [];
-  alive(): void {
-    this.log.push('alive');
-  }
-  noise(): void {
-    this.log.push('noise');
-  }
-  waitingModel(): void {
-    this.log.push('waiting');
-  }
-  modelOutput(k: OutputKind): void {
-    this.log.push('output:' + k);
-  }
-  toolStart(_id: string, n: string, a: string): void {
-    this.log.push('tool_start:' + n + ':' + a);
-  }
-  toolEnd(_id: string, n: string): void {
-    this.log.push('tool_end:' + n);
-  }
-  toolActive(id: string): void {
-    this.log.push('tool_active:' + id);
-  }
-  turnEnded(ok: boolean, e: string): void {
-    this.log.push(`turn_end:${ok}:${e}`);
-  }
-  errorSeen(t: string): void {
-    this.log.push('error:' + t);
-  }
-  processExit(i: ExitInfo): void {
-    this.log.push(`exit:${i.code}`);
-  }
-  contextWindow(model: string, window: number): void {
-    this.log.push(`context_window:${model}:${window}`);
-  }
-}
-
-/** Go: fanSink — hands every signal to each of its sinks. */
-export function fan(...sinks: Sink[]): Sink {
-  return {
-    alive: () => sinks.forEach((s) => s.alive()),
-    noise: () => sinks.forEach((s) => s.noise()),
-    waitingModel: () => sinks.forEach((s) => s.waitingModel()),
-    modelOutput: (k) => sinks.forEach((s) => s.modelOutput(k)),
-    toolStart: (id, n, a) => sinks.forEach((s) => s.toolStart(id, n, a)),
-    toolEnd: (id, n) => sinks.forEach((s) => s.toolEnd(id, n)),
-    toolActive: (id) => sinks.forEach((s) => s.toolActive(id)),
-    turnEnded: (ok, e) => sinks.forEach((s) => s.turnEnded(ok, e)),
-    errorSeen: (t) => sinks.forEach((s) => s.errorSeen(t)),
-    processExit: (i) => sinks.forEach((s) => s.processExit(i)),
-    contextWindow: (m, w) => sinks.forEach((s) => s.contextWindow(m, w)),
-  };
-}
-
 /** Go: splitJSONLines — a JSONL fixture's non-empty lines (space, tab and CR trimmed). */
 export function readFixtureLines(name: string): string[] {
   const raw = readFileSync(new URL(name, testdata), 'utf8');
@@ -119,8 +63,7 @@ export function readParsed(name: string): any {
 // --- the parsed.json signal replayer -------------------------------------------------------------------
 
 /**
- * The tool call ids of one native record. The R11 vocabulary records tool_start/tool_end without the id
- * (recSink drops it), so the replayer recovers it from the same line: a Claude tool_use block's id or
+ * The tool call ids of one native record. The R11 vocabulary records tool_start/tool_end without the id, so the replayer recovers it from the same line: a Claude tool_use block's id or
  * tool_result block's tool_use_id, a pi record's toolCallId. A lookup of two keys, not a translation: the
  * signals themselves come from parsed.json.
  */
@@ -283,9 +226,4 @@ export function replaySignal(s: Sink, raw: string): void {
     default:
       s.noise();
   }
-}
-
-/** Go's time.Time JSON (RFC3339Nano, UTC): no fraction when it is zero. */
-export function goTimeJSON(d: Date): string {
-  return d.toISOString().replace(/\.000Z$/, 'Z').replace(/(\.\d*?)0+Z$/, '$1Z');
 }

@@ -87,8 +87,10 @@ test('a harness that says nothing of a quota has none to query, and one without 
   await assert.rejects(every(30), { httpStatus: 400 });
   await pass(120);
   assert.deepEqual(state.queried, []);
-  assert.throws(() => quota.read('elsewhere'), { httpStatus: 404 });
-  await assert.rejects(quota.act('elsewhere', { action: 'refresh' }), { httpStatus: 404 });
+  for (const harness of ['elsewhere', 'toString']) {
+    assert.throws(() => quota.read(harness), { httpStatus: 404 }, harness);
+    await assert.rejects(quota.act(harness, { action: 'refresh' }), { httpStatus: 404 }, harness);
+  }
 });
 
 test('what every harness shares names none of them', async () => {

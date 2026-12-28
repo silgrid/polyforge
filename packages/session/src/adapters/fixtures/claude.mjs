@@ -959,7 +959,8 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
         suppress_always_allow_rule: prompt === 'suppress',
         permission_suggestions: prompt === 'unsafe-suggestion'
           ? [{ type: 'setMode', mode: 'bypassPermissions', destination: 'localSettings' }]
-          : [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'localSettings' }],
+          : [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'localSettings' },
+            { type: 'addDirectories', directories: ['/extra'], destination: 'localSettings' }],
       };
       emit({ type: 'control_request', request_id: pending, request });
       if (prompt === 'withdraw') {

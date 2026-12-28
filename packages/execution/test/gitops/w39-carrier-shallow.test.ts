@@ -122,6 +122,28 @@ test('TestCarrierShallowKeepsOwnCommitsDropsUpstream', { timeout: 120_000 }, asy
   w39AssertRestoredAncestry(fresh, restored.sha);
 });
 
+// The first push of a WI line with no merge, at the sizes the field reported:
+// a 21 MB upstream-only asset against a hub whose carrier blob cap is 16 MiB.
+test('TestW39UpstreamOversizeAssetBlocksCarrierPush', { timeout: 300_000 }, async (t) => {
+  setIdentity(t);
+  const { o, base } = taskOpts(t, 'wi_w39_oversize');
+  o.remoteURL = mkHub(path.join(base, 'hubdata'), o.workItemID, { maxBlob: 16 << 20, maxTaskBlob: 16 << 20 });
+  const origin = path.join(base, 'origin', 'app');
+  w39Origin(origin, 21 << 20, 0);
+
+  await mkTaskCapsule(o);
+  const repoDir = path.join(o.capsuleDir, DirRepos, 'app');
+  mustRun('git', 'clone', '-q', origin, repoDir);
+  fs.writeFileSync(path.join(repoDir, 'work.txt'), 'agent work\n', { mode: 0o644 });
+  mustRun('git', '-C', repoDir, 'add', '-A');
+  mustRun('git', '-C', repoDir, 'commit', '-q', '-m', "the WI's own work");
+
+  const { err } = await commitPush(null, o, 'boundary');
+  if (err) assert.fail(`publish: ${err.message}`);
+  const head = mustRun('git', '-C', repoDir, 'rev-parse', 'HEAD').trim();
+  await w39AssertCarrier(t, o, origin, w39ShallowAssetBlob(origin, 'streamlit_app.mp4'), head, 'first push');
+});
+
 // TestCarrierShallowMergesMovedUpstream pushes a WI line that merges a moved
 // upstream twice: the first carrier push already contains such a merge, and
 // the second is an update of that line after another upstream move. Both

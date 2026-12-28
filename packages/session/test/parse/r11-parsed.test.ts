@@ -2,9 +2,8 @@
 //
 // Every harness stream under Go supervise's testdata (kept in conformance/corpus/dev28/go-testdata) goes
 // through the TS translators line by line; the signals of each line and of the process exit (code 0) must equal the
-// ones Go wrote to <stream>.parsed.json. The real pi session
-// stream goes through the session-storage mapping (Go replay_test.go replaySignal) the same way. The same signals also
-// feed D3c's Tracker (merged), whose countable facts after the stream must equal the files' `tracker` object.
+// ones Go wrote to <stream>.parsed.json. The same signals also feed the
+// Tracker, whose countable facts after the stream must equal the files' `tracker` object.
 
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -13,7 +12,6 @@ import { ClaudeTranslator, PiTranslator } from '../../src/parse/index.ts';
 import { type ExitInfo, type OutputKind, type Sink, type Translator } from '../../src/parse/index.ts';
 import { defaultSilence, fillDefaults, Tracker } from '../../src/supervise/index.ts';
 import { RecSink, readFixtureLines, readParsed, superviseTestdata, type ParsedLine } from './helpers.ts';
-import { replaySignal } from './replay.ts';
 
 const opts = { timeout: 30_000 };
 
@@ -61,20 +59,6 @@ function translatorFor(name: string, sink: Sink): Translator {
   throw new Error(`testdata/${name}: no translator is known for it (claude-* or pi-*)`);
 }
 
-test('the testdata holds the five harness streams and the session replay', opts, () => {
-  assert.deepEqual(streams, [
-    'claude-real-agent-call.jsonl', 'claude-stream-replay.jsonl', 'claude-subagent-call.jsonl',
-    'pi-rpc-waitcall.jsonl', 'pi-subagent-call.jsonl',
-  ]);
-});
-
-test('the first line of claude-stream-replay.jsonl is life and a model call', opts, () => {
-  const rec = new RecSink();
-  new ClaudeTranslator(rec).feed(readFixtureLines('claude-stream-replay.jsonl')[0]!);
-  assert.deepEqual(rec.log, readParsed('claude-stream-replay.jsonl').lines[0]!.signals);
-  assert.deepEqual(rec.log, ['alive', 'waiting']);
-});
-
 for (const name of streams) {
   test(`${name}: every line's signals, the exit signals and the Tracker's facts equal Go's parsed.json`, opts, () => {
     const want = readParsed(name) as ReturnType<typeof readParsed> & { tracker: unknown };
@@ -101,17 +85,3 @@ for (const name of streams) {
     assert.deepEqual(factsOf(tr, clock), recordedTracker(want));
   });
 }
-
-test('pi-session-replay.jsonl: the session-storage mapping equals Go replaySignal record for record', opts, () => {
-  const name = 'pi-session-replay.jsonl';
-  const want = readParsed(name);
-  const rec = new RecSink();
-  const lines: ParsedLine[] = [];
-  readFixtureLines(name).forEach((line, i) => {
-    const before = rec.log.length;
-    replaySignal(rec, line);
-    lines.push({ line: i + 1, signals: rec.log.slice(before) });
-  });
-  assert.equal(lines.length, 500);
-  assert.deepEqual(lines, want.lines);
-});

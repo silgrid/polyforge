@@ -159,34 +159,22 @@ for (const [name, mounts, reason] of [
   assert.equal(host.stdout, 'host\n');
 });
 
-test('a plan with only host-declared full command adds no image build', async t => {
-  const w = world(t, header);
-  save(w.remote, '.polyforge/verify-scope.conf', `stack=none
-full_command=echo host
-host=full-1
-`);
-  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
-  commit(w.remote);
-  const run = await w.start();
-  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
-  const out = await plan(run.lane.repos, w.dir, { tier: 'full' });
-  assert.deepEqual(out.commands.map(c => c.name), ['full-1']);
-  assert.deepEqual(out.commands[0].argv, ['sh', '-c', 'echo host']);
-});
-
 test('a plan with only host checks adds no image build', async t => {
-  const w = world(t, header);
-  save(w.remote, '.gitignore', 'node_modules/\n');
-  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
-release_check=release|src/*|echo release`);
-  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
-  save(w.remote, 'package.json', '{}'); commit(w.remote);
-  const run = await w.start();
-  save(w.repo, 'node_modules/marker', 'installed');
-  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
-  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
-  assert.deepEqual(out.commands.map(c => c.name), ['release']);
-  assert.deepEqual(out.commands[0].argv, ['sh', '-c', 'echo release']);
+  for (const [tier, name, conf] of [
+    ['full', 'full-1', 'stack=none\nfull_command=echo full-1\nhost=full-1\n'],
+    ['light', 'release', 'stack=npm\nrelease_check=release|src/*|echo release'],
+  ] as const) {
+    const w = world(t, header);
+    save(w.remote, '.gitignore', 'node_modules/\n');
+    save(w.remote, '.polyforge/verify-scope.conf', conf);
+    save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
+    save(w.remote, 'package.json', '{}'); commit(w.remote);
+    const run = await w.start();
+    save(w.repo, 'node_modules/marker', 'installed');
+    save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+    const out = await plan(run.lane.repos, w.dir, { tier });
+    assert.deepEqual(out.commands.map(c => [c.name, c.argv]), [[name, ['sh', '-c', `echo ${name}`]]]);
+  }
 });
 
 test('missing capabilities defer a release check instead of planning it', async t => {

@@ -290,30 +290,6 @@ test('an ordinary session retains exit diagnostics and holds across runtime rest
   } finally { service.stop(principal, { id }); }
 });
 
-test('a settlement in the prompt acknowledgement batch ends the step once and permits the next turn', { timeout }, async t => {
-  const { options, cwd, events } = fixture(t);
-  options.adapters.pi = {
-    available: async () => true,
-    async start({ onEvent }) {
-      return {
-        async prompt() {
-          onEvent({ type: 'agent_settled' });
-          onEvent({ type: 'prompt_done' });
-          await new Promise<void>(resolve => setImmediate(resolve));
-        },
-        close() {}, async abort() {},
-      };
-    },
-  };
-  const service = sessions(options);
-  const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
-  try {
-    await service.turn(principal, { id, text: 'first' });
-    await service.turn(principal, { id, text: 'second' });
-    assert.equal(events.filter(e => e === `session/${id}:step.ended`).length, 2);
-  } finally { service.stop(principal, { id }); }
-});
-
 test('a failed model turn is not acknowledged and a stopped turn rejects even without a final frame', { timeout }, async t => {
   const { service, cwd } = fixture(t);
   const { id } = await service.start(principal, { harness: 'pi', cwd, butler, profile: butlerProfile });

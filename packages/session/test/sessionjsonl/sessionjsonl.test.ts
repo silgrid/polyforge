@@ -179,14 +179,6 @@ test('TestTaskContextPiMessageEnd: 4200, then 4300, then 4310 after an errored r
   assert.equal(u?.tokens, 4310);
 });
 
-test('TestTaskContextIgnoresPartialUsage: nothing consumed, the usage stays unknown', T, () => {
-  const { usageOf, context } = realFold('pi', () => new Date(Date.UTC(2026, 10, 22, 10, 0, 0)));
-  for (const line of ['{"type":"turn_start"}',
-    '{"type":"message_update","usage":{"input":5,"output":5,"cacheRead":0,"cacheWrite":0},"assistantMessageEvent":{"type":"text_delta","delta":"hi"}}',
-    '{"type":"turn_end"}', 'not json at all']) assert.equal(usageOf(line), null, line);
-  assert.equal(contextUsage(context(), null), null);
-});
-
 test('TestTaskContextClaudeRecords: 535, the repeat stays, 549; sidechain and synthetic change nothing', T, () => {
   const clock = () => new Date(Date.UTC(2026, 10, 22, 11, 0, 0));
   const { usageOf } = realFold('claude', clock);

@@ -240,6 +240,7 @@ for await (const line of lines(process.stdin)) {
         contextUsage = { tokens: 4321.4, contextWindow: 200000, percent: 2.16 };
         sessionTotals = { tokens: { input: 100, output: 50, cacheRead: 3000, cacheWrite: 2000, total: 5150 }, cost: 0.00945 };
         send({ type: 'agent_start' });
+        send({ type: 'message_end', message: { role: 'assistant', content: [], provider: model.provider, model: 'pi-routed' } });
         send({ type: 'agent_end' });
         send({ type: 'agent_settled', aborted: false });
         respond({ disposition: 'started' });

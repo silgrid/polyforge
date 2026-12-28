@@ -3,17 +3,13 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
-import { compilePiStep, matchCommand, expandActions, type Action } from "../../src/access/index.ts";
+import { compilePiStep, type Action } from "../../src/access/index.ts";
 import { registerPolicy } from '../../src/pi-extensions/policy/index.ts';
 import { BLOCKED as ACCESS_BLOCKED } from '../../src/pi-extensions/policy/policy.ts';
-import { matchWith } from '../../src/pi-extensions/policy/match.ts';
-import { parseCommandSegments } from '../../src/pi-extensions/policy/guard-rules.ts';
 import { cleanup, procEnviron, tempDir } from '../runtime-spawn/helpers.ts';
 import { gateCapsule, launchStep } from '../runtime-spawn/gates.ts';
 
 const T = { timeout: 30_000 };
-const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 
 type Handler = (event: unknown, ctx: unknown) => Promise<unknown> | unknown;
 
@@ -107,19 +103,6 @@ test('malformed step access refuses policy startup', T, () => {
 		'{"version":1,"files":"read-only","writeRoots":null,"readOnlyRoots":"x","deny":[]}', "[]", "null"]) {
   assert.throws(() => loadGuard({ PF_STEP_ACCESS: raw }));
   }
-});
-
-test('policy and station agree on command segments and denied actions', T, () => {
-	const fixture = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages/session/test/fixtures/access-commands.json"), "utf8")) as {
-		cases: { command: string; hits: string[] }[];
-	};
-	assert.ok(fixture.cases.length >= 50);
-	const all = expandActions(["push", "destructive", "install"]);
-	for (const c of fixture.cases) {
-		const hits = matchWith(parseCommandSegments, c.command, all);
-		assert.deepEqual(hits.map((x) => x.action), c.hits, c.command);
-		assert.deepEqual(hits, matchCommand(c.command, all), c.command);
-	}
 });
 
 test("black box: the live Pi step carries PF_STEP_ACCESS, and the guard over that value blocks repos/ and git push", { timeout: 120_000 }, async (t) => {

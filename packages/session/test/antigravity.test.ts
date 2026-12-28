@@ -407,20 +407,6 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
   assert.equal(step.agyForce, '1'); assert.equal(step.agyUpdate, '1');
 });
 
-test('ACP catalog projects availableModels into a Catalog and returns null without models', async t => {
-  const fx = await acpFixture(t);
-  const adapter = createAntigravityAdapter(() => fx.bin, noState);
-  assert.deepEqual(await adapter.catalog!(fx.cwd), {
-    models: [
-      { id: 'acp-fixture-model', name: 'ACP Fixture Model' },
-      { id: 'acp-fixture-alt', name: 'ACP Fixture Alternate' },
-    ],
-    defaultModel: { id: 'acp-fixture-model' },
-  });
-  const none = createAcpAdapter(() => fx.bin, { args: ['--no-models'] });
-  assert.equal(await none.catalog!(fx.cwd), null);
-});
-
 test('agy catalog cleans only the session it created with the official clean command', async t => {
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log });
@@ -439,6 +425,7 @@ test('agy catalog cleans only the session it created with the official clean com
   assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
   assert.equal(cleanups[0]!.cwd, fx.cwd);
   assert.notEqual(cleanups[0]!.pid, launch.pid);
+  assert.equal(await createAcpAdapter(() => fx.bin, { args: ['--no-models'] }).catalog!(fx.cwd), null);
 });
 
 test('agy catalog still cleans the created session when the model list is empty', async t => {

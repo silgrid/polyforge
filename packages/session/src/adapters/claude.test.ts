@@ -179,35 +179,23 @@ test('native default launches with bypassPermissions; confirm uses the native de
   }
 });
 
-test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt: the text Pi\'s native start appends', testOptions, async t => {
+test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt, a workflow session its contract notice too', testOptions, async t => {
   const h = await environment(t);
-  for (const access of [undefined, presets.ask]) {
-    const live = await h.launch(access);
+  const starts: Parameters<typeof h.launch>[] = [[], [presets.ask], [undefined, undefined, 'workflow']];
+  for (const start of starts) {
+    const live = await h.launch(...start);
     await live.runtime.prompt('hello');
     await live.event('agent_settled');
     await live.close();
   }
   const launches = (await h.records()).filter(row => row.kind === 'launch');
-  assert.equal(launches.length, 2);
-  for (const { args } of launches) {
+  const appended = launches.map(({ args }) => {
     const at = args.indexOf('--append-system-prompt');
-    assert.deepEqual(args.slice(at, at + 2), ['--append-system-prompt', SESSION_RULES]);
     assert.equal(args.lastIndexOf('--append-system-prompt'), at);
-  }
-});
-
-test('a workflow kind Claude start appends the workflow contract notice beside the host session rules', testOptions, async t => {
-  const h = await environment(t);
-  const live = await h.launch(undefined, undefined, 'workflow');
-  await live.runtime.prompt('hello');
-  await live.event('agent_settled');
-  await live.close();
-  const launch = (await h.records()).filter(row => row.kind === 'launch').at(-1)!;
-  const args: string[] = launch.args;
-  const at = args.indexOf('--append-system-prompt');
-  assert.equal(args[at + 1], sessionRules('workflow'));
-  assert.ok(args[at + 1]!.includes(SESSION_RULES) && args[at + 1]!.includes(WORKFLOW_RULES));
-  assert.equal(args.lastIndexOf('--append-system-prompt'), at);
+    return args[at + 1];
+  });
+  assert.deepEqual(appended, [SESSION_RULES, SESSION_RULES, sessionRules('workflow')]);
+  assert.ok(appended[2].includes(SESSION_RULES) && appended[2].includes(WORKFLOW_RULES));
 });
 
 test('a sub-agent\'s permission request names the sub-agent as the running list does', testOptions, async t => {
@@ -1233,7 +1221,8 @@ test('host approval writes a scoped native decision only after an explicit answe
   assert.deepEqual(replies, [
     { subtype: 'success', request_id: 'native-1', response: {
       behavior: 'allow', updatedInput: { file_path: 'fixture.txt' }, toolUseID: 'tool-1', decisionClassification: 'user_permanent',
-      updatedPermissions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'session' }],
+      updatedPermissions: [{ type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Read', ruleContent: 'fixture.txt' }], destination: 'session' },
+        { type: 'addDirectories', directories: ['/extra'], destination: 'session' }],
     } },
     { subtype: 'success', request_id: 'native-2', response: {
       behavior: 'allow', updatedInput: { file_path: 'fixture.txt' }, toolUseID: 'tool-2', decisionClassification: 'user_temporary',

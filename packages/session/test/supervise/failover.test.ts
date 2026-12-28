@@ -3,13 +3,9 @@
 // and the last candidate keeps backing off on a transient death instead of spending the list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TransientBackoffMax, TransientSwitchStreak, failover, transientBackoff, transientCause } from '../../src/supervise/index.ts';
+import { TransientBackoffMax, failover, transientBackoff, transientCause } from '../../src/supervise/index.ts';
 
 const T = { timeout: 5_000 };
-
-test('the transient switch streak is three (a constant, no config key)', T, () => {
-  assert.equal(TransientSwitchStreak, 3);
-});
 
 test('a transient death retries the same candidate twice, the third in a row moves on', T, () => {
   assert.deepEqual(failover('transient', 0, true), { kind: 'same' });

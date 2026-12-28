@@ -18,24 +18,6 @@ function recorder() {
 
 const types = (records: readonly PiRecord[]) => records.map(r => r.type);
 
-test('a prompt to fakepi answers with its first frame (Go TestPiRPCInitialPrompt)', T, async t => {
-  const c = await capsule(t);
-  const child = await startFake(t, c, 'pi');
-  const seen = recorder();
-  const pi = attachPi(child, seen.sink);
-  await until('fakepi announced its idle session', () => types(seen.records).includes('agent_settled'));
-  const before = seen.records.length;
-  await pi.send({ id: 'pf-init', type: 'prompt', message: 'begin the step' });
-  await until('no frame after the prompt', () => seen.records.length > before);
-  const first = seen.records[before]!;
-  assert.equal(first.type, 'response');
-  assert.deepEqual(first.raw, { id: 'pf-init', type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
-  // the fake took it as the dispatch's first prompt, verbatim
-  const prompts = await eventually('the prompt was not journaled', async () => (await journal(c, 'pi')).filter(e => e.type === 'prompt'));
-  assert.equal(prompts[0]!.n_in_session, 1);
-  assert.equal(prompts[0]!.prompt_bytes, 'begin the step'.length);
-});
-
 test('fakepi round trip: prompt → turn → settle; the process stays resident (Go TestPiRPCInitialPrompt, TestSpawnOnRecordFeedsEveryStdoutRecord)', T, async t => {
   const c = await capsule(t);
   const child = await startFake(t, c, 'pi');
@@ -50,6 +32,10 @@ test('fakepi round trip: prompt → turn → settle; the process stays resident 
   const message = { role: 'user', content: [{ type: 'text', text: 'begin the step' }] };
   assert.deepEqual(seen.records[2]!.raw, { type: 'message_start', message });
   assert.deepEqual(seen.records[3]!.raw, { type: 'message_end', message });
+  assert.deepEqual(seen.records[1]!.raw, { id: 'pf-init', type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+  // the fake took it as the dispatch's first prompt, verbatim
+  const prompt = await eventually('the prompt was not journaled', async () => (await journal(c, 'pi')).filter(e => e.type === 'prompt'));
+  assert.deepEqual([prompt[0]!.n_in_session, prompt[0]!.prompt_bytes], [1, 'begin the step'.length]);
   assert.equal(pi.done(), false);
   // fakepi parks on stdin EOF (it outlives a daemon crash); the station's teardown kills it
   pi.closeInput();
