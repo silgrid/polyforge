@@ -1,12 +1,9 @@
 package memory
 
-// search_any.go: the ranked any-term search mode (match=any). The
-// default search (Search) ANDs every query token, which is the right
-// shape for a short human query but answers nothing for a long one: the
-// daemon's claim-time recall sends a work item's goal + content, and no
-// memory carries every word of a task description. Any-term mode ORs
-// the query's distinct informative terms and lets FTS5's bm25 rank put
-// the memories sharing the most (and rarest) terms first.
+// The ranked any-term mode (match=any). ANDing every token answers nothing for a
+// long query such as the daemon's claim-time recall, a work item's goal and
+// content; this ORs the distinct informative terms and lets bm25 put the
+// memories sharing the most and rarest first.
 
 import (
 	"sort"
@@ -16,39 +13,29 @@ import (
 )
 
 const (
-	// MatchAll is the default search mode: every token must match.
+	// MatchAll, the default: every token must match.
 	MatchAll = "all"
 	// MatchAny is the ranked any-term mode (SearchAny).
 	MatchAny = "any"
 
-	// maxAnyTerms caps the OR'd terms of one any-term query.
 	maxAnyTerms = 32
-	// minAnyTermRunes drops tokens the trigram index cannot answer.
+	// minAnyTermRunes: the trigram index cannot answer a shorter token.
 	minAnyTermRunes = 3
-	// maxAnyTermRunes drops non-CJK words longer than this (hashes,
-	// base64, URLs without separators): they would win the longest-first
-	// cap while almost never recurring verbatim in a memory. CJK runs are
-	// shingled instead (anyTerms), so the bound never applies to them.
+	// maxAnyTermRunes drops longer non-CJK words (hashes, base64, URLs): they
+	// would win the longest-first cap while almost never recurring verbatim.
 	maxAnyTermRunes = 40
-	// cjkShingleRunes is the CJK shingle width: exactly the trigram
-	// index's own unit, the shortest piece FTS5 trigram can MATCH.
+	// cjkShingleRunes is the shortest piece FTS5 trigram can MATCH.
 	cjkShingleRunes = 3
-	// anyCandidateFloor / anyCandidatesPerHit bound the FTS candidates
-	// one any-term search examines: max(floor, perHit×limit), in bm25
-	// order, with no further paging. An OR of up to 32 terms (3-rune
-	// terms also match inside longer words) can match a large share of
-	// the table, and every candidate costs an entry load and the
-	// caller's membership check — the best-ranked
-	// window is what a ranked recall wants anyway. (The AND mode keeps
+	// At most max(floor, perHit×limit) candidates are examined, in bm25 order.
+	// An OR of many terms can match a large share of the table, and every
+	// candidate costs an entry load.
 	// paging to the end: its candidate set is the exact match set.)
 	anyCandidateFloor   = 100
 	anyCandidatesPerHit = 10
 )
 
-// anyStopwords are terms too common to carry signal in a task
-// description: high-frequency English function words plus markdown /
-// URL noise. Tokens shorter than minAnyTermRunes are already dropped, so
-// only ≥3-rune words need listing.
+// anyStopwords are too common to carry signal in a task description. Shorter
+// words are dropped by minAnyTermRunes already.
 var anyStopwords = func() map[string]bool {
 	m := map[string]bool{}
 	for _, w := range strings.Fields(`
@@ -71,12 +58,10 @@ var anyStopwords = func() map[string]bool {
 	return m
 }()
 
-// cjkParticles are Chinese particles and function characters: high
-// frequency, little topic signal. Only characters that are almost never
-// content belong here: 中 上 下 对 将 一 等 are excluded on purpose, since
-// they carry real terms (上下文, 下载中, 对账, 将来, 一致性, 等待) that the
-// ≥2 rule would otherwise wipe out. cjkFunctionWords are multi-rune
-// function words whose runes are not particles alone (进 in 进程 is
+// cjkParticles are Chinese function characters with little topic signal. 中 上 下
+// 对 将 一 等 are left out on purpose: they carry real terms (上下文, 下载中, 对账,
+// 一致性, 等待). cjkFunctionWords are filler words whose runes are not particles
+// alone (进 in 进程 is content; 进行 is filler).
 // content; 进行 is filler). See cjkParticleMask.
 var cjkParticles = func() map[rune]bool {
 	m := map[rune]bool{}
@@ -93,14 +78,11 @@ var cjkFunctionWords = [][]rune{
 	[]rune("等等"), []rune("一下"), []rune("一些"),
 }
 
-// cjkParticleMask marks each rune of a CJK run that is a particle or
-// part of a function word. A shingle with ≥2 marked runes of its 3 is
-// dropped: it holds at most one content character, so as an OR term it
-// matches nearly every Chinese memory ("的是在" in 修复的是在重试时) and
-// takes a term slot from a real stretch. One marked rune is kept: 的重试
-// still pins 重试, and dropping every shingle that touches a particle
-// would leave short clauses with nothing. A run the filter would empty
-// keeps its unfiltered shingles: some recall beats none.
+// cjkParticleMask marks each rune that is a particle or part of a function word.
+// A shingle with ≥2 marked runes of its 3 is dropped: it would match nearly every
+// Chinese memory. One marked rune is kept (的重试 still pins 重试), or short
+// clauses would be left with nothing. A run the filter would empty keeps its
+// shingles: some recall beats none.
 func cjkParticleMask(rs []rune) []bool {
 	mask := make([]bool, len(rs))
 	for i, r := range rs {
@@ -118,42 +100,26 @@ func cjkParticleMask(rs []rune) []bool {
 	return mask
 }
 
-// isCJK reports whether r belongs to a script written without spaces
-// between words (Han, Hiragana, Katakana, Hangul): such a run is a whole
-// clause, not a word, so anyTerms shingles it instead of keeping it as
-// one term.
+// isCJK reports a script written without spaces between words: such a run is a
+// clause, so anyTerms shingles it.
 func isCJK(r rune) bool {
 	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul)
 }
 
-// isWordRune: letters, digits, '_' and combining marks (Devanagari and
-// other Indic vowel signs / viramas are marks — splitting on them would
-// cut a word into sub-3-rune pieces).
+// isWordRune includes combining marks: Indic vowel signs are marks, and splitting
+// on them would cut a word into pieces under 3 runes.
 func isWordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || r == '_'
 }
 
-// anyTerms answers the any-term query's terms. The lowercased query is
-// cut into runs of word runes (isWordRune), and a run is further split
-// where it switches between CJK and non-CJK script (a mark stays with
-// the run it follows), so "修复retry阶梯" is three runs.
+// anyTerms cuts the lowercased query into runs of word runes, split where the
+// script switches between CJK and non-CJK. A non-CJK run is one word. A CJK run
+// becomes its overlapping 3-rune shingles ("重试阶梯" → 重试阶, 试阶梯), the pieces
+// the trigram index can match.
 //
-//   - A non-CJK run is one word: kept when it is 3..maxAnyTermRunes runes
-//     (after trimming edge '_') and not a stopword.
-//   - A CJK run is a clause with no word boundaries: it becomes its
-//     overlapping 3-rune shingles ("重试阶梯" → 重试阶, 试阶梯) — the exact
-//     pieces the trigram index can match, so any memory sharing a 3-rune
-//     stretch of the clause is a candidate and bm25 favours the ones
-//     sharing more of them. A CJK run under 3 runes yields nothing (the
-//     trigram index cannot answer it), and a shingle made mostly of
-//     particles / function words is dropped (cjkParticleMask).
-//
-// Terms are deduplicated, then capped at maxAnyTerms by interleaving two
-// pools so neither script can starve the other: words (longest first —
-// the more specific ones; ties keep first appearance) and shingles
-// (round-robin across the CJK runs, so one long clause cannot crowd out
-// a later one). Every term is made of word runes only, so no FTS5
-// operator character can survive into a term.
+// The cap interleaves words (longest first) and shingles (round-robin across the
+// runs), so neither script starves the other. Terms are word runes only: no FTS5
+// operator can get into one.
 func anyTerms(q string) []string {
 	type run struct {
 		rs  []rune
@@ -245,8 +211,6 @@ func anyTerms(q string) []string {
 			break
 		}
 	}
-	// Interleave the pools up to the cap; when one runs dry the other
-	// fills the remaining slots.
 	var terms []string
 	for wi, si := 0, 0; len(terms) < maxAnyTerms && (wi < len(words) || si < len(shingles)); {
 		if wi < len(words) {
@@ -261,22 +225,15 @@ func anyTerms(q string) []string {
 	return terms
 }
 
-// SearchAny is the ranked any-term search: a memory matches when it
-// contains at least one of q's terms (anyTerms), and hits come back in
-// FTS5 rank order weighted by freshness (freshness.go). The rank is bm25 over the trigram index's 3-rune
-// pieces, not over words: a short term also matches inside longer words
-// ("fix" in "prefix"), which adds some noise the ranking only partly
-// absorbs. At most max(anyCandidateFloor, anyCandidatesPerHit×limit)
-// best-ranked candidates are examined; the type/tag/allowed filters and
-// the limit are Search's. A blank q is the same MEM-400 Search answers;
-// a q with no usable term after filtering (only stopwords / short
-// tokens) answers no hits, not an error.
+// SearchAny matches a memory containing at least one of q's terms, in
+// freshness-weighted bm25 order. The rank is over 3-rune pieces, so a short term
+// also matches inside longer words ("fix" in "prefix"). A q with no usable term
+// answers no hits, not an error.
 func (s *Store) SearchAny(q string, memType string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
 	return s.SearchMode(MatchAny, nil, q, memType, "", tags, limit, allowed)
 }
 
-// searchAny runs the any-term mode for SearchMode (q and the limit are
-// already validated).
+// searchAny expects q and the limit validated by SearchMode.
 func (s *Store) searchAny(q string, f searchFilter) ([]Entry, error) {
 	terms := anyTerms(q)
 	if len(terms) == 0 {

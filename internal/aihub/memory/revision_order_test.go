@@ -1,14 +1,5 @@
 package memory
 
-// revision_order_test.go: a module map's current revision (latest
-// updated_at for its title key) ranks before its older revisions in
-// both keyword modes and the short-token scan, from row metadata only;
-// distinct keys, unparseable titles and other types keep their
-// existing order;
-// browse's default sort already lists the current revision first; an
-// older revision stays readable and findable; doc.module-map keeps the
-// doc stability family.
-
 import (
 	"slices"
 	"strings"
@@ -21,7 +12,6 @@ const (
 	revWeak    = "baseline @def5678 2026-10-10\n\nsprocket\n\nalpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango\n"
 )
 
-// revEntry creates one entry of typ titled title and ages it.
 func revEntry(t *testing.T, e *env, typ, title, body string, tags []string, days int) *Entry {
 	t.Helper()
 	got, err := e.store.Create(CreateRequest{
@@ -52,9 +42,8 @@ func wantOrder(t *testing.T, what string, got []string, want ...string) {
 
 var widgetTags = []string{"demo", "widget"}
 
-// The control: the same two bodies and ages under a type that has no
-// module key keep bm25 order (rev1 first) — so the module-map case
-// below is the rule at work, not the corpus.
+// The control: under a type with no module key the same bodies keep bm25 order,
+// so the module-map case below is the rule at work, not the corpus.
 func TestRevisionOrderControlKeepsRelevance(t *testing.T) {
 	for _, typ := range []string{"doc.track"} {
 		e := newEnv(t)
@@ -82,15 +71,14 @@ func TestRevisionOrderCurrentFirstBothModes(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantOrder(t, match, entryIDs(got), r2.ID, r1.ID)
-		// A query only rev1 answers still returns it.
 		got, err = e.store.SearchMode(match, nil, "abc1234", "", "", nil, 50, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantOrder(t, match+" rev1-only", entryIDs(got), r1.ID)
 	}
-	// The key is the title's: rev01 and rev2 of demo/widget are one key,
-	// and the latest updated_at is current whatever the revision number.
+	// rev01 and rev2 of demo/widget are one key; the latest updated_at is
+	// current, whatever the revision number.
 	r01 := revEntry(t, e, moduleMapType, "demo/widget rev01", rev1Strong, widgetTags, 0)
 	got, err := e.store.SearchMode(MatchAll, nil, "sprocket", "", "", nil, 50, nil)
 	if err != nil {
@@ -99,7 +87,6 @@ func TestRevisionOrderCurrentFirstBothModes(t *testing.T) {
 	wantOrder(t, "rev01 newest", entryIDs(got), r01.ID, r2.ID, r1.ID)
 }
 
-// Limit and page cuts are exact prefixes/slices of the full order.
 func TestRevisionOrderCutsArePrefixes(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -140,8 +127,6 @@ func TestRevisionOrderCutsArePrefixes(t *testing.T) {
 	wantOrder(t, "ftsPage pages of 1", paged, entryIDs(full)...)
 }
 
-// Distinct keys keep relevance order; an unparseable title and
-// a module-shaped title on another type get no key and are not demoted.
 func TestRevisionOrderOnlyKeyedRowsMove(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -167,10 +152,8 @@ func TestRevisionOrderOnlyKeyedRowsMove(t *testing.T) {
 	wantOrder(t, "legacy title", entryIDs(got), legacy.ID, cur.ID)
 }
 
-// The short-token scan (all mode, no FTS step) follows the same rule:
-// its score is freshness alone, so a key's revisions already come
-// newest first; the rule keeps them together at the current one's
-// place, ahead of an unkeyed entry fresher than the older revision.
+// The scan's score is freshness alone, so the revisions already come newest
+// first; the rule keeps them together at the current one's place.
 func TestRevisionOrderShortTokenScan(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -184,8 +167,6 @@ func TestRevisionOrderShortTokenScan(t *testing.T) {
 	wantOrder(t, "short-token scan", entryIDs(got), r2.ID, r1.ID, other.ID)
 }
 
-// Browse (default updated sort) already lists the current revision
-// first across a page cut, and nothing is hidden or deleted.
 func TestRevisionOrderBrowseAndVisibility(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -205,7 +186,6 @@ func TestRevisionOrderBrowseAndVisibility(t *testing.T) {
 		after = next
 	}
 	wantOrder(t, "browse walk", walked, r2.ID, r1.ID)
-	// rev1 is still readable by id and found by a tag search.
 	got, err := e.store.Get(r1.ID)
 	if err != nil || got.Status != "active" {
 		t.Fatalf("rev1 by id: %v %v", got, err)

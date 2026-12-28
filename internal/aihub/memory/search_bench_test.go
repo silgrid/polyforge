@@ -1,8 +1,5 @@
 package memory
 
-// search_bench_test.go: a synthetic corpus shaped like a real library
-// (multi-KB bodies, mixed types and ages) for the FTS page's order test.
-
 import (
 	"fmt"
 	"math/rand"
@@ -15,12 +12,12 @@ import (
 
 const (
 	benchVocab     = 4000
-	benchRareEvery = 7 // every 7th entry carries the rare token: ~430 matches
+	benchRareEvery = 7 // every 7th entry carries the rare token
 )
 
-// benchCorpus inserts a synthetic corpus of n entries straight into
-// memories + memory_fts (ftsPage reads only those) and answers the store
-// and an any-mode query of maxAnyTerms corpus words.
+// benchCorpus inserts n synthetic entries shaped like a real library straight
+// into memories + memory_fts, all ftsPage reads, and answers the store and an
+// any-mode query of maxAnyTerms corpus words.
 func benchCorpus(b testing.TB, n int) (*Store, string) {
 	b.Helper()
 	db, err := core.Open(b.TempDir())

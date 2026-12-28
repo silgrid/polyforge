@@ -1,11 +1,5 @@
 package memory
 
-// migrate_test.go: the one-time content migration from memory files into
-// memories.content — the column added on a database that predates it,
-// every file shape a pre-migration data dir holds (active, redacted, a
-// file that drifted from content_sha, a redact interrupted after its file
-// move, a missing file), and idempotency.
-
 import (
 	"database/sql"
 	"os"
@@ -14,10 +8,9 @@ import (
 	"testing"
 )
 
-// legacyEntry writes a memory the way the file-authority store did: the
-// document as memory.md under memory/<project>/[_redacted/]<id>/, the row
-// without content, the FTS row from the document. It answers the
-// document bytes.
+// legacyEntry writes a memory as the file store did: memory.md under
+// memory/<project>/[_redacted/]<id>/ and a row without content. It answers the
+// document.
 func legacyEntry(t *testing.T, e *env, id, body, status string, redactedDir bool) string {
 	t.Helper()
 	var projectID string
@@ -56,7 +49,6 @@ func legacyEntry(t *testing.T, e *env, id, body, status string, redactedDir bool
 	return doc
 }
 
-// legacyEnv is an env whose database predates memories.content.
 func legacyEnv(t *testing.T) *env {
 	t.Helper()
 	e := newEnv(t)
@@ -87,8 +79,8 @@ func TestMigrateContentFromFiles(t *testing.T) {
 	legacyEntry(t, e, "mem_halfredacted", "half redacted echidna", "active", true)
 	legacyEntry(t, e, "mem_missing", "a missing numbat file", "active", false)
 
-	// The drifted entry's file was rewritten after its row (the file was
-	// the authority); the missing entry's file is gone.
+	// The drifted entry's file was rewritten after its row; the missing entry's
+	// file is gone.
 	var projectID string
 	if err := e.db.QueryRow(`SELECT project_id FROM memories WHERE id='mem_drifted'`).Scan(&projectID); err != nil {
 		t.Fatal(err)
@@ -116,7 +108,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("report = %+v", rep)
 	}
 
-	// An active entry serves the file's exact bytes and keeps its digest.
 	got, err := e.store.Content("mem_active")
 	if err != nil || string(got) != activeDoc {
 		t.Fatalf("active content = %q (%v), want the file bytes", got, err)
@@ -132,7 +123,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("search quokka = %v", ids)
 	}
 
-	// A redacted entry holds its document but is never served.
 	var stored, status string
 	if err := e.db.QueryRow(`SELECT content, status FROM memories WHERE id='mem_redacted'`).Scan(&stored, &status); err != nil {
 		t.Fatal(err)
@@ -147,7 +137,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("redacted entry searchable: %v", ids)
 	}
 
-	// The drifted entry adopts the file: digest, length and index follow.
 	entry, err = e.store.Get("mem_drifted")
 	if err != nil || entry.ContentSHA != shaHex([]byte(newDrifted)) || entry.ContentLen != int64(len(newDrifted)) {
 		t.Fatalf("drifted entry = %+v (%v)", entry, err)
@@ -159,7 +148,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("drifted entry still found by its old text: %v", ids)
 	}
 
-	// The interrupted redact is completed.
 	if err := e.db.QueryRow(`SELECT status FROM memories WHERE id='mem_halfredacted'`).Scan(&status); err != nil || status != "redacted" {
 		t.Fatalf("half-redacted row status %q (%v)", status, err)
 	}
@@ -167,7 +155,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("half-redacted entry searchable: %v", ids)
 	}
 
-	// The missing entry is not served anywhere.
 	if _, err := e.store.Get("mem_missing"); err == nil || err.(*APIError).Code != "MEM-404" {
 		t.Fatalf("missing entry Get = %v, want MEM-404", err)
 	}
@@ -181,7 +168,6 @@ func TestMigrateContentFromFiles(t *testing.T) {
 		t.Fatalf("missing entry searchable: %v", ids)
 	}
 
-	// The files stay.
 	for _, id := range []string{"mem_active", "mem_drifted"} {
 		if _, err := os.Stat(filepath.Join(e.store.dataDir, "memory", projectID, id, "memory.md")); err != nil {
 			t.Fatalf("%s file removed: %v", id, err)
@@ -204,7 +190,6 @@ func TestMigrateContentIdempotent(t *testing.T) {
 	if rep, err := e.store.MigrateContent(); err != nil || rep.Copied != 1 || len(rep.Missing) != 1 {
 		t.Fatalf("first pass = %+v (%v)", rep, err)
 	}
-	// A database created after the migration (new rows carry content).
 	e.create(t, "a db-only body")
 
 	var before, after int64
@@ -222,7 +207,6 @@ func TestMigrateContentIdempotent(t *testing.T) {
 		t.Fatalf("second pass wrote %d rows, want 0", after-before)
 	}
 
-	// A file restored later is picked up by the next pass.
 	if err := os.WriteFile(twoPath, []byte(missingDoc), 0o640); err != nil {
 		t.Fatal(err)
 	}
@@ -234,9 +218,6 @@ func TestMigrateContentIdempotent(t *testing.T) {
 	}
 }
 
-// TestCreateStoresInDBOnly: a create stores the document in the row and
-// writes no file under memory/; an idempotent replay answers the original
-// entry and body; a redact is one row update and a second one is MEM-409.
 func TestCreateStoresInDBOnly(t *testing.T) {
 	e := newEnv(t)
 	key := "step-summary-1"
@@ -278,10 +259,6 @@ func TestCreateStoresInDBOnly(t *testing.T) {
 	}
 }
 
-// TestMigrateFillsBlankTitles: blank titles of active rows are derived
-// from the stored document — rows filled by this pass and rows that
-// already had content alike; an explicit frontmatter title wins; redacted
-// rows keep none; a second pass writes nothing.
 func TestMigrateFillsBlankTitles(t *testing.T) {
 	e := legacyEnv(t)
 	legacyEntry(t, e, "mem_legacy", "- legacy lesson one\nmore", "active", false)

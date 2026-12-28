@@ -1,9 +1,5 @@
 package memory
 
-// Store: the memories rows (the stored document lives in the content
-// column), FTS5-trigram search (with the short-query widening for <3-rune
-// tokens, kept from v0: trigram MATCH cannot answer those) and redact.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -18,21 +14,15 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Entry is the memories row as served. ContentSHA and ContentLen
-// describe the stored document (frontmatter + body). WriterKind and
-// WriterDetails are the daemon-stamped writer attribution:
-// nil (null on the wire) on rows written before the writer columns
-// were added and by callers that send none. The writer is server-side metadata —
-// the stored document's frontmatter never carries it.
+// Entry is the memories row as served. ContentSHA and ContentLen describe the
+// stored document. The daemon stamps the writer; it is nil on rows from before
+// those columns or from callers that send none, and never in the document.
 type Entry struct {
 	ID          string `json:"id"`
 	ProjectID   string `json:"project_id"`
 	OwnerUserID string `json:"owner_user_id"`
-	// OwnerDisplayName is the owner's display name joined live from the
-	// users table: an admin rename shows on the next
-	// read — no snapshot is stored. owner_user_id is NOT NULL with a
-	// users reference and no users row is ever deleted, so the join
-	// always finds its row.
+	// OwnerDisplayName is joined live, so a rename shows on the next read. No
+	// users row is ever deleted, so the join always finds one.
 	OwnerDisplayName string          `json:"owner_display_name"`
 	WorkItemID       *string         `json:"work_item_id"`
 	Type             string          `json:"type"`
@@ -49,16 +39,13 @@ type Entry struct {
 	WriterDetails    json.RawMessage `json:"writer_details"`
 }
 
-// Store is the memory subsystem.
 type Store struct {
 	db *core.DB
-	// dataDir holds the memory/ tree of files a database from before the
-	// content column carries: read only by the content migration
-	// (migrate.go), never written.
+	// dataDir's memory/ tree is read by the content migration only, never
+	// written.
 	dataDir string
 
-	// now is the search clock the freshness term ages entries against
-	// (freshness.go); tests pin it.
+	// now is the clock the freshness term ages entries against; tests pin it.
 	now func() time.Time
 }
 
@@ -66,10 +53,6 @@ func NewStore(db *core.DB, dataDir string) *Store {
 	return &Store{db: db, dataDir: dataDir, now: time.Now}
 }
 
-// CreateRequest is the POST /api/v1/memories body. The writer fields
-// are optional: the daemon stamps them (a session write
-// kind=session, a step write kind=step with its details); a caller that
-// sends none stores NULL.
 type CreateRequest struct {
 	Project        string           `json:"project"`
 	Type           string           `json:"type"`
@@ -84,21 +67,13 @@ type CreateRequest struct {
 	WriterDetails  *json.RawMessage `json:"writer_details"`
 }
 
-// writerKinds is the closed writer-kind enum: the writer classes that
-// exist — a session's pf remember and a step's pf step remember,
-// both stamped by the daemon.
+// writerKinds: a session's pf remember and a step's pf step remember.
 var writerKinds = map[string]bool{"session": true, "step": true}
 
-// maxWriterDetailsBytes bounds the writer detail object a create
-// accepts: the daemon sends a handful of small fields (work item, step,
-// attempt, model), and no caller needs more.
+// maxWriterDetailsBytes: the daemon sends a handful of small fields.
 const maxWriterDetailsBytes = 4096
 
-// checkWriter validates one create's writer fields: a kind outside the
-// enum is MEM-400, details without a kind are MEM-400 (the detail
-// object belongs to a writer class), details that are not a JSON object
-// are MEM-400, and the details are bounded. An absent kind (nil or
-// empty) with absent details is no writer at all.
+// checkWriter: details need a kind and must be a bounded JSON object.
 func checkWriter(kind *string, details *json.RawMessage) error {
 	k := ""
 	if kind != nil {
@@ -125,10 +100,7 @@ func checkWriter(kind *string, details *json.RawMessage) error {
 	return nil
 }
 
-// Create renders the stored document (frontmatter + body) and writes the
-// row and its FTS row in one Core transaction. A blank title is derived
-// from the body for the row (rowTitle); the document's frontmatter keeps
-// the title as requested.
+// Create writes the row and its FTS row in one transaction.
 func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 	if strings.TrimSpace(req.Content) == "" {
 		return nil, errf(api.ErrMemBadInput, "", "content required")
@@ -152,10 +124,10 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 		}
 		return nil, err
 	}
-	// Idempotent create: same key + owner + project returns the original.
-	// A step memory is owned by the operator of whichever host holds its
-	// work item, so a step memory of the same work item replays for any
-	// owner: the host that claims it again after the first was lost.
+	// Same key + owner + project returns the original. A step memory is owned by
+	// the operator of the host that holds its work item, so one of the same work
+	// item replays for any owner: the host that claims it again after the first
+	// was lost.
 	if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
 		var existing, proj, own string
 		var kind, wi sql.NullString
@@ -174,9 +146,8 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 			return nil, qerr
 		}
 	}
-	// A client frontmatter block seeds nothing: one carrying an id is
-	// refused, any other is dropped whole — every field comes from the
-	// request body, and the stored document gets the server's own block.
+	// A client frontmatter block seeds nothing: one carrying an id is refused,
+	// any other is dropped whole.
 	var body string
 	if block, rest, ok := splitFrontmatter(req.Content); ok {
 		raw, err := parseFrontmatterBlock(block)
@@ -221,7 +192,6 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 	if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
 		idem = *req.IdempotencyKey
 	}
-	// The writer columns: nil (NULL) when the request carries no writer.
 	var writerKind, writerDetails any
 	if req.WriterKind != nil && *req.WriterKind != "" {
 		writerKind = *req.WriterKind
@@ -254,7 +224,6 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 	return s.load(memID)
 }
 
-// Get serves one active entry.
 func (s *Store) Get(memID string) (*Entry, error) {
 	e, err := s.load(memID)
 	if err != nil {
@@ -266,7 +235,6 @@ func (s *Store) Get(memID string) (*Entry, error) {
 	return e, nil
 }
 
-// Content returns an active entry's stored document (frontmatter + body).
 func (s *Store) Content(memID string) ([]byte, error) {
 	var doc string
 	err := s.db.QueryRow(`SELECT content FROM memories WHERE id=?1 AND status='active'
@@ -280,9 +248,8 @@ func (s *Store) Content(memID string) ([]byte, error) {
 	return []byte(doc), nil
 }
 
-// load reads one row. A row whose content was never filled (its memory
-// file was missing at migration, migrate.go) does not exist as far as
-// serving is concerned.
+// load reads one row. One whose content was never filled (its file was missing
+// at migration) does not exist for serving.
 func (s *Store) load(memID string) (*Entry, error) {
 	var e Entry
 	var wi, title, writerKind, writerDetails sql.NullString
@@ -324,26 +291,18 @@ func (s *Store) load(memID string) (*Entry, error) {
 	return &e, nil
 }
 
-// Search runs the real-time text query: FTS5 trigram for ≥3-rune tokens,
-// substring widening for shorter tokens (kept from v0; a trigram index
-// cannot answer <3-rune queries, which are the common CJK shape). Hits
-// come back in bm25 order weighted by per-type freshness (freshness.go).
-// memType filters by memory type: a value ending in ".*" is a prefix
-// match (X.* → prefix "X."), any other value is an exact match.
-// allowed filters candidates (visibility, applied by the server layer).
+// Search ANDs q's tokens: FTS5 trigram for ≥3-rune tokens, a substring check for
+// shorter ones, which a trigram index cannot answer and which are common in CJK.
+// memType is an exact type or an "X.*" prefix; allowed is the server's
+// visibility filter.
 func (s *Store) Search(q string, memType string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
 	return s.SearchMode(MatchAll, nil, q, memType, "", tags, limit, allowed)
 }
 
-// SearchMode is the search face's single entry: match picks the mode
-// (MatchAll / "" — Search's every-token AND; MatchAny — SearchAny's
-// ranked any-term OR; anything else is MEM-400). projects narrows the
-// candidates INSIDE the FTS / scan SQL — nil = every project, a
-// non-nil empty set = nothing readable anywhere (short-circuits to the
-// empty answer without touching the database) — a pure narrowing that
-// replaced the caller's per-candidate membership predicate, so
-// unreadable matches cost no load at all; the caller's
-// allowed predicate still enforces the visibility tiers.
+// SearchMode is the one entry of search; match is MatchAll (or "") or MatchAny.
+// projects narrows the candidates INSIDE the SQL, so unreadable matches cost no
+// load: nil = every project, an empty non-nil set = nothing readable. allowed
+// still enforces the visibility tiers.
 func (s *Store) SearchMode(match string, projects []string, q, memType, writerKind string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
 	switch match {
 	case "", MatchAll, MatchAny:
@@ -379,32 +338,28 @@ func (s *Store) SearchMode(match string, projects []string, q, memType, writerKi
 	return s.collect(fts, short, 0, f)
 }
 
-// searchFilter is one search's post-MATCH filter set plus its limit.
 type searchFilter struct {
-	projects   []string // project ids narrowing the SQL candidates; nil = all, empty = none
+	projects   []string // nil = all, empty = none
 	memType    string
-	writerKind string // the writer_kind filter ("" = no filter; validated by SearchMode)
+	writerKind string // "" = no filter
 	tags       []string
 	limit      int
 	allowed    func(*Entry) bool
-	now        time.Time // the query time the freshness term ages against
+	now        time.Time // what the freshness term ages entries against
 }
 
-// collect answers the filtered hits for one search. match is the FTS5
-// MATCH expression ("" = no FTS step: every active body is scanned);
-// short tokens must each appear as a substring of the indexed body.
-// maxCands > 0 bounds the FTS candidates examined in total (one
-// rank-ordered window, no further paging); 0 pages until the limit is
-// filled or the matches run out.
+// collect answers the filtered hits. match is the FTS5 MATCH expression ("" =
+// scan every active body); every short token must appear as a substring of the
+// body. maxCands > 0 bounds the FTS candidates to one ranked window; 0 pages
+// until the limit is filled or the matches run out.
 func (s *Store) collect(match string, short []string, maxCands int, f searchFilter) ([]Entry, error) {
 	memType, tags, limit, allowed := f.memType, f.tags, f.limit, f.allowed
 	out := []Entry{}
 	if f.projects != nil && len(f.projects) == 0 {
-		// Nothing readable anywhere: no candidate query at all.
 		return out, nil
 	}
-	// seen: a write between two FTS pages can shift ranks, so the same
-	// entry may appear on consecutive pages — it is answered once.
+	// A write between two FTS pages can shift ranks, so an entry may come up on
+	// two pages: it is answered once.
 	seen := map[string]bool{}
 	// take filters one candidate batch into out; true once out is full.
 	take := func(cands []candRow) bool {
@@ -454,7 +409,6 @@ func (s *Store) collect(match string, short []string, maxCands int, f searchFilt
 		take(scanned)
 		return out, nil
 	}
-	// A bounded search examines one best-ranked window and stops there.
 	if maxCands > 0 {
 		cands, err := s.ftsPage(match, f.projects, f.now, maxCands, 0)
 		if err != nil {
@@ -463,10 +417,8 @@ func (s *Store) collect(match string, short []string, maxCands int, f searchFilt
 		take(cands)
 		return out, nil
 	}
-	// FTS candidates are paged in rank order until limit entries survive
-	// the filters or the matches run out: the type/tag/visibility filters
-	// run after the MATCH, so one fixed-size candidate window
-	// could silently answer fewer than limit hits while more exist.
+	// The filters run after the MATCH, so one fixed window could silently answer
+	// fewer than limit hits while more exist: page until limit survive.
 	batch := limit * 4
 	for offset := 0; ; offset += batch {
 		cands, err := s.ftsPage(match, f.projects, f.now, batch, offset)
@@ -479,36 +431,24 @@ func (s *Store) collect(match string, short []string, maxCands int, f searchFilt
 	}
 }
 
-// ftsPage reads one page of FTS candidates in freshness-weighted rank
-// order (freshness.go; now is the query time). projects, when non-nil,
-// keeps only those projects' rows — the narrowing sits in the ranked
-// statement itself (a JOIN on memories with status='active' AND
-// project_id IN (...)), so a caller's unreadable matches never enter
-// the ranked list at all. nil projects keeps every
-// project (admin) through the same statement shape.
+// ftsPage reads one page of FTS candidates in freshness-weighted rank order.
+// projects narrows inside the ranked statement, so a caller's unreadable matches
+// never enter the list.
 //
-// Cost shape: exactly two statements per page, whatever the matches
-// look like. One ranked statement — the FTS MATCH joined to the
-// memories row, answering every match's FTS rowid, bm25 rank, id, type,
-// title and updated_at (the stored document is never read there) — and one
-// bodies batch for the page alone. Scoring, ordering and the page cut
-// all happen in Go over the whole (project-narrowed) match set, so
-// the statement count cannot grow with the number of matches, tied or
-// clustered ranks included (query count is bounded on
-// the readable path too). The answer is the exact weighted order, with
-// a module map's older revisions after its current one (sortScored).
+// It costs two statements whatever the number of matches: the ranked one, which
+// never reads a stored document, and one for the page's bodies. The order needs
+// every match's rank and age, so scoring and the page cut happen in Go.
 func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, offset int) ([]candRow, error) {
-	// The MATCH LHS keeps the table name: SQLite resolves it to the
-	// aliased FTS table, and the planner scans the FTS virtual table
-	// first, memories by key.
+	// The MATCH must name the table, not its alias: SQLite resolves it to the
+	// aliased one.
 	clause, pargs := sqlProjectSet(projects, 2)
 	rows, err := s.db.Query(`SELECT f.rowid, f.rank, m.id, m.type, m.title, m.updated_at
 		FROM memory_fts f JOIN memories m ON m.id = f.mem_id
 		WHERE memory_fts MATCH ?1 AND m.status='active'`+clause,
 		append([]any{match}, pargs...)...)
 	if err != nil {
-		// A typed refusal, never a degrade to a full scan: answering
-		// every memory for a query FTS could not parse is a leak.
+		// A typed refusal, never a degrade to a full scan: answering every
+		// memory for a query FTS could not parse is a leak.
 		return nil, errf(api.ErrMemUnavailable, "", "fts: %v", err)
 	}
 	var all []scoredCand
@@ -544,9 +484,9 @@ func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, o
 	if err != nil {
 		return nil, err
 	}
-	// An entry redacted since the ranked statement ran keeps its slot
-	// with an empty body (the page length is collect's end-of-matches
-	// signal); collect's status check drops it.
+	// An entry redacted since the ranked statement keeps its slot with an empty
+	// body, as the page length tells collect the matches ran out; collect's
+	// status check drops it.
 	out := make([]candRow, len(all))
 	for i, c := range all {
 		out[i] = candRow{c.id, bodies[c.rowid]}
@@ -554,7 +494,6 @@ func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, o
 	return out, nil
 }
 
-// ftsBodies answers the indexed body per FTS rowid.
 func (s *Store) ftsBodies(keys []int64) (map[int64]string, error) {
 	rows, err := s.db.Query(`SELECT rowid, body FROM memory_fts WHERE rowid IN (` + rowidList(keys) + `)`)
 	if err != nil {
@@ -573,12 +512,9 @@ func (s *Store) ftsBodies(keys []int64) (map[int64]string, error) {
 	return out, rows.Err()
 }
 
-// sqlProjectSet renders the readable-project narrowing for the
-// memories joins: nil answers no clause (every project); a non-nil set
-// answers an IN (...) list whose ?N placeholders start at firstArg,
-// with the ids as the trailing query args. The empty set answers a
-// constant-false clause — collect short-circuits before any query,
-// this is only the defensive leg.
+// sqlProjectSet renders the readable-project narrowing as an AND clause whose ?N
+// placeholders start at firstArg; nil answers none (every project), the empty
+// set a constant false.
 func sqlProjectSet(projects []string, firstArg int) (string, []any) {
 	if projects == nil {
 		return "", nil
@@ -595,7 +531,6 @@ func sqlProjectSet(projects []string, firstArg int) (string, []any) {
 	return " AND m.project_id IN (" + strings.Join(ph, ",") + ")", args
 }
 
-// rowidList renders integer keys as an SQL IN list.
 func rowidList(keys []int64) string {
 	parts := make([]string, len(keys))
 	for i, k := range keys {
@@ -604,24 +539,22 @@ func rowidList(keys []int64) string {
 	return strings.Join(parts, ",")
 }
 
-// scoredCand is one candidate with its score (lower is better).
+// scoredCand is one candidate; a lower score is better.
 type scoredCand struct {
 	candRow
-	rowid   int64 // FTS rowid (ftsPage)
+	rowid   int64
 	typ     string
-	title   string    // the row's title column ("" when NULL)
-	updated time.Time // parseUpdatedAt
+	title   string    // "" when NULL
+	updated time.Time // zero when unparseable
 	score   float64
-	// anchor and revRank place a module map's revisions (rankRevisions);
-	// any other candidate has anchor = score and revRank 0.
+	// anchor and revRank place a module map's revisions (rankRevisions); any
+	// other candidate has anchor = score and revRank 0.
 	anchor  float64
 	revRank int
 }
 
-// sortScored orders candidates by anchor, then revRank (a module map's
-// current revision first, its older ones after it, newest first), then
-// score, then updated_at DESC (as instants), then id. A candidate that
-// is no module map revision orders by score, updated_at, id as before.
+// sortScored keeps a module map's revisions together at the current one's place.
+// updated_at compares as instants: whole-second and fractional stamps both occur.
 func sortScored(all []scoredCand) {
 	rankRevisions(all)
 	sort.Slice(all, func(i, j int) bool {
@@ -642,12 +575,8 @@ func sortScored(all []scoredCand) {
 	})
 }
 
-// typeMatches answers the type filter for one entry. An empty filter
-// passes every type. A value ending in ".*" is a prefix match on "X.":
-// experience.* matches experience.debug and experience.approach but
-// not fact.note (and not the bare type experience). Any other value
-// stays an exact match. No whitelist — a new type prefix filters as
-// soon as memories carry it.
+// typeMatches: "X.*" is a prefix match on "X.", so the bare type X does not
+// match; any other value is exact. There is no list of known types.
 func typeMatches(entryType, memType string) bool {
 	if memType == "" {
 		return true
@@ -658,13 +587,10 @@ func typeMatches(entryType, memType string) bool {
 	return entryType == memType
 }
 
-// candRow is one search candidate (mem id + indexed body).
 type candRow struct{ id, body string }
 
-// scanBodies returns every active entry's indexed body for substring
-// filtering (the short-token path), freshest first (no rank exists here;
-// freshness.go); projects, when non-nil, keeps only those projects'
-// rows (nil = every project).
+// scanBodies returns every active entry's body for the short-token path,
+// freshest first; projects nil = every project.
 func (s *Store) scanBodies(projects []string, now time.Time) ([]candRow, error) {
 	clause, pargs := sqlProjectSet(projects, 1)
 	rows, err := s.db.Query(`SELECT f.mem_id, f.body, m.updated_at, m.type, m.title FROM memories m
@@ -695,13 +621,10 @@ func (s *Store) scanBodies(projects []string, now time.Time) ([]candRow, error) 
 	return out, nil
 }
 
-// ftsQuery ANDs the tokens as quoted phrases for the trigram MATCH.
 func ftsQuery(tokens []string) string { return ftsJoin(tokens, " AND ") }
 
-// ftsJoin joins the tokens with op (" AND " / " OR ") as quoted phrases.
-// Every token is an FTS5 string literal (embedded `"` doubled), so
-// operator characters such as - : * ( ) never reach the FTS5 expression
-// parser.
+// ftsJoin makes every token an FTS5 string literal, so operator characters such
+// as - : * ( ) never reach the FTS5 parser.
 func ftsJoin(tokens []string, op string) string {
 	parts := make([]string, len(tokens))
 	for i, p := range tokens {
@@ -723,9 +646,8 @@ func containsAll(have, want []string) bool {
 	return true
 }
 
-// Redact soft-deletes: the row turns redacted and its FTS row goes, in
-// one Core transaction. The stored document stays in the row and is never
-// served again.
+// Redact soft-deletes: the stored document stays in the row and is never served
+// again.
 func (s *Store) Redact(memID string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -752,12 +674,11 @@ func (s *Store) Redact(memID string) error {
 	return tx.Commit()
 }
 
-// authorityRel is a row's authority_path, memory/<project>/<id>: where a
-// database from before the content column kept the row's memory.md.
+// authorityRel is where a database from before the content column kept the row's
+// memory.md.
 func authorityRel(projectID, memID string) string { return "memory/" + projectID + "/" + memID }
 
-// ftsReplace enforces the delete-then-insert invariant: each mem_id has
-// at most one retrievable row, consistent with the stored document.
+// ftsReplace deletes, then inserts: a mem_id has at most one FTS row.
 func ftsReplace(tx *sql.Tx, memID, body string) error {
 	if _, err := tx.Exec(`DELETE FROM memory_fts WHERE mem_id=?1`, memID); err != nil {
 		return err

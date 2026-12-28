@@ -1,8 +1,5 @@
 package memory
 
-// Memory tests: FTS round trip (create → search, redact removal, short
-// CJK token widening), idempotent create and search paging.
-
 import (
 	"strings"
 	"testing"
@@ -51,7 +48,6 @@ func TestFtsRoundTrip(t *testing.T) {
 	e := newEnv(t)
 	entry := e.create(t, "The trigram index finds arbitrary substrings like xyzzyplugh.")
 
-	// ≥3-rune token via FTS MATCH.
 	hits, err := e.store.Search("xyzzyplugh", "", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search: %v", err)
@@ -59,15 +55,13 @@ func TestFtsRoundTrip(t *testing.T) {
 	if len(hits) != 1 || hits[0].ID != entry.ID {
 		t.Fatalf("round trip miss: %+v", hits)
 	}
-	// Arbitrary substring (mid-word) works too.
 	hits, err = e.store.Search("zzyplu", "", nil, 10, nil)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("substring miss: %v %+v", err, hits)
 	}
-	// A 2-rune token exercises the short-query widening.
 	hits, err = e.store.Search("中", "", nil, 10, nil)
 	if err != nil || len(hits) != 0 {
-		// no CJK content yet: expect zero, not an error
+		// no CJK content yet
 		t.Fatalf("short token on empty: %v %+v", err, hits)
 	}
 	e.create(t, "中文检索必须覆盖两字词。")
@@ -75,7 +69,6 @@ func TestFtsRoundTrip(t *testing.T) {
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("CJK 2-rune widening miss: %v %+v", err, hits)
 	}
-	// Type filter.
 	hits, err = e.store.Search("trigram", "experience.debug", nil, 10, nil)
 	if err != nil || len(hits) != 1 {
 		t.Fatalf("type filter: %v %+v", err, hits)
@@ -85,7 +78,6 @@ func TestFtsRoundTrip(t *testing.T) {
 		t.Fatalf("type filter should exclude: %v", hits)
 	}
 
-	// The stored document matches what was written.
 	content, err := e.store.Content(entry.ID)
 	if err != nil {
 		t.Fatalf("content: %v", err)
@@ -97,7 +89,6 @@ func TestFtsRoundTrip(t *testing.T) {
 		t.Fatalf("stored document missing frontmatter: %q", string(content)[:40])
 	}
 
-	// Redact: gone from search and from Get.
 	if err := e.store.Redact(entry.ID); err != nil {
 		t.Fatalf("redact: %v", err)
 	}
@@ -109,11 +100,6 @@ func TestFtsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSearchTypePrefixFilter: the type filter's wildcard form — a
-// trailing ".*" is a prefix match on "X." (experience.* matches
-// experience.debug and experience.approach, not fact.note and not the
-// bare type experience); a non-wildcard value keeps exact-match
-// semantics (fact.* never matches experience.* rows).
 func TestSearchTypePrefixFilter(t *testing.T) {
 	e := newEnv(t)
 	mk := func(memType string) {
@@ -138,8 +124,6 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		return out
 	}
 
-	// experience.*: both experience.* rows, never fact.note and never
-	// the bare type experience.
 	hits, err := e.store.Search("xylophone", "experience.*", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search experience.*: %v", err)
@@ -154,7 +138,6 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		}
 	}
 
-	// fact.*: only fact.note — an experience.* row never matches.
 	hits, err = e.store.Search("xylophone", "fact.*", nil, 10, nil)
 	if err != nil {
 		t.Fatalf("search fact.*: %v", err)
@@ -163,7 +146,6 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 		t.Fatalf("fact.* hits = %v, want only fact.note", got)
 	}
 
-	// Non-wildcard values keep exact-match semantics.
 	hits, err = e.store.Search("xylophone", "experience.debug", nil, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].Type != "experience.debug" {
 		t.Fatalf("exact hits = %+v err=%v, want only experience.debug", hits, err)
@@ -184,7 +166,6 @@ func TestIdempotentCreate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
-	// Same key + same owner + same project returns the original entry.
 	again, err := e.store.Create(CreateRequest{
 		Project: "alpha", Type: "experience.debug", Visibility: "project",
 		Content: "different content entirely", IdempotencyKey: &key,
@@ -195,7 +176,6 @@ func TestIdempotentCreate(t *testing.T) {
 	if again.ID != e1.ID {
 		t.Fatalf("idempotent replay created a new entry: %s vs %s", again.ID, e1.ID)
 	}
-	// Same key, different owner: rejected.
 	other := "other-owner"
 	if _, err := e.store.Create(CreateRequest{
 		Project: "alpha", Type: "experience.debug", Visibility: "project",
@@ -205,9 +185,6 @@ func TestIdempotentCreate(t *testing.T) {
 	}
 }
 
-// TestSearchOperatorTokensQuoted: tokens carrying FTS5 operator characters
-// are matched as literal phrases — they neither error nor widen to every
-// memory.
 func TestSearchOperatorTokensQuoted(t *testing.T) {
 	e := newEnv(t)
 	e.create(t, "Run the pre-commit hook before pushing.")
@@ -237,10 +214,6 @@ func TestSearchOperatorTokensQuoted(t *testing.T) {
 	}
 }
 
-// TestSearchFillsLimitPastFilteredCandidates: the post-MATCH filters
-// (here the allowed predicate) must not shrink the answer below limit
-// while matching entries remain — candidates are paged, not cut at one
-// fixed window.
 func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 	e := newEnv(t)
 	for i := 0; i < 12; i++ {
@@ -257,11 +230,8 @@ func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 	}
 }
 
-// TestIdempotentStepMemoryAcrossHosts: a step memory's key replays the first
-// one for a writer of another operator — the host that claimed the work item
-// again after its first host was lost — when both are step memories of the
-// same work item; a session memory, or a step memory of another work item,
-// under that key is still refused.
+// The second writer is the host that claimed the work item again after its first
+// host was lost.
 func TestIdempotentStepMemoryAcrossHosts(t *testing.T) {
 	e := newEnv(t)
 	wi, err := core.NewWIManager(e.db).Create(core.CreateRequest{Project: "alpha", Goal: "wrap me", Reporter: e.user})
