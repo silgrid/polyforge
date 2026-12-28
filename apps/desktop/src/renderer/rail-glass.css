@@ -1,6 +1,6 @@
-/* The Mac app's glass sidebar (ui/window-chrome.ts marks <html data-glass>): the window's under-window material shows
-   through the page behind the sidebar, with no colour of its own. Only while the shell is on screen and the sidebar is a
-   column of it: up to 760px it is a drawer over the page's text, and stays opaque, as does every page without the shell. */
+/* The Mac app's glass sidebar: the window's under-window material shows through the page behind it. Only while the shell is on
+   screen and the sidebar is a column of it: up to 760px it is a drawer over the page's text, and stays opaque, as does every
+   page without the shell. */
 @media (width > 760px) {
   html[data-glass]:has(.app-shell:not([data-state-pending])), html[data-glass] .app-shell { background: transparent; }
   html[data-glass] .shell-rail {

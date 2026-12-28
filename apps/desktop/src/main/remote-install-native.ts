@@ -47,7 +47,7 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
     case 'running': case 'waiting': case 'stuck': return { status, events };
     case 'resume': return { status: 'running', events, interrupted: true, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
     case 'busy': case 'interrupted': {
-      // Another client's operation: the card shows it (busy while its owner lives, an interruption once it does not).
+      // Another client's operation: busy while its owner lives, an interruption once it does not.
       const shown = trimHostOpEvents(events);
       return { status: 'blocked', events: shown, busy: nativeBusyOf(inspection.state, shown),
         ...(status === 'interrupted' && { interrupted: true as const }) };
@@ -65,7 +65,6 @@ export type NativeDesktop = {
     { kind: NativeAihubKind; version: string; snapshot?: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget,
     other?: { kind: string; client: string }): Promise<boolean>;
-  /** The signed channel catalogue of the client's update channel (native-host-catalogue.ts). */
   catalogue(platform: NativeHostSelection['platform']): Promise<NativeHostCandidate | null>;
 };
 
@@ -81,8 +80,8 @@ async function ordinaryAccount(connection: SshConnection, user: string): Promise
   return { user, uid: fields[2]!, home: fields[5]! };
 }
 
-/** The intent an adopted operation keeps polling with: the launch already happened (its recorded command), so the
- * recorded command line is also the entry its requests must run, and only the fields poll reads back matter. */
+/** The launch already happened, so the recorded command line is also the entry its requests must run; only the fields poll
+ * reads back matter. */
 function resumedOp(state: HostOpState): NativeAdoptedOp {
   const releaseDir = posix.dirname(posix.dirname(state.cmd[1] ?? ''));
   return { id: state.id, kind: state.kind, client: state.client, releaseDir, cmd: state.cmd, releaseSource: state.source,
@@ -90,7 +89,6 @@ function resumedOp(state: HostOpState): NativeAdoptedOp {
     ...(state.cmd.includes('--delete-data') && { deleteData: true }) };
 }
 
-/** One desktop action on its SSH session. */
 export async function nativeUIFlow(input: DesktopLogin) {
   const { desktop, userData, target, hostKey, connection, open } = input;
   const transport = { exec: connection.execArgv.bind(connection) };

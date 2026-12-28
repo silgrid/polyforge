@@ -1,5 +1,4 @@
 # Build, install and test output of the apps; none of it is tracked.
-# client/ carries its own list as well.
 node_modules/
 .cache/
 test-results/

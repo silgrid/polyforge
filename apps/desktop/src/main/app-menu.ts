@@ -1,14 +1,8 @@
-// The client's application menu. Every label is Chinese and names the app; roles keep their standard accelerators
-// (⌘H, ⌥⌘H, ⌘Q and the edit keys).
 import type { MenuItemConstructorOptions } from 'electron';
 
-/** The name the channel packages show in the app menu and the About panel. */
 export const APP_NAME = 'Polyforge';
 
-/**
- * The app's display name: a package whose Electron name is the package name ("polyforge-client") is Polyforge; a
- * package carrying its own top-level productName (the local dev client, "Polyforge Dev") keeps it.
- */
+/** A package with its own top-level productName ("Polyforge Dev") keeps it. */
 export function appDisplayName(current: string): string {
   return current === 'polyforge-client' ? APP_NAME : current;
 }
@@ -20,10 +14,7 @@ type Naming = {
   setPath(name: 'userData', path: string): void;
 };
 
-/**
- * Names the app its display name and keeps userData where Electron put it (the directory of package.json's productName,
- * else its name): it holds the theme cache, the remote hosts and their keys. Returns that directory.
- */
+/** Renames the app but pins userData where Electron put it: it holds the theme cache, the remote hosts and their keys. */
 export function nameApp(app: Naming): string {
   const userData = app.getPath('userData');
   app.setName(appDisplayName(app.getName?.() ?? 'polyforge-client'));
@@ -32,32 +23,22 @@ export function nameApp(app: Naming): string {
 }
 
 export type MenuActions = {
-  /**
-   * 「检查更新…」: the new-version check against the channel's signed mac manifest (app-update.ts). Absent in a package
-   * without a release (no bundled host image, so no base.json version): the menu has no such item then.
-   */
+  /** Absent in a package without a release: the menu has no such item then. */
   checkClientUpdate?(): void;
-  /**
-   * 「设置…」 (⌘,, S5): the shown host page opens its 设置 (polyforgeClient.onSettingsRequest); without one that can (the
-   * launcher on screen, an older host page) the launcher's host list.
-   */
+  /** The shown page's 设置; without a page that can open it, the launcher's host list. */
   openSettings(): void;
-  /**
-   * 「切换主机」: the launcher's host list, in the same window; the host pages stay. The
-   * way to another host now that closing the window quits the app (app-quit.ts).
-   */
+  /** 「切换主机」: the launcher's host list; the host pages stay. */
   connectionSettings(): void;
   reloadWorkstation(): void;
 };
 
 export function applicationMenu(platform: string, actions: MenuActions, name: string = APP_NAME): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
-  // macOS keeps an app's settings in its app menu; elsewhere there is no app menu, so it leads 主机.
+  // Only macOS has an app menu; elsewhere the item leads 主机.
   const settings: MenuItemConstructorOptions = { id: 'open-settings', label: '设置…', accelerator: 'CmdOrCtrl+,', click: actions.openSettings };
   return [
     ...(mac ? [{ label: name, submenu: [
       { role: 'about', label: `关于 ${name}` },
-      // refreshUpdateMenu in index.ts relabels it while a check runs.
       ...(actions.checkClientUpdate ? [{ id: 'update-mac-client', label: '检查更新…', click: actions.checkClientUpdate }] : []),
       { type: 'separator' },
       settings,
@@ -82,7 +63,7 @@ export function applicationMenu(platform: string, actions: MenuActions, name: st
       { id: 'connection-settings', label: '切换主机', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { type: 'separator' },
-      // ⌘W closes the window as the red button does: the app quits (app-quit.ts).
+      // Closing the window quits the app or, in the background mode, keeps it in the menu bar (app-quit.ts).
       { role: 'close', label: '关闭窗口' },
       { role: 'quit', label: `退出 ${name}` },
     ] },

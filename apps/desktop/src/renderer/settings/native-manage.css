@@ -1,6 +1,3 @@
-/* The manage window's split (design 「管理主机」): the section nav on the left, each section's operations on the
-   right; the uninstall section stays at the nav's bottom in red. Only the page's existing variables and scale. */
-
 .native-manage-split { display: grid; grid-template-columns: 132px minmax(0, 1fr); min-height: 300px; }
 
 .native-manage-side { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px 4px 0; margin: 0; }
@@ -31,5 +28,5 @@
 
 .native-manage-hint { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .native-manage-hint[role='alert'] { color: var(--amber); }
-/* The certificate's expiry line: amber once the health check's sixty-day threshold is crossed. */
+/* Amber once the health check's sixty-day threshold is crossed. */
 .native-manage-hint[data-warn] { color: var(--amber); font-weight: var(--pf-ui-medium); }

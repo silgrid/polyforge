@@ -1,12 +1,10 @@
-/* The hosts (design workstation.css): the top bar menu's extra marks, the add / address dialog, and Settings → 主机.
-   The menu's frame is app-shell.css .shell-station-*; colours are the client's tokens, so light and dark follow. */
+/* The top bar menu's extra marks (its frame is app-shell.css .shell-station-*), the add / address dialog, and Settings → 主机. */
 .shell-station-option > .shell-station-offline { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-station-option[aria-disabled='true'] { cursor: default; }
 .shell-station-option[aria-disabled='true']:not([aria-busy]) { opacity: .6; }
 /* The host being opened: the button's spinner (desktop-surfaces.css) at the row's end. */
 .shell-station-option > .desktop-button-spinner { position: static; flex: none; margin: 0; }
 
-/* The dialog: connecting's protocol + address, a command to copy, the test's result. */
 .workstation-dialog-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; align-items: start; min-width: 0; }
 .workstation-dialog-endpoint > :is(small, p) { grid-column: 1 / -1; }
 .workstation-dialog-address { display: grid; grid-template-columns: auto minmax(0, 1fr); min-width: 0; }
@@ -18,11 +16,6 @@
 .workstation-dialog-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workstation-dialog-tested { margin: 0; color: var(--green); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
-/* 设置 › 主机 › 此主机, also showing a saved host the host menu's 管理… opened: the sections are the shared ones (settings/ui.tsx); here only what is
-   the host pages' own — a host's back button (返回此主机), the version rows. */
-
-/* The SSH login: the bordered sections, the login row, the key box, the host key card, the run's phases and
-   log. Neutral tokens only, so light and dark follow. */
 .workstation-dialog-section { display: grid; gap: 8px; min-width: 0; padding: 9px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .workstation-dialog-section h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .workstation-dialog-section h4 { margin: 2px 0 0; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
@@ -43,10 +36,10 @@
 .workstation-dialog-card h3 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
 .workstation-dialog-card[data-tone='danger'] { border-color: var(--red); }
 .workstation-dialog-card[data-tone='danger'] .workstation-dialog-warning { padding: 8px 9px; border-radius: var(--r8); background: var(--red-bg); color: var(--red); font-weight: var(--pf-ui-medium); }
-/* The busy card's information tone: a blue frame and heading, beside the danger one. */
+/* The busy card. */
 .workstation-dialog-card[data-tone='info'] { border-color: var(--blue); background: var(--blue-bg); }
 .workstation-dialog-card[data-tone='info'] h3 { color: var(--blue); }
-/* The interruption card's warning tone: an amber frame and heading, beside the busy card's blue one. */
+/* The interruption card. */
 .workstation-dialog-card[data-tone='warn'] { border-color: var(--amber); background: var(--amber-bg); }
 .workstation-dialog-card[data-tone='warn'] h3 { color: var(--amber); }
 .workstation-dialog-check { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
@@ -66,9 +59,8 @@
   .workstation-dialog-ssh-user { grid-column: 1 / -1; }
 }
 
-/* The version rows: a value and its button on one line. */
 .pf-settings-version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-/* A Mac app's row: the host, and 「管理…」 (⋯) at its end, as tall as the row. */
+/* 「管理…」 (⋯) at the row's end, as tall as the row. */
 .shell-station-row { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
 .shell-station-popover .shell-station-row > .shell-station-option { flex: 1; width: auto; min-width: 0; }
 .shell-station-popover .shell-station-row > .shell-station-manage { flex: none; width: auto; justify-content: center; padding-inline: 8px;

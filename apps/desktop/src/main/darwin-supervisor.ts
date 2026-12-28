@@ -17,11 +17,11 @@ type Child = {
 
 export type Options = {
   holdPath: string;
-  /** The built-in AIHub's loopback port (host.json `aihubPort`): 8420 until an installation chose another. */
+  /** 8420 until an installation chose another. */
   aihubPort?: number;
-  /** `<state>/host/logs`: each service's stdout and stderr land in `<logDir>/<service>.log` (nothing when unset). */
+  /** Each service's output lands in `<logDir>/<service>.log`; nothing when unset. */
   logDir?: string;
-  /** A service's command; undefined (the node's while host.json turns it off, every one's once the release is gone) is never started. */
+  /** Undefined (the node's while host.json turns it off, every one's once the release is gone): never started. */
   command(service: Service): Command | undefined;
   hostOpActive?(): boolean;
   onCrashLoop?(service: Service): void;
@@ -35,7 +35,7 @@ export const supervisorDefaults = (opts: Options): Dependencies => ({
   probeHub: probeHubAt(opts.aihubPort ?? 8420),
 });
 
-// Main process only. Host operations change the hold file, not the supervisor.
+// Host operations change the hold file, not the supervisor.
 export function superviseDarwinHost(options: Options, deps: Dependencies = supervisorDefaults(options)) {
   const services: ServiceSpec[] = [
     { name: 'aihub', command: () => options.command('aihub'), ready: () => deps.probeHub() },

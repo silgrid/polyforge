@@ -33,15 +33,13 @@ if (!macOS && (process.platform !== 'linux' || !rcodesign)) {
 }
 
 if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
-// The DMG beside the zip (mac-dmg.mjs): hdiutil on macOS, PF_DMG_TOOLS on Linux.
 const dmgTool = dmgTools(process.env, process.platform);
 
-// release.json names this release: the version the menu's 「检查更新…」 compares (src/main/channel.ts appRelease).
-// Without PF_APP_RELEASE the package has no update check.
+// Goes into release.json, which the app's 「检查更新…」 compares; without PF_APP_RELEASE the package has no update check.
 const dev = isDevClient(process.env);
 const appRelease = validateAppRelease(process.env.PF_APP_RELEASE, dev);
 const { version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
-// electron-builder names the bundle after productName (also the Dock name and CFBundleName); a dev build has its own.
+// electron-builder names the bundle after productName.
 const { productName } = identityFor(dev, build);
 const identityFlags = identityArgs(dev);
 const appName = `${productName}.app`;

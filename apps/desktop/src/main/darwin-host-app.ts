@@ -25,32 +25,28 @@ import type { LocalOpView } from '../launcher/bridge.ts';
 
 export type DarwinAppDeps = {
   paths: DarwinHostPaths;
-  /** The app's display name in the menu bar item ("Polyforge" or the dev client's "Polyforge Dev"). */
   appName?: string;
   tray: { setMenu(items: MenuItemConstructorOptions[]): void; setToolTip(text: string): void };
   notify(message: string): void;
   confirm(message: string, confirm: string): Promise<boolean>;
-  /** Undefined when the user cancels; `deleteData` only when they ticked it. */
+  /** Undefined when the user cancels. */
   confirmUninstall(): Promise<{ deleteData: boolean } | undefined>;
   open(): void;
   quitApp(): void;
-  /** 「取消更新」 in the menu while the app's own update is on its way. */
+  /** 「取消更新」 while the app's own update is on its way. */
   cancelAppUpdate?(): void;
   login: LoginItemApp;
   blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void };
   fetch: typeof fetch;
-  /** The signed channel's darwin/arm64 host (the dev channel for a development client), already verified by the caller. */
+  /** The channel's darwin/arm64 host, its signature already verified by the caller. */
   channel(): Promise<HostRelease | undefined>;
-  /** Called after each change of the menu state (a phase change, an install step), so the launcher's row follows it. */
+  /** After each change of the menu state, so the launcher's row follows it. */
   changed?(): void;
-  /** Opens the system browser at `url` (the Tailscale login link); the main process passes Electron's shell. */
+  /** The Tailscale login link, in the system browser. */
   openExternal(url: string): void;
-  /** The node's CLI over its socket; a test injects an offline stand-in. */
   tailscaleCli?: TailscaleCli;
-  /** Registers the built-in node's IPC handlers; the main process passes Electron's ipcMain (a test has none). */
   ipc?: { handle(channel: string, listener: (event: unknown, ...args: unknown[]) => unknown): void };
   platform?: string;
-  /** The app's own version: one containing the development marker reads only the dev channel. */
   clientVersion?: string;
   start?: typeof startDarwinHost;
   launch?: OpLaunch;
@@ -59,7 +55,6 @@ export type DarwinAppDeps = {
 
 const outcome = { uninstalled: '本机主机已卸载，工作空间保留。', committed: '本机主机已更新。', 'rolled-back': '本机主机更新失败，已回到原版本。', failed: '本机主机操作失败，主机已停住，需要处理。' };
 
-/** Main process only: the Mac app's own local host, its menu bar item and its lifecycle. */
 export function darwinLocalHost(deps: DarwinAppDeps) {
   const { paths } = deps;
   const wait = deps.wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
@@ -71,11 +66,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   let preparing = false;
   // The last operation followed: its record may outlive its end, or its last allowed resume.
   let followed: string | undefined;
-  // The operation under way (or just finished): the launcher's local row reads it through op() on each announce.
   let opView: LocalOpView | undefined;
 
-  // The host's own Tailscale node: the phones' way in. Login and Serve run here in the app; the address rewrite is a
-  // hostop readdress, which restarts the station through the hold file while the supervisor keeps the services.
+  // Tailscale login and Serve run here in the app; the address rewrite is a hostop readdress, which restarts the station
+  // through the hold file while the supervisor keeps the services.
   const cli = deps.tailscaleCli ?? darwinTailscaleCli(paths);
   let loginRun: Promise<MobileAccessResult> | undefined;
   let loginUrl: string | undefined;
@@ -93,11 +87,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     return { enabled: true, phase, hostName: macHostName(), ...(dnsName && { dnsName }) };
   }
 
-  /** Serve's mapping plus the readdress that puts the ts.net name into the station's origins. */
+  /** Serve's mapping, then the readdress that puts the ts.net name into the station's origins. */
   async function publish(): Promise<MobileAccessResult> {
     const dns = await tailscaleDnsName(cli);
     if (!dns) {
-      // Running without a usable name: either the node is not Running at all, or the tailnet has no HTTPS certificate.
       const status = await cli(['status', '--json']);
       const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
       return info?.backendState === 'Running' ?
@@ -198,7 +191,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   }
 
   let shownAt = 0;
-  /** The package's download moves the row's view, and the menu at most once a second (the operation's own poll rhythm). */
+  /** The menu is redrawn at most once a second. */
   function downloaded(received: number, total = opView?.download?.total) {
     opView = { ...opView!, download: { received, ...(total !== undefined && { total }) } };
     if (!received || Date.now() - shownAt < 1_000) return;
@@ -208,7 +201,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   const localKinds = new Set<LocalOpView['kind']>(['install', 'upgrade', 'rollback', 'uninstall']);
 
-  /** The local operation that stopped halfway, which only installing again goes on from. A readdress is none: the host runs without it. */
+  /** An operation that stopped halfway, which only installing again goes on from. A stopped readdress is none: the host runs without it. */
   function unfinished(): HostOpState | undefined {
     const record = stuckHostOp(paths);
     return record && localKinds.has(record.kind as LocalOpView['kind']) ? record : undefined;
@@ -217,7 +210,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   /** Whether a newer version is an update: not over a first install, a reinstall or an unfinished one. */
   const updatable = () => existsSync(paths.current) && !state.reinstall && !unfinished();
 
-  /** The operation under way or just ended; one that left the install unfinished shows as that, with its own reason and log. */
+  /** An operation that left the install unfinished shows as that, with its own reason and log. */
   function currentView(): LocalOpView | undefined {
     const left = !opView || opView.done === 'failed' ? unfinished() : undefined;
     if (!left) return opView;
@@ -229,7 +222,6 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       interrupted: { id, kind, step, startedAt, ...(from !== undefined && { from }), ...(to !== undefined && { to }), resumable: false, ...(code && { code }) } };
   }
 
-  /** The local host-op record (if any) still to end: no record, a stuck record or a non-local kind is none. */
   function localRecord(): HostOpState | undefined {
     if (!existsSync(paths.hostOp)) return undefined;
     try {
@@ -239,22 +231,19 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     } catch { return undefined; }
   }
 
-  /** The dead owner's local host-op record (if any) that resume may take over: no record, a live owner, a stuck
-   * record or a non-local kind is refused. */
   function resumableRecord(): HostOpState | undefined {
     const state = localRecord();
     return state && !isHostOpOwnerAlive(state) ? state : undefined;
   }
 
-  /** One operation's 2 s poll loop shared by a fresh operate() and a resume: progress, terminal end, log excerpt and
-   * the supervisor's start all follow the same path. */
+  /** Shared by a fresh operate() and a resume. */
   async function follow(id: string, kind: LocalOpView['kind'], child: OpChild | void) {
     let exited = false;
     // A failed spawn emits 'error' and never 'exit': both count, or the view would wait forever.
     child?.once('exit', () => { exited = true; });
     child?.once('error', () => { exited = true; });
-    // hostop records its claim before any work: an exit with neither a record nor an event of this operation
-    // means it never came up at all — whenever that happens, not only in some first window.
+    // hostop records its claim before any work: an exit with neither a record nor an event of this operation means it
+    // never came up, whenever that happens.
     let resumes = 0;
     for (;;) {
       await wait(2_000);
@@ -270,8 +259,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
         break;
       }
       if (view.done) {
-        // A readiness failure's reason lives in the station log — whether it ended failed or rolled back: the
-        // engine's own verdict line and its tail.
+        // A readiness failure's reason is in the station log, whether it ended failed or rolled back.
         const log = view.code === 'hostop-readiness-timeout' ? stationLogExcerpt(paths) : '';
         opView = { ...opView!, done: view.done, ...(view.code && { code: view.code }), ...(log && { log }) };
       }
@@ -298,12 +286,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     }
   }
 
-  /** Runs one operation's view from its first moment to its failed or terminal end; the supervisor follows after it. */
   async function runOperation(kind: LocalOpView['kind'], startedAt: string, version: string | undefined,
     start: () => Promise<{ id: string; child: OpChild | void }>) {
     operating = true;
-    // A fresh view from the first moment: a throw before the operation even starts must still end in a failed view,
-    // not in whatever the previous operation left there.
+    // A throw before the operation starts must end in a failed view of this one, not in the previous operation's.
     opView = { kind, startedAt, ...(version !== undefined && { version }) };
     render();
     try {
@@ -312,7 +298,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       await follow(id, kind, child);
     } catch (error) {
       const message = error instanceof Error ? error.message : '本机主机操作失败。';
-      // The row's own end state: its button comes back and offers 重试 instead of staying disabled forever.
+      // The row's button comes back and offers 重试 instead of staying disabled.
       opView = { ...opView!, done: 'failed', code: message };
       deps.notify(message);
     } finally {
@@ -351,10 +337,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     openAtLogin(on: boolean) { writeLoginItem(deps.login, on, deps.platform); render(); },
     install() {
       if (operating || preparing) return;
-      // An account pf running beside the host's own directories changes nothing here: one sentence, then on.
       void detectOtherPf(paths.home).then(running => { if (running) deps.notify(WORKSTATION_COPY.check.otherPf); });
-      // The offer and the package arrive before the operation's own steps: the row shows that phase too (its button
-      // cannot start a second one meanwhile), and every failure here ends in the row's view, not only a notification.
+      // Shown from here on: the row's button cannot start a second one, and every failure ends in the row's view.
       preparing = true;
       opView = { kind: 'install', startedAt: new Date().toISOString() };
       render();
@@ -366,7 +350,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
           const stuck = stuckHostOp(paths) !== undefined;
           const version = offer?.version ?? (stuck ? current : '');
           if (!version) {
-            // The row's own progress area carries the reason; a system notification would repeat on every refresh.
+            // In the row, not a system notification: that would repeat on every refresh.
             const reason = '没有可安装的本机主机版本。';
             opView = { ...opView!, done: 'failed', code: reason };
             render();
@@ -388,8 +372,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       })();
     },
     rollback() { if (!operating && !preparing && state.previous) void operate('rollback', state.previous); },
-    /** Takes over a dead owner's local operation from its recorded id and command, through the same poll loop and
-     * supervisor as a fresh operation; false when there is nothing resumable (no record, live owner or stuck). */
+    /** Takes over a dead owner's operation from its recorded command; false when there is nothing resumable. */
     resume(): boolean {
       if (operating || preparing) return false;
       const record = resumableRecord();
@@ -422,7 +405,6 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
   };
 
-  // The page's 设置 › 主机 › 对外访问 › 手机 reaches the node through these; the unit tests drive `mobile` itself.
   const ipc = deps.ipc;
   if (ipc) {
     ipc.handle(CLIENT_MOBILE_ACCESS.state, () => mobileState());
@@ -441,16 +423,15 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       setInterval(adopt, 2_000).unref();
     },
     get running() { return !!supervisor; },
-    /** Whether an operation stopped halfway: the host's page and row then offer 重新安装 instead of 打开. */
+    /** The host's page and row then offer 重新安装 instead of 打开. */
     get unfinished() { return unfinished() !== undefined; },
-    /** Stops both services; refuses (false) while a host operation runs. */
+    /** Refuses (false) while a host operation runs. */
     async quit(): Promise<boolean> {
       if (!supervisor) return true;
       const stopped = await supervisor.quit();
       if (stopped) stopPower();
       return stopped;
     },
-    /** The app's own update in the menu's first line; undefined takes it away. */
     showAppUpdate(view: AppUpdateView | undefined) { state.appUpdate = view; render(); },
     /** Before the app replaces itself: no host operation may run, and the host stops taking work (or the user forces on). */
     async pauseForUpdate(): Promise<boolean> {
@@ -470,18 +451,16 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
-    /** The operation under way, just finished or left unfinished, as the launcher's local row shows it; undefined when none. */
+    /** Undefined when none is under way, just finished or left unfinished. */
     op: currentView,
-    /** The launcher has shown the view's end (main sends it once): consumed here, a reopened page does not repeat it. */
+    /** Main sends the view's end once and then consumes it, so a reopened page does not repeat it. */
     clearOp() { opView = undefined; },
-    /** Starts the installed host's supervisor (the boot path): a no-op while it runs or nothing is installed. */
     supervise,
     mobile,
     actions,
     /**
-     * The newer host package, read afresh, for 「检查更新…」. Transition: this with the sentence it gives, and the menu's
-     * 「更新本机主机到」 (install() over an installed host), are deleted once the page's own update is proven on a real Mac
-     * and no Mac host remains, a rollback's target included, whose page still asks the app.
+     * The newer host package, read afresh, for 「检查更新…」. Transition: this and the menu's 「更新本机主机到」 go once no
+     * Mac host remains, a rollback's target included, whose page still asks the app instead of updating itself.
      */
     async updateOffer() {
       const offer = await refreshOffer();

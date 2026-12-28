@@ -11,7 +11,6 @@ const contentDiff = (content: LaneVersionContentView | LaneRead): ContentDiff =>
   body: laneBody(content.files), files: briefFiles(content.files),
 });
 
-/** A lane's saved versions: read one, compare it with the installed content, or start an edit copy from it. */
 export function WorkflowHistory({ client, entry, current, copies, copiesLoading, copiesUnknown, readOnly, onEditCopy }: {
   client: LaneClient; entry: LaneEntry; current?: LaneRead; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   readOnly: boolean; onEditCopy: (place: WorkflowEditorPlace) => void;

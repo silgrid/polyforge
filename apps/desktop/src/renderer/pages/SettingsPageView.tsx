@@ -71,8 +71,8 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       device={Boolean(connection?.device)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !clientApp() ? signOut : undefined}
-      // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save). Only
-      // the keys a change names are saved: two changes in one tick (two sliders coming to rest as 设置 closes) both stay.
+      // A preference's ✓ waits for the host to store it. Only the keys a change names are saved, so two changes in one tick
+      // (two sliders coming to rest as 设置 closes) both stay.
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
         if (patch.theme) setTheme(patch.theme);
         const next = mergePreferences(preferences, patch);

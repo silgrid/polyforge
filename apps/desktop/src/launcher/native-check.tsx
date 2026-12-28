@@ -2,7 +2,6 @@ import '../renderer/workstations.css';
 import type { LauncherWorkstation } from './bridge.ts';
 import { mountDialog } from './dialog-mount.ts';
 
-/** A saved remote row's 「检查」: the status/start window over its saved SSH target, with the manage window one click away. */
 export async function openNativeCheck(trigger: HTMLButtonElement, row: LauncherWorkstation) {
   const { HostCheckWindow } = await import('../renderer/settings/HostCheckWindow.tsx');
   const dialog = mountDialog(trigger, 'native-check-dialog');

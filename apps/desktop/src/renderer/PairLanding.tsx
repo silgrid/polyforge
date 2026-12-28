@@ -8,23 +8,15 @@ import { cleartextOrigin } from '@polyforge/ui/settings/read';
 import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
-/*
- * /app/pair (plan-android §3.1; browsers since the PWA lane, dev.27): where a phone's camera lands after scanning the
- * pairing QR code of 设置 → 对外访问 → 手机. The ticket stays in the fragment, which never reaches the host; the page
- * reads it once and drops it from the address bar and history. 「登录此浏览器」 claims it for this browser (a "web"
- * device, browser-pairing.ts) and opens the host's page, which then shows how to add it to the Home Screen.
- *
- * An iPhone's Home Screen web app keeps cookies apart from Safari (WWDC23 "What's new in web apps"), so a login made
- * here may not carry over to it: the page also offers to copy the pairing link unused, add the page to the Home Screen
- * first and paste the link there (PwaSignIn.tsx). The Polyforge Android app scans the same code with its own scanner.
- */
+// Where a phone's camera lands after scanning the pairing QR code; the Android app scans the same code itself. 「登录此
+// 浏览器」 claims the ticket as a "web" device (browser-pairing.ts). An iPhone's Home Screen web app keeps cookies apart from
+// Safari (WWDC23 "What's new in web apps"), so a login made here may not carry over: the page also offers to copy the link
+// unused, add the page to the Home Screen first and paste the link there (PwaSignIn.tsx).
 
 let ticket: string | undefined;
 
-/**
- * Read and drop the fragment before anything renders: the ticket must not linger in history or a shared screenshot.
- * The fragment may carry the host certificate's pin after the ticket (`#v1.<ticket>.<pin>`); a browser ignores it.
- */
+/** Before anything renders: the ticket must not linger in history or a shared screenshot. The fragment may carry the host
+ * certificate's pin after the ticket (`#v1.<ticket>.<pin>`), which a browser ignores. */
 export function takePairingFragment(): boolean {
   const match = /^#v1\.([A-Za-z0-9_-]{43})(?:\.[A-Za-z0-9_-]{43})?$/.exec(location.hash);
   ticket = match?.[1];
@@ -32,7 +24,7 @@ export function takePairingFragment(): boolean {
   return Boolean(match);
 }
 
-/** The page's path is the station's /app/pair (any trailing slash). */
+/** The station's /app/pair, with any trailing slash. */
 export const pairingPath = (pathname: string) => /\/pair\/?$/.test(pathname);
 
 type State = { kind: 'ready' } | { kind: 'claiming' } | { kind: 'copied' } | { kind: 'failed'; message: string; code?: string };
@@ -64,8 +56,8 @@ export function PairLanding({ valid }: { valid: boolean }) {
     if (!ticket) return;
     try {
       await copyText(`${origin}/app/pair#v1.${ticket}`);
-      // Added from here, the Home Screen app starts at the manifest's /app/ (and at this address on an iOS that took
-      // the page's own one): never at a pairing link without its ticket.
+      // Added from here, the Home Screen app starts at the manifest's /app/ (or, on an iOS that takes it, at this address):
+      // never at a pairing link without its ticket.
       history.replaceState(null, '', new URL('./', location.href).pathname);
       setState({ kind: 'copied' });
     } catch {

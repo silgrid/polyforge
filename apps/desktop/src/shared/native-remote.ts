@@ -12,14 +12,12 @@ import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady }
 import { NATIVE_CHECK_ORDER } from './native-remote-bridge.ts';
 import { certExpiry } from './cert-expiry.ts';
 
-/** What an install's failure codes tell the user (main classifies, the step list shows); unknown codes show as-is. */
 const installDir = '/opt/polyforge';
 const stateDir = '/var/lib/polyforge/station';
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 
-/** The install candidates a preflight lists, newest first: the channel's signed one, marked with the sentence the
- * grayed card shows when it is below the client's minimum host version. */
+/** Newest first; one below the client's minimum host version carries the sentence its grayed card shows. */
 export function nativeVersionCandidates(minHost: string,
   channel: NativeChannelCandidate | null | undefined): NativeVersionCandidate[] {
   const candidates: NativeVersionCandidate[] = channel
@@ -44,20 +42,19 @@ export type NativeCheckStatus = 'pass' | 'warn' | 'fail';
 export type NativeCheck = { id: string; status: NativeCheckStatus; message: string };
 export type NativeCheckMode = 'install' | 'connect';
 
-/** 一次检查的逐项进度事件，经 IPC 推给发起本次 check 的窗口。 */
+/** 只推给发起本次 check 的窗口。 */
 export type NativeCheckProgress =
   | { run: string; kind: 'start'; mode: NativeCheckMode; ids: readonly string[] }
   | { run: string; kind: 'item'; id: string; status: NativeCheckStatus; message: string };
 
-/** 安装准备的四步：复核预检、下载主机包、校验、解包；经同一进度通道推给发起窗口。 */
+/** 与检查项共用同一进度通道。 */
 export type NativePrepareProgress = {
   kind: 'prepare'; step: NativePrepareStep; state: 'running' | 'done' | 'fail'; code?: NativePrepareCode;
 };
 
-/** nativeAction 的进度回调：检查项事件、安装准备步骤，或打开主机时正在启动的通知。 */
 export type NativeRemoteProgress = NativeCheckProgress | { kind: 'starting-host' } | NativePrepareProgress;
 
-/** When a host cannot answer on its recorded origin: what the probe found and the sentence the caller shows. */
+/** For a host that does not answer on its recorded origin; `message` is the sentence the caller shows. */
 export type NativeRecoverOutcome =
   | { kind: 'not-installed'; message: string }
   | { kind: 'busy'; interrupted: boolean; message: string }
@@ -94,34 +91,32 @@ function checkIds(mode: NativeCheckMode, ordinary: OrdinaryNativeAccount | undef
   const hidden = new Set(['other-pf-daemon', 'channel', 'root-install', ordinary ? 'root' : 'account']);
   return NATIVE_CHECK_ORDER[mode].filter(id => !hidden.has(id));
 }
-/** An install candidate a preflight lists: its source for the version card and, when this client cannot manage
- * it, the sentence the grayed card shows. */
 export type NativeVersionCandidate = {
   version: string;
   source: { type: 'channel'; channel: ChannelName };
-  /** The reason this one is below the minimum host version this client can manage; absent = installable. */
+  /** Why this client cannot manage it, for the grayed card; absent = installable. */
   incompatible?: string;
 };
 export type NativeConnectInfo = {
   version: string;
   /** host.json's origin, never derived from the SSH address. */
   origin: string;
-  /** The server's `uname -n`, fallback to origin's hostname when empty. */
+  /** The server's `uname -n`; the origin's hostname when empty. */
   hostname: string;
   /** Which layout the logged-in account sees. */
   owner: 'root' | 'account' | 'other';
   cert?: { fingerprint256: string; validTo?: string };
-  /** `clientNeed` is the host's minClient when this client is too old for it; `clientDev` says whether this client is a dev build; `reinstall` says a dev client must reinstall a non-dev host. */
+  /** `clientNeed`: the host's minClient, when this client is too old for it. `reinstall`: a dev client must reinstall a non-dev host. */
   incompatible?: { installed: string; minHost: string; clientNeed?: string; clientDev?: boolean; reinstall?: true };
 };
 export type NativePreflight = { mode: 'install' | 'connect'; checks: NativeCheck[]; versions: NativeVersionCandidate[]; previous?: NativePrevious; port?: number;
   /** The release the host currently runs: the candidates never list it, but a same-version interruption may resume on it. */
   installed?: string;
-  /** The installed release is below this client's minimum host version: shown grayed, no 「连接」. */
+  /** Below this client's minimum host version: shown grayed, no 「连接」. */
   installedIncompatible?: true;
-  /** A development client found a non-development host installed: it needs reinstalling. */
+  /** A development client found a non-development host installed. */
   installedReinstall?: true;
-  /** Minimum connection-screen details when mode='connect' (or an installed host was found during a full check). */
+  /** Set when mode='connect', or when a full check found an installed host. */
   connect?: NativeConnectInfo;
   /** An ordinary account found a root-owned host installation. */
   rootInstall?: true; };
@@ -132,9 +127,8 @@ export type NativeStart =
   | { kind: 'upgrade'; version: string }
   | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'channel'; sha256: string };
-/** The newest signed host bundle of the client's channel (the dev channel for a development client) it can manage. */
+/** The newest of the client's channel it can manage. */
 export type NativeChannelCandidate = { version: string; sha256: string; url: string; channel: ChannelName };
-/** The version the update card offers. */
 export type NativePrepared = { version: string; source: { type: 'channel'; channel: ChannelName } };
 type Artifact = { version: string; sha256: string; source: { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
@@ -142,14 +136,13 @@ export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseS
   { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' } |
     { kind: 'readdress'; address: string; rotateCert?: true })
 );
-/** An operation adopted from a dead owner's record: its launch already happened, so the recorded command line
- * (``cmd``, the versioned bundle that must also run its requests) stands in for the launch-only fields. */
+/** Adopted from a dead owner's record: its launch already happened, so the recorded `cmd` (the versioned bundle that must also
+ * run its requests) stands in for the launch-only fields. */
 export type NativeAdoptedOp = { id: string; kind: HostOpState['kind']; client: string; releaseDir: string;
   cmd: readonly string[]; releaseSource?: ReleaseSource; to?: string; from?: string; deleteData?: true };
 export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
-/** What the uninstall and AIHub controls show; the dangerous ones are enabled only once the user retypes `hostname`. */
+/** The dangerous controls are enabled only once the user retypes `hostname`. */
 export type NativeManage = { version: string | null; hostname: string; snapshots: string[]; origin?: string;
-  /** The certificate the station serves, as the access section's expiry line shows it. */
   cert?: { validTo: string } };
 export type NativeRequestTarget = { id: string; attempt: number };
 export type NativeRequestAction = 'force' | 'cancel';
@@ -157,21 +150,21 @@ type NativePlatform = 'linux/amd64' | 'linux/arm64';
 export type NativeProgress = {
   status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked' | 'expired';
   reason?: string;
-  /** The operation this client's own saved record names, so a wizard can tell its install from an earlier visit's
-   * finished record: which operation it is, and an install's target version (an adopted progress's retry needs it). */
+  /** From this client's own saved record, so a wizard can tell its install from an earlier visit's finished one; `to` is what an
+   * adopted install's retry needs. */
   op?: { id: string; kind: HostOpState['kind']; to?: string };
-  /** The polled operation is a readdress: a committed result moves the saved record, whichever session polls it. */
+  /** A readdress: a committed result moves the saved record, whichever session polls it. */
   readdress?: true;
-  /** The host package's own download, before the operation's steps: the bytes so far, and the total when the server names it. */
+  /** The host package's own download, before the operation's steps; `total` when the server names it. */
   download?: { received: number; total?: number };
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
   requestTarget?: NativeRequestTarget;
-  /** The operation now holding the host, with its own event log — the busy or interruption card a blocked client shows. */
+  /** The operation that holds the host, for the busy or interruption card. */
   busy?: NativeBusyOp;
-  /** 中断语义：own 操作已自动续跑（现有 resume 语义），或外来操作的属主已死（busy 卡换中断标题）。 */
+  /** own 操作已自动续跑，或外来操作的属主已死（busy 卡换中断标题）。 */
   interrupted?: true;
 };
-/** The operation host-op.json names, as the busy card shows it (the recorded command line stays in main). */
+/** The recorded command line stays in main. */
 export type NativeBusyOp = {
   kind: HostOpState['kind'];
   client: string;
@@ -182,14 +175,14 @@ export type NativeBusyOp = {
   id: string; attempt: number;
   /** 「结束这个操作」只在 running 且未关闭请求时提供。 */
   requestsClosed?: true;
-  /** The kill line of the busy card's commands names this process; the client never kills it itself. */
+  /** For the kill line among the card's commands; the client never kills it itself. */
   pid: number;
-  /** The version whose bundle recorded the command; the resume offer keys on it, and a foreign one cannot resume. */
+  /** The version whose bundle recorded the command: a foreign one cannot resume. */
   release?: string;
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
-export type NativeIntent = { op: NativeOp | NativeAdoptedOp; recovery?: NativeRecovery; /** When this intent was saved (ISO). */ savedAt?: string };
+export type NativeIntent = { op: NativeOp | NativeAdoptedOp; recovery?: NativeRecovery; /** ISO. */ savedAt?: string };
 export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
   prepare(dir: string, artifact: Artifact,
@@ -202,18 +195,17 @@ export type NativeDeps = {
   }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
-  /** Deletes the saved intent (terminal / expired / abandoned); missing is fine. */
+  /** Missing is fine. */
   clearIntent?(): Promise<void>;
-  /** Which records of an operation remain on the host: host-op.json, its event log and the last archive.
-   * A waiting intent with no state record and no archive is expired even when its event log alone remains. */
+  /** Which records of an operation remain: host-op.json, its event log and the last archive. */
   hostArtifacts?(opId: string): Promise<{ state: boolean; events: boolean; archive: boolean }>;
-  /** The operation host-op.json names, probed: busy while its owner lives, an interruption once it does not. */
+  /** The operation host-op.json names: busy while its owner lives, an interruption once it does not. */
   activeOp?(hostDir: string): Promise<{ status: 'busy' | 'interrupted'; state: HostOpState; events: HostOpEvent[] } | null>;
-  /** Cancels an operation this client never started (the busy card's 「结束这个操作」); false when it is not there. */
+  /** For an operation this client never started; false when it is not there. */
   requestActive?(hostDir: string, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
-  /** Resumes a dead owner's foreign operation with its recorded command, and answers the intent to keep polling. */
+  /** Resumes a dead owner's operation with its recorded command, and answers the intent to keep polling. */
   resumeActive?(hostDir: string): Promise<NativeAdoptedOp | null>;
-  /** The station service's last log lines, read-only over SSH; '' when this account cannot read them. */
+  /** Read-only; '' when this account cannot read the log. */
   stationLog?(): Promise<string>;
   request?(op: NativeOp | NativeAdoptedOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
@@ -227,9 +219,9 @@ function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
-/** A fresh install's listeners: the first free adjacent page pair and AIHub port inside fixed ranges, so busy defaults
- * move instead of failing; a full range fails the check instead of drifting outside it. A port the user named is
- * checked as given and never swapped; the preview listener is always the page port plus one. */
+/** The first free pair inside fixed ranges: busy defaults move instead of failing, and a full range fails the check instead of
+ * drifting outside it. A port the user named is checked as given and never swapped. The preview listener is always the page
+ * port plus one. */
 type NativePorts = { port: number; aihubPort: number };
 
 function portHolders(listeners: string): { busy: Set<number>; names: Map<number, string> } {
@@ -271,7 +263,7 @@ function pickPorts(listeners: string, userPort?: number): NativePorts | { error:
   return { port, aihubPort };
 }
 
-/** An installed host keeps the ports its own services already listen on; hostop refuses an install port that differs. */
+/** Kept as they are: hostop refuses an install port that differs. */
 function configuredPorts(config: unknown): { port: number; aihubPort: number } | undefined {
   if (!isRecord(config) || typeof config.port !== 'number') return;
   return { port: config.port, aihubPort: typeof config.aihubPort === 'number' ? config.aihubPort : 8420 };
@@ -294,10 +286,7 @@ export function nativeStart(value: unknown): NativeStart | undefined {
   }
 }
 
-/**
- * The version to offer: the newest of `candidates` (the earlier one on a tie), when it is newer than `current` ('' before
- * the first install).
- */
+/** The newest of `candidates` (the earlier one on a tie) if newer than `current`, which is '' before the first install. */
 export function pickOffer<T extends { version: string }>(current: string, ...candidates: (T | null | undefined)[]): T | undefined {
   const best = candidates.filter((c): c is T => !!c).sort((a, b) => compareHostVersions(b.version, a.version))[0];
   return best && (!current || compareHostVersions(best.version, current) > 0) ? best : undefined;
@@ -327,7 +316,6 @@ const toolsScript = 'for tool in curl tar sha256sum setsid nohup flock openssl; 
 const ownerCopy = { pass: '主机文件归属正确。', fail: '主机由其他账户安装，无法确认归属。' };
 type Probe = Awaited<ReturnType<NativeDeps['exec']>>;
 const isRoot = (reply: Probe) => reply.code === 0 && !reply.stderr && reply.stdout.trim() === '0';
-/** The account/login row shared by the full install preflight and the connect-only preflight. */
 export function accountCheck(reply: Probe, ordinary: OrdinaryNativeAccount | undefined): { root: boolean; check: NativeCheck } {
   const root = isRoot(reply);
   if (ordinary) {
@@ -341,7 +329,7 @@ export function accountCheck(reply: Probe, ordinary: OrdinaryNativeAccount | und
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
 export const deletedReason = '已卸载并删除数据；工作空间和主机列表条目保留。';
 
-/** Accepts a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
+/** Takes a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
 export class NativeRemote {
   private readonly deps: NativeDeps;
   private readonly account?: OrdinaryNativeAccount;
@@ -361,7 +349,7 @@ export class NativeRemote {
     return result.code === 0 ? result.stdout.trim() : undefined;
   }
 
-  /** The host's recorded origin (host.json): the address its station answers on; unreadable or invalid fails the connect. */
+  /** The address the station answers on; unreadable or invalid fails the connect. */
   private async origin(hostDir = this.hostDir): Promise<string | undefined> {
     const text = await this.output('cat', '--', `${hostDir}/host.json`) ?? '';
     const record = json(text);
@@ -369,17 +357,16 @@ export class NativeRemote {
     return record.origin;
   }
 
-  /** The certificate its station serves (host/tls/server.crt), in the pinned normalized form; missing or unreadable is none. */
+  /** In the pinned normalized form; missing or unreadable is none. */
   private async cert(): Promise<string | undefined> {
     return (await this.certParsed())?.pem;
   }
 
-  /** The same certificate as the completion page pins it: parsed once, its parts read separately. */
   private async certParsed(hostDir = this.hostDir) {
     return parseHostCert(await this.output('cat', '--', `${hostDir}/tls/server.crt`) ?? '');
   }
 
-  /** After a readdress committed: the host's origin and certificate as the operation left them, to update the saved record. */
+  /** As a committed readdress left them, to update the saved record. */
   async readdressed(): Promise<{ origin: string; cert?: string }> {
     const origin = await this.origin();
     if (!origin) throw new NativeClientError('无法读取主机的对外地址。');
@@ -396,7 +383,7 @@ export class NativeRemote {
     return previous;
   }
 
-  /** host.json's owner matches this login's account; an absent file (not installed) passes. */
+  /** An absent host.json (not installed) passes. */
   private async ownsHost(hostDir: string, uid: string): Promise<boolean> {
     const r = await this.deps.exec(['sh', '-c', ownerStat, 'native-owner', `${hostDir}/host.json`], null);
     return r.code === 44 || r.code === 0 && !r.stderr && r.stdout.trim() === uid;
@@ -533,7 +520,7 @@ export class NativeRemote {
       ...(incompatible !== undefined && { incompatible }) } satisfies NativeConnectInfo;
   }
 
-  /** mode='connect': only what the connection screen needs; never catalogue, ss, df, git or otherPfProbe. */
+  /** Only what the connection screen needs; never catalogue, ss, df, git or otherPfProbe. */
   private async connectPreflight(version: string, installDirUsed: string, hostDir: string,
     owner: NativeConnectInfo['owner'], rootInstall: boolean, progress: CheckProgressSink): Promise<NativePreflight> {
     const ordinary = this.account;
@@ -580,8 +567,8 @@ export class NativeRemote {
       ...(ordinary && rootInstall && { rootInstall: true as const }) };
   }
 
-  /** The preflight of a fresh install; a port the user named replaces the automatic choice and is never swapped.
-   * An installed host without `full` answers only the connection screen's minimal information. */
+  /** `userPort` replaces the automatic choice and is never swapped. An installed host without `full` answers only the connection
+   * screen's minimum. */
   async preflight(userPort?: number, options: { full?: boolean; run?: string; onProgress?: (event: NativeCheckProgress) => void } = {}): Promise<NativePreflight> {
     const ordinary = this.account;
     const own = await this.installed();
@@ -635,8 +622,6 @@ export class NativeRemote {
     if (!hostname) throw new NativeClientError('无法读取主机名。');
     const snapshots = (list ?? '').split('\n').map(line => line.slice(0, -'/manifest.json'.length))
       .filter(name => snapshotName.test(name) && !name.endsWith('.partial')).sort().reverse();
-    // The recorded origin lets the management area prefill the host's current host:port (readdress's default); the
-    // certificate's expiry rides along for the same section's 「证书 … 到期」 line.
     const expiry = cert !== undefined ? certExpiry(cert.pem) : undefined;
     return { version: release?.version ?? null, hostname, snapshots,
       ...(origin !== undefined && { origin }), ...(expiry !== undefined && { cert: expiry }) };
@@ -652,8 +637,8 @@ export class NativeRemote {
     return { ...progress, status: 'committed' as const, reason: progress.reason ?? deletedReason };
   }
 
-  /** A waiting intent whose host-op.json and archive are both gone is expired, even if its event log alone
-   * remains: waiting already means the events have no terminal outcome. The grace window protects fresh writes. */
+  /** A waiting intent whose host-op.json and archive are both gone is expired even if its event log remains: waiting already means
+   * the events have no terminal outcome. The grace window protects fresh writes. */
   private async expiredIntent(intent: NativeIntent, progress: NativeProgress): Promise<boolean> {
     if (progress.status !== 'waiting' || !this.deps.hostArtifacts) return false;
     const saved = intent.savedAt;
@@ -689,7 +674,7 @@ export class NativeRemote {
     return true;
   }
 
-  /** §5.6 with the current release's script; a restore names one of the snapshots manage() lists. */
+  /** Runs the current release's script; a restore names one of the snapshots manage() lists. */
   async aihub(kind: NativeAihubKind, snapshot: string | undefined, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
     await this.requireIdle();
     const release = await this.installed();
@@ -708,12 +693,10 @@ export class NativeRemote {
     return this.deps.requestActive ? this.deps.requestActive(this.hostDir, target, action) : false;
   }
 
-  /** The station service's last log lines (read-only), for an install's failure card. */
   async stationLog(): Promise<string> {
     return await this.deps.stationLog?.() ?? '';
   }
 
-  /** The host's read-only status, read by the current release's hostop over SSH. */
   async hostStatus(): Promise<HostStatus> {
     const current = `${this.installDir}/current`;
     const reply = await this.deps.exec([`${current}/runtime/bin/node`, `${current}/hostop/hostop.mjs`, 'status'], null);
@@ -731,7 +714,7 @@ export class NativeRemote {
     return value as unknown as HostStatus;
   }
 
-  /** Starts the host's supervisor from the current release; refuses with the hostop result when it cannot start. */
+  /** Refuses with the hostop result when it cannot start. */
   async startHost(): Promise<HostStartResult> {
     const reply = await this.deps.exec([`${this.installDir}/current/runtime/bin/node`, `${this.installDir}/current/hostop/hostop.mjs`, 'start-host'], null);
     const value = reply.code === 0 ? json(reply.stdout.trim()) : undefined;
@@ -755,7 +738,7 @@ export class NativeRemote {
     return { kind: 'start-failed', message: reason === 'timeout' ? WORKSTATION_COPY.hostCheck.startTimeout : WORKSTATION_COPY.hostCheck.startReasons['launch-failed'] };
   }
 
-  /** Reports why the recorded origin cannot be reached over HTTPS, or starts the supervisor and waits until ready. */
+  /** Reports why the recorded origin does not answer, or starts the supervisor and waits until ready. */
   async recoverRemoteHost(origin: string, onStarting?: () => void): Promise<NativeRecoverOutcome> {
     const notInstalled: NativeRecoverOutcome = { kind: 'not-installed', message: WORKSTATION_COPY.check.notInstalled };
     let status: HostStatus;
@@ -814,7 +797,7 @@ export class NativeRemote {
     return { kind: 'started' };
   }
 
-  /** The interruption card's 「续跑」: replays the recorded command with --resume and adopts the operation. */
+  /** Replays the recorded command with --resume and adopts the operation. */
   async resumeInterrupted(): Promise<boolean> {
     const op = await this.deps.resumeActive?.(this.hostDir);
     if (!op) return false;
@@ -832,7 +815,6 @@ export class NativeRemote {
     return isRecord(meta) && meta.version === version && source ? { meta, source } : undefined;
   }
 
-  /** §4.2 step 1 on the host, then the release's compatibility. */
   private async fetch(artifact: Artifact, onStage?: Parameters<NativeDeps['prepare']>[2]) {
     const releaseDir = await this.deps.prepare(this.releases, artifact, onStage);
     if (releaseDir !== `${this.releases}/${artifact.version}`) throw new NativeClientError('包准备结果与选定版本不符。', undefined, 'layout');
@@ -920,7 +902,7 @@ export class NativeRemote {
       const candidate = { ...identity, to, releaseDir, releaseSource };
       // Unreachable in practice: preflight already fails without a choice; the type needs the pair on every install.
       if (input.kind === 'install' && !ports) throw new NativeClientError('主机预检未通过，请重新检查。');
-      // The install names the address and its port together, so the preview listener is the port the hostop adds.
+      // The install names the address and its port together, so the preview listener is the port hostop adds.
       op = input.kind === 'install'
         ? { ...candidate, kind: 'install', address: `${input.address}:${ports!.port}`, port: ports!.port, aihubPort: ports!.aihubPort }
         : { ...candidate, kind: 'upgrade' };
@@ -936,7 +918,7 @@ export class NativeRemote {
     }
   }
 
-  /** §3.2: rewrites the host's external address (optionally signing a fresh certificate pair) and restarts the station. */
+  /** Rewrites the host's external address and restarts the station; `rotateCert` signs a fresh certificate pair. */
   async readdress(address: string, rotateCert: boolean): Promise<void> {
     await this.requireIdle();
     const release = await this.installed();
@@ -954,8 +936,8 @@ export class NativeRemote {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    // A committed readdress keeps its intent until main has applied the new origin and certificate to the saved record;
-    // a failed update then retries on the next poll instead of leaving the record behind.
+    // A committed readdress keeps its intent until main has applied it to the saved record: a failed update then retries on
+    // the next poll instead of leaving the record behind.
     const pendingReaddress = intent.op.kind === 'readdress' && status === 'committed';
     if (['committed', 'rolled-back', 'failed'].includes(status) && !pendingReaddress) {
       await this.deps.clearIntent?.();
@@ -963,7 +945,7 @@ export class NativeRemote {
       await this.deps.clearIntent?.();
       return { status: 'expired', events: [] };
     }
-    // A saved intent already at its end cannot hide a fresh foreign operation: the busy card still shows it.
+    // A saved intent already at its end must not hide a fresh foreign operation.
     const afterEnd = ['committed', 'rolled-back', 'failed'].includes(status) ? await this.foreign(intent.op.id) : undefined;
     return afterEnd ?? { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }),
       ...(busy && { busy }), ...(interrupted && { interrupted }), ...(intent.op.kind === 'readdress' && { readdress: true as const }),
@@ -972,7 +954,7 @@ export class NativeRemote {
       events: trimHostOpEvents(events) };
   }
 
-  /** 「放弃这条记录」: forget the saved intent so the wizard can start checking fresh. */
+  /** 「放弃这条记录」: the wizard can then start checking fresh. */
   async abandon(): Promise<void> {
     await this.deps.clearIntent?.();
   }
@@ -982,7 +964,7 @@ export class NativeRemote {
     await this.deps.clearIntent?.();
   }
 
-  /** The active operation host-op.json names when this client has none to follow (or its own has ended): the card to show. */
+  /** The active operation when this client has none to follow, or its own has ended. */
   private async foreign(ownId?: string): Promise<NativeProgress | null> {
     const active = await this.deps.activeOp?.(this.hostDir);
     if (!active || active.state.id === ownId) return null;
@@ -1057,8 +1039,7 @@ export class NativeRemote {
   }
 }
 
-/** What a progress or busy card shows of an operation's event log: the last lines, details cut short, the
- * attempt each line belongs to (the step list finalizes by the last one). */
+/** The last lines, details cut short. Each keeps its attempt: the step list finalizes by the last one. */
 export function trimHostOpEvents(events: readonly { step: string; ev: string; detail?: string; code?: string; t?: string;
   attempt?: number }[]): NativeProgress['events'] {
   return events.slice(-40).map(({ step, ev, detail, code, t, attempt }) => ({ step, ev, t,
@@ -1066,7 +1047,6 @@ export function trimHostOpEvents(events: readonly { step: string; ev: string; de
     ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) }));
 }
 
-/** The busy card's detail of an active operation; shared by the poll paths and the main classification. */
 export function nativeBusyOf(state: HostOpState, events: NativeProgress['events']): NativeBusyOp {
   // cmd[1] is <releases>/<version>/hostop/hostop.mjs: the third path element from the end names the release.
   const release = state.cmd[1]?.split('/').at(-3);

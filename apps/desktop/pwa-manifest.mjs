@@ -1,24 +1,18 @@
-// The installable web app's manifest and icons (PWA lane, dev.27), emitted by the web build (vite.web.config.ts) and
-// the Playwright fixture's build (test/serve-fixture.mjs) as content-hashed files under assets/ — the Bundle ships only
-// web/index.html and web/assets/ (station/bundle/package.mjs) — and linked from index.html. The service worker is
-// not built here: the host generates /app/sw.js for the page it serves (station/src/app-worker.ts).
+// The installable web app's manifest and icons, as content-hashed files under assets/: the Bundle ships only
+// web/index.html and web/assets/ (station/bundle/package.mjs). The host generates the service worker itself
+// (station/src/app-worker.ts).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Icons are read from <root>/pwa/ (root is src/renderer in every build that uses this plugin); no import.meta, as
-// scripts/vite-boot-guard.mjs, so a spec could load this file as CommonJS.
-/**
- * [file, size, purpose], all written by apps/brand/generate.mjs from the app icon's masters: the manifest's icons, the
- * apple-touch icons (opaque full-bleed squares: iOS rounds them itself) and the tab icon (the small master, as SVG and
- * as a 32 px PNG; size 0 is any size).
- */
+// Icons are read from <root>/pwa/, written by apps/brand/generate.mjs. No import.meta here: a spec may load this file as
+// CommonJS. [file, size, purpose]; the apple icons are opaque full-bleed squares, as iOS rounds them; size 0 is any size.
 const files = [
   ['icon-192.png', 192, 'any'], ['icon-512.png', 512, 'any'], ['icon-maskable-512.png', 512, 'maskable'],
   ['apple-touch-icon-152.png', 152, 'apple'], ['apple-touch-icon-167.png', 167, 'apple'], ['apple-touch-icon-180.png', 180, 'apple'],
   ['favicon.svg', 0, 'tab'], ['favicon-32.png', 32, 'tab'],
 ];
-/** `name-<hash>.ext`, as Vite names its assets: a name never changes its bytes (static.ts caches assets/ for good). */
+/** Hashed because static.ts caches assets/ for good. */
 const hashed = (file, source) => file.replace(/(\.[a-z]+)$/, `-${createHash('sha256').update(source).digest('hex').slice(0, 10)}$1`);
 
 /** @returns {import('vite').Plugin} */
@@ -36,8 +30,7 @@ export function pwaManifest() {
         const source = readFileSync(join(config.root, 'pwa', file));
         return { name: hashed(file, source), source, size, purpose };
       });
-      // The host's page is /app/ (start_url and scope); a relative base (the Playwright fixture's ./) resolves against
-      // the manifest's own URL, <base>assets/manifest-<hash>.json, so ../ is the page there.
+      // A relative base (the Playwright fixture's ./) resolves against <base>assets/manifest-<hash>.json: ../ is the page.
       const page = base.startsWith('/') ? base : '../';
       manifest = `${JSON.stringify({
         name: 'Polyforge', short_name: 'Polyforge', description: 'Polyforge 主机', lang: 'zh-CN', dir: 'ltr',

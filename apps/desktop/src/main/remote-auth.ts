@@ -1,8 +1,7 @@
-// Probing and signing in to a remote host with its saved key, from the main process, by the rules of the host's
-// /api/web-auth (packages/identity/src/auth.ts, station.ts): GET is open and reports { enabled, authenticated }; POST
-// { password } sets the pi_web_session cookie (12 h) or answers 401, and 429 with retry-after after 8 failures a
-// minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
-// index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its page reads it.
+// Probing and signing in to a remote host with its saved key, by the rules of its /api/web-auth
+// (packages/identity/src/auth.ts): GET is open and reports { enabled, authenticated }; POST { password } sets the
+// pi_web_session cookie (12 h) or answers 401, and 429 with retry-after after 8 failures a minute; a wrong Host gets 403
+// before any route. The request function is bound to the host's own partition, so the cookie lands where its page reads it.
 import type { ClientRequest, IncomingMessage, Net, Session } from 'electron';
 import { connect as tlsConnect } from 'node:tls';
 import { isIP } from 'node:net';
@@ -17,19 +16,17 @@ const defaultMaxBody = 64 * 1024;
 
 export type AuthRequest = ((request: {
   method: 'GET' | 'POST' | 'DELETE';
-  /** JSON for a POST. */
   body?: string;
-  /** 'include' sends and stores the partition's cookies; 'omit' neither sends nor stores any. */
+  /** 'omit' neither sends nor stores the partition's cookies. */
   credentials: 'include' | 'omit';
   timeout: number;
 }) => Promise<{ status: number; body: string; retryAfter?: string }>) & {
-  /** The requested origin; netRequest writes it. */
   origin?: string;
-  /** Only for an http:// origin: one TLS handshake to the same host:port; netRequest writes it. */
+  /** Only for an http:// origin; netRequest writes it. */
   probeTls?: () => Promise<boolean>;
 };
 
-/** One TLS handshake to `origin`'s host:port (no certificate verification, no HTTP request): true when it speaks TLS. */
+/** One handshake, without certificate verification or an HTTP request. */
 export function tlsReachable(origin: string, timeoutMs = 3000): Promise<boolean> {
   let url: URL;
   try { url = new URL(origin); } catch { return Promise.resolve(false); }
@@ -50,7 +47,7 @@ export function tlsReachable(origin: string, timeoutMs = 3000): Promise<boolean>
   });
 }
 
-/** Why a request got no answer. A redirect is refused: the host answers /api/web-auth itself. */
+/** A redirect is refused: the host answers /api/web-auth itself. */
 export class AuthNetworkError extends Error {
   readonly kind: 'timeout' | 'tls' | 'unreachable' | 'redirect';
 
@@ -60,7 +57,7 @@ export class AuthNetworkError extends Error {
   }
 }
 
-/** Chromium's error text → why the request failed. */
+/** `message`: Chromium's error text. */
 export function networkErrorKind(message: string): AuthNetworkError['kind'] {
   if (/redirect/i.test(message)) return 'redirect';
   if (/ERR_(?:CERT_|SSL_|BAD_SSL_|CERTIFICATE_)/.test(message)) return 'tls';
@@ -68,15 +65,14 @@ export function networkErrorKind(message: string): AuthNetworkError['kind'] {
   return 'unreachable';
 }
 
-/** What Electron's network stack answered: the bytes, and every header named in lower case (its first value). */
+/** Header names are in lower case, each with its first value. */
 export type NetAnswer = { status: number; body: Buffer; headers: Record<string, string> };
 
 /**
- * One request to `${origin}${path}` through Electron's network stack in `profile`, the host's partition: the system
- * trust store as the page uses it, and the partition's cookies ('include' sends and stores them, 'omit' neither).
- * `origin` makes Chromium send the Origin header and count the request same-origin (Sec-Fetch-Site), which the host
- * requires of a POST or DELETE; `body` is JSON. `signal` abandons the request (the page's dialog closed): it is aborted at
- * once and fails as unreachable. A body over `maxBody` bytes fails as unreachable too. Fails with an AuthNetworkError.
+ * One request through Electron's network stack in the host's partition, so the page's trust and cookies apply. `origin`
+ * makes Chromium send the Origin header and count the request same-origin (Sec-Fetch-Site), which the host requires of a
+ * POST or DELETE. `signal` abandons it at once; that and a body over `maxBody` bytes fail as unreachable. Fails with an
+ * AuthNetworkError.
  */
 export function netCall(net: Pick<Net, 'request'>, profile: Session, origin: string, path: string, { method, body, credentials, timeout, maxBody, signal }: {
   method: 'GET' | 'POST' | 'DELETE'; body?: string; credentials: 'include' | 'omit'; timeout: number; maxBody: number; signal?: AbortSignal;
@@ -129,10 +125,6 @@ export function netCall(net: Pick<Net, 'request'>, profile: Session, origin: str
   });
 }
 
-/**
- * An AuthRequest to `${origin}${path}` through netCall: the body as text, the host's retry-after. A body over 64 KiB
- * fails as unreachable.
- */
 export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal): AuthRequest {
   const request: AuthRequest = async ({ method, body, credentials, timeout }) => {
     const answer = await netCall(net, profile, origin, path, { method, body, credentials, timeout, maxBody: defaultMaxBody, signal });
@@ -148,11 +140,10 @@ function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
 
-/** What a sign-in or a probe can answer. */
 type AuthFailureCode = Extract<WorkstationFailureCode,
   'key-rejected' | 'rate-limited' | 'host-mismatch' | 'tls' | 'unreachable' | 'timeout' | 'not-workstation' | 'https-required'>;
 
-/** The failure for `code` in the page's words; `name` is the host's name, or its address while it has none. */
+/** `name`: the host's name, or its address while it has none. */
 export function authFailure(code: AuthFailureCode, name: string, retryAfter?: number): WorkstationFailure {
   const message = {
     'key-rejected': fail.keyRejected(name),
@@ -180,7 +171,6 @@ async function networkFailure(request: AuthRequest, error: unknown, name: string
   return authFailure(error.kind === 'redirect' ? 'not-workstation' : error.kind, name);
 }
 
-/** The status a failed sign-in or probe leaves in the list. */
 export function failureStatus(code: WorkstationFailureCode): WorkstationStatus | undefined {
   if (code === 'unreachable' || code === 'timeout' || code === 'tls') return 'offline';
   if (code === 'host-mismatch') return 'host-mismatch';
@@ -189,13 +179,10 @@ export function failureStatus(code: WorkstationFailureCode): WorkstationStatus |
 
 type HostAnswer = { ok: true; authenticated: boolean } | WorkstationFailure;
 
-/**
- * What a TLS listener (Go's, so Caddy's) answers a plain HTTP request with: a saved HTTP address whose port the
- * installer has since given to the HTTPS front (install-workstation.sh moves such a host to HTTPS, dev.31).
- */
+/** What a TLS listener (Go's, so Caddy's) answers a plain HTTP request with: the saved HTTP address's port serves HTTPS now. */
 const httpsFront = /^Client sent an HTTP request to an HTTPS server\./;
 
-/** GET /api/web-auth: whether the address is a Polyforge host for this Host header, and signed in. */
+/** Whether the address is a Polyforge host for this Host header, and signed in. */
 async function ask(request: AuthRequest, name: string, credentials: 'include' | 'omit'): Promise<HostAnswer> {
   let response;
   try {
@@ -212,10 +199,9 @@ async function ask(request: AuthRequest, name: string, credentials: 'include' | 
   return { ok: true, authenticated: answer.authenticated };
 }
 
-/** A probe's status, with why an offline answer was offline: the row's reason line (offline-reason.ts). */
 export type ProbeAnswer = { status: 'online' } | { status: 'host-mismatch' } | { status: 'https-required' } | { status: 'offline'; code: WorkstationFailureCode };
 
-/** A background probe, credentials omitted (§4): the status it leaves, with the offline answer's own failure code. */
+/** Credentials omitted: it says whether the host answers, not whether the key works. */
 export async function probe(request: AuthRequest): Promise<ProbeAnswer> {
   const answer = await ask(request, '', 'omit');
   if (answer.ok) return { status: 'online' };
@@ -226,19 +212,16 @@ export async function probe(request: AuthRequest): Promise<ProbeAnswer> {
 
 type SignIn = {
   request: AuthRequest;
-  /** The host's name for the failure sentences. */
+  /** For the failure sentences. */
   name: string;
   key: string;
-  /** Whether the partition now holds the host's login cookie; checked after a successful POST. */
+  /** Checked after a successful POST. */
   hasCookie: () => Promise<boolean>;
   /** Keep a login the partition already has (open), or always check the key (test, a changed key, signInAgain). */
   reuse: boolean;
 };
 
-/**
- * Signs `request`'s partition in to the host with `key`: a GET (reusing a live login when `reuse`), then the POST.
- * Every failure comes back as a value with the code the page acts on; nothing throws.
- */
+/** Every failure comes back as a value with the code the page acts on; nothing throws. */
 export async function signIn({ request, name, key, hasCookie, reuse }: SignIn): Promise<WorkstationResult> {
   const answer = await ask(request, name, reuse ? 'include' : 'omit');
   if (!answer.ok) return answer;
@@ -256,7 +239,7 @@ export async function signIn({ request, name, key, hasCookie, reuse }: SignIn): 
   if (response.status >= 500) return authFailure('unreachable', name);
   const result = json(response.body) as { ok?: unknown } | undefined;
   if (response.status !== 200 || result?.ok !== true) return authFailure('not-workstation', name);
-  // The cookie is the login the window uses: a 200 that left none (a proxy dropping Set-Cookie) is no login.
+  // A 200 that left no cookie (a proxy dropping Set-Cookie) is no login.
   if (!await hasCookie()) return authFailure('not-workstation', name);
   return { ok: true };
 }

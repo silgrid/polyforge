@@ -1,22 +1,18 @@
-// How a remote host's page partition (main/index.ts remoteSession) reaches its host: through this Mac's system proxy
-// (the default) or directly, as saved for that host, and which certificate it accepts beyond the system's: the one read
-// over SSH when the host was installed, pinned by fingerprint (host-trust.ts). Nothing goes into the keychain, and no
-// other partition (the other hosts, this Mac's host, the launcher) trusts it.
+// A remote host's page partition reaches it through this Mac's system proxy or directly, as saved for that host, and
+// accepts beyond the system's certificates only the one pinned by fingerprint (host-trust.ts). Nothing goes into the
+// keychain, and no other partition trusts it.
 
 import { verdict } from './host-trust.ts';
 import type { ChainCertificate } from './host-trust.ts';
 
-/** 'system': this Mac's proxy settings, as Chromium reads them; 'direct': no proxy for this host. */
 export type ProxyMode = 'system' | 'direct';
 
-/** Whether `origin` is a host on the tailnet (*.ts.net): the saved-host list's way of telling a tailnet row from a directly reachable one. */
 export function isTailnetOrigin(origin: string): boolean {
   if (!origin.startsWith('https://')) return false;
   try { return new URL(origin).hostname.endsWith('.ts.net'); }
   catch { return false; }
 }
 
-/** The parts of an Electron Session a host partition's proxy and pinned certificate use. */
 export type PartitionSession = {
   setProxy(config: { mode: ProxyMode }): Promise<void>;
   setCertificateVerifyProc(proc: ((request: { hostname: string; certificate: ChainCertificate },
@@ -25,11 +21,9 @@ export type PartitionSession = {
 };
 
 /**
- * The remote host partitions. A partition belongs to one origin and one pinned certificate (or none) for good: Electron's
- * network service caches every verify proc's verdicts per partition, and a new proc does not clear them, so main/index.ts
- * names a host's partition after its origin and its certificate's SHA-256, and a host whose certificate changes (a
- * readdress with rotation) moves to a partition of its own. The proxy mode is the host's as `proxy` reads it before
- * each use (prepare), applied again on a change.
+ * A partition belongs to one origin and one pinned certificate (or none) for good: Electron's network service caches a
+ * verify proc's verdicts per partition, and a new proc does not clear them. So index.ts names a partition after both,
+ * and a host whose certificate changes moves to another one.
  */
 export class HostPartitions {
   private readonly proxy: (origin: string) => ProxyMode;
@@ -39,10 +33,7 @@ export class HostPartitions {
     this.proxy = proxy;
   }
 
-  /**
-   * Before a request in `origin`'s partition `profile`, which trusts `cert` beyond the system's: its verify proc (once,
-   * the partition's first use fixes its pin) and its proxy mode; resolves once applied.
-   */
+  /** The first use fixes the partition's pin; resolves once the proxy mode is applied too. */
   prepare(profile: PartitionSession, origin: string, cert?: string): Promise<void> {
     let state = this.prepared.get(profile);
     if (!state) {
@@ -58,7 +49,7 @@ export class HostPartitions {
     return state.applied;
   }
 
-  /** After `origin`'s proxy mode changed: applied, and the partition's open connections closed, so its page reconnects at once. */
+  /** Closes the partition's open connections, so its page reconnects under the new proxy mode at once. */
   async changed(profile: PartitionSession, origin: string, cert?: string): Promise<void> {
     await this.prepare(profile, origin, cert);
     await profile.closeAllConnections();

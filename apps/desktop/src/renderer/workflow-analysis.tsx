@@ -6,13 +6,12 @@ import { Button, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';
 import type { AnalysisPlace, LaneAnalysis, StatsBlock, Suggestion } from './lane-analysis-client.ts';
 
-/** How often a running analysis is read again. */
 const pollMs = 2000;
 const windows = [30, 90, 180] as const;
 type Choices = { days: number; version: string; allProjects: boolean };
 const defaults: Choices = { days: 90, version: '', allProjects: false };
 
-/** The choices an analysis ran with: its window as the nearest offered one. */
+/** The window as the nearest offered one. */
 function choicesOf(analysis: LaneAnalysis | undefined): Choices {
   if (!analysis) return defaults;
   const span = (Date.parse(analysis.until) - Date.parse(analysis.since)) / 86_400_000;
@@ -57,19 +56,15 @@ function Versions({ analysis, labelOf }: { analysis: LaneAnalysis; labelOf: (key
   </section>;
 }
 
-/** The verdict as one sentence; undefined while suggestions are to be shown. */
+/** Undefined while suggestions are to be shown. */
 function verdictText(analysis: LaneAnalysis): string | undefined {
   if (analysis.verdict === 'insufficient') return `样本不足（${analysis.stats.overall.tickets} 张工单），没有改进意见。`;
   if (analysis.verdict === 'none') return '没有改进意见：这段时间里没有发现反复出现的问题。';
   if (analysis.state === 'done' && !analysis.suggestions.length) return '没有改进意见：模型没有给出有证据的意见。';
 }
 
-/**
- * 分析: a lane's runs over a window, as the station counted them from the AIHub's run summaries (every host's tickets),
- * the findings, and the model's suggestions that stand on a finding — each with the finding's evidence. The latest
- * analysis of the lane opens with the dialog, the choices set as it ran; 开始分析 runs a new one. 改进 hands the chosen suggestions on (none on a
- * phone, which only reads).
- */
+/** The counts are the station's, from the AIHub's run summaries (every host's tickets), and each suggestion stands on a finding.
+ * 改进 hands the chosen suggestions on; none on a phone, which only reads. */
 export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, onImprove }: {
   lane: string; places: readonly AnalysisPlace[]; readOnly: boolean; client?: LaneClient; onClose: () => void;
   onImprove?: (place: AnalysisPlace, suggestions: Suggestion[]) => void;
@@ -99,7 +94,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
     setAllProjects(choices.allProjects);
   }
 
-  // The lane's latest analysis on this AIHub and project, if there is one; the choices start as it ran.
+  // The lane's latest analysis on this AIHub and project; the choices start as it ran.
   useEffect(() => {
     const controller = new AbortController();
     setAnalysis(undefined);
@@ -110,9 +105,8 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
       .then(value => { if (!controller.signal.aborted) { setAnalysis(value); choose(choicesOf(value)); setState({}); } },
         error => { if (!controller.signal.aborted && !connectionLost(error)) setState({ error: errorText(error) }); });
     return () => controller.abort();
-  }, [place.profile, place.project, lane]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [place.profile, place.project, lane]);
 
-  // A running analysis is read again until its task has ended.
   useEffect(() => {
     if (analysis?.state !== 'running') return;
     const controller = new AbortController();
@@ -121,7 +115,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
         error => { if (!controller.signal.aborted && !connectionLost(error)) setState({ error: errorText(error) }); });
     }, pollMs);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [analysis]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [analysis]);
 
   useEffect(() => { setChosen(new Set(analysis?.suggestions.map((_, i) => String(i)))); }, [analysis?.id, analysis?.state]);
 

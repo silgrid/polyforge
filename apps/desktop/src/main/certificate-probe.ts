@@ -1,11 +1,9 @@
-// Reads a server's leaf certificate with one TLS handshake (no verification, no HTTP request): the certificate dialog
-// in WorkstationDialog shows its fingerprint and commands, then retries/ adds with the PEM pinned by parseHostCert.
 import { connect as tlsConnect } from 'node:tls';
 import { isIP } from 'node:net';
 import { X509Certificate } from 'node:crypto';
 import { certExpiryMonth } from '../shared/cert-expiry.ts';
 
-/** One TLS handshake to `origin`'s host:port; the leaf certificate as PEM, its SHA-256 and expiry month, or undefined. */
+/** One TLS handshake, unverified and without an HTTP request: the user compares the fingerprint before the PEM is pinned. */
 export async function probeServerCertificate(origin: string, timeoutMs = 5000): Promise<{
   pem: string; fingerprint256: string; validTo?: string;
 } | undefined> {

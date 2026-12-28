@@ -17,8 +17,8 @@ export type NativeHostCandidate<P extends Platform = NativeHostSelection['platfo
   url: string;
 }>;
 
-/** The newest signed host bundle this client can manage, from the selected channel and the steadier ones; a development
- * client reads only the dev channel, and a non-development client never reads it. 404 skips a channel. */
+/** The newest one from the selected channel and the steadier ones; a development client reads only the dev channel, any
+ * other client never reads it. A 404 skips a channel. */
 export async function readNativeHostCatalogue<P extends Platform>(fetch: Parameters<typeof webFetch>[0],
   { channel, platform, clientVersion }: CatalogueSelection<P>, pinnedChannel = channelOf): Promise<NativeHostCandidate<P> | null> {
   const slug = platform.replace('/', '-');

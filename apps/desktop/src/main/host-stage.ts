@@ -1,27 +1,19 @@
-// The client's one window and the pages in it (index.ts): every host's page and the launcher are WebContentsViews of a
-// single BaseWindow. One page at a time is attached, on top and visible. A page that loads is attached too, hidden at
-// the bottom and at full size, so it lays out as it will show (a detached view lays out at width 0, electron#44590).
-// Every other page is detached and kept: a detached page never takes the window's drag regions or keyboard, and reports
-// itself hidden. Keep this module free of Electron runtime imports: index.ts hands it the window, the tests a stand-in.
+// The client's one window and its pages, each a WebContentsView. One page at a time is on top and visible. A page that
+// loads is attached too, hidden at the bottom at full size, so it lays out as it will show (a detached view lays out at
+// width 0, electron#44590). Every other page is detached and kept: it takes no drag regions or keyboard and reports itself
+// hidden. No Electron runtime imports here: the tests hand it a stand-in.
 import type { BaseWindow, Rectangle, WebContentsView } from 'electron';
 
 export type Stage = {
   readonly window: BaseWindow;
-  /** Attaches `view` hidden at the bottom, at full size, to load there; the page on top stays shown. */
   stage(view: WebContentsView): void;
-  /**
-   * Shows `view`: full size, on top, visible and focused; only then is every other page detached, so no frame is
-   * empty. A page still loading stays attached under it.
-   */
+  /** Every other page is detached only once `view` is on top, so no frame is empty; a loading one stays attached under it. */
   show(view: WebContentsView): void;
   /** Detaches `view` and closes its page: a BaseWindow closes none of its views' pages itself. */
   close(view: WebContentsView): void;
-  /**
-   * macOS: `view`'s page draws a glass sidebar, so its own background is transparent over the window's material from now
-   * on. Every other page keeps the opaque background.
-   */
+  /** macOS: `view`'s page draws a glass sidebar, so its background is transparent over the window's material from now on. */
   glassRail(view: WebContentsView): void;
-  /** The background, an opaque colour, of the window and of every page but the ones with a glass sidebar. */
+  /** An opaque colour, for the window and every page but the ones with a glass sidebar. */
   setBackground(color: string): void;
 };
 
@@ -29,7 +21,6 @@ const CLEAR = '#00000000';
 
 export function createStage(window: BaseWindow, background: string, platform: string): Stage {
   const root = window.contentView;
-  /** Every page this stage was given and has not closed, attached or not. */
   const views = new Set<WebContentsView>();
   const loading = new Set<WebContentsView>();
   const glass = new Set<WebContentsView>();
@@ -38,7 +29,7 @@ export function createStage(window: BaseWindow, background: string, platform: st
     const [width, height] = window.getContentSize();
     return { x: 0, y: 0, width, height };
   };
-  // Attached pages follow the window; a detached one gets the size when it shows again.
+  // A detached page gets the size when it shows again.
   const layout = () => {
     if (window.isDestroyed()) return;
     const bounds = full();

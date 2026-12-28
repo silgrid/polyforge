@@ -1,15 +1,13 @@
-/* The client's one token set (split-prototype client-chrome.css:3-43; green/amber/red from index.html:11-12;
-   desktop surfaces from desktop-surfaces.css:2-13). The theme sits on the root element: useDocumentTheme
-   writes <html data-theme>. Dark tokens also apply under any [data-theme='dark'] node; 雾青 is [data-theme='mist']. */
+/* The client's one token set. useDocumentTheme writes <html data-theme>; the dark tokens also apply under any
+   [data-theme='dark'] node. */
 @import './fonts/noto-sans-mono.css';
 :root {
   color-scheme: light;
-  /* The fonts as pi-web's: the system's UI font, Chinese after it; code in the bundled Noto Sans Mono
-     (fonts/noto-sans-mono.css), then pi-web's fallbacks. Every stylesheet takes its fonts from these two. */
+  /* The system's UI font, Chinese after it. Every stylesheet takes its fonts from these two. */
   --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --pf-font-mono: 'Noto Sans Mono', 'JetBrains Mono', 'Fira Code', 'Consolas', ui-monospace, 'PingFang SC', 'Microsoft YaHei', monospace;
-  /* The bottom safe area: the browser's (an installed PWA) or, in the Android app, the navigation bar
-     the page lies over (mobile-shell.ts). Every bottom padding for it reads this. */
+  /* The browser's safe area (an installed PWA) or, in the Android app, the navigation bar the page lies over (mobile-shell.ts).
+     Every bottom padding for it reads this. */
   --pf-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--pf-app-inset-bottom, 0px));
   --canvas: #f7f7f8;
   --surface: #fff;
@@ -74,14 +72,14 @@
   color: var(--text);
   background: var(--canvas);
 }
-/* Interface type (shell-preferences.ts applyDocumentPreferences): every px font size outside the conversation's text is
-   written calc(N * var(--pf-ui-scale, 1)), 界面字号 over its design size of 12, and so are the fixed heights of the
-   form controls (inputs, selects, text areas, .desktop-button) outside the touch layouts, so a control keeps its text's
-   proportions and its neighbours' height. No interface text is heavier than 500; only the prose of a message
+/* Interface type: every px font size outside the conversation's text is written calc(N * var(--pf-ui-scale, 1)), 界面字号 over
+   its design size of 12, and so are the fixed heights of the form controls outside the touch layouts, so a control keeps its
+   text's proportions and its neighbours' height. No interface text is heavier than 500; only a message's prose
    (kit/session-markdown.css) has 600. On a 普通屏 (screen-density.ts) small medium-weight Chinese text runs its strokes
-   together on a 2K screen at 1x, so there text of 13px and less takes the regular weight (--pf-ui-medium), its titles
-   keep 500 (--pf-ui-bold), and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
-/* The one turn every spinner makes (app-shell, paged-list, settings/inline). */
+   together, so there text of 13px and less takes the regular weight (--pf-ui-medium), its titles keep 500 (--pf-ui-bold),
+   and nothing goes under 11px (--pf-ui-min-font, on sizes under 11px). */
+
+/* The one turn every spinner makes. */
 @keyframes pf-spin { to { transform: rotate(1turn); } }
 @media (max-width: 700px) and (pointer: coarse) { :root { --phone-tap: 44px; } }
 html[data-shell] { --phone-tap: 44px; }
@@ -119,10 +117,7 @@ html[data-shell] { --phone-tap: 44px; }
   --glass-muted: #c4c4cc;
   --knob: #e2e2e6;
 }
-/* 雾青: pi-web's mist (pi-web app/globals.css [data-theme="mist"]), a light palette. Each token takes the pi-web variable
-   of its role: --bg → surface, --bg-panel → sub, --tool-bg → canvas, --bg-hover → hover, --bg-selected → nav-active,
-   --border → line, --text-muted → dim, --text-dim → muted, --accent(-hover) → blue(-hover), --user-bg → blue-bg. pi-web
-   has no green, amber, red or shadows of its own for it: those stay the light ones. */
+/* 雾青, a light palette. It has no green, amber, red or shadows of its own: those stay the light ones. */
 [data-theme='mist'] {
   color-scheme: light;
   --canvas: #ecf3f0;
@@ -155,7 +150,7 @@ html[data-shell] { --phone-tap: 44px; }
   [data-theme='mist'] { --line-soft: rgb(24 70 54 / .14); --line-box: rgb(24 70 54 / .22); }
 }
 
-/* Reset and control baseline (index.html:13): desktop sizes, radius 8, a neutral hover. */
+/* The control baseline. */
 * { box-sizing: border-box; }
 /* Smooth corners, where the browser has them; a circle or a pill says corner-shape: round itself. */
 @supports (corner-shape: superellipse(1.5)) { *, *::before, *::after { corner-shape: superellipse(1.5); } }
@@ -195,21 +190,19 @@ input:where([type='checkbox']:not([role='switch']):checked)::before {
 }
 input:where([type='checkbox']:not([role='switch']):disabled) { opacity: .45; }
 @media (forced-colors: active) { input:where([type='checkbox']:not([role='switch'])) { appearance: auto; } }
-/* Hover tints an unselected control only: a selected row or pressed toggle keeps its own look under the pointer
-   (split-prototype: .list-row:hover under [aria-pressed=true], .tab:not([aria-pressed=true]):hover). :where keeps the
-   baseline's specificity, so a component's own hover still wins. */
+/* Hover tints an unselected control only: a selected row or pressed toggle keeps its own look under the pointer. :where keeps
+   the baseline's specificity, so a component's own hover still wins. */
 button:where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false']), [aria-selected='true'])):hover:not(:disabled) {
   background: var(--hover);
 }
 button:disabled { cursor: not-allowed; opacity: .55; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-/* Chrome links read as controls; prose that wants underlined links (e.g. .session-markdown) sets it itself. */
+/* Prose that wants underlined links (e.g. .session-markdown) sets it itself. */
 a { text-decoration: none; }
 /* Desktop controls keep the arrow; only a real link shows the hand. */
 button, summary, label, select, [role='tab'], [role='option'], [role^='menuitem'] { cursor: default; }
 a[href] { cursor: pointer; }
-/* Chrome is not text: controls, tabs, menus and the shell's bars stay out of a selection, so ⌘A / Ctrl+A selects the
-   content (messages, code, tool output, previews, memory and work item text). Each surface marks its own bars. */
+/* Chrome is not text: it stays out of a selection, so ⌘A / Ctrl+A selects the content. Each surface marks its own bars. */
 button, summary, [role='tab'], [role='tablist'], [role='menu'], [role^='menuitem'], [role='listbox'], [role='option'] { user-select: none; }
 input, textarea { user-select: text; }
 .primary { border-color: var(--blue); background: var(--blue); color: var(--surface); font-weight: var(--pf-ui-medium); }

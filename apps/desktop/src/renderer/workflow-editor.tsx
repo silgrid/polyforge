@@ -14,11 +14,8 @@ const columnMin = 360;
 /** The divider's grid column (workflow-view.css .wf-editor-divider). */
 const dividerWidth = 17;
 
-/**
- * The workflow edit page shell: it opens the copy's session through the connection and puts the panel in the left
- * column through the app's slot, so the workflow packages never import the session package. Without room for two
- * columns the session stands above the editor.
- */
+/** The app's slots open the copy's session and render it, so the workflow packages never import the session package. Without
+ * room for two columns the session stands above the editor. */
 export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSession,
   sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack }: {
   copyId: string; title?: string; harness: Harness;

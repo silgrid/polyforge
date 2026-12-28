@@ -1,7 +1,6 @@
-// One SSH login with ssh2 and the commands run over it. ssh2 runs as pure JavaScript here: its optional native parts
-// (cpu-features, sshcrypto.node) sit behind try/catch requires that the bundle cannot resolve, so the protocol falls
-// back to Node's crypto. remote-install.ts loads this module on first use, so starting the app never loads ssh2.
-// Nothing here logs: a password, the app key and a host key read from a container all pass through.
+// One SSH login with ssh2, as pure JavaScript: its optional native parts sit behind try/catch requires that the bundle
+// cannot resolve, so it falls back to Node's crypto. remote-install.ts loads this module on first use, so starting the app
+// never loads ssh2. Nothing here logs: a password, the app key and a host key all pass through.
 // @ts-expect-error -- ssh2 ships no type declarations; the parts used are typed below.
 import ssh2Module from 'ssh2';
 import { createHash } from 'node:crypto';
@@ -9,7 +8,6 @@ import type { EventEmitter } from 'node:events';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { shellQuote } from '../shared/workstation-install.ts';
 
-/** An ssh2 key (utils.parseKey). */
 export type Ssh2Key = { type: string; comment: string; isPrivateKey(): boolean; getPublicSSH(): Buffer };
 type Ssh2Channel = EventEmitter & { stderr: EventEmitter; write(data: string): boolean; end(): void; close(): void };
 type Ssh2Client = EventEmitter & {
@@ -24,12 +22,12 @@ type Ssh2 = {
 };
 export const ssh2: Ssh2 = ssh2Module;
 
-/** OpenSSH's 'SHA256:…' fingerprint of a public key blob, without '=' padding. */
+/** OpenSSH's 'SHA256:…', without '=' padding. */
 export function fingerprint(blob: Buffer): string {
   return `SHA256:${createHash('sha256').update(blob).digest('base64').replace(/=+$/, '')}`;
 }
 
-/** The key type a public key blob names first ('ssh-ed25519', 'ssh-rsa', …); '' for a malformed blob. */
+/** The type the blob names first; '' when malformed. */
 export function keyType(blob: Buffer): string {
   if (blob.length < 4) return '';
   const length = blob.readUInt32BE(0);
@@ -49,18 +47,15 @@ function hostKeyAlgorithms(known: Buffer): string[] {
   return [...first, ...hostKeyOrder.filter(name => !first.includes(name))];
 }
 
-/**
- * The script as the login shell runs it: `sh -c 'eval "$(printf %s <base64> | base64 -d)"'`. The single-quoted part
- * holds no quote or backslash, so bash, dash, zsh, fish and csh read it alike; the script is POSIX sh, and its stdin
- * is still the channel. argv shows only the script's base64.
- */
+/** The single-quoted part holds no quote or backslash, so bash, dash, zsh, fish and csh read it alike. The script's stdin is
+ * still the channel. */
 export function remoteCommand(script: string): string {
   return `sh -c 'eval "$(printf %s ${Buffer.from(script, 'utf8').toString('base64')} | base64 -d)"'`;
 }
 
 export type LoginAuth = { privateKey: string } | { password: string };
 type HostKeyPolicy = {
-  /** The key remembered for this server. */
+  /** The remembered key. */
   known?: Buffer;
   /** A fingerprint the user confirmed: an unknown key with it is accepted. */
   trust?: string;
@@ -76,10 +71,9 @@ export type LoginResult = { ok: true; connection: SshConnection; hostKey: SshHos
 export type LoginOptions = { readyTimeout?: number; keepaliveInterval?: number; keepaliveCountMax?: number };
 
 /**
- * Logs in to `target`. The server's key must be the remembered one, or carry the confirmed fingerprint; any other key
- * ends the key exchange at once ('host-unknown' or 'host-changed' with both keys), so nothing waits on the user while
- * the handshake runs. A password is tried as 'password', then as the one answer of 'keyboard-interactive'. `signal`
- * abandons the login: the connection is dropped at once and it ends as 'cancelled'.
+ * An unknown or changed server key ends the key exchange at once, so nothing waits on the user while the handshake runs. A
+ * password is tried as 'password', then as the one answer of 'keyboard-interactive'. `signal` drops the connection at once
+ * ('cancelled').
  */
 export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy, options: LoginOptions = {},
   signal?: AbortSignal): Promise<LoginResult> {
@@ -181,16 +175,14 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
   });
 }
 
-/**
- * How a command ended: its exit code, or the signal, or the connection went away first (`lost`), or a run() deadline
- * passed first (`timedOut`; the command may still run until the connection ends).
- */
+/** `lost`: the connection went away first. `timedOut`: a run() deadline passed first, and the command may still run until the
+ * connection ends. */
 export type ExecEnd = { code: number | null; signal?: string; lost?: boolean; timedOut?: boolean };
 type ExecHandlers = { stdout?(line: string): void; stderr?(line: string): void };
-/** A command started over the connection; stdin stays open until end(). */
+/** stdin stays open until end(). */
 export type Execution = { write(text: string): void; end(): void; done: Promise<ExecEnd> };
 
-/** Splits a stream into lines ('\n', a trailing '\r' dropped); the last partial line comes with flush. */
+/** A trailing '\r' is dropped; the last partial line comes with flush. */
 function lines(emit: (line: string) => void) {
   let rest = '';
   const decoder = new TextDecoder('utf-8');
@@ -236,7 +228,7 @@ export class SshConnection {
 
   get alive() { return this.open && !this.closing; }
 
-  /** Runs `script` without a pty (stdin is not echoed; stdout and stderr stay apart). */
+  /** Without a pty: stdin is not echoed; stdout and stderr stay apart. */
   exec(script: string, handlers: ExecHandlers = {}): Promise<Execution> {
     const out = lines(line => handlers.stdout?.(line));
     const err = lines(line => handlers.stderr?.(line));
@@ -282,7 +274,7 @@ export class SshConnection {
     });
   }
 
-  /** Runs `script` with stdin closed and collects its output; with `deadline` (ms) it stops waiting after that long. */
+  /** stdin is closed; `deadline` (ms) stops the waiting, not the command. */
   async run(script: string, deadline?: number): Promise<ExecEnd & { stdout: string[]; stderr: string[] }> {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -296,7 +288,7 @@ export class SshConnection {
     finally { clearTimeout(timer); }
   }
 
-  /** argv on an already trusted login. A lost reply is not evidence the command did not run. */
+  /** A lost reply is not evidence the command did not run. */
   async execArgv(argv: readonly string[], stdin: string | null, deadline = 30_000):
     Promise<{ code: number; stdout: string; stderr: string }> {
     if (!argv[0] || argv[0].startsWith('-') || argv.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
@@ -336,7 +328,7 @@ export class SshConnection {
     }
   }
 
-  /** Drops the connection without the SSH goodbye. */
+  /** Without the SSH goodbye. */
   destroy() {
     this.closing = true;
     this.client.destroy();

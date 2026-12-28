@@ -17,7 +17,7 @@ type FormField = WorkstationIssue['field'];
 type Touched = ReadonlySet<FormField>;
 type Certificate = NonNullable<WorkstationFailure['certificate']>;
 
-/** The form field a bridge failure points at; none shows under the form. */
+/** Undefined: the failure shows under the form. */
 function formField(field: WorkstationFailure['field']): FormField | undefined {
   return field === 'origin' ? 'address' : field === 'install' ? undefined : field;
 }
@@ -30,20 +30,17 @@ function initialEndpoint(origin: string | undefined): { scheme: WorkstationSchem
 export type WorkstationDialogProps = {
   hosts: ClientHosts;
   onClose(): void;
-  /** Whether 「测试」 or the add runs: the dialog's tabs wait for it. */
+  /** 「测试」 or the add runs: the dialog's tabs wait for it. */
   onBusy?(busy: boolean): void;
-  /** 已保存主机时本地重复检查用；默认 []。 */
+  /** 本地重复检查用；默认为空。 */
   taken?: { names: readonly string[]; origins: readonly string[] };
   /** The host is saved, right before the dialog closes. */
   onAdded?(): void;
-  /** 表单初始地址/名称（可选）。 */
   initial?: { name?: string; origin?: string };
 };
 
-/**
- * AddHostDialog's 「连接已有主机」: a running host's name, address and key. Nothing is saved until the host accepts the key; the page keeps
- * no key, the Mac app stores it. A self-signed certificate is shown for checking before its PEM is sent with the retry.
- */
+/** Nothing is saved until the host accepts the key; the page keeps no key, the Mac app stores it. A self-signed certificate is
+ * shown for checking before its PEM is sent with the retry. */
 export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, initial }: WorkstationDialogProps) {
   const ids = useId();
   const start = initialEndpoint(initial?.origin);
@@ -59,12 +56,11 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
   const [certificate, setCertificate] = useState<Certificate>();
   const [verified, setVerified] = useState(false);
   const action = useAction();
-  // × and Esc close the dialog at any time: what is still running is abandoned, and a late answer changes nothing once
-  // `closed` is set.
+  // × and Esc close the dialog at any time: what still runs is abandoned, and a late answer changes nothing.
   const closed = useRef(false);
   const abandon = useRef(new Set<() => void>());
   useEffect(() => () => abandonAll(), []);
-  useLayoutEffect(() => onBusy?.(action.busy), [action.busy]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => onBusy?.(action.busy), [action.busy]);
 
   const others = hosts.rows ?? [];
   const names = [...others.map(row => row.name), ...(taken?.names ?? [])];
@@ -86,7 +82,7 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
     setTouched(current => fields.every(field => current.has(field)) ? current : new Set([...current, ...fields]));
   }
 
-  /** Any change drops what the last 「测试」 or submit said; an endpoint/key change also drops a captured certificate. */
+  /** An endpoint or key change also drops a captured certificate. */
   function changed(clearCertificate = false) {
     setFailure(undefined);
     setTested(false);
@@ -104,7 +100,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
     for (const abandonIt of running) abandonIt();
   }
 
-  /** 「测试」 and the add through the hosts bridge, abandoned by its own `attempt`. */
   async function hostCall<T>(call: (attempt: string) => Promise<T>): Promise<T> {
     const attempt = newAttemptId();
     const abandonIt = () => {
@@ -179,7 +174,6 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
             placeholder="host.example.com"
             aria-describedby={[`${ids}-address-hint`, addressError && `${ids}-address-error`].filter(Boolean).join(' ')}
             aria-invalid={addressError ? true : undefined} onBlur={() => touch('address')} onChange={event => {
-              // A pasted full address sets the protocol select.
               const pasted = splitPastedAddress(event.target.value);
               if (pasted) setScheme(pasted.scheme);
               setAddress(pasted ? pasted.address : event.target.value);

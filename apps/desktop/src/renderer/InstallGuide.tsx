@@ -3,14 +3,11 @@ import { appleMobile, installPromptReady, onInstallPrompt, promptInstall, standa
 import { Button } from '@polyforge/ui/kit/components';
 import './install-guide.css';
 
-/*
- * 「添加到主屏幕」 (PWA lane, dev.27): shown once on the host's page right after a phone browser signed in from the
- * pairing page (PairLanding.tsx). iPhone and iPad: Safari's share sheet (there is no install prompt on iOS; since iOS
- * 16.4 other browsers' share sheets offer it too, and since iOS 26 every site added opens as a web app). Android
- * Chrome: its own install dialog when it offered one (beforeinstallprompt, pwa.ts), else its menu.
- */
+// 「添加到主屏幕」, shown once after a phone browser signed in from the pairing page. iOS has no install prompt: the share
+// sheet does it, in browsers other than Safari too since iOS 16.4. Android Chrome: its own install dialog when it offered
+// one (beforeinstallprompt, pwa.ts), else its menu.
 
-/** Safari's share glyph (a box with an arrow up), inline: the page's CSP allows no images from elsewhere. */
+/** Safari's share glyph, inline: the page's CSP allows no images from elsewhere. */
 export function ShareGlyph() {
   return <svg className="pf-share-glyph" viewBox="0 0 16 16" width="16" height="16" aria-label="分享" role="img">
     <path d="M8 1.5v8.5M5 4.5l3-3 3 3M4.5 7H3.5v7.5h9V7h-1" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
