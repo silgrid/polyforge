@@ -67,28 +67,19 @@ export type FileEdit = {
 
 export const isDirty = (edit: FileEdit | undefined) => Boolean(edit && edit.text !== edit.base.text);
 
-const key = (sessionId: string, path: string) => `${sessionId}\n${path}`;
-const noPaths: readonly string[] = [];
+export type FileAt = { id: string; path: string } | { missing: string };
 
 export function createFileEdits(send: SaveSender) {
   const edits = new Map<string, FileEdit>();
   const listeners = new Set<() => void>();
   let serial = 0;
   // Rebuilt on change only: useSyncExternalStore needs a stable snapshot between changes.
-  let dirty = new Map<string, readonly string[]>();
-  const changed = (id: string, path: string, edit: FileEdit | undefined) => {
-    if (edit) edits.set(key(id, path), edit);
-    else edits.delete(key(id, path));
-    const next = new Map<string, string[]>();
-    for (const [name, value] of edits) {
-      if (!isDirty(value)) continue;
-      const [session, file] = [name.slice(0, name.indexOf('\n')), name.slice(name.indexOf('\n') + 1)];
-      next.set(session, [...next.get(session) ?? [], file]);
-    }
-    dirty = new Map([...next].map(([session, paths]) => {
-      const before = dirty.get(session);
-      return [session, before && before.length === paths.length && before.every((item, index) => item === paths[index]) ? before : paths];
-    }));
+  let dirty: readonly string[] = [];
+  const changed = (file: string, edit: FileEdit | undefined) => {
+    if (edit) edits.set(file, edit);
+    else edits.delete(file);
+    const next = [...edits].flatMap(([name, value]) => isDirty(value) ? [name] : []);
+    if (next.length !== dirty.length || next.some((name, index) => name !== dirty[index])) dirty = next;
     for (const listener of listeners) listener();
   };
 
@@ -97,33 +88,34 @@ export function createFileEdits(send: SaveSender) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    get: (id: string, path: string): FileEdit | undefined => edits.get(key(id, path)),
-    dirtyPaths: (id: string): readonly string[] => dirty.get(id) ?? noPaths,
-    anyDirty: () => dirty.size > 0,
-    load(id: string, path: string, base: EditBase) {
-      const edit = edits.get(key(id, path));
+    get: (file: string): FileEdit | undefined => edits.get(file),
+    dirtyFiles: () => dirty,
+    anyDirty: () => dirty.length > 0,
+    load(file: string, base: EditBase) {
+      const edit = edits.get(file);
       if (isDirty(edit) || edit?.base.version === base.version) return;
-      changed(id, path, { base, text: base.text, saving: false, serial: ++serial });
+      changed(file, { base, text: base.text, saving: false, serial: ++serial });
     },
-    edit(id: string, path: string, text: string) {
-      const edit = edits.get(key(id, path));
-      if (edit && edit.text !== text) changed(id, path, { ...edit, text, outcome: undefined });
+    edit(file: string, text: string) {
+      const edit = edits.get(file);
+      if (edit && edit.text !== text) changed(file, { ...edit, text, outcome: undefined });
     },
-    discard(id: string, path: string) {
-      if (edits.has(key(id, path))) changed(id, path, undefined);
+    discard(file: string) {
+      if (edits.has(file)) changed(file, undefined);
     },
-    async save(id: string, path: string, { overwrite = false } = {}) {
-      const edit = edits.get(key(id, path));
+    async save(file: string, at: FileAt, { overwrite = false } = {}) {
+      const edit = edits.get(file);
       if (!edit || edit.saving || !isDirty(edit)) return;
+      if ('missing' in at) return changed(file, { ...edit, outcome: { kind: 'failed', message: at.missing } });
       const { text } = edit;
-      changed(id, path, { ...edit, saving: true, outcome: undefined });
-      const outcome = await send(id, path, fileText(text, edit.base.eol), overwrite ? '*' : edit.base.version);
-      const now = edits.get(key(id, path));
+      changed(file, { ...edit, saving: true, outcome: undefined });
+      const outcome = await send(at.id, at.path, fileText(text, edit.base.eol), overwrite ? '*' : edit.base.version);
+      const now = edits.get(file);
       if (now?.serial !== edit.serial) return;
       if (outcome.kind === 'saved') {
-        changed(id, path, { ...now, base: { ...now.base, text, version: outcome.version }, saving: false, outcome: { kind: 'saved' } });
+        changed(file, { ...now, base: { ...now.base, text, version: outcome.version }, saving: false, outcome: { kind: 'saved' } });
       } else {
-        changed(id, path, { ...now, saving: false, outcome });
+        changed(file, { ...now, saving: false, outcome });
       }
     },
   };
@@ -133,12 +125,12 @@ export type FileEdits = ReturnType<typeof createFileEdits>;
 
 export const fileEdits = createFileEdits(saveFileText);
 
-export function useFileEdit(id: string, path: string, edits: FileEdits = fileEdits): FileEdit | undefined {
-  return useSyncExternalStore(edits.subscribe, () => edits.get(id, path), () => undefined);
+export function useFileEdit(file: string, edits: FileEdits = fileEdits): FileEdit | undefined {
+  return useSyncExternalStore(edits.subscribe, () => edits.get(file), () => undefined);
 }
 
-export function useDirtyPaths(id: string | undefined, edits: FileEdits = fileEdits): readonly string[] {
-  return useSyncExternalStore(edits.subscribe, () => id ? edits.dirtyPaths(id) : noPaths, () => noPaths);
+export function useDirtyFiles(edits: FileEdits = fileEdits): readonly string[] {
+  return useSyncExternalStore(edits.subscribe, edits.dirtyFiles, edits.dirtyFiles);
 }
 
 export function indentUnit(text: string, path: string): string {

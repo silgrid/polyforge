@@ -1,7 +1,7 @@
 // carries: packages/ui/src/files/FileView.tsx, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/files/file-view.css, packages/ui/src/files/file-types.ts, packages/ui/src/kit/code-highlight.ts, packages/ui/src/kit/code-highlight.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/svg-sanitize.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { file, image, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+import { file, image, listing, preview, routeFiles, work } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -26,7 +26,7 @@ const code = (page: Page) => view(page).locator('.file-code-body');
 const mode = (page: Page, name: string) => view(page).getByRole('group', { name: '显示方式' }).getByRole('button', { name, exact: true });
 
 async function open(page: Page, name: string) {
-  await explorer(page).getByRole('tab', { name: 'work', exact: true }).click();
+  await explorer(page).getByRole('tab', { name: '文件', exact: true }).click();
   await explorer(page).getByRole('button', { name, exact: true }).click();
   await expect(explorer(page).getByRole('tab', { name, exact: true })).toHaveAttribute('aria-selected', 'true');
 }
@@ -35,7 +35,7 @@ test.use({ viewport: { width: 1440, height: 980 } });
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await routeFiles(page, async ({ id, endpoint, path }) => {
-    if (id !== 'seed-pi' || path === null) return;
+    if (id !== work || path === null) return;
     if (endpoint === 'files' && path === '') {
       return listing('', [...Object.keys(samples), 'logo.png', 'huge.png', 'blob.bin', 'gone.txt', 'cut.json', 'denied.txt', 'down.txt'].sort().map(file));
     }

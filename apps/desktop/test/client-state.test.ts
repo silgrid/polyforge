@@ -1,7 +1,7 @@
 // carries: packages/ui/src/kit/client-state.ts, packages/ui/src/kit/session-filter.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ClientStateStore, decodeClientState, defaultClientState, maxFileTabs, withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
+import { ClientStateStore, decodeClientState, defaultClientState, withFileTree } from '@polyforge/ui/kit/state';
 import { filterSessions, hideRules } from '@polyforge/ui/kit/browser';
 
 type Sent = { method: string; body?: Record<string, unknown>; keepalive?: boolean };
@@ -41,15 +41,15 @@ test('only known, valid saved values are taken', () => {
     theme: 'dark', aihubTheme: 'dark', chatFontSize: '18', chatContentWidth: 'wide', compact: true,
     leftSidebarWidth: 300, rightSidebarWidth: -4, contactsWidth: '120',
     conversationPanel: 'files', memoryPanel: 'drawer', paneLayout: { tree: {} }, generalSessions: ['a', 'b'],
-    fileTrees: { s1: ['', 'docs', 4], s2: 'docs' }, workflowTiers: { a: 'strong', b: 1 }, unknown: 1,
-    fileTabs: { s1: { paths: ['a.md', 'a.md', 'b.ts', '', 3], active: 'b.ts' }, s2: { paths: ['c.md'], active: 'gone.md' }, s3: { paths: [] }, s4: 'x' },
+    fileTrees: ['/w/a', '/w/a/docs', 4], workflowTiers: { a: 'strong', b: 1 }, unknown: 1,
+    fileTabs: { paths: ['/w/a/a.md', '/w/b/b.ts', 3], active: '/w/b/b.ts' },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: [' Execute ', '', 7, 'execute ', 'Review'], showFilteredSessions: true,
     sessionRecentDays: 30,
   }), {
     theme: 'dark', chatFontSize: '18', chatContentWidth: 'tiled', compact: true, leftSidebarWidth: 300,
     conversationPanel: 'files', paneLayout: { tree: {} },
-    fileTrees: { s1: ['docs'] },
-    fileTabs: { s1: { paths: ['a.md', 'b.ts'], active: 'b.ts' }, s2: { paths: ['c.md'], active: '' } },
+    fileTrees: ['/w/a', '/w/a/docs'],
+    fileTabs: { paths: ['/w/a/a.md', '/w/b/b.ts'], active: '/w/b/b.ts' },
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
@@ -230,30 +230,13 @@ test('saved lists stay bounded', () => {
   assert.equal(rules.length, 64);
   assert.equal(hideRules(['x'.repeat(300)])[0].length, 200);
 
-  let trees: Record<string, readonly string[]> = {};
-  for (let index = 0; index < 20; index++) trees = withFileTree(trees, `s${index}`, ['', `dir${index}`]);
-  assert.deepEqual(Object.keys(trees), Array.from({ length: 16 }, (_, index) => `s${index + 4}`));
-  trees = withFileTree(trees, 's4', Array.from({ length: 200 }, (_, index) => `p${index}`));
-  assert.equal(Object.keys(trees).at(-1), 's4');
-  assert.equal(trees.s4.length, 128);
-  const long = Array.from({ length: 128 }, (_, index) => `${'x'.repeat(300)}${index}`);
-  trees = withFileTree(trees, 'big', long);
-  assert.ok(JSON.stringify(trees).length <= 32 * 1024 || Object.keys(trees).length === 1);
-  assert.equal(Object.keys(trees).at(-1), 'big');
+  const folders = Array.from({ length: 200 }, (_, index) => `/w/p${index}`);
+  assert.deepEqual(withFileTree(folders), folders.slice(-128));
+});
 
-  let tabs = {};
-  for (let index = 0; index < 20; index++) tabs = withFileTabs(tabs, `s${index}`, { paths: [`f${index}.md`], active: `f${index}.md` });
-  assert.deepEqual(Object.keys(tabs), Array.from({ length: 16 }, (_, index) => `s${index + 4}`));
-  const many = Array.from({ length: 14 }, (_, index) => `n${index}.txt`);
-  tabs = withFileTabs(tabs, 's4', { paths: many, active: 'n0.txt' });
-  assert.equal(Object.keys(tabs).at(-1), 's4');
-  assert.deepEqual(withFileTabs(tabs, 's4', { paths: many, active: 'n13.txt' }).s4, { paths: many.slice(-maxFileTabs), active: 'n13.txt' });
-  assert.deepEqual(withFileTabs(tabs, 's4', { paths: many, active: 'n0.txt' }).s4.active, '');
-  assert.equal(withFileTabs(tabs, 's4', { paths: [], active: '' }).s4, undefined);
-  const wide = Array.from({ length: 10 }, (_, index) => `${'y'.repeat(1_000)}${index}`);
-  for (let index = 0; index < 6; index++) tabs = withFileTabs(tabs, `w${index}`, { paths: wide, active: '' });
-  assert.ok(JSON.stringify(tabs).length <= 32 * 1024);
-  assert.equal(Object.keys(tabs).at(-1), 'w5');
+test('files opened and folders unfolded per session, as an earlier version saved them, read as none', () => {
+  assert.deepEqual(decodeClientState({ fileTrees: { s1: ['docs'] }, fileTabs: { s1: { paths: ['a.md'], active: 'a.md' } } }), {});
+  assert.deepEqual([defaultClientState.fileTrees, defaultClientState.fileTabs], [[], { paths: [], active: '' }]);
 });
 
 test('the session filter hides by rule and last activity, counts both, and never hides a session in use or without a last-activity time', () => {

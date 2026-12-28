@@ -26,7 +26,7 @@ export function useOpenInFiles(): OpenInFiles | undefined {
   return useContext(OpenInFilesContext);
 }
 
-export type FileReveal = { place: string; path: string; kind: 'file' | 'directory'; line?: number; serial: number };
+export type FileReveal = { path: string; kind: 'file' | 'directory'; line?: number; serial: number };
 
 const maxPathDepth = 64;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;

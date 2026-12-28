@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
-import { file, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+import { file, listing, preview, routeFiles, work } from './file-explorer-fixture.ts';
 
 export type HostFile = { text: string; writable?: boolean; truncated?: boolean; binary?: boolean };
 export type Save = { path: string; text: string; match: string | null; status: number };
 
 export const version = (text: string) => createHash('sha256').update(text).digest('hex');
 
-export async function editableHost(page: Page, files: Record<string, HostFile>, session = 'seed-pi') {
+export async function editableHost(page: Page, files: Record<string, HostFile>, place = work) {
   const saves: Save[] = [];
   await routeFiles(page, async ({ id, endpoint, path }) => {
-    if (id !== session || path === null) return;
+    if (id !== place || path === null) return;
     if (endpoint === 'files' && path === '') return listing('', Object.keys(files).sort().map(file));
     const found = endpoint === 'file-preview' ? files[path] : undefined;
     if (!found) return;

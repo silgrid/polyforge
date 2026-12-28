@@ -76,7 +76,7 @@ test('the files panel opens in two columns at 1280 without a drag (owner 12-04)'
   expect(await width(page, '.shell-panel-slot')).toBe(560);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
-  await expect(tab(page, 'work')).toHaveCount(0);
+  await expect(tab(page, '文件')).toHaveCount(0);
   await row(page, 'README.md').click();
   await expect(tree(page)).toBeVisible();
   await expect(fileView(page)).toContainText('说明');
@@ -87,7 +87,7 @@ test('at 1024 the default panel is one column, as a dragged narrow width is', as
   await page.setViewportSize({ width: 1024, height: 800 });
   await openPanel(page);
   expect(await width(page, '.shell-panel-slot')).toBe(500);
-  await expect(tab(page, 'work')).toBeVisible();
+  await expect(tab(page, '文件')).toBeVisible();
   await expect(treeHandle(page)).toHaveCount(0);
   await shoot(page, 'after-1024-default');
 });
@@ -98,7 +98,7 @@ test('a wide panel shows the tree beside the open file; a tree click opens its t
   expect(await width(page, '.shell-panel-slot')).toBe(864);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
   await expect(tree(page)).toBeVisible();
-  await expect(tab(page, 'work')).toHaveCount(0);
+  await expect(tab(page, '文件')).toHaveCount(0);
   await expect(explorer(page).getByText('在左侧文件树中选择文件。', { exact: true })).toBeVisible();
 
   await row(page, 'docs').click();
@@ -175,7 +175,7 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
   await expect(row(page, 'docs')).toBeHidden();
   await expect(treeHandle(page)).toHaveCount(0);
   await shoot(page, 'after-1440-narrow');
-  await tab(page, 'work').click();
+  await tab(page, '文件').click();
   await expect(row(page, 'README.md')).toHaveAttribute('aria-current', 'true');
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -253,7 +253,7 @@ test('in one column the entry shows the file tab; the tree is already unfolded t
   await expect(tab(page, 'main.ts')).toBeFocused();
   await expect(fileView(page).locator('.file-code-line-mark')).toBeInViewport();
   await shoot(page, 'after-1440-narrow-open-in-files');
-  await tab(page, 'work').click();
+  await tab(page, '文件').click();
   await expect(row(page, 'main.ts')).toHaveAttribute('aria-current', 'true');
   await expect(row(page, 'main.ts')).toBeInViewport();
 });
@@ -293,7 +293,7 @@ test.describe('phone 390', () => {
   test('a phone keeps one column, one level at a time; the entry opens the panel on the file', async ({ page }) => {
     const heading = (name: string) => explorer(page).getByRole('heading', { name, level: 2, exact: true });
     await openPanel(page, { phone: true });
-    await expect(heading('work')).toBeVisible();
+    await expect(heading('文件')).toBeVisible();
     await expect(tabs(page)).toHaveCount(0);
     await expect(treeHandle(page)).toHaveCount(0);
     await row(page, 'README.md').tap();

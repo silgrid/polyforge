@@ -41,10 +41,10 @@ function watch(page: Page) {
 
 const listRead = (page: Page) => page.waitForResponse(response => isList(new URL(response.url())) && response.ok());
 
-async function plus(page: Page) {
+async function plus(page: Page, name = '在 work 新建会话') {
   const seen = watch(page);
   const read = listRead(page);
-  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await rail(page).getByRole('button', { name, exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', id);
   await expect(box(page)).toBeFocused();
   await read;
@@ -347,10 +347,10 @@ const edited = async (page: Page) => {
   return editor;
 };
 
-test('文件栏里有没保存的修改，关标签页先问；取消后修改还在', async ({ page, request }) => {
+test('「对话」的文件栏里有没保存的修改，关标签页先问；取消后修改还在，关掉就丢掉', async ({ page, request }) => {
   await open(page, request);
   await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, id);
-  const seen = await plus(page);
+  const seen = await plus(page, '新建对话');
   const editor = await edited(page);
   await expectAsks(page);
   await answer(page, '取消');
@@ -359,6 +359,19 @@ test('文件栏里有没保存的修改，关标签页先问；取消后修改�
   await expectAsks(page);
   await answer(page, '关掉');
   await expect.poll(() => seen.deletes).toEqual([id]);
+  await expect(page.getByRole('complementary', { name: '文件', exact: true }).getByRole('img', { name: '未保存' })).toHaveCount(0);
+});
+
+test('工作空间里的文件有没保存的修改，关掉空会话不问，修改还在', async ({ page, request }) => {
+  await open(page, request);
+  await editableHost(page, { 'a.txt': { text: 'alpha\n' } });
+  const seen = await plus(page);
+  const editor = await edited(page);
+  await close(page);
+  await expect(tabs(page)).toHaveCount(0);
+  await expect(asked(page)).toHaveCount(0);
+  await expect.poll(() => seen.deletes).toEqual([id]);
+  await expect(editor).toHaveValue('beta\n');
 });
 
 test('发过话马上关标签页，不发删除，没有报错提示', async ({ page, request }) => {
@@ -530,10 +543,10 @@ test('别处删掉空会话，有排队消息的，标签页和消息都留着�
   expect([seen.deletes, seen.created]).toEqual([[], 1]);
 });
 
-test('别处删掉空会话，文件栏里有没保存的修改，标签页和修改都留着', async ({ page, request }) => {
+test('别处删掉空的「对话」，文件栏里有没保存的修改，标签页和修改都留着', async ({ page, request }) => {
   await open(page, request);
   await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, id);
-  const seen = await plus(page);
+  const seen = await plus(page, '新建对话');
   const editor = await edited(page);
   await deletedElsewhere(page);
   await expect(tabs(page)).toHaveText(['新会话']);

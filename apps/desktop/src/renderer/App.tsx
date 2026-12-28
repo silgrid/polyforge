@@ -29,7 +29,6 @@ import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
 import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
-import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
@@ -130,7 +129,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
     preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
-    setFileWorkspace, toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
+    toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
@@ -138,7 +137,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
-    teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey, openInFiles,
+    teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
@@ -348,26 +347,21 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards}
           renderStep={renderStep} />
-        {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
-          session={!connection || !session ? undefined : filesWorkspace
-            ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
-            : { id: session.id, cwd: session.cwd, label: currentDirectory || '会话目录' }}
-          onLeaveWorkspace={() => setFileWorkspace(undefined)}
-          onOpenTerminal={connection && session && !filesWorkspace ? folder => {
-            const at = { id: session.id, cwd: folder ? `${session.cwd.replace(/\/+$/, '')}/${folder}` : session.cwd, ...(folder && { path: folder }) };
+        {(filesVisible || keptFiles === filesKey) && <FileExplorer key={connection?.key} hidden={!filesVisible}
+          places={filePlaces} roots={fileRoots} session={connection && session}
+          unread={dataBlocked ?? (workspaceIndex ? undefined : workspaceState?.error ?? '正在读取工作空间…')}
+          onRefresh={scopeWorkspaces.reload}
+          onOpenTerminal={(place, folder) => {
+            const at = { id: place.id, cwd: folder ? `${place.path}/${folder}` : place.path, ...(folder && { path: folder }) };
             setTerminalRequest(current => ({ at, serial: (current?.serial ?? 0) + 1 }));
             focusPanel.current = 'shell';
             setPanel('shell');
-          } : undefined}
-          expanded={filesPlace ? clientState.fileTrees[filesPlace] : undefined} onExpandedChange={paths => {
-            if (filesPlace) clientStore.update({ fileTrees: withFileTree(clientStore.snapshot().fileTrees, filesPlace, paths) });
           }}
-          tabs={filesPlace ? clientState.fileTabs[filesPlace] : undefined} onTabsChange={tabs => {
-            if (filesPlace) clientStore.update({ fileTabs: withFileTabs(clientStore.snapshot().fileTabs, filesPlace, tabs) });
-          }}
+          expanded={clientState.fileTrees} onExpandedChange={fileTrees => clientStore.update({ fileTrees })}
+          tabs={clientState.fileTabs} onTabsChange={fileTabs => clientStore.update({ fileTabs })}
           viewport={viewport} width={viewport > 1000 ? rightWidth : undefined} treeWidth={clientState.fileTreeWidth} onTreeWidthChange={width => clientStore.update({ fileTreeWidth: width })}
           treeHidden={clientState.fileTreeHidden} onTreeHiddenChange={value => clientStore.update({ fileTreeHidden: value })}
-          reveal={filesPlace !== undefined && fileReveal?.place === filesPlace ? fileReveal : undefined}
+          reveal={fileReveal}
           onRevealDone={serial => setFileReveal(current => current?.serial === serial ? undefined : current)}
           icon={Icon} onClose={closePanel} onInsert={reference => {
             if (!connection || !session) return;

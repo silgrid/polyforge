@@ -16,6 +16,7 @@ import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { RailMenu } from '../kit/RailMenu.tsx';
 import { readSessionRoute, sessionRouteFailure } from '../kit/session-upload.ts';
 import { toast } from '../kit/ui/index.ts';
+import type { FilesWorkspace } from '../kit/open-in-files.ts';
 import '../kit/code-highlight.css';
 import './file-view.css';
 import { connectionLost } from '../kit/host-login.ts';
@@ -154,13 +155,15 @@ function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   return <>{note}<PlainText text={text} target={shown} /></>;
 }
 
-export function FileView({ sessionId, path, revision, onInsert, referenceRoot, downloading = false, onDownload, target, phone }: {
-  sessionId: string; path: string; revision: number; onInsert: (reference: string) => void;
-  referenceRoot?: string;
+export function FileView({ path, place, missing, revision, onSave, onInsert, downloading = false, onDownload, target, phone }: {
+  path: string; place?: FilesWorkspace; missing: string; revision: string;
+  onSave: (overwrite: boolean) => void; onInsert?: () => void;
   downloading?: boolean; onDownload: () => void;
   target?: LineTarget;
   phone?: { back: () => void; active: boolean; linked?: boolean };
 }) {
+  const relative = place ? path.slice(place.path.length + 1) : '';
+  const shown = place ? `${place.name}/${relative}` : path;
   const kind = fileKind(path);
   const [loaded, setLoaded] = useState<Loaded>();
   const outage = useAfterOutage();
@@ -168,17 +171,19 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
   useEffect(() => { if (target) setMode('source'); }, [target?.serial]);
   const [inserted, setInserted] = useState(0);
   const [reloads, setReloads] = useState(0);
-  const edit = useFileEdit(sessionId, path);
+  const edit = useFileEdit(path);
   const dirty = isDirty(edit);
   const [dropping, setDropping] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void readFile(sessionId, path, kind === 'image', controller.signal).then(
+    const reading = place ? readFile(place.id, relative, kind === 'image', controller.signal)
+      : Promise.resolve<Loaded>({ kind: 'error', message: missing });
+    void reading.then(
       value => {
         if (controller.signal.aborted) return;
         const base = value.kind === 'text' ? editBase(value) : undefined;
-        if (base && !('readOnly' in base)) fileEdits.load(sessionId, path, base);
-        else if (!isDirty(fileEdits.get(sessionId, path))) fileEdits.discard(sessionId, path);
+        if (base && !('readOnly' in base)) fileEdits.load(path, base);
+        else if (!isDirty(fileEdits.get(path))) fileEdits.discard(path);
         setLoaded(value);
       },
       error => {
@@ -188,20 +193,18 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
       },
     );
     return () => controller.abort();
-  }, [sessionId, path, kind, revision, reloads, outage.again]);
+  }, [place?.id, path, missing, kind, revision, reloads, outage.again]);
 
   const readOnly = !edit && loaded?.kind === 'text' ? (editBase(loaded) as { readOnly?: string | null }).readOnly : undefined;
   const switchable = (kind === 'markdown' || kind === 'json' || kind === 'svg') &&
     (edit !== undefined || (loaded?.kind === 'text' && !loaded.truncated && loaded.text !== ''));
   const labels = kind === 'json' ? ['格式化', '原文'] : ['预览', '源码'];
-  const save = (overwrite = false) => void fileEdits.save(sessionId, path, { overwrite });
   const name = path.split('/').pop() ?? path;
-  const reference = referenceRoot === undefined ? path : `${referenceRoot.replace(/\/$/, '')}/${path}`;
-  const insert = () => {
-    onInsert(`@${/[\s"\\]/.test(reference) ? JSON.stringify(reference) : reference}`);
+  const insert = onInsert && (() => {
+    onInsert();
     if (phone) toast('已插入草稿。');
     else setInserted(count => count + 1);
-  };
+  });
 
   useBackLayer('panel-level', Boolean(phone?.active), () => {
     if (phone?.linked) return false;
@@ -212,42 +215,42 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
       <button type="button" className="shell-button shell-icon-button" aria-label="返回文件列表" title="返回文件列表"
         onClick={phone.back}><BackIcon /></button>
       <div className="file-phone-title"><h2>{dirty && <span className="file-view-dirty" role="img" aria-label="未保存" title="有未保存的改动">● </span>}{name}</h2>
-        <span title={path}>{path}</span></div>
+        <span title={path}>{shown}</span></div>
       <RailMenu label="更多操作" icon={MoreIcon} items={[
           ...switchable ? [{ label: `显示${labels[otherMode === 'preview' ? 0 : 1]}`, run: () => setMode(otherMode) }] : [],
-          { label: '下载', run: onDownload, disabled: downloading },
-          { label: '插入到草稿', run: insert },
-          { label: '复制路径', run: () => void copyText(reference).then(() => toast('已复制路径。'), () => toast('无法复制路径。', { tone: 'error' })) },
+          ...place ? [{ label: '下载', run: onDownload, disabled: downloading }] : [],
+          ...insert ? [{ label: '插入到草稿', run: insert }] : [],
+          { label: '复制路径', run: () => void copyText(path).then(() => toast('已复制路径。'), () => toast('无法复制路径。', { tone: 'error' })) },
         ]} />
     </header>;
   return <div className="file-view" onKeyDown={event => {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
       event.preventDefault();
-      if (dirty) save();
+      if (dirty) onSave(false);
     }
   }}>
     {phoneBar || <div className="file-view-bar">
       {dirty && <span className="file-view-dirty" role="img" aria-label="未保存" title="有未保存的改动">●</span>}
-      <span className="file-view-path" title={path}>{path}</span>
+      <span className="file-view-path" title={path}>{shown}</span>
       {switchable && <div className="file-view-modes" role="group" aria-label="显示方式">
         {(['preview', 'source'] as const).map((value, index) => <button key={value} type="button" aria-pressed={mode === value}
           onClick={() => setMode(value)}>{labels[index]}</button>)}
       </div>}
       {edit && !dirty && edit.outcome?.kind === 'saved' && <span className="file-view-saved">已保存</span>}
       {edit && <button type="button" className="file-view-save" disabled={!dirty || edit.saving} aria-busy={edit.saving || undefined}
-        onClick={() => save()} title="保存（Ctrl+S / ⌘S）">{edit.saving ? '正在保存…' : '保存'}</button>}
-      <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
-        onClick={onDownload}>下载</button>
-      <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>
+        onClick={() => onSave(false)} title="保存（Ctrl+S / ⌘S）">{edit.saving ? '正在保存…' : '保存'}</button>}
+      {place && <button type="button" className="file-view-download" disabled={downloading} aria-busy={downloading || undefined}
+        onClick={onDownload}>下载</button>}
+      {insert && <button type="button" className="file-view-insert" onClick={insert}>插入草稿</button>}
     </div>}
     {phone && dirty && <div className="file-view-note file-phone-unsaved" role="status">
       <span>有在更宽的屏幕上未保存的修改。</span>
       <span className="file-view-conflict-actions">
-        <button type="button" disabled={edit?.saving} onClick={() => save()}>{edit?.saving ? '正在保存…' : '保存修改'}</button>
+        <button type="button" disabled={edit?.saving} onClick={() => onSave(false)}>{edit?.saving ? '正在保存…' : '保存修改'}</button>
         <button type="button" onClick={() => {
           if (!dropping) { setDropping(true); return; }
           setDropping(false);
-          fileEdits.discard(sessionId, path);
+          fileEdits.discard(path);
           setLoaded(undefined);
           setReloads(count => count + 1);
         }}>{dropping ? '确认放弃' : '放弃修改'}</button>
@@ -257,11 +260,11 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
       <span>文件已在别处改动：重新载入会丢掉这里的改动，仍然覆盖会替换别处的改动。</span>
       <span className="file-view-conflict-actions">
         <button type="button" onClick={() => {
-          fileEdits.discard(sessionId, path);
+          fileEdits.discard(path);
           setLoaded(undefined);
           setReloads(count => count + 1);
         }}>重新载入</button>
-        <button type="button" disabled={edit.saving} onClick={() => save(true)}>仍然覆盖</button>
+        <button type="button" disabled={edit.saving} onClick={() => onSave(true)}>仍然覆盖</button>
       </span>
     </div>}
     {edit?.outcome?.kind === 'failed' && <p className="file-view-note file-view-save-failure" role="alert">{edit.outcome.message}</p>}
@@ -271,7 +274,7 @@ export function FileView({ sessionId, path, revision, onInsert, referenceRoot, d
         {edit.text === '' && (phone || mode === 'preview' && switchable)
           ? <p className="file-view-note">{phone ? '此文件为空。' : `此文件为空，切到「${labels[1]}」编辑。`}</p>
           : <TextView path={path} text={edit.text} truncated={false} mode={mode} target={target}
-            onEdit={phone ? undefined : text => fileEdits.edit(sessionId, path, text)}
+            onEdit={phone ? undefined : text => fileEdits.edit(path, text)}
             size={kind === 'svg' ? new TextEncoder().encode(edit.text).length : loaded?.kind === 'text' ? loaded.size : 0} />}
       </>
         : !loaded ? <p className="file-view-note" role="status">正在读取文件…</p>

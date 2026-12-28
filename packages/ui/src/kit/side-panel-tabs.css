@@ -4,7 +4,7 @@
 .side-tab {
   display: flex;
   flex: 0 0 auto;
-  max-width: 160px;
+  max-width: 200px;
   height: 26px;
   border-radius: var(--r8);
   background: var(--surface);

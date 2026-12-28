@@ -1,4 +1,13 @@
 import type { Page } from '@playwright/test';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { placeId } from './fixture.mjs';
+
+export const work: string = placeId('/fixture/work');
+export const side: string = placeId('/fixture/side');
+export const twoWorkspaces = {
+  workspaces: { list: ['work', 'side'].map(name => ({ path: `/fixture/${name}`, name, bindings: [] })) },
+  sessions: [{ id: 'seed-claude', harness: 'claude', name: 'Claude 历史', cwd: '/fixture/side' }],
+};
 
 export type FileEndpoint = 'files' | 'file-preview' | 'file-image';
 export type FileRequest = { id: string; endpoint: FileEndpoint; path: string | null; method: string };
@@ -14,7 +23,7 @@ export const image = (path: string, mime: string, bytes: Buffer) =>
 
 function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
   if (method !== 'GET' || path === null) return { status: 400, json: { error: 'GET with a path query required' } };
-  if (id === 'seed-pi') {
+  if (id === work) {
     if (endpoint === 'files') {
       if (path === '') return listing(path, [directory('docs'), directory('pi-web'), file('README.md')]);
       if (path === 'docs') return listing(path, [file('docs/upgrade.md'), file('docs/workstation.md')]);
@@ -25,7 +34,7 @@ function fileReply({ id, endpoint, path, method }: FileRequest): Reply {
       if (path === 'README.md') return preview(path, '<img src="/unexpected">\n真实预览内容', true, 400_000);
     }
   }
-  if (id === 'seed-claude') {
+  if (id === side) {
     if (endpoint === 'files') {
       if (path === '') return listing(path, [directory('docs')], true);
       if (path === 'docs') return listing(path, [file('docs/upgrade.md'), file('docs/design brief #1.md')]);
