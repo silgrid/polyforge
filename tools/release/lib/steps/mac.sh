@@ -32,10 +32,10 @@ run rm -rf "$W/delivery"
 run mkdir -p "$W/delivery"
 run ln "$client/release/$built_zip" "$W/delivery/$delivered_zip"
 run ln "$client/release/$built_dmg" "$W/delivery/$delivered_dmg"
-template=$(upgrade_template "$LIB/templates" "$VERSION")
-note "UPGRADE.md ← $template（{{PREV}}={{VIA}}=${LAST_VERSION:-<上次发布>} {{NEXT}}=$VERSION {{ZIP}}=$delivered_zip）"
+template=$LIB/templates/UPGRADE.md
+note "UPGRADE.md ← $template（{{PREV}}=${LAST_VERSION:-<上次发布>} {{NEXT}}=$VERSION {{ZIP}}=$delivered_zip）"
 if ! dry; then
-  render_upgrade "$template" "$LAST_VERSION" "$LAST_VERSION" "$VERSION" "$delivered_zip" > "$W/delivery/UPGRADE.md" ||
+  render_upgrade "$template" "$LAST_VERSION" "$VERSION" "$delivered_zip" > "$W/delivery/UPGRADE.md" ||
     die "UPGRADE.md 生成失败（$template）"
 fi
 run_in "$W/delivery" "$W/delivery/SHA256SUMS" sha256sum "$delivered_zip" "$delivered_dmg" UPGRADE.md

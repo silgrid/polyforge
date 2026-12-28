@@ -358,7 +358,8 @@ ok 'v1：latest 别名（VM 与镜像目录）指向 DMG 与 Linux 客户端；�
   [[ $(cat "$1/latest/dev/mac") == "Polyforge-$3-arm64.dmg" &&
      $(cat "$4/latest/dev/mac") == "Polyforge-$3-arm64.dmg" &&
      $(cat "$1/latest/dev/linux-client/linux-amd64") == "Polyforge-$3-linux-amd64.tar.gz" &&
-     ! -e "$1/latest/dev/mac.dmg" ]]' _ "$VMROOT" "$MIRROR" "$v1" "$MIRROR/root"
+     ! -e "$1/latest/dev/mac.dmg" ]] &&
+  grep -qx "latest ok   .*/channels/dev/mac/latest → .*/channels/dev/mac/Polyforge-$3-arm64.dmg" "$5/channel/post-check.txt"' _ "$VMROOT" "$MIRROR" "$v1" "$MIRROR/root" "$R1"
 ok 'v1：VM 与镜像目录一致，快照存在' bash -c '
   diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort) &&
   ls "$3/snapshots/"*.json > /dev/null' _ "$VMROOT" "$MIRROR/root" "$MIRROR"

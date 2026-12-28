@@ -33,6 +33,7 @@ HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}   # heavy tasks 
 PLATFORMS=(linux-amd64 linux-arm64 darwin-arm64)
 LINUX_CLIENT_PLATFORMS=(linux-amd64)              # the Linux client's platforms: series linux-client/<platform>
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
+SKILLS=(polyforge output-format lane-authoring ticket-talk polyforge-feedback project-onboarding)   # the host Bundle's
 DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release and rc (envelope.mjs key-id --name dev)
 # Test and packaging fixtures: SHA256SUMS and SYMLINKS.txt cover them (preflight checks), SOURCES.tsv names their origin.
 DEPS=$CH/deps
@@ -156,7 +157,7 @@ step_title() {   # step_title STEP [MODE]
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、service、bundle/segfetch/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
-    pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge、skills/output-format、skills/lane-authoring、skills/ticket-talk、skills/polyforge-feedback 与 skills/project-onboarding 取自同一提交' ;;
+    pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows 与技能取自同一提交' ;;
     aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node、两平台都带的 Tailscale 节点——Linux 用 tailscale.json 钉值、darwin 用 tailscale_source_dir 源码构建——与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;
     bundle-check) echo 'Bundle 核对：信封验签、tar 的 .release.json、pf、aihub、runtime、tailscale、workflows、web 与输入逐字节，禁用文案' ;;
@@ -426,15 +427,9 @@ dev_mac_min_macos() {
   node "$LIB/dev-mac-minos.mjs" --dmg "$1" --tools "${PF_DMG_TOOLS:-$DMG_TOOLS}"
 }
 
-
-# DIR/UPGRADE-<VERSION>.md when this release has its own notes, else DIR/UPGRADE.md.
-upgrade_template() {
-  if [[ -f $1/UPGRADE-$2.md ]]; then printf '%s\n' "$1/UPGRADE-$2.md"; else printf '%s\n' "$1/UPGRADE.md"; fi
-}
-# {{PREV}} is the last full release, {{VIA}} what the owner's host ran before this package. Fails when a placeholder is left.
-render_upgrade() {
+render_upgrade() {   # render_upgrade TEMPLATE PREV NEXT ZIP: PREV is the last full release; fails when a placeholder is left
   local out
-  out=$(sed -e "s/{{PREV}}/$2/g" -e "s/{{VIA}}/$3/g" -e "s/{{NEXT}}/$4/g" -e "s/{{ZIP}}/$5/g" "$1") || return 1
+  out=$(sed -e "s/{{PREV}}/$2/g" -e "s/{{NEXT}}/$3/g" -e "s/{{ZIP}}/$4/g" "$1") || return 1
   [[ $out != *'{{'* ]] || { echo "$1 还有未替换的占位符" >&2; return 1; }
   printf '%s\n' "$out"
 }

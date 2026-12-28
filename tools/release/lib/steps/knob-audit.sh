@@ -30,8 +30,7 @@ run mkdir -p "$out"
 android_root=$P/android
 [[ -d $W/android-src ]] && android_root=$W/android-src
 note "1. 清单：冻结提交的 apps/ 下 desktop/pf/station/hostop/site、packages/（TS pf）+ Android 源码（W/android-src，没有就是 apps/android）"
-audit inventory client="$P/desktop" pf="$P/pf" station="$P/station" hostop="$P/hostop" site="$P/site" \
-  android="$android_root" packages="$W/source/packages"
+audit inventory --root "$W/source" android="$android_root"
 
 note '2. AIHub 镜像的 Env/Entrypoint/Cmd'
 if stages_kind "$MODE" aihub; then

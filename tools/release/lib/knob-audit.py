@@ -3,10 +3,11 @@
 listed in lib/knobs.tsv (name, kind, class, reach, where, note); this tool proves the list is complete and that the
 release artefacts leave every knob inert.
 
-  knob-audit.py inventory --registry knobs.tsv ROOT=DIR...   scan the product sources (tests, fixtures, builds and
-        vendored modules skipped) for test knobs: env reads with a test-ish name, Android intent extras, test-only
-        markers (comments, BuildConfig.DEBUG, #if DEBUG). FAIL: a knob or a marked file the registry does not cover.
-        WARN: a registry env knob no longer read anywhere (stale row).
+  knob-audit.py inventory --registry knobs.tsv [--root DIR] [ROOT=DIR...]   scan the product sources (PRODUCT_ROOTS under
+        --root, by default the current directory, a ROOT=DIR in that root's place; without --root the ROOT=DIRs alone, if
+        any; tests, fixtures, builds and vendored modules skipped) for test knobs: env reads with a test-ish name, Android intent extras, test-only markers (comments,
+        BuildConfig.DEBUG, #if DEBUG). FAIL: a knob or a marked file the registry does not cover. WARN: a registry env
+        knob no longer read anywhere (stale row).
   knob-audit.py image-tar --registry R --label L TAR.ZST     a docker-save/OCI tar (zstd): its config's Env/Cmd/Entrypoint.
   knob-audit.py apk --registry R APK                         the release APK: debuggable, signing, ABI, exported
         components, network security config trust anchors, embedded CAs, debug hooks in the dex. FAIL only when a
@@ -21,7 +22,6 @@ release artefacts leave every knob inert.
 
 Output: one line per finding, `PASS|WARN|FAIL <what>`; exit 1 when any FAIL, 2 on usage errors.
 """
-import io
 import json
 import os
 import re
@@ -57,6 +57,9 @@ SRC_EXT = re.compile(r"\.(?:ts|tsx|mjs|cjs|js|sh|kt|kts|swift|go|py|yaml|yml|xml
 HARNESS = ["CLIENT_SMOKE_", "PI_TEST_CLAUDE_STUB", "PF_TEST_", "MCP_TEST_", "__PLAYWRIGHT", "PLAYWRIGHT_",
            "SEGFETCH_TEST_", "LAUNCHER_TEST_NETNS", "PF_BOOT_TEST_BOOTLOADER", "WORKSTATION_TEST_"]
 RUNTIME_CLASSES = {"bypass", "trust", "test"}
+# apps/brand holds only the icons and their generator.
+PRODUCT_ROOTS = {"client": "apps/desktop", "pf": "apps/pf", "station": "apps/station", "hostop": "apps/hostop",
+                 "site": "apps/site", "android": "apps/android", "packages": "packages"}
 
 findings = []
 QUIET = False
@@ -495,7 +498,7 @@ def main(argv):
     opts, pos = {}, []
     i = 0
     while i < len(rest):
-        if rest[i] in {"--registry", "--label"}:
+        if rest[i] in {"--registry", "--label", "--root"}:
             opts[rest[i][2:]] = rest[i + 1]
             i += 2
         else:
@@ -507,11 +510,11 @@ def main(argv):
     registry = load_registry(opts["registry"])
     label = opts.get("label", cmd)
     if cmd == "inventory":
-        roots = [p.split("=", 1) for p in pos]
-        if not roots or any(len(r) != 2 for r in roots):
+        if any("=" not in p for p in pos):
             print("inventory 要 LABEL=DIR 参数", file=sys.stderr)
             return 2
-        bad = inventory(registry, roots)
+        roots = {} if pos and "root" not in opts else {n: os.path.join(opts.get("root", ""), d) for n, d in PRODUCT_ROOTS.items()}
+        bad = inventory(registry, {**roots, **dict(p.split("=", 1) for p in pos)}.items())
     elif cmd == "image-tar" and len(pos) == 1:
         bad = image_tar(registry, label, pos[0])
     elif cmd == "apk" and len(pos) == 1:

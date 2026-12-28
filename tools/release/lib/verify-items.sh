@@ -64,13 +64,14 @@ inputs() {
   return 1
 }
 
+# Docker starting and stopping containers changes the host's interfaces, and Chromium then fails requests in flight with
+# ERR_NETWORK_CHANGED, loopback ones too: the Chromium and local-HTTP checks run with only lo.
+VERIFY_NETNS=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
+
 # On the installed snapshot SRC, scratch under WORK.
 verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/desktop
-  # Docker starting and stopping containers changes the host's interfaces, and Chromium then fails requests in flight with
-  # ERR_NETWORK_CHANGED, loopback ones too: the Chromium and local-HTTP checks run with only lo.
-  local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
   case $name in
     # tsc covers src/ and test/*.ts, so the test files are its inputs and the .mjs smokes are not
     typecheck) inputs "${CLIENT_TS[@]}" test/ts/github-fixture.mts --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
@@ -80,13 +81,13 @@ verify_item() {
       sub test-unit "$client" npm run test:unit ;;
     test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
-      sub test-browser "$client" "${netns[@]}" env CLIENT_FIXTURE_PORT=4490 \
+      sub test-browser "$client" "${VERIFY_NETNS[@]}" env CLIENT_FIXTURE_PORT=4490 \
         ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
         --output="$VERIFY_OUT/test-results" ;;
     # the e2e starts the host service from source
     test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/station/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
-      sub test-e2e-workstation "$client" "${netns[@]}" npm run test:e2e:workstation ;;
+      sub test-e2e-workstation "$client" "${VERIFY_NETNS[@]}" npm run test:e2e:workstation ;;
     test-desktop) inputs "${CLIENT_IN[@]}" tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
@@ -102,17 +103,17 @@ verify_item() {
     bundle-test) inputs test/fixtures/teardown.ts 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' tools/third-party.mjs 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
-      sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test station/bundle/*.test.mjs' ;;
+      sub bundle-test "$apps" "${VERIFY_NETNS[@]}" bash -c 'node --test station/bundle/*.test.mjs' ;;
     segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
         "${GATE_NETNS[@]}" &&
-      sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
+      sub segfetch-test "$apps" "${VERIFY_NETNS[@]}" bash -c 'site/test/segfetch.test.sh' ;;
     # The page inlines site/segfetch.sh, verifies with the release kit's envelope.mjs and links docs/ headings; smoke.mjs opens the
     # built pages under the CSP of the VM's Caddyfile.
     site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/contract/src/*' conformance/tables/release-versions.json \
         apps/desktop/package.json 'apps/brand/*' 'docs/*' \
         tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${SITE_SEGFETCH_TESTS[@]}" &&
-      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs' ;;
+      sub site-test "$apps" "${VERIFY_NETNS[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
 }

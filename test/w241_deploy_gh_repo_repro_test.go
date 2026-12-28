@@ -7,10 +7,7 @@ import (
 	"testing"
 )
 
-const (
-	w241InternalRepo = "silgrid/polyforge"
-	w241PublicRepo   = "silgrid/polyforge"
-)
+const w241DefaultRepo = "silgrid/polyforge"
 
 // Without GH_REPO, as the release lane runs it. HOME is the world's temp dir, so no operator deploy.env is read.
 func w241RunDryRun(t *testing.T, d *deployWorld, extra ...string) string {
@@ -54,20 +51,16 @@ func TestRepositoryDeployGHRepoDefault(t *testing.T) {
 	d := newReadyWorld(t)
 	w241RunDryRun(t, d)
 	for _, r := range w241DownloadRepos(t, d) {
-		if r != w241InternalRepo {
-			t.Errorf("with GH_REPO unset the release download must use -R %s, got -R %s:\n%s", w241InternalRepo, r, d.logOf("log-gh"))
+		if r != w241DefaultRepo {
+			t.Errorf("with GH_REPO unset the release download must use -R %s, got -R %s:\n%s", w241DefaultRepo, r, d.logOf("log-gh"))
 		}
-	}
-	// This check only means something in a tree where the two names differ.
-	if w241PublicRepo != w241InternalRepo && strings.Contains(d.logOf("log-gh"), "-R "+w241PublicRepo) {
-		t.Errorf("a gh call still targets the public mirror %s:\n%s", w241PublicRepo, d.logOf("log-gh"))
 	}
 	src, err := os.ReadFile(filepath.Join("..", ".polyforge", "deploy.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "#   GH_REPO="+w241InternalRepo+" ") {
-		t.Errorf("the deploy.sh header's documented defaults must name GH_REPO=%s", w241InternalRepo)
+	if !strings.Contains(string(src), "#   GH_REPO="+w241DefaultRepo+" ") {
+		t.Errorf("the deploy.sh header's documented defaults must name GH_REPO=%s", w241DefaultRepo)
 	}
 }
 
@@ -80,7 +73,7 @@ func TestRepositoryDeployGHRepoExplicitOverride(t *testing.T) {
 			t.Errorf("an explicit GH_REPO=%s must win, got -R %s:\n%s", fork, r, d.logOf("log-gh"))
 		}
 	}
-	if strings.Contains(d.logOf("log-gh"), w241InternalRepo) {
-		t.Errorf("the default %s leaked past an explicit GH_REPO:\n%s", w241InternalRepo, d.logOf("log-gh"))
+	if strings.Contains(d.logOf("log-gh"), w241DefaultRepo) {
+		t.Errorf("the default %s leaked past an explicit GH_REPO:\n%s", w241DefaultRepo, d.logOf("log-gh"))
 	}
 }

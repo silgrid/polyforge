@@ -19,6 +19,22 @@ gate_due() {
 # GROUP's definition, part of its fingerprint.
 gate_group_rows() { awk -F '\t' -v g="$1" '($1 == "group" || $1 == "item") && $2 == g' "$GATE_TABLE"; }
 
+# "NAME<TAB>COMMAND" of every quick item one of PATHS reaches, by the table's paths rows.
+gate_quick_items() {
+  local _t name globs glob path
+  while IFS=$'\t' read -r _t name globs; do
+    IFS=, read -r -a globs <<< "$globs"
+    for glob in "${globs[@]}"; do
+      for path; do
+        # shellcheck disable=SC2053  # the glob is matched, on purpose
+        [[ $path == $glob ]] || continue
+        awk -F '\t' -v key="$name" '$1 == "item" && $2 "." $3 == key { print key "\t" $6 }' "$GATE_TABLE"
+        continue 3
+      done
+    done
+  done < <(awk -F '\t' '$1 == "paths"' "$GATE_TABLE")
+}
+
 gate_plan_validate() {
   local table=${1:-$GATE_TABLE}
   awk -F '\t' '
@@ -36,6 +52,12 @@ gate_plan_validate() {
       g = $2; n = $3; key = g "." n
       if (key in itemseen) { fail("duplicate item row " key); next }
       itemseen[key] = 1; igroup[key] = g; iorder[++ni] = key; itemCount[g]++
+      next
+    }
+    $1 == "paths" {
+      if (NF != 3 || $3 == "") { fail("paths row needs 3 fields: " $0); next }
+      if ($2 in pathsOf) fail("duplicate paths row " $2)
+      pathsOf[$2] = 1
       next
     }
     $1 == "queue" || $1 == "lane" {
@@ -67,7 +89,9 @@ gate_plan_validate() {
         key = iorder[i]
         if (!(key in itemPlan)) fail("missing from queue/lane plan: " key)
         else if (itemPlan[key] > 1) fail("duplicate plan member " key)
+        if (igroup[key] == "Q" && !(key in pathsOf)) fail("no paths row for " key)
       }
+      for (key in pathsOf) if (igroup[key] != "Q") fail("paths row for " key ", which is no Q item")
       for (i = 1; i <= ng; i++) {
         g = gorder[i]
         if (itemCount[g] == 0) fail("group " g " has no items")

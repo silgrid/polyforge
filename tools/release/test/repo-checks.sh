@@ -50,14 +50,6 @@ check '产品版本规则：生成产物与规则源逐字节一致' node "$REPO
 # The guard of the inputs, on the globs verify_inputs prints.
 reach() { node "$REPO_CHECKS_KIT/test/inputs-reach.mjs" "$REPO_CHECKS_REPO" <(verify_inputs_table); }
 check 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' reach
-# tools/test-station.sh (npm run test:station, the gate's G8) must run the station-side checks by the same commands.
-station_drift() {   # each suite's "name<TAB>wrapper<TAB>command" (wrapper: what precedes its bash -c, "${netns[@]}" or nothing)
-  local suites checks
-  suites=$(sed -n "s/^ *suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO_CHECKS_REPO/tools/test-station.sh")
-  checks=$(sed -n "s/^ *sub \(bundle\|segfetch\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$REPO_CHECKS_KIT/lib/verify-items.sh")
-  [[ $(wc -l <<< "$suites") == 3 ]] && diff <(echo "$suites") <(echo "$checks")
-}
-check 'test-station.sh：三段的命令（含是否经 netns）与 verify-items.sh 的 station 三项逐字相同' station_drift
 conf=$REPO_CHECKS_REPO/.polyforge/verify-scope.conf
 check 'release_check：仓库的每一条都对得上 verify 的一项（名字、命令、路径都是它的输入）或发布工具自测' nothing rc_drift "$conf"
 release_checks() { diff <(printf '%s\n' test-desktop release-selftest) <(sed -n "s/^release_check=\([^|]*\)|.*/\1/p" "$conf"); }

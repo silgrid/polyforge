@@ -21,11 +21,6 @@ const w403GoConf = `stack=go
 fast_gate=echo FAST
 check=e2e-all|full|cd sub && npm run test:e2e:all
 full_command=echo FULL-TWO
-rerun=e2e-all|cd sub && npm run test:e2e:all -- {unit}
-rerun=e2e-all|echo second {unit}
-rerun=full-1|no placeholder here
-rerun=nosuch|echo {unit}
-rerun=malformed
 forced_full=a/*
 module_root=a
 module_root=b

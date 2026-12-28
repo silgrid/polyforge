@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { git, lines, read, rules } from '../../archlint/map.mjs';
 
 const { GATE_OUT, GATE_ITEMS, GATE_REUSE, GATE_RECORDS, GATE_TOOLS } = process.env;
-const [shell, runner, ...workspaces] = process.argv.slice(2);
+const [shell, runner] = process.argv.slice(2);
 const root = path => path.split('/').slice(0, 2).join('/');
 const item = path => `unit-${path.split('/')[1]}`;
 
@@ -28,6 +28,9 @@ for (const [name, { prefix }] of rules) {
   byRoot.get(dir).push(name);
 }
 const tree = git('ls-tree', '-r', '-z', 'HEAD').split('\0').filter(Boolean);
+// Every workspace with a test:unit but the two whose units G8.verify runs.
+const workspaces = tree.map(entry => /\t((?:apps|packages)\/[^/]+)\/package\.json$/.exec(entry)?.[1])
+  .filter(ws => ws && !['apps/desktop', 'apps/station'].includes(ws) && JSON.parse(read(`${ws}/package.json`)).scripts?.['test:unit']);
 const contract = 'packages/contract';
 const reach = `${contract}/test/reach.test.ts`;
 const hasReach = existsSync(reach);

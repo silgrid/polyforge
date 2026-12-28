@@ -280,20 +280,9 @@ test('every skill under skills/ is listed in the runtime, packaging, build, rele
   const archiveLine = devBuild.split('\n').find(line => line.includes('git archive "$commit" workflows')) ?? '';
   assert.deepEqual(values(archiveLine, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/dev-build.sh host artifact skills');
 
-  const pfSh = await read('tools/release/lib/steps/pf.sh');
-  const unpack = pfSh.match(/^\s*run tar .*skills\/.*$/m)?.[0] ?? '';
-  assert.deepEqual(values(unpack, /skills\/([a-z0-9-]+)/g).sort(), names, 'tools/release/lib/steps/pf.sh unpack line');
-  assert.deepEqual(values(pfSh, /check "\$platform\/skills\/([a-z0-9-]+)\/SKILL\.md 就位"/g).sort(), names, 'tools/release/lib/steps/pf.sh presence checks');
-  assert.deepEqual(values(pfSh, /tree\.skills\/([a-z0-9-]+)=/g).sort(), names, 'tools/release/lib/steps/pf.sh BUILD-INFO tree lines');
-
-  const bundleCheck = await read('tools/release/lib/steps/bundle-check.sh');
-  const loop = bundleCheck.match(/for skill in ([^;]+); do/);
-  assert.ok(loop, 'bundle-check.sh skill loop present');
-  assert.deepEqual(loop[1].trim().split(/\s+/).sort(), names, 'tools/release/lib/steps/bundle-check.sh skill loop');
-
-  const common = await read('tools/release/lib/common.sh');
-  const pfTitle = common.split('\n').find(line => line.includes("pf) echo '")) ?? '';
-  assert.deepEqual([...new Set(values(pfTitle, /skills\/([a-z0-9-]+)/g))].sort(), names, 'tools/release/lib/common.sh release pf description');
+  // pf.sh and bundle-check.sh loop over it.
+  const kitSkills = values(await read('tools/release/lib/common.sh'), /^SKILLS=\(([^)]*)\)/m);
+  assert.deepEqual(kitSkills[0]?.split(' ').sort(), names, 'tools/release/lib/common.sh SKILLS');
 
   const fixtureLoops: [string, RegExp, string][] = [
     ['apps/station/bundle/native-package.test.mjs', /for \(const skill of \[([^\]]+)\]\)/, 'native-package fixture'],

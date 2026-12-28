@@ -15,8 +15,20 @@ usage() {
 [[ ${1:-} == host || ${1:-} == client || ${1:-} == android || ${1:-} == aihub ]] || usage
 mode=$1
 shift
-if [[ $mode == android ]]; then
-  fixed_version=''
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+unset NODE_ENV TAR_OPTIONS
+dev_version() {   # dev_version X.Y.Z FIXED: FIXED, which must be a dev version, or without one the dev channel's next number for today
+  if [[ -n $2 ]]; then
+    node --input-type=module -e '
+      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+      if (parseReleasePayloadVersion(process.argv[1])?.kind !== "dev") throw new Error(`not a dev version: ${process.argv[1]}`);
+      console.log(process.argv[1]);' "$2"
+  else
+    node "$repo/tools/release/lib/dev-channel-version.mjs" "$1" "$(date -u +%Y%m%d)"
+  fi
+}
+fixed_version=''
+if [[ $mode == android || $mode == aihub ]]; then
   while (( $# )); do
     [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
     case $1 in
@@ -25,25 +37,18 @@ if [[ $mode == android ]]; then
     esac
     shift 2
   done
-  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+fi
+if [[ $mode == android ]]; then
   cd "$repo"
-  unset NODE_ENV TAR_OPTIONS
   # shellcheck source=tools/android-env.sh
   . "$repo/tools/android-env.sh"
-  if [[ -n $fixed_version ]]; then
-    version=$(node --input-type=module -e '
-      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-      if (parseReleasePayloadVersion(process.argv[1])?.kind !== "dev") throw new Error(`not a dev version: ${process.argv[1]}`);
-      console.log(process.argv[1]);' "$fixed_version")
-  else
-    base=$(node --input-type=module -e '
-      import { readFileSync } from "node:fs"; import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-      const m = /versionName = devBuild\?\.versionName \?: "([^"]+)"/.exec(readFileSync("apps/android/app/build.gradle.kts", "utf8"));
-      const p = m && parseReleasePayloadVersion(m[1]);
-      if (!p) throw new Error("apps/android/app/build.gradle.kts has no default versionName");
-      console.log(p.anchor.split("-")[0]);')
-    version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$base" "$(date -u +%Y%m%d)")
-  fi
+  base=$(node --input-type=module -e '
+    import { readFileSync } from "node:fs"; import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
+    const m = /versionName = devBuild\?\.versionName \?: "([^"]+)"/.exec(readFileSync("apps/android/app/build.gradle.kts", "utf8"));
+    const p = m && parseReleasePayloadVersion(m[1]);
+    if (!p) throw new Error("apps/android/app/build.gradle.kts has no default versionName");
+    console.log(p.anchor.split("-")[0]);')
+  version=$(dev_version "$base" "$fixed_version")
   # shellcheck source=tools/release/lib/android-source.sh
   . "$repo/tools/release/lib/android-source.sh"
   work=$(mktemp -d)
@@ -66,28 +71,10 @@ if [[ $mode == android ]]; then
   exit 0
 fi
 if [[ $mode == aihub ]]; then
-  fixed_version=''
-  while (( $# )); do
-    [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
-    case $1 in
-      --version) fixed_version=$2 ;;
-      *) usage ;;
-    esac
-    shift 2
-  done
-  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
   cd "$repo"
-  unset NODE_ENV TAR_OPTIONS
   # shellcheck source=tools/release/lib/aihub-build.sh
   . "$repo/tools/release/lib/aihub-build.sh"
-  if [[ -n $fixed_version ]]; then
-    version=$(node --input-type=module -e '
-      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-      if (parseReleasePayloadVersion(process.argv[1])?.kind !== "dev") throw new Error(`not a dev version: ${process.argv[1]}`);
-      console.log(process.argv[1]);' "$fixed_version")
-  else
-    version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$LINE" "$(date -u +%Y%m%d)")
-  fi
+  version=$(dev_version "$LINE" "$fixed_version")
   commit=$(git rev-parse HEAD)
   dirty=$(git status --porcelain -- deploy .polyforge/deploy.sh) || die '读不了工作树里 deploy/ 的改动'; [[ -z $dirty ]] || die 'deploy/ 或 .polyforge/deploy.sh 有未提交改动：sql_frozen 核对的是提交，先提交或还原再打包'
   out=$HOME/.polyforge/dev-builds/aihub
@@ -145,22 +132,11 @@ if [[ $mode == client ]]; then
     esac
     shift 2
   done
-  repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
   cd "$repo"
-  unset NODE_ENV TAR_OPTIONS
   # What the app's 检查更新… menu item compares.
   client_version=$(node -p 'require("./apps/desktop/package.json").version')
   out=$HOME/.polyforge/dev-builds/client
-  if [[ -n $app_release ]]; then
-    app_release=$(node --input-type=module -e '
-      import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-      const version = process.argv[1];
-      if (parseReleasePayloadVersion(version)?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
-      console.log(version);
-    ' "$app_release")
-  else
-    app_release=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$client_version" "$(date -u +%Y%m%d)")
-  fi
+  app_release=$(dev_version "$client_version" "$app_release")
   case ${os:-$(uname -s)} in
     Darwin|darwin) os=darwin ;;
     Linux|linux) os=linux ;;
@@ -228,7 +204,7 @@ if [[ $mode == client ]]; then
   echo "客户端开发版 $app_release（未上频道）"
   exit 0
 fi
-os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty='' fixed_version=''
+os=linux arch='' base='' min_client='' runtime_tarball='' hostop='' pf_pty=''
 while (( $# )); do
   [[ $# -ge 2 && -n $2 && $2 != --* ]] || usage
   case $1 in
@@ -263,9 +239,7 @@ case $arch in
   arm64) node_arch=arm64 ;;
   *) usage ;;
 esac
-repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo"
-unset NODE_ENV TAR_OPTIONS
 pin=$arch
 [[ $os == linux ]] || pin=$os-$arch
 node_sha=$(node -p 'require("./apps/station/bundle/runtime.json").sha256[process.argv[1]]' "$pin")
@@ -284,16 +258,7 @@ base=$(node --input-type=module -e '
   if (!parseReleasePayloadVersion(minClient)) throw new Error("Invalid --min-client version");
   console.log(baseParsed.anchor.split("-")[0]);
 ' "$base" "$min_client")
-if [[ -n $fixed_version ]]; then
-  version=$(node --input-type=module -e '
-    import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
-    const version = process.argv[1];
-    if (parseReleasePayloadVersion(version)?.kind !== "dev") throw new Error(`not a dev version: ${version}`);
-    console.log(version);
-  ' "$fixed_version")
-else
-  version=$(node "$repo/tools/release/lib/dev-channel-version.mjs" "$base" "$(date -u +%Y%m%d)")
-fi
+version=$(dev_version "$base" "$fixed_version")
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -357,24 +322,17 @@ node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch"
 host_tar=polyforge-host-$version-$os-$arch.tar
 digest=$(node "$repo/tools/release/lib/content-digest.mjs" native-host "$out/$host_tar")
 printf '%s  %s\n' "$digest" "$host_tar" > "$out/$host_tar.content-digest"
+# Keep the newest three versions for this OS, every architecture of each.
 node --input-type=module -e '
   import { existsSync, readdirSync, rmSync } from "node:fs";
   import { join } from "node:path";
   import { compareReleaseVersions, parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
   const [out, os] = process.argv.slice(1);
-  if (!existsSync(out)) process.exit(0);
-  const re = new RegExp(`^polyforge-host-(.+)-${os}-(?:amd64|arm64)\\.tar$`);
-  const found = [];
-  for (const file of readdirSync(out)) {
-    const m = re.exec(file);
-    if (!m || !existsSync(join(out, `${file}.sha256`))) continue;
-    const p = parseReleasePayloadVersion(m[1]);
-    if (p?.kind === "dev") found.push({ file, version: m[1] });
-  }
-  found.sort((a, b) => compareReleaseVersions(b.version, a.version) || (a.file < b.file ? 1 : a.file > b.file ? -1 : 0));
-  for (const { file } of found.slice(3)) {
-    rmSync(join(out, file), { force: true });
-    rmSync(join(out, `${file}.sha256`), { force: true });
-    rmSync(join(out, `${file}.content-digest`), { force: true });
+  const name = new RegExp(`^polyforge-host-(.+)-${os}-(?:amd64|arm64)\\.tar$`);
+  const found = readdirSync(out).map(file => ({ file, version: name.exec(file)?.[1] }))
+    .filter(({ file, version }) => parseReleasePayloadVersion(version)?.kind === "dev" && existsSync(join(out, `${file}.sha256`)));
+  const kept = [...new Set(found.map(({ version }) => version))].sort((a, b) => compareReleaseVersions(b, a)).slice(0, 3);
+  for (const { file, version } of found) {
+    if (!kept.includes(version)) for (const suffix of ["", ".sha256", ".content-digest"]) rmSync(join(out, file + suffix), { force: true });
   }
 ' "$out" "$os"

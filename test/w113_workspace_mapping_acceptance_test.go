@@ -592,7 +592,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 }
 
 // The host itself serves; only execution is closed, with the reason in its status.
-func TestDaemonNoMappingRefusesStartup(t *testing.T) {
+func TestDaemonWithoutAWorkspaceServesWithExecutionClosed(t *testing.T) {
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
 		"http://127.0.0.1:1", "w113key", "", nil)
 	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))

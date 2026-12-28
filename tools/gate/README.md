@@ -5,6 +5,7 @@
 ```
 tools/gate/run.sh [gate.sh 的参数...]              # 完整档（full_command=bash tools/gate/run.sh）
 tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+tools/gate/quick.sh BASE                             # 票自己的检查：BASE..HEAD 碰得到的快检项，全跑，一条红就红
 tools/gate/post.sh [--repo OWNER/NAME] COMMIT        # 推送之后，把签名结果贴到提交上
 node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release [--allow-flaky]] RESULT
 ```
@@ -24,7 +25,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 组（groups.tsv）
 
-`groups.tsv` 是组和项的唯一定义（格式见它的文件头）；`gate.sh` 先校验队列/分路计划覆盖每个组和项恰好一次（`queue` 行声明前置，`lane` 行声明并行的一路），再按 `queue` 行串行跑完全部前置，然后并行跑各 `lane`（一路内的成员按列出顺序串行）。每项把退出码写到自己的结果文件，主进程按表的项顺序合并成 `codes.tsv`，组行按表组顺序每组写一次，记录和签名的行数、顺序与按顺序跑时相同。命令都在仓库根执行，可用 `GATE_NODE`（真实的 node 路径）、`GATE_BIN`（prep 构建的 pf、aihub、fakepi）、`GATE_OUT`（本次的日志与临时目录）、`GATE_BASE`、`GATE_REPO`。
+`groups.tsv` 是组和项的唯一定义（格式见它的文件头）；`gate.sh` 先校验队列/分路计划覆盖每个组和项恰好一次（`queue` 行声明前置，`lane` 行声明并行的一路），再按 `queue` 行串行跑完全部前置，然后并行跑各 `lane`（一路内的成员按列出顺序串行）。每项把退出码写到自己的结果文件，主进程按表的项顺序合并成 `codes.tsv`，组行按表组顺序每组写一次，记录和签名的行数、顺序与按顺序跑时相同。快检（Q）每项另有一行 `paths`，写哪些改动的路径能让它变红；门禁每次全跑 Q，票的检查（`quick.sh`，由 `.polyforge/verify-scope.conf` 调）按这一行挑。漏写或写错项名，两边都报错。命令都在仓库根执行，可用 `GATE_NODE`（真实的 node 路径）、`GATE_BIN`（prep 构建的 pf、aihub、fakepi）、`GATE_OUT`（本次的日志与临时目录）、`GATE_BASE`、`GATE_REPO`。
 
 | 组 | 跑什么 | 复用 |
 |---|---|---|
@@ -34,7 +35,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、真 Pi 的会话测试（`real-pi`：netns，模型是本地假服务）、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android |
-| G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`） | 每次 |
+| G5 | 原生主机恢复矩阵（`apps/hostop/test/`） | 每次 |
 | G6 | 正式入口黑盒（名单见 `lib/e2e.sh`） | 同 G3 |
 | G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（客户端构建标记、页面禁用字样）和发版 verify 的各项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有其余工作区的 typecheck（`apps/desktop`、`apps/station` 由 verify 的 `typecheck`、`service-typecheck` 跑）、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
 | SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
@@ -42,7 +43,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；退回串行时浏览器测试也用 8 个 worker（`VERIFY_BROWSER_WORKERS`），和并行时一样。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
-- `G8.unit-packages` 是展开入口。`lib/packages.mjs` 用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项；包清单与工作区由 `test/selection.test.mjs` 核对。
+- `G8.unit-packages` 是展开入口：`lib/packages.mjs` 自己列出有 `test:unit` 的工作区，去掉 `apps/desktop`、`apps/station`（verify 的项跑它们）。它用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项。
 - `packages/contract/test/reach.test.ts` 只在 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
 - `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
