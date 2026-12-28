@@ -10,7 +10,7 @@ import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { stationClient } from '@polyforge/execution';
 import { socket } from '@polyforge/contract';
-import { laneFor, missingLanes, missingLanesText, type LaneMissing } from '@polyforge/workflow';
+import { laneFor, missingLanes, missingLanesText, type LaneMissing } from '@polyforge/workflow/host';
 import { readHostFacts, type FactsReader } from '@polyforge/execution';
 import { text, workItems } from '../../shared/response.ts';
 import { readWords } from '../../shared/input.ts';
