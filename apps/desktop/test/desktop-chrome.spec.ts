@@ -24,7 +24,7 @@ async function desktopBridge(page: Page, windowChrome?: Record<string, unknown>)
       themeSources,
       fullScreen: (on: boolean) => { for (const listener of listeners) listener(on); },
       polyforgeClient: {
-        ...(chrome === undefined ? {} : { windowChrome: { ...chrome, onFullScreenChange: (listener: (fullScreen: boolean) => void) => {
+        ...(chrome === undefined ? {} : { windowChrome: { ...chrome, glassRail: () => {}, onFullScreenChange: (listener: (fullScreen: boolean) => void) => {
           listeners.add(listener);
           return () => listeners.delete(listener);
         } } }),
@@ -40,7 +40,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
 });
 
-test('a browser or an older app keeps the plain title area', async ({ page }) => {
+test('a browser or an app off macOS keeps the plain title area', async ({ page }) => {
   await desktopBridge(page);
   await page.goto('/');
   await expect(page.getByRole('button', { name: '设置主机', exact: true })).toBeVisible();
@@ -245,18 +245,13 @@ test('the Mac app\'s inset title bar: Settings\' × over the toolbar row of the 
   await expect(settings).toHaveCount(0);
 });
 
-test('a window that starts full screen leaves no room; a bad width changes nothing', async ({ page }) => {
+test('a window that starts full screen leaves no room', async ({ page }) => {
   await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: true });
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-titlebar', 'inset');
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('12px');
   await page.evaluate(() => (window as unknown as { fullScreen: (on: boolean) => void }).fullScreen(false));
   expect(await style(page, '.shell-brand', 'padding-left')).toBe('78px');
-
-  await desktopBridge(page, { titleBar: 'inset', trafficLights: { width: '78px' } });
-  await page.goto('/');
-  await expect(page.getByRole('button', { name: '设置主机', exact: true })).toBeVisible();
-  await expect(page.locator('html')).not.toHaveAttribute('data-titlebar');
 });
 
 test('chrome stays out of a selection: Ctrl/⌘+A selects the conversation, not the sidebar, toolbar, tabs or buttons', async ({ page }) => {

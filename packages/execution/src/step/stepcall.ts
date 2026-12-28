@@ -21,7 +21,7 @@ import type { StepHubContext, StepJob } from './types.ts';
 
 export type ProductionSteps = StepHubContext & { root: string; guard: Guard; hub: AihubClient };
 type Line = { kind: 'call' | 'result'; seq: number; at: string; round: number; step: string; verb: string;
-  args?: string; outcome?: string; error?: string; code?: string; call?: number; pending?: Op[] | null };
+  args?: string; outcome?: string; error?: string; code?: string; call?: number; pending?: Op[] };
 export type StepCall = {
   cell: ProductionSteps; j: StepJob; started: string; call: Line;
   grants: { verbs: string[]; attrs?: string[] }; previous: Op[]; pending?: Op[] | null;
@@ -56,7 +56,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
       return forwardMemoryRead(sc.cell, id, sc.j.project);
     }
     case 'remember': return stepRememberAs(sc.cell, sc.j, stepArgs(args, {
-      Type: 'string', Title: 'string', Content: 'string', Project: 'string', Tags: 'strings', work_item: 'string',
+      type: 'string', title: 'string', content: 'string', project: 'string', tags: 'strings', work_item: 'string',
     }) as StepRememberRequest);
     case 'env.deploy': return envVerb(sc, args);
     case 'note.add': case 'note.mark': case 'note.list': return noteVerb(sc, verb, args);
@@ -89,7 +89,8 @@ async function answered(sc: StepCall): Promise<unknown> {
     throw err;
   } finally {
     append(log(sc.j.capsuleDir), { kind: 'result', seq: call.seq + 1, call: call.seq, step: call.step, round: call.round, verb: call.verb,
-      at: new Date().toISOString(), outcome, error, code, pending: sc.pending });
+      at: new Date().toISOString(), outcome, error, code,
+      pending: sc.pending?.map(op => (op.value ? { ...op, value: { text: op.value.text } } : op)) });
   }
 }
 
@@ -160,12 +161,12 @@ export function productionSteps(cell: ProductionSteps): StepServices {
 
 async function recallVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepArgs(raw, { q: 'string', type: 'string', match: 'string', tags: 'strings', limit: 'int' }) as {
-    q?: string; type?: string; match?: string; tags?: string[] | null; limit?: number | bigint;
+    q?: string; type?: string; match?: string; tags?: string[] | null; limit?: number;
   };
   const q = new Map<string, string>([['q', a.q ?? '']]);
   if (a.type) q.set('type', a.type);
   if ((a.tags?.length ?? 0) > 0) q.set('tags', a.tags!.join(','));
-  if (BigInt(a.limit ?? 0) > 0n) q.set('limit', String(a.limit));
+  if ((a.limit ?? 0) > 0) q.set('limit', String(a.limit));
   if (a.match) q.set('match', a.match);
   return forwardMemorySearchQuery(sc.cell, q, sc.j.project, 'a step of ' + sc.j.wi);
 }

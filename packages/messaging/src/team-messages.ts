@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { isCount, messageImageLimits, messageImageTypes, object as record, type Principal } from '@polyforge/contract';
-import { matchesMime, PfRefusal, pfStatus, type Mime } from '@polyforge/contract/host';
+import { messageImageLimits, messageImageTypes, object as record, type Principal } from '@polyforge/contract';
+import { matchesMime, PfRefusal, pfStatus, type api, type Mime } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
 
@@ -24,7 +24,6 @@ const userId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 export const conversationId = /^conv_[A-Za-z0-9_]{1,123}$/;
 export const messageId = /^msg_[A-Za-z0-9_]{1,124}$/;
 const imageId = /^img_[A-Za-z0-9]{1,124}$/;
-const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
 const requestId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 const identityUnavailable = '无法核实团队消息账号。';
@@ -84,12 +83,6 @@ export function messageText(value: unknown): value is string {
   return bounded(value, textMaxBytes) && !!value.trim() && !value.includes('\0');
 }
 
-function createdAt(value: unknown): value is string {
-  if (!token(value, timestamp)) return false;
-  const date = new Date(value);
-  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
-}
-
 export type TeamHub = {
   who(target: Target): Promise<{ owner?: string }>;
   contacts(target: Target): Promise<unknown>;
@@ -126,40 +119,22 @@ function groupRefusal(result: unknown): PfError | undefined {
   })));
 }
 
-/** Undefined for a refusal or an answer of another shape. */
-function answer(result: unknown): Data | undefined {
-  return result instanceof Error ? undefined : record(result);
+/** Undefined for a refusal or an answer that is not JSON. */
+function answer<T = Data>(result: unknown): T | undefined {
+  return result instanceof Error ? undefined : record(result) as T | undefined;
 }
 
 /** A write whose outcome is unknown: it may have taken effect. */
 const unknownOutcome = new GoRawJSON(JSON.stringify({ ok: false, outcome: 'unknown' }));
 
-function projectMessage(raw: unknown, conv: string, owner: string, sender: (id: string) => boolean): Sequenced | undefined {
-  const row = record(raw);
-  if (!row || row.conversation_id !== conv || !token(row.id, messageId) || !bounded(row.text, textMaxBytes) || !row.text
-      || !token(row.sender_id, userId) || !sender(row.sender_id)
-      || typeof row.seq !== 'number' || !Number.isSafeInteger(row.seq) || row.seq < 1 || !createdAt(row.created_at)) return;
-  const message: Sequenced = {
+/** Undefined for one without an id or a time. */
+function projectMessage(row: api.Message, owner: string): Sequenced | undefined {
+  if (!row.id || !row.created_at) return;
+  return {
     id: row.id, text: row.text, createdAt: row.created_at, mine: row.sender_id === owner, seq: row.seq, from: row.sender_id,
+    ...(row.about_wi && { aboutWi: row.about_wi }), ...(row.reply_to && { replyTo: row.reply_to }), ...(row.ai_drafted && { aiDrafted: true }),
+    ...(row.images?.length && { images: row.images.map(({ id, mime, size, deleted }) => ({ id, mime, size, ...(deleted && { deleted }) })) }),
   };
-  if (bounded(row.about_wi, 200) && row.about_wi && !controls.test(row.about_wi)) message.aboutWi = row.about_wi;
-  if (row.reply_to !== undefined) {
-    if (!token(row.reply_to, messageId)) return;
-    message.replyTo = row.reply_to;
-  }
-  if (row.ai_drafted === true) message.aiDrafted = true;
-  const images = Array.isArray(row.images) ? row.images.flatMap((entry): MessageImage[] => {
-    const { id, mime, size, deleted } = record(entry) ?? {};
-    return token(id, imageId) && typeof mime === 'string' && isCount(size) ? [{ id, mime, size, ...(deleted === true && { deleted }) }] : [];
-  }) : [];
-  if (images.length) message.images = images;
-  return message;
-}
-
-/** Who may have written into a conversation: the two sides of a direct one; any user of a group, members who left included. */
-function senders(conversation: Listed | undefined, owner: string): (id: string) => boolean {
-  if (conversation?.kind === 'group') return () => true;
-  return id => id === owner || id === conversation?.peer;
 }
 
 function withoutSeq({ seq: _seq, from: _from, ...message }: Sequenced): Message {
@@ -182,34 +157,22 @@ async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Prom
   }));
 }
 
-/** Only one the owner is a member of. */
-function groupRow(row: Data, owner: string): Group | undefined {
-  const { members } = row;
-  const name = label(row.name);
-  if (row.kind !== 'group' || !token(row.id, conversationId) || !name || Buffer.byteLength(name) > groupNameBytes ||
-      !Array.isArray(members) || members.length > groupMaxMembers || !members.every(member => token(member, userId)) ||
-      new Set(members).size !== members.length || !members.includes(owner) || !token(row.created_by, userId)) return;
-  const { unread = 0 } = row;
-  if (!isCount(unread)) return;
-  const names = record(row.member_names);
+// An operator who is a Hub admin is listed conversations of others too: only the owner's own are shown.
+function groupRow(row: api.Conversation, owner: string): Group | undefined {
+  const members = row.members ?? [];
+  if (row.kind !== 'group' || !members.includes(owner)) return;
   const memberNames: Record<string, string> = {};
-  for (const member of members as string[]) {
-    const known = names && Object.hasOwn(names, member) ? label(names[member]) : '';
-    if (known) memberNames[member] = known;
+  for (const member of members) {
+    const name = row.member_names?.[member]?.trim();
+    if (name) memberNames[member] = name;
   }
-  return { id: row.id, kind: 'group', name, members: members as string[], memberNames, createdBy: row.created_by, unread };
+  return { id: row.id, kind: 'group', name: row.name?.trim() ?? '', members, memberNames, createdBy: row.created_by ?? '', unread: row.unread ?? 0 };
 }
 
-function directRow(row: Data, owner: string): Direct | undefined {
-  // The upstream listing may include non-member conversations when the operator is a Hub admin.
-  if (row.kind !== 'direct' || !token(row.id, conversationId)
-      || !Array.isArray(row.members) || row.members.length !== 2 || !row.members.includes(owner)) return;
-  const peer = row.members.find(member => member !== owner);
-  if (!token(peer, userId)) return;
-  const { unread = 0 } = row;
-  if (!isCount(unread)) return;
-  const names = record(row.member_names);
-  return { id: row.id, kind: 'direct', peer, name: names && Object.hasOwn(names, peer) ? label(names[peer]) : '', unread };
+function directRow(row: api.Conversation, owner: string): Direct | undefined {
+  const members = row.members ?? [], peer = members.find(member => member !== owner);
+  if (row.kind !== 'direct' || !peer || !members.includes(owner)) return;
+  return { id: row.id, kind: 'direct', peer, name: row.member_names?.[peer]?.trim() ?? '', unread: row.unread ?? 0 };
 }
 
 /** AIHub's own checks, made before it is asked. */
@@ -253,7 +216,7 @@ function validRead(input: Data): number {
 /** Distinct, and fewer than a group holds: its creator is in it. */
 function validMembers(members: unknown): members is string[] {
   return Array.isArray(members) && members.length >= 1 && members.length < groupMaxMembers &&
-    members.every(member => token(member, userId)) && new Set(members).size === members.length;
+    members.every(id => token(id, userId)) && new Set(members).size === members.length;
 }
 
 function validGroup(input: Data): { name: string; members: string[] } {
@@ -279,30 +242,16 @@ function createTeamCell(hub: TeamHub) {
 
   async function readContacts(target: Target, owner: string): Promise<Contact[] | undefined> {
     // the contacts are the members of the projects the Cell's mapping names
-    const raw = answer(await hub.contacts(target));
-    if (!Array.isArray(raw?.contacts)) return;
-    const contacts = new Map<string, Contact>();
-    for (const entry of raw.contacts) {
-      const row = record(entry);
-      if (!row || !token(row.id, userId) || row.id === owner || typeof row.display_name !== 'string' || contacts.has(row.id)) continue;
-      contacts.set(row.id, { id: row.id, name: label(row.display_name) });
-    }
-    return [...contacts.values()];
+    const raw = answer<api.ProjectMemberContacts>(await hub.contacts(target));
+    return raw && (raw.contacts ?? []).filter(({ id }) => id !== owner).map(({ id, display_name }) => ({ id, name: display_name.trim() }));
   }
 
   async function readConversations(target: Target, owner: string): Promise<Listed[] | undefined> {
-    const raw = answer(await hub.conversations(target));
-    if (!Array.isArray(raw?.conversations)) return;
-    const conversations = new Map<string, Listed>();
-    for (const entry of raw.conversations) {
-      const row = record(entry);
-      const conversation = row && (directRow(row, owner) ?? groupRow(row, owner));
-      if (!row || !conversation) continue;
-      if (conversations.has(conversation.id)) return;
-      const lastSeq = typeof row.last_seq === 'number' && Number.isSafeInteger(row.last_seq) && row.last_seq > 0 ? row.last_seq : 0;
-      conversations.set(conversation.id, { ...conversation, lastSeq });
-    }
-    return [...conversations.values()];
+    const raw = answer<{ conversations: api.Conversation[] | null }>(await hub.conversations(target));
+    return raw && (raw.conversations ?? []).flatMap((row): Listed[] => {
+      const conversation = directRow(row, owner) ?? groupRow(row, owner);
+      return conversation ? [{ ...conversation, lastSeq: row.last_seq }] : [];
+    });
   }
 
   async function listed(target: Target, id: string, verify: Verify) {
@@ -328,9 +277,8 @@ function createTeamCell(hub: TeamHub) {
     await eachLimited(stale, previewConcurrency, async conversation => {
       const result = await history(target, conversation.id, 1);
       if (conversation.kind === 'group' && gone(result)) dropped.add(conversation.id);
-      const raw = answer(result);
-      if (!Array.isArray(raw?.messages) || raw.messages.length !== 1) return;
-      const message = projectMessage(raw.messages[0], conversation.id, owner, senders(conversation, owner));
+      const newest = answer<api.MessagePage>(result)?.messages?.[0];
+      const message = newest && projectMessage(newest, owner);
       if (message) previews.set(conversation.id, preview(message));
     });
     for (const id of dropped) previews.delete(id);
@@ -350,14 +298,8 @@ function createTeamCell(hub: TeamHub) {
     const key = JSON.stringify([owner, names]);
     if (projectCache?.key === key && Date.now() - projectCache.at < projectsTtlMs) return projectCache.projects;
     const projects = await Promise.all(names.map(async (name): Promise<Project | undefined> => {
-      const raw = answer(await hub.project(target, name));
-      if (raw?.name !== name || !Array.isArray(raw.members)) return;
-      const members = new Set<string>();
-      for (const member of raw.members) {
-        const user = record(member)?.user_id;
-        if (token(user, userId) && user !== owner) members.add(user);
-      }
-      return { name, members: [...members] };
+      const raw = answer<api.Project>(await hub.project(target, name));
+      return raw && { name, members: (raw.members ?? []).flatMap(({ user_id }) => user_id === owner ? [] : [user_id]) };
     }));
     if (!projects.every(project => project !== undefined)) return;
     projectCache = { key, at: Date.now(), projects };
@@ -410,18 +352,11 @@ function createTeamCell(hub: TeamHub) {
       const result = await history(target, id, historyLimit);
       verify();
       if (conversation.kind === 'group' && gone(result)) dropGroup(id);
-      const raw = answer(result);
-      if (!Array.isArray(raw?.messages) || raw.messages.length > historyLimit) throw new PfError('HTTP-502', historyUnavailable);
-      const messages: Sequenced[] = [];
-      const ids = new Set<string>();
+      const raw = answer<api.MessagePage>(result);
+      if (!raw) throw new PfError('HTTP-502', historyUnavailable);
+      const messages = (raw.messages ?? []).flatMap(row => projectMessage(row, owner) ?? []);
       let newest: Sequenced | undefined;
-      for (const row of raw.messages) {
-        const message = projectMessage(row, id, owner, senders(conversation, owner));
-        if (!message || ids.has(message.id)) throw new PfError('HTTP-502', historyUnavailable);
-        ids.add(message.id);
-        messages.push(message);
-        if (!newest || message.seq > newest.seq) newest = message;
-      }
+      for (const message of messages) if (!newest || message.seq > newest.seq) newest = message;
       if (conversation.kind === 'group') {
         // A member who left the group is missing from member_names: fall back to the contacts, then to the id.
         const { memberNames } = conversation;
@@ -498,27 +433,18 @@ function createTeamCell(hub: TeamHub) {
         }
         // A refusal that wrote nothing: a group deleted or left elsewhere.
         if ('conversation' in input && gone(result)) dropGroup(input.conversation);
-        const raw = answer(result);
-        const id = raw?.conversation_id;
-        // The send receipt has no recipient field, so pin it to the known conversation: the group, or the direct one
-        // with the recipient (a new one when none is listed).
-        const pinned = 'to' in input
-          ? (!existing || existing.id === id) && !conversations?.some(c => c.id === id && !(c.kind === 'direct' && c.peer === input.to))
-          : existing?.id === id;
-        if (token(id, conversationId) && pinned) {
-          const message = projectMessage(raw, id, owner, sender => sender === owner);
-          if (message?.mine && message.text === text) {
-            if (input.replyTo && !message.replyTo) message.replyTo = input.replyTo;
-            if (message.seq > (previews.get(id)?.seq ?? 0)) previews.set(id, preview(message));
-            const sent = withoutSeq(message);
-            if (existing?.kind === 'group') {
-              sent.sender = owner;
-              sent.senderName = existing.memberNames[owner] ?? owner;
-            }
-            return { message: sent, conversationId: id };
+        const receipt = answer<api.Message>(result), message = receipt && projectMessage(receipt, owner);
+        if (message) {
+          const id = receipt.conversation_id;
+          if (message.seq > (previews.get(id)?.seq ?? 0)) previews.set(id, preview(message));
+          const sent = withoutSeq(message);
+          if (existing?.kind === 'group') {
+            sent.sender = owner;
+            sent.senderName = existing.memberNames[owner] ?? owner;
           }
+          return { message: sent, conversationId: id };
         }
-        // A timeout, a refusal or an unusable receipt cannot undo the upstream write.
+        // A timeout, a refusal or an unreadable receipt cannot undo the upstream write.
         throw new PfError('HTTP-502', sendUnknown, unknownOutcome);
       } finally {
         sends.delete(key);
@@ -547,9 +473,8 @@ function createTeamCell(hub: TeamHub) {
       if (input.members.includes(owner)) throw new PfError('HTTP-400', '群成员不需要包含自己。');
       const result = await hub.create(target, input);
       verify();
-      const value = answer(result);
-      const created = value ? groupRow(value, owner) : undefined;
-      if (created && created.createdBy === owner) return { conversation: created };
+      const value = answer<api.Conversation>(result), created = value && groupRow(value, owner);
+      if (created) return { conversation: created };
       throw groupRefusal(result) ?? new PfError('HTTP-502', createUnknown, unknownOutcome);
     },
 
@@ -571,8 +496,8 @@ function createTeamCell(hub: TeamHub) {
       const owner = await ownGroup(target, id, verify, '给群聊加人');
       const result = await hub.addMembers(target, id, members);
       verify();
-      const value = answer(result), group = value ? groupRow(value, owner) : undefined;
-      if (group?.id === id) return { conversation: group };
+      const value = answer<api.Conversation>(result), group = value && groupRow(value, owner);
+      if (group) return { conversation: group };
       throw groupRefusal(result) ?? new PfError('HTTP-502', membersUnknown, unknownOutcome);
     },
 

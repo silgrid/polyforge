@@ -18,7 +18,7 @@ pf recall --project P <query> [--any] [--type T] [--tags a,b] [--limit N] [--wri
 pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]
 ```
 
-The query is the positional argument (or `--q`); `--project` is REQUIRED
+The query is the positional argument; `--project` is REQUIRED
 (polyforge#113 — no default project exists). On a bound Cell it must be
 a project of the `[workspace]` mapping of the Cell the invocation routes
 to in `config.toml`: an unmapped project is refused locally,

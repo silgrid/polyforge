@@ -210,14 +210,14 @@ test('row policy applies before resource lookup, even when the handler would ans
   assert.throws(() => router.registerRoute('GET', '/missing', 'cell', echo('missing')), /undeclared/);
 });
 
-test('the answer helpers are Go writeJSON/writeErr/writeErrOf; the body bound is 32 MiB', T, () => {
+test('the answer helpers write one JSON line; the body bound is 32 MiB', T, () => {
   const j = answerJSON(201, '{"a":1}');
   assert.equal(j.status, 201);
   assert.deepEqual(j.headers, { 'content-type': 'application/json' });
   assert.equal(dec(j.body), '{"a":1}\n');
   const e = answerError('DAEMON-409', 'busy <now> & then');
   assert.equal(e.status, 409);
-  assert.equal(dec(e.body), '{"code":"DAEMON-409","detail":"busy \\u003cnow\\u003e \\u0026 then"}\n');
+  assert.equal(dec(e.body), '{"code":"DAEMON-409","detail":"busy <now> & then"}\n');
   assert.equal(answerError('DAEMON-400', '').status, 400);
   assert.equal(dec(answerError('DAEMON-400', '').body), '{"code":"DAEMON-400"}\n');
   assert.equal(answerErrorOf('a string').status, 500);

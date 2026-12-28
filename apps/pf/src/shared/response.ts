@@ -1,5 +1,6 @@
-import { cli, decode, encodeDocument, OrderedObject, parseOrdered } from '@polyforge/contract/host';
+import { cli, decode } from '@polyforge/contract/host';
 import type { RawJSON } from '@polyforge/execution';
+import { itemList } from '../render/management.ts';
 import { displayName } from './wi.ts';
 
 export function text(raw: Uint8Array | null | undefined): string {
@@ -17,16 +18,13 @@ export function decodeLoose<T>(read: (source: string) => T, raw: Uint8Array | nu
 }
 
 export function replyFields(source: string): Record<string, unknown> {
-  const doc = parseOrdered(source);
-  if (doc === null) return {};
-  if (!(doc instanceof OrderedObject)) throw new Error('expected a JSON object');
-  return Object.fromEntries(doc.entries.map(([key, value]) => [key.toLowerCase(), value]));
+  const doc: unknown = JSON.parse(source);
+  if (typeof doc !== 'object' || Array.isArray(doc)) throw new Error('expected a JSON object');
+  return { ...doc };
 }
 
 export function workItems(source: string): cli.WIView[] {
-  const items = replyFields(source).items ?? [];
-  if (!Array.isArray(items)) throw new Error('expected work items');
-  return items.map(item => decode(cli.WIView, encodeDocument(item)));
+  return decode(itemList(cli.WIView), source)?.items ?? [];
 }
 
 /** null when raw is not a JSON object. */

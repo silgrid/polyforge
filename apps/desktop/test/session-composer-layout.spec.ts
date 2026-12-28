@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/attachment-list.css, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/mobile-shell.ts
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/kit/AttachmentList.tsx, packages/ui/src/kit/image-attachments.ts, packages/ui/src/kit/attachment-list.css, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/kit/mobile-shell.ts
 // The desktop has the same composer as the phones (composer-layout.ts).
 import { expect, test } from '@playwright/test';
 import { checkComposer, checkTables, composerShots, openComposerSession } from './composer-layout.ts';
@@ -31,7 +31,8 @@ test('at 1280px the state sits above the composer box, the box holds only the te
 // A phone app is a phone even wider than the phone layout. The browser case is session-composer.spec.ts's.
 test('in the Android app turned sideways Enter breaks the line and continues the list; only 发送 sends', async ({ page, request }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+    value: Object.freeze({ platform: 'android', version: '0.1.0-test',
+      listHosts: async () => [], switchHost: async () => ({ ok: true }), openHostList() {}, onBack() { return () => {}; } }) }));
   await page.setViewportSize({ width: 844, height: 390 });
   const prompts: string[] = [];
   page.on('request', item => {

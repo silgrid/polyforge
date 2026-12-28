@@ -1,7 +1,6 @@
 # queue — list work items / show the ready queue
 
-Data-plane verb: the `pf` CLI talks HTTP direct to AIHub. The daemon is not
-involved.
+Data-plane verb (Transport below).
 
 ## Triggers
 
@@ -102,9 +101,8 @@ omitted content carries, which the marks below read in its place, so the
 table is the plain one — and `child_count`, the number of work items
 naming the row their parent (any status; a row with children is an
 epic). It filters the list mode only and is refused with
-`--ready`. polyforge's 292 work items are 5.3 MB as the full list and
-about 200 KB as summary rows (about 42 KB gzip-compressed on the wire);
-read a ticket's body with `pf file show`.
+`--ready`. Summary rows are far smaller than the full list, which carries
+every body; read a ticket's body with `pf file show`.
 
 **Pages (polyforge#286).** A list answer is one page: newest first by
 `created_at`, then `id`, at most `--limit` rows (omitted: the server's
@@ -134,7 +132,7 @@ server's raw page; the merged document's rows carry the marks below beside
 `content_facts`. The human table ends with `more work items: --after
 <cursor>` when a next page exists (`--project` / `--readable` only). Human mode: `N work item(s)` + a table
 (SLUG, PROJECT, STATUS, SESSION, PRIORITY, BUNDLE, GOAL). When a row in preparation waits for an
-unfinished blocker, a WAITING-FOR column (before GOAL) names it (`polyforge#164
+unfinished blocker, a WAITING-FOR column (before GOAL) names it (`demo#7
 (running)`; a failed or canceled blocker moves a ready row to
 `needs_owner` — `verbs/file.md`, Dependencies).
 
@@ -155,7 +153,7 @@ since}]}); it carries only this ticket's queue entries — never the holder,
 a token, a machine id or another ticket. An old reader that has no such
 field keeps its old shape. A bundle-bound parent waits
 for its children the same way: an entry with `via: "child"` renders as
-`polyforge#165 (child, running)` — the shape is `<slug> (child, <status>)`
+`demo#8 (child, running)` — the shape is `<slug> (child, <status>)`
 — and is released by the child's `done`, or by detaching it (`pf file edit
 <child> --parent ""`, `verbs/file.md`, Parents and children), never by `pf
 file dep rm`. Waiting rows never appear under `--ready`.
@@ -212,7 +210,7 @@ The CLI's terminal table truncates the GOAL column (60 runes), so read the
 rows with `pf --json queue --summary --limit N`: summary rows carry
 everything the presentation below needs — slug, status, priority, lane, the full GOAL and the
 needs-interaction marks — without each ticket's body, so the read stays
-small (polyforge's list is 5.3 MB in full, about 200 KB as summary rows).
+small.
 `--limit N` bounds each query; with `--project P` a non-empty
 `next_cursor` means more rows — read on with `--after <next_cursor>` (same
 flags) while the requested scope needs them; the merged form (no

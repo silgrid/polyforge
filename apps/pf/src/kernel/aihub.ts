@@ -10,15 +10,6 @@ import type { Verb } from './command.ts';
 const DATA_DIR = '/var/lib/polyforge/aihub';
 const DATA_DIR_USAGE = 'AIHub data directory';
 
-function defineAihubFlags(fs: FlagSet): void {
-  fs.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
-  fs.string('listen', ':8420', 'HTTP listen address');
-  fs.duration('git-janitor-period', 3_600_000, 'bare-repo gc/repack period');
-  fs.int('backup-keep', 3, 'how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)');
-  fs.duration('machines-stale-after', 300_000, 'machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)');
-  fs.bool('version', false, 'print version and exit');
-}
-
 function subcommandFlagSets(out: Writer): FlagSet[] {
   const init = new FlagSet('pf aihub init', out);
   init.string('data-dir', DATA_DIR, DATA_DIR_USAGE);
@@ -44,12 +35,9 @@ function subcommandFlagSets(out: Writer): FlagSet[] {
   return [init, migrate, snapshot, restore, check];
 }
 
-function aihubServerFlagsHelp(): string {
+function subcommandFlagsHelp(): string {
   let b = '';
   const out = { write: (c: string | Uint8Array) => (b += typeof c === 'string' ? c : Buffer.from(c).toString('utf8')) };
-  const fs = new FlagSet('pf aihub', out);
-  defineAihubFlags(fs);
-  fs.printDefaults();
   for (const sub of subcommandFlagSets(out)) {
     b += `\n${sub.name} flags:\n`;
     sub.printDefaults();
@@ -141,10 +129,22 @@ host's built-in AIHub runs it before it migrates or serves a store whose
 server did not stop cleanly.
 
 Flags:
+  -backup-keep int
+    \thow many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2) (default 3)
+  -data-dir string
+    \tAIHub data directory (default "/var/lib/polyforge/aihub")
+  -git-janitor-period duration
+    \tbare-repo gc/repack period (default 1h0m0s)
+  -listen string
+    \tHTTP listen address (default ":8420")
+  -machines-stale-after duration
+    \tmachines liveness threshold for the stale projection (default 5m = 5× heartbeat default) (default 5m0s)
+  -version
+    \tprint version and exit
 `;
 
 function aihubServerUsage(): string {
-  return aihubServerUsageText + aihubServerFlagsHelp();
+  return aihubServerUsageText + subcommandFlagsHelp();
 }
 
 /** Help only: bin/pf forwards `pf aihub` before the verb table is reached, so it runs only behind a global flag. */

@@ -1,12 +1,11 @@
 # followup — the follow-up ledger and its lifecycle
 
-Session procedure over one data-plane verb, `pf file followup` (direct to
-AIHub). It is the one source of the follow-up rules; `verbs/watch.md` and
+Session procedure over one data-plane verb, `pf file followup`. It is the one source of the follow-up rules; `verbs/watch.md` and
 `verbs/wrap.md` only point here. Step agents never run it: inside a step
 `pf file` is refused.
 
 A follow-up is an item a delivered work item leaves for later (its PR body's
-follow-up section, or its capsule's `artifacts/delivery.md`). The ledger keeps
+follow-up section, or its capsule's `artifacts/wrap.md`). The ledger keeps
 every such item durable and searchable across work items; it is an AIHub
 table, never a file in the workspace's `scratch/` (disposable, pruned by each
 category's retention).
@@ -65,8 +64,8 @@ butler ran `pf run wrap`. Skip this section and go to Present with
 closed by hand.
 
 1. Read the delivered source: the work item's PR body (its follow-up section)
-   or its capsule's `artifacts/delivery.md`. If the work item has no PR and no
-   delivery note, or neither source is reachable, say so and ask the human
+   or its capsule's `artifacts/wrap.md`. If the work item has no PR and no
+   wrap summary, or neither source is reachable, say so and ask the human
    where to read it; never assume the list is empty.
 2. If the source carries no follow-up list, say "no follow-ups" and stop —
    nothing is written.

@@ -1,26 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backOrder, closeLayers, keyboardInset, onPhone, shellPlatform, shellUserAgentTokens } from '@polyforge/ui/kit/browser';
+import { backOrder, closeLayers, keyboardInset, onPhone } from '@polyforge/ui/kit/browser';
 import type { BackLayer } from '@polyforge/ui/kit/browser';
-import type { ClientAppBridge } from '../src/shared/client-app-bridge.ts';
-
-const chrome = 'Mozilla/5.0 (Linux; Android 15; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/128.0.0.0 Mobile Safari/537.36';
-const webkit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
-
-test('a phone app is the bridge platform first, its user agent token only without one', () => {
-  assert.equal(shellPlatform({ platform: 'android' }, 'Mozilla/5.0'), 'android');
-  // Another app's WebView is no shell: ours appends its token.
-  assert.equal(shellPlatform(undefined, chrome), undefined);
-  assert.equal(shellPlatform(undefined, `${webkit} Mobile/15E148 Safari/604.1`), undefined);
-  assert.equal(shellPlatform(undefined, `${chrome} ${shellUserAgentTokens.android}0.1.0`), 'android');
-  // An iOS app's token, or another spelling of Android's, counts for nothing.
-  assert.equal(shellPlatform(undefined, `${webkit} Mobile/15E148 PolyforgeIOS/0.3.0 (12)`), undefined);
-  assert.equal(shellPlatform(undefined, `${chrome} Polyforgeandroid/0.1.0`), undefined);
-  // A bridge without a platform (the Mac app) falls back to the user agent; one naming a platform wins over it, and an
-  // unknown one is no phone app.
-  assert.equal(shellPlatform({}, 'Mozilla/5.0 (Macintosh) Electron/45'), undefined);
-  assert.equal(shellPlatform({ platform: 'windows' as ClientAppBridge['platform'] }, `${chrome} ${shellUserAgentTokens.android}0.1.0`), undefined);
-});
 
 test('back tries the drawer, the panel, a detail, the page, then the conversation; the latest layer of a rank first', () => {
   const calls: string[] = [];

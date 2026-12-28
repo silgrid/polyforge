@@ -3,7 +3,7 @@ import { fileNoteList } from '@polyforge/workitem';
 import type { CliContext } from '../../kernel/context.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
-import { printJSON } from '../../render/index.ts';
+import { noteLine, printJSON } from '../../render/index.ts';
 
 function renderList(cli: CliContext, l: api.RunNotesList): void {
   const notes = l.notes ?? [];
@@ -13,7 +13,7 @@ function renderList(cli: CliContext, l: api.RunNotesList): void {
   }
   for (const t of l.tickets ?? []) {
     cli.stdout.write(`${t.slug} [${t.status}] ${t.goal}\n`);
-    for (const n of notes) if (n.work_item_id === t.id) cli.stdout.write(`  ${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`);
+    for (const n of notes) if (n.work_item_id === t.id) cli.stdout.write('  ' + noteLine(n));
   }
 }
 

@@ -10,7 +10,7 @@ import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   ABORT_WORKSTATION, ADD_WORKSTATION, EDIT_WORKSTATION, FORCE_QUIT, IMPORT_OFFER, LOCAL_HOST, LOCAL_OP, MANAGE_WORKSTATION, OPEN_WORKSTATION,
-  QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED, WORKSTATIONS_REFRESH,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
 import { CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
@@ -49,7 +49,6 @@ import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
-import { LAUNCHER_WORKSTATIONS_REFRESH } from '../shared/native-remote-bridge.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -936,7 +935,7 @@ ipcMain.handle(WORKSTATIONS, async event => {
   probeStale();
   return launcherRows();
 });
-ipcMain.handle(LAUNCHER_WORKSTATIONS_REFRESH, async event => {
+ipcMain.handle(WORKSTATIONS_REFRESH, async event => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   await remotesLoaded;
   await Promise.all(remotes.list().map(probeHost));

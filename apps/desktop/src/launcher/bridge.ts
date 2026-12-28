@@ -4,8 +4,6 @@ import type { NativeRemoteBridge, NativeSetupSsh } from '../shared/native-remote
 export const NATIVE_SETUP = {
   identity: 'launcher:native-identity', connect: 'launcher:native-connect',
   action: 'launcher:native-action', close: 'launcher:native-close',
-  // Must equal LAUNCHER_NATIVE_CHECK in shared/native-remote-bridge.ts; not imported: a shared runtime module would join the
-  // two preload bundles into a chunk the sandboxed preload cannot load.
   check: 'launcher:native-check',
   checkProgress: 'launcher:native-check-progress',
 } as const;

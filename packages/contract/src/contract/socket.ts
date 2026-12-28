@@ -119,7 +119,7 @@ export interface SocketRegistrar {
   registerRoute(method: string, path: string, scope: Scope, handler: RouteHandler): void;
 }
 
-/** `json` is a gojson marshal output; the body ends in a newline, as json.Encoder writes it. */
+/** `json` is written JSON; the body ends in a newline. */
 export function answerJSON(status: number, json: string): EngineResponse {
   return { status, headers: { 'content-type': 'application/json' }, body: Buffer.from(json + '\n') };
 }

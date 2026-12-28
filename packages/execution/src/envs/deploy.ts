@@ -12,8 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument, type api } from '@polyforge/contract/host';
+import { ERROR_CODES, type api } from '@polyforge/contract/host';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
 import { CheckEnvAllowlist } from '@polyforge/hub/host';
@@ -496,8 +495,8 @@ async function recordEvidence(c: EnvsContext, wi: string, rec: DeployRecord): Pr
       const list = Array.isArray(had) ? [...had, entry].slice(-EnvDeployKeep) : [entry];
       await c.hub.writeAttrs(wi, {
         key: EnvDeployAttr,
-        value: new GoRawJSON(encodeDocument(list)),
-        if: { [EnvDeployAttr]: new GoRawJSON(encodeDocument(had ?? null)) },
+        value: list,
+        if: { [EnvDeployAttr]: had ?? null },
       });
       return `recorded on ${it.slug || wi} (attrs ${EnvDeployAttr})`;
     } catch (err) {

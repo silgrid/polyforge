@@ -4,25 +4,12 @@ import type {
 } from '../shared/client-app-bridge.ts';
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 
-const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'open', 'update', 'remove', 'signInAgain'] as const satisfies readonly (keyof ClientWorkstations)[];
-const remoteMembers = ['identity', 'targets', 'connect', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
-
-/** Any version, and a phone app's too, so each member is checked before use; a browser has none. */
+/** The desktop app's or the phone app's; a browser has none. */
 export function clientApp(): Partial<ClientAppBridge> | undefined {
   return (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 }
 
-/** Only when the Mac app offers all of it; undefined in an older app and a browser. */
-export function workstationsBridge(): ClientWorkstations | undefined {
-  const bridge = clientApp()?.workstations;
-  return bridge && members.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
-}
-
-/** Undefined in a browser. */
-export function remoteInstallBridge(): RemoteInstall | undefined {
-  const bridge = clientApp()?.remoteInstall;
-  return bridge && remoteMembers.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
-}
+export const remoteInstallBridge = (): RemoteInstall | undefined => clientApp()?.remoteInstall;
 
 /** Root and the app key only where the wizard did not choose otherwise. */
 export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
@@ -30,7 +17,7 @@ export function nativeSetupSsh(remote: RemoteInstall): NativeSetupSsh {
     identity: () => remote.identity(),
     close: id => remote.close(id),
     connect: input => remote.connect({ ...input, user: input.user ?? 'root', auth: input.auth ?? { method: 'key' } }),
-    onCheckProgress: listener => remote.onCheckProgress?.(listener) ?? (() => {}),
+    onCheckProgress: listener => remote.onCheckProgress(listener),
   };
 }
 
@@ -85,7 +72,7 @@ function subscribePending(listener: () => void) {
 
 /** Undefined without the bridge. */
 export function useClientWorkstations(): ClientHosts | undefined {
-  const [bridge] = useState(workstationsBridge);
+  const [bridge] = useState(() => clientApp()?.workstations);
   const [rows, setRows] = useState<readonly ClientWorkstation[]>();
   const { opening, signingIn } = useSyncExternalStore(subscribePending, () => pending);
 

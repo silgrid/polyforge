@@ -126,11 +126,11 @@ export function runTools(options: ToolOptions) {
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: [...await options.questions?.(wi) ?? []] };
       const length = () => JSON.stringify(show).length;
-      while (show.questions.length && length() > 4000) show.questions.pop();
       while (show.evidence.length && length() > 4000) show.evidence.shift();
       if (show.handoff && length() > 4000) show.handoff = undefined;
       for (const key of Object.keys(show.settings)) if (length() > 4000) delete show.settings[key];
       for (const key of Object.keys(show.heads)) if (length() > 4000) delete show.heads[key];
+      while (show.questions.length && length() > 4000) show.questions.pop();
       return show;
     },
     '/run/evidence': ({ wi, ...filter }: ToolInputs['/run/evidence']) => {

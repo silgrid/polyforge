@@ -1,16 +1,16 @@
 // A refusal travels as code, detail and extra; its message is "CODE: detail", or the bare detail when the code is
 // empty.
 
-/**
- * A JSON text kept as written: encoded compacted (and HTML-escaped when the encoder escapes HTML), never re-ordered.
- */
+/** A JSON text to embed; JSON.stringify writes the value it holds. */
 export class GoRawJSON {
   readonly text: string;
   constructor(text: string) {
     this.text = text;
   }
+  toJSON(): unknown {
+    return JSON.parse(this.text);
+  }
 }
-
 
 /** The code's numeric suffix when it is 400–599, else 500. */
 export function httpStatusOf(code: string): number {

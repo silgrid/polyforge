@@ -78,8 +78,6 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(tool(page, '文件')).toBeVisible();
   await expect(tool(page, '终端')).toBeVisible();
   await expect(tool(page, '运行态')).toBeVisible();
-  // An app without listHosts has no host switcher in the page: its own host list switches hosts.
-  await expect(page.getByRole('banner').locator('.shell-station-menu')).toHaveCount(0);
   // The top bar's buttons are 37 px, a 32 px target at least (mobile-chrome-height.spec.ts); approve and answer below
   // are 32 px pressed over 44, the composer's 停止 36.
   expect((await navButton(page).boundingBox())!.height).toBeGreaterThanOrEqual(32);

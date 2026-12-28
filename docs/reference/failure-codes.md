@@ -5,8 +5,8 @@ is interrupted and has to be recovered or re-claimed. The work-item
 state machine, session fencing and the full error-code registry
 (`CORE-*`, `MEM-*`, `AUTH-*`, `DAEMON-*`, `GIT-*`) live in the code
 (`internal/common/api/errors.go`) and the design docs' reference §6;
-this page carries the operator-facing meaning of the two recovery-path
-codes and the moves they ask for. The concepts (work item, claim,
+this page carries the operator-facing meaning of the codes below
+and the moves they ask for. The concepts (work item, claim,
 capsule) are defined on the [concepts page](../concepts.md).
 
 | Code | Meaning | Operator move |

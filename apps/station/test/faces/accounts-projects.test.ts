@@ -140,6 +140,18 @@ test('a project\'s detail: members with display name, type and role, and what th
   }
 });
 
+test('a member or a project with special characters in its name and a very long description are shown', async t => {
+  const named = '张三\u0085（工程部）', long = `第一行\n${'长'.repeat(3000)}`;
+  const f = await fixture(t, { cells: registryRows(['public', 'serving']), hubs: { public: hub('usr_zhang', {
+    users: users.map(user => user.id === 'usr_li' ? { ...user, display_name: named } : user),
+    projects: [...projects(), project('平台 组件', [['usr_zhang', 'writer']], { description: long })],
+  }) } });
+  const listed = (await f.get(api)).body.cells[0].projects.find((row: any) => row.name === '平台 组件');
+  assert.equal(listed.description, `第一行 ${'长'.repeat(1996)}`);
+  const { body } = await f.get(`${api}/detail?profile=public&project=polyforge`);
+  assert.equal(body.members[1].displayName, '张三 （工程部）');
+});
+
 test('creates a project whose creator is its maintainer; names and rights are checked, refusals worded', async t => {
   const f = await fixture(t, {
     cells: registryRows(['public', 'serving'], ['machine', 'serving']),

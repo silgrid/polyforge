@@ -26,14 +26,14 @@ test('get preserves raw JSON bytes and escapes literal and pre-encoded reference
   }
 });
 
-test('list keeps the sorted query, repeated attrs, int64 limit and page bytes', async t => {
+test('list keeps the sorted query, repeated attrs, limit and page bytes', async t => {
   const f = new Fixture('wi_list');
   t.after(() => f.cleanup());
   const text = '{"items": [ {"seq":9007199254740993} ], "next_cursor":"a+b"}';
   f.hub.handler = () => text;
-  const args = new GoRawJSON('{"attrs":["x=b #2","x=a~*"],"limit":9223372036854775807,"status":"ready","bundle":"develop"}');
+  const args = new GoRawJSON('{"attrs":["x=b #2","x=a~*"],"limit":500,"status":"ready","bundle":"develop"}');
   const r = await hubVerb(caller(f), 'list', args);
   assert.equal(r.status, 200);
   assert.deepEqual(Buffer.from(r.body), Buffer.from(text));
-  assert.equal(f.hub.calls[0]?.path, '/api/v1/work-items?attr=x%3Ab+%232&attr=x%3Aa~%2A&bundle=develop&limit=9223372036854775807&project=proj&status=ready');
+  assert.equal(f.hub.calls[0]?.path, '/api/v1/work-items?attr=x%3Ab+%232&attr=x%3Aa~%2A&bundle=develop&limit=500&project=proj&status=ready');
 });

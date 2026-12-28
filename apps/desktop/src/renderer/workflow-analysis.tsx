@@ -83,7 +83,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
   useEffect(() => {
     let active = true;
     if (!client) { setVersions([]); return; }
-    client.versions(lane).then(rows => { if (active) setVersions(Array.isArray(rows) ? rows : []); }, () => { if (active) setVersions([]); });
+    client.versions(lane).then(rows => { if (active) setVersions(rows); }, () => { if (active) setVersions([]); });
     return () => { active = false; };
   }, [client, lane]);
   const labelOf = (key: string) => versionKeyLabel(key, versions);

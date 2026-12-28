@@ -1,9 +1,8 @@
 import { diagnosticString as quoted } from '@polyforge/kernel';
-import { trimSpace } from '../request.ts';
 import { hubFields } from './hub-data.ts';
 import * as stepmem from '@polyforge/memory';
 import { byteText, GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument } from '@polyforge/contract/host';
+import { ERROR_CODES, trimSpace } from '@polyforge/contract/host';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/contract/host';
 import { answerError, answerErrorOf, answerJSON } from '@polyforge/contract/host';
@@ -66,7 +65,7 @@ export async function forwardMemoryRead(cell: StepHubContext, id: string, projec
     return fail(e);
   }
   const out = { meta: meta === null ? null : new GoRawJSON(byteText(meta)), content: byteText(body) };
-  return answerJSON(200, encodeDocument(out));
+  return answerJSON(200, JSON.stringify(out));
 }
 
 /** {} when raw is no JSON object; strict throws instead. */
@@ -81,18 +80,18 @@ function parseIDs(raw: Uint8Array | null, strict = false): { id?: string; projec
 }
 
 export interface StepRememberRequest {
-  Type?: string;
-  Title?: string;
-  Content?: string;
-  Project?: string;
-  Tags?: string[] | null;
+  type?: string;
+  title?: string;
+  content?: string;
+  project?: string;
+  tags?: string[] | null;
   work_item?: string;
 }
 
 
 /** The writer is the dispatch the token names; the caller cannot report one itself. */
 export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: StepRememberRequest): Promise<EngineResponse> {
-  const project = req.Project ?? '';
+  const project = req.project ?? '';
   const workItem = req.work_item ?? '';
   if (project !== '' && project !== j.project) {
     return answerError(ERROR_CODES.ErrDaemonForbidden, `a step of ${j.wi} writes to project ${quoted(j.project)} only (got ${quoted(project)})`);
@@ -100,19 +99,19 @@ export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: Step
   if (workItem !== '' && workItem !== j.wi && workItem !== j.slug) {
     return answerError(ERROR_CODES.ErrDaemonForbidden, `a step memory is attributed to its own work item ${j.wi} (got ${quoted(workItem)})`);
   }
-  const title = req.Title ?? '';
-  const content = req.Content ?? '';
-  const why = stepmem.check(req.Type ?? '', title, req.Tags ?? null, content);
+  const title = req.title ?? '';
+  const content = req.content ?? '';
+  const why = stepmem.check(req.type ?? '', title, req.tags ?? null, content);
   if (why !== '') return answerError(ERROR_CODES.ErrMemBadInput, why);
   const model = j.model;
   const body = {
     project: j.project,
     work_item_id: j.wi,
-    type: req.Type ?? '',
+    type: req.type ?? '',
     visibility: 'project',
     title: trimSpace(title),
     content,
-    tags: req.Tags ?? null,
+    tags: req.tags ?? null,
     // keyed by work item and step, not dispatch: a wrap step dispatched again — retried, restarted, re-claimed on
     // another machine — answers the summary its first dispatch stored instead of storing a second
     idempotency_key: stepmem.idempotencyKey(j.wi, j.step, 0),

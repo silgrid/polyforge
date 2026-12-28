@@ -43,7 +43,7 @@ test('the bin/pf step verb answers the same with and without NODE_COMPILE_CACHE'
     assert.equal(st.seen.length, 3);
     for (const req of st.seen) {
       assert.equal(req.path, '/step/handoff');
-      assert.equal(req.body, '{"body":"body\\n","status":"done"}');
+      assert.equal(req.body, '{"status":"done","body":"body\\n"}');
       assert.equal(req.headers.authorization, 'Bearer pfst_x');
     }
     rmSync(cwd, { recursive: true, force: true });

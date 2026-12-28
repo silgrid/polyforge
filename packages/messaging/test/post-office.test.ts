@@ -754,6 +754,19 @@ test("a ticket being set up here has no butler to write to yet: a letter goes ov
   assert.deepEqual([two.texts(BUTLER), waiting()], [['同一台主机写的', '别处写的'], []]);
 });
 
+test("a ticket of the host's own AIHub being set up here: the letter is refused for now, never asked of another AIHub", async t => {
+  const own = new FakeAihub(), red = new FakeAihub();
+  for (const hub of [own, red]) hub.machines.set('m-one', 'usr_1');
+  const one = host(t, { sessions: { [A]: { projects: ['blue', 'red'] } } });
+  one.tickets.set('wi_1', 'claimed');
+  one.office.attach('blue', own.line('m-one', () => 2, true));
+  const send = () => one.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '在吗' });
+  await assert.rejects(send(), refused('CORE-409', /^票刚领到，还在准备，稍后再写。$/));
+  one.office.attach('red', red.line('m-one'));
+  await assert.rejects(send(), refused('CORE-409', /^票刚领到，还在准备，稍后再写。$/));
+  assert.equal(red.posts.length, 0);
+});
+
 test("a finished ticket's butler takes no letter, here or elsewhere; a running one's answer comes back", async t => {
   const { hub, one, two, turn } = pair(t);
   one.tickets.set('wi_1', 'ended');

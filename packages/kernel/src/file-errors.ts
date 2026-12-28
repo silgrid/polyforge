@@ -28,9 +28,13 @@ export function codeOf(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
 
-export function fileError(op: string, path: string, cause: unknown): Error {
-  const code = op === 'rename' && codeOf(cause) === 'EISDIR' ? 'EEXIST' : codeOf(cause);
+/** What went wrong, without the system call and the path node's message carries. */
+export function fileErrorText(cause: unknown): string {
   const errno = (cause as NodeJS.ErrnoException | null)?.errno;
-  const detail = (code && wording[code]) ?? (errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(cause));
-  return Object.assign(new Error(`${op} ${path}: ${detail}`, { cause }), { code });
+  return wording[codeOf(cause) ?? ''] ?? (errno && errno < 0 ? getSystemErrorMessage(errno) : errorText(cause));
+}
+
+export function fileError(op: string, path: string, cause: unknown): Error {
+  const shown = op === 'rename' && codeOf(cause) === 'EISDIR' ? { code: 'EEXIST' } : cause;
+  return Object.assign(new Error(`${op} ${path}: ${fileErrorText(shown)}`, { cause }), { code: codeOf(shown) });
 }

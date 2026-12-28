@@ -110,7 +110,7 @@ export { workspaceKey, directoryKey, deletedKey, deskTools, phoneTools, panelLab
 
 export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
-  // The Mac app's hosts; a browser and an older app have none and sign in with the host password.
+  // The Mac app's hosts; a browser has none and signs in with the host password.
   const hosts = useClientWorkstations();
   // None in a browser, a Mac app or an older phone app, which switches hosts in its own host list only.
   const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);

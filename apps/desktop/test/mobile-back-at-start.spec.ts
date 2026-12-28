@@ -11,7 +11,7 @@ declare global {
 test('the page registers onBack when its script starts, before its first screen and without any data', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      platform: 'android', version: '0.1.0-test',
+      platform: 'android', version: '0.1.0-test', listHosts: async () => [], switchHost: async () => ({ ok: true }), openHostList() {},
       onBack() {
         const root = document.getElementById('root');
         window.__pfBackAt = { boot: document.documentElement.dataset.pfBoot ?? null, rootChildren: root?.childElementCount ?? -1,

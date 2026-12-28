@@ -1,6 +1,5 @@
 // The host's paired phones through its device routes (packages/identity/src/devices.ts).
-import { HostError, hostJson } from '../../kit/host-login.ts';
-import { object } from '@polyforge/contract';
+import { hostJson } from '../../kit/host-login.ts';
 
 export type PairedDevice = {
   id: string;
@@ -25,30 +24,10 @@ export type Pairing = {
 
 export const devicesPath = '/api/devices';
 
-const time = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
-
-/** A host without the route answers 404. */
-export async function readDevices(signal?: AbortSignal): Promise<DeviceList> {
-  const body = await hostJson(devicesPath, { signal });
-  if (!Array.isArray(body.devices)) throw new HostError('主机返回了无法识别的设备列表。');
-  const devices = body.devices.flatMap((value): PairedDevice[] => {
-    const row = object(value);
-    if (!row || typeof row.id !== 'string' || typeof row.name !== 'string') return [];
-    return [{ id: row.id, name: row.name, platform: typeof row.platform === 'string' ? row.platform : '', createdAt: time(row.createdAt),
-      lastSeenAt: time(row.lastSeenAt), origin: typeof row.origin === 'string' ? row.origin : '', current: row.current === true }];
-  });
-  return { devices, max: typeof body.max === 'number' ? body.max : 32, canPair: body.canPair === true };
-}
+export const readDevices = async (signal?: AbortSignal) => await hostJson(devicesPath, { signal }) as DeviceList;
 
 /** This page's previous ticket stops working. */
-export async function createPairing(): Promise<Pairing> {
-  const body = await hostJson(`${devicesPath}/pairing`, { method: 'POST', body: {} });
-  if (typeof body.url !== 'string' || typeof body.origin !== 'string' || !/#v1\.[A-Za-z0-9_-]{43}(?:\.[A-Za-z0-9_-]{43})?$/.test(body.url)) {
-    throw new HostError('主机返回了无法识别的配对码。');
-  }
-  return { url: body.url, origin: body.origin, expiresAt: time(body.expiresAt), expiresIn: typeof body.expiresIn === 'number' ? body.expiresIn : 300,
-    cleartext: body.cleartext === true };
-}
+export const createPairing = async () => await hostJson(`${devicesPath}/pairing`, { method: 'POST', body: {} }) as Pairing;
 
 /** Drops this page's ticket (closing the panel); best effort. */
 export const cancelPairing = () => hostJson(`${devicesPath}/pairing`, { method: 'DELETE' }).then(() => undefined, () => undefined);

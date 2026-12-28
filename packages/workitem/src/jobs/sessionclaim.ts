@@ -9,8 +9,8 @@ import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { sessionLane } from '@polyforge/contract';
-import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '@polyforge/contract/host';
-import { at as crashAt, asPfError, diagnosticString, errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
+import { ERROR_CODES, runnotes, wistatus, type api } from '@polyforge/contract/host';
+import { at as crashAt, asPfError, diagnosticString, errorText, PfError, writeAsync } from '@polyforge/kernel';
 import { errorReason, moveToReady } from '../verbs/file/ops.ts';
 
 export const SessionClaimsFile = 'session-claims.json';
@@ -167,7 +167,7 @@ export class SessionClaims {
 
   #mark(c: SessionClaim): void {
     const value = { step: sessionLane, since: stamp(this.#now()), machine: this.#o.machineID() };
-    void this.#o.hub.writeAttrs(c.work_item_id, { key: wistatus.CurrentStepKey, value: new GoRawJSON(encodeDocument(value)) } as api.AttrsWriteRequest)
+    void this.#o.hub.writeAttrs(c.work_item_id, { key: wistatus.CurrentStepKey, value })
       .catch((err: unknown) => this.#o.log(`daemon: session claim ${c.slug || c.work_item_id}: the current step was not marked at the hub (best effort): ${errorText(err)}`));
   }
 

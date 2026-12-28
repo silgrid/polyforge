@@ -108,7 +108,7 @@ function convert(s: Json, goType: string, inline: LayoutField[] | undefined, ctx
       return ptr(['boolean', 'go.bool']);
     case 'integer':
       if (s.description === 'time.Duration: nanoseconds') return ptr(['number', 'go.duration']);
-      return ptr(['number', /^uint/.test(goLeaf(goType)) ? 'go.uint' : 'go.int']);
+      return ptr(['number', 'go.int']);
     case 'number':
       if (goLeaf(goType) === 'float32') throw new Error(`${path}: float32 is not supported (the encoder writes float64)`);
       return ptr(['number', 'go.float64']);

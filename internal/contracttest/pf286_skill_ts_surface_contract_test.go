@@ -103,8 +103,8 @@ func TestSkillCommandsAreTSVerbs(t *testing.T) {
 func TestSkillRoutesTheReplacementPaths(t *testing.T) {
 	skill := w68Flat(t, "skills/polyforge/SKILL.md")
 	for _, want := range []string{
-		// a status read, then a snapshot per work item
-		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf watch --host`, then `pf watch <wi> --once` for each work item it shows waiting) |",
+		// the ticket list, then the question of the one that waits: the host's job list leaves a waiting run out
+		"| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (「What needs the human」: `pf queue --status`, one status at a time, then `pf run show <wi>`) |",
 		// the session's own sub-agent, never a pf task
 		"a read-only errand runs in the session's own sub-agent",
 		// the host page, never the CLI or the agent

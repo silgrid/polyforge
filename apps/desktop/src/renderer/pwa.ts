@@ -1,10 +1,7 @@
 // The host page as an installable web app: a phone browser signs in through PairLanding.tsx and adds the page to its Home
 // Screen (InstallGuide.tsx). The host serves the service worker (station/src/app-worker.ts).
-import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
-import { phoneShell } from '@polyforge/ui/kit/browser';
+import { clientApp } from './client-workstations.ts';
 import type { Theme } from '@polyforge/ui/kit/theme';
-
-const bridge = () => (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
 
 /** iOS's Home Screen web app (navigator.standalone) or display-mode standalone. */
 export function standalone(win: Window = window): boolean {
@@ -17,8 +14,8 @@ export function appleMobile(userAgent: string, touchPoints = 0): boolean {
   return /\b(iPhone|iPad|iPod)\b/.test(userAgent) || (/\bMacintosh\b/.test(userAgent) && touchPoints > 1);
 }
 
-/** Never an installed web app, and it registers no worker. Read after installMobileShell. */
-export const inAppShell = () => bridge() !== undefined || phoneShell() !== undefined;
+/** Never an installed web app, and it registers no worker. */
+export const inAppShell = () => clientApp() !== undefined;
 
 /** The device list's name for this browser: 「iPhone · Safari」, 「Android · Chrome」. At most 64 characters (devices.ts). */
 export function browserDeviceName(userAgent: string, touchPoints = 0, installed = false): string {

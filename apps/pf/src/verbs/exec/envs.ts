@@ -8,7 +8,8 @@ import { ExitStatus } from '../../kernel/command.ts';
 import { readOneLine, readSecretLine, termiosOK } from '../../kernel/tty.ts';
 import { readStdin } from '../../shared/input.ts';
 import { stationClient } from '@polyforge/execution';
-import { finish } from '../../render/index.ts';
+import { deployText, finish } from '../../render/index.ts';
+import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 
 export const envsUsage =
   'pf ops envs [list] [--project <p>]                 # the environments the project\'s repositories declare (.polyforge/envs/) and which of their variables and credentials this host holds\n' +
@@ -80,26 +81,23 @@ function readCredential(cli: CliContext): string {
 
 /** args: what follows `envs`. */
 export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
-  const flags: Record<string, string> = { project: '', commit: '', wi: '' };
-  const pos: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i]!;
-    const m = /^--?(project|commit|wi)(?:=(.*))?$/.exec(a);
-    if (m === null) {
-      pos.push(a);
-      continue;
-    }
-    const v = m[2] ?? args[++i] ?? '';
-    if (v === '') throw new Error(`ops envs: --${m[1]} needs a value`);
-    flags[m[1]!] = v;
-  }
-  const project = flags.project!;
+  const f = subFlags(cli, 'ops envs');
+  const projectFlag = f.string('project', '', 'the project (default: the mapped one)');
+  const commit = f.string('commit', '', 'deploy: the commit (default: the default branch\'s head)');
+  const wi = f.string('wi', '', 'deploy: the work item the outcome is recorded on');
+  // the empty word gives a last flag without a value an empty one, refused below with this verb's own words
+  const pos = parseCommandArgs(f, [...args, '']);
+  if (pos.at(-1) === '') pos.pop();
+  f.visit(({ name }) => {
+    if (f.text(name) === '') throw new Error(`ops envs: --${name} needs a value`);
+  });
+  const project = projectFlag.value;
   cli.bindProject(project);
-  if (flags.wi) cli.bindRef(flags.wi);
+  if (wi.value) cli.bindRef(wi.value);
   const action = pos[0] ?? 'list';
   const engine = action === 'deploy' ? await cli.engine(DeployTimeoutMs) : await cli.engine();
   const only = (what: string, ...names: string[]): void => {
-    for (const n of names) if (flags[n] !== '') throw new Error(`ops envs ${what}: takes no --${n}`);
+    for (const n of names) if (f.changed(n)) throw new Error(`ops envs ${what}: takes no --${n}`);
   };
   switch (action) {
     case 'list': {
@@ -140,17 +138,10 @@ export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
     }
     case 'deploy': {
       if (pos.length !== 2) throw new Error('ops envs deploy: name one environment');
-      const body = { env: pos[1]!, ...(project !== '' ? { project } : {}), ...(flags.commit !== '' ? { commit: flags.commit } : {}), ...(flags.wi !== '' ? { wi: flags.wi } : {}) };
+      const body = { env: pos[1]!, ...(project !== '' ? { project } : {}), ...(commit.value !== '' ? { commit: commit.value } : {}), ...(wi.value !== '' ? { wi: wi.value } : {}) };
       const raw = await stationClient(engine)(routes.postOpsEnvsDeploy, { body });
       const v = text(raw) as { record: Last & { env: string; project: string }; log_tail: string; evidence: string };
-      finish(cli, raw, () => {
-        const r = v.record;
-        let b = `env ${r.env} (${r.project}) at ${r.commit.slice(0, 12)}: ${r.result}${r.detail ? ': ' + r.detail : ''}\n`;
-        if (v.evidence !== '') b += `evidence ${v.evidence}\n`;
-        b += `log: ${r.log}\n`;
-        if (v.log_tail !== '') b += `--- output (tail, redacted)\n${v.log_tail}${v.log_tail.endsWith('\n') ? '' : '\n'}`;
-        cli.stdout.write(b);
-      });
+      finish(cli, raw, () => cli.stdout.write(deployText({ ...v.record, of: v.record.project, evidence: v.evidence, log_tail: v.log_tail })));
       if (v.record.result !== 'ok') throw new ExitStatus(1);
       return;
     }

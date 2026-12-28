@@ -1,4 +1,4 @@
-import { trimSpace } from '../request.ts';
+import { trimSpace } from '@polyforge/contract/host';
 import type { LaneHeader } from '@polyforge/contract';
 import type { ChangeScope } from '../../../contract/index.ts';
 

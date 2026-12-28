@@ -1,5 +1,6 @@
 // Replays conformance/tables/aihubclient-vectors.json, written by the frozen Go client (conformance/go/aihubcall): the
-// same calls must put the same bytes on the wire and make the same results of the same canned answers.
+// same calls must send the same requests and make the same results of the same canned answers. JSON compares by value,
+// and a signature is checked over the bytes received.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,24 +9,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { GoRawJSON } from '@polyforge/kernel';
-import { compact } from '@polyforge/contract/host';
-import { listValues, objectFields } from '../src/aihub/fields.ts';
 import { httpHub } from '../../../test/ts/http-hub.mts';
 import { AihubClient, AihubError, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
-import { createPublicKey, verify as edVerify } from 'node:crypto';
+import { createPublicKey, verify as edVerify, type KeyObject } from 'node:crypto';
 import { invoke, type Call } from '../../../conformance/aihub-invoke.mts';
 import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
 
-const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');
-const file = JSON.parse(vectorText);
-// each argument's exact text: JSON.parse rewrites number literals (2.5e3, -0.0)
-const rawCalls = listValues(objectFields(vectorText.trim()).vectors)!.map(vector =>
-  listValues(objectFields(vector).calls)!.map(call => {
-    const fields = objectFields(call);
-    return { call: JSON.parse(fields.call!), args: listValues(fields.args)?.map(raw => new GoRawJSON(raw)) ?? null };
-  }));
+const file = JSON.parse(readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8'));
 
 type Pair = [string, string];
 interface Body {
@@ -49,6 +40,24 @@ const bodyOf = (b: Buffer): Body => {
   const s = b.toString('utf8');
   return Buffer.from(s).equals(b) ? { text: s } : { b64: b.toString('base64') };
 };
+
+/** A JSON text by its value (-0 is 0); any other body as it is. */
+const valueOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text, (_, v) => (v === 0 ? 0 : v));
+  } catch {
+    return text;
+  }
+};
+const bodyValue = (b: Body | null) => (b?.text === undefined ? b : valueOf(b.text));
+/** The two headers that follow the body's spelling count as present only. */
+const byValue = (r: Recorded) => ({
+  ...r, body: bodyValue(r.body), headers: r.headers.map(([k, v]) => [k, k === 'x-pf-signature' || k === 'content-length' ? '' : v]),
+});
+const resultByValue = (r: any) => (typeof r.ok?.json === 'string' ? { ok: { json: valueOf(r.ok.json) } } : r);
+
+const publicKey = (key: KeyObject): KeyObject =>
+  createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), publicKeyRaw(key)]), format: 'der', type: 'spki' });
 
 const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
 
@@ -181,29 +190,38 @@ const cap = new Capture();
 test.before(() => cap.listen());
 test.after(() => cap.close());
 
-test('aihub client: every Go vector — same requests on the wire, same results', async () => {
+test('aihub client: every Go vector — same requests, same results', async () => {
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
   const bad: string[] = [];
-  for (const [vi, v] of (file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]).entries()) {
+  let signed = 0;
+  for (const v of file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]) {
     cap.queue = [...(v.responses ?? [])];
     cap.got = [];
     const c = client(v.client, cap.origin, v.requests);
     const results = [];
-    assert.equal(rawCalls[vi]!.length, v.calls.length);
-    for (const call of rawCalls[vi]!) results.push(await invoke(c, call));
+    for (const call of v.calls) results.push(await invoke(c, call));
+    for (const r of cap.got) {
+      const header = Object.fromEntries(r.headers);
+      if (header['x-pf-signature'] === undefined) continue;
+      signed++;
+      const msg = canonical(r.method, pathBytes(r.uri.split('?')[0]!), bytesOf(r.body), BigInt(header['x-pf-timestamp']!), header['x-pf-machine-id']!, header['x-pf-nonce']!);
+      const key = publicKey(privateKeyFromSeed(Buffer.from(v.client.seed_hex!, 'hex')));
+      if (!edVerify(null, msg, key, Buffer.from(header['x-pf-signature'], 'hex'))) bad.push(`${v.name}: the signature is not over the body received`);
+    }
     try {
-      assert.deepEqual(cap.got, v.requests);
+      assert.deepEqual(cap.got.map(byValue), v.requests.map(byValue));
     } catch (e) {
       bad.push(`${v.name}: requests\n${(e as Error).message}`);
     }
     try {
-      assert.deepEqual(results, v.results);
+      assert.deepEqual(results.map(resultByValue), v.results.map(resultByValue));
     } catch (e) {
       bad.push(`${v.name}: results\n${(e as Error).message}`);
     }
     if (cap.queue.length) bad.push(`${v.name}: ${cap.queue.length} canned responses left over`);
   }
   assert.equal(bad.length, 0, bad.join('\n\n'));
+  assert.ok(signed > 0);
 });
 
 test('aihub client: listMessages keeps bigint cursors exact', async () => {
@@ -245,18 +263,18 @@ test('aihub client: the lease journal writes and reads as Go’s', async () => {
         }
         const what = `${v.name}: ${op.op} ${op.id || op.entry?.request_id || ''}`;
         assert.equal(err, op.err, `${what}: error`);
-        assert.deepEqual(existsSync(path) ? bodyOf(readFileSync(path)) : null, op.after, `${what}: file`);
+        assert.deepEqual(existsSync(path) ? bodyValue(bodyOf(readFileSync(path))) : null, bodyValue(op.after), `${what}: file`);
         if (existsSync(path) && op.op === 'add' && !op.err) assert.equal(statSync(path).mode & 0o777, 0o600, `${what}: mode`);
         // Go answers nil for no file and an empty slice for "[]"; no caller reads the difference, so both compare as []
         let entries: string;
         try {
-          entries = compact(JSON.stringify((await j.entries()).map(e => ({
+          entries = JSON.stringify((await j.entries()).map(e => ({
             request_id: e.request_id ?? '', kind: e.kind ?? '', key: e.key ?? '', work_item: e.work_item ?? '', cycle: e.cycle || undefined,
-          }))));
+          })));
         } catch {
           entries = 'error';
         }
-        assert.equal(entries, op.entries === 'null' ? '[]' : op.entries, `${what}: entries`);
+        assert.deepEqual(valueOf(entries), op.entries === 'null' ? [] : valueOf(op.entries), `${what}: entries`);
       }
     }
   } finally {
@@ -364,7 +382,7 @@ test('aihub client: two identical signed requests in one second carry their own 
   await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
   await c.forward('POST', '/api/v1/work-items?x=1', Buffer.from('{"goal":"same"}'), 'application/json', { sign: true });
   assert.equal(sent.length, 4);
-  const pub = createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), publicKeyRaw(key)]), format: 'der', type: 'spki' });
+  const pub = publicKey(key);
   for (const r of sent) {
     assert.equal(r.headers.get('x-pf-timestamp'), '1764800000');
     const nonce = r.headers.get('x-pf-nonce') ?? '';

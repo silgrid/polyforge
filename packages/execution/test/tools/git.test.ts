@@ -13,7 +13,7 @@ function forge() {
     async inspect() { return { published, merged, head: published }; },
     async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
     async merge({ head }) { merges++; merged = head; return { commit: head }; },
-    async record() {}, async clean() {},
+    async record() {}, async clean() {}, async mark() {},
   };
   return { service, merges: () => merges, titles };
 }

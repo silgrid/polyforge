@@ -94,10 +94,10 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   assert.equal(out.err?.message, `${r.options.piBin} failed: exit status 3: boom`);
   r = runner({ piBin: '/nonexistent/E8-pi' });
   out = await r.run(never, await piSpec(t, 100));
-  assert.equal(out.err?.message, 'start /nonexistent/E8-pi: fork/exec /nonexistent/E8-pi: no such file or directory');
+  assert.equal(out.err?.message, 'cannot start /nonexistent/E8-pi: no such file or directory');
   r = runner({ piBin: 'E8-no-such-pi' });
   out = await r.run(never, await piSpec(t, 100));
-  assert.equal(out.err?.message, 'start E8-no-such-pi: exec: "E8-no-such-pi": executable file not found in $PATH');
+  assert.equal(out.err?.message, 'cannot start E8-no-such-pi: not found on PATH');
   out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'codex', model: 'm', effort: '' } });
   assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
 });

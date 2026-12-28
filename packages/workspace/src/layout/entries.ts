@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { getSystemErrorMessage } from 'node:util';
-import { byteText } from '@polyforge/kernel';
+import { byteText, codeOf, fileError as layoutError } from '@polyforge/kernel';
+
+export { codeOf, layoutError };
 
 // Directory names and the unmanaged part of notes may contain non-UTF-8 bytes.
 export function diskBytes(text: string): Buffer {
@@ -10,15 +11,7 @@ export function diskBytes(text: string): Buffer {
     i % 2 ? Buffer.from([part.charCodeAt(0) & 255]) : Buffer.from(part)));
 }
 
-export const codeOf = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? '';
 export const missing = (e: unknown) => codeOf(e) === 'ENOENT';
-
-export function layoutError(action: string, path: string, cause: unknown) {
-  const { code, errno, message } = cause as NodeJS.ErrnoException;
-  const words: Record<string, string> = { EEXIST: 'file exists', EISDIR: 'is a directory', ELOOP: 'too many levels of symbolic links', ENAMETOOLONG: 'file name too long', EIO: 'input/output error' };
-  const detail = words[code ?? ''] ?? (errno && errno < 0 ? getSystemErrorMessage(errno) : message);
-  return Object.assign(new Error(`${action} ${path}: ${detail}`, { cause }), { code });
-}
 
 export function layoutEntries(path: string) {
   try {

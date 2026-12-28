@@ -8,15 +8,6 @@ const rows: AppHost[] = [
   { id: 'bbbbbbbbbbbbbbbb', name: 'pf.tail1.ts.net', origin: 'https://pf.tail1.ts.net', current: false, status: 'offline', detail: '连不上主机（超时）。' },
 ];
 
-test('a browser, a Mac app and an older phone app offer no phone host switcher', () => {
-  assert.equal(phoneHosts({}), undefined);
-  // The Mac app's bridge has workstations instead.
-  assert.equal(phoneHosts({ workstations: {} } as never), undefined);
-  // All three or none: an app with only part of them is treated as older.
-  assert.equal(phoneHosts({ listHosts: async () => rows }), undefined);
-  assert.equal(phoneHosts({ listHosts: async () => rows, switchHost: async () => ({ ok: true }) }), undefined);
-});
-
 test('a phone app\'s list, switch and host list go to the app as they are', async () => {
   const calls: string[] = [];
   let answer: AppHostSwitchResult = { ok: true };
@@ -25,7 +16,7 @@ test('a phone app\'s list, switch and host list go to the app as they are', asyn
     switchHost: async (id: string) => { calls.push(`switch ${id}`); return answer; },
     openHostList: () => { calls.push('open list'); },
   };
-  const hosts = phoneHosts(bridge)!;
+  const hosts = phoneHosts(bridge);
   assert.deepEqual(await hosts.list(), rows);
   assert.deepEqual(await hosts.switchTo('aaaaaaaaaaaaaaaa'), { ok: true });
   answer = { ok: false, code: 'unreachable', message: '连不上主机（连接被拒绝）。请检查网络，或确认主机正在运行。' };

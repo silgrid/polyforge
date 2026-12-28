@@ -14,7 +14,7 @@ import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 const t = new Temps();
 const saved = { ...seams };
 beforeEach(() => {
-  seams.identityEnv = ['GIT_CONFIG_NOSYSTEM=1'];
+  seams.identityEnv = { GIT_CONFIG_NOSYSTEM: '1' };
 });
 afterEach(async () => {
   Object.assign(seams, saved);
@@ -102,5 +102,5 @@ test('the row skips without HOME and warns when git does not run', T, async () =
   assert.deepEqual(await gitIdentityCheck(run({ env: { PATH: process.env.PATH ?? '' } })), ['skip', 'not run: HOME is not set (git reads the default identity from ~/.gitconfig)']);
   const [status, detail] = await gitIdentityCheck(run({ env: { HOME: t.dir('gi-home-'), PATH: t.dir('gi-empty-') }, dirs: new Map() }));
   assert.equal(status, 'warn');
-  assert.ok(detail.startsWith('git does not run (exec: "git": executable file not found in $PATH)'), detail);
+  assert.ok(detail.startsWith('git does not run (cannot start git: not found on PATH)'), detail);
 });

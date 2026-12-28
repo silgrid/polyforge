@@ -86,7 +86,7 @@ test('the Mac page asks for its glass sidebar, and nothing is sent until it does
   const { ipc, sent } = fakeIpc();
   const chrome = exposedWindowChrome('darwin', ipc);
   assert.deepEqual(sent, [[WINDOW_FULL_SCREEN]]);
-  chrome?.glassRail?.();
+  chrome?.glassRail();
   assert.deepEqual(sent, [[WINDOW_FULL_SCREEN], [WINDOW_GLASS_RAIL]]);
 });
 

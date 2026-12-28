@@ -62,7 +62,7 @@ func relManifest(tag, commit, sums string) string {
 	return b.String()
 }
 
-// The fake world's test-gate definition, read by the real tools/gate-id and tools/green-tag.
+// The fake world's test-gate definition.
 const (
 	relGateConf       = "stack=none\nfast_gate=echo gate-fast\nfull_command=echo gate-full\n"
 	relGateDockerfile = "FROM gate-image\n"
@@ -72,7 +72,7 @@ func relGateTree(t *testing.T, dir string) {
 	t.Helper()
 	relWrite(t, filepath.Join(dir, ".polyforge", "verify-scope.conf"), relGateConf, 0o644)
 	relWrite(t, filepath.Join(dir, ".polyforge", "Dockerfile.verify"), relGateDockerfile, 0o644)
-	for _, tool := range []string{"tools/gate-id", "tools/green-tag", "tools/gate/lib/audit.mjs", "tools/audit-deps"} {
+	for _, tool := range []string{"tools/gate/lib/audit.mjs", "tools/audit-deps"} {
 		raw, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(tool)))
 		if err != nil {
 			t.Fatal(err)

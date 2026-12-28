@@ -31,7 +31,6 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
     (async () => {
       try {
         const rows = await client.versions(entry.name);
-        if (!Array.isArray(rows)) throw new Error('主机返回了无法识别的版本列表。');
         if (active) setVersions({ loading: false, rows });
       } catch (error) {
         if (active) setVersions(previous => ({ ...previous, loading: false, error: errorText(error) }));
@@ -48,7 +47,6 @@ export function WorkflowHistory({ client, entry, current, copies, copiesLoading,
     setLoaded(previous => ({ ...previous, [label]: { loading: true } }));
     try {
       const content = await client.versionContent(entry.name, label);
-      if (!content || typeof content !== 'object' || !content.files || !content.header) throw new Error('主机返回了无法识别的版本内容。');
       if (alive.current) setLoaded(previous => ({ ...previous, [label]: { content } }));
     } catch (error) {
       if (alive.current) setLoaded(previous => ({ ...previous, [label]: { error: errorText(error) } }));

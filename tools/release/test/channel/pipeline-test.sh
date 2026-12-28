@@ -188,15 +188,24 @@ ok '收尾断线续跑：按快照回退' both_revert_to "$MIRROR/snapshots/$(ca
 ok '收尾断线续跑：回退后 VM 是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
 
 ok 'v9：stage → rehearse' release 9 stage rehearse
-printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in %s/incoming/*) echo "fake cp: No space left on device" >&2; exit 1 ;; esac\nexec /bin/cp "$@"\n' "$MIRROR_ROOT" > "$T/bin/cp"
-chmod +x "$T/bin/cp"
+mirror_full() {   # until rm "$T/bin/cp": nothing can be copied into the mirror's incoming/
+  printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in %s/incoming/*) echo "fake cp: No space left on device" >&2; exit 1 ;; esac\nexec /bin/cp "$@"\n' "$MIRROR_ROOT" > "$T/bin/cp"
+  chmod +x "$T/bin/cp"
+}
+mirror_full
 rc_is '镜像目录换版失败续跑：VM 换成 v9 后镜像目录写不进去，publish-vm 停下' 1 in_w 9 bash "$LIB/steps/publish-vm.sh"
 rm "$T/bin/cp"
-ok '镜像目录换版失败续跑：VM 是 v9，镜像目录还是 v6' test "$(vm_pointer_version mac) $(cat "$MIRROR_ROOT/latest/test/mac")" = "$base-dev.9 Polyforge-$base-dev.6-arm64.zip"
+mirror_at_v6() { [[ $(vm_pointer_version mac) == "$base-dev.9" && $(cat "$MIRROR_ROOT/latest/test/mac") == "Polyforge-$base-dev.6-arm64.zip" ]]; }
+ok '镜像目录换版失败续跑：VM 是 v9，镜像目录还是 v6' mirror_at_v6
 stray=dl/channels/test/mac/Polyforge-$base-dev.6-arm64.zip
 mv "$MIRROR_ROOT/$stray" "$T/stray"
 rc_is '镜像目录换版失败续跑：镜像目录又少了一个旧文件（带外改动），照旧停下' 1 in_w 9 bash "$LIB/steps/publish-vm.sh"
+ok '镜像目录换版失败续跑：停下时镜像目录还是 v6' mirror_at_v6
 mv "$T/stray" "$MIRROR_ROOT/$stray"
+mv "$VMROOT/$stray" "$T/stray"
+rc_is '镜像目录换版失败续跑：VM 少了一个旧文件（带外改动），照旧停下' 1 in_w 9 bash "$LIB/steps/publish-vm.sh"
+ok '镜像目录换版失败续跑：VM 少了旧文件时，镜像目录也还是 v6' mirror_at_v6
+mv "$T/stray" "$VMROOT/$stray"
 ok '镜像目录换版失败续跑：续跑完成' in_w 9 bash "$LIB/steps/publish-vm.sh"
 ok '镜像目录换版失败续跑：两边都是 v9' alias_is mac "Polyforge-$base-dev.9-arm64.zip"
 ok '镜像目录换版失败续跑：两边文件相同' same_trees
@@ -204,6 +213,12 @@ ok '镜像目录换版失败续跑：快照仍是发布前的 v6' test "$(snap_v
 
 vm_prune() { pub_ssh prune test --confirm "$(pub_ssh prune test --dry-run | jq -r .sha256)"; }
 old=dl/channels/test/mac/manifest-$base-dev.2.json
+cp -a "$VMROOT" "$T/vm-kept"
+ok '只有 VM 退回最旧的 v2' pub_ssh revert test mac --to-version "$base-dev.2" --confirm "$base-dev.2"
+both_before=$(vm_tree; mirror_tree)
+rc_is 'prune-vm：VM 正在用镜像目录要删的版本 → 停下' 1 in_w 9 bash "$LIB/steps/prune-vm.sh"
+ok 'prune-vm：停下时两边都没删' test "$both_before" = "$(vm_tree; mirror_tree)"
+rm -rf "$VMROOT" && mv "$T/vm-kept" "$VMROOT"
 ok '服务器先清完续跑：VM 修剪了，镜像目录还没有' vm_prune
 ok '服务器先清完续跑：v2 只在镜像目录里' bash -c '[[ ! -e $1/$3 && -e $2/$3 ]]' _ "$VMROOT" "$MIRROR_ROOT" "$old"
 extra=dl/channels/test/mac/Polyforge-$base-dev.1-arm64.zip
@@ -327,5 +342,17 @@ ok 'site：revert --snapshot（镜像目录）同样还原，VM = 镜像目录' 
   [[ $(sha256sum < "$4/site/favicon.svg" | cut -c1-64) == "$5" && $(sha256sum < "$1/site/favicon.svg" | cut -c1-64) == "$5" ]]' \
   _ "$MIRROR_ROOT" "$PF_CHANNEL" "$snap5" "$VMROOT" "$fav"
 ok 'site：回退后 VM = 镜像目录' test "$(vm_tree)" = "$(mirror_tree)"
+
+# The same removal, stopped twice: before the mirror's turn, then at the end.
+mirror_full
+rc_is '删主页文件的断线续跑：VM 删了 favicon.svg，镜像目录写不进去，停下' 1 site_rel
+rm "$T/bin/cp"
+S6=$(newest_run)
+ok '删主页文件的断线续跑：favicon.svg 只在镜像目录里' test ! -e "$VMROOT/site/favicon.svg" -a -e "$MIRROR_ROOT/site/favicon.svg"
+site_rel_drop() { FAKE_SSH_DROP=drop-incoming site_rel_in "$@"; }
+rc_is '删主页文件的断线续跑：续跑换好镜像目录，收尾又断线' 255 site_rel_drop "$S6" --resume publish-vm
+ok '删主页文件的断线续跑：再续跑完成' site_rel_in "$S6" --resume publish-vm
+ok '删主页文件的断线续跑：两边都没有 favicon.svg 了，其余相同' bash -c 'test ! -e "$1/site/favicon.svg" && [[ $2 == "$3" ]]' _ "$VMROOT" "$(vm_tree)" "$(mirror_tree)"
+ok '删主页文件的断线续跑：快照里还有 favicon.svg' jq -e '.site["site/favicon.svg"]' "$MIRROR/snapshots/$(cat "$S6/channel/run").json"
 printf '\n通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

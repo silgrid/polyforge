@@ -178,14 +178,10 @@ export interface ExecRunnerOptions {
 
 const noResult = (): RunResult => ({ report: '', tokens: 0, tokenCapped: false });
 
-/**
- * The cause in os/exec's words: a missing path is fork/exec's ENOENT, a bare name off PATH exec's not-found (resolveBin
- * left it unresolved), a denied one EACCES.
- */
 function startError(bin: string, err: unknown): PfError {
   let cause: unknown = err;
   while (cause instanceof Error && cause.cause !== undefined && (cause as NodeJS.ErrnoException).code === undefined) cause = cause.cause;
-  return new PfError('', `start ${bin}: ${startErrorText(bin, cause)}`, undefined, { cause: err });
+  return new PfError('', startErrorText(bin, cause), undefined, { cause: err });
 }
 
 /** "" for a clean exit. */

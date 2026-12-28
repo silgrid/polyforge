@@ -1,4 +1,3 @@
-import { indent } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 
 export interface Out {
@@ -44,7 +43,7 @@ export function printJSON(w: Writer, raw: Uint8Array | string): void {
   const text = typeof raw === 'string' ? raw : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8');
   let pretty: string;
   try {
-    pretty = indent(text, '', '  ');
+    pretty = JSON.stringify(JSON.parse(text), null, 2);
   } catch {
     w.write(text + '\n');
     return;

@@ -1,21 +1,19 @@
 // Each verb runs its local checks before any request, so a refusal sends nothing.
 
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
 import type { Plan } from '@polyforge/settings';
-import { api, cli as wire, decode, marshal, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
-import { GoRawJSON, WrappedError } from '@polyforge/kernel';
+import { api, cli as wire, decode, GoTyped, marshal, wistatus } from '@polyforge/contract/host';
+import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';
-import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
+import { FlagSet, parseCommandArgs, StringList } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { stationClient } from '@polyforge/execution';
 import { socket } from '@polyforge/contract';
-import { errnoText } from '../../transport/uds.ts';
 import { laneFor, missingLanes, missingLanesText, type LaneMissing } from '@polyforge/workflow';
 import { readHostFacts, type FactsReader } from '@polyforge/execution';
 import { text, workItems } from '../../shared/response.ts';
+import { readWords } from '../../shared/input.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '@polyforge/workspace';
 import { mappedItems, pageCursor, queue, queueFilter, type QueueInput } from '@polyforge/workitem';
@@ -47,10 +45,6 @@ async function queueMissingLanes(facts: FactsReader, items: readonly WIView[]): 
 }
 
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
-
-const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as unknown as Ref<string>).value;
-const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;
-const int = (fs: FlagSet, name: string): number => (fs.lookup(name)!.value as unknown as Ref<number>).value;
 
 const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
 
@@ -106,11 +100,11 @@ const queueVerb: Verb = {
   },
   async run(cli, fs, args) {
     if (args.length !== 0) throw new Error(`queue: unexpected arguments [${args.join(' ')}]`);
-    const project = str(fs, 'project');
+    const project = fs.text('project');
     const input: QueueInput = {
-      project, readable: bool(fs, 'readable'), ready: bool(fs, 'ready'), summary: bool(fs, 'summary'), status: str(fs, 'status'), source: str(fs, 'source'), bundle: str(fs, 'bundle'),
-      attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
-      mine: fs.changed('mine') ? str(fs, 'mine') : undefined,
+      project, readable: fs.on('readable'), ready: fs.on('ready'), summary: fs.on('summary'), status: fs.text('status'), source: fs.text('source'), bundle: fs.text('bundle'),
+      attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? fs.number('limit') : undefined, after: fs.text('after'),
+      mine: fs.changed('mine') ? fs.text('mine') : undefined,
     };
     queueFilter(input); // for its checks alone: a refusal comes before any config is resolved or request sent
     cli.bindProject(project); // --project names its Cell in a shared directory
@@ -158,22 +152,16 @@ async function renderMissingLanes(cli: CliContext, facts: FactsReader, items: re
 /** Each item whole, or with summary its summary row. */
 function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boolean): string {
   const rows = items.map(item => {
-    if (!summary) return new GoRawJSON(marshal(wire.WIView, item as wire.WIView));
+    if (!summary) return new GoTyped(wire.WIView, item as wire.WIView);
     const row = summaryRow(item);
-    const marks = encodeDocument(new OrderedObject([
-      ['acceptance_missing', row.acceptance_missing || undefined], ['analysis_missing', row.analysis_missing || undefined],
-      ['child_failed', row.child_failed || undefined],
-      ['blocker_parked', row.blocker_parked || undefined], ['cell', row.cell || undefined],
-    ]));
-    const base = marshal(api.WorkItemSummary, row);
-    return new GoRawJSON(marks === '{}' ? base : base.slice(0, -1) + ',' + marks.slice(1));
+    return {
+      ...JSON.parse(marshal(api.WorkItemSummary, row)),
+      acceptance_missing: row.acceptance_missing || undefined, analysis_missing: row.analysis_missing || undefined,
+      child_failed: row.child_failed || undefined, blocker_parked: row.blocker_parked || undefined, cell: row.cell || undefined,
+    };
   });
-  const lanes = missing?.map(row => new OrderedObject([
-    ['id', row.id], ['slug', row.slug || undefined], ['bundle', row.bundle], ['code', row.code],
-  ]));
-  return encodeDocument(new OrderedObject([
-    ['items', summary || rows.length ? rows : null], ['total', rows.length], ['lanes_missing', lanes?.length ? lanes : undefined],
-  ]));
+  const lanes = missing?.map(row => ({ id: row.id, slug: row.slug || undefined, bundle: row.bundle, code: row.code }));
+  return JSON.stringify({ items: summary || rows.length ? rows : null, total: rows.length, lanes_missing: lanes?.length ? lanes : undefined });
 }
 
 /** One presentation of every mapped project's list; lanes_missing in --json holds the queued items whose lane this host does not have. */
@@ -241,7 +229,6 @@ const recallVerb: Verb = {
     '       pf recall --project P [--after CURSOR] [--sort updated|created] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]',
   setup(fs) {
     fs.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');
-    fs.string('q', '', 'query text (alternative to the positional argument); none = browse mode');
     fs.string('type', '', 'memory type filter: exact (experience.debug), prefix (experience.*), or * (all types)');
     fs.string('tags', '', 'comma-separated tags');
     fs.int('limit', 20, 'max results / browse page size (1..200; default 20)');
@@ -252,11 +239,10 @@ const recallVerb: Verb = {
     fs.string('writer-kind', '', 'writer filter: session or step (memories the daemon stamped as a session or a step dispatch)');
   },
   async run(cli, fs, args) {
-    const q = str(fs, 'q') !== '' ? str(fs, 'q') : args.join(' ');
-    const project = str(fs, 'project');
+    const project = fs.text('project');
     const input = {
-      project, q, any: bool(fs, 'any'), type: str(fs, 'type'), tags: str(fs, 'tags'), limit: int(fs, 'limit'),
-      after: str(fs, 'after'), sort: str(fs, 'sort'), writerKind: str(fs, 'writer-kind'),
+      project, q: args.join(' '), any: fs.on('any'), type: fs.text('type'), tags: fs.text('tags'), limit: fs.number('limit'),
+      after: fs.text('after'), sort: fs.text('sort'), writerKind: fs.text('writer-kind'),
     };
     // local checks ahead of any config resolution or wire call
     const { browse } = recallCheck(input, cli.task !== '');
@@ -293,31 +279,16 @@ const rememberVerb: Verb = {
     fs.string('idempotency-key', '', 'retry key: the same key (same author and project) answers the original memory and writes nothing; once that memory is redacted it answers MEM-404');
   },
   async run(cli, fs, args) {
-    const type = str(fs, 'type');
-    rememberCheck({ type, related: str(fs, 'related') });
-    const project = str(fs, 'project');
+    const type = fs.text('type');
+    rememberCheck({ type, related: fs.text('related') });
+    const project = fs.text('project');
     if (project === '') throw await projectRequired(cli, 'remember', rememberProjectRequired());
     await checkPlacementProject(cli, 'remember', project);
-    let content: string;
-    if (args.length === 1 && args[0] === '-') {
-      content = cli.stdin.readAll().toString('utf8');
-    } else if (args.length === 1 && args[0]!.startsWith('@')) {
-      const path = args[0]!.slice(1);
-      try {
-        content = readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)).toString('utf8');
-      } catch (e) {
-        // a directory opens and fails on read
-        const code = (e as NodeJS.ErrnoException).code;
-        throw new Error(code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`, { cause: e });
-      }
-    } else if (args.length >= 1) {
-      content = args.join(' ');
-    } else {
-      throw new Error('remember: content is required (positional, \'-\' for stdin or \'@file\')');
-    }
+    if (args.length === 0) throw new Error('remember: content is required (positional, \'-\' for stdin or \'@file\')');
+    const content = readWords(cli, args);
     const raw = await remember(await cli.opContext(), {
-      project, type, content, title: str(fs, 'title'), visibility: str(fs, 'visibility'), tags: str(fs, 'tags'),
-      workItem: str(fs, 'work-item'), related: str(fs, 'related'), idempotencyKey: str(fs, 'idempotency-key'),
+      project, type, content, title: fs.text('title'), visibility: fs.text('visibility'), tags: fs.text('tags'),
+      workItem: fs.text('work-item'), related: fs.text('related'), idempotencyKey: fs.text('idempotency-key'),
     });
     finishRead(cli, raw, source => decode(api.Memory, source), (m) => {
       if ((m.id ?? '') !== '') cli.stdout.write(`stored ${m.id} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`);

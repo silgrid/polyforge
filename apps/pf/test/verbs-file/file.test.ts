@@ -95,7 +95,7 @@ test('file create: a --stdin repo_inventory passes through verbatim; beside --re
   }
 });
 
-test('file create --content: "-" reads stdin (drained after --stdin, as Go’s reader), "@path" a file from the working directory, a missing one Go’s PathError', { timeout: 20_000 }, async () => {
+test('file create --content: "-" reads stdin (nothing left after --stdin), "@path" a file from the working directory, a missing one is named', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI } });
   try {
@@ -103,7 +103,7 @@ test('file create --content: "-" reads stdin (drained after --stdin, as Go’s r
     const posted = (): string => st.seen.find((s) => s.method === 'POST')!.body;
     let r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--content', '-'], env, { stdin: 'body <text>\n' });
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(posted(), '{"project":"polyforge","goal":"g","content":"body \\u003ctext\\u003e\\n"}');
+    assert.equal(posted(), '{"project":"polyforge","goal":"g","content":"body <text>\\n"}');
     st.seen.length = 0;
     r = await runPf(['file', 'create', '--stdin', '--content', '-'], env, { stdin: '{"project":"polyforge","goal":"g"}' });
     assert.equal(r.code, 0, r.stderr);
@@ -137,11 +137,11 @@ test('file edit --stdin: the stdin object less its id is the PATCH body; its id 
     const stdin = '{"waiting_on":null,"id":"wi_9","labels":["x"],"goal":"g2"}';
     let r = await runPf(['file', 'edit', '--stdin'], env, { stdin });
     assert.equal(r.code, 0, r.stderr);
-    assert.deepEqual(st.seen.slice(1).map((s) => [route(s), s.body]), [['PATCH /aihub/api/v1/work-items/wi_9', '{"goal":"g2","labels":["x"],"waiting_on":null}']]);
+    assert.deepEqual(st.seen.slice(1).map((s) => [route(s), s.body]), [['PATCH /aihub/api/v1/work-items/wi_9', '{"waiting_on":null,"labels":["x"],"goal":"g2"}']]);
     st.seen.length = 0;
     r = await runPf(['file', 'edit', 'wi_1', '--stdin', '--priority', 'high'], env, { stdin });
     assert.equal(r.code, 0, r.stderr);
-    assert.deepEqual(st.seen.slice(1).map((s) => [route(s), s.body]), [['PATCH /aihub/api/v1/work-items/wi_1', '{"goal":"g2","labels":["x"],"priority":"high","waiting_on":null}']]);
+    assert.deepEqual(st.seen.slice(1).map((s) => [route(s), s.body]), [['PATCH /aihub/api/v1/work-items/wi_1', '{"waiting_on":null,"labels":["x"],"goal":"g2","priority":"high"}']]);
     st.seen.length = 0;
     r = await runPf(['file', 'edit', '--stdin'], env, { stdin: '{"goal":"g"}' });
     assert.deepEqual(r, { code: 1, stdout: '', stderr: 'pf: file edit: work item id required\n' });
@@ -235,6 +235,6 @@ test('file show --events: asks AIHub for the event history; --json is the body a
 
 test('attrsFromFlags: dotted paths nest and merge, a "__proto__" segment stays an own key of the map', { timeout: 5_000 }, () => {
   const attrs = attrsFromFlags([{ key: 'split.origin', value: '"X"' }, { key: 'split.n', value: '2' }, { key: '__proto__.x', value: 'true' }, { key: 'plain', value: 'not json' }]);
-  assert.equal(marshal(go.map(go.any), attrs), '{"__proto__":{"x":true},"plain":"not json","split":{"n":2,"origin":"X"}}');
+  assert.equal(marshal(go.map(go.any), attrs), '{"split":{"origin":"X","n":2},"__proto__":{"x":true},"plain":"not json"}');
   assert.equal(Object.getPrototypeOf(attrs), Object.prototype);
 });

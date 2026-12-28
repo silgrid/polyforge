@@ -1,6 +1,6 @@
 # The hand-off body
 
-Use `pf step handoff --status done --body @<file>` once, substituting `fail` for an unsuccessful step or `ask` for a decision you need. If the brief requires header fields, begin the file with `---`, then one `key: value` per line, then `---` on its own line. Follow with the seven sections below in the requested language. On a return visit, add the reply first. Cite evidence IDs and paths under `artifacts/` rather than pasting logs.
+Use `pf step handoff --status done --body @<file>` once, substituting `fail` for an unsuccessful step or `ask` for a decision you need. If the brief requires header fields, begin the file with `---`, then one `key: value` per line, then `---` on its own line. Follow with the eight sections below in the requested language. On a return visit, add the reply first. Cite evidence IDs and paths under `artifacts/` rather than pasting logs.
 
 English:
 

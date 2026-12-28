@@ -8,7 +8,7 @@ import type { PhoneHosts } from './app-hosts.ts';
 import { settle } from './client-workstations.ts';
 import type { ClientHosts } from './client-workstations.ts';
 import { closeMenu, menuClosing } from '@polyforge/ui/kit/browser';
-import { shortHostName } from '@polyforge/ui/kit/browser';
+import { shortHostName } from '@polyforge/ui/session/model';
 import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
@@ -18,7 +18,7 @@ const { menu, offline: offlineCopy, localHost } = WORKSTATION_COPY;
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
   ref?: RefObject<HTMLDetailsElement | null>;
-  /** Without them (an older app, a browser) the menu lists the page's own host only. */
+  /** Without them (a browser) the menu lists the page's own host only. */
   hosts?: ClientHosts;
   /** A phone app's hosts in place of the Mac app's; 「添加主机…」 then goes back to the app's own list, where hosts are added. */
   phone?: PhoneHosts;
@@ -150,7 +150,7 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
   /** The window switches to the launcher, whose row shows the rest. */
   async function reinstall() {
     close();
-    const result = await settle(() => hosts!.bridge.localAction!('install'));
+    const result = await settle(() => hosts!.bridge.localAction('install'));
     if (!result.ok) toast(result.message, { tone: 'error', durationMs: 8000 });
   }
 
@@ -173,7 +173,7 @@ export function WorkstationMenu({ ref, hosts, phone, phoneList, onPhoneRead, own
           {opening?.id === row.id ? <span className="desktop-button-spinner" aria-hidden="true" />
             : row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
         </button>;
-        const reinstallButton = !phone && row.reinstall && hosts?.bridge.localAction
+        const reinstallButton = !phone && row.reinstall
           ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
             onClick={() => void reinstall()}>{localHost.action.unfinished}</button> : undefined;
         const checkButton = !phone && onCheck && row.checkable

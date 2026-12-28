@@ -1,24 +1,19 @@
-import { cli as cliT, decode, encodeDocument, marshal, quote } from '@polyforge/contract/host';
+import { cli as cliT, decode, go, marshal } from '@polyforge/contract/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { WrappedError, diagnosticString } from '@polyforge/kernel';
-import { durationText as formatDuration } from '../../kernel/duration.ts';
+import { WrappedError, diagnosticString, durationText as formatDuration } from '@polyforge/kernel';
 import { taskList, taskShow } from '@polyforge/execution';
 import type { Op, RawJSON } from '@polyforge/execution';
 import { finish, finishRead, printTable } from '../../render/index.ts';
 import { taskCancel, taskListRoute } from '../../transport/daemon.ts';
-import { formatRFC3339, isZeroTime, replyFields, text, timeMs } from '../../shared/response.ts';
+import { formatRFC3339, isZeroTime, text, timeMs } from '../../shared/response.ts';
 
 interface TaskListDoc {
   tasks?: cliT.TaskTask[] | null;
 }
 
-function taskPage(source: string): TaskListDoc {
-  const { tasks } = replyFields(source);
-  if (tasks == null) return {};
-  if (!Array.isArray(tasks)) throw new Error('json: cannot unmarshal ' + typeof tasks + ' into Go value of kind slice');
-  return { tasks: tasks.map(task => decode(cliT.TaskTask, encodeDocument(task))) };
-}
+const TaskList = go.struct<TaskListDoc>('cli.taskList', () => [go.field('tasks', go.slice(cliT.TaskTask))]);
+const taskPage = (source: string): TaskListDoc => decode(TaskList, source) ?? {};
 
 export const taskVerb: Verb = {
   usage: 'pf task list [--json]\n' +
@@ -82,8 +77,7 @@ async function taskListAcrossCells(cli: CliContext, cells: string[]): Promise<vo
     }
     for (const t of one.tasks ?? []) all.push({ cell: profile, task: t });
   }
-  const items = all.map(({ cell, task }) => marshal(cliT.TaskTask, task).slice(0, -1) + ',"cell":' + quote(cell) + '}');
-  const raw = Buffer.from(`{"tasks":[${items.join(',')}]}`, 'utf8');
+  const raw = Buffer.from(JSON.stringify({ tasks: all.map(({ cell, task }) => ({ ...JSON.parse(marshal(cliT.TaskTask, task)), cell })) }));
   finish(cli, raw, () => {
     const now = cli.now();
     const rows = all.map(({ cell, task: t }) => [cell, t.id ?? '', t.spec?.project ?? '', t.state ?? '', ageText(t.created_at, now)]);

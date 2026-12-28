@@ -55,7 +55,7 @@ class Hub {
     return { id: 'wi_1', slug: 'p#1', project: 'p', attrs: { ...this.attrs } } as unknown as api.WorkItem & { id: string };
   }
   async writeAttrs(_id: string, req: api.AttrsWriteRequest) {
-    this.attrs[req.key] = JSON.parse(String((req.value as { text: string }).text));
+    this.attrs[req.key] = req.value;
     return {} as api.WorkItem;
   }
   async acquireLease(kind: string, req: api.LeaseAcquire) {

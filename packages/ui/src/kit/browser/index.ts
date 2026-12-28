@@ -26,7 +26,6 @@ export * from '../request-links.ts';
 export * from '../save-file.ts';
 export * from '../screen-density.ts';
 export * from '../session-filter.ts';
-export * from '../session-place.ts';
 export * from '../session-time.ts';
 export * from '../sidebar-width.ts';
 export * from '../transport.ts';
