@@ -1,14 +1,17 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { auditToolsCheck, devNullCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
 import { diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { repoChecksCheck } from '../../src/verbs/doctor/repochecks.ts';
-import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
+import { commandPathCheck, daemonCommandPathCheck, goEngineClones } from '../../src/verbs/doctor/commandpath.ts';
+import { envDeclsRow } from '../../src/verbs/doctor/envs.ts';
+import { gitIdentityCheck } from '../../src/verbs/doctor/gitident.ts';
+import { seams } from '../../src/verbs/doctor/seams.ts';
 import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
@@ -255,6 +258,40 @@ test('a repository with a manifest and no declared checks is named', T, () => {
   assert.ok(detail.includes(named.map(name => `${name} (${ws})`).join(', ')), detail);
   assert.doesNotMatch(detail, /declared \(|docs|not-a-clone/);
   assert.deepEqual(items?.map(item => item.name), named);
+});
+
+test('a workspace whose .repo cannot be listed is skipped by every check that reads clones, and a linked clone counts only where it did', T, async () => {
+  const unreadable = t.dir();
+  writeFileSync(join(unreadable, '.repo'), '');
+  const ws = t.dir();
+  const add = (dir: string, conf: string) => {
+    mkdirSync(join(dir, '.polyforge', 'envs'), { recursive: true });
+    execFileSync('git', ['init', '-q', dir]);
+    writeFileSync(join(dir, 'go.mod'), '');
+    if (conf) writeFileSync(join(dir, '.polyforge', 'verify-scope.conf'), conf);
+    writeFileSync(join(dir, '.polyforge', 'envs', 'broken.json'), '{');
+  };
+  const present = [unreadable, ws];
+  add(join(ws, '.repo', 'app'), 'host_requires=tool|echo ok|get it\n');
+  add(join(ws, '.repo', 'bare'), '');
+  const outside = join(t.dir(), 'outside');
+  add(outside, '');
+  symlinkSync(outside, join(ws, '.repo', 'linked'));
+
+  assert.deepEqual(goEngineClones(present), [join(ws, '.repo', 'app'), join(ws, '.repo', 'bare')]);
+  assert.deepEqual(envDeclsRow(present).items?.map(item => item.subject), [`app (${ws})`, `bare (${ws})`]);
+  assert.deepEqual((await hostRequiresRow(present, process.env.PATH ?? '', 10_000, process.env)).items?.map(item => item.subject), [`app (${ws})`]);
+  assert.deepEqual(repoChecksCheck({ present })[2]?.map(item => item.name), ['bare', 'linked']);
+  const home = t.dir();
+  writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Owner\n\temail = owner@example.com\n');
+  const savedSeams = { ...seams };
+  seams.identityEnv = { GIT_CONFIG_NOSYSTEM: '1' };
+  try {
+    assert.deepEqual(await gitIdentityCheck(run({ present, env: { HOME: home, PATH: process.env.PATH ?? '' } })),
+      ['pass', 'default identity Owner <owner@example.com>; 3 repository clone(s) resolve a committer identity']);
+  } finally {
+    Object.assign(seams, savedSeams);
+  }
 });
 
 test('TestDoctorHostRequiresOwnConf', T, async () => {

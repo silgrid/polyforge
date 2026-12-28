@@ -3,10 +3,8 @@
 // clone's config starts no program.
 
 import { statSync } from 'node:fs';
-import { join } from 'node:path';
 import { resolvePath } from '@polyforge/settings';
-import { isRepoClone } from '@polyforge/workspace';
-import { readDir } from './gofs.ts';
+import { mappedClones } from './clones.ts';
 import { supportsHasconfig } from '../../git-identity.ts';
 import type { DoctorRun } from './ladder.ts';
 import { gitEnv, gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
@@ -34,15 +32,6 @@ function workspaceDirs(r: DoctorRun): string[] {
       return false;
     }
   });
-}
-
-/** None without a readable .repo/. */
-function clones(ws: string): string[] {
-  try {
-    return readDir(join(ws, '.repo')).map((e) => join(ws, '.repo', e.name)).filter(isRepoClone);
-  } catch {
-    return [];
-  }
 }
 
 export async function gitIdentityCheck(r: DoctorRun): Promise<Row> {
@@ -73,12 +62,10 @@ export async function gitIdentityCheck(r: DoctorRun): Promise<Row> {
 
   let resolved = 0;
   const failed: string[] = [];
-  for (const ws of workspaceDirs(r)) {
-    for (const dir of clones(ws)) {
-      const p = await git(r, dir, 'var', 'GIT_COMMITTER_IDENT');
-      if (p.err === '') resolved++;
-      else failed.push(`${dir}: ${said(p)}`);
-    }
+  for (const { dir } of mappedClones(workspaceDirs(r))) {
+    const p = await git(r, dir, 'var', 'GIT_COMMITTER_IDENT');
+    if (p.err === '') resolved++;
+    else failed.push(`${dir}: ${said(p)}`);
   }
   if (failed.length > 0) {
     problems.push(`${failed.length} repository clone(s) resolve no committer identity from their remote: ${capRows(failed).join(', ')} — set a default identity or a rule for their remote in ${gitIdentityPage}`);

@@ -3,9 +3,9 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '../../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
+import { mappedClones } from './clones.ts';
 import { missing, readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
@@ -19,56 +19,47 @@ export function envDeclsRow(workspaces: readonly string[]): DoctorCheck {
   const warned: string[] = [];
   const sound: string[] = [];
   const items: DoctorCheckItem[] = [];
-  for (const ws of workspaces) {
-    let clones;
+  for (const { ws, name: repo, dir: clone, isDir } of mappedClones(workspaces)) {
+    if (!isDir) continue;
+    const dir = join(clone, EnvDeclDir);
+    let files;
     try {
-      clones = readDir(join(ws, ReposDir));
-    } catch {
+      files = readDir(dir);
+    } catch (e) {
+      if (!missing(e)) refused.push(`\`${repo}\` (${ws}): ${EnvDeclDir}/ cannot be read: ${errorText(e)}`);
       continue;
     }
-    for (const c of clones) {
-      const clone = repoCloneDir(ws, c.name);
-      if (!c.isDir || !isRepoClone(clone)) continue;
-      const dir = join(clone, EnvDeclDir);
-      let files;
+    for (const f of files) {
+      if (!f.name.endsWith('.json')) continue;
+      const subject = `${repo} (${ws})`;
+      const who = `\`${repo}\` (${ws}) ${EnvDeclDir}/${f.name}`;
+      const named = envNameOf(f.name);
+      const name = 'name' in named ? named.name : f.name;
+      const problems: string[] = 'problem' in named ? [named.problem] : [];
+      let warnings: string[] = [];
+      let text = '';
       try {
-        files = readDir(dir);
+        if (!f.isFile) throw new Error('not a regular file');
+        const buf = readFileSync(join(dir, f.name));
+        if (buf.length > EnvDeclMaxBytes) throw new Error(`larger than ${EnvDeclMaxBytes} bytes`);
+        text = buf.toString('utf8');
       } catch (e) {
-        if (!missing(e)) refused.push(`\`${c.name}\` (${ws}): ${EnvDeclDir}/ cannot be read: ${errorText(e)}`);
-        continue;
+        problems.push(`cannot be read: ${errorText(e)}`);
       }
-      for (const f of files) {
-        if (!f.name.endsWith('.json')) continue;
-        const subject = `${c.name} (${ws})`;
-        const who = `\`${c.name}\` (${ws}) ${EnvDeclDir}/${f.name}`;
-        const named = envNameOf(f.name);
-        const name = 'name' in named ? named.name : f.name;
-        const problems: string[] = 'problem' in named ? [named.problem] : [];
-        let warnings: string[] = [];
-        let text = '';
-        try {
-          if (!f.isFile) throw new Error('not a regular file');
-          const buf = readFileSync(join(dir, f.name));
-          if (buf.length > EnvDeclMaxBytes) throw new Error(`larger than ${EnvDeclMaxBytes} bytes`);
-          text = buf.toString('utf8');
-        } catch (e) {
-          problems.push(`cannot be read: ${errorText(e)}`);
-        }
-        if (problems.length === 0 || text !== '') {
-          const got = checkEnvDecl(text);
-          problems.push(...got.problems);
-          warnings = got.warnings;
-        }
-        if (problems.length > 0) {
-          refused.push(`${who}: ${problems.join('; ')}`);
-          items.push({ subject, name, status: 'fail', detail: problems.join('; ') });
-        } else if (warnings.length > 0) {
-          warned.push(`${who}: ${warnings.join('; ')}`);
-          items.push({ subject, name, status: 'warn', detail: warnings.join('; ') });
-        } else {
-          sound.push(`\`${c.name}\` (${ws}): ${name}`);
-          items.push({ subject, name, status: 'pass' });
-        }
+      if (problems.length === 0 || text !== '') {
+        const got = checkEnvDecl(text);
+        problems.push(...got.problems);
+        warnings = got.warnings;
+      }
+      if (problems.length > 0) {
+        refused.push(`${who}: ${problems.join('; ')}`);
+        items.push({ subject, name, status: 'fail', detail: problems.join('; ') });
+      } else if (warnings.length > 0) {
+        warned.push(`${who}: ${warnings.join('; ')}`);
+        items.push({ subject, name, status: 'warn', detail: warnings.join('; ') });
+      } else {
+        sound.push(`\`${repo}\` (${ws}): ${name}`);
+        items.push({ subject, name, status: 'pass' });
       }
     }
   }
