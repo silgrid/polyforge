@@ -404,11 +404,15 @@ for (const [why, data] of [['断网', {}], ['主机拒收', { reject: true }]] a
 test('发送途中断了，关标签页先问', async ({ page, request }) => {
   await open(page, request);
   const seen = await plus(page);
-  await page.route(`**/api/agent/${id}`, route => route.request().postDataJSON()?.type === 'prompt' ? route.abort() : route.fallback());
-  await page.route(isList, route => route.abort());
+  await page.route(`**/api/agent/${id}`, async route => {
+    if (route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+    await post(request, '/__fixture/outage', { offline: true });
+    await post(request, '/__fixture/drop', { id, failures: 99 });
+    return route.abort();
+  });
   await box(page).fill('断在半路');
   await send(page);
-  await expect(selected(page).getByRole('region', { name: '待发送', exact: true })).toContainText('断在半路');
+  await expect(selected(page).getByRole('region', { name: '待发送', exact: true })).toContainText('网络中断，发送结果未知；恢复后自动重发，不会重复。');
   await selected(page).locator('.pane-tab-close').click();
   await expect(asked(page)).toBeVisible();
   await answer(page, '取消');
