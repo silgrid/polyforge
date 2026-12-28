@@ -369,6 +369,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
   await expect(row(page, '周遥')).toHaveAttribute('aria-pressed', 'true');
   const background = () => row(page, '周遥').evaluate(element => getComputedStyle(element).backgroundColor);
+  await row(page, '周遥').evaluate(node => Promise.allSettled(node.getAnimations().map(fade => fade.finished)));
   const selected = await background();
   await row(page, '周遥').hover();
   await expect.poll(background).toBe(selected);
@@ -597,7 +598,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(dialog).toHaveCSS('font-size', fontSize(screen, 14));
     const head = dialog.locator('.desktop-dialog-head');
     await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', fontSize(screen, 14));
-    await expect(head).toHaveCSS('padding-left', '12px');
+    await expect(head).toHaveCSS('padding-left', '20px');
     const panelHead = page.locator('.team-messages > header');
     await expect(panelHead).toHaveCSS('height', '32px');
     expect(await head.evaluate(element => getComputedStyle(element).height)).not.toBe('32px');

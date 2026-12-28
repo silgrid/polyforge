@@ -28,5 +28,5 @@ export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs
 export const relativeTime = (at: string, now = Date.now()) => formattedRelativeTime(Date.parse(at), now, 'page');
 
 export function WorkStatus({ value }: { value: string }) {
-  return <span className="work-status" data-status={value}>{statusLabel(value)}</span>;
+  return <span className="pf-tag work-status" data-status={value}>{statusLabel(value)}</span>;
 }

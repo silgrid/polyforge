@@ -1,7 +1,7 @@
 import type { ComponentProps, MouseEvent, ReactNode } from 'react';
 import '../desktop-surfaces.css';
 
-export type ButtonKind = 'primary' | 'secondary' | 'plain' | 'icon' | 'danger';
+export type ButtonKind = 'primary' | 'secondary' | 'plain' | 'icon' | 'danger' | 'danger-outline';
 export type ButtonSize = 'regular' | 'small';
 export type ButtonProps = ComponentProps<'button'> & {
   kind?: ButtonKind;

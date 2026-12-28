@@ -46,7 +46,7 @@ function Detail({ profile, name, overview, onItem, token }: {
     {recent && <section className="dash-card" aria-labelledby="dash-project-recent">
       <h4 className="dash-card-head" id="dash-project-recent">最近工单（{recent.length}）</h4>
       {recent.length ? <ul className="dash-rows">{recent.map(row => <li key={row.id}>
-        <button type="button" className="dash-row" onClick={() => onItem(row)}>
+        <button type="button" className="pf-list-row dash-row" onClick={() => onItem(row)}>
           <span className="dash-row-main"><span className="dash-row-name"><ItemName row={row} /></span><small>{workflowLabel(row.bundle) ?? '—'}</small></span>
           <span className="dash-row-tags"><Tag>{statusLabel(row.status)}</Tag></span>
         </button></li>)}</ul> : <p className="dash-empty">还没有工单。</p>}
@@ -71,8 +71,8 @@ export function ProjectsPage({ profile, aihub, overview, selected, onSelect, onI
   if (!projects.length) return <NoProjects aihub={aihub} admin={admin} />;
   const shown = projects.find(project => project.name === selected);
   return <div className="dash-projects" data-detail={shown ? true : undefined}>
-    <nav className="dash-card dash-project-list" aria-label="项目列表"><ul>{projects.map(project => <li key={project.id}>
-      <button type="button" aria-pressed={project.name === shown?.name} data-deactivated={project.status === 'deactivated' || undefined}
+    <nav className="dash-project-list" aria-label="项目列表"><ul>{projects.map(project => <li key={project.id}>
+      <button type="button" className="pf-list-row" aria-pressed={project.name === shown?.name} data-deactivated={project.status === 'deactivated' || undefined}
         onClick={() => onSelect(project.name)}><span>{project.name}</span><small>{roleText(project.myRole)}
           {project.status === 'deactivated' ? ' · 已停用' : ''}</small></button></li>)}</ul></nav>
     {shown ? <section className="dash-card dash-project-detail" aria-label="项目详情">

@@ -231,14 +231,14 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
 
   return <section className="wf-copy-editor" aria-label="副本编辑">
     <div className="wf-copy-status">
-      <span className={`wf-pill${dirty ? ' wf-local-pill' : ''}`} role="status">
+      <span className="pf-tag" data-tone={dirty ? 'blue' : undefined} role="status">
         {busy ? '工作流会话回复中 · 编辑已锁定' : dirty ? '有未保存改动' : '无未保存改动'}
       </span>
       <span className="wf-muted">副本 {copy.id}</span>
       <div className="wf-copy-actions">
         {noSteps && <span id={saveNote} className="wf-muted">至少要有一个步骤</span>}
         <Button kind="primary" disabled={locked || noSteps} aria-describedby={noSteps ? saveNote : undefined} busy={saving} onClick={() => void openSave()}>保存</Button>
-        <Button kind="danger" disabled={locked} onClick={() => { setDiscardError(''); setDiscardPending(false); setDiscardOpen(true); }}>放弃改动</Button>
+        <Button kind="danger-outline" disabled={locked} onClick={() => { setDiscardError(''); setDiscardPending(false); setDiscardOpen(true); }}>放弃改动</Button>
       </div>
     </div>
     {busy && <p className="wf-muted" role="status">会话回复中，表单只读，保存与放弃已禁用；回复结束后会重新读取副本。</p>}

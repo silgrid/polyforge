@@ -179,7 +179,7 @@ export function Advanced({ title = '高级', changed, defaultOpen = false, open,
   }
   return <section className={className ? `pf-set-group ${className}` : 'pf-set-group'} data-settings-section={id}>
     <details className="pf-set-card pf-set-advanced" open={shown}>
-      <summary className="pf-set-advanced-summary" aria-expanded={shown}
+      <summary className="pf-disclosure-end pf-set-advanced-summary" aria-expanded={shown}
         onClick={event => { event.preventDefault(); toggle(); }}>
         <span className="pf-set-advanced-title">{title}</span>
         {changed !== undefined && changed > 0 && <span className="pf-set-advanced-changed">已改 {changed} 项</span>}

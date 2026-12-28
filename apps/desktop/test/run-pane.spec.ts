@@ -192,16 +192,16 @@ test('队列页签：六种状态分四段，照主机的顺序，各有自己�
   await expect(buttons('polyforge#611')).toHaveCount(0);
   await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急/);
   await expect(buttons('polyforge#612')).toHaveText(['开跑']);
-  await expect(queueCard(page, 'polyforge#633').locator('.queue-tag')).toHaveText(['审查通过', '优先级 高', '自动建']);
+  await expect(queueCard(page, 'polyforge#633').locator('.pf-tag:not(.work-status)')).toHaveText(['审查通过', '优先级 高', '自动建']);
   await expect(queueCard(page, 'polyforge#633').locator('dt')).toHaveText(['做什么', '为什么', '做完后']);
   await expect(queueCard(page, 'polyforge#633').locator('dd')).toHaveText([/^修好两处小问题/, /^测试读到了主机自己装的工具/, /^六条各有结论/]);
   await expect(queueCard(page, 'polyforge#633')).toContainText('也表示你同意做这件事');
   await expect(buttons('polyforge#633')).toHaveText(['再聊聊', '确认并开跑']);
   await expect(queueCard(page, 'sandbox#91')).toContainText('没有工作流，不能开跑：要先在会话里审查一次。');
   await expect(buttons('sandbox#91')).toHaveText(['再聊聊']);
-  await expect(queueCard(page, 'sandbox#91').locator('.queue-tag')).toHaveAttribute('data-tone', 'high');
-  await expect(queueCard(page, 'polyforge#634').locator('.queue-tag')).toHaveText(['自动建']);
-  await expect(queueCard(page, 'sandbox#92').locator('.queue-tag')).toHaveText(['优先级 低']);
+  await expect(queueCard(page, 'sandbox#91').locator('.pf-tag:not(.work-status)')).toHaveAttribute('data-tone', 'amber');
+  await expect(queueCard(page, 'polyforge#634').locator('.pf-tag:not(.work-status)')).toHaveText(['自动建']);
+  await expect(queueCard(page, 'sandbox#92').locator('.pf-tag:not(.work-status)')).toHaveText(['优先级 低']);
   await expect(buttons('sandbox#92')).toHaveText(['开聊']);
   await expect(section(page, '草稿').locator('.queue-cut')).toHaveText('polyforge 只列了最新 200 张，其余在工单页');
   await expect(section(page, '排队中').locator('.queue-cut')).toHaveText('sandbox 就绪的只列了最新 200 张，其余在工单页');
@@ -273,7 +273,14 @@ const painted = (card: Locator) => card.evaluate(node => {
   const rgb = (color: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
   const light = (color: string) => rgb(color).slice(0, 3).map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4)
     .reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index]!, 0);
-  const behind = (element: Element): string => { const color = getComputedStyle(element).backgroundColor; return rgb(color)[3] ? color : behind(element.parentElement!); };
+  const behind = (element: Element): string => {
+    const color = getComputedStyle(element).backgroundColor;
+    if (rgb(color)[3] === 255) return color;
+    const under = behind(element.parentElement!);
+    canvas.fillStyle = under; canvas.fillRect(0, 0, 1, 1);
+    canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1);
+    return `rgb(${[...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3)})`;
+  };
   const texts = [...node.querySelectorAll('*')].filter(part => [...part.childNodes].some(child => child.nodeType === 3 && child.textContent!.trim()));
   const style = getComputedStyle(node);
   return { background: rgb(style.backgroundColor).join(), border: rgb(style.borderTopColor).join(), line: style.borderTopStyle,
@@ -780,6 +787,17 @@ test('the attention count sits at the top right of the 运行态 button, the run
   await expectCountCorners(page);
 });
 
+test('the running count shows its title under the pointer and covers no part of 「重启票管家」', async ({ page }) => {
+  await openWorld(page, world({ wi: 'wi_a' }));
+  await tool(page).locator('.shell-tool-count').hover({ trial: true });
+  const restart = conversation(page).getByRole('button', { name: '重启票管家', exact: true });
+  await expect(restart).toBeEnabled();
+  const { width, height } = (await restart.boundingBox())!;
+  for (const [x, y] of [[width / 2, 1], [width / 2, height - 1], [1, height / 2], [width - 1, height / 2]] as const) {
+    await restart.hover({ trial: true, position: { x, y } });
+  }
+});
+
 const alpha: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
 const beta: Ticket = { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' };
 const gamma: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };
@@ -903,6 +921,16 @@ test('a ticket butler is made public to teammates, and private again, in the men
   await more.click();
   await expect(toggle).toBeChecked();
   await themes(page, 'butler-public-menu');
+  await more.click();
+  const { origin } = new URL(page.url());
+  const elsewhere = (shared: boolean) => page.request.patch('/api/sessions/butler-wi_a', { data: { public: shared }, headers: { origin } });
+  expect((await elsewhere(false)).ok()).toBe(true);
+  await more.click();
+  await expect(toggle).not.toBeChecked();
+  await more.click();
+  expect((await elsewhere(true)).ok()).toBe(true);
+  await more.click();
+  await expect(toggle).toBeChecked();
 
   await page.route('**/api/sessions/butler-wi_a', route => route.request().method() === 'PATCH'
     ? route.fulfill({ status: 503, json: { error: '主机暂时写不了。' } }) : route.fallback());

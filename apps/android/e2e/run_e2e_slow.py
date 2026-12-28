@@ -265,7 +265,6 @@ def first(a, measure=True):
     adb("uninstall", PKG)
     time.sleep(3)
     adb("install", args.apk, check_rc=True)
-    adb("shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS")
     adb("push", f"{args.s0_work}/ca/ca.crt", "/data/local/tmp/s0-ca.pem")
     adb("shell", f"run-as {PKG} sh -c 'mkdir -p files && cp /data/local/tmp/s0-ca.pem files/test-ca.pem'")
     adb("logcat", "-c")

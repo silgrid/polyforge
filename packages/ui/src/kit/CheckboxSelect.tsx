@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { roveFocus, useMenu } from './menu.ts';
+import { CheckIcon } from './ui/icons.tsx';
 import './list-filters.css';
 
 export type CheckboxPreset = { label: string; values: readonly string[] };
@@ -96,6 +97,7 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
   const radio = (choice: Choice) => <label key={choice.value} className="checkbox-select-option" title={choice.title}>
     <input type="radio" name={id} value={choice.value} checked={choice.value === value} readOnly onClick={() => choose(choice.value)} />
     <span className="choice-select-label">{choice.label}</span>
+    {choice.value === value && <CheckIcon className="choice-select-check" />}
   </label>;
 
   return <div ref={root} className={`checkbox-select choice-select${className ? ` ${className}` : ''}`}>

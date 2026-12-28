@@ -513,7 +513,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
         })}>{checkCopy.viewLog}</Button>
       </section>}
       {restarting && stationLog !== undefined && <details className="native-wizard-log" open>
-        <summary>{installCopy.stationLogTitle}</summary>
+        <summary className="pf-disclosure">{installCopy.stationLogTitle}</summary>
         <pre className="native-wizard-logtext"><code>{stationLog || installCopy.stationLogEmpty}</code></pre>
       </details>}
       {error && <p role="alert">{error}</p>}
@@ -565,7 +565,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             <input type="radio" name={`${ids}-version`} checked={item.version === candidate} disabled={pending || item.incompatible !== undefined}
               onChange={() => setCandidate(item.version)} />
             <b>{item.version}</b>
-            <span className="native-wizard-tag">{item.source.channel === 'dev' ? checkCopy.devTag : checkCopy.channelTag(item.source.channel)}</span>
+            <span className="pf-tag" data-tone={item.incompatible === undefined ? 'green' : undefined}>{item.source.channel === 'dev' ? checkCopy.devTag : checkCopy.channelTag(item.source.channel)}</span>
             {item.source.channel === 'dev' && <span className="native-wizard-sub">{checkCopy.devSource}</span>}
             {item.incompatible !== undefined && <span className="native-wizard-sub">{item.incompatible}</span>}
           </label>)}
@@ -688,7 +688,7 @@ function InstallScreen({ action, progress, prepareRows, version, stationLog, log
     {!busy && progress !== null && <InstallStepList events={progress.events} done={done} />}
     {!busy && progress !== null && <details className="native-wizard-log" open={logOpen || failed}
       onToggle={event => onLogOpen(event.currentTarget.open)}>
-      <summary>{failed ? installCopy.stationLogTitle : installCopy.logToggle}</summary>
+      <summary className="pf-disclosure">{failed ? installCopy.stationLogTitle : installCopy.logToggle}</summary>
       {failed
         ? <pre className="native-wizard-logtext"><code>{stationLog !== undefined ? stationLog || installCopy.stationLogEmpty
           : dialogCopy.pending}</code></pre>

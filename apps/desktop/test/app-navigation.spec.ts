@@ -891,11 +891,11 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(page.locator('.desktop-toast')).toHaveCount(0);
   expect(requests).toEqual([
     { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
-    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
-    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi' },
-    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
-    { type: 'ensure_session', cwd: '/fixture/work', harness: 'antigravity' },
-    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude', replaces: 'fixture-1' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'pi', replaces: 'fixture-2' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude', replaces: 'fixture-3' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'antigravity', replaces: 'fixture-4' },
+    { type: 'ensure_session', cwd: '/fixture/work', harness: 'claude', replaces: 'fixture-5' },
   ]);
 
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();

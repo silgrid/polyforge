@@ -25,6 +25,8 @@ export const toolStateLabel = { running: '运行中', success: '已完成', erro
 export const agentLabel = { running: '运行中', completed: '已完成', failed: '失败', stopped: '已停止' } as const;
 const agentState = { running: 'running', completed: 'success', failed: 'error', stopped: 'unknown' } as const;
 const planLabel = { completed: '已完成', in_progress: '进行中', pending: '排队中' };
+const planTone = { completed: 'green', in_progress: 'blue', pending: undefined };
+const toolTone = { running: 'blue', success: 'green', error: 'red', unknown: 'amber' } as const;
 
 function argText(args: ToolArgs | undefined, ...keys: string[]): string | undefined {
   for (const key of keys) {
@@ -142,7 +144,7 @@ function PlanCard({ run, items, open }: { run: ToolRun; items: PlanItem[]; open:
     </summary>
     <div className="session-tool-body">
       <ol className="session-tool-plan">{items.map((item, index) => <li key={index} data-status={item.status}>
-        <span>{item.text}</span><span className="session-tool-pill">{planLabel[item.status]}</span>
+        <span>{item.text}</span><span className="pf-tag" data-tone={planTone[item.status]}>{planLabel[item.status]}</span>
       </li>)}</ol>
     </div>
   </details>;
@@ -171,7 +173,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
         <ol className="session-tool-steps">{agent.tools.map((tool, index) => {
           const state = tool.status === 'running' && (agent.status !== 'running' || unconfirmed) ? 'unknown' : tool.status;
           return <li key={index} data-state={state}>
-            <span title={argText(tool.args, 'command') ?? tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="session-tool-pill">{toolStateLabel[state]}</span>
+            <span title={argText(tool.args, 'command') ?? tool.name}>{toolTitle(tool.name, tool.args)}</span><span className="pf-tag" data-tone={toolTone[state]}>{toolStateLabel[state]}</span>
           </li>;
         })}</ol>
       </>}

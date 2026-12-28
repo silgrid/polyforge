@@ -1318,9 +1318,9 @@ async function run() {
     const attention = dash.getByRole('region', { name: /^需要关注/ });
     await check(attention.getByRole('heading')).toHaveText('需要关注（3）');
     await check(attention.locator('.dash-row .dash-ref')).toHaveText(['#310', '#311', '#301']);
-    await check(attention.locator('li').nth(0).locator('.dash-tag')).toHaveText(['持有机器已失联', '暂停']);
-    await check(attention.locator('li').nth(1).locator('.dash-tag')).toHaveText(['搁置']);
-    await check(attention.locator('li').nth(2).locator('.dash-tag')).toHaveText(['暂停']);
+    await check(attention.locator('li').nth(0).locator('.pf-tag')).toHaveText(['持有机器已失联', '暂停']);
+    await check(attention.locator('li').nth(1).locator('.pf-tag')).toHaveText(['搁置']);
+    await check(attention.locator('li').nth(2).locator('.pf-tag')).toHaveText(['暂停']);
     const byProject = dash.getByRole('region', { name: '项目分布', exact: true }).getByRole('row', { name: /^polyforge/ });
     await check(byProject.getByRole('cell')).toHaveText(['27', '2', '1', '已绑定']);
     await expectReadOnly();
@@ -1347,7 +1347,7 @@ async function run() {
     await check(dashRows).toHaveCount(2);
     await check(dashRows.locator('.dash-ref')).toHaveText(['#310', '#301']);
     await check(dashRows.locator('td[data-label="机器"]')).toHaveText([staleMachine, stationMachine]);
-    await check(dashRows.locator('.dash-tag')).toHaveText(['失联']);
+    await check(dashRows.locator('.pf-tag')).toHaveText(['失联']);
     await dashStatus(/^搁置/).click();
     await check(dashRows.locator('.dash-ref')).toHaveText(['#311']);
     await check(dashRows.first().locator('td[data-label="机器"]')).toHaveText('—');
@@ -1405,7 +1405,7 @@ async function run() {
     await dashList.getByRole('row', { name: /#301/ }).getByRole('button').click();
     const dashDetail = dash.getByRole('region', { name: '工单详情', exact: true });
     await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后暂停');
-    await check(dashDetail.locator('.dash-detail-head .dash-tag')).toHaveText('已暂停');
+    await check(dashDetail.locator('.dash-detail-head .pf-tag')).toHaveText('已暂停');
     await check(dashDetail).toContainText('大盘端到端的工单。');
     await check(dashDetail.locator('.dash-relay').getByRole('button', { name: '读取一次进度', exact: true })).toBeVisible();
     await expectReadOnly();

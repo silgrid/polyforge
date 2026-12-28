@@ -68,6 +68,10 @@ test('a path with a line opens in the files panel at that line; a Markdown file 
   await expect(explorer(page)).toBeHidden();
   await shoot(page, 'filelink-1280-reply');
   await expect(thread(page).locator('code', { hasText: 'apply_event' })).toHaveCount(1);
+  const link = fileLink(page, 'indexer/traits.rs');
+  await expect(link).toHaveCSS('text-decoration-line', 'none');
+  await link.hover();
+  await expect(link).toHaveCSS('text-decoration-line', 'underline');
   await expect(thread(page).getByRole('button', { name: /apply_event/ })).toHaveCount(0);
   const web = thread(page).getByRole('link', { name: '网页', exact: true });
   await expect(web).toHaveAttribute('href', 'https://example.com/docs');

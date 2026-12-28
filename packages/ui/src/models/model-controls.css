@@ -117,11 +117,6 @@
 
 .session-option-menu [role='option']:not(:disabled):is(:hover, :focus-visible) { background: var(--hover); }
 
-.session-option-menu [role='option'][aria-selected='true'] {
-  background: var(--blue-bg);
-  color: var(--blue);
-}
-
 .session-option-menu :is(button, summary):focus-visible { outline-offset: -2px; }
 
 @container (max-width: 390px) {

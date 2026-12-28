@@ -246,7 +246,7 @@ export class SessionStore {
     if (skipped.length) process.stderr.write(`Skipped ${skipped.length} session directories with unreadable metadata: ${skipped.join(', ')}.\n`);
   }
 
-  create(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind): Session {
+  create(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public'>, kind?: SessionKind): Session {
     const staged = this.stage(harness, cwd, options, kind);
     try { return staged.publish(); }
     catch (error) { staged.discard(); throw error; }

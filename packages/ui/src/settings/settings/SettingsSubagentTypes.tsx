@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
-import { FoldRow, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge } from '@polyforge/ui/kit/components';
+import { FoldRow, Icon, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge } from '@polyforge/ui/kit/components';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { effortLabel } from '@polyforge/contract';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
@@ -108,7 +108,7 @@ export function SubagentTypesSection({ types, harness, save }: {
     <ul className="pf-subagent-types-list">
       {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-subagent-type" data-builtin="">
         <div className="pf-subagent-type-main">
-          <span className="pf-subagent-type-name">{item.name}</span><span className="pf-subagent-type-badge">内置</span>
+          <span className="pf-subagent-type-name">{item.name}</span><span className="pf-tag">内置</span>
           <p className="pf-subagent-type-description">{item.description}</p>
         </div>
       </li>)}
@@ -116,8 +116,8 @@ export function SubagentTypesSection({ types, harness, save }: {
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span>
           {item.valid ? Object.entries(item.harnesses ?? {}).map(([harness, entry]) =>
-            <span key={harness} className="pf-subagent-type-badge" title={entry.model}>{entry.label} · {entry.model}</span>)
-            : <span className="pf-subagent-type-badge" data-tone="error">无效</span>}
+            <span key={harness} className="pf-tag" title={entry.model}>{entry.label} · {entry.model}</span>)
+            : <span className="pf-tag" data-tone="red">无效</span>}
           {item.fields.description && <p className="pf-subagent-type-description">{item.fields.description}</p>}
           {!item.valid && <ul className="pf-subagent-type-errors" role="alert" aria-label={`${item.name} 的问题`}>
             {item.errors.map(error => <li key={error}>{error}</li>)}
@@ -143,7 +143,7 @@ export function SubagentTypesSection({ types, harness, save }: {
     </ScrollList>
     {save && (creating.open ? <div ref={reveal}><TypeEditor initial={{ ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' }} types={types}
       {...form('')} save={save} /></div>
-      : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}>新建类型</button></SettingBlock>)}
+      : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}><Icon name="plus" />新建类型</button></SettingBlock>)}
   {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
     message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
       <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}

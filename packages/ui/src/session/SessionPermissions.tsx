@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import type { PermissionChoice, PermissionPreset, SessionPermissions } from '@polyforge/contract';
 import { HostError, hostJson } from '../kit/host-login.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
+import { CheckIcon } from '../kit/ui/icons.tsx';
 import { toast } from '../kit/ui/index.ts';
 import './session-permissions.css';
 
@@ -169,7 +170,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
       {custom && <button type="button" role="menuitemradio" tabIndex={-1} aria-checked="true"
         aria-label={`${caption(custom)}${isActive(custom) ? '，当前生效' : ''}`} aria-description={custom.description} onClick={close}>
         <span>{caption(custom)}{isActive(custom) && <em>当前生效</em>}<small>{custom.description}</small></span>
-        <span aria-hidden="true">✓</span>
+        <CheckIcon />
       </button>}
       {value.presets.map(preset => {
         const detail = preset.available ? preset.description : `${preset.description}本机不可用：${preset.reason ?? '主机未说明原因。'}`;
@@ -181,7 +182,7 @@ export function SessionPermissionPicker({ permissions, harness, running, blocked
             if (!disabled) void change(preset);
           }}>
           <span>{caption(preset)}{isActive(preset) && <em>当前生效</em>}<small>{detail}</small></span>
-          {preset.id === value.requested.id && <span aria-hidden="true">✓</span>}
+          {preset.id === value.requested.id && <CheckIcon />}
         </button>;
       })}
     </div>}

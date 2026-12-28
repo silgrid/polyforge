@@ -452,9 +452,9 @@ test('任务报告、项目搜索和紧凑布局按设计切换列表详情', as
   await expect(detail(page, '任务').getByText('执行步骤', { exact: true })).toHaveCount(0);
   await expect(detail(page, '任务').getByText('用时', { exact: true })).toHaveCount(0);
   const [toolbarRect, listRect, detailRect] = await Promise.all([box(page, '.work-toolbar'), box(page, '.work-list'), box(page, '.work-detail')]);
-  expect(listRect.x).toBe(249);
-  expect(listRect.width).toBeCloseTo(374.64, 1);
-  expect(detailRect.x).toBeCloseTo(637.64, 1);
+  expect(listRect.x).toBe(244);
+  expect(listRect.width).toBeCloseTo(376.27, 1);
+  expect(detailRect.x).toBeCloseTo(634.27, 1);
   expect(toolbarRect.y).toBeCloseTo(106, 0);
   expect(toolbarRect.x).toBe(listRect.x);
   expect(detailRect.y).toBe(toolbarRect.y);
@@ -623,7 +623,7 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   await expect(detail(page, '记忆').getByRole('heading', { name: memories[1].title })).toBeFocused();
   await expect(detail(page, '记忆')).toContainText(memories[1].text);
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
-  for (const [width, x, leftWidth, rightWidth] of [[1440, 249, 374.64, 782.36], [2200, 334.5, 565.37, 1180.63]]) {
+  for (const [width, x, leftWidth, rightWidth] of [[1440, 244, 376.27, 785.73], [2200, 332, 565.37, 1180.63]]) {
     await page.setViewportSize({ width, height: 980 });
     const [left, right] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail')]);
     expect(left.x).toBeCloseTo(x, 1);
@@ -694,6 +694,7 @@ test('工单行标题前显示类型（普通不标），类型下拉在状态�
   await expect(list(page)).toContainText('核对附件交付');
   await pickStatuses(page, ['已完成']);
   await expect(list(page)).toContainText('没有匹配的工单');
+  await expect(list(page).locator('.list-end')).toHaveCount(0);
   await pickChoice(select, '工单类型', '发布');
   await expect(rows).toHaveCount(1);
   await expect(rows.first().locator('.work-type')).toHaveText('发布');
@@ -1701,6 +1702,7 @@ test('选中的工单行悬停时保持选中样式', async ({ page }) => {
   await current.click();
   await expect(current).toHaveAttribute('aria-pressed', 'true');
   await other.hover();
+  await current.evaluate(row => Promise.allSettled(row.getAnimations().map(fade => fade.finished)));
   const selected = await background(current);
   await expect.poll(() => background(other)).not.toBe('rgba(0, 0, 0, 0)');
   expect(await background(other)).not.toBe(selected);

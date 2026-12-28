@@ -132,7 +132,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"
             strokeLinejoin="round" aria-hidden="true"><path d="M13.2 8A5.2 5.2 0 1 1 11.4 4.1M11.6 1.6v2.7H8.9" /></svg></button>
         {onOpenWorkItem && <button type="button" className="shell-button" data-tap onClick={() => onOpenWorkItem(wi)}>打开工单</button>}
-        <RailMenu button label="更多操作" icon={MoreIcon} items={[{ label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
+        <RailMenu button label="更多操作" icon={MoreIcon} onOpen={() => void butler.reload()} items={[{ label: '公开给队友', checked: running?.public === true, disabled: !running?.sessionId,
           run: () => void butler.publish(running!.sessionId!, !running!.public) }]} />
       </div>
       <h2 title={title}>{title}</h2>

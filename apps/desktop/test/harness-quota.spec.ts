@@ -212,7 +212,7 @@ test('an account that uses a key is not called signed in and has no subscription
   host.account = { credential: 'api-key', detail: 'oauth_token' };
   await show();
   await expect(account.getByRole('status').first()).toHaveText('使用密钥');
-  await expect(account.getByRole('status').first().locator('.pf-settings-badge')).not.toHaveAttribute('data-tone', /./);
+  await expect(account.getByRole('status').first().locator('.pf-tag')).not.toHaveAttribute('data-tone', /./);
   await expect(account.getByText('没有订阅额度', { exact: true })).toBeVisible();
   await expect(account.getByText('官方 Claude Code CLI · oauth_token', { exact: true })).toBeVisible();
   await expect(account.getByText(/已登录|查不到额度/)).toHaveCount(0);

@@ -13,7 +13,7 @@
 .pf-settings .pf-set-row:has(.pf-account-name) > .pf-set-row-control { min-width: min-content; }
 .pf-settings [data-in-use]:not(.pf-settings-connection), .pf-settings .pf-set-block:has(> [data-in-use]) { background: var(--blue-bg); }
 .pf-settings-account[data-in-use]:first-child { border-radius: var(--r12) var(--r12) 0 0; }
-[data-in-use] .pf-settings-badge[data-tone='blue'] { background: var(--blue); color: var(--surface); }
+[data-in-use] .pf-tag[data-tone='blue'] { background: var(--blue); color: var(--surface); }
 .pf-quota-meters { display: grid; grid-template-columns: fit-content(40%) minmax(24px, 1fr) max-content max-content; gap: 0 10px; }
 .pf-quota-meter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; }
 .pf-quota-meter > :first-child { min-width: 3em; overflow-wrap: anywhere; word-break: keep-all; }

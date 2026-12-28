@@ -20,7 +20,7 @@ export function ErrorDetail({ children, detail, role = 'alert', className }: Err
   return <div className={className ? `desktop-error ${className}` : 'desktop-error'} role={role}>
     <p>{children}</p>
     {extra && extra !== children && <details className="desktop-error-detail">
-      <summary>详情</summary><pre>{extra}</pre>
+      <summary className="pf-disclosure">详情</summary><pre>{extra}</pre>
       <span className="desktop-error-copy">
         <button type="button" onClick={() => void copyText(text).then(() => setCopied({ text, done: true }), () => setCopied({ text, done: false }))}>
           复制</button>

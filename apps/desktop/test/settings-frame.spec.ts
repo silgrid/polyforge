@@ -89,7 +89,7 @@ test('card rows: a section\'s title above its card; the label on the left, the c
   expect(ends).toHaveLength(1);
   await go(page, '终端');
   const font = settings(page).getByRole('combobox', { name: '字体', exact: true });
-  await expect(font).toHaveCSS('background-color', 'rgb(245, 245, 246)');
+  await expect(font).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await font.hover();
   await expect(font).toHaveCSS('background-color', 'rgb(236, 236, 239)');
 });

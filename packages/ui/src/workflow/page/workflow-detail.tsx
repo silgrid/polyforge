@@ -55,13 +55,13 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
     <header className="wf-detail-head">
       {showBack && <Button kind="plain" className="wf-back" data-back-action="" onClick={onBack}>‹ 列表</Button>}
       <h1>{entry.name}</h1>
-      {builtin ? <span className="wf-pill">内置 · 只读</span> : <span className="wf-pill wf-local-pill">本地已修改</span>}
-      <span className="wf-pill wf-version-pill">{label}</span>
+      {builtin ? <span className="pf-tag">内置 · 只读</span> : <span className="pf-tag" data-tone="blue">本地已修改</span>}
+      <span className="pf-tag">{label}</span>
       <div className="wf-detail-actions">
         {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
         <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
-        {!readOnly && !builtin && <Button kind="danger" onClick={open}>删除</Button>}
+        {!readOnly && !builtin && <Button kind="danger-outline" onClick={open}>删除</Button>}
       </div>
     </header>
     {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
@@ -97,14 +97,14 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
         {onProjectOverride && <button type="button" className="wf-project-link" onClick={onProjectOverride}>在项目设置里选模型 ›</button>}
         <section aria-label="工作流说明">
           <details className="wf-brief">
-            <summary>正文</summary>
+            <summary className="pf-disclosure">正文</summary>
             <div className="wf-markdown"><SafeSessionMarkdown text={laneBody(files)}/></div>
           </details>
         </section>
         {briefs.length > 0 && <section aria-label="步骤说明">
           <h2>说明文件</h2>
           {briefs.map(([path, text]) => <details key={path} className="wf-brief">
-            <summary><code>{path}</code></summary>
+            <summary className="pf-disclosure"><code>{path}</code></summary>
             <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
           </details>)}
         </section>}

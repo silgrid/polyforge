@@ -460,12 +460,10 @@ The per-version history, the server-side schema changes included, is
 
 ## The shared team AIHub
 
-A team's shared AIHub server is the Go AIHub image a formal release — or a
-development pre-release, `release.sh --channel dev` — publishes
-(`ghcr.io/silgrid/polyforge-aihub:<tag>`, linux/amd64, entrypoint
-`/aihub`, the one binary `cmd/aihub` builds), deployed on its service host with
-`.polyforge/deploy.sh <version> --confirm <version>` —
-[release](reference/release.md). A host connects to it from Settings ›
+A team's shared AIHub server is the Go AIHub image a distribution channel
+publishes, for linux/amd64 and linux/arm64. How to install one, upgrade it,
+go back, copy its backups away and serve it at a domain is in
+[the shared AIHub](reference/release.md#the-shared-aihub). A host connects to it from Settings ›
 AIHub › Connections › **Add AIHub** with the server address and a personal API
 key (`pf_k1_…`) from its admin ([getting started](getting-started.md),
 step 6); its projects then bind to workspaces beside the built-in AIHub's.
@@ -475,12 +473,9 @@ host's Bundle and changes only with it.
 ## Dependency-audit tools
 
 A machine that runs the full verification bar outside a container (a
-`verify` step at the full tier, run by the station's execution engine), and
-a machine that cuts a release (`.polyforge/release.sh`, whose default
-dependency audit runs the same gate's command on the release host, after the
-build) need the dependency-audit gate's two tools on `PATH`, and the gate
-fails closed without them — a missing tool is a red bar (on the release
-host, a preflight problem before any gate), never a skip:
+`verify` step at the full tier, run by the station's execution engine)
+needs the dependency-audit gate's two tools on `PATH`, and the gate
+fails closed without them — a missing tool is a red bar, never a skip:
 
 - **npm** — comes with Node.js. On a legacy container host: Settings ›
   Harness › Install Node.js (into `~/.local`). On native Linux, install it

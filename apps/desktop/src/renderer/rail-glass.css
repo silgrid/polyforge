@@ -33,6 +33,5 @@
     --rail-dim: #1b2a25;
   }
   html[data-glass] .shell-rail :is(.shell-session-item[data-current], [aria-current='page']) { --muted: var(--rail-dim); }
-  html[data-glass] .shell-resize-left { background: linear-gradient(var(--sub) var(--shell-toolbar-height), var(--surface) 0); }
   html[data-glass] .shell-rail-footer .shell-preview-count { box-shadow: none; }
 }

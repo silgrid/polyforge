@@ -37,12 +37,11 @@ export async function expectScopeWorkspace(root: Root, name: string, label = 'é¡
   await expect(scopeButton(root, label)).toHaveAttribute('title', new RegExp(`^${escape(name)} Â· `));
 }
 
-export async function expectNoArrows(page: Page) {
+export async function expectArrows(page: Page) {
   const found = await page.locator('select:visible, .list-filter-select:visible').evaluateAll(items => items.map(item => {
     const style = getComputedStyle(item);
-    return { name: item.getAttribute('aria-label') ?? item.textContent, appearance: style.appearance, image: style.backgroundImage,
-      icons: item.querySelectorAll('svg').length };
+    return { name: item.getAttribute('aria-label') ?? item.textContent, appearance: style.appearance, arrow: style.backgroundImage.includes("width='10' height='6'") };
   }));
   expect(found.length, 'dropdowns on the page').toBeGreaterThan(0);
-  expect(found.filter(item => item.appearance !== 'none' || item.image !== 'none' || item.icons)).toEqual([]);
+  expect(found.filter(item => item.appearance !== 'none' || !item.arrow)).toEqual([]);
 }

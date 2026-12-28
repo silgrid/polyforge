@@ -300,8 +300,8 @@ export class PageClient {
       ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }
 
-  async create(harness: Harness, cwd: string): Promise<Session> {
-    const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', harness, cwd } });
+  async create(harness: Harness, cwd: string, replaces?: string): Promise<Session> {
+    const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', harness, cwd, replaces } });
     if (response.success !== true || !validId(response.sessionId) || response.harness !== harness) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }

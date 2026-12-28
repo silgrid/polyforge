@@ -20,7 +20,7 @@ button, input, textarea, select {
 }
 button { padding: 4px 10px; }
 input, textarea { padding: 5px 8px; }
-select { padding: 3px 8px; }
+select { padding-block: 3px; }
 input:where([type='checkbox']:not([role='switch'])) {
   appearance: none;
   position: relative;
@@ -43,13 +43,45 @@ input:where([type='checkbox']:not([role='switch']):checked)::before {
   content: '';
 }
 input:where([type='checkbox']:not([role='switch']):disabled) { opacity: .45; }
-@media (forced-colors: active) { input:where([type='checkbox']:not([role='switch'])) { appearance: auto; } }
+input:where([role='switch']) {
+  appearance: none;
+  flex: none;
+  display: block;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--muted) 72%, var(--surface));
+}
+input:where([role='switch'])::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--knob);
+  transition: transform 120ms ease;
+  content: '';
+}
+input:where([role='switch']):where(:checked) { background: var(--blue); }
+input:where([role='switch']:checked)::before { background: var(--surface); transform: translateX(16px); }
+input:where([role='switch']:disabled) { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { input:where([role='switch'])::before { transition: none; } }
+@media (forced-colors: active) {
+  input:where([type='checkbox']) { appearance: auto; }
+  input:where([role='switch'])::before { content: none; }
+}
 /* :where keeps the baseline's specificity, so a component's own hover still wins. */
 button:where(:not([aria-pressed='true'], [aria-current]:not([aria-current='false']), [aria-selected='true'])):hover:not(:disabled) {
-  background: var(--hover);
+  background-color: var(--hover);
 }
 button:disabled { cursor: not-allowed; opacity: .55; }
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+:is(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):where(:not([aria-invalid='true'])):focus-visible { border-color: var(--blue); }
+:where(input:not([type='checkbox'], [type='radio'], [type='range']), textarea, select):focus-visible { outline-color: color-mix(in srgb, var(--blue) 25%, transparent); outline-offset: 0; }
 a { text-decoration: none; }
 button, summary, label, select, [role='tab'], [role='option'], [role^='menuitem'] { cursor: default; }
 a[href] { cursor: pointer; }

@@ -8,7 +8,7 @@ import {
 } from '../../src/runtime/proc/stepenv.ts';
 
 const bare: StepEnv = {
-  commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', deployEnv: '', hubTargets: null, containerEngine: '',
+  commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', containerEngine: '',
 };
 
 test('the station password never reaches a step (base PF_STATION_PASSWORD=x)', { timeout: 10_000 }, () => {
@@ -97,25 +97,15 @@ test('TestEnvSanitizerUnit', { timeout: 10_000 }, () => {
   assert.ok(joined.includes('LANG=z') && joined.includes('PF_WI_ID=w'), joined);
 });
 
-test('TestStepEnvVarsEncodeAllCellTargets', { timeout: 10_000 }, () => {
+test('TestStepEnvVarsNameTheCellAndItsServer', { timeout: 10_000 }, () => {
   const e: StepEnv = {
     ...bare, python: '/usr/bin/python3', hub: 'public', hubServer: 'http://pub.example:8080',
-    deployEnv: '/cfg/deploy-public.env',
-    hubTargets: [
-      { profile: 'default', server: 'http://in.example:8080', deployEnv: '/cfg/deploy.env' },
-      { profile: 'public', server: 'http://pub.example:8080', deployEnv: '/cfg/deploy-public.env' },
-    ],
   };
   assert.deepEqual(Object.entries(stepEnvVars(e)), [
     ['PF_PYTHON', '/usr/bin/python3'],
     ['PF_CELL', 'public'],
     ['PF_CELL_SERVER', 'http://pub.example:8080'],
-    ['PF_DEPLOY_ENV', '/cfg/deploy-public.env'],
-    ['PF_CELL_TARGETS', 'default\thttp://in.example:8080\t/cfg/deploy.env\npublic\thttp://pub.example:8080\t/cfg/deploy-public.env'],
   ]);
-  const got = Object.entries(stepEnvVars({ ...e, hubTargets: null }));
-  assert.equal(got.length, 5);
-  assert.deepEqual(got[4], ['PF_CELL_TARGETS', '']);
 });
 
 test('TestStepEnvCarriesContainerEngine', { timeout: 10_000 }, () => {
@@ -124,7 +114,7 @@ test('TestStepEnvCarriesContainerEngine', { timeout: 10_000 }, () => {
   const unstated = stepEnvVars({ ...e, containerEngine: '' });
   assert.equal('PF_CONTAINER_ENGINE' in unstated, false);
   assert.deepEqual(Object.entries(unstated), [
-    ['PF_PYTHON', '/usr/bin/python3'], ['PF_CELL', ''], ['PF_CELL_SERVER', ''], ['PF_DEPLOY_ENV', ''], ['PF_CELL_TARGETS', ''],
+    ['PF_PYTHON', '/usr/bin/python3'], ['PF_CELL', ''], ['PF_CELL_SERVER', ''],
   ]);
 });
 

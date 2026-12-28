@@ -79,7 +79,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
     if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
-    const created = store.create(input.harness, cwd, options.initialOptions?.(input.harness));
+    const replaced = validId(input.replaces) ? store.sessions.get(input.replaces) : undefined;
+    const created = store.create(input.harness, cwd, { ...options.initialOptions?.(input.harness), ...(replaced && { public: replaced.public ?? false }) });
     return { success: true, sessionId: created.id, harness: created.harness, cwd };
   }
 

@@ -462,9 +462,12 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
   await expect(detail(page).getByRole('button', { name: /^(删除|编辑)$|更新/ })).toHaveCount(0);
   await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await expect(detail(page).getByRole('button', { name: '删除' })).toBeVisible();
+  await expect(page.locator('button[data-kind="danger"]')).toHaveCount(0);
   await detail(page).getByRole('button', { name: '删除' }).click();
   let confirm = page.getByRole('dialog');
   await expect(confirm).toContainText('删除后，新工单不能再选它。');
+  await expect(confirm.getByRole('button', { name: '删除' })).toHaveAttribute('data-kind', 'danger');
   await confirm.getByRole('button', { name: '删除' }).click();
   await expect(confirm.getByRole('alert')).toContainText('changed since it was read');
   await confirm.getByRole('button', { name: '重新加载' }).click();
@@ -686,6 +689,7 @@ test('the editor page opens the workflow session of its copy and renders it thro
   const editor = page.getByRole('region', { name: '工作流编辑页' });
   await expect(editor).toBeVisible();
   await expect(editor.locator('[data-session-slot="wf-session-1"]')).toContainText('会话插槽 wf-session-1');
+  await expect(page.locator('button[data-kind="danger"]')).toHaveCount(0);
   const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
   expect(calls).toEqual([{ id: 'wf_1111111111111111', harness: 'pi' }]);
 });

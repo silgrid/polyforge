@@ -107,13 +107,13 @@ test('a sidebar row lights up whole under the pointer or keyboard focus, short o
     const menu = head.locator('summary');
     const plus = head.getByRole('button', { name: '在 work 新建会话', exact: true });
     await away();
-    expect(await bg(head), scheme).toBe(clear);
+    await expect.poll(() => bg(head), scheme).toBe(clear);
     await toggle.hover();
-    expect(await bg(head), scheme).toBe(row);
+    await expect.poll(() => bg(head), scheme).toBe(row);
     for (const part of [toggle, menu, plus]) expect(await bg(part), scheme).toBe(clear);
     for (const control of [menu, plus]) {
       await control.hover();
-      expect(await bg(head), scheme).toBe(row);
+      await expect.poll(() => bg(head), scheme).toBe(row);
       expect(await bg(control), scheme).toBe(layer);
     }
     await away();
@@ -121,31 +121,31 @@ test('a sidebar row lights up whole under the pointer or keyboard focus, short o
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(toggle).toBeFocused();
-    expect(await bg(head), scheme).toBe(row);
+    await expect.poll(() => bg(head), scheme).toBe(row);
 
     const heading = rail(page).locator('.shell-projects-heading').first();
     await heading.locator('.shell-section-toggle').hover();
-    expect(await bg(heading), scheme).toBe(row);
+    await expect.poll(() => bg(heading), scheme).toBe(row);
     expect(await bg(heading.locator('.shell-section-toggle')), scheme).toBe(clear);
 
     const item = rail(page).locator('.shell-session-item').filter({ has: page.locator('summary[aria-label="Pi 历史 会话菜单"]') });
     const session = item.locator('.shell-session-row');
     const sessionMenu = item.locator('summary');
     await session.hover();
-    expect(await bg(item), scheme).toBe(row);
+    await expect.poll(() => bg(item), scheme).toBe(row);
     expect(await bg(session), scheme).toBe(clear);
     await sessionMenu.hover();
-    expect(await bg(item), scheme).toBe(row);
+    await expect.poll(() => bg(item), scheme).toBe(row);
     expect(await bg(sessionMenu), scheme).toBe(layer);
     await away();
     await session.focus();
     await page.keyboard.press('Tab');
     await page.keyboard.press('Shift+Tab');
     await expect(session).toBeFocused();
-    expect(await bg(item), scheme).toBe(row);
+    await expect.poll(() => bg(item), scheme).toBe(row);
     await page.keyboard.press('Tab');
     await expect(sessionMenu).toBeFocused();
-    expect(await bg(item), scheme).toBe(row);
+    await expect.poll(() => bg(item), scheme).toBe(row);
     await page.locator('body').click({ position: { x: 1000, y: 700 } });
   }
 });

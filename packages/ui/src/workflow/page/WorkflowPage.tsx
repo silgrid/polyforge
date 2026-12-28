@@ -288,16 +288,16 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                     return <div key={copy.id} className="wf-draft-row" data-copy={copy.id}>
                       <div className="wf-copy-main">
                         <span className="wf-item-top"><strong>{copyName(copy)}</strong>
-                          <small className="wf-badge">{copyKindText[copy.kind]}</small>
-                          {pending && <small className="wf-badge wf-update">待完成保存</small>}
-                          {(copy.errors?.length ?? 0) > 0 && <small className="wf-badge">不可读</small>}</span>
+                          <span className="pf-tag">{copyKindText[copy.kind]}</span>
+                          {pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}
+                          {(copy.errors?.length ?? 0) > 0 && <span className="pf-tag">不可读</span>}</span>
                         <span className="wf-item-meta">{copy.summary || '（无简介）'} · {copy.createdAt.slice(0, 10)}</span>
                         {copy.errors?.map((message, index) => <small key={index} className="wf-error">{message}</small>)}
                       </div>
                       <div className="wf-version-actions">
                         {pending && <Button size="small" busy={resaveBusy === copy.id} disabled={!!resaveBusy} onClick={() => void resaveCopy(copy.id)}>重存</Button>}
                         <Button size="small" onClick={() => openEditor(copy.id, copyName(copy))}>继续编辑</Button>
-                        <Button size="small" kind="danger" disabled={discard?.busy} onClick={() => setDiscard({ copy })}>丢弃</Button>
+                        <Button size="small" kind="danger-outline" disabled={discard?.busy} onClick={() => setDiscard({ copy })}>丢弃</Button>
                       </div>
                     </div>;
                   })}
@@ -311,10 +311,10 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                     if (!list.entries.length) return <p className="wf-empty">还没有工作流。</p>;
                     if (!filtered.length) return <p className="wf-empty">没有匹配的工作流。</p>;
                     return filtered.map(entry => <div key={entry.name} className="wf-item-row">
-                      <button type="button" className="wf-item" aria-pressed={selectedName === entry.name} onClick={() => setSelectedName(entry.name)}>
+                      <button type="button" className="pf-list-row wf-item" aria-pressed={selectedName === entry.name} onClick={() => setSelectedName(entry.name)}>
                         <span className="wf-item-top"><strong>{entry.name}</strong>
-                          {isBuiltin(entry) ? <small className="wf-badge">内置</small> : <small className="wf-badge">本地</small>}
-                          {entry.pending && <small className="wf-badge wf-update">待完成保存</small>}</span>
+                          <span className="pf-tag">{isBuiltin(entry) ? '内置' : '本地'}</span>
+                          {entry.pending && <span className="pf-tag" data-tone="amber">待完成保存</span>}</span>
                         <span className="wf-item-meta">{entryVersion(entry)} · {entry.error ? '不可读' : `${entry.header?.steps.length ?? 0} 步`}
                           {entry.header?.summary ? ` · ${entry.header.summary}` : ''}</span>
                         {entry.error && <small className="wf-error">{entry.error}</small>}

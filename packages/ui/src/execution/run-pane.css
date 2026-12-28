@@ -38,7 +38,6 @@
 .run-card-meta small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .run-card-meta[data-quota] { flex-wrap: wrap; gap: 2px 6px; }
 .run-card-meta[data-quota] small { flex-basis: 100%; white-space: normal; word-break: keep-all; }
-.run-card .work-status { max-width: none; white-space: nowrap; }
 .run-retry { display: grid; justify-items: start; gap: 4px; }
 
 .run-butler-note { padding: 14px 12px; }

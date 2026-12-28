@@ -189,7 +189,7 @@ type Operations = {
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
-  create: [{ key: string; harness: Harness; cwd: string }, Session];
+  create: [{ key: string; harness: Harness; cwd: string; replaces?: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   deleteSession: [{ key: string; id: string }, void];

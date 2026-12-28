@@ -1,4 +1,4 @@
-.list-end { position: relative; display: grid; justify-items: center; padding: 8px 10px 10px; border-top: var(--hair) solid var(--line);
+.list-end { position: relative; display: grid; justify-items: center; padding: 8px 10px 10px;
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; }
 .list-end-sentinel { position: absolute; inset: 0 0 auto; height: 1px; pointer-events: none; }
 .list-end-icon { width: 16px; height: 16px; flex: none; }

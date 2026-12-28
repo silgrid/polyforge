@@ -30,7 +30,6 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
     @Volatile var loginDelayMs = 0L
     @Volatile var loginGate: CountDownLatch? = null
     @Volatile var caPem: String? = null
-    @Volatile var alerts: JSONObject? = null
 
     init {
         server.createContext("/") { ex -> try { handle(ex) } catch (e: Exception) { reply(ex, 500, JSONObject().put("error", "boom")) } }
@@ -141,7 +140,6 @@ class FakeHost(val password: String = "host-key", val legacy: Boolean = false, v
             val t = ticket()
             return reply(ex, 200, JSONObject().put("url", pairingUrl(t)).put("origin", origin).put("expiresAt", 3L).put("expiresIn", 300).put("cleartext", true))
         }
-        if (path == "/api/alerts" && method == "GET") return alerts?.let { reply(ex, 200, it) } ?: err(ex, 404, null, "Not found.")
         if (path.startsWith("/api/devices/") && method == "DELETE") {
             val id = path.removePrefix("/api/devices/")
             if (devices.remove(id) == null) return err(ex, 404, "device-unknown")

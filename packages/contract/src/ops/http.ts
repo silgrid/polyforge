@@ -174,7 +174,6 @@ export const httpOps = [
   pageWorkspaces.folder,
   pageWorkspaces.renameFolder,
   pageWorkspaces.deleteFolder,
-  op('http', 'GET /api/alerts', login),
   op('http', 'GET /api/dashboard', login),
   op('http', 'GET /api/dashboard/active', login),
   op('http', 'GET /api/dashboard/item', login),

@@ -113,7 +113,7 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	}
 	// A step runs these tests too: GOTMPDIR is what t.TempDir() prefers to TMPDIR, and PF_CAPSULE would make the
 	// verify-scope engine diff against the ticket's target branch.
-	for _, k := range []string{"PF_DAEMON_SOCKET", "POLYFORGE_CONFIG_DIR", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV", "PF_CELL_TARGETS", "PF_CAPSULE"} {
+	for _, k := range []string{"PF_DAEMON_SOCKET", "POLYFORGE_CONFIG_DIR", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_CAPSULE"} {
 		os.Unsetenv(k)
 	}
 	// The machine's own settings would point a station a test starts at the live one's state directory; unset, it would

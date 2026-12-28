@@ -34,7 +34,7 @@
 .step-next-models .pf-settings-candidate > .pf-settings-handle { grid-area: grip; width: 24px; height: 28px; border-color: transparent; background: none; color: var(--muted); }
 .step-next-models .pf-settings-candidate > .desktop-button { grid-area: drop; padding-inline: 8px; color: var(--muted); font-weight: 400; }
 .step-next-models .pf-settings-candidate > .pf-settings-chain-model { display: grid; grid-column: 1 / -1; grid-template-columns: 34px minmax(0, 1fr); gap: 0 4px; }
-.step-next-models .pf-settings-chain-model > small { grid-row: 1; }
+.step-next-models .pf-settings-chain-model > small { grid-area: 1 / 1; }
 .step-next-models .pf-settings-chain-model > .pf-settings-muted { grid-column: 2; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .step-next-models .pf-inline-add { margin: 0; }
 .step-next-models .pf-inline-add-button { width: 100%; justify-content: flex-start; padding: 8px 10px; border: 0; border-radius: var(--r12); color: var(--blue); }
@@ -44,14 +44,6 @@
 .step-next-skip:hover { background: var(--hover); }
 .step-next-skip > span { flex: 1; min-width: 0; }
 .step-next-skip small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.step-next-skip > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border: 0; border-radius: 99px; corner-shape: round;
-  background: var(--muted); cursor: pointer; }
-.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--surface); transition: transform .15s; }
-.step-next-skip > input:checked { background: var(--blue); }
-.step-next-skip > input:checked::before { transform: translateX(14px); }
-.step-next-skip > input:disabled { opacity: .5; cursor: default; }
-@media (prefers-reduced-motion: reduce) { .step-next-skip > input::before { transition: none; } }
-@media (forced-colors: active) { .step-next-skip > input { appearance: auto; width: 20px; } .step-next-skip > input::before { content: none; } }
 @media (max-width: 700px) {
   .step-next-panel .step-next-models .pf-settings-candidate > .pf-settings-grow.pf-settings-muted { white-space: normal; overflow-wrap: anywhere; }
   .step-next, .step-next-models :is(.session-chip, .pf-inline-input), .step-next-skip { min-height: var(--phone-field); }

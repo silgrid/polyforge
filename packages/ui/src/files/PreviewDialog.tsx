@@ -88,7 +88,7 @@ function PortRows({ read, sessionTitle, onOpen, origin }: {
   const others = ports.filter(row => row.port >= systemPorts);
   return <>
     {chosen.length > 0 && <ul className="preview-ports" aria-label="可预览的端口">{chosen.map(line)}</ul>}
-    {others.length > 0 && <details className="preview-others"><summary>其他 {others.length} 个</summary>
+    {others.length > 0 && <details className="preview-others"><summary className="pf-disclosure">其他 {others.length} 个</summary>
       <ul className="preview-ports" aria-label="其他端口">{others.map(line)}</ul></details>}
   </>;
 }

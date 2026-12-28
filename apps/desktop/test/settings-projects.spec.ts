@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFits, signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, openSettingsGroup, pickSettings, projectEntry, settingsNav, settingsPage, settingsTab } from './settings-nav.ts';
+import { setScale } from './session-tabs.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const group = settingsPage;
@@ -147,7 +148,9 @@ test('creates a project in place: the name is checked, Esc drops it, Enter creat
 test('adds a member with the user picker: people only, a shared name shows its id, members are greyed', async ({ page }) => {
   await openProject(page);
   await showMembers(page);
-  await detail(page).getByRole('button', { name: '添加成员', exact: true }).click();
+  const add = detail(page).getByRole('button', { name: '添加成员', exact: true });
+  await expect(add.locator('svg')).toBeVisible();
+  await add.click();
   const form = detail(page).getByRole('group', { name: '添加成员到 polyforge' });
   const search = form.getByLabel('用户', { exact: true });
   await expect(search).toBeFocused();
@@ -180,7 +183,11 @@ test('changes a role at once and removes a member after a confirmation', async (
   await expect(member(page, '李四').getByRole('status', { name: '已保存' })).toBeVisible();
   await expectRole(roleSelect(page, '李四'), '维护者');
 
-  await member(page, 'build-bot').getByRole('button', { name: '移除 build-bot', exact: true }).click();
+  await setScale(page, 1);
+  const removal = member(page, 'build-bot').getByRole('button', { name: '移除 build-bot', exact: true });
+  await expect(removal).toHaveCSS('width', '28px');
+  await expect(removal).toHaveCSS('height', '28px');
+  await removal.click();
   const confirm = page.getByRole('dialog', { name: '从项目移除 build-bot？' });
   await expect(confirm.getByRole('listitem')).toHaveText(['对方将失去此项目的权限。', '对应主机不能再认领此项目的工单。']);
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
@@ -663,7 +670,9 @@ test('定时建票: a rule is added in place, opened by its name to change, and 
   const files = () => puts.map(put => (put.settings as { butler?: unknown }).butler);
   await settingsTab(page, '工作流').click();
   const rules = section(page, '定时建票');
-  await rules.getByRole('button', { name: '添加规则', exact: true }).click();
+  const add = rules.getByRole('button', { name: '添加规则', exact: true });
+  await expect(add.locator('svg')).toBeVisible();
+  await add.click();
   const form = rules.getByRole('group', { name: '添加规则', exact: true });
   await expect(form.getByLabel('建什么票', { exact: true })).toBeFocused();
   await form.getByLabel('建什么票', { exact: true }).fill('集成本周的票');
@@ -684,7 +693,11 @@ test('定时建票: a rule is added in place, opened by its name to change, and 
   await edit.getByRole('button', { name: '保存', exact: true }).click();
   await expect(edit).toHaveCount(0);
   await expect(rules).toContainText('满 3 张');
-  await rules.getByRole('button', { name: '删除规则 1', exact: true }).click();
+  await setScale(page, 1);
+  const removal = rules.getByRole('button', { name: '删除规则 1', exact: true });
+  await expect(removal).toHaveCSS('width', '28px');
+  await expect(removal).toHaveCSS('height', '28px');
+  await removal.click();
   await page.getByRole('dialog', { name: '删除规则 1？' }).getByRole('button', { name: '删除', exact: true }).click();
   await expect(rules).not.toContainText('集成本周的票');
   expect(files().slice(1)).toEqual([{ auto_run: true, file: [{ ...rule, min: 3 }] }, { auto_run: true }]);

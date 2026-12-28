@@ -8,8 +8,7 @@ import (
 func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("junk")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err == nil {
 		t.Fatalf("deploy must fail when the running version cannot be read\n%s", out)
@@ -34,8 +33,7 @@ func TestProbeReadFailureCarriesRawOutput(t *testing.T) {
 func TestOldAihubLayoutPreflight(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.setRunningLayout("aihub")
-	d.release("v2.2.1", true, digOld, digOld)
-	d.release("v2.3.0", true, digNew, digNew)
+	d.release("v2.2.1", "v2.3.0")
 	out, err := d.run("", "v2.3.0", "--dry-run", "--confirm", "v2.3.0")
 	if err != nil {
 		t.Fatalf("dry-run failed: %v\n%s", err, out)

@@ -226,7 +226,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     void refresh(key);
   }
 
-  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {}) {
+  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},
+    replaces?: string) {
     if (!connection || createInFlight.current) return;
     const key = connection.key;
     const attempt = Symbol();
@@ -235,7 +236,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     let followUp: void | Promise<void>;
     let row: Session;
     try {
-      row = { ...await call(transport, 'create', { key, cwd, harness }), title: cwd === root ? '新对话' : '新会话' };
+      row = { ...await call(transport, 'create', { key, cwd, harness, ...(replaces && { replaces }) }), title: cwd === root ? '新对话' : '新会话' };
       if (currentConnectionKey.current !== key) return;
       setCreated(current => [row, ...current]);
       followUp = run(row, key);

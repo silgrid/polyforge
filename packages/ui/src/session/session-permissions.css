@@ -56,7 +56,6 @@
 
 .session-view .session-permission-menu button + button { margin-top: 2px; }
 .session-view .session-permission-menu button:is(:hover, :focus-visible) { background: var(--hover); }
-.session-view .session-permission-menu button[aria-checked='true'] { background: var(--blue-bg); color: var(--blue); }
 .session-view .session-permission-menu button:focus-visible { outline-offset: -2px; }
 
 .session-permission-menu small {

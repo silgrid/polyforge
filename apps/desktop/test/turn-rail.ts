@@ -4,8 +4,8 @@ import type { Locator, Page, TestInfo } from '@playwright/test';
 import { text } from './actions-chips.ts';
 
 export const railLook = {
-  desktop: { width: 8.1, dot: 4, current: 7, reach: 8.1 },
-  phone: { width: 6, dot: 3, current: 6, reach: 23 },
+  desktop: { width: 9.1, dot: 4, current: 7, reach: 9.1 },
+  phone: { width: 7, dot: 3, current: 6, reach: 23 },
 } as const;
 export type RailLook = typeof railLook[keyof typeof railLook];
 
@@ -17,16 +17,15 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
   const markers = nav.getByRole('button');
   await expect(markers).toHaveCount(turns.length);
   const box = (await nav.boundingBox())!;
-  const line = await nav.evaluate(el => parseFloat(getComputedStyle(el).borderInlineStartWidth));
-  expect(line, 'the rail keeps its 1 px line').toBe(1);
-  expect(Math.abs(box.width - line - look.width), `rail ${box.width - line}px beside its line, ${look.width}px wanted`).toBeLessThanOrEqual(0.25);
+  await expect(nav, 'the rail has no line').toHaveCSS('border-width', '0px');
+  expect(Math.abs(box.width - look.width), `rail ${box.width}px, ${look.width}px wanted`).toBeLessThanOrEqual(0.25);
   const fit = await nav.evaluate(el => ({ scrollers: [el, el.querySelector('ol')!].map(node => ({ scroll: node.scrollWidth, client: node.clientWidth })),
     buttons: [...el.querySelectorAll('button')].map(button => ({ scroll: button.scrollWidth, left: button.getBoundingClientRect().left,
       width: button.getBoundingClientRect().width, after: parseFloat(getComputedStyle(button, '::after').width) })) }));
   for (const scroller of fit.scrollers) expect(scroller.scroll, 'the rail does not scroll sideways').toBeLessThanOrEqual(scroller.client);
   for (const [n, button] of fit.buttons.entries()) {
     expect(button.scroll, `marker ${n} overflows`).toBeLessThanOrEqual(Math.ceil(button.width));
-    expect(Math.abs(button.left - box.x - line), `marker ${n} starts at the line`).toBeLessThanOrEqual(0.25);
+    expect(Math.abs(button.left - box.x), `marker ${n} starts at the rail's edge`).toBeLessThanOrEqual(0.25);
     expect(Math.abs(button.width - look.width), `marker ${n} fills the rail`).toBeLessThanOrEqual(0.25);
     expect(button.after, `marker ${n} dot`).toBe(n === turns.length - 1 ? look.current : look.dot);
   }
@@ -43,11 +42,11 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
   expect(current.height).toBe(look.current);
   expect(current.after).toBeLessThanOrEqual(current.width);
   if (pixels) {
-    const centre = box.x + line + look.width / 2;
+    const centre = box.x + look.width / 2;
     for (const [marker, size] of [[markers.first(), look.dot], [markers.last(), look.current]] as const) {
       const run = await dotRun(page, marker);
       expect(Math.abs(run.right - run.left - size), `dot ${run.right - run.left}px across, ${size}px wanted`).toBeLessThanOrEqual(0.5);
-      expect(Math.abs((run.left + run.right) / 2 - centre), `${size}px dot drawn ${run.left - box.x - line}–${run.right - box.x - line}px across the rail`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs((run.left + run.right) / 2 - centre), `${size}px dot drawn ${run.left - box.x}–${run.right - box.x}px across the rail`).toBeLessThanOrEqual(0.5);
     }
   }
   const centred = await page.evaluate(() => {

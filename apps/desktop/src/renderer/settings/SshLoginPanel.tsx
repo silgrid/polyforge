@@ -157,9 +157,9 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     </Field>}
     {allowPassword && <div className="native-wizard-field">
       <span className="desktop-field-label">{wizardCopy.authLabel}</span>
-      <div className="native-wizard-seg" role="radiogroup" aria-label={wizardCopy.authLabel}>
+      <div className="pf-inline-segments" role="radiogroup" aria-label={wizardCopy.authLabel}>
         {(['key', 'password'] as const).map(kind => <button key={kind} type="button" role="radio"
-          aria-checked={method === kind} className={method === kind ? 'on' : undefined} disabled={pending}
+          aria-checked={method === kind} disabled={pending}
           onClick={() => setMethod(kind)}>{kind === 'key' ? sshCopy.authKey : wizardCopy.authPassword}</button>)}
       </div>
     </div>}
@@ -170,7 +170,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     <details className="native-wizard-key" onToggle={event => {
       if (event.currentTarget.open) void loadIdentity();
     }}>
-      <summary>{wizardCopy.publicKeySummary}</summary>
+      <summary className="pf-disclosure">{wizardCopy.publicKeySummary}</summary>
       {identity ? <>
         {identity.regenerated && <p className="workstation-dialog-warning" role="status">{sshCopy.regenerated}</p>}
         <CommandBlock label={sshCopy.publicKey} text={identity.publicKey} copyLabel={sshCopy.copyKey} copied={sshCopy.keyCopied} />

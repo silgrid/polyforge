@@ -73,11 +73,13 @@ test('a page in the Mac app asks for its glass once and is see-through behind it
   await expect(html(page)).toHaveAttribute('data-glass', '');
   await expectGlass(page);
   expect(await page.locator('.shell-rail').evaluate(element => getComputedStyle(element).backgroundImage)).not.toBe('none');
-  const gap = page.locator('.shell-resize-left');
-  expect((await gap.boundingBox())!.width).toBe(5);
+  const divider = page.locator('.shell-resize-left');
+  expect((await divider.boundingBox())!.width).toBe(7);
+  await expect(divider).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(divider).toHaveCSS('background-image', 'none');
   await page.getByRole('button', { name: '收起侧栏', exact: true }).click();
   await expect(page.getByRole('button', { name: /^展开侧栏/ })).toBeVisible();
-  await expect(gap).toHaveCount(0);
+  await expect(divider).toHaveCount(0);
   await expectGlass(page);
   expect(await glassCalls(page)).toBe(1);
 });

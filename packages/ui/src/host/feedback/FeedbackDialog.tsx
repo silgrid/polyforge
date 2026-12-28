@@ -172,7 +172,7 @@ function FeedbackItemRow({ item, kept, disabled, onKeep, onRemove }: {
       <small>{formatBytes(item.bytes ?? bytesOf(item.content))}</small>
       <Button kind="plain" size="small" disabled={disabled} aria-label={`删除 ${label}`} onClick={onRemove}>删除</Button>
     </div>
-    <details><summary>查看</summary><pre>{item.content}</pre></details>
+    <details><summary className="pf-disclosure">查看</summary><pre>{item.content}</pre></details>
   </li>;
 }
 

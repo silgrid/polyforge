@@ -161,7 +161,7 @@ function GroupIcon({ group }: { group: AgentRoundGroup }) {
 function Group({ group, rounds, children }: { group: AgentRoundGroup; rounds: Rounds; children: ReactNode }) {
   const body = useId(), open = !rounds.folded.has(group);
   return <section className="agent-group" data-group={group} aria-label={labels[group]}>
-    <h3><button type="button" className="shell-button" aria-expanded={open} aria-controls={body} onClick={() => rounds.fold(group)}>
+    <h3><button type="button" className="shell-button pf-disclosure-end" aria-expanded={open} aria-controls={body} onClick={() => rounds.fold(group)}>
       <GroupIcon group={group} /><span>{labels[group]}</span><i>{rounds.data!.groups[group]!.total}</i></button></h3>
     <div id={body} hidden={!open}>{open && children}</div>
   </section>;
@@ -264,7 +264,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
   }
 
   const rows = (group: AgentRoundGroup) => data!.groups[group]!.rows.map(row => <button key={roundKey(row)} type="button"
-    className="shell-button team-messages-row" aria-pressed={round !== undefined && roundKey(row) === roundKey(round)}
+    className="pf-list-row team-messages-row" aria-pressed={round !== undefined && roundKey(row) === roundKey(round)}
     title={plainTitle(row.title)} onClick={() => choose(row)}>
     <strong>{plainTitle(row.title)}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
     <span className="agent-round-line"><small>{roundParties(row)}</small>

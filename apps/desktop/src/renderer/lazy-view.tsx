@@ -56,7 +56,7 @@ export function LoadState({ what, failed, className }: { what: string; failed: b
   return failed
     ? <EmptyState className={className} tone="alert" title={loadCopy.failed(what)}
       actions={<Button size="small" onClick={() => location.reload()}>{loadCopy.reload}</Button>}>{loadCopy.why}</EmptyState>
-    : <EmptyState className={className}>{loadCopy.loading(what)}</EmptyState>;
+    : <EmptyState className={className} busy>{loadCopy.loading(what)}</EmptyState>;
 }
 
 export function LoadDialog({ view, failed, onClose }: { view: string; failed: boolean; onClose: () => void }) {

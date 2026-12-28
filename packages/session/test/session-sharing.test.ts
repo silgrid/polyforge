@@ -93,6 +93,23 @@ test('a fork is as public as its source', async t => {
   }
 });
 
+test('a session that replaces an empty one, for another harness, is as public as it was set', async t => {
+  const { state, world, open, save, saved } = host(t);
+  const first = open();
+  const old = ([['host', 'host'], [true, true], [false, false], [undefined, false]] as const)
+    .map(([value, want]) => ({ id: first.store.create('pi', state).id, value, want }));
+  for (const { id, value } of old) save(id, { public: value });
+  const service = open();
+  for (const { id, want } of old) {
+    const { sessionId } = await service.ensure(owner, { harness: 'claude', cwd: state, replaces: id });
+    assert.equal(saved(sessionId).public, want);
+  }
+  world.byDefault = false;
+  const { sessionId } = await service.ensure(owner, { harness: 'claude', cwd: state, replaces: old[1]!.id });
+  assert.equal(listed(service)[sessionId], true);
+  assert.equal(saved((await service.ensure(owner, { harness: 'claude', cwd: state })).sessionId).public, 'host');
+});
+
 test("a ticket's butler follows the host, and keeps its own setting in the sessions after it", async t => {
   const { state, world, open, save, saved } = host(t);
   let service = open();

@@ -770,7 +770,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
         return { ...current, sessions };
       });
       return deleteUnused(key, previous);
-    });
+    }, undefined, previous.id);
   }
 
   return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,

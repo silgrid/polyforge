@@ -2,7 +2,7 @@
 VERSION ?= $(shell git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || echo dev)
 GO_LDFLAGS := -X github.com/silgrid/polyforge/internal/version.Version=$(VERSION)
 
-.PHONY: check build vet fmt test xrefs release dev-build aihub-check
+.PHONY: check build vet fmt test xrefs dev-build aihub-check
 
 build:
 	go build -trimpath -ldflags "$(GO_LDFLAGS)" ./...
@@ -31,7 +31,7 @@ aihub-check:
 	fi
 	GOWORK=off go test ./cmd/... ./internal/... -count=1
 
-# Skipped without python3, as it is no build dependency; .polyforge/release.sh never skips it.
+# Skipped without python3, as it is no build dependency.
 xrefs:
 	@if command -v python3 >/dev/null 2>&1; then \
 		python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py; \
@@ -40,14 +40,6 @@ xrefs:
 	fi
 
 check: build vet fmt xrefs test
-
-release:
-	@if [ "$(VERSION)" = dev ]; then \
-		echo "make release: no git tag on HEAD and no VERSION=<tag> given; refusing to stamp 'dev'"; \
-		exit 1; \
-	fi
-	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(GO_LDFLAGS)" -o artifacts/release-$(VERSION)/aihub ./cmd/aihub
-	@echo "release: injected internal/version.Version=$(VERSION) (ldflags -X) into artifacts/release-$(VERSION)/aihub (linux-amd64)"
 
 dev-build:
 	@if [ -z "$(VERSION)" ] || [ -z "$(COMMIT)" ] || [ -z "$(OUT)" ]; then \

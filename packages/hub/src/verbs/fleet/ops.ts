@@ -37,14 +37,3 @@ export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input)
   }
   return { raw: body, live };
 };
-
-export interface AlertsListResult {
-  raw: RawJSON;
-  list: api.AlertsList;
-}
-
-export const alertsList: Op<{ all: boolean }, AlertsListResult> = async (ctx, input) => {
-  const body = await ctx.hub.alertsRaw(input.all) ?? Buffer.alloc(0);
-  const list = decode(api.AlertsList, text(body)) ?? { alerts: [] };
-  return { raw: body, list };
-};

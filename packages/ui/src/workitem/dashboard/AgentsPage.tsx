@@ -41,7 +41,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
   const turn = (next: number) => onView({ ...view, paging: { of: list, page: next } });
   const onPage = groups.flatMap(group => group.rows).slice(page * perPage, (page + 1) * perPage);
 
-  const range = (label: string, rows: Agent[], value: boolean) => <button type="button" aria-pressed={all === value} onClick={() => onView({ ...view, all: value })}>
+  const range = (label: string, rows: Agent[], value: boolean) => <button type="button" data-tap aria-pressed={all === value} onClick={() => onView({ ...view, all: value })}>
     {label} {countText(rows.length, value && capped)}</button>;
   return <div className="dash-list">
     <div className="dash-metrics">
@@ -50,7 +50,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
       <Metric label="有 Agent 的主机" value={countText(new Set(shown.map(agent => agent.machine_id)).size, capped)} />
     </div>
     <div className="dash-toolbar">
-      <div className="dash-status-tabs" role="group" aria-label="范围">{range('近 24 小时', recent, false)}{range('全部', open, true)}</div>
+      <div className="pf-inline-segments dash-status-tabs" role="group" aria-label="范围">{range('近 24 小时', recent, false)}{range('全部', open, true)}</div>
       <select aria-label="分组" value={grouping} onChange={event => onView({ ...view, grouping: event.target.value as Grouping })}>
         {groupings.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
       </select>
