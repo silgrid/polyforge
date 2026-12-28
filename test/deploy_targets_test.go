@@ -445,6 +445,7 @@ func TestDeployTargetsSameBackupRootRefused(t *testing.T) {
 	}
 }
 
+// Found later, a missing AIHUB_HOST would leave the targets before it already deployed.
 func TestDeployTargetsMissingHostRefusedBeforeNetwork(t *testing.T) {
 	for name, args := range map[string][]string{
 		"real deploy": {"v2.3.0", "--confirm", "v2.3.0"},

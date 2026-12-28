@@ -1227,6 +1227,7 @@ func TestReleaseScriptRefusesAHeadNoPinNames(t *testing.T) {
 	}
 }
 
+// The release lane checks this before it runs the script; this refusal is the script's backstop.
 func TestReleaseScriptRefusesAPinOffTheDefaultBranch(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	relGit(t, w.work, "checkout", "-q", "-b", "side")

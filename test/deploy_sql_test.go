@@ -422,6 +422,7 @@ func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
 }
 
 func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
+	// With --force the v2.9.0 binary would start on v2.10.0's schema, which lacks col_b.
 	d := newSQLWorldVers(t, "v2.10.0", []string{"v2.9.0"}, []sqlVer{
 		{"v2.10.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
 	}, nil)
