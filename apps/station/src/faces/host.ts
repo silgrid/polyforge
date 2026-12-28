@@ -97,7 +97,7 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): Page
 
 export function alertPages(pf: Pf, cwd: string): PageBindings {
   const alerts = createAlerts(async () => hubRows(await readRegistry(pf, cwd)) ?? [], async profile => {
-    const result = await settled(pf.hub('fleet alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
+    const result = await settled(pf.hub('alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
       { timeoutMs: 5000 }));
     if (result instanceof PfRefusal) throw new PfError(result.code, result.detail);
     return result.alerts ?? [];

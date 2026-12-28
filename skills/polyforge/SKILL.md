@@ -13,7 +13,7 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`/`done`, `workflow` — `pf workflows`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`/`done`, `workflow` — `pf workflows`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
@@ -112,7 +112,6 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
 | agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/message.md` (agents on every host: `pf agent list`; `done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
-| any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |

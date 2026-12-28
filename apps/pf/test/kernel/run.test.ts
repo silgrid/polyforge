@@ -77,7 +77,7 @@ test('--json reads the same before and after the command, and stays with what fo
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const env = { HOME: dir, XDG_CONFIG_HOME: join(dir, 'config'), POLYFORGE_DATA_DIR: join(dir, 'data'), PF_DAEMON_SOCKET: DEAD };
   const now = () => new Date('2026-12-01T00:00:00Z');
-  for (const argv of [['doctor'], ['version'], ['fleet', 'alerts'], ['memory', 'show', 'mem_x'], ['task', 'list'], ['watch', 'wi_x', '--once']]) {
+  for (const argv of [['doctor'], ['version'], ['fleet', 'live'], ['memory', 'show', 'mem_x'], ['task', 'list'], ['watch', 'wi_x', '--once']]) {
     const before = await runPf(['--json', ...argv], env, { cwd: dir, now });
     assert.doesNotThrow(() => JSON.parse(before.stdout || before.stderr), argv.join(' '));
     assert.deepEqual(await runPf([...argv, '--json'], env, { cwd: dir, now }), before, argv.join(' '));

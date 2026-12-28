@@ -26,7 +26,7 @@ var pf286TSActions = map[string]map[string]bool{
 		"run": true, "plan": true, "handoff": true, "recall": true, "memory": true, "remember": true,
 		"hub": true, "note": true, "followup": true,
 	},
-	"fleet":    {"live": true, "alerts": true},
+	"fleet":    {"live": true},
 	"feedback": {"preview": true, "issue": true},
 }
 

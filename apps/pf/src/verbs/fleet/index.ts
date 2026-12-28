@@ -1,18 +1,15 @@
-import { api, marshal } from '@polyforge/contract/host';
 import type { Verb } from '../../kernel/command.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 import { emit } from '../../render/index.ts';
-import { alertsConfig, alertsList, fleetLive, MineValues, type AlertsConfigInput } from '@polyforge/hub';
-import { renderAlerts, renderAlertSettings, renderFleetLive } from './render.ts';
+import { fleetLive, MineValues } from '@polyforge/hub';
+import { renderFleetLive } from './render.ts';
 
-export { renderAlerts, renderAlertSettings, renderFleetLive, shortAge } from './render.ts';
+export { renderFleetLive, shortAge } from './render.ts';
 
 const fleetVerb: Verb = {
   usage:
-    'pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine M]\n' +
-    'pf fleet alerts [--all]\n' +
-    'pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minutes N]\n\n' +
+    'pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine M]\n\n' +
     '`pf ops` manages this host; `pf fleet` shows the whole fleet as the routed\n' +
     'Cell\'s AIHub sees it — read only.\n\n' +
     'live reads AIHub\'s live view (GET /api/v1/fleet/live): every job running\n' +
@@ -28,20 +25,11 @@ const fleetVerb: Verb = {
     '--project narrows to one project (name or id), --machine to one machine.\n' +
     '--mine keeps the jobs of work items you filed (reported), that are\n' +
     'assigned to you (assigned), that run on a machine you operate (ran), or\n' +
-    'any of them (any). --json prints AIHub\'s answer as is.\n\n' +
-    'alerts lists the open alert records (--all: the cleared ones of the last\n' +
-    '30 days too). No host looks for new ones at present: the records an\n' +
-    'earlier host opened stay readable. A machine-lost record shows only to\n' +
-    'admins and the machine\'s operator.\n\n' +
-    'alerts config shows the settings; with a flag it writes them (an AIHub\n' +
-    'admin only): --group names the group conversation by id or by the name\n' +
-    'of a group you are in ("" = no team messages); --machine-lost-minutes\n' +
-    '3-1440 and --rate-limit-minutes 1-120, 0 turns the kind off.',
+    'any of them (any). --json prints AIHub\'s answer as is.',
   setup() {},
   async run(cli, _fs: FlagSet, args) {
-    if (args.length === 0) throw new Error('fleet: expected live or alerts');
-    if (args[0] === 'alerts') return runAlerts(cli, args.slice(1));
-    if (args[0] !== 'live') throw new Error(`fleet: unknown action ${JSON.stringify(args[0])} (expected live or alerts)`);
+    if (args.length === 0) throw new Error('fleet: expected live');
+    if (args[0] !== 'live') throw new Error(`fleet: unknown action ${JSON.stringify(args[0])} (expected live)`);
     const f = subFlags(cli, 'fleet live');
     const project = f.string('project', '', 'only this project\'s jobs (name or id)');
     const mine = f.string('mine', '', `only my work items: ${MineValues.join('|')}`);
@@ -58,37 +46,5 @@ const fleetVerb: Verb = {
     renderFleetLive(cli.stdout, live, cli.now());
   },
 };
-
-async function runAlerts(cli: Parameters<Verb['run']>[0], args: readonly string[]): Promise<void> {
-  if (args[0] === 'config') {
-    const f = subFlags(cli, 'fleet alerts config');
-    const group = f.string('group', '', 'the group conversation the team messages go to: its id or name ("" = none)');
-    const lost = f.int('machine-lost-minutes', 0, 'minutes of silence with work in hand before a machine is lost (3-1440, 0 = off)');
-    const rate = f.int('rate-limit-minutes', 0, 'minutes of rate-limit backoff before a model is rate-limited (1-120, 0 = off)');
-    const rest = parseCommandArgs(f, args.slice(1));
-    if (rest.length !== 0) throw new Error(`fleet alerts config: unexpected arguments [${rest.join(' ')}]`);
-    const input: AlertsConfigInput = {};
-    if (f.changed('group')) input.group = group.value;
-    if (f.changed('machine-lost-minutes')) input.machineLostMinutes = lost.value;
-    if (f.changed('rate-limit-minutes')) input.rateLimitMinutes = rate.value;
-    const settings = await alertsConfig(await cli.opContext(), input);
-    if (cli.json) {
-      emit(cli, Buffer.from(marshal(api.AlertSettings, settings), 'utf8'));
-      return;
-    }
-    renderAlertSettings(cli.stdout, settings);
-    return;
-  }
-  const f = subFlags(cli, 'fleet alerts');
-  const all = f.bool('all', false, 'the cleared records of the last 30 days too');
-  const rest = parseCommandArgs(f, args);
-  if (rest.length !== 0) throw new Error(`fleet alerts: unexpected arguments [${rest.join(' ')}]`);
-  const { raw, list } = await alertsList(await cli.opContext(), { all: all.value });
-  if (cli.json) {
-    emit(cli, raw);
-    return;
-  }
-  renderAlerts(cli.stdout, list, all.value);
-}
 
 export const verbs: Record<string, Verb> = { fleet: fleetVerb };

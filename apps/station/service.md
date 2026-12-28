@@ -410,7 +410,7 @@ A write needs an explicit `Origin` equal to the origin the request matched, runs
 
 ## Alerts
 
-`alerts.ts` serves what a paired phone polls for its alert notifications: the open alert records (`pf fleet alerts`, AIHub's `GET /api/v1/alerts`) of every serving or degraded Cell of the host's registry, read through the station's pf in process in the workstation root, the Cells at once, 5 s each. Read only; the host login (a browser's or a paired device's) only — a step or task agent's process has none and gets the 401 of every route behind the login.
+`alerts.ts` serves what a paired phone polls for its alert notifications: the open alert records (AIHub's `GET /api/v1/alerts`) of every serving or degraded Cell of the host's registry, read through the station's pf in process in the workstation root, the Cells at once, 5 s each. Read only; the host login (a browser's or a paired device's) only — a step or task agent's process has none and gets the 401 of every route behind the login.
 
 | Route | Answer |
 | --- | --- |

@@ -280,11 +280,9 @@ The human moves, when a run is not simply going:
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
   owns the move).
 - **Alerts**: no host looks for a silent machine or a rate-limiting model
-  at present; `pf fleet alerts` lists the records an earlier host opened
-  and `pf fleet alerts config` shows or changes the group and the
-  thresholds (an admin only). The Android
-  app notifies them too while it runs (in the background with 「后台保持连接」),
-  and its 设置 → 告警通知 mutes them on that phone.
+  at present. The Android app notifies the open records an earlier host left
+  while it runs (in the background with 「后台保持连接」), and its
+  设置 → 告警通知 mutes them on that phone.
 - **A suspicious machine**: `pf doctor` is the diagnostic first stop: config,
   mapping, connectivity. It reports; it writes only on
   an explicit flag (`--prune-scratch`, `--prune-repos`, `--prune-capsules`,
