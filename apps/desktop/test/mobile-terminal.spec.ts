@@ -1,4 +1,4 @@
-// carries: packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/workspace-shell.css, packages/ui/src/files/terminal-keys.ts, packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/settings-view.css
+// carries: packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/files/workspace-shell.css, packages/ui/src/files/terminal-keys.ts, packages/ui/src/kit/SidePanelTabs.tsx, packages/ui/src/kit/side-panel-tabs.css, packages/ui/src/kit/terminal-themes.ts, apps/desktop/src/renderer/settings-view.css
 // Mounted by itself (workspace-shell-fixture.tsx). None of the key bar's buttons may take the keyboard from the
 // terminal; 「选择文字」 shows the buffer as text a finger can select; 粘贴 goes through the app's readClipboard.
 import { writeFile } from 'node:fs/promises';
