@@ -12,44 +12,32 @@ import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
-import { readingPositions, readPosition } from './reading-position.ts';
 
 /** `end`: what the host page adds after the last message; it scrolls with the transcript. */
 export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
-    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnPrefix, rail, trackTurn, seeking, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
-    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
-    jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
-    pendingLine, renderHead, goToTurn } = state;
-  const streamedRow = useMemo(() => streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
-    : undefined, [followReply, id, reply, setError, streamed]);
+    reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll,
+    phone, positionKey, runtimeModel, ticketInputs, members,
+    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
+    messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
+    pendingLine, renderHead } = state;
+  const { thread, rail, distant, unseen, followReply, stayAtEnd } = scroll;
+  const streamedRow = useMemo(() => streaming ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
+    : undefined, [followReply, id, reply, setError, streaming]);
   const ended = Boolean(end) && (!loading || Boolean(cached));
   const note = refreshing || historyConnecting ? 1 : historyPullUp.pull;
   // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
-    if (ended && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
+    if (ended) stayAtEnd();
   }, [ended]);
   // The phone's note takes its room from the thread: a reader at the bottom stays there at once. Waiting for the size
   // observer would let the next touch find the thread off its bottom and drop the pull.
   useLayoutEffect(() => {
-    if (phone && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
+    if (phone) stayAtEnd();
   }, [phone, note]);
   return <div className="session-transcript-frame">
-      <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
-        const el = event.currentTarget;
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        const moved = el.scrollTop !== scrolled.current;
-        scrolled.current = el.scrollTop;
-        measureDistance(el);
-        if (restoring.current) return;
-        cancelAnimationFrame(savePosition.current);
-        savePosition.current = requestAnimationFrame(() => {
-          if (!loading) readingPositions.set(positionKey, readPosition(el, follow.current));
-          if (moved) trackTurn.current?.();
-        });
-      }} onKeyDown={event => {
+      <div className="session-thread-slide" data-slide="list"><section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => scroll.onScroll(event.currentTarget)} onKeyDown={event => {
         const target = event.target;
         if (event.key !== 'Escape' || !(target instanceof HTMLElement) || !target.id || !target.matches('.session-message')) return;
         const marker = rail.current?.querySelector<HTMLButtonElement>(`button[aria-controls="${CSS.escape(target.id)}"]`);
@@ -64,13 +52,13 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : historyConnecting ? '正在连接会话' : ''}</span>
         <div className="session-transcript" data-ticket={ticketInputs || undefined}>
           {history.hasMore && (history.before
-            ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
-              onClick={() => void api.current?.older()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
+            ? <button ref={scroll.setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
+              onClick={() => void scroll.readOlder()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
             : <p className="history-note">仅显示最近历史，更早记录暂不可见。</p>)}
           {readFailure !== undefined ? <HistoryFailure reason={readFailure} onRetry={retryHistory} />
             : loading && !cached ? <HistorySkeleton />
             : loading ? null
-            : !messages.length && !streamed && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
+            : !messages.length && !streaming && !history.wake && !history.notices?.some(notice => notice.source !== 'compaction' && notice.source !== 'error')
               && (history.tools.length || history.hasMore
                 ? <p className="history-note">暂无文本消息</p>
                 : <p className="session-empty-note">开启一段新对话。</p>)}
@@ -84,7 +72,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             streamed={streamedRow}
             // A prompt the harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
-            running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
+            running={status.running || streaming || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={locateCard} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
@@ -104,10 +92,10 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       </div>}
       </div>
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined} data-slide="button"
-        tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
+        tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={scroll.jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
-      {turns.length > 0 && <TurnRail turns={turns} seeking={seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={follow} track={trackTurn}
-        ticketInputs={ticketInputs} members={members} onJump={goToTurn} />}
+      {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={scroll.turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
+        ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
       {shownDetail && <SessionRunningDetail key={shownDetail.taskId} transport={transport} connectionKey={key} sessionId={id}
         harness={session.harness} readOnly={state.record} task={shownDetail} args={detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[shownDetail.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
