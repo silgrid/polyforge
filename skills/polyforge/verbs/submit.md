@@ -35,14 +35,13 @@ butler filed; it is refused when the caller is not a maintainer.
 ticket — the section "Adopting an exported capsule chain" below; without it
 `pf submit` is the plain claim this fragment describes.
 
-`--priority` defaults to `normal`. `--models` is a manual model-candidate
+`--priority` defaults to `normal`; `--session` takes neither it nor `--models`. `--models` is a manual model-candidate
 list for this work item. Each candidate names its harness; separate the
 candidates with commas. A per-step ticket overlay takes precedence; without
 one, `--models` beats step models, which beat the host default chain
 (`host.default_models` in `config.toml`). Step models, step settings and
 butler settings are this host's own for each project
-(Settings › AIHub › 项目); the step ones are frozen on claim. See
-docs/reference/config.md.
+(Settings › AIHub › 项目); the step ones are frozen on claim.
 
 ## Before submitting: the placement precheck
 

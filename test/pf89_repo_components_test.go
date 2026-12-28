@@ -28,7 +28,7 @@ var pf89Declared = map[string][]string{
 	"shared":          {"packages/contract"},
 	"session":         {"packages/session"},
 	"service":         {"apps/station"},
-	"workstation":     {"apps/station", "apps/station/bundle", "apps/hostop"},
+	"workstation":     {"apps/station/bundle", "apps/hostop"},
 	"client-main":     {"apps/desktop/src/main", "apps/desktop/src/preload"},
 	"client-work":     {"packages/ui/src/workitem", "packages/ui/src/execution", "packages/ui/src/workflow", "packages/ui/src/memory"},
 	"client-session":  {"packages/ui/src/session", "packages/ui/src/messaging", "packages/ui/src/files"},

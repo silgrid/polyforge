@@ -1,9 +1,8 @@
 # Commands — the `pf` command reference
 
 The index of the `pf` CLI's verbs and the pointers to the surfaces that
-own each command's exact shapes. This page restates no flag table: the
-authorities are `pf help` (the registry), `pf help <verb>` (one verb's
-usage) and the routing skill's fragments
+own each command's exact shapes: `pf help` (the registry), `pf help <verb>`
+(one verb's usage) and the routing skill's fragments
 ([`skills/polyforge/verbs/`](../../skills/polyforge/verbs/) — each verb's
 success and failure shapes). The concepts behind the verbs (data plane
 vs execution plane, work item, claim) are defined on the
@@ -61,7 +60,7 @@ for a step conversation. `pf watch --events [--topics LIST] [--since EPOCH:SEQ]
 the snapshot when the stream cannot resume. A decision in the ledger records
 the step and round; only a counted return consumes rework.
 
-`pf pause <wi>` stops the current session and parks that item. `pf resume <wi>`
+`pf pause <wi>` stops the current session and pauses that item. `pf resume <wi>`
 returns control to its ticket butler; use `pf answer` for a reply. These are
 not host-wide operations.
 
@@ -211,7 +210,7 @@ The station returns JSON for these tools.
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
 | `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
-| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. A ticket butler reads its own project; anyone else supplies `--project NAME`. |
+| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. A ticket butler reads its own project; anyone else supplies `--project NAME`. `open` and `close` take one record in `--data`, as JSON or `@file`: `{"wi","tests","batch","source"}` to open (`source` is `l2` or `l3`), `{"wi","state","batch"}` to close (`state` is `fixed` or `not_fixed`); what they mean is in the [integrate lane](../../workflows/integrate/steps/full-gate.md). |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
 `--park`, `--done` or `--fail`. Cite evidence
@@ -259,6 +258,10 @@ refuses while a step or a tool is running (or a woken step is still live).
 It marks the work item `wrapping` before writing follow-ups and the ledger
 accepts them only in that status; with no closing session the conclusion
 comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
+For a green integration batch it first pushes one lightweight tag
+`green/<UTC day>-<n>` per repository to the origin, on the commit the batch
+verified, unless that commit already has one; a failed push registers nothing,
+and the same command can run again.
 The whole close-out belongs to the ticket butler; `--done` checks that
 `wrap_report` is there.
 
@@ -482,8 +485,8 @@ only). The station holds the claim and runs nothing for it: no capsule, no
 step. A ticket with no workflow gets the reserved workflow name `session`
 first; one with a workflow keeps its name. Its current step at AIHub reads
 `session`, which `pf watch` and the page show, and the station opens no run
-for it. `--models` and
-`--adopt-capsule` are refused with it (no lane runs), and a step may not use
+for it. `--models`,
+`--priority` and `--adopt-capsule` are refused with it (no lane runs), and a step may not use
 it (`DAEMON-403`). After a refused claim the station moves the ticket from
 `ready` back to its earlier status, unless someone moved it meanwhile. The
 name `session` and what the move to `ready` wrote (dependency edges, the
@@ -715,9 +718,8 @@ a status is named (`pf queue --status`, the list filter).
 
 Every `/api/v1/` answer of at least 1 KiB is gzip-compressed for a client
 whose `Accept-Encoding` takes gzip (`Vary: Accept-Encoding` on each); pf's
-aihub client and the daemon's data-plane proxy ask for it through Go's
-default transport, which decompresses, so the daemon hands the CLI plain
-JSON and an older pf benefits unchanged. The inbox long-poll, a handler
+aihub client and the daemon's data-plane proxy ask for it and decompress,
+so the daemon hands the CLI plain JSON. The inbox long-poll, a handler
 that flushes, a body that is neither JSON nor text and the git mount are
 never compressed.
 
@@ -1309,7 +1311,7 @@ tasks only for the page's analysis of a lane's past runs (`POST
 the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
 `wall_consumed_ns`; the field name states the unit, while the human output
-keeps Go durations (`20m0s`). While a task runs, `wall_consumed_ns` (and
+writes `20m0s`. While a task runs, `wall_consumed_ns` (and
 `show`'s `wall:` line) is the time since its start, read anew at every
 `list` and `show`; a finished task keeps the value its end recorded. Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
@@ -1346,8 +1348,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 
 - **Trust: the same as a session agent's.** A task agent runs with the
   station user's own filesystem and network reach — there is no OS-level
-  sandbox, no read-only mount, no masked home (owner ruling 2026-10-26; the
-  platform-level non-root design that would cover every agent class is).
+  sandbox, no read-only mount, no masked home.
   The harness runs in the selected project's workspace
   directory, so its clones are right there; it may read and write anything a
   human's session may. Its prompt opens with the prohibited-actions list every
@@ -1725,8 +1726,7 @@ host whose work is done; the tickets that wait for it go on. Inspect progress wi
 
 Use [step tools](#pf-step--a-steps-one-entry-to-the-daemon) to plan, run
 and record commands. For synchronization, publishing and merging, use
-[run tools](#pf-run--inspect-and-direct-a-work-item). The script interfaces
-below describe old results only; format 1 lanes do not ship these programs.
+[run tools](#pf-run--inspect-and-direct-a-work-item).
 
 ## `pf workflows` — list, inspect and validate lanes
 
@@ -1915,9 +1915,8 @@ names `aihub-integrity-failed` and SQLite's first lines; 1 no store at
 server) or a refusal; 2 usage. It refuses a step or task environment
 and holds the single-active lock for its whole run.
 
-The Linux native `polyforge-aihub.service` opts in with
-`Environment=PF_AIHUB_BUILTIN=1` and serves a store created by
-`pf aihub init`. If `running.json` remains inside that store's data
+A host's built-in AIHub, which the host's supervisor or the Mac app starts
+with `PF_AIHUB_BUILTIN=1`, serves a store created by `pf aihub init`. If `running.json` remains inside that store's data
 directory, the server runs the same check under its existing lock before
 opening the store for service. Damage refuses startup with
 `aihub-integrity-failed`; a ten-minute deadline logs
@@ -1925,9 +1924,9 @@ opening the store for service. Damage refuses startup with
 the marker after closing SQLite. The deployed shared AIHub does not opt
 in.
 
-## `pf aihub` upkeep — the repos' weekly gc and the snapshot retention
+## `pf aihub` upkeep — the repos' weekly gc
 
-A running AIHub server looks after two things on its own disk:
+A running AIHub server looks after its bare repos on its own disk:
 
 - **The bare repos' gc.** Every work item's bare repo (`git/<wi>.git`)
   gets a full `git gc` at least once a week. The janitor runs a pass every

@@ -9,6 +9,7 @@ export * from '../pane-picker.ts';
 export * from '../pending-send.ts';
 export * from '../session-activity.ts';
 export * from '../session-history.ts';
+export * from '../session-place.ts';
 export * from '../session-running.ts';
 export * from '../session-turns.ts';
 export * from '../slash-commands.ts';

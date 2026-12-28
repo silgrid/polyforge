@@ -69,14 +69,9 @@ fails, `pf file edit <id> --waiting-on ''` clears the mark, and the ticket
 goes on from the session. A parent whose children all finished is closed by
 AIHub all the same, without waiting for a check.
 
-**Closes arbitrate.** The human path is this verb (or `pause`); the
-workflow's own terminal exit is closed by the daemon's recovery engine.
-Exactly one close wins: closes of one work item queue behind each other
-on the daemon; a later one that finds the first close still retrying
-answers `DAEMON-409`, and a close that finds the work item already
-terminal answers gracefully
-(`already_terminal`), never a hard error. The winner performs the final
-commit+push and ends the session exactly once.
+**One close.** The human path is this verb; the workflow's own end is its ticket
+butler's `--done`. The operations on one work item run one after another on the
+daemon, so it is closed once.
 
 ## Triggers
 
@@ -100,44 +95,34 @@ person to give (`failed` is a run's own verdict). A work item parked on this hos
 continued with `pf answer <id> --text "<words>"` or abandoned with
 `pf cancel <id>`; a daemon wrap of one is refused (`DAEMON-409`).
 
-**Wrap while the work item is still being claimed** (`pf watch --host` shows
-`claiming`): the daemon cancels the clone, quarantines the partial
-capsule and ends the session (`wrapping`, then `done`) with no seal push —
-no agent ran, so the capsule chain is unchanged. If the hub refuses that
-close, the daemon falls back to a parked close: a typed 4xx parks it
-(`close_refused`, no retry), and a transient failure is retried with backoff
-only until the chain's bound (`retry_exhausted`).
-
 ## Success
 
 Closed at AIHub: `<slug> closed at aihub: status done`; `--json` prints AIHub's work item record.
 
 Human mode: `wrap requested for <slug>`;
-`--json` prints the daemon's raw answer instead — `sealed`, or
-`already_terminal` with the server-side status when the work item had
-already closed. After the close lands, the work item is terminal
-(`done`) and disappears from the local jobs list. A second
-wrap answers the graceful `already_terminal` shape, not an error.
+`--json` prints the daemon's raw answer instead (`status` is `done`). The
+work item is terminal then and disappears from the local jobs list.
 
 After a wrap is presented as complete, read the work item's delivered
 follow-ups: run the Ingest and Present steps in `verbs/followup.md` (the PR
-body's follow-up section or the capsule's `artifacts/delivery.md`; with no PR
-and no delivery note, or neither reachable, say so and ask — never assume the
+body's follow-up section or the capsule's `artifacts/wrap.md`; with no PR
+and no wrap summary, or neither reachable, say so and ask — never assume the
 list is empty).
 
 ## Failure branches
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `DAEMON-404` | No local job, and AIHub does not close it either: it has a bundle and is not parked | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
+| `DAEMON-404` | No local run, and AIHub does not close it either: it has a bundle and is not parked. One this host is still claiming has no run yet | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
 | `DAEMON-409` `票停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
 | `DAEMON-409` `票已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
 | `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
-| `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf answer <id> --text "<words>"` to continue it, or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
-| `DAEMON-409` `the close is parked …` / `the release of this work item is parked …` | The work item's previous driver Run did not stop within its bounded teardown and may still be writing the capsule, so the close (or pause) — or the daemon's release of a session that is no longer its own — waits: nothing is pushed, saved, sealed or quarantined next to it | Nothing to redo: the close finishes by itself once that Run exits (`pf watch <id> --once` shows `close_parked`, then the close's own events); a daemon restart also finishes it. Do not repeat the verb meanwhile — it gets the same answer. |
-| `DAEMON-409` | The job's close is already in progress: it is retried with backoff up to the chain's bound (24 hours from the first retry), or the record is parked after a typed 4xx refusal or `retry_exhausted` — an exhausted chain's answer says `retry chain is exhausted` | Wait only while it is still retrying. If the answer says the retry chain is exhausted, or `pf watch <id> --once` shows `close_refused`, `session_verify_outage` or `retry_exhausted`, the close will not settle by itself: fix the credential or hub state and restart the station, which reconciles the record afresh. `pf cancel <id>` frees only the hub side. |
-| `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | The server-side session end was refused | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
-| `DAEMON-500` | The close failed on the daemon side | The job is left mid-seal, recorded as such; the next daemon start finishes the close. Check the daemon log before retrying. |
+| `DAEMON-500` `Cannot wrap while a step or tool is running` | The step or tool the run is on has not ended; nothing was registered | Wrap again once it has ended (`pf watch <id> --once`). |
+| `DAEMON-409` `… is paused: resume it first …` | A session claim that is paused | `pf resume <id>`, then wrap. |
+| `DAEMON-409` `… its claim's answer was lost and is not confirmed yet …` | A session claim AIHub has not confirmed | Run `pf submit <id> --session` again, then wrap. |
+| `DAEMON-409` `… AIHub no longer holds this session claim …` | A session claim that was ended elsewhere; this host dropped it | Nothing to wrap here; read the work item with `pf file show <id>`. |
+| `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | AIHub refused the registration, or the close itself (the card then says 「关票失败：…」) | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |
+| `DAEMON-500` (other) | The registration failed: `artifacts/wrap/wrap.json` cannot be read as it is, or AIHub did not answer; the run is not closed | Fix what the detail names and run it again. |
 | `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket`). A work item with no bundle needs no daemon. |
 | `AUTH-403` | A close at AIHub, and you are not the work item's reporter, a project maintainer or an admin | Ask one of them to wrap it. |
 | `CORE-409` `OPEN_CHILDREN` | A close at AIHub of a parent with child tickets not yet terminal | Wrap or cancel the children first, then wrap the parent. |

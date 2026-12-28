@@ -1,6 +1,6 @@
 # cancel — abandon a non-active work item
 
-Data-plane verb: the `pf` CLI talks HTTP direct to AIHub. Cancel only ends a
+Data-plane verb (Transport below). Cancel only ends a
 work item with **no active execution** (`draft`, `needs_owner`, `ready`,
 `paused` or `parked`); it never interrupts a `running` or `wrapping` one
 (pause it with `pause`, or end its session with `pf ops end-session`,
@@ -12,9 +12,7 @@ one parked on another host whose work is done closes as done with
 Allowed to the task's reporter, a project maintainer or an admin; on a
 **parked** work item also to the current operator of the machine that last
 held it, as a project writer or maintainer (never on one in preparation,
-paused or running). The same door ends a running work item whose step's
-agent delivered `intent: cancel` on the owner's words (see answer): the daemon
-cancels it once its session has ended parked.
+paused or running).
 
 ## Triggers
 

@@ -20,6 +20,8 @@ export type ToolForge = {
   merge(input: ForgeInput, signal?: AbortSignal): Promise<MergeResult>;
   record(input: ForgeInput, commit: string): Promise<void>;
   clean(input: ForgeInput): Promise<void>;
+  /** Tag the commit `green/<UTC day>-<n>` on the origin only; one that already carries a marker keeps it. */
+  mark(repo: Repo, sha: string): Promise<void>;
 };
 export async function git(repo: Repo, ...args: string[]) {
   return runGit(repo.dir, { error: gitStderr }, ...args);

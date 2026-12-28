@@ -143,8 +143,8 @@ export function projectTools(options: ToolOptions) {
         for (const [name, sha] of pins) {
           const repo = lane.repos.find(r => r.name === name);
           if (!repo || typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(`Invalid green batch commit: ${name}`);
-          const tags = await git(repo, 'tag', '--list', 'green/*', '--points-at', sha);
-          if (!/^green\/\d{8}-\d+$/m.test(tags)) throw new Error(`Missing green marker for ${name}@${sha}`);
+          if (!options.forge) throw new Error('Forge unavailable');
+          await options.forge.mark(repo, sha);
         }
       }
       patch[BatchAttr] = record;

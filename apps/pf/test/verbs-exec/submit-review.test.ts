@@ -91,6 +91,21 @@ test('--session takes a draft without a review or an analysis; its acceptance is
   assert.deepEqual(plain.writes(), []);
 });
 
+test('session claim refuses --priority', T, async (t) => {
+  const claim = { 'POST /jobs/pf-42/session-claim': { status: 200, body: JSON.stringify({ slug: 'pf-42', machine_id: 'm1', work_item_id: 'wi_abc', state: 'held' }) } };
+  for (const priority of ['high', 'normal']) {
+    const f = await fixture(t, ticket('ready'), claim);
+    const r = await f.pf('submit', 'pf-42', '--session', '--priority', priority);
+    assert.equal(r.code, 1, r.stdout);
+    assert.match(r.stderr, /--session takes no --adopt-capsule, --models or --priority/);
+    assert.deepEqual(f.writes(), []);
+  }
+  const f = await fixture(t, ticket('ready'), claim);
+  const r = await f.pf('submit', 'pf-42', '--session');
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(f.writes(), [['POST /jobs/pf-42/session-claim', {}]]);
+});
+
 test("--adopt-capsule binds the chain's lane to a draft and claims it, no review asked", T, async (t) => {
   const adopt = { lane: 'develop', head: 'abcdef012345', source_work_item: 'old#1', current_step: 'build', workflow_status: 'running', steps_done: [], task_refs: [], wip_refs: [] };
   const f = await fixture(t, ticket('draft', { bundle_name: null, content: '' }), { 'POST /jobs/pf-42/adopt': { status: 200, body: JSON.stringify(adopt) } });

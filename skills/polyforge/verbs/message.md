@@ -36,13 +36,6 @@ a work item, machine or broadcast is not an address.
 
 ## Agent mailbox
 
-```
-pf msg send --to <address> --text <text> [--about-wi <wi>] [--project NAME]
-pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>] [--project NAME]
-pf msg inbox [--since <id>] [--unread] [--project NAME]
-pf msg ack --id <id> [--reply <text>] [--project NAME]
-```
-
 Use a member's fixed `agent:<uuid>@localhost` address (or a concrete
 `session:<id>`), or `--to butler --about-wi <wi>` for the butler of a running
 ticket (`butler:<project>` is the same address). Every session step and the ticket butler have a fixed
@@ -142,10 +135,13 @@ pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--r
 pf agent self
 pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
 pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
-pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]] --text <text> [--about-wi <wi>]
+pf msg send (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]) --text <text> [--about-wi <wi>]
+pf msg send --to owner --title <question> [--option <label>]... [--about-wi <wi>] [--project <name>]
 pf msg reply <id> --text <text> | pf msg status <id>
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
+pf msg inbox [--since <id>] [--unread] [--project <name>]
+pf msg ack --id <id> [--reply <text>] [--project <name>]
 pf msg draft <draft id> --text <text>
 pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
@@ -227,49 +223,27 @@ pf msg contacts
   table and every `--json` contact carries `cell` — a user id is one
   Hub's, so the same id in two Cells is two people.
 
-`--about-wi` is an **anchor that publishes**: it ties the message to a work
-item. Treat it as readable by anyone who can see that ticket — matched
+In a chat `--about-wi` is an **anchor that publishes**: it ties the message to a
+work item. Treat it as readable by anyone who can see that ticket — matched
 by the work item's slug OR its id, historical messages
-included. It still routes nothing: the recipient is only `--to` (a human
-user id) or `--conversation`, and an unanchored message stays in the
-conversation alone. Anchor
+included. It routes nothing there, and an unanchored message stays in the
+conversation alone; in a letter to `butler` it names the ticket whose butler
+gets it. Anchor
 a message only when its content belongs to the ticket and may be read by
 everyone who can see it; the anchor is stored as the raw string the sender
-gave, so a slug (`polyforge#140`) and an id (`wi_…`) both work.
+gave, so a slug (`demo#7`) and an id (`wi_…`) both work.
 `--json` is the server/daemon payload passthrough (for `contacts`, the
 answer pf assembles from the per-project reads).
 
-## Drafting (起草): the four-section template
+## Sending and receiving
 
-Before running `pf msg send`, draft the message in four labeled sections —
-one per label, no extra concept — and show the owner the draft before
-sending:
-
-- **上下文** — why this message now, and the shared context it stands on.
-- **正文** — the message body itself, the words the recipient reads.
-- **诉求** — what the sender wants the recipient to do or decide.
-- **参考** — links, ids and anchors that back it; the `--about-wi` anchor
-  belongs here — and it publishes the 正文 on that ticket, so never anchor a
-  message the ticket's readers must not see.
-
-The 正文 lands in `--text`, a work-item anchor in `--about-wi`; a reference
-never becomes an address (`--to` stays a human user id, `--conversation` a
-conversation you belong to).
-
-## Receiving side: presentation discipline (收信端呈现纪律)
-
-- A **message line** shown to the owner does **not** trigger an agent turn.
-  It is not a `pf watch` decision line: the session presents it and waits
-  for the owner. Never treat an incoming message as a parked decision the
-  agent may answer.
-- An **unanchored message** (no `--about-wi`) **degrades**: it is shown
-  lower in the presentation, without a work-item context to act on. Never
-  fabricate an anchor to make it look routed — and remember an anchor also
-  publishes the message on the ticket (see above).
-- When a message carries **ruling / convention-type content**, the session
-  **proposes** `pf remember` — an owner-facing suggestion only; the session
-  never writes memory on its own. Attribute the memory via `--work-item`,
-  never prose (the memory rules live in `SKILL.md`).
+- A letter to a person is shown to the owner first and sent on their word; a
+  letter to an agent is not.
+- A message from a person is not a parked decision you may answer: present
+  it and wait for the owner.
+- When a message carries **ruling / convention-type content**, propose
+  `pf remember` to the owner; never write the memory on your own. Attribute
+  it with `--work-item`, never prose (the memory rules live in `SKILL.md`).
 
 ## Failure branches
 

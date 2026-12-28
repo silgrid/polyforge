@@ -3,7 +3,7 @@ import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
 import { addMention } from './session-mentions.ts';
 import type { SessionMention } from './session-mentions.ts';
-import type { MemoryReference } from './useSessionPane.tsx';
+import type { MemoryReference } from './composer-state.ts';
 
 /**
  * A message that goes as the session's next prompt stands at the end of the conversation until the harness echoes it

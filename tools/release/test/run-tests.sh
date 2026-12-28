@@ -496,7 +496,7 @@ helpers_status null "$KIT_PFCS"
 no 'vm_helpers_current：VM 读不到 pf-channel（null）→ 停' vm_helpers_current "$T/helpers/vm.json"
 ok 'preflight 的 vm_ready 与 publish-vm（rsync 之前）都用 vm_helpers_current 核对 helper' bash -c '
   grep -q "vm_helpers_current \"\$tmp/vm.json\"" "$1" &&
-  h=$(grep -n "vm_helpers_current \"\$CW/vm-now.json\"" "$2" | cut -d: -f1) && up=$(grep -n "^pub_rsync " "$2" | cut -d: -f1) &&
+  h=$(grep -n "vm_helpers_current \"\$CW/vm-now.json\"" "$2" | cut -d: -f1) && up=$(grep -n "^  pub_rsync " "$2" | cut -d: -f1) &&
   [[ -n $h && -n $up ]] && (( h < up ))' _ "$LIB/steps/preflight.sh" "$LIB/steps/publish-vm.sh"
 mkdir -p "$T/room/upload/files"
 head -c 1000 /dev/zero > "$T/room/upload/files/a"; head -c 24 /dev/zero > "$T/room/upload/PROMOTE.json"
@@ -511,7 +511,7 @@ eq 'vm_room：不够时说剩余、上传量、需要多少与怎么办' \
 printf '{"disk_used_pct": 40}\n' > "$T/room/vm.json"
 no 'vm_room：VM 的 status 没有 disk_free_bytes（旧 pf-channel）→ 不够' vm_room "$T/room/vm.json" "$T/room/upload"
 ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-now.json 与本次 upload）' bash -c '
-  room=$(grep -n "vm_room \"\$CW/vm-now.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
+  room=$(grep -n "vm_room \"\$CW/vm-now.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^  pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime、--tailscale：Linux 用 tailscale_dir 钉值，darwin 用 tailscale_source_dir 源码构建），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
   out=$(DRY=1 MODE=host DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x PUBLISHED=2026-12-03T00:00:00Z MIN_CLIENT=0.3.0-rc.4 \

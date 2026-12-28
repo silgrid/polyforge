@@ -324,7 +324,8 @@ dev_content_digest() {
     polyforge-host-*.tar) node "$LIB/content-digest.mjs" native-host "$f" ;;
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
-    polyforge-android-*.apk) node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz" ;;
+    # apksigner needs Java; in a subshell, as the AIHub's digest is of a build with the caller's Go
+    polyforge-android-*.apk) (android_env_source; node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz") ;;
     polyforge-aihub-deploy-*.tar.gz|polyforge-aihub-*-arm64.tar.zst|polyforge-aihub-*-amd64.tar.zst|polyforge-aihub-*-arm64.json|polyforge-aihub-*-amd64.json)
       node "$LIB/content-digest.mjs" aihub "$f" --source "$REPO" ;;
     *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;

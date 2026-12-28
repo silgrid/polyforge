@@ -1,0 +1,20 @@
+#!/usr/bin/perl
+# The BSD ps calls Polyforge makes on a Mac: -o <col>= … with -p <pid> or -Ax. comm is the whole executable path, as on macOS.
+use strict; use POSIX qw(strftime);
+my (@cols, $pid, $all);
+while (defined(my $a = shift @ARGV)) {
+  if ($a eq "-o") { push @cols, split /,/, (shift @ARGV) =~ s/=$//r } elsif ($a eq "-p") { $pid = shift @ARGV }
+  elsif ($a eq "-Ax") { $all = 1 } elsif ($a eq "-E" || $a eq "-ww") {} else { print STDERR "ps stand-in: $a?\n"; exit 64 }
+}
+open(my $s, "<", "/proc/stat"); my ($btime) = map { /^btime (\d+)/ ? $1 : () } <$s>;
+my $found = 0;
+for my $p ($all ? sort { $a <=> $b } map { m{/proc/(\d+)$} } glob("/proc/[0-9]*") : $pid) {
+  open(my $f, "<", "/proc/$p/stat") or next; local $/; my $t = <$f>; my ($comm, $rest) = $t =~ /^\d+ \((.*)\) (.*)$/s or next;
+  my @r = split / /, $rest; my %v = (pid => $p, ppid => $r[1], pgid => $r[2], stat => "$r[0]s", uid => (stat "/proc/$p")[4]);
+  $v{lstart} = strftime("%a %b %e %H:%M:%S %Y", gmtime($btime + int($r[19] / 100)));
+  $v{comm} = readlink("/proc/$p/exe") // $comm;
+  if (open(my $c, "<", "/proc/$p/cmdline")) { my $l = <$c>; $l =~ tr/\0/ /; $v{command} = $l =~ s/ $//r }
+  for (@cols) { exists $v{$_} or do { print STDERR "ps stand-in: column $_?\n"; exit 64 } }
+  print join(" ", map { $v{$_} } @cols), "\n"; $found = 1;
+}
+exit($found ? 0 : 1);

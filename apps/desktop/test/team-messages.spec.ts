@@ -354,7 +354,7 @@ test.beforeEach(async ({ page }) => {
   pictures = new Map();
   missingHubs = [];
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { backgrounds: null } })).ok()).toBe(true);
 });
 
 test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {

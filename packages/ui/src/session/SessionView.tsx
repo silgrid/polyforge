@@ -6,7 +6,9 @@ import '../kit/pull-refresh.css';
 import './session-view.css';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
-import { useSessionPane, emptyComposer, type SessionPanelProps, type PanelProps, type ComposerState } from './useSessionPane.tsx';
+import { emptyComposer, type ComposerState } from './composer-state.ts';
+import type { PanelProps, SessionPanelProps } from './session-panel-props.ts';
+import { useSessionPane } from './useSessionPane.tsx';
 /** It scrolls with the last message. */
 type WithEnd<T> = T & { transcriptEnd?: ReactNode };
 

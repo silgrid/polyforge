@@ -5,7 +5,7 @@ import { sentAttachments } from '../kit/session-upload.ts';
 import { TicketWordsContext } from './TicketInput.tsx';
 import { readTicketInput } from './ticket-input.ts';
 import type { TicketMembers } from './ticket-input.ts';
-import { excerpt } from './useSessionPane.tsx';
+import { excerpt } from './composer-state.ts';
 
 /** `message` once it is loaded, `text` its start before. */
 export type Turn = { key: string; entryId?: string; text: string; message?: Message };

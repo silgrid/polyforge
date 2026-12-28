@@ -71,6 +71,6 @@ test('claim freezes children and recall once; wrap projects the checked-out fact
   await tools.call(owner,'/run/wrap',{wi});
   assert.deepEqual(patches[0]?.integration_batch, batch);
   await writeFile(file('artifacts/wrap/wrap.json'), JSON.stringify({integration_batch:{...batch,result:'green'}}));
-  await assert.rejects(tools.call(owner,'/run/wrap',{wi}), /green/);
+  await assert.rejects(tools.call(owner,'/run/wrap',{wi}), /Invalid green batch commit: r/);
   assert.equal(patches.length, 1);
 });
