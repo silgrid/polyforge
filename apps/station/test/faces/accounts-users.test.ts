@@ -42,7 +42,7 @@ test('management views keep metadata, enforce origin and pass through AIHub refu
   const view = (name: string, profile = 'team') => f.get(`${api}/list?profile=${profile}&view=${name}`);
   assert.deepEqual((await view('keys')).body.keys, [{ id: 'tok_a', user_id: 'usr_admin', project_id: null, revoked_at: null }]);
   assert.deepEqual((await view('machines')).body, { primary_machine_id: 'desktop', current: { id: 'laptop', hostname: hostname() },
-    machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false }] });
+    machines: [{ id: 'laptop', operator_id: 'usr_admin', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' }] });
   for (const [name, change] of [['keys', { action: 'revoke', id: 'tok_a' }], ['machines', { action: 'primary', machine: 'laptop' }]] as const) {
     assert.equal((await view(name, 'public')).status, 403);
     const before = f.hubs.calls().length;

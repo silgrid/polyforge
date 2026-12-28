@@ -20,7 +20,7 @@ const post = (body: unknown) => hostJson(api, { method: 'POST', body });
 
 export type KeyInfo = { id: string; user_id: string; project_id?: string | null; revoked_at?: string | null };
 export type Machines = {
-  machines: { id: string; operator_id?: string; stale: boolean }[]; primary_machine_id: string;
+  machines: { id: string; operator_id: string; stale: boolean; last_heartbeat_at: string }[]; primary_machine_id: string;
   current?: { id: string; hostname: string };
 };
 

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { listMachines, setPrimary } from './users-client.ts';
 import type { Machines } from './users-client.ts';
+import { absoluteTime } from '../kit/format.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { InlineSelect } from '../kit/settings/inline.tsx';
 import { Button, ErrorDetail } from '../kit/ui/index.ts';
@@ -15,6 +16,8 @@ export function useList<T>(profile: string, read: (profile: string, signal: Abor
 }
 
 const machineLabel = (data: Machines, id: string) => data.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;
+const machineOption = (data: Machines, { id, stale, last_heartbeat_at }: Machines['machines'][number]) =>
+  `${machineLabel(data, id)}${stale ? `（离线 · 最后在线 ${absoluteTime(last_heartbeat_at).slice(5, 10)}）` : ''}`;
 
 function MachinesList({ profile }: { profile: string }) {
   const { data, reload, error } = useList(profile, listMachines);
@@ -24,7 +27,7 @@ function MachinesList({ profile }: { profile: string }) {
   return <>{status && <SettingBlock>{status}</SettingBlock>}{data && <>
     <SettingRow label="当前主主机"><span className="pf-set-value">{data.primary_machine_id ? machineLabel(data, data.primary_machine_id) : '未设置'}</span></SettingRow>
     {!data.machines.length && <SettingBlock><Empty>暂无主机</Empty></SettingBlock>}
-    {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{machineLabel(data, machine.id)}{machine.stale && '（离线）'}</span>}>
+    {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{machineOption(data, machine)}</span>}>
       {data.primary_machine_id !== machine.id && <Button aria-label={`将 ${machine.id} 设为主主机`} disabled={action.pending}
         onClick={() => void action.run(async () => { await setPrimary(profile, machine.id); reload(); })}>设为主主机</Button>}
     </SettingRow>)}
@@ -40,7 +43,7 @@ export function PrimaryMachine({ profile }: { profile: string }) {
   const { data, reload, error } = useList(profile, listMachines);
   return <SettingRow label="主主机" error={error}>
     {data ? <InlineSelect layout="bare" label="主主机" value={data.primary_machine_id || undefined} placeholder="未设置"
-      options={data.machines.map(machine => ({ value: machine.id, label: `${machineLabel(data, machine.id)}${machine.stale ? '（离线）' : ''}` }))}
+      options={data.machines.map(machine => ({ value: machine.id, label: machineOption(data, machine) }))}
       onChange={id => setPrimary(profile, id).then(() => {})} />
       : error ? <Button size="small" onClick={reload}>重试</Button> : <span className="pf-set-value" role="status">正在读取…</span>}
   </SettingRow>;

@@ -34,7 +34,7 @@ test('主主机 is chosen from the AIHub\'s machines', async ({ page }) => {
   await aihubRow(page, 'team').click();
   await settingsTab(page, '高级').click();
   const primary = settingsPage(page).getByRole('combobox', { name: '主主机', exact: true });
-  await expect(primary.locator('option')).toHaveText(['station-a（本机 · fixture）', 'station-b（离线）']);
+  await expect(primary.locator('option')).toHaveText(['station-a（本机 · fixture）', 'station-b（离线 · 最后在线 12-15）']);
   await expect(primary).toHaveValue('station-a');
   await primary.selectOption('station-b');
   await expect(settingsPage(page).getByRole('status', { name: '已保存' })).toBeVisible();

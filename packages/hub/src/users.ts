@@ -121,10 +121,13 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     if (me instanceof PfRefusal) throw failure(me, false, usersText.machinesNotAdmin);
     const answer = record(result) as api.MachinesList | undefined;
     if (!answer) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
+    const self = record(me) as api.Me | undefined;
+    const own = (answer.machines ?? []).filter(({ operator_id }) => operator_id === self?.id)
+      .sort((a, b) => Number(a.stale) - Number(b.stale) || Date.parse(b.last_heartbeat_at) - Date.parse(a.last_heartbeat_at));
     const localId = line(hubRows(listed)?.find(row => row.profile === profile)?.row.machine_id);
-    return { primary_machine_id: (record(me) as api.Me | undefined)?.primary_machine_id ?? '',
+    return { primary_machine_id: self?.primary_machine_id ?? '',
       ...(localId ? { current: { id: localId, hostname: hostname() } } : {}),
-      machines: (answer.machines ?? []).map(({ id, stale, operator_id }) => ({ id, stale, ...(operator_id ? { operator_id } : {}) })) };
+      machines: own.map(({ id, stale, operator_id, last_heartbeat_at }) => ({ id, stale, operator_id, last_heartbeat_at })) };
   }
 
   async function write(input: UserWrite, verify: Verify): Promise<Data> {
