@@ -53,11 +53,9 @@ export function pendingSave(error: unknown): boolean {
     if (typeof code === 'string' && code !== 'lane-conflict') return false;
     return !runningConflict(error);
   }
-  return /待完成保存|冲突|变化|changed|conflict|409/i.test(errorText(error));
+  return false;
 }
-/** Without the `builtin` flag, `source` 'factory' tells. */
-export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'source'>) =>
-  entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
+export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly'>) => entry.builtin === true || entry.readonly === true;
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export const stepUsesSession = (step: LaneStep) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
