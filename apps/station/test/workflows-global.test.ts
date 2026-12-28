@@ -13,6 +13,8 @@ import { recordingHub } from '../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../src/engine/index.ts';
 import { production } from '../src/production.ts';
 import { eventually } from '../../../test/fixtures/teardown.ts';
+import type { Connection } from '@polyforge/execution';
+import { letGo } from './engine/let-go.ts';
 
 const T = { timeout: 60_000 };
 type Item = { id: string; status: string; bundle_name: string; project: string; lane_pin?: LanePin };
@@ -95,11 +97,12 @@ async function host(t: TestContext) {
     listed: async () => (await page('GET', '/api/lanes')).lanes as { name: string; hash: string; builtin: boolean }[],
     async restart() { await station!.close(); await start(); },
     async toDraft(hub: string, wi: string, expect: object) {
-      await call(hub, '/run/decide', { wi, action: 'park', why: 'replan: more to do', expect });
+      await call(hub, '/run/decide', { wi, action: 'park', why: 'replan: more to do', question: 'Replan?', expect });
       assert.equal(items.get(wi)!.status, 'draft');
     },
     async stop(hub: string, wi: string, expect: object) {
-      await call(hub, '/run/decide', { wi, action: 'park', why: 'engine: disk full', expect });
+      await call(hub, '/run/decide', { wi, action: 'park', why: 'engine: disk full', question: 'Is there room?', expect });
+      await letGo(station!.services.hub(hub) as Connection, wi);
       assert.equal(items.get(wi)!.status, 'parked');
     },
     async answer(hub: string, wi: string) {

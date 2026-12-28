@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { topics } from '@polyforge/events';
-import { candidatePicks, socket } from '@polyforge/contract';
+import { candidatePicks, reasonCode, socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
 import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
 import { failure, PfError } from '@polyforge/kernel';
@@ -596,6 +596,19 @@ test('promoting a replying ACP step keeps it alive long enough to receive the pr
   const promoted = await go(w, 'gamma', { context: 'NOTE' });
   await until(async () => (await w.acpPrompts()).some(text => /正式轮次 1/.test(text) && /NOTE/.test(text)), 'ACP promotion notice');
   assert.equal(w.guard.view(promoted.session)?.round, 1);
+});
+
+test('an ACP step dispatched while its round zero still runs gets the notice after that round, and its dispatch does not fail', async t => {
+  const w = await world(t, { acp: true });
+  const deliver = t.mock.method(w.station.sessions, 'deliver');
+  await w.sendButler('gamma', 'review');
+  const running = () => w.station.sessions.hosts.get(w.guard.members('wi1').woken.gamma?.session ?? '')?.status().running === true;
+  await until(async () => running() && (await w.acpPrompts()).length > 0, 'gamma in its round zero');
+  const promoted = await go(w, 'gamma', { context: 'NOTE' });
+  await assert.rejects(deliver.mock.calls.find(call => call.arguments[1].text.includes('正式轮次 1'))!.result!,
+    error => reasonCode(error) === 'steer-unsupported');
+  await until(async () => (await w.acpPrompts()).some(text => /正式轮次 1/.test(text) && /NOTE/.test(text)), 'the notice after round zero');
+  assert.deepEqual([(await w.acpPrompts()).filter(text => /正式轮次 1/.test(text)).length, w.guard.view(promoted.session)?.round, ended(w)], [1, 1, []]);
 });
 
 test('a woken process that exits before replying cannot spin the station', async t => {

@@ -46,7 +46,7 @@ export type LocalRunFacts = {
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
   /** The host parked the run after its butler twice made no progress. */
   stuck?: boolean;
-  parkWhy?: string; unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
+  unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
   /** A test command of its step waits for the host's exclusive one. */
   gated?: boolean;
   quota?: QuotaWait;
@@ -137,10 +137,8 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.stuck) return { status: 'stuck', group: 'waiting' };
     if (facts.hasQuestion) return { status: 'awaiting_answer', group: 'waiting' };
     if (run.ownerPaused) return { status: 'paused', group: 'running' };
-    const park = run.parkWhy && /^(engine|env): /.test(run.parkWhy) ? run.parkWhy : undefined;
-    if (park || run.unmappedReason || facts.aiStatus === 'parked') {
-      const reason = park ?? run.unmappedReason;
-      return { status: 'parked', group: 'waiting', ...(reason ? { reason } : {}) };
+    if (run.unmappedReason || facts.aiStatus === 'parked') {
+      return { status: 'parked', group: 'waiting', ...(run.unmappedReason ? { reason: run.unmappedReason } : {}) };
     }
     if (run.status === 'needs_owner') {
       return { status: 'awaiting_answer', group: 'waiting', ...(run.reworkWhy ? { reason: `返工次数已用完：${run.reworkWhy}` } : {}) };

@@ -48,7 +48,7 @@ function fixture(t: TestContext) {
     const lane = 'example';
     const pin = { source: 'workspace' as const, name: lane, version: 0, hash: 'a'.repeat(64) };
     const header = { format: 1 as const, summary: lane, lane, steps: [{ id: 'code', run: 'session' as const, brief: 'work.md' }] };
-    const tools = runTools({ root, hub: 'local', guard,
+    const tools = runTools({ root, hub: 'local', guard, mailbox: { for: () => ({ async send() {} }) } as never,
       async claim() {
         mkdirSync(join(dir, 'lane'), { recursive: true });
         writeFileSync(join(dir, 'lane/work.md'), 'brief');
@@ -206,7 +206,7 @@ test('a new holder of a replanned ticket uses the fresh claim, not the archived 
   const initial = await a.start();
   const firstHead = commit(a.repo, 'keep.txt');
   const parked = await a.tools.call({ kind: 'user' }, '/run/decide', {
-    wi, action: 'park', why: 'replan: new goal', expect: initial,
+    wi, action: 'park', why: 'replan: new goal', question: 'Replan?', expect: initial,
   });
   await a.guard.close();
   const b = station('b');

@@ -105,3 +105,15 @@ test('a rework past the limit parks even when the caller sends released without 
   assert.deepEqual([sent.status, sent.awaiting, sent.rework, last.perOwner, last.released],
     ['needs_owner', 'owner', 0, undefined, undefined]);
 });
+
+test('a park without its question is refused and changes nothing; the owner\'s pause needs none', async t => {
+  const w = world(t, header);
+  await w.start();
+  const before = w.guard.get(w.wi);
+  for (const question of [undefined, '']) {
+    await assert.rejects(w.tools.call(butler(w.wi), '/run/decide', { wi: w.wi, action: 'park', why: 'engine: disk full', question, expect: before }),
+      { httpStatus: 400, detail: '停票要带上问题（question）：写明要所有者答什么' });
+  }
+  assert.deepEqual(w.guard.get(w.wi), before);
+  assert.equal((await w.tools.pause(w.wi)).status, 'needs_owner');
+});

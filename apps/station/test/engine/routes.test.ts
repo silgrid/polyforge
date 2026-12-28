@@ -31,6 +31,7 @@ import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
 import { workflow } from '@polyforge/workflow';
+import { letGo } from './let-go.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 60_000 };
@@ -630,7 +631,7 @@ async function released(t: Parameters<typeof recordingHub>[0]) {
   await first.opened('wi_stop');
   await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
   await c.guard.apply('wi_stop', { kind: 'decision', action: 'park', why: 'env: 磁盘满了' }, c.guard.get('wi_stop'));
-  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_stop'), undefined), { timeout: 20_000 });
+  await letGo(c, 'wi_stop');
   hub.tickets.wi_stop.status = 'ready';
   prompts.length = 0;
   return { ...first, hub, prompts };
@@ -966,7 +967,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
     status: 'butler_starting', group: 'running', step: 'work' }]);
 });
 
-test('cards carry the question, answer and engine park states from real guard and mailbox state', T, async t => {
+test('cards carry the question, answer and park states from real guard and mailbox state', T, async t => {
   const hub = await recordingHub(t, ({ uri }) => {
     const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
     if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
@@ -978,21 +979,19 @@ test('cards carry the question, answer and engine park states from real guard an
   w.services.available = async () => true;
   const c = w.services.hub('default') as Connection;
   const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
-  for (const [wi, slug] of [['wi_ask', 'p#10'], ['wi_err', 'p#11']] as const) {
-    const run = await c.guard.open(wi, { project: 'p', slug, header }, {});
-    await c.guard.apply(wi, { kind: 'step.started', step: 'build', session: `sess_${wi}` }, run);
-    await c.guard.apply(wi, { kind: 'step.ended', session: `sess_${wi}`, cause: wi === 'wi_err' ? 'exit_other' : 'done' }, c.guard.get(wi));
-    await c.guard.apply(wi, { kind: 'decision', action: 'park', why: wi === 'wi_err' ? '步骤异常退出' : 'question: 需要确认' }, c.guard.get(wi));
-  }
+  const run = await c.guard.open('wi_ask', { project: 'p', slug: 'p#10', header }, {});
+  await c.guard.apply('wi_ask', { kind: 'step.started', step: 'build', session: 'sess_wi_ask' }, run);
+  await c.guard.apply('wi_ask', { kind: 'step.ended', session: 'sess_wi_ask', cause: 'done' }, c.guard.get('wi_ask'));
+  await c.guard.apply('wi_ask', { kind: 'decision', action: 'park', why: 'question: 需要确认' }, c.guard.get('wi_ask'));
   await mkdir(join(c.root, '.claims'), { recursive: true });
-  for (const wi of ['wi_ask', 'wi_err']) await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
+  await writeFile(join(c.root, '.claims', 'wi_ask'), JSON.stringify({ session: 'sess_wi_ask' }));
   const scope = { hub: 'default', project: 'p' };
   const box = w.services.mailbox.for({ kind: 'butler' }, scope);
   await box.send('butler:default/p', 'owner', { text: '要问什么', ref: { wi: 'wi_ask', step: 'build' } });
   const { items } = await cardItems(t, w);
   const card = async (wi: string) => (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === wi);
-  const ask = await card('wi_ask'), err = await card('wi_err');
-  assert.deepEqual([ask.status, ask.group, err.status, err.reason], ['awaiting_answer', 'waiting', 'parked', 'engine: 步骤异常退出']);
+  const ask = await card('wi_ask');
+  assert.deepEqual([ask.status, ask.group], ['awaiting_answer', 'waiting']);
   const owner = w.services.mailbox.for({ kind: 'user' }, scope);
   const [question] = await owner.inbox('owner', { unread: true });
   await owner.ack('owner', question.id, '确认');

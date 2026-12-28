@@ -204,7 +204,7 @@ async function closing(t: TestContext) {
       header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
     return { wi, capsule, repo, repos: join(capsule, 'repos') };
   }
-  const end = (wi: string, action: 'done' | 'fail' | 'park', why = 'why') =>
+  const end = (wi: string, action: 'done' | 'fail', why = 'why') =>
     connection.guard.apply(wi, { kind: 'decision', action, why }, connection.guard.get(wi));
   return { connection, written, logs, closes, summaries, hub, git, open, end };
 }
@@ -231,19 +231,19 @@ test("a done ticket's repositories go once AIHub has closed it", T, async t => {
 
 test('a stop that AIHub did not take is sent again by itself until it answers', T, async t => {
   const { connection, closes, hub, open, end } = await closing(t);
-  const claimed = () => ['wi1', 'wi2', 'wi3'].filter(wi => connection.claims.sessionID(wi));
+  const claimed = () => ['wi1', 'wi2'].filter(wi => connection.claims.sessionID(wi));
   hub.refuse = new AihubTransportError('AIHub is away');
-  for (const [wi, action, status] of [['wi1', 'done', 'done'], ['wi2', 'fail', 'fail'], ['wi3', 'park', 'needs_owner']] as const) {
+  for (const [wi, action, status] of [['wi1', 'done', 'done'], ['wi2', 'fail', 'fail']] as const) {
     await open(wi);
     assert.equal((await end(wi, action, 'env: the test key is missing')).status, status);
   }
-  assert.deepEqual(claimed(), ['wi1', 'wi2', 'wi3']);
+  assert.deepEqual(claimed(), ['wi1', 'wi2']);
   // Back, but not well yet.
   hub.refuse = new AihubError('CORE-503', 'starting');
-  await until(() => hub.refused.length === 6, 'AIHub was not told again');
+  await until(() => hub.refused.length === 4, 'AIHub was not told again');
   hub.refuse = undefined;
   await until(() => !claimed().length, 'the claims stayed');
-  assert.deepEqual(closes.filter(row => !row.endsWith('wrapping')).sort(), ['wi1 done', 'wi2 failed', 'wi3 parked']);
+  assert.deepEqual(closes.filter(row => !row.endsWith('wrapping')).sort(), ['wi1 done', 'wi2 failed']);
 });
 
 test('a stop that AIHub refuses says why and is not sent again', T, async t => {
@@ -302,15 +302,12 @@ test('a failed removal neither fails the close nor the start', T, async t => {
   await until(() => !existsSync(repos), 'the next start did not remove them');
 });
 
-test('a parked and a failed ticket each leave a run summary with their reason', T, async t => {
+test('a failed ticket leaves a run summary with its reason', T, async t => {
   const { closes, summaries, open, end } = await closing(t);
-  await open('wi1');
   await open('wi2');
-  await end('wi1', 'park', 'env: the test key is missing');
   await end('wi2', 'fail', 'the plan does not hold');
-  assert.deepEqual(closes, ['wi1 parked', 'wi2 failed']);
+  assert.deepEqual(closes, ['wi2 failed']);
   assert.deepEqual(summaries.map(s => [s.work_item.id, s.outcome]), [
-    ['wi1', { status: 'parked', reason: 'parked:env: the test key is missing', reason_kind: 'parked' }],
     ['wi2', { status: 'failed', reason: 'the plan does not hold', reason_kind: 'other' }],
   ]);
 });
@@ -318,15 +315,11 @@ test('a parked and a failed ticket each leave a run summary with their reason', 
 test('a summary that cannot be written holds back no stop', T, async t => {
   const { connection, closes, logs, hub, open, end } = await closing(t);
   hub.refuseSummary = true;
-  await open('wi1');
   await open('wi2');
-  await end('wi1', 'park', 'env: the test key is missing');
   await end('wi2', 'fail');
-  assert.deepEqual(closes, ['wi1 parked', 'wi2 failed']);
-  for (const wi of ['wi1', 'wi2']) {
-    assert.equal(connection.claims.sessionID(wi), undefined);
-    assert.ok(logs.includes(`Run summary of ${wi}: no summaries today`), wi);
-  }
+  assert.deepEqual(closes, ['wi2 failed']);
+  assert.equal(connection.claims.sessionID('wi2'), undefined);
+  assert.ok(logs.includes('Run summary of wi2: no summaries today'));
 });
 
 test("a run's live row counts the starts of its step, not the run's turns", T, async t => {
@@ -381,19 +374,29 @@ test('a butler that asks after its step crashed keeps the claim', T, async t => 
   await open('wi1', ...crashed);
   await park('wi1', '跑了两次都退出', '要不要再跑一次？');
   assert.deepEqual([sent, hub.calls, claim('wi1')], [['owner 要不要再跑一次？'], ['paused'], 'sess-1']);
-  assert.equal(localRunFacts(guard.get('wi1'), guard.ledger('wi1'), { claimed: true, projectMapped: true }).parkWhy, undefined);
   await connection.answer(guard.get('wi1'), '再跑一次', undefined);
   assert.deepEqual([guard.get('wi1').status, hub.calls], ['active', ['paused', 'attach']]);
-  // A park recorded before it said that it asks.
   hub.calls = [];
   await open('wi2', ...crashed);
   await guard.apply('wi2', { kind: 'decision', action: 'park', why: 'stuck: 叫醒过一次，仍没有进展' }, guard.get('wi2'));
   assert.deepEqual([hub.calls, claim('wi2')], [['paused'], 'sess-1']);
-  hub.calls = [];
-  hub.status = 'running';
-  await open('wi3', ...crashed);
-  await park('wi3', '跑不起来');
-  assert.deepEqual([hub.calls, claim('wi3')], [['parked'], undefined]);
+});
+
+test('a ticket whose project has no workspace here is stopped, and AIHub is told parked and why', T, async t => {
+  const ends: unknown[] = [];
+  const { connection: { guard, recover }, ticket } = await connected(t, {
+    async sessionEnd(wi: string, body: object) { ends.push([wi, body]); },
+    async sessionVerify() { return { matches: true, status: 'running' }; },
+    getWorkItem: async (id: string) => ({ id, status: 'running' }),
+    async workItemNotes() { return { notes: [] }; }, async writeAttrs() {}, async listWorkItems() { return []; },
+  });
+  const lane = join(await ticket('wi1'), 'lane');
+  await mkdir(lane);
+  for (const name of ['LANE.md', 'build.md']) await writeFile(join(lane, name), '');
+  await guard.open('wi1', { project: 'gone', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
+  await recover();
+  assert.equal(guard.get('wi1').status, 'needs_owner');
+  assert.deepEqual(ends[0], ['wi1', { session_id: 'sess-1', status: 'parked', note: 'Project gone is not mapped on this machine' }]);
 });
 
 test('a run resumed while AIHub is away takes its session back by itself', T, async t => {

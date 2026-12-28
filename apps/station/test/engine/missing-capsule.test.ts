@@ -10,6 +10,7 @@ import { readConfig } from '@polyforge/settings/service';
 import { recordingHub, udsCall } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
+import { letGo } from './let-go.ts';
 
 async function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'recover-brief-'));
@@ -143,7 +144,8 @@ test('a ticket submitted again after its claim was released keeps its directory,
     const connection = station.services.hub('default') as Connection, { guard, tools } = connection;
     const { step, round } = await tools.call(user, '/run/start', { wi }) as { step: string; round: number };
     writeFileSync(join(dir, 'artifacts/former.txt'), 'former');
-    await tools.call(user, '/run/decide', { wi, action: 'park', why: 'engine: disk full', expect: { step, round } });
+    await tools.call(user, '/run/decide', { wi, action: 'park', why: 'engine: disk full', question: 'Is there room?', expect: { step, round } });
+    await letGo(connection, wi);
     assert.equal((await connection.submit(wi)).capsule_path, dir);
     const aside = readdirSync(capsules).find(name => /^demo-1\.quarantined\.\d+$/.test(name));
     assert.ok(aside, readdirSync(capsules).join());
@@ -257,7 +259,7 @@ for (const how of ['parked', 'refused when claimed again'] as const) {
         assert.equal(ended.length, 1);
       } else {
         const { step, round } = initial.services.hub('default').guard.get(wi);
-        await tools.call(user, '/run/decide', { wi, action: 'park', why: 'replan: acceptance changed', expect: { step, round } });
+        await tools.call(user, '/run/decide', { wi, action: 'park', why: 'replan: acceptance changed', question: 'Replan?', expect: { step, round } });
         aihub.down = true;
         await assert.rejects(tools.call(user, '/run/start', { wi }));
         assert.ok(claimed(), 'no answer keeps the claim for the next try');

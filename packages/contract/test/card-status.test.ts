@@ -9,8 +9,6 @@ test('each status table row yields its status, group and reason', () => {
     [W({ status: 'fail', awaiting: null, failWhy: '测试挂了' }), { status: 'wrapping', group: 'running', reason: '测试挂了' }],
     [W({}, { hasQuestion: true }), { status: 'awaiting_answer', group: 'waiting' }],
     [W({ status: 'needs_owner', awaiting: 'owner', ownerPaused: true }), { status: 'paused', group: 'running' }],
-    [W({ status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: exited 1' }), { status: 'parked', group: 'waiting', reason: 'engine: exited 1' }],
-    [W({ status: 'needs_owner', awaiting: 'owner', parkWhy: 'env: no token' }), { status: 'parked', group: 'waiting', reason: 'env: no token' }],
     [W({ status: 'needs_owner', awaiting: 'owner', unmappedReason: 'Project p is not mapped' }), { status: 'parked', group: 'waiting', reason: 'Project p is not mapped' }],
     [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner' }) }, { status: 'parked', group: 'waiting' }],
     [{ aiStatus: 'paused', run: run({ status: 'needs_owner', awaiting: 'owner', reworkWhy: '测试没过' }) }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' }],

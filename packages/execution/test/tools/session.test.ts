@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { world, save, commit } from './world.ts';
+import { failure } from '@polyforge/kernel';
 import { formatLane } from '@polyforge/workflow';
 import { LANE_FORMAT, type LaneHeader, type LanePin } from '@polyforge/contract';
 
@@ -164,6 +165,35 @@ test('a deferred brief waits for availability before ordinary mail and keeps the
   assert.equal(w.ordinary.at(-1), 's');
   await w.tools.ended('s', 'crash');
 });
+
+for (const [reason, sent] of [
+  ['claude-steer-not-ready', true], ['claude-self-started', true], ['pi-compacting', true], ['turn-busy', true], ['turn-starting', true],
+  ['lifecycle', true], ['turn-stopping', true], ['turn-ended', true], ['session-busy', true], ['steer-unsupported', true],
+  ['session-stopped', false], ['not-running', false], [undefined, false],
+] as const) {
+  test(`a brief refused with ${reason ?? 'no reason'} ${sent ? 'is sent once the session can take it' : 'ends the dispatch'}, whatever the words say`, async t => {
+    const w = world(t, header);
+    await w.start();
+    const sessions = w.options.sessions!, { deliver } = sessions;
+    let wake: (() => void) | undefined, attempts = 0;
+    sessions.onAvailable = (_id, _source, listener) => { wake = listener; return () => { wake = undefined; }; };
+    sessions.deliver = async (p, input, signal) => {
+      if (!attempts++) throw failure(409, 'session-busy: not ready', { accepted: false, ...(reason && { reason }) });
+      return deliver(p, input, signal);
+    };
+    const started = w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+    if (!sent) {
+      await assert.rejects(started, { httpStatus: 409 });
+      assert.deepEqual([attempts, wake, w.guard.get(w.wi).awaiting], [1, undefined, 'butler']);
+      return;
+    }
+    await started;
+    wake!();
+    for (let i = 0; i < 10 && attempts < 2; i++) await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual([attempts, w.guard.get(w.wi).awaiting], [2, 'session']);
+    await w.tools.ended('s', 'crash');
+  });
+}
 
 test('a delayed brief failure stops the listener and ends the same Step without an unhandled rejection', async t => {
   const w = world(t, header);

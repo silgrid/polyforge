@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, isCandidateHarness, mentionMark, readLetter, readPicks, referenceMark, usageStats, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, isCandidateHarness, mentionMark, readLetter, readPicks, referenceMark, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -63,7 +63,6 @@ export type { WorkflowSessionKey };
 export type SessionKind =
   | { kind: 'butler'; butler: ButlerSessionKey }
   | { kind: 'workflow'; workflow: WorkflowSessionKey };
-const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const handbookHash = /^[0-9a-f]{64}$/;
 /** As meta.json keeps it: exactly the known fields, with wi and book checked by shape. */
 export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
@@ -73,7 +72,7 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   if (keys.some(name => !['cell', 'project', 'generation', 'wi', 'book'].includes(name))) return false;
   if (keys.length !== 4 + (key.book !== undefined ? 1 : 0)) return false;
   return isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
-    typeof key.wi === 'string' && workItemId.test(key.wi) &&
+    validWorkItem(key.wi) &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
 /** As meta.json keeps it: exactly the copy id. */
