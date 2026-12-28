@@ -1,7 +1,7 @@
 package server
 
-// Run notes. Reachability: a step agent writes one only through its station, which
-// takes the work item from the step's own token, and reads none.
+// Run notes. Reachability: a step agent writes and lists only its own work item's,
+// through its station, which takes the work item from the step's own token.
 
 import (
 	"net/http"

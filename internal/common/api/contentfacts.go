@@ -33,6 +33,7 @@ func ContentFactsOf(content string) ContentFacts {
 	return facts
 }
 
+// Only the acceptance list skips fenced examples; the analysis section deliberately does not.
 func hasAcceptance(lines []string) bool {
 	inSection, fenced := false, false
 	for _, line := range lines {

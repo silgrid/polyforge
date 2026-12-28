@@ -88,9 +88,10 @@ func (s *Server) routes() {
 	// Reachability: a step agent reaches none of these routes directly. It holds
 	// no aihub key and no machine key, the station's /aihub proxy refuses a step
 	// or task agent, and the CLI refuses the data and management commands inside
-	// a step. Its attrs, note and follow-up writes go through its station, which
-	// signs them for the step's own work item. Any other way in is stated at its
-	// route.
+	// a step. What it does reach goes through its station, on the station's
+	// credentials: memories, work items (`pf step hub`), attrs, notes, follow-ups
+	// and a shared environment's lease. Notes and follow-ups are written for the
+	// step's own work item only; an attrs write may name another.
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
 	m.HandleFunc("GET /api/v1/work-items/summary", s.auth(s.hListWISummaries))
