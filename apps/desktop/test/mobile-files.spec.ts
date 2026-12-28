@@ -128,6 +128,25 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   await expect(explorer(page)).toBeHidden();
 });
 
+test('in the phone app a second tap or back closes a file\'s menu, back then the files page', async ({ page }) => {
+  await phoneApp(page, false);
+  await editableHost(page, hostFiles());
+  await openFiles(page);
+  const menu = page.getByRole('menu', { name: 'plan.md 的操作' });
+  const trigger = tree(page).getByRole('button', { name: 'plan.md 的操作' });
+  await trigger.tap();
+  await expect(menu).toBeVisible();
+  await trigger.tap();
+  await expect(menu).toHaveCount(0);
+  await trigger.tap();
+  await expect(menu).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(menu).toHaveCount(0);
+  await expect(tree(page)).toBeVisible();
+  expect(await pressBack(page)).toBe(true);
+  await expect(explorer(page)).toBeHidden();
+});
+
 // Sideways it is wider than the phone layout (700 px) and still a phone.
 test('in the phone app turned sideways a file is still read only @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
