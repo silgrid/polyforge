@@ -1,4 +1,4 @@
-// The two kinds of screen the interface type differs on (renderer/style.css, renderer/screen-density.ts): a 高清屏 (device
+// The two kinds of screen the interface type differs on (renderer/tokens.css, renderer/screen-density.ts): a 高清屏 (device
 // scale 2) shows the design, nothing over 500; a 普通屏 (1) multiplies the design's px font sizes and form-control heights by
 // 13/12, draws no text under 11px, and turns small text's 500–650 weights to 400 and its bold to 500.
 export const screens = [

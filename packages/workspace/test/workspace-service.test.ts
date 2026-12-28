@@ -20,9 +20,9 @@ async function fixture(t: TestContext) {
   const hubs = ['default', 'other'];
   for (const hub of hubs) await file.update({ hub }, { server: 'https://example.invalid' }, file.read({ hub }));
   const reloads: string[] = [];
-  const hooks = { reads: 0, busy: [] as string[], check: async (_name: string) => {} };
+  const hooks = { reads: 0, busy: [] as string[], stop: async () => {}, check: async (_name: string) => {} };
   const start = (extra: { platform?: NodeJS.Platform; home?: string } = {}) => createWorkspaces({ root, state,
-    activity: { busy: () => hooks.busy, sessions: () => 2 }, ...extra, source: {
+    activity: { busy: () => hooks.busy, sessions: () => 2, stop: () => hooks.stop() }, ...extra, source: {
     file, resolvePath: dir => existsSync(dir) ? realpathSync(dir) : dir,
     registry: async () => { hooks.reads++; return hubs.map(profile => ({ profile, state: 'serving' as const })); },
     reload: async profile => { reloads.push(profile); },
@@ -136,6 +136,11 @@ test('rename, order and removed session names persist; deregistration never dele
   await assert.rejects(service.deregister(user, change({ path }), signal), { code: 'HTTP-409' });
   assert.ok(file.read().workspace[path]);
   hooks.busy = [];
+  hooks.stop = async () => { throw new Error('still running'); };
+  await assert.rejects(service.deregister(user, change({ path }), signal), /still running/);
+  assert.ok(file.read().workspace[path]);
+  assert.equal(start().deletedAt(path), undefined);
+  hooks.stop = async () => {};
   assert.deepEqual(await service.deregister(user, change({ path }), signal), { deregistered: true, sessions: 2 });
   assert.equal(file.read().workspace[path], undefined);
   assert.deepEqual(reloads, ['default', 'default']);

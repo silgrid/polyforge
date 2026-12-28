@@ -494,7 +494,7 @@
 .session-delete-worktrees small { color: var(--muted); }
 .session-delete-worktrees-choice { display: flex; align-items: center; gap: 6px; }
 /* Safe areas (index.html viewport-fit=cover): zero on a desktop. An installed web app lies under the status bar and the home
-   indicator, the Android app under the navigation bar (--pf-safe-bottom, style.css). The bottom also keeps the composer above a
+   indicator, the Android app under the navigation bar (--pf-safe-bottom, tokens.css). The bottom also keeps the composer above a
    soft keyboard that covers the page (--pf-keyboard-inset, mobile-shell.ts): zero where the browser shrinks the page instead. */
 .app-shell {
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)

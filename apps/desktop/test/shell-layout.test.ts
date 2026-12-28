@@ -269,10 +269,10 @@ test('every px font size in the renderer styles follows --pf-ui-scale, except th
 });
 
 // The system's UI font first, and code in one stack led by the bundled Noto Sans Mono.
-test('only the two style.css name a font stack', () => {
+test('only tokens.css and the launcher name a font stack', () => {
   const root = new URL('../src/', import.meta.url);
   const text = (name: string) => readFileSync(new URL(name, root), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const strays = styles(root).filter(name => !name.endsWith('style.css')).flatMap(name => text(name).split('\n')
+  const strays = styles(root).filter(name => !/tokens\.css$|launcher\/style\.css$/.test(name)).flatMap(name => text(name).split('\n')
     .flatMap((line, index) => /\b(Inter|Geist|IBM Plex|SFMono|Menlo|Consolas|monospace)\b/.test(line) ? [`${name}:${index + 1}`] : []));
   assert.deepEqual(strays, []);
 });

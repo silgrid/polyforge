@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
 // Small medium-weight text blurs on a 普通屏 (a 2K screen at 1x). So there a text of 13 px or less drawn at 500–650 takes
 // 400, a title (--pf-ui-bold) keeps 500, larger text keeps its weight, and no text is under 11 px. Every text outside
 // the conversation is read twice on one page, at device scale 2 and 1, with 界面字号 at the design's 12. No text is over

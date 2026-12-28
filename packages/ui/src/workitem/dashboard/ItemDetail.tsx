@@ -60,7 +60,7 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
   const item = read.value?.item;
   const shown: Row & { content?: string } = item ?? row;
   const local = Boolean(shown.local);
-  const relayed = !local && Boolean(shown.machine) && (shown.status === 'running' || shown.status === 'parked');
+  const relayed = !local && Boolean(shown.machine) && ['running', 'paused', 'parked'].includes(shown.status);
   const progress = usePolledRead(local ? dashboardPaths.progress(profile, row.id) : undefined, readProgress, refreshMs.progress);
   // One read per press, never again by itself: the relay's quota is shared with `pf watch`.
   const [once, setOnce] = useState<{ at: number; value?: Progress; error?: HostError; reading?: true }>();

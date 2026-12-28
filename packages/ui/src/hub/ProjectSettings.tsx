@@ -10,7 +10,8 @@ import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/setti
 import type { PageTab } from '../kit/settings/ui.tsx';
 import { useUnsavedText } from '../kit/settings/unsaved.ts';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
-import { hostJson } from '../kit/host-login.ts';
+import { useReadAgain } from '../kit/after-outage.ts';
+import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { readProjectSettings, writeProjectSettings } from './projects-client.ts';
 import type { ProjectSettingsRecord } from './projects-client.ts';
 
@@ -43,6 +44,7 @@ export function useProjectSettings(profile: string, project: string, revision: n
     alive.current = true;
     return () => { alive.current = false; abort.current?.abort(); };
   }, []);
+  const lost = useReadAgain(() => load());
   const read = useCallback(async (quiet = false) => {
     abort.current?.abort();
     const controller = new AbortController();
@@ -55,9 +57,10 @@ export function useProjectSettings(profile: string, project: string, revision: n
       setState(previous => ({ ...previous, loading: false, record, error: undefined, detail: undefined }));
     } catch (failure) {
       if (controller.signal.aborted || !alive.current) return;
-      setState(previous => ({ ...previous, loading: false, error: errorText(failure), detail: failureDetail(failure) || undefined }));
+      if (connectionLost(failure)) lost();
+      else setState(previous => ({ ...previous, loading: false, error: errorText(failure), detail: failureDetail(failure) || undefined }));
     }
-  }, [profile, project]);
+  }, [profile, project, lost]);
   const load = useCallback(() => {
     abort.current?.abort();
     turn.current = turn.current.then(() => read());
@@ -122,6 +125,8 @@ type WorkflowLane = { name: string; source: 'factory' | 'workspace'; header?: La
 function useWorkflowLanes() {
   const [state, setState] = useState<{ loading: boolean; lanes?: WorkflowLane[]; error?: string }>({ loading: true });
   const [readTick, setReadTick] = useState(0);
+  const reload = () => setReadTick(value => value + 1);
+  const lost = useReadAgain(reload);
   useEffect(() => {
     const controller = new AbortController();
     setState(previous => ({ loading: true, lanes: previous.lanes, error: undefined }));
@@ -133,11 +138,11 @@ function useWorkflowLanes() {
           ...(entry.header ? { header: entry.header } : {}), ...(entry.error ? { error: entry.error } : {}) }));
       setState({ loading: false, lanes });
     }, failure => {
-      if (!controller.signal.aborted) setState({ loading: false, error: errorText(failure) });
+      if (!controller.signal.aborted) connectionLost(failure) ? lost() : setState({ loading: false, error: errorText(failure) });
     });
     return () => controller.abort();
-  }, [readTick]);
-  return { ...state, reload: () => setReadTick(value => value + 1) };
+  }, [readTick, lost]);
+  return { ...state, reload };
 }
 
 /*

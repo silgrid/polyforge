@@ -28,8 +28,8 @@ test('雾青 is a light scheme: color-scheme, diagrams and the client apps treat
   assert.deepEqual(appThemeSource('system'), ['system']);
 });
 
-test('the canvas each palette hands the client apps is its --canvas in style.css', { timeout: 10_000 }, () => {
-  const css = readFileSync('src/renderer/style.css', 'utf8');
+test('the canvas each palette hands the client apps is its --canvas in tokens.css', { timeout: 10_000 }, () => {
+  const css = readFileSync('src/renderer/tokens.css', 'utf8');
   const canvas = (selector: string) => {
     const block = css.slice(css.indexOf(`${selector} {`));
     return /--canvas: (#[0-9a-f]{6});/.exec(block.slice(0, block.indexOf('\n}')))?.[1];

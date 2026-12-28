@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/*.css, packages/ui/src/kit/settings/*.css, packages/ui/src/execution/*.css, packages/ui/src/workitem/work-items-view.css, packages/ui/src/session/session-view.css, packages/ui/src/messaging/*.css, packages/ui/src/files/*.css, packages/ui/src/workspace/*.css
 // How tall a phone paints its controls, and how much taller a finger hits them (finger-target.ts). The reaches of a
 // row's buttons must not meet. A tablet's and a desktop's sizes: work-items.spec.ts.
 import { expect, test } from '@playwright/test';

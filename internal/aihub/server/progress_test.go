@@ -199,6 +199,33 @@ func relayHolder(t *testing.T, e *srvEnv, machineID string) func() int {
 	return stop
 }
 
+func TestProgressRelayServesHeldWorkItemsOnly(t *testing.T) {
+	e := newSrvEnv(t)
+	stop := relayHolder(t, e, "m-relay-holder")
+	userID, key := memberUser(t, e, "relay-reader", "viewer")
+	priv, _ := signedMachineFor(t, e, "m-relay-reader", userID)
+	wi := newRunningWI(t, e, "m-relay-holder")
+	for _, row := range []struct {
+		status string
+		want   int
+	}{
+		{api.StatusRunning, http.StatusOK}, {api.StatusPaused, http.StatusOK}, {api.StatusParked, http.StatusOK},
+		{api.StatusReady, http.StatusNotFound},
+	} {
+		if _, err := e.db.Exec(`UPDATE work_items SET status=? WHERE id=?`, row.status, wi); err != nil {
+			t.Fatal(err)
+		}
+		code, body := signedPost(t, e, key, "m-relay-reader", priv,
+			"/api/v1/work-items/"+wi+"/progress-query", map[string]any{"work_item": wi, "nonce": row.status})
+		if code != row.want {
+			t.Errorf("a %s work item's progress = %d %s, want %d", row.status, code, body, row.want)
+		}
+	}
+	if served := stop(); served != 3 {
+		t.Errorf("the holder served %d queries, want 3", served)
+	}
+}
+
 func TestRelayQueriesAreBoundedAtEnqueue(t *testing.T) {
 	e := newSrvEnv(t)
 	stop := relayHolder(t, e, "m-relay-holder")

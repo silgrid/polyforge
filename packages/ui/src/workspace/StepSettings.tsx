@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText, parseCandidate } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
-import { writeRefused } from '@polyforge/ui/kit/browser';
+import { connectionLost, useReadAgain, writeRefused } from '@polyforge/ui/kit/browser';
 import { ChainField } from '../kit/model-chain.tsx';
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
@@ -26,15 +26,16 @@ export type StepSettingsRead = {
 export function useStepSettingsRead(client: StepClient, active = true): StepSettingsRead {
   const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>();
   const [again, setAgain] = useState(0);
+  const reload = useCallback(() => setAgain(value => value + 1), []);
+  const lost = useReadAgain(reload);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
     void client.view(controller.signal).then(
       value => { if (!controller.signal.aborted) setRead({ key: client.key, value }); },
-      error => { if (!controller.signal.aborted) setRead({ key: client.key, error: errorText(error) }); });
+      error => { if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ key: client.key, error: errorText(error) }); });
     return () => controller.abort();
-  }, [client, active, again]);
-  const reload = useCallback(() => setAgain(value => value + 1), []);
+  }, [client, active, again, lost]);
   const shown = active && read?.key === client.key ? read : undefined;
   return useMemo(() => shown?.value
     ? {

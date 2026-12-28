@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, isCandidateHarness, readPicks, usageStats, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, isCandidateHarness, mentionMark, readLetter, readPicks, referenceMark, usageStats, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -18,6 +18,14 @@ import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';
 import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
+
+const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
+
+/** What names a session: the owner's words, without what the page put after them. A letter stays whole, its reader needs its first line. */
+export function firstWords(message: string): string {
+  const at = readLetter(message) ? -1 : message.search(appended);
+  return ((at < 0 ? '' : message.slice(0, at).trim()) || message.trim()).slice(0, 160);
+}
 
 export type Harness = CandidateHarness;
 export type Session = {
@@ -318,9 +326,9 @@ export class SessionStore {
         if (imagesFrom) this.copyImages(imagesFrom, staging, history);
         for (const row of history) {
           if (!('message' in row) || row.message.role !== 'user') continue;
-          const text = row.message.content.find(block => block.type === 'text')?.text.trim();
+          const text = firstWords(row.message.content.find(block => block.type === 'text')?.text ?? '');
           if (!text) continue;
-          session.firstMessage = text.slice(0, 160);
+          session.firstMessage = text;
           break;
         }
         if (history.length) writeFileSync(join(staging, 'history.jsonl'), history.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600, flag: 'wx' });

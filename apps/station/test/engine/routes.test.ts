@@ -124,7 +124,7 @@ test('watch checks remote access before reusing progress and keeps local release
     assert.deepEqual((await watch()).json(), { work_item: item.id, known: false, events: [], last_seq: 0 });
   }
   assert.equal(queries(), 4);
-  item.status = 'paused';
+  item.status = 'ready';
   assert.equal((await watch()).json().known, false);
   assert.equal(queries(), 4);
   releaseEvents(join(w.engine.dataDir, 'cells/default')).record(item.id, 1, false);

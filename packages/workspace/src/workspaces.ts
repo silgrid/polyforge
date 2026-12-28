@@ -503,6 +503,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     const blockers = activity?.busy(path) ?? [];
     if (blockers.length) throw problem(409, blockers.join('\n'), { blockers });
     const sessions = activity?.sessions(path) ?? 0;
+    await activity?.stop(path);
     history.remember({ path, name: target.value.name });
     await store.remove(path, target);
     await reload(target.value);

@@ -43,7 +43,7 @@ const modelSource = (page: Page, name: string) => harnessDetail(page).getByRole(
 const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-set-row ")][1]')
   .getByRole('status', { name: '已保存' });
 const cellProfile = (page: Page) => settingsPage(page).locator('.pf-settings-page-head h2');
-// The menu's shown row (settings-view.css .pf-menu [aria-current]), and the light theme's --blue (style.css).
+// The menu's shown row (settings-view.css .pf-menu [aria-current]), and the light theme's --blue (tokens.css).
 const blueBg = 'color(srgb 0.846039 0.876235 0.942745)';
 const blue = 'rgb(36, 91, 206)';
 

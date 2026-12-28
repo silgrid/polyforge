@@ -1,4 +1,5 @@
 // The message still goes to this session, whose AI writes to the chosen one with `pf msg`.
+import { mentionMark } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 
 /** `profile`: the AIHub it was found on, where several are connected. */
@@ -55,6 +56,6 @@ export const addMention = (mentions: readonly SessionMention[] = [], { address, 
 /** It tells this session's AI how to reach each chosen session. */
 export function mentionBlock(mentions: readonly SessionMention[]): string {
   if (!mentions.length) return '';
-  return ['［要联系的会话］', ...mentions.map(({ name, place, address, profile }) =>
+  return [mentionMark, ...mentions.map(({ name, place, address, profile }) =>
     `- ${name}（${place}），地址 ${address}：用 \`pf ${profile ? `--profile ${profile} ` : ''}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`)].join('\n');
 }
