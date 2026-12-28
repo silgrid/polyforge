@@ -11,38 +11,16 @@ import './session-permissions.css';
 
 const caption = (choice: PermissionChoice) => choice.tag ? `${choice.label} · ${choice.tag}` : choice.label;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isText = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
-
-function isChoice(value: unknown): value is PermissionChoice {
-  return isRecord(value) && isText(value.id) && isText(value.label) && (value.tag === undefined || isText(value.tag)) &&
-    typeof value.description === 'string' && isRecord(value.access);
-}
-
-function isPreset(value: unknown): value is PermissionPreset {
-  return isChoice(value) && typeof (value as PermissionPreset).available === 'boolean' &&
-    ((value as PermissionPreset).reason === undefined || typeof (value as PermissionPreset).reason === 'string');
-}
-
-const reasonOf = (result: Record<string, unknown>) => typeof result.reason === 'string' ? result.reason.trim() || undefined : undefined;
-
-async function readPermissions(path: string, signal: AbortSignal, choice?: PermissionChoice): Promise<SessionPermissions> {
-  let result: Record<string, unknown>;
+async function readPermissions(path: string, signal: AbortSignal, choice?: PermissionChoice) {
   try {
-    result = await hostJson(path, { signal, timeoutMs: 8_000, ...(choice ? { method: 'POST', body: { access: choice.access } } : {}) });
+    return await hostJson(path, { signal, timeoutMs: 8_000, ...(choice ? { method: 'POST', body: { access: choice.access } } : {}) }) as SessionPermissions;
   } catch (error) {
     // The route's own answers to a refusal carry their `reason`: the page says it, or that it has no state.
     if (error instanceof HostError && error.status !== 401 && Object.keys(error.body).length) {
-      throw new Error(reasonOf(error.body) ?? '主机未返回权限状态。', { cause: error });
+      throw new Error((error.body as Partial<SessionPermissions>).reason ?? '主机未返回权限状态。', { cause: error });
     }
     throw error;
   }
-  const reason = reasonOf(result);
-  if (!isChoice(result.requested) || (result.active !== null && !isChoice(result.active)) || !Array.isArray(result.presets) ||
-      !result.presets.every(isPreset)) {
-    throw new Error(reason ?? '主机未返回权限状态。');
-  }
-  return { requested: result.requested, active: result.active as PermissionChoice | null, presets: result.presets, reason };
 }
 
 /** A changed point applies at the next start. */
