@@ -188,7 +188,7 @@ test('a woken member remember is refused like other writes and records no memory
   f.hub.handler = c => c.path.endsWith('/notes') ? '{"id":"win_1"}' : '{"ok":true}';
   const before = f.hub.calls.length;
   const a = await f.call('remember', {
-    Type: 'experience.wrap', Title: 'a title', Content: 'some content that is long enough to be stored here', Tags: ['x'],
+    type: 'experience.wrap', title: 'a title', content: 'some content that is long enough to be stored here', tags: ['x'],
   }, 'w0');
   assert.equal(a.code, 403, a.body);
   assert.match(a.body, /还没轮到 wrap，当前是 build；先用 pf msg send 说/);

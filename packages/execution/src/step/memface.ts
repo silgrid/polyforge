@@ -2,8 +2,7 @@
 // hold no AIHub credential or URL, and no route serves this.
 
 import { byteText } from '@polyforge/kernel';
-import { OrderedObject, parseOrdered } from '@polyforge/contract/host';
-import { hubStrings } from './hub-data.ts';
+import { answerStrings, pageItems } from '@polyforge/contract/host';
 import type { RecalledMemory } from '@polyforge/memory';
 import type { StepHub } from './types.ts';
 
@@ -18,13 +17,8 @@ export function recallSnapshot(hub: Pick<StepHub, 'recallMemories'>): (query: st
   return async (query, project, topK) => {
     const raw = await hub.recallMemories(query, project, topK, snapshotExcerptRunes);
     if (raw === null) return [];
-    const doc = parseOrdered(byteText(raw));
-    if (doc === null) return [];
-    if (!(doc instanceof OrderedObject)) throw new Error('expected a memory search answer');
-    const items = doc.entries.findLast(([key]) => key.toLowerCase() === 'items')?.[1] ?? [];
-    if (!Array.isArray(items)) throw new Error('expected memory search items');
-    return items.map((hit) => {
-      const found = hubStrings(hit, ['id', 'type', 'title', 'content_excerpt']);
+    return pageItems(JSON.parse(byteText(raw)), 'the memory search', (hit) => {
+      const found = answerStrings(hit, ['id', 'type', 'title', 'content_excerpt'], 'a memory');
       return { id: found.id ?? '', type: found.type ?? '', title: found.title ?? '', excerpt: found.content_excerpt ?? '' };
     });
   };

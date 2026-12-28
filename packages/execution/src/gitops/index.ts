@@ -9,4 +9,4 @@ export {
   CarrierAlerts,
 } from './gitops.ts';
 export { EventTaskWIPNotApplied, pushTaskWIP, fetchTaskWIP } from './wip.ts';
-export { RefusedBlob } from './oversize.ts';
+export type { RefusedBlob } from './oversize.ts';

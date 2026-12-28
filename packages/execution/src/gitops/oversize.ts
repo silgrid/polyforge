@@ -9,7 +9,6 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { compact, go, indent, type GoType } from '@polyforge/contract/host';
 import { writeAsync, errorText } from '@polyforge/kernel';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from './layout.ts';
 import { compareNames, manifestTime, missing } from '../repo-files.ts';
@@ -43,12 +42,6 @@ export interface RefusedBlob {
   /** the oldest commit of the range that records the blob at path */
   commit?: string;
 }
-export const RefusedBlob: GoType<RefusedBlob> = go.struct('gitops.RefusedBlob', () => [
-  go.field('path', go.string),
-  go.field('blob', go.string),
-  go.field('size', go.int),
-  go.field('commit', go.string, 'omitempty'),
-]);
 
 function oversizeFile(p: string, size: number, sha256: string, modified: string): OversizeFile {
   return sha256 !== '' ? { path: p, size, sha256, modified } : { path: p, size, modified };
@@ -245,7 +238,7 @@ export async function leaveOutOversize(o: Opts, env: readonly string[] | null, f
     if (r.err) throw r.err;
   }
   if (files.length > 0 || manifestExists) {
-    const blob = Buffer.from(indent(compact(JSON.stringify({ limit: MaxBlobBytes, files })), '', '  ') + '\n', 'utf8');
+    const blob = Buffer.from(JSON.stringify({ limit: MaxBlobBytes, files }, null, 2) + '\n', 'utf8');
     const mpath = path.join(dir, OversizeManifest);
     let same = false;
     try {

@@ -56,7 +56,7 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
       return forwardMemoryRead(sc.cell, id, sc.j.project);
     }
     case 'remember': return stepRememberAs(sc.cell, sc.j, stepArgs(args, {
-      Type: 'string', Title: 'string', Content: 'string', Project: 'string', Tags: 'strings', work_item: 'string',
+      type: 'string', title: 'string', content: 'string', project: 'string', tags: 'strings', work_item: 'string',
     }) as StepRememberRequest);
     case 'env.deploy': return envVerb(sc, args);
     case 'note.add': case 'note.mark': case 'note.list': return noteVerb(sc, verb, args);
@@ -161,12 +161,12 @@ export function productionSteps(cell: ProductionSteps): StepServices {
 
 async function recallVerb(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepArgs(raw, { q: 'string', type: 'string', match: 'string', tags: 'strings', limit: 'int' }) as {
-    q?: string; type?: string; match?: string; tags?: string[] | null; limit?: number | bigint;
+    q?: string; type?: string; match?: string; tags?: string[] | null; limit?: number;
   };
   const q = new Map<string, string>([['q', a.q ?? '']]);
   if (a.type) q.set('type', a.type);
   if ((a.tags?.length ?? 0) > 0) q.set('tags', a.tags!.join(','));
-  if (BigInt(a.limit ?? 0) > 0n) q.set('limit', String(a.limit));
+  if ((a.limit ?? 0) > 0) q.set('limit', String(a.limit));
   if (a.match) q.set('match', a.match);
   return forwardMemorySearchQuery(sc.cell, q, sc.j.project, 'a step of ' + sc.j.wi);
 }

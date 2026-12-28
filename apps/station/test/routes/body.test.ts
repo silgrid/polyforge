@@ -30,7 +30,7 @@ test('a hub route refuses a wrong-kind body with the contract decoder detail', T
   });
 });
 
-test('an analysis route: a wrong-kind body is DAEMON-400 with Go\'s text, a JSON null the zero body', T, async () => {
+test('an analysis route: a wrong-kind body is DAEMON-400 naming the field, a JSON null the zero body', T, async () => {
   const home = await mkdtemp(join(tmpdir(), 'analysis-body-'));
   await mkdir(join(home, 'workflows'));
   const config = join(home, 'config.toml');
@@ -44,7 +44,7 @@ test('an analysis route: a wrong-kind body is DAEMON-400 with Go\'s text, a JSON
     const post = async (body: string) => answer(await engine.router.dispatch({ method: 'POST', path: '/ticket/review',
       body: Buffer.from(body) }, { kind: 'user', profile: '' }));
     const bad = await post('{"work_item_id":5}');
-    assert.deepEqual([bad.status, bad.json], [400, { code: 'DAEMON-400', detail: 'body: json: cannot unmarshal number into Go struct field .work_item_id of type string' }]);
+    assert.deepEqual([bad.status, bad.json], [400, { code: 'DAEMON-400', detail: 'body: work_item_id: expected a string, got a number' }]);
     const nul = await post('null');
     assert.deepEqual([nul.status, nul.json], [400, { code: 'DAEMON-400', detail: 'work_item_id is required' }]);
   } finally {

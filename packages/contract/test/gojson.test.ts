@@ -26,6 +26,7 @@ test('a field marked omitempty is left out when empty, but for a time, a struct,
   assert.deepEqual(written(Sparse, { text: '', count: 0, on: false, by: new Uint8Array(), ref: null, list: [], map: {}, any: null,
     raw: new GoRawJSON('') }), kept);
   assert.deepEqual(written(Sparse, { raw: null }), { ...kept, raw: null });
+  for (const value of [null, undefined]) assert.equal(written(api.AttrsWriteRequest, { key: 'k', value }).value, null, 'a null deletes the key');
   const Patch = go.struct<{ repos?: string[] | null }>('Patch', () => [go.field('repos', go.ptr(go.slice(go.string)), 'omitempty')]);
   assert.deepEqual([written(Patch, { repos: [] }), written(Patch, { repos: null }), written(Patch, {})], [{ repos: [] }, {}, {}]);
 });

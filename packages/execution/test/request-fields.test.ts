@@ -11,6 +11,9 @@ test('step args reject an unknown key, a wrong shape', () => {
   assert.throws(() => recall(Recall, '{"q":1,"bad":0}'), (e: unknown) => e instanceof PfError &&
     e.detail === 'the call\'s args: "q" must be a string');
   assert.throws(() => recall(Recall, '{"extra":0,"limit":"1"}'), /unknown field "extra"/);
+  assert.throws(() => recall(Recall, '{"limit":"1","extra":0}'), /"limit" must be an integer/, 'the first defect in the text');
+  assert.throws(() => recall(Recall, '{"Q":"x"}'), /unknown field "Q"/);
+  assert.deepEqual(recall(Recall, '{"q":null,"limit":null,"tags":null}'), { tags: null });
   assert.throws(() => recall(Recall, '{"tags":[false]}'), /"tags" must be a list of strings/);
   assert.throws(() => recall(Recall, '{"limit":1.5}'), /"limit" must be an integer/);
   assert.deepEqual(recall(Recall, '{"limit":3e3}'), { limit: 3000 }, 'a non-integer spelling is its number');
@@ -24,7 +27,7 @@ test('step args reject an unknown key, a wrong shape', () => {
   assert.throws(() => recall(Recall, '{"\ufdcb\u{1fae9}":1}'), /unknown field "\\ufdcb\\U0001fae9"/);
 });
 
-test('step args decode a batch of ops: nested unknown keys refused, each op value keeps its raw bytes', () => {
+test('step args decode a batch of ops: nested unknown keys refused, each op value and fence kept whole', () => {
   const Op: ArgSpec = {
     verb: 'string', key: 'string', labels: 'strings', relations: 'any', target: 'string',
     if: 'any', owner_message: 'any', name: 'string', value: 'raw',
@@ -34,14 +37,13 @@ test('step args decode a batch of ops: nested unknown keys refused, each op valu
   assert.throws(() => batch('{"ops":[{"verb":"attrs","labels":"x"}]}'), /"labels" must be a list of strings/);
   assert.throws(() => batch('{"ops":[{"verb":"attrs","x":2}]}'), /unknown field "x"/);
   assert.throws(() => batch('{"ops":"x"}'), /"ops" must be a list/);
-  const op = (batch('{"ops":[{"verb":"attrs","if":{"a":{"b":1}},"value":{"z":"\\udcff"}}]}').ops as Array<{ value?: GoRawJSON }>)[0]!;
-  assert.equal(op.value?.text, '{"z":"\\udcff"}', 'a raw value keeps its bytes');
-  const nested = batch('{"ops":[{"verb":"file","key":"K"},{"verb":"attrs","value":{"n":9007199254740993}}]}');
-  const second = (nested.ops as Array<{ value?: GoRawJSON }>)[1]!;
-  assert.equal(second.value?.text, '{"n":9007199254740993}', 'a nested value keeps its exact spelling');
+  const ops = batch('{"ops":[{"verb":"file","key":"K"},{"verb":"attrs","if":{"a":{"b":1}},"value":{"z":[null,{"y":"<"}]}}]}').ops;
+  assert.deepEqual(JSON.parse(JSON.stringify(ops)), [{ verb: 'file', key: 'K' }, { verb: 'attrs', if: { a: { b: 1 } }, value: { z: [null, { y: '<' }] } }]);
 });
 
 test('analysis input ignores extra keys but names malformed fields', () => {
-  assert.deepEqual(requestText(Buffer.from('{"MODE":"update","other":true}'), ['mode']), { mode: 'update' });
-  assert.throws(() => requestText(Buffer.from('{"mode":[]}'), ['mode']), /body: json: cannot unmarshal array into Go struct field \.mode of type string/);
+  assert.deepEqual(requestText(Buffer.from('{"mode":"update","other":true}'), ['mode']), { mode: 'update' });
+  assert.throws(() => requestText(Buffer.from('{"mode":[]}'), ['mode']), { code: 'DAEMON-400', detail: 'body: mode: expected a string, got a list' });
+  assert.throws(() => requestText(Buffer.from('[]'), ['mode']), { detail: 'body: expected an object, got a list' });
+  assert.deepEqual([requestText(Buffer.from(''), ['mode']), requestText(Buffer.from('null'), ['mode'])], [{}, {}]);
 });

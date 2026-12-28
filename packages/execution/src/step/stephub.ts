@@ -3,8 +3,8 @@ import { stepArgs, type ArgSpec } from '../request.ts';
 import { hubFields } from './hub-data.ts';
 import { type AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '@polyforge/kernel';
-import { ERROR_CODES, encodeDocument, type api, wistatus } from '@polyforge/contract/host';
-import { WrappedError, asPfError } from '@polyforge/kernel';
+import { ERROR_CODES, wistatus } from '@polyforge/contract/host';
+import { asPfError } from '@polyforge/kernel';
 
 import * as stepcall from './ops.ts';
 import type { EngineResponse } from '@polyforge/contract/host';
@@ -35,7 +35,7 @@ function keyList(keys: ReadonlySet<string>): string {
   return out.length === 0 ? 'none' : sprintList(out);
 }
 
-/** What one hub op may carry; a value keeps its member's raw bytes. */
+/** What one hub op may carry. */
 const OpArgs: ArgSpec = {
   verb: 'string', key: 'string', project: 'string', lane: 'string', goal: 'string', content: 'string',
   priority: 'string', labels: 'strings', relations: 'any', target: 'string', if: 'any',
@@ -101,7 +101,7 @@ async function hubGet(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineR
 /** Each attrs filter `<path>=<value>` goes on as attr=<path>:<value>; AIHub judges the path. */
 async function hubList(sc: StepCall, raw: GoRawJSON | undefined): Promise<EngineResponse> {
   const a = stepArgs(raw, { project: 'string', status: 'string', bundle: 'string', attrs: 'strings', limit: 'int' }) as {
-    project?: string; status?: string; bundle?: string; attrs?: string[] | null; limit?: number | bigint;
+    project?: string; status?: string; bundle?: string; attrs?: string[] | null; limit?: number;
   };
   const project = a.project ?? '';
   if (project !== '' && project !== sc.j.project) {
@@ -196,7 +196,7 @@ async function recordWrites(sc: StepCall, ops: stepcall.Op[], allowed: ReadonlyS
   sc.pending = recorded.length > 0 ? recorded : null;
   let note = 'recorded pending: written in order only when this step round hands off done; dropped otherwise';
   if (ops.length === 0) note = 'nothing to record: the ops file names no write (a recorded no-op)';
-  return answerJSON(200, encodeDocument({ call: sc.call.seq, pending: ids, note }));
+  return answerJSON(200, JSON.stringify({ call: sc.call.seq, pending: ids, note }));
 }
 
 async function ownerMessage(sc: StepCall, at: string, op: stepcall.Op): Promise<{ op: stepcall.Op } | { answer: EngineResponse }> {
@@ -270,14 +270,7 @@ export function stepHubSink(hub: SinkHub | StepHub, sourceOf: ((step: string) =>
       };
       const fence = op.if ?? null;
       if (fence !== null && Object.keys(fence).length > 0) {
-        req.if = {};
-        for (const [path, v] of Object.entries(fence)) {
-          try {
-            req.if[path] = new GoRawJSON(encodeDocument(v));
-          } catch (e) {
-            throw new WrappedError(`attrs: --if ${path}: `, e);
-          }
-        }
+        req.if = fence;
       }
       try {
         await c.writeAttrs(op.target ?? '', req as Parameters<SinkHub['writeAttrs']>[1]);

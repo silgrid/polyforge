@@ -2,7 +2,7 @@
 // station directly.
 
 import { socket } from '@polyforge/contract';
-import { api, cli as cliT, decode, ERROR_CODES, OrderedObject, protocol, wistatus, type Op, type WorkContext } from '@polyforge/contract/host';
+import { api, cli as cliT, decode, ERROR_CODES, protocol, wistatus, type Op, type WorkContext } from '@polyforge/contract/host';
 import { asPfError, diagnosticString, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { type AihubClient } from '@polyforge/hub';
 import { displayName, submitPrecheck } from '@polyforge/workitem';
@@ -49,10 +49,9 @@ export interface AnswerPayload {
 
 function answerRoute(ctx: AnswerCtx, wi: string, payload: AnswerPayload, user: string): Promise<RawJSON> {
   const { answer_text, answered_by, wake } = payload;
-  return ctx.station(socket.postJobsAnswer, { params: { wi }, body: new OrderedObject([
-    ['answer_text', answer_text], ['answered_by', answered_by], ['wake', wake || undefined],
-    ['origin', wake && user ? { owner: user } : undefined],
-  ]) });
+  return ctx.station(socket.postJobsAnswer, { params: { wi }, body: {
+    answer_text, answered_by, wake: wake || undefined, origin: wake && user ? { owner: user } : undefined,
+  } });
 }
 
 /** The answer's status for a parked work item: nothing recorded; the caller opens the park's door and asks again naming it. */
