@@ -54,7 +54,9 @@ Third-party comparisons are separate.
 ## Release flow
 
 A release is a work item on the [release lane](../../workflows/release/LANE.md).
-Delivery lanes (`develop`, `epic`, `integrate`) never release or deploy. A release is its
+Only the release lane cuts a formal version or an rc; `develop` and `epic` never
+release or deploy, and `integrate` publishes only a dev version, as the
+repository's `.polyforge/release-dev.md` says. A release is its
 milestone's version ticket (`pf file release`, docs/reference/commands.md):
 a person files it, `pf file release check <id>` judges its gate, and a
 project maintainer's `pf file release confirm <id>` binds it to the release bundle and makes it ready —
@@ -599,8 +601,8 @@ a green tag as proof that a different tree passed.
   passes with them, a `--release` gate does not, and only a dev version is
   released with them. Record known reds and their
   settlement, not just a summary colour. The batch record, not a plan digest
-  or tag, identifies the verified commits. `tools/green-tag latest` and
-  `tools/gate-id` are read-only inspection tools.
+  or tag, identifies the verified commits. `pf run wrap` pushes the
+  `green/<UTC day>-<n>` tag of a green batch.
 - **In the release.** Before claiming a version, check the pins and their
   place on the default branch, design cross-references, PR policy, lane
   format and machine prerequisites. After the build, run the dependency

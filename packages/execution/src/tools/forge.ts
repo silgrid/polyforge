@@ -114,5 +114,14 @@ export function pullRequests(port: {
     async clean(input) {
       if (await remote(input) === input.head) await port.run(input.repo, 'git', ['push', 'origin', '--delete', input.repo.branch]);
     },
+    async mark(repo, sha) {
+      const listed = await port.run(repo, 'git', ['ls-remote', '--tags', 'origin', 'refs/tags/green/*']);
+      // An annotated tag's `^{}` line names the commit; its own line names the tag object.
+      const markers = [...listed.matchAll(/^(\w+)\trefs\/tags\/green\/(\d{8})-(\d+)(?:\^\{\})?$/gm)];
+      if (markers.some(([, commit]) => commit === sha)) return;
+      const today = new Date(now()).toISOString().slice(0, 10).replaceAll('-', '');
+      const last = Math.max(0, ...markers.filter(([, , day]) => day === today).map(([, , , n]) => Number(n)));
+      await port.run(repo, 'git', ['push', 'origin', `${sha}:refs/tags/green/${today}-${last + 1}`]);
+    },
   };
 }
