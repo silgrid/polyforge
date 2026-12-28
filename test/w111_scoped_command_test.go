@@ -19,32 +19,6 @@ import (
 	"testing"
 )
 
-// w111scCommand is one reported command; the source reaches the JSON too.
-type w111scCommand struct {
-	Name   string `json:"name"`
-	Phase  string `json:"phase"`
-	Source string `json:"source"`
-	Cmd    string `json:"cmd"`
-}
-
-// w111scReport is the subset of the --json report this file judges.
-type w111scReport struct {
-	Mode        string          `json:"mode"`
-	Paths       []string        `json:"paths"`
-	Commands    []w111scCommand `json:"commands"`
-	Diagnostics []string        `json:"diagnostics"`
-}
-
-func (r w111scReport) scoped() []w111scCommand {
-	var out []w111scCommand
-	for _, c := range r.Commands {
-		if c.Phase == "scoped" {
-			out = append(out, c)
-		}
-	}
-	return out
-}
-
 func w111scFiles(conf string) map[string]string {
 	return map[string]string{
 		"go.mod":                       "module fixture.test/w111sc\n\ngo 1.21\n",
