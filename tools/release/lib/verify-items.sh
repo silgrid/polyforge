@@ -135,11 +135,11 @@ verify_item() {
       sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
     # build.mjs inlines site/segfetch.sh, verifies with the release kit's lib/envelope.mjs (packages/contract/src reads the
     # envelope) and admits versions by the shared release order; its test reads the shared vectors, the brand
-    # master (the page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
-    # smoke.mjs opens the built pages in the client's Playwright.
+    # master (the page accent), and docs/ headings the page links to.
+    # smoke.mjs opens the built pages in the client's Playwright, under the CSP of the VM's Caddyfile.
     site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/contract/src/*' conformance/tables/release-versions.json \
         apps/desktop/package.json 'apps/brand/*' 'docs/*' \
-        tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
+        tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${SITE_SEGFETCH_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && SITE_CADDYFILE=../tools/release/vm/files/Caddyfile.tmpl node site/test/smoke.mjs' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;

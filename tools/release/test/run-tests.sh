@@ -2356,8 +2356,7 @@ ok 'verify_hits：apps/desktop/src 的文件是全部 5 个客户端项的输入
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 10 && $(wc -w <<< "$2") == 10 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
 eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
-eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
-  "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
+eq 'verify_hits：site 测试读取的 Caddy 模板只触发 site-test' site-test vh tools/release/vm/files/Caddyfile.tmpl
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/station/test/station.test.ts
 eq 'verify_hits：GitHub 夹具只供桌面类型检查和浏览器测试' 'typecheck test-browser' vh test/ts/github-fixture.mts
@@ -2400,6 +2399,7 @@ printf '#!/usr/bin/env bash\necho "${TS_CPUS:-16}"\n' > "$TS/bin/getconf"
 cat > "$TS/bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
 case "$*" in
+  *smoke.mjs) exit 0 ;;   # the site suite's second node run
   *segfetch*) s=segfetch d=${TS_SEGFETCH_SECS:-2} ;; *bundle*) s=bundle d=0.3 ;; *) s=site d=0.3 ;;
 esac
 printf 'start %s\npid %s %s\n' "$s" "$s" "$$" >> "$TS_LOG"; echo "output of $s"
@@ -2465,12 +2465,12 @@ ok 'test-station.sh：两路时整组被 SIGKILL → 各路的进程都不剩，
   [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of segfetch" "$dir/segfetch.log" ||
     { echo "rc=$rc left=$left dir=$dir"; echo "$out"; exit 1; }
   rm -rf "$dir"' _ "$TS/run.sh" "$TS/station.log"
-ok 'inputs-reach.mjs：拿掉 site-test 的两个 VM 文件输入会逐一报出漏项' bash -c '
-  grep -vE "^site-test[[:space:]]tools/release/vm/(lib/stage.mjs|files/Caddyfile.tmpl)\$" "$2" > "$3"
+ok 'inputs-reach.mjs：拿掉 site-test 的两个输入会逐一报出漏项' bash -c '
+  grep -vE "^site-test[[:space:]](tools/release/lib/envelope.mjs|conformance/tables/release-versions.json)\$" "$2" > "$3"
   (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3
   out=$(node "$1" "$4" "$3"); rc=$?
-  [[ $rc == 1 && $out == *"site-test: tools/release/vm/lib/stage.mjs (named in apps/site/test/build.test.mjs)"* &&
-    $out == *"site-test: tools/release/vm/files/Caddyfile.tmpl (named in apps/site/test/build.test.mjs)"* ]]' \
+  [[ $rc == 1 && $out == *"site-test: tools/release/lib/envelope.mjs (named in apps/site/build.mjs)"* &&
+    $out == *"site-test: conformance/tables/release-versions.json (named in apps/site/test/build.test.mjs)"* ]]' \
   _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-site-missing.tsv" "$REPO"
 no 'inputs-reach.mjs：输入表里多一个守护不认识的项（VERIFY_ITEMS 加了项、守护没跟上）就报出来' bash -c '
   { cat "$2"; printf "new-check\tapps/new/*\n"; } > "$3"; out=$(node "$1" "$4" "$3"); rc=$?
