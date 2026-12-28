@@ -3,10 +3,7 @@
 package test
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
-	"os/exec"
 	"testing"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
@@ -105,77 +102,4 @@ func w140SegIDs(m map[string]any, key string) []string {
 		}
 	}
 	return ids
-}
-
-func w140Pf(t *testing.T, inst *v1Install, args ...string) (string, int) {
-	t.Helper()
-	// The CLI refuses --server and --api-key: they go in as the environment of the proxy stand-in.
-	env := os.Environ()
-	var kept []string
-	for i := 0; i < len(args); i++ {
-		if (args[i] == "--server" || args[i] == "--api-key") && i+1 < len(args) {
-			name := "PF_SERVER="
-			if args[i] == "--api-key" {
-				name = "PF_API_KEY="
-			}
-			env = append(env, name+args[i+1])
-			i++
-			continue
-		}
-		kept = append(kept, args[i])
-	}
-	cmd := exec.Command(inst.pfPath, kept...)
-	cmd.Env = env
-	v1BusinessCmd(t, cmd)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	if err == nil {
-		return out.String(), 0
-	}
-	if ee, ok := err.(*exec.ExitError); ok {
-		return out.String(), ee.ExitCode()
-	}
-	t.Fatalf("run pf %v: %v", args, err)
-	return "", 1
-}
-
-func TestOldPfVerbsAgainstAihub(t *testing.T) {
-	inst := w140Setup(t, "w140-cli")
-	w140Create(t, inst, "w140-cli", "w140 cli bound ticket", strPtr("w140-cli-b"), nil)
-	w140Create(t, inst, "w140-cli", "w140 cli unbound ticket", nil, nil)
-
-	out, code := w140Pf(t, inst, "--json", "--server", inst.url, "--api-key", inst.adminKey,
-		"queue", "--ready", "--project", "w140-cli")
-	if code != 0 {
-		t.Fatalf("pf --json queue --ready: exit %d (old verbs must keep working):\n%s", code, out)
-	}
-	var ready map[string]any
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &ready); err != nil {
-		t.Fatalf("pf --json queue --ready output is not one JSON doc: %v\n%s", err, out)
-	}
-	for _, k := range []string{"project", "items", "running", "paused"} {
-		if _, ok := ready[k]; !ok {
-			t.Fatalf("pf queue --ready lost the old key %q (additive-only):\n%s", k, out)
-		}
-	}
-
-	out, code = w140Pf(t, inst, "--json", "--server", inst.url, "--api-key", inst.adminKey,
-		"queue", "--project", "w140-cli")
-	if code != 0 {
-		t.Fatalf("pf --json queue: exit %d (old verbs must keep working):\n%s", code, out)
-	}
-	var list map[string]any
-	if err := json.Unmarshal([]byte(w113JSONDocOf(out)), &list); err != nil {
-		t.Fatalf("pf --json queue output is not one JSON doc: %v\n%s", err, out)
-	}
-	for _, k := range []string{"items", "total"} {
-		if _, ok := list[k]; !ok {
-			t.Fatalf("pf queue list lost the old key %q:\n%s", k, out)
-		}
-	}
-
-	if _, code := w140Pf(t, inst, "help"); code != 0 {
-		t.Fatalf("pf help: exit %d, want 0", code)
-	}
 }

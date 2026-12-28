@@ -23,13 +23,11 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/aihub/git"
-	"github.com/silgrid/polyforge/internal/aihub/memory"
 	"github.com/silgrid/polyforge/internal/aihub/server"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/version"
@@ -219,18 +217,10 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	srv.Admin.BackupKeep = fl.backupKeep
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
-	// Bind first, then migrate, then serve: a client connecting during the memory
-	// content migration waits in the listen backlog instead of being refused, and no
-	// memory is served before its row carries its content.
 	ln, err := net.Listen("tcp", fl.listen)
 	if err != nil {
 		log.Fatalf("aihub: listen: %v", err)
 	}
-	rep, err := srv.Mems.MigrateContent()
-	if err != nil {
-		log.Fatalf("aihub: memory content migration: %v", err)
-	}
-	logMigration(rep)
 
 	// Finish an interrupted project delete: remove the bare repos a committed delete
 	// recorded (admin_audit.wi_ids) and a crash left behind. Idempotent; errors are
@@ -273,19 +263,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
-}
-
-func logMigration(rep memory.MigrateReport) {
-	log.Printf("aihub: memory content migration: %d copied, %d adopted (file differed from content_sha), %d redact completed, %d missing, %d titles derived, in %s",
-		rep.Copied, len(rep.Adopted), len(rep.Redacted), len(rep.Missing), rep.Titled, rep.Elapsed.Round(time.Millisecond))
-	for _, l := range []struct {
-		what string
-		ids  []string
-	}{{"adopted", rep.Adopted}, {"redact completed", rep.Redacted}, {"missing (not served)", rep.Missing}} {
-		if len(l.ids) > 0 {
-			log.Printf("aihub: memory content migration: %s: %s", l.what, strings.Join(l.ids, " "))
-		}
-	}
 }
 
 const bootstrapKeyFile = "bootstrap-admin.key"

@@ -34,7 +34,7 @@ type signVec struct {
 	BodyB64      string `json:"body_b64"`
 	Timestamp    int64  `json:"timestamp,string"`
 	MachineID    string `json:"machine_id"`
-	Nonce        string `json:"nonce,omitempty"`
+	Nonce        string `json:"nonce"`
 	CanonicalB64 string `json:"canonical_b64"`
 	Signature    string `json:"signature"`
 }
@@ -48,7 +48,7 @@ type verifyVec struct {
 	BodyB64   string `json:"body_b64"`
 	Timestamp int64  `json:"timestamp,string"`
 	MachineID string `json:"machine_id"`
-	Nonce     string `json:"nonce,omitempty"`
+	Nonce     string `json:"nonce"`
 	Signature string `json:"signature"`
 	Want      bool   `json:"want"`
 }
@@ -113,6 +113,8 @@ type req struct {
 	nonce        string
 }
 
+const nonce = "0123456789abcdef0123456789abcdef"
+
 func requests() []req {
 	big := bytes.Repeat([]byte(`{"live_wi_ids":["wi_1","wi_2"],"note":"<&>"}`), 300)
 	bin := make([]byte, 256)
@@ -120,19 +122,19 @@ func requests() []req {
 		bin[i] = byte(i)
 	}
 	return []req{
-		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1", ""},
-		{"GET", "/api/v1/machines/inbox", nil, 1_700_000_001, "m1", ""},
-		{"GET", "/api/v1/machines/inbox", []byte{}, 1_700_000_001, "m1", ""},
-		{"PATCH", "/api/v1/work-items/task#1/attrs", []byte(`{"key":"landing","value":{"a":1}}`), 1_764_800_000, "mach_7f3a", ""},
-		{"POST", "/api/v1/leases/landing/acquire", big, 1_764_800_123, "m-é-ü", ""},
-		{"DELETE", "/api/v1/x y/%zz", bin, 0, "", ""},
-		{"POST", "/p", []byte("\n"), -1, "m", ""},
-		{"POST", "/p", []byte("x"), 9_007_199_254_740_993, "m", ""},
-		{"POST", "/p", []byte("x"), -9_223_372_036_854_775_808, "m", ""},
-		{"get", "/中文/路径", []byte("😀"), 42, "机器", ""},
-		{"POST", "/bytes/\xff\xfe", []byte("\xff"), 7, "m", ""},
+		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1", nonce},
+		{"GET", "/api/v1/machines/inbox", nil, 1_700_000_001, "m1", nonce},
+		{"GET", "/api/v1/machines/inbox", []byte{}, 1_700_000_001, "m1", nonce},
+		{"PATCH", "/api/v1/work-items/task#1/attrs", []byte(`{"key":"landing","value":{"a":1}}`), 1_764_800_000, "mach_7f3a", nonce},
+		{"POST", "/api/v1/leases/landing/acquire", big, 1_764_800_123, "m-é-ü", nonce},
+		{"DELETE", "/api/v1/x y/%zz", bin, 0, "", nonce},
+		{"POST", "/p", []byte("\n"), -1, "m", nonce},
+		{"POST", "/p", []byte("x"), 9_007_199_254_740_993, "m", nonce},
+		{"POST", "/p", []byte("x"), -9_223_372_036_854_775_808, "m", nonce},
+		{"get", "/中文/路径", []byte("😀"), 42, "机器", nonce},
+		{"POST", "/bytes/\xff\xfe", []byte("\xff"), 7, "m", nonce},
 		{"POST", "/api/v1/machines/heartbeat", []byte(`{"machine_id":"m1"}`), 1_700_000_000, "m1", "00112233445566778899aabbccddeeff"},
-		{"POST", "/api/v1/work-items", []byte(`{"goal":"same"}`), 1_764_800_000, "mach_7f3a", "0123456789abcdef0123456789abcdef"},
+		{"POST", "/api/v1/work-items", []byte(`{"goal":"same"}`), 1_764_800_000, "mach_7f3a", nonce},
 		{"POST", "/api/v1/work-items", []byte(`{"goal":"same"}`), 1_764_800_000, "mach_7f3a", "fedcba9876543210fedcba9876543210"},
 		{"GET", "/api/v1/machines/inbox", nil, 1_764_800_001, "m-é-ü", "ffffffffffffffffffffffffffffffff"},
 	}
@@ -168,7 +170,7 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 	other := ed25519.NewKeyFromSeed(seed("b")).Public().(ed25519.PublicKey)
 	const ts = int64(1_764_800_000)
 	body := []byte(`{"k":"v"}`)
-	sig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", "")
+	sig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", nonce)
 	nowMs := func(d int64) int64 { return (ts+d)*1000 + 0 }
 	addN := func(name string, key ed25519.PublicKey, now int64, method, path string, body []byte, ts int64, mid, nonce, sig string) {
 		f.Verify = append(f.Verify, verifyVec{
@@ -178,7 +180,7 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		})
 	}
 	add := func(name string, key ed25519.PublicKey, now int64, method, path string, body []byte, ts int64, mid, sig string) {
-		addN(name, key, now, method, path, body, ts, mid, "", sig)
+		addN(name, key, now, method, path, body, ts, mid, nonce, sig)
 	}
 	add("valid", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", sig)
 	add("window edge past", pub, nowMs(300), "POST", "/api/v1/x", body, ts, "m1", sig)
@@ -195,7 +197,7 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 	add("short", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", sig[:len(sig)-2])
 	add("long", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", sig+"00")
 	add("not hex", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "zz"+sig[2:])
-	add("empty", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "")
+	add("empty", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce)
 	add("wrong key", other, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", sig)
 	add("wrong method", pub, nowMs(0), "GET", "/api/v1/x", body, ts, "m1", sig)
 	add("lower-case method", pub, nowMs(0), "post", "/api/v1/x", body, ts, "m1", sig)
@@ -212,18 +214,13 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		bitflip[10] = '0'
 	}
 	add("bit flipped", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", string(bitflip))
-	const nonce = "0123456789abcdef0123456789abcdef"
-	nsig := machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", nonce)
-	addN("nonce valid", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce, nsig)
-	addN("nonce other", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "fedcba9876543210fedcba9876543210", nsig)
-	add("nonce signature without its nonce", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nsig)
-	addN("five-line signature with a nonce", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce, sig)
+	addN("nonce other", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "fedcba9876543210fedcba9876543210", sig)
+	addN("nonce missing", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", "", sig)
 	upper := strings.ToUpper(nonce)
 	addN("nonce upper-case", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", upper,
 		machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", upper))
 	addN("nonce short", pub, nowMs(0), "POST", "/api/v1/x", body, ts, "m1", nonce[:31],
 		machinesign.Sign(priv, "POST", "/api/v1/x", body, ts, "m1", nonce[:31]))
-	addN("nonce window past 301", pub, nowMs(301), "POST", "/api/v1/x", body, ts, "m1", nonce, nsig)
 
 	for _, c := range []struct{ now, ts int64 }{
 		{1_000_000, 1_000}, {1_000_000, 700}, {1_000_000, 699}, {1_000_000, 1_300}, {1_000_000, 1_301},

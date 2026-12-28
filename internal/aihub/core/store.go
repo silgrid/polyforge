@@ -21,8 +21,8 @@ type DB struct {
 }
 
 // DDL is the Core schema. Open installs it as it is and migrates no column: a
-// new column needs a deploy/sql version (memories.content alone is added by
-// memory/migrate.go), while a new index is created by the next Open.
+// new column needs a deploy/sql version, while a new index is created by the next
+// Open.
 const DDL = `
 CREATE TABLE IF NOT EXISTS users (
   id           TEXT PRIMARY KEY,
@@ -305,9 +305,7 @@ CREATE TABLE IF NOT EXISTS memories (
   type         TEXT NOT NULL,
   title        TEXT,
   visibility   TEXT NOT NULL,
-  -- memory/<project>/<id>: where a database from before the content
-  -- column kept the row's memory.md; read only by the content migration
-  -- (memory/migrate.go).
+  -- memory/<project>/<id>: required, never read.
   authority_path TEXT NOT NULL,
   content_sha  TEXT NOT NULL,
   content_len  INTEGER NOT NULL,
@@ -318,8 +316,7 @@ CREATE TABLE IF NOT EXISTS memories (
   created_at   TEXT NOT NULL,
   updated_at   TEXT NOT NULL,
   -- The stored document (frontmatter + body); content_sha/content_len
-  -- describe it. NULL only on a row the memory content migration could
-  -- not fill (memory/migrate.go): such a row is never served.
+  -- describe it. A row without it is never served.
   content      TEXT,
   -- polyforge#107: the writer attribution every memory read face
   -- serves. writer_kind is the daemon-stamped writer class

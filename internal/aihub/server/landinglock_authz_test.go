@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/api"
+	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
 
 const leaseKindPath = "/api/v1/leases/landing"
@@ -74,14 +75,14 @@ func TestLeaseAuthz(t *testing.T) {
 		time.Now().Unix()-301, leaseAcquireBody(repo, branch, "r-expired", wiA)); code != http.StatusUnauthorized {
 		t.Fatalf("expired signature = %d, want AUTH-401", code)
 	}
-	replayTS := time.Now().Unix()
-	first, _, _ := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", privLease,
-		replayTS, leaseAcquireBody(repo, branch, "r-replay", wiA))
+	replayTS, replayNonce := time.Now().Unix(), machinesign.NewNonce()
+	first, _ := e.doSignedNonce(t, "POST", leaseKindPath+"/acquire", e.key, "m-lease", privLease,
+		replayTS, replayNonce, leaseAcquireBody(repo, branch, "r-replay", wiA))
 	if first != http.StatusOK {
 		t.Fatalf("replay fixture = %d", first)
 	}
-	if code, _, _ := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", privLease,
-		replayTS, leaseAcquireBody(repo, branch, "r-replay", wiA)); code != http.StatusUnauthorized {
+	if code, _ := e.doSignedNonce(t, "POST", leaseKindPath+"/acquire", e.key, "m-lease", privLease,
+		replayTS, replayNonce, leaseAcquireBody(repo, branch, "r-replay", wiA)); code != http.StatusUnauthorized {
 		t.Fatalf("replayed signature = %d, want AUTH-401", code)
 	}
 	// The replay's own first call queued a request; withdraw it so the withdrawal

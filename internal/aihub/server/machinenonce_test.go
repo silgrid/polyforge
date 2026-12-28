@@ -1,12 +1,7 @@
 package server
 
 import (
-	"bytes"
-	"crypto/ed25519"
-	"encoding/json"
-	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -59,92 +54,20 @@ func TestNonceSignedSameSecondRequestsBothAccepted(t *testing.T) {
 	}
 }
 
-func TestFiveLineSignatureStillAcceptedAndReplayChecked(t *testing.T) {
+func TestRequestWithoutNonceRefused(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
-	e.registerSigned(t, e.key, "m-old", pub, priv) // doSigned: the five-line form
+	e.registerSigned(t, e.key, "m-old", pub, priv)
 
-	ts := time.Now().Unix()
+	live := e.machineRow(t, "m-old", "live_wi_ids")
 	beat := map[string]any{"machine_id": "m-old", "live_wi_ids": []string{"wi-o"}}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-old", priv, ts, beat); code != http.StatusOK {
-		t.Fatalf("a five-line beat = %d %s, want 200", code, body)
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-old", priv, 0, "", beat); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+		t.Fatalf("a beat without a nonce = %d %s, want 401", code, body)
 	}
-	code, body := e.doSigned(t, "POST", hbPath, e.key, "m-old", priv, ts, beat)
-	if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized || !strings.Contains(string(body), "replayed") {
-		t.Fatalf("a same-second five-line repeat = %d %s, want 401 replayed", code, body)
+	if got := e.machineRow(t, "m-old", "live_wi_ids"); got != live {
+		t.Fatalf("the refused beat changed live_wi_ids: %q", got)
 	}
-	if code, body := e.doSigned(t, "GET", inboxPoll, e.key, "m-old", priv, ts, nil); code != http.StatusOK {
-		t.Fatalf("a five-line inbox poll = %d %s, want 200", code, body)
-	}
-	code, body = e.doSigned(t, "GET", inboxPoll, e.key, "m-old", priv, ts, nil)
-	if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized || !strings.Contains(string(body), "replayed") {
-		t.Fatalf("a same-second five-line poll repeat = %d %s, want 401 replayed", code, body)
-	}
-	// The same machine may mix the two forms (a host upgraded meanwhile).
-	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-old", priv, ts, machinesign.NewNonce(), beat); code != http.StatusOK {
-		t.Fatalf("the nonce form of the refused beat = %d %s, want 200", code, body)
-	}
-}
-
-// sendSignature sends the five-line signature spelled as given.
-func (e *srvEnv) sendSignature(t *testing.T, path, machineID string, ts int64, body any, sig string) (int, []byte) {
-	t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := http.NewRequest("POST", e.ts.URL+path, bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+e.key)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(machinesign.HeaderMachineID, machineID)
-	req.Header.Set(machinesign.HeaderTimestamp, strconv.FormatInt(ts, 10))
-	req.Header.Set(machinesign.HeaderSignature, sig)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, out
-}
-
-// Another hex spelling (upper case, surrounding space) is the same signature.
-func TestFiveLineSignatureReplayIgnoresHexSpelling(t *testing.T) {
-	e := newSrvEnv(t)
-	pub, priv := machineKey(t)
-	e.registerSigned(t, e.key, "m-case", pub, priv)
-	ts := time.Now().Unix()
-	sign := func(path string, body any) string {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return machinesign.Sign(ed25519.PrivateKey(priv), "POST", path, raw, ts, "m-case", "")
-	}
-
-	beat := map[string]any{"machine_id": "m-case", "live_wi_ids": []string{"wi-case"}}
-	sig := sign(hbPath, beat)
-	if code, body := e.sendSignature(t, hbPath, "m-case", ts, beat, sig); code != http.StatusOK {
-		t.Fatalf("a five-line beat = %d %s, want 200", code, body)
-	}
-	for _, spelled := range []string{strings.ToUpper(sig), " " + sig[:64] + strings.ToUpper(sig[64:]) + " "} {
-		code, body := e.sendSignature(t, hbPath, "m-case", ts, beat, spelled)
-		if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized || !strings.Contains(string(body), "replayed") {
-			t.Fatalf("the accepted beat's signature respelled %q = %d %s, want 401 replayed", spelled, code, body)
-		}
-	}
-
-	answer := "/api/v1/queries/q_case/answer"
-	ans := map[string]any{"holder_machine": "m-case"}
-	asig := sign(answer, ans)
-	if code, body := e.sendSignature(t, answer, "m-case", ts, ans, strings.ToUpper(asig)); code != http.StatusNotFound {
-		t.Fatalf("an upper-case five-line answer = %d %s, want it verified (404 unknown query)", code, body)
-	}
-	code, body := e.sendSignature(t, answer, "m-case", ts, ans, asig)
-	if code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized || !strings.Contains(string(body), "replayed") {
-		t.Fatalf("the same answer signature in lower case = %d %s, want 401 replayed", code, body)
+	if code, body := e.doSignedNonce(t, "GET", inboxPoll, e.key, "m-old", priv, 0, "", nil); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+		t.Fatalf("an inbox poll without a nonce = %d %s, want 401", code, body)
 	}
 }

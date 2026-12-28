@@ -277,7 +277,7 @@ func TestDeployBackupKeep(t *testing.T) {
 	}
 }
 
-// An AIHub from v0.3.0-dev.30 on removes its own snapshots beyond --backup-keep (3 unless the compose file passes one) at its
+// An AIHub removes its own snapshots beyond --backup-keep (3 unless the compose file passes one) at its
 // next backup. The plan names them; the deploy removes none.
 func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	seed := func(d *deployWorld) string {
@@ -317,19 +317,6 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 		}
 		if !strings.Contains(out, "keeps the newest 5, the aihub service's --backup-keep") || !strings.Contains(out, "this deploy runs none): nothing") {
 			t.Fatalf("plan must use the compose file's --backup-keep:\n%s", out)
-		}
-	})
-	t.Run("an older target names none", func(t *testing.T) {
-		d := newDeployWorld(t, "v0.3.0-dev.25")
-		d.git("tag", "v0.3.0-dev.25")
-		d.release("v0.3.0-dev.29", true, digNew, digNew)
-		seed(d)
-		out, err := d.run("", "v0.3.0-dev.29", "--dry-run")
-		if err != nil {
-			t.Fatalf("dry-run failed: %v\n%s", err, out)
-		}
-		if strings.Contains(out, "AIHub snapshots under") {
-			t.Fatalf("a target before v0.3.0-dev.30 has no snapshot retention to name:\n%s", out)
 		}
 	})
 }
