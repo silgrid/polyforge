@@ -5,7 +5,7 @@ import type { ClaudeEffective } from '@polyforge/settings/service';
 import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
-import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, parseAgentFile, serializeAgent, validateAgent }
+import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, namePattern, parseAgentFile, serializeAgent, validateAgent }
   from './pi-extensions/subagents/agent-files.ts';
 import type { AgentFile, AgentInput, AgentType } from './pi-extensions/subagents/agent-files.ts';
 import { BUILTIN_PROFILES } from './pi-extensions/subagents/profiles.ts';
@@ -98,8 +98,6 @@ export function typesSnapshot(listing: TypesListing, pi: SubagentModel | null, c
     })),
   };
 }
-
-const namePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /**
  * Saves a type from the page: `{action:'save', type:{…}, previous?}` (previous: the name it had, for a rename) or

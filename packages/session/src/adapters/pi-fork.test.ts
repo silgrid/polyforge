@@ -149,8 +149,6 @@ test('rejects incompatible headers, malformed records and broken ancestry withou
     [JSON.stringify(header), records[0], records[0]].join('\n'),
     [JSON.stringify(header), row('orphan', 'unavailable', 'text')].join('\n'),
     [JSON.stringify(header), row('cycle', 'cycle', 'text')].join('\n'),
-    [JSON.stringify(header), row('a', null, [{ type: 'image', mimeType: 'image/png' }])].join('\n'),
-    [JSON.stringify(header), row('a', null, [{ type: 'image', mimeType: 'image/png', data: '!!!!' }])].join('\n'),
     '', JSON.stringify({ ...header, timestamp: 'never' }), [JSON.stringify(header), JSON.stringify(header)].join('\n'),
     [JSON.stringify(header), JSON.stringify({ type: 'custom', id: 'a', parentId: null })].join('\n'),
     [JSON.stringify(header), JSON.stringify({ type: '', id: 'a', parentId: null, timestamp })].join('\n'),

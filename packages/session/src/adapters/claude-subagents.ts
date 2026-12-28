@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeEfforts } from '@polyforge/contract';
 import { polyforgeDataRoot } from '../pi-extensions/common.ts';
+import { claudeModelPattern } from '../pi-extensions/subagents/agent-files.ts';
 
 /**
  * The owner's subagent settings as a native Claude start reads them: the host (packages/settings) publishes them to
@@ -42,11 +43,8 @@ export function isClaudeSubagentLimit(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= CLAUDE_SUBAGENT_LIMIT.min && (value as number) <= CLAUDE_SUBAGENT_LIMIT.max;
 }
 
-// A Claude model alias or ID as `--model` takes it; nothing that could read as an option or carry whitespace.
-const modelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
-
 export function isClaudeModelId(value: unknown): value is string {
-  return typeof value === 'string' && modelPattern.test(value);
+  return typeof value === 'string' && claudeModelPattern.test(value);
 }
 
 export function readClaudeSubagentModel(value: unknown): ClaudeSubagentSettings['model'] {

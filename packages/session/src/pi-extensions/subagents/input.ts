@@ -1,5 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync, constants } from 'node:fs';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
+import { isWithin } from '../common.ts';
 
 /**
  * `Agent{input_files}` (PROTOCOL.md §11.2), adapted from an MIT source (../SOURCE.md). The files go in front of the child's
@@ -43,11 +44,6 @@ export function parseInputFiles(value: unknown): string[] | undefined {
   return paths.length ? paths : undefined;
 }
 
-function within(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
-}
-
 const kib = (bytes: number) => bytes < 1024 ? `${bytes}-byte` : `${Math.floor(bytes / 1024)} KiB`;
 
 /** Throws an Error whose message is for the model. */
@@ -67,7 +63,7 @@ export function loadInputFiles(cwd: string, paths: readonly string[], limits: In
     } catch {
       throw new Error(`Agent: input file does not exist: ${requested}`);
     }
-    if (!within(root, file)) throw new Error(`Agent: input file is outside the session's directory: ${requested}`);
+    if (!isWithin(root, file)) throw new Error(`Agent: input file is outside the session's directory: ${requested}`);
     if (!statSync(file).isFile()) throw new Error(`Agent: input path is not a regular file: ${requested}`);
     if (seen.has(file)) continue;
     seen.add(file);

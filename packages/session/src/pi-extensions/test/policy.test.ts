@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import {
   actionsVersion, compilePiSession, expandActions, normalize, piReadOnlyTools, presets, type Access, type PiPolicyConfig,
 } from '../../access/index.ts';
+import { isWithin } from '../common.ts';
 import { parseCommandSegments } from '../policy/guard-rules.ts';
 import { matchWith } from '../policy/match.ts';
 import {
@@ -157,6 +158,15 @@ test('files workspace: a write whose real target is outside the cwd is blocked, 
   await symlink(repo, join(root, 'repo-link'));
   const viaLink = policyOf({ files: 'workspace' }, join(root, 'repo-link'));
   assert.equal(judge(viaLink, 'write', { path: 'src/e.ts', content: '' }, { cwd: join(root, 'repo-link'), home }).kind, 'allow');
+});
+
+test('a directory is not within itself, yet a write root itself may be written', T, () => {
+  for (const [path, within] of [[cwd, false], [`${cwd}/`, false], [`${cwd}/a`, true], [`${cwd}/..a`, true], ['/work', false], [`${cwd}-2`, false]] as const) {
+    assert.equal(isWithin(cwd, path), within, path);
+  }
+  const policy = policyOf({ files: 'workspace' });
+  assert.deepEqual(judge(policy, 'write', { path: cwd }, where), { kind: 'allow' });
+  assert.deepEqual(judge(policy, 'write', { path: '/work' }, where), { kind: 'block', reason: reasons.outside('/work') });
 });
 
 test('files read-only: every file write is blocked; commands stay (soft)', T, () => {

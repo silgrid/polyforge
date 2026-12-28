@@ -5,7 +5,7 @@ import { object as record } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
-import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
+import { isPathSegment, polyforgeDataRoot, procStartTime, wholeCharacters } from './pi-extensions/common.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';
 
@@ -45,7 +45,6 @@ async function readRecord(path: string): Promise<Data | undefined> {
   } catch { return; } finally { await file.handle.close(); }
 }
 
-// For the sub-agent steer route (pi-steer.ts).
 export { openFile as openRecordFile, readRecord as readPiRecord, workDir as piWorkDir };
 
 /** At most `maxBytes` (≤ 8 KiB) ending at byte `before` (the log's end by default), cut to whole UTF-8 characters. */
@@ -58,18 +57,7 @@ export async function piBackgroundOutput(sessionId: string, taskId: string, maxB
     const start = Math.max(0, end - Math.min(maxBytes, piOutputLimit));
     const bytes = Buffer.alloc(end - start);
     const { bytesRead } = await file.handle.read(bytes, 0, bytes.length, start);
-    let from = 0;
-    let to = bytesRead;
-    // A window that starts inside a character skips its continuation bytes; one that ends inside drops its start.
-    if (start > 0) while (from < Math.min(to, 3) && (bytes[from] & 0xc0) === 0x80) from++;
-    for (let back = 1; back <= Math.min(4, to - from); back++) {
-      const byte = bytes[to - back];
-      if ((byte & 0xc0) === 0x80) continue;
-      const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
-      if (length > back) to -= back;
-      break;
-    }
-    return { text: bytes.subarray(from, to).toString('utf8'), startByte: start + from, endByte: start + to, totalBytes: file.size };
+    return { ...wholeCharacters(bytes.subarray(0, bytesRead), start), totalBytes: file.size };
   } finally { await file.handle.close(); }
 }
 
@@ -103,15 +91,18 @@ export async function removePiBackground(sessionId: string): Promise<void> {
     rm(join(root, kind, sessionId), { recursive: true, force: true }).catch(() => {})));
 }
 
-export async function piBackgroundTranscript(sessionId: string, agentId: string, tail = piTranscriptRows) {
-  const dir = await workDir('subagents', sessionId, agentId);
-  const agent = await readRecord(join(dir, 'agent.json'));
-  const subagentType = typeof agent?.subagentType === 'string' ? { subagentType: agent.subagentType } : {};
-  const names = (await readdir(dir, { withFileTypes: true }))
-    .filter(entry => entry.isFile() && entry.name.endsWith(`_${agentId}.jsonl`)).map(entry => entry.name);
-  const file = names.length === 1 ? await openFile(join(dir, names[0])) : undefined;
-  // The child writes its session once it has started; until then there is nothing to show.
-  if (!file) return { agentId, ...subagentType, context: { messages: [], hasMore: false } };
+/** What one line of a harness's transcript adds: a message, the tool calls it makes and those it ends. */
+type TranscriptLine = {
+  message?: Data;
+  timestamp?: unknown;
+  calls?: { id: unknown; name: unknown; input: unknown }[];
+  ended?: { id: unknown; isError?: boolean }[];
+};
+
+/** The last rows of a sub-agent's transcript. The child writes it once it has started; until then there is nothing to show. */
+export async function transcriptContext(path: string | undefined, tail: number, readLine: (entry: Data) => TranscriptLine | undefined) {
+  const file = path === undefined ? undefined : await openFile(path);
+  if (!file) return { messages: [], hasMore: false };
   let text: string;
   const clipped = file.size > transcriptLimit;
   try {
@@ -123,29 +114,47 @@ export async function piBackgroundTranscript(sessionId: string, agentId: string,
   // A clipped read starts inside a line.
   if (clipped) lines.shift();
   const rows: Data[] = [];
-  const calls = new Map<string, Data>();
+  const calls = new Map<unknown, Data>();
   for (const line of lines) {
     let entry: Data | undefined;
     try { entry = record(JSON.parse(line)); } catch { continue; }
-    const message = entry?.type === 'message' ? record(entry.message) : undefined;
-    if (!message) continue;
-    if (message.role === 'toolResult') {
-      const call = typeof message.toolCallId === 'string' ? calls.get(message.toolCallId) : undefined;
-      if (call) Object.assign(call, { ended: true, ...(typeof message.isError === 'boolean' ? { isError: message.isError } : {}) });
-      continue;
+    const read = entry && readLine(entry);
+    if (!read) continue;
+    for (const { id, ...result } of read.ended ?? []) {
+      const call = calls.get(id);
+      if (call) Object.assign(call, { ended: true, ...result });
     }
-    const projected = projectMessage(message);
-    const timestamp = message.timestamp;
-    if (projected) rows.push({ ...projected, ...(Number.isSafeInteger(timestamp) ? { timestamp } : {}) });
-    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue;
-    for (const block of message.content.map(record)) {
-      if (block?.type !== 'toolCall' || typeof block.id !== 'string' || typeof block.name !== 'string') continue;
-      const args = toolArgs(block.arguments);
-      const call: Data = { type: 'tool', toolName: block.name.slice(0, 128), ...(args ? { args } : {}) };
-      calls.set(block.id, call);
+    const projected = read.message && projectMessage(read.message);
+    if (projected) rows.push({ ...projected, ...(Number.isSafeInteger(read.timestamp) ? { timestamp: read.timestamp } : {}) });
+    for (const { id, name, input } of read.calls ?? []) {
+      if (typeof id !== 'string' || typeof name !== 'string') continue;
+      const args = toolArgs(input);
+      const call: Data = { type: 'tool', toolName: name.slice(0, 128), ...(args ? { args } : {}) };
+      calls.set(id, call);
       rows.push(call);
     }
   }
   const count = Math.max(1, Math.min(tail, piTranscriptRows));
-  return { agentId, ...subagentType, context: { messages: rows.slice(-count), hasMore: clipped || rows.length > count } };
+  return { messages: rows.slice(-count), hasMore: clipped || rows.length > count };
+}
+
+function piLine(entry: Data): TranscriptLine | undefined {
+  const message = entry.type === 'message' ? record(entry.message) : undefined;
+  if (message?.role === 'toolResult') {
+    return { ended: [{ id: message.toolCallId, ...(typeof message.isError === 'boolean' ? { isError: message.isError } : {}) }] };
+  }
+  const blocks = message?.role === 'assistant' && Array.isArray(message.content) ? message.content.map(record) : [];
+  return message && { message, timestamp: message.timestamp,
+    calls: blocks.flatMap(block => block?.type === 'toolCall' ? [{ id: block.id, name: block.name, input: block.arguments }] : []) };
+}
+
+export async function piBackgroundTranscript(sessionId: string, agentId: string, tail = piTranscriptRows) {
+  const dir = await workDir('subagents', sessionId, agentId);
+  const agent = await readRecord(join(dir, 'agent.json'));
+  const names = (await readdir(dir, { withFileTypes: true }))
+    .filter(entry => entry.isFile() && entry.name.endsWith(`_${agentId}.jsonl`)).map(entry => entry.name);
+  return {
+    agentId, ...(typeof agent?.subagentType === 'string' ? { subagentType: agent.subagentType } : {}),
+    context: await transcriptContext(names.length === 1 ? join(dir, names[0]) : undefined, tail, piLine),
+  };
 }

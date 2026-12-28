@@ -1,6 +1,7 @@
 import { lstat, mkdir, readlink, rename, rm, stat, symlink, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { isWithin } from './pi-extensions/common.ts';
 
 // Claude and Pi discover the same station skills through their user-level skill directories.
 // Work-item steps never read these directories: pf runs Claude steps with --safe-mode and
@@ -28,20 +29,15 @@ export function agySkillTarget(home: string, name = 'polyforge'): string {
   return join(home, agySkillDirectory, name);
 }
 
-function inside(root: string, path: string) {
-  const rel = relative(root, path);
-  return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) ? rel.split(sep) : undefined;
-}
-
 /**
  * A link this workstation made: it points at the same skill (`place` in the station tree) of some release next to the
  * current one (<releases>/<id>/station/<place>), possibly one the runtime has since pruned.
  */
 function bundleLink(station: string, place: string, link: string): boolean {
   const releases = resolve(station, '..', '..');
-  const parts = inside(releases, link);
+  const parts = relative(releases, link).split(sep);
   const expected = ['station', ...place.split('/')];
-  return parts?.length === expected.length + 1 && expected.every((part, index) => parts[index + 1] === part);
+  return isWithin(releases, link) && parts.length === expected.length + 1 && expected.every((part, index) => parts[index + 1] === part);
 }
 
 /** A link to a place that does not exist (an older installation's removed release) serves no session. */

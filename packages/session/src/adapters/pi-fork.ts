@@ -27,10 +27,6 @@ export class PiForkError extends Error {
 const sessionVersion = 3;
 const workstationId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const nativeId = /^[a-zA-Z0-9_-]{1,128}$/;
-const imageMime = /^image\/[a-z0-9][a-z0-9.+-]*$/i;
-const imageBase64 = /^[a-z0-9+/]+={0,2}$/i;
-const maxTranscriptBytes = 64 * 1024 * 1024;
-const maxEntries = 100_000;
 const previewLength = 240;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const incompatible = () => new PiForkError('source-incompatible', 'Unsupported or inconsistent Pi native transcript.');
@@ -80,7 +76,7 @@ function readTranscript(path: string): string {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd, { bigint: true });
-    if (!before.isFile() || before.size > maxTranscriptBytes) throw incompatible();
+    if (!before.isFile()) throw incompatible();
     const bytes = Buffer.alloc(Number(before.size));
     for (let offset = 0; offset < bytes.length;) {
       const count = readSync(fd, bytes, offset, bytes.length - offset, null);
@@ -111,7 +107,7 @@ function loadBranch(source: PiForkSource): Branch | undefined {
   catch { throw incompatible(); }
   const { header, entries, branch } = session;
   // A fork also needs every record timed, Pi's own entry ids and a role on every message.
-  if (header.id !== source.id || header.cwd !== source.cwd || entries.length > maxEntries || !timed(header) ||
+  if (header.id !== source.id || header.cwd !== source.cwd || !timed(header) ||
       entries.some(entry => !entry.value.type || !timed(entry.value) || !nativeId.test(entry.id) ||
         entry.value.type === 'message' && typeof message(entry)?.role !== 'string')) throw incompatible();
   return { sessionFile, entries: branch, ids: new Set(entries.map(entry => entry.id)), terminated: data.endsWith('\n') };
@@ -128,8 +124,7 @@ function projectMessage(entry: PiSessionEntry): PiForkMessage | undefined {
       const block = record(value);
       if (block?.type === 'text' && typeof block.text === 'string') {
         if (block.text) blocks.push({ type: 'text', text: block.text });
-      } else if (block?.type === 'image' && typeof block.mimeType === 'string' && imageMime.test(block.mimeType) &&
-          typeof block.data === 'string' && block.data.length % 4 === 0 && imageBase64.test(block.data)) {
+      } else if (block?.type === 'image') {
         blocks.push({ type: 'image' });
       } else if (role === 'user') {
         throw incompatible();
