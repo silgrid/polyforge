@@ -408,14 +408,6 @@ Settings → AIHub → 用户 (`packages/hub/src/users.ts`, owner W:859) lets an
 
 A write needs an explicit `Origin` equal to the origin the request matched, runs one at a time per Cell (409) and is checked first: a display name of 1–64 characters without control characters, `kind` `human` or `machine` (a human needs an email), `role` `writer` or `admin`, a user id of AIHub's form. Its errors carry `ok: false` and `outcome` (`refused`: AIHub or pf declined, nothing written; `unknown`: a server-class failure or a time limit), pf's `code` and its words as `detail`.
 
-## Alerts
-
-`alerts.ts` serves what a paired phone polls for its alert notifications: the open alert records (AIHub's `GET /api/v1/alerts`) of every serving or degraded Cell of the host's registry, read through the station's pf in process in the workstation root, the Cells at once, 5 s each. Read only; the host login (a browser's or a paired device's) only — a step or task agent's process has none and gets the 401 of every route behind the login.
-
-| Route | Answer |
-| --- | --- |
-| `GET /api/alerts` (no query) | `{cells:[{profile, alerts:[{id, kind: machine_lost\|rate_limit, subject, detail, openedAt}]} \| {profile, error}]}`: `error` (`无法读取告警。`) for a failed read; a Cell not running is not asked |
-
 ## Feedback
 
 `packages/host/src/feedback/service.ts` serves the page's 反馈 dialog: each route is `pf feedback` in process (`preview`, `issue`; the station's pf), so the page, the `polyforge-feedback` skill and the CLI shape and check a report one way. The station sends nothing: the page opens the answered GitHub link and the user submits the issue there, publicly, with their own account. The page adds the error card's words (`error`) beyond what pf gathers itself, cut to pf's bounds; chat is pf's own `--include chat` for a work item's step agent (the page no longer sends a conversation, and that field is now unknown). Host login only — a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.

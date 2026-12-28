@@ -7,9 +7,7 @@ import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.cert.X509Certificate
@@ -33,10 +31,6 @@ open class PolyforgeApp : Application() {
         creds = CredentialStore(noBackupFilesDir, KeystoreBox("pf-device-credentials"), packageName)
         EmbeddedTs.init(this)
         auth = DeviceAuth(hosts, creds, WebCookieJar, deviceName(), api = ::api, readCa = ::readCa)
-        AlertPoller(hosts = { hosts.all() }, cookie = { id, fresh -> auth.cookie(id, fresh) },
-            read = { h, cookie -> api(h.origin, h.pinnedCa).alerts(cookie) }, shade = NotificationShade(this),
-            muted = { AlertWatch.muted(settings.alertsOn, settings.alertsMuteUntil, System.currentTimeMillis()) }, log = ::alertLog)
-            .start(CoroutineScope(SupervisorJob() + Dispatchers.IO)) { TsLifecycle.inForeground || KeepAliveService.running }
     }
 
     fun api(origin: String, ca: X509Certificate?): HostApi = when {
@@ -83,18 +77,6 @@ class AppSettings(ctx: Context) {
     var keepAlive: Boolean
         get() = p.getBoolean("keepAlive", false)
         set(v) { p.edit().putBoolean("keepAlive", v).apply() }
-
-    var alertsOn: Boolean
-        get() = p.getBoolean("alertsOn", true)
-        set(v) { p.edit().putBoolean("alertsOn", v).apply() }
-
-    var alertsMuteUntil: Long
-        get() = p.getLong("alertsMuteUntil", 0)
-        set(v) { p.edit().putLong("alertsMuteUntil", v).apply() }
-
-    var alertsAsked: Boolean
-        get() = p.getBoolean("alertsAsked", false)
-        set(v) { p.edit().putBoolean("alertsAsked", v).apply() }
 
     var tsSuffix: String?
         get() = p.getString("tsSuffix", null)

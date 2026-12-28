@@ -1,6 +1,7 @@
 package dev.polyforge.android
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -81,6 +82,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         m.notificationsDenied = !ok
         Log.i(TAG, "notification permission ${if (ok) "granted" else "denied"}")
+        // The service started before the answer, and Android dropped its notification.
+        if (ok && KeepAliveService.running) getSystemService(NotificationManager::class.java)
+            .notify(KeepAliveService.NOTIFICATION_ID, KeepAliveService.notification(this))
     }
 
     private val pickImages = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { deliver(it) }
@@ -111,12 +115,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         TsNode.networkListeners.add(onNetwork)
         watch.onNote = { Log.i(TAG, "conn: $it") }
         m.bgMinutes = app.settings.bgCloseMinutes
-        m.alertsOn = app.settings.alertsOn
-        m.alertsMuteUntil = app.settings.alertsMuteUntil
-        if (app.settings.alertsOn && !app.settings.alertsAsked && !notificationsAllowed()) {
-            app.settings.alertsAsked = true
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         refreshTs()
         if (shell != null) {
             runTestHooks()
@@ -534,22 +532,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (on && EmbeddedTs.embedded && !TsNode.started && m.hosts.any { Origins.isTailnet(it.origin) }) EmbeddedTs.start()
         EmbeddedTs.syncKeepAlive()
         TsLifecycle.rearm()
-    }
-
-    override fun setAlerts(on: Boolean) {
-        app.settings.alertsOn = on
-        m.alertsOn = on
-        if (on && !notificationsAllowed()) allowNotifications()
-    }
-
-    override fun muteAlerts(minutes: Int) {
-        val until = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
-        app.settings.alertsMuteUntil = until
-        m.alertsMuteUntil = until
-    }
-
-    override fun allowNotifications() {
-        if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun setBgMinutes(minutes: Int) {

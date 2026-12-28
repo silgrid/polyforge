@@ -142,7 +142,6 @@ const http = [
     'POST /api/workspaces/folder',
     'POST /api/workspaces/folder/rename',
     'POST /api/workspaces/folder/delete',
-    'GET /api/alerts',
     'GET /api/dashboard',
     'GET /api/dashboard/active',
     'GET /api/dashboard/item',

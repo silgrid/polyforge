@@ -20,7 +20,7 @@ run: a new Redroid container (<prefix>, its own network <prefix>-net and /data v
 127.0.0.1 port; all removed at the end, nothing else touched), the release's own station and page (the Bundle's
 station and web components) on the network's gateway with a throwaway key and fresh state per pass. Steps, for
 the x86_64 build and then the released APK (step names say which):
-  01 install, notifications granted (the first start would ask), cold start (am start -W after force-stop)
+  01 install, cold start (am start -W after force-stop)
   02 the host list renders (empty state, add buttons)
   03 manual entry (address + host key, cleartext confirm)   04 the host page loads through the shell: signed in,
      data-shell=android, the app shell rendered, no fatal-start marker
@@ -471,9 +471,6 @@ class Smoke:
         r = self.sh(["adb", "-s", self.serial, "install", apk], timeout=180)
         abi = re.search(r"primaryCpuAbi=(\S+)", self.adb("shell", "pm", "dump", pkg))
         self.check("01a 全新安装", r.returncode == 0, f"{(r.stdout.strip().splitlines() or [''])[-1]} primaryCpuAbi={abi.group(1) if abi else '?'}")
-        # A fresh install with alerts on asks for notifications at its first start, a system dialog over the host list.
-        g = self.sh(["adb", "-s", self.serial, "shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"])
-        self.check("01a 通知权限预先授予", g.returncode == 0 and not g.stdout.strip(), (g.stdout + g.stderr).strip()[:200])
         self.adb("shell", "am", "force-stop", pkg)
         out = self.adb("shell", "am", "start", "-W", "-n", component, timeout=60)
         total = re.search(r"TotalTime: (\d+)", out)
