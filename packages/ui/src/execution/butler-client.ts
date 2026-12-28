@@ -110,11 +110,3 @@ export async function saveHandbook(cell: string, project: string, part: Handbook
 export async function restoreHandbook(cell: string, project: string, part: HandbookFactoryPart): Promise<Handbook> {
   return await hostJson('/api/butler/handbook/restore', { method: 'POST', body: { cell, project, part } }) as Handbook;
 }
-
-export type RunSummary = { executor?: string; local?: boolean };
-
-export async function readRunSummary(wi: string, profile: string, signal: AbortSignal): Promise<RunSummary | undefined> {
-  const { run } = await hostJson(`/api/polyforge/run?${new URLSearchParams({ wi, profile })}`, { signal });
-  if (!run) return;
-  return run as RunSummary;
-}

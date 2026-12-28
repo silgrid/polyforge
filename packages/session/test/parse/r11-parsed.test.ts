@@ -29,7 +29,7 @@ function fan(...sinks: Sink[]): Sink {
 
 /** In the parsed.json shape. */
 function factsOf(tr: Tracker, at: Date): unknown {
-  const s = tr.snapshot(at);
+  const s = tr.snapshot();
   return {
     work_signals: s.workSignals, noise_count: s.noiseCount, waiting: s.waiting, model_calls_completed: s.modelCallLatenciesMs.length,
     running_tools: s.tools.length ? s.tools.map(r => `${r.name}:${r.id}`) : null,

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createEngine } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { headless } from './headless.ts';
 import { later, stop } from '../../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 120_000 };
@@ -28,7 +29,8 @@ test('a relative data override roots the cell step directory without moving the 
   const env = { HOME: root, PATH: process.env.PATH, POLYFORGE_DATA_DIR: join(root, 'client') };
   const launch = parseEngineArgs(['--data-dir', 'daemon', '--config', config, '--workflows-dir', WORKFLOWS,
     '--api-key', 'fixture', '--machine-id', 'fixture', '--pi-bin', '/nonexistent/pi', '--heartbeat-every', '0']);
-  const engine = await createEngine(launch, { env, home: root, cwd: root, log() {} });
+  const opts = { env, home: root, cwd: root, log() {} };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   later(t, () => engine.shutdown('test'));
   await engine.start();
   assert.equal(engine.socket, join(root, 'client', 'daemon.sock'));
@@ -65,7 +67,8 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
     '--api-key', 'k-step-path', '--machine-id', 'm-step-path', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
-  const engine = await createEngine(launch, { env, home, cwd: dir, log: () => {} });
+  const opts = { env, home, cwd: dir, log: () => {} };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   later(t, () => engine.shutdown('test'));
   await engine.start();
 

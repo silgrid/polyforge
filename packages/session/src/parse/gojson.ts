@@ -1,11 +1,4 @@
-// Text and JSON reading with Go's exact semantics: white space, byte cuts, raw members and type checks.
-
-const goSpace = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
-
-/** Unlike String.prototype.trim it keeps U+FEFF. */
-export function goTrimSpace(s: string): string {
-  return s.replace(goSpace, '');
-}
+// Text and JSON reading with Go's exact semantics: byte cuts, raw members and type checks.
 
 /** Cut at n UTF-8 bytes; a character split by the cut leaves one U+FFFD per remaining byte. */
 export function goTruncateBytes(s: string, n: number): string {

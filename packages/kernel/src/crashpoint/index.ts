@@ -1,6 +1,5 @@
 // at() SIGKILLs the process when PF_CRASH_AT, read once when this module loads, names its point, so a test can kill the
-// station at an exact step and check what the restart makes of the state left behind. The names are the contract's
-// CRASHPOINTS.
+// station at an exact step and check what the restart makes of the state left behind.
 
 export const EnvVar = 'PF_CRASH_AT';
 

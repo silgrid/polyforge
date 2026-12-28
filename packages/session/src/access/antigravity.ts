@@ -6,7 +6,7 @@ import { posix } from 'node:path';
 import { expandActions, matchCommand } from './actions.ts';
 import type { Access, Action, StepAccess } from './types.ts';
 import type { AcpPermissionContext, AcpPermissionDecision, AcpPolicy } from '../adapters/acp.ts';
-import { agyManagedEnv } from '../runtime/proc/env.ts';
+import { agyManagedEnv } from '@polyforge/contract';
 
 const str = (v: unknown): string => typeof v === 'string' ? v : '';
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -41,24 +41,21 @@ function toolArgs(toolCall: Record<string, unknown>): Record<string, unknown> {
 }
 
 function toolPath(args: Record<string, unknown>): string {
-  for (const key of ['Path', 'path', 'file_path', 'filePath', 'target_file', 'targetFile', 'file', 'filename', 'dir']) {
-    if (typeof args[key] === 'string' && args[key] !== '') return args[key] as string;
-  }
-  for (const [key, value] of Object.entries(args)) {
-    if (/^(?:path|file_path|filepath|target_file|targetfile|file|filename|dir)$/i.test(key) && typeof value === 'string' && value !== '') return value;
+  for (const name of ['path', 'file_path', 'filepath', 'target_file', 'targetfile', 'file', 'filename', 'dir']) {
+    for (const [key, value] of Object.entries(args)) {
+      if (key.toLowerCase() === name && typeof value === 'string' && value !== '') return value;
+    }
   }
   return '';
 }
 
 function toolCommand(args: Record<string, unknown>): string {
-  for (const key of ['CommandLine', 'command', 'cmd', 'script']) {
-    if (typeof args[key] === 'string') return args[key] as string;
-    if (Array.isArray(args[key])) return (args[key] as unknown[]).map(str).join(' ');
-  }
-  for (const [key, value] of Object.entries(args)) {
-    if (!/^(?:commandline|command|cmd|script)$/i.test(key)) continue;
-    if (typeof value === 'string') return value;
-    if (Array.isArray(value)) return value.map(str).join(' ');
+  for (const name of ['commandline', 'command', 'cmd', 'script']) {
+    for (const [key, value] of Object.entries(args)) {
+      if (key.toLowerCase() !== name) continue;
+      if (typeof value === 'string') return value;
+      if (Array.isArray(value)) return value.map(str).join(' ');
+    }
   }
   return '';
 }

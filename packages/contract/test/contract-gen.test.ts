@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  CRASHPOINTS, ERROR_CODES, ERROR_CODE_TABLE, api, cli, marshal, protocol,
+  ERROR_CODES, ERROR_CODE_TABLE, api, cli, marshal, protocol,
   type GoField, type GoType,
 } from '../src/contract/index.ts';
 import { messageImageLimits, messageImageTypes } from '../src/message-images.ts';
@@ -121,12 +121,6 @@ test('error codes: exactly those of error-codes.json', () => {
     doc.codes.map((c: any) => [c.code, c.name, c.family, c.http_status]),
   );
   assert.equal(ERROR_CODES.ErrDaemonForbidden, 'DAEMON-403');
-});
-
-test('crash points: each named once, and the TS-only ones', () => {
-  assert.equal(new Set(CRASHPOINTS.map((p) => p.point)).size, CRASHPOINTS.length, 'no point twice');
-  assert.deepEqual(CRASHPOINTS.filter((p) => p.package.startsWith('packages/')).map((p) => p.point),
-    ['seal.wrapping', 'seal.notes-marked', 'seal.summary-written', 'supersede.between', 'installed.lane-swapping', 'lane.briefs-published', 'lane.version-appended', 'lane.rename-published']);
 });
 
 test('wire error encoding preserves raw extra and omits absent fields', () => {

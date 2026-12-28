@@ -13,12 +13,18 @@ export function formatBytes(bytes: number): string {
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** Local time: 「12-04 19:30」 within `now`'s year, 「2025-12-04 19:30」 in another. Empty for a value that is no time. */
-export function dateMinute(at: number | string | Date, now: number = Date.now()): string {
+/** Local time, 「2026-12-02 14:03:05」. Empty for a value that is no time. */
+export function absoluteTime(at: number | string | Date): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return '';
-  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : `${date.getFullYear()}-`;
-  return `${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** Local time: 「12-04 19:30」 within `now`'s year, 「2025-12-04 19:30」 in another. Empty for a value that is no time. */
+export function dateMinute(at: number | string | Date, now: number = Date.now()): string {
+  const text = absoluteTime(at).slice(0, -3);
+  const year = absoluteTime(now).slice(0, 5);
+  return text.startsWith(year) ? text.slice(year.length) : text;
 }
 
 /** 「19:30」 today, 「12-04 19:30」 on another day. */

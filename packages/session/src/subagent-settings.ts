@@ -23,7 +23,6 @@ const { claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeVal
   publishClaude, resolveClaudeModel } = claudeSettings;
 
 const saveFailure = '无法保存主机的子代理设置。';
-const unsupported = '当前主机版本不支持修改子代理设置，请先升级主机。';
 
 function isModelChoice(value: unknown): value is PiModelChoice {
   return value === 'parent' || value === 'default';
@@ -58,7 +57,7 @@ function readDefaultChain(file?: ConfigFile) {
 }
 
 export function createSubagentSettings({ state, dataRoot, file, catalog, claudeCatalog }: {
-  state: string; dataRoot?: string; file?: ConfigFile; catalog: () => Promise<Catalog | null>;
+  state: string; dataRoot: string; file?: ConfigFile; catalog: () => Promise<Catalog | null>;
   /** Claude Code's model catalog, read only when its subagent model (or a type's) is the host default chain. */
   claudeCatalog?: () => Promise<Catalog | null>;
 }) {
@@ -78,7 +77,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
    * and no copy there, the defaults apply already and nothing is written under HOME. Throws what the write throws.
    */
   function publish(rows: Stored['rows'], effective: Effective, force = false, typeModel?: SubagentModel | null): void {
-    if (!dataRoot) return;
     const file = subagentSettingsFile(dataRoot);
     const values = piValues(rows.pi);
     // A null default tells the extension to fall back to the parent and say so.
@@ -97,7 +95,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     claudeEffective: ReturnType<typeof resolveClaudeModel>, types: ReturnType<typeof typesSnapshot>) {
     const values = piValues(rows.pi);
     return {
-      ...(dataRoot ? {} : { issue: unsupported }),
       harnesses: {
         pi: {
           enabled: values.enabled,
@@ -126,10 +123,8 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     const claudeChain = () => resolveClaudeModel('default', chain, claudeModels);
     const publishAll = () => {
       publish(rows, effective, force.pi, piType);
-      if (dataRoot) {
-        publishClaude(dataRoot, rows.claude, claudeEffective, force.claude);
-        publishClaudeAgents(dataRoot, compileClaudeAgents(types, claudeChain));
-      }
+      publishClaude(dataRoot, rows.claude, claudeEffective, force.claude);
+      publishClaudeAgents(dataRoot, compileClaudeAgents(types, claudeChain));
     };
     return { chain, effective, claudeEffective, publishAll, types: typesSnapshot(types, piType ?? null, claudeChain) };
   }
@@ -155,8 +150,8 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
       const done = writing.then(() => {
         // Nothing saved and nothing published: the defaults apply already; no pf or Pi is asked.
         const { rows } = loadSubagentSettings(state);
-        if (!dataRoot || (!Object.keys(rows.pi ?? {}).length && !existsSync(subagentSettingsFile(dataRoot)) &&
-          !claudePublished(dataRoot, rows.claude) && !readTypes(dataRoot).files.length)) return;
+        if (!Object.keys(rows.pi ?? {}).length && !existsSync(subagentSettingsFile(dataRoot)) &&
+          !claudePublished(dataRoot, rows.claude) && !readTypes(dataRoot).files.length) return;
         return current();
       }).then(() => {}, error => {
         process.stderr.write(`Could not refresh the subagent settings: ${errorText(error)}\n`);
@@ -173,7 +168,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
       const parsed = fields[field]!.parse(value);
       if (parsed === undefined) throw new PfError('HTTP-400', refusals[`${id}.${field}`] ?? '子代理设置请求无效。');
       verify();
-      if (!dataRoot) throw new PfError('HTTP-409', unsupported);
       const rawField = field;
       const result = writing.then(async () => {
         const { rows, damaged } = loadSubagentSettings(state);
@@ -191,7 +185,6 @@ export function createSubagentSettings({ state, dataRoot, file, catalog, claudeC
     },
     async writeType(input: Record<string, unknown>, verify: () => void) {
       verify();
-      if (!dataRoot) throw new PfError('HTTP-409', unsupported);
       const result = writing.then(async () => {
         verify();
         let done: ReturnType<typeof writeType>;

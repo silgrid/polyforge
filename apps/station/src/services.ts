@@ -143,7 +143,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     onChange() { options.onChange?.(); office.sessionsChanged(); }, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
     publish(topic, kind, data) {
-      bus.publish(topic, kind, data);
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
@@ -151,6 +150,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;
       }
+      bus.publish(topic, kind, data);
       const { butler } = service.store.sessions.get(id) ?? {};
       if (butler) {
         bus.publish(topics.run(butler.cell, butler.wi), kind, { ...data, wi: butler.wi });

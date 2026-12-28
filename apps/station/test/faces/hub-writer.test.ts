@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { headless } from '../engine/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
 const T = { timeout: 30_000 };
@@ -29,7 +30,8 @@ hub = "default"
     '--server', hub.url, '--api-key', 'default-key', '--machine-id', 'm-def', '--heartbeat-every', '0',
     '--workflows-dir', join(import.meta.dirname, '../../../../workflows'), '--pi-bin', join(root, 'pi'), '--claude-bin', join(root, 'claude')]);
   const env = { HOME: root, XDG_CONFIG_HOME: root, PATH: process.env.PATH ?? '' };
-  const engine = await createEngine(launch, { env, home: root, cwd: root, log: () => {} });
+  const opts = { env, home: root, cwd: root, log: () => {} };
+  const engine = await createEngine(launch, opts, headless(launch, opts));
   t.after(async () => {
     await engine.shutdown('test');
     await rm(root, { recursive: true, force: true });

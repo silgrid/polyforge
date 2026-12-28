@@ -8,7 +8,7 @@ import { MemoryView } from '@polyforge/ui/memory';
 import { emptyComposer, toggleReference } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { TeamMessages } from '@polyforge/ui/messaging';
-import { useFixtureWorkspaces } from './fixture-workspaces.ts';
+import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
 import '../src/renderer/app-shell.css';
 
@@ -70,4 +70,4 @@ function Fixture() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+createRoot(document.getElementById('root')!).render(<FixturePageState><Fixture /></FixturePageState>);

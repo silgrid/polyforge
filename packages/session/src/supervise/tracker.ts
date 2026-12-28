@@ -4,7 +4,7 @@
 
 import { PiSubagentTool } from '../parse/index.ts';
 import { byteText } from '@polyforge/kernel';
-import { goTrimSpace } from '../parse/gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
 import type { StepStarted, Thresholds } from './contract.ts';
 import type { ExitInfo, OutputKind, Sink } from '../parse/index.ts';
 
@@ -317,9 +317,7 @@ export class Tracker implements Sink {
     this.#closedSinceTick = [];
   }
 
-  /** `now` is unused. */
-  snapshot(now: Date): Snapshot {
-    void now;
+  snapshot(): Snapshot {
     const m = this.#meta;
     const tools: ToolRun[] = [...this.#tools.values()]
       .sort((a, b) => a.since - b.since) // oldest first (stable: equal instants keep start order)
@@ -394,7 +392,7 @@ export function summarizeTool(name: string, args: string): string {
   const str = (...keys: string[]): string => {
     for (const k of keys) {
       const v = get(k);
-      if (typeof v === 'string' && goTrimSpace(v) !== '') return goTrimSpace(v);
+      if (typeof v === 'string' && trimSpace(v) !== '') return trimSpace(v);
     }
     return '';
   };

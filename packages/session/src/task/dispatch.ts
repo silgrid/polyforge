@@ -362,7 +362,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
       translator.feed(line);
       const context = contexts.feed(line);
       if (context !== null && spec.onContext) {
-        spec.onContext(contextUsage(context, tracker.snapshot(new Date()).contextWindows));
+        spec.onContext(contextUsage(context, tracker.snapshot().contextWindows));
       }
       progress?.(parser.tokens());
       if (!capped && spec.maxTokens > 0 && parser.tokens() >= spec.maxTokens) {
@@ -383,7 +383,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     const tickMs = Math.min(1_000, Math.max(50, silenceMs / 4));
     const judge = setInterval(() => {
       const now = new Date();
-      const v = judgeTask(tracker.snapshot(now), now);
+      const v = judgeTask(tracker.snapshot(), now);
       if (v === null) return;
       verdict = v;
       clearInterval(judge);
@@ -419,7 +419,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     }
     if (failed === '') return { result: res, rows, err: null };
     // the step's classification of the same exit facts
-    const snap = tracker.snapshot(new Date());
+    const snap = tracker.snapshot();
     const cause = classify
       ? classify({
         exitCode: info.code, signal: info.signal, stderrTail: info.stderrTail, lastErrors: [snap.exit?.lastError ?? '', snap.lastError],

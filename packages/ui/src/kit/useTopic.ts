@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, type Dep
 export type TopicSource = (topic: string, refresh: () => void) => () => void;
 export const TopicContext = createContext<TopicSource | null>(null);
 
-export function useTopic(topic: string | undefined, read: (signal: AbortSignal) => unknown, deps: DependencyList = []) {
+export function useTopic(topic: string | undefined, read: (signal: AbortSignal) => unknown, deps: DependencyList = [], readFirst = true) {
   const subscribe = useContext(TopicContext);
   const latest = useRef(read);
   useLayoutEffect(() => { latest.current = read; });
@@ -25,7 +25,7 @@ export function useTopic(topic: string | undefined, read: (signal: AbortSignal) 
     }
     const stop = subscribe?.(topic, refresh);
     document.addEventListener('visibilitychange', refresh);
-    void refresh();
+    if (readFirst) void refresh();
     return () => {
       controller.abort();
       stop?.();

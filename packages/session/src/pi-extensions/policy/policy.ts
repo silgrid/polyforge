@@ -12,7 +12,7 @@ import { parseCommandSegments } from './guard-rules.ts';
 import { matchWith } from './match.ts';
 
 export const POLICY_ENV = 'PF_PI_POLICY';
-/** Must equal SUBAGENT_ENV of subagents/runtime.ts. */
+/** Set in every subagent Pi: the subagents extension registers nothing there. */
 export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 export type Autonomy = 'full' | 'edits' | 'ask';

@@ -5,7 +5,8 @@
 // - pi: a call's message_end usage is authoritative; a message_update's stands in only when message_end carried none.
 
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
-import { goFits, goShapeFits, goTrimSpace, type GoKind, type GoShape } from './gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
+import { goFits, goShapeFits, type GoKind, type GoShape } from './gojson.ts';
 import { decodeAcp } from '../frame/acp.ts';
 import { acpContentText, acpResultUsage, acpUpdateOf } from './acp.ts';
 import { AgyTaskParser } from './agy-task.ts';
@@ -77,13 +78,13 @@ export class StreamParser {
   text(): string {
     switch (this.#harness) {
       case harnessPi:
-        if (this.#piTurns.length > 0) return goTrimSpace(this.#piTurns.join('\n\n'));
-        return goTrimSpace(this.#piDeltas);
+        if (this.#piTurns.length > 0) return trimSpace(this.#piTurns.join('\n\n'));
+        return trimSpace(this.#piDeltas);
       case harnessClaude:
-        if (goTrimSpace(this.#claudeResult) !== '') return goTrimSpace(this.#claudeResult);
-        return goTrimSpace(this.#claudeAssistant.join('\n\n'));
+        if (trimSpace(this.#claudeResult) !== '') return trimSpace(this.#claudeResult);
+        return trimSpace(this.#claudeAssistant.join('\n\n'));
       case harnessAcp:
-        return goTrimSpace(this.#acpText);
+        return trimSpace(this.#acpText);
       case harnessAntigravity:
         return this.#agy!.text();
       default:
@@ -94,7 +95,7 @@ export class StreamParser {
   /** A malformed record is ignored. */
   feed(line: string): void {
     if (this.#agy) { this.#agy.feed(line); return; }
-    const text = goTrimSpace(line);
+    const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return;
     let rec: unknown;
     try { rec = JSON.parse(text); } catch { return; }
@@ -173,7 +174,7 @@ export class StreamParser {
           if (id !== '') this.#claudeSeen.add(id);
         }
         const text = contentText(m, 'content');
-        if (text !== undefined && goTrimSpace(text) !== '') this.#claudeAssistant.push(text);
+        if (text !== undefined && trimSpace(text) !== '') this.#claudeAssistant.push(text);
         return;
       }
       case 'result':

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { hubNamePattern, isRecord, record } from '@polyforge/contract';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
@@ -314,3 +314,7 @@ export function useClientState() {
   }, [store]);
   return [state, store] as const;
 }
+
+type PageState = { state: ClientState; store: ClientStateStore; settled: boolean };
+export const PageStateContext = createContext<PageState | undefined>(undefined);
+export const usePageState = () => useContext(PageStateContext)!;

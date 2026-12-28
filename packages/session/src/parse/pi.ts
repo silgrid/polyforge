@@ -9,7 +9,8 @@
 import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, PiSubagentTool, fedRecord } from './supervise.ts';
 import { boundedArgs, type Frame } from './claude.ts';
-import { goTrimSpace, rawMember, type GoShape } from './gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
+import { rawMember, type GoShape } from './gojson.ts';
 
 const isObject = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);
 const obj = (value: unknown): Frame => isObject(value) ? value : {};
@@ -61,7 +62,7 @@ export interface PiRecord {
 
 /** null for a blank line. */
 export function decodePi(line: string): PiRecord | null {
-  const text = goTrimSpace(line);
+  const text = trimSpace(line);
   if (text === '') return null;
   let value: unknown;
   try { value = JSON.parse(text); } catch { value = undefined; }
@@ -183,6 +184,6 @@ function lastAssistant(messages: readonly PiMessage[]): PiMessage {
 }
 
 function errorText(m: PiMessage): string {
-  const t = goTrimSpace(m.errorMessage);
+  const t = trimSpace(m.errorMessage);
   return t !== '' ? t : 'harness reported stopReason=error with no errorMessage';
 }

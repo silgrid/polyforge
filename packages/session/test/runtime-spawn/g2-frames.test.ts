@@ -27,7 +27,7 @@ for (const h of ['pi', 'claude'] as const) {
     const turnEnd = h === 'pi' ? 'agent_settled' : 'result';
     const settled = types.filter(type => type === turnEnd).length;
     assert.ok(settled > 0);
-    const snap = tracker.snapshot(new Date());
+    const snap = tracker.snapshot();
     assert.ok(snap.workSignals > 0 || snap.turnEnded, `the translator fed the Tracker: ${JSON.stringify({ work: snap.workSignals, ended: snap.turnEnded })}`);
     const { svc, id, pid } = step;
     assert.equal(await alive(pid), true);

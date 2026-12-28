@@ -5,7 +5,8 @@ import { RailMenu, type RailIcon } from '../kit/RailMenu.tsx';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
-import { absoluteTime, relativeTime, useNow } from '../kit/session-time.ts';
+import { absoluteTime } from '../kit/format.ts';
+import { relativeTime, useNow } from '../kit/session-time.ts';
 
 /** Hidden from a screen reader: the row or tab it sits in describes it (activityText). */
 export function ActivityMark({ activity }: { activity: SessionActivity }) {

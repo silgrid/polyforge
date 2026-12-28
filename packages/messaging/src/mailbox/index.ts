@@ -4,7 +4,7 @@ import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
   Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
-  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project,
+  MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project, Query,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
 import { localRounds, notStarter } from './rounds.ts';
@@ -792,7 +792,7 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   }
 
   async function questions(scope: Project, wi: string) {
-    return store.inbox('owner', { unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
+    return ownerInbox({ unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
   }
 
   /**
@@ -914,6 +914,8 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     for (const question of await questions(scope, wi)) mark('owner', question.id);
   }
 
+  const ownerInbox = (query?: Query) => store.inbox('owner', query);
+
   /** In the owner's local box, by the start of their id; oldest first. */
   const notices = (prefix: string) => store.inbox(OwnerLocalAddress).filter(m => m.notice && m.id.startsWith(prefix));
   const retract = (id: string) => store.retract(OwnerLocalAddress, id);
@@ -959,7 +961,7 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   /** Also once had. */
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, notices, retract, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };

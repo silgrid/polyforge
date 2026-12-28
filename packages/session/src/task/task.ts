@@ -3,7 +3,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { elapsed } from '../record-time.ts';
-import { goTrimSpace as trimSpace } from '../parse/gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
 import { go, protocol, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 

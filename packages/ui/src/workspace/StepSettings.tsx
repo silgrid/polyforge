@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText, parseCandidate } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
-import { connectionLost, useReadAgain, writeRefused } from '@polyforge/ui/kit/browser';
+import { useScopedRead, writeRefused } from '@polyforge/ui/kit/browser';
 import { ChainField } from '../kit/model-chain.tsx';
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
@@ -24,32 +24,14 @@ export type StepSettingsRead = {
 
 /** Read once by the app layer: StepSettings shows the view, the step statuses take the skip list. */
 export function useStepSettingsRead(client: StepClient, active = true): StepSettingsRead {
-  const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>();
-  const [again, setAgain] = useState(0);
-  const reload = useCallback(() => setAgain(value => value + 1), []);
-  const lost = useReadAgain(reload);
-  useEffect(() => {
-    if (!active) return;
-    const controller = new AbortController();
-    void client.view(controller.signal).then(
-      value => { if (!controller.signal.aborted) setRead({ key: client.key, value }); },
-      error => { if (!controller.signal.aborted) connectionLost(error) ? lost() : setRead({ key: client.key, error: errorText(error) }); });
-    return () => controller.abort();
-  }, [client, active, again, lost]);
-  const shown = active && read?.key === client.key ? read : undefined;
-  return useMemo(() => shown?.value
-    ? {
-      view: shown.value,
-      loading: false,
-      skipped: shown.value.steps.filter(row => row.skip === true).map(row => row.id),
-      reload,
-    }
-    : {
-      loading: !shown,
-      ...(shown?.error !== undefined ? { error: shown.error } : {}),
-      skipped: [],
-      reload,
-    }, [shown, reload]);
+  const read = useCallback((signal: AbortSignal) => client.view(signal), [client]);
+  const { current, refresh: reload } = useScopedRead(client.key, active, read, errorText);
+  const shown = active ? current : undefined;
+  return useMemo(() => {
+    const view = shown?.failure === undefined ? shown?.data : undefined;
+    return { view, loading: !shown, error: shown?.failure, reload,
+      skipped: view?.steps.filter(row => row.skip === true).map(row => row.id) ?? [] };
+  }, [shown, reload]);
 }
 
 export type StepModels = {

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { Binding, CellRef, Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { cellLabel, projectLabel } from './aihub-label.ts';
-import { useClientState } from './client-state.ts';
+import { usePageState } from './client-state.ts';
 import { ChoiceSelect } from './CheckboxSelect.tsx';
 import type { ChoiceGroup } from './CheckboxSelect.tsx';
 import { Button, EmptyState, ErrorDetail } from './ui/index.ts';
@@ -81,26 +81,18 @@ function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonl
  * `dataWorkspace`), then the first registered one. The selection survives a workspace or Cell change made elsewhere;
  * `params` is renewed with it, so the views read again.
  */
-export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces, enabled = true): Scope {
+export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index, error, revision, reload }: ScopeWorkspaces): Scope {
   const global = scope === undefined;
   const basis = scope?.workspace;
   // The global view keeps no choice.
-  const [clientState, clientStore] = useClientState();
-  const [stateKnown, setStateKnown] = useState(false);
+  const { state: { dataWorkspace }, store, settled } = usePageState();
   const [picked, setPicked] = useState<{ basis?: string; path: string }>();
   const [chosen, setChosen] = useState<{ workspace?: string; key: string }>();
-
-  useEffect(() => {
-    if (global || !enabled) return;
-    let current = true;
-    void clientStore.load().finally(() => { if (current) setStateKnown(true); });
-    return () => { current = false; };
-  }, [global, enabled, clientStore]);
 
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.
   const workspaces = index?.workspaces.filter(row => !row.disabled) ?? [];
   const registered = (path: unknown) => typeof path === 'string' && workspaces.some(row => row.path === path) ? path : undefined;
-  const remembered = stateKnown ? registered(clientState.dataWorkspace) ?? workspaces[0]?.path : undefined;
+  const remembered = settled ? registered(dataWorkspace) ?? workspaces[0]?.path : undefined;
   const path = global ? undefined
     : (picked?.basis === basis ? registered(picked?.path) : undefined) ?? registered(basis) ?? remembered;
   const workspace = workspaces.find(row => row.path === path);
@@ -135,7 +127,7 @@ export function useScope(scope: DataScope | undefined, mode: ScopeMode, { index,
     selectOption(key) { setChosen({ workspace: path, key }); },
     select(next, key) {
       setPicked({ basis, path: next });
-      clientStore.update({ dataWorkspace: next });
+      store.update({ dataWorkspace: next });
       setChosen({ workspace: next, key });
     },
     retry: reload,

@@ -4,7 +4,7 @@ Use one `createBus()` per station. Pass `bus.publish` to sessions and `bus` to t
 
 - `wi/<hub>/<project>`: `wi.ready`, `wi.submitted`, `wi.closed`, `wi.held`, `ticket.start_failed`
 - `run/<hub>/<wi>`: guard changes including `step.handed_off`, `step.ended`, `step.overtime`, `tool.done`, `run.recovered`, `landing.lost`, `landing.granted` when a ticket that queued for the landing lock has it, and `member.changed` when a step is woken by a letter or stops, which has no `seq`
-- `session/<id>`: `session.row`, `step.ended`, `step.stalled`, `step.model_wait`, `step.overtime`, `step.quota_wait`: a step or ticket butler waits for its account's allowance, with `until` when it goes on (ISO), or, without one, waits no more; the ticket's `run` topic carries it too, a step's with its `step`, its butler's without
+- `session/<id>`: `step.ended`, `step.stalled`, `step.model_wait`, `step.overtime`, `step.quota_wait`: a step or ticket butler waits for its account's allowance, with `until` when it goes on (ISO), or, without one, waits no more; the ticket's `run` topic carries it too, a step's with its `step`, its butler's without
 - `mailbox/<address>`: `msg.received`, `msg.status` and `msg.ack` for mailbox state
 - `butler/<hub>/<project>`: `butler.state`, a ticket butler's process state with why it is down
 - `drafts`: `draft.changed`, the `id` and `state` of a chat reply a session drafts

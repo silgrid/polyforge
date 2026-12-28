@@ -14,22 +14,22 @@ export function downloadFailure(status: number): string {
   return sessionRouteFailure(status, '文件');
 }
 
+export async function probeFile(sessionId: string, path: string): Promise<number> {
+  const response = await fetchWithLogin(sessionFileDownloadUrl(sessionId, path),
+    { headers: { range: 'bytes=0-0' }, credentials: 'same-origin', redirect: 'error', timeoutMs: 30_000 });
+  await response.body?.cancel().catch(() => undefined);
+  return response.status === 206 ? 200 : response.status;
+}
+
 /**
- * A one-byte read first — with the page's renewal of a lost login — turns a refusal into words; a browser's download is
+ * The probe first turns a refusal into words; a browser's download is
  * then its own: its progress, and a resume by byte range after a dropped connection. Returns 'cancelled' when the share
  * sheet was closed; a refusal throws its words.
  */
 export async function downloadSessionFile(sessionId: string, path: string, doc: Document = document): Promise<SaveOutcome> {
-  const url = sessionFileDownloadUrl(sessionId, path);
-  let response: Response;
-  try {
-    response = await fetchWithLogin(url, { headers: { range: 'bytes=0-0' }, credentials: 'same-origin', redirect: 'error', timeoutMs: 30_000 });
-  } catch {
-    throw new Error('无法连接主机，下载没有开始。');
-  }
-  await response.body?.cancel().catch(() => undefined);
-  if (response.status !== 200 && response.status !== 206) throw new Error(downloadFailure(response.status));
-  const saved = await saveFile({ url }, path.split('/').at(-1) ?? '', '', { container: doc.body });
+  const status = await probeFile(sessionId, path).catch(() => { throw new Error('无法连接主机，下载没有开始。'); });
+  if (status !== 200) throw new Error(downloadFailure(status));
+  const saved = await saveFile({ url: sessionFileDownloadUrl(sessionId, path) }, path.split('/').at(-1) ?? '', '', { container: doc.body });
   if (!saved.ok && saved.code !== 'cancelled') throw new Error(saved.status ? downloadFailure(saved.status) : saved.message);
   return saved;
 }

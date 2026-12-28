@@ -36,11 +36,11 @@ export function newTrackerAt(c: FixClock, th: Thresholds): Tracker {
 
 /** With a 1m grace. */
 export function judgeNow(c: FixClock, tr: Tracker): StepDead | null {
-  return judge(tr.snapshot(c.now), c.now, MIN);
+  return judge(tr.snapshot(), c.now, MIN);
 }
 
 export function judgeAt(tr: Tracker, at: Date): StepDead | null {
-  return judge(tr.snapshot(at), at, MIN);
+  return judge(tr.snapshot(), at, MIN);
 }
 
 /** The non-empty lines, trimmed. */

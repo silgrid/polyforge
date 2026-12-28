@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '@polyforge/contract';
 import { record } from '@polyforge/contract';
@@ -11,8 +11,8 @@ import { ScopePicker, ScopeState, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
-import { useReadAgain } from '../kit/after-outage.ts';
-import { connectionLost, HostError, hostJson } from '../kit/host-login.ts';
+import { useScopedRead } from '../kit/after-outage.ts';
+import { HostError, hostJson } from '../kit/host-login.ts';
 import '../kit/list-filters.css';
 import './memory-view.css';
 
@@ -139,9 +139,9 @@ function referenceRefusal(target: string | undefined, sessionWorkspace: string |
 function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referencedIds, truncatedIds, onToggleReference, icon: Icon }: Actions & {
   item: MemoryItem; pair: Pair; workspace?: { path: string; name: string };
 }) {
-  const [result, setResult] = useState<{ memory: Memory } | { error: string }>();
-  const [retry, setRetry] = useState(0);
-  const lost = useReadAgain(() => setRetry(count => count + 1));
+  const read = useCallback((signal: AbortSignal) => readDetail(item, pair, signal), [item, pair]);
+  const { current, loading, refresh } = useScopedRead(detailPath(item, pair), true, read, errorText);
+  const memory = current?.data;
   // Set by 引用到当前会话. The toggle and the references it changes render together, so a memory that is
   // still not referenced afterwards found no room in the draft.
   const [attached, setAttached] = useState(false);
@@ -151,17 +151,7 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
     : refusal ?? (referenced ? truncatedIds?.includes(item.id) ? `已引用到「${target}」，正文已截断。` : `已引用到「${target}」。`
       : attached ? '草稿接近 100,000 字符上限，无法引用此记忆。'
         : referencedIds?.length ? `「${target}」已引用另一条记忆，引用此条将替换它。` : '');
-  useEffect(() => {
-    const controller = new AbortController();
-    void readDetail(item, pair, controller.signal).then(memory => {
-      if (!controller.signal.aborted) setResult({ memory });
-    }).catch(error => {
-      if (!controller.signal.aborted) connectionLost(error) ? lost() : setResult({ error: errorText(error) });
-    });
-    return () => controller.abort();
-  }, [item, pair, retry, lost]);
-
-  const row = result && 'memory' in result ? result.memory : item;
+  const row = memory ?? item;
   return <>
     <h2 tabIndex={-1}>{row.title}</h2>
     <div className="memory-detail-meta">
@@ -169,19 +159,16 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
       <span className="memory-tag" title={row.type}>{memoryTypeLabel(row.type)}</span>
       <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time>
     </div>
-    {!result ? <MemoryNote kind="loading">正在读取记忆详情…</MemoryNote>
-      : 'error' in result ? <MemoryNote kind="error" retry={() => {
-        setResult(undefined);
-        setRetry(count => count + 1);
-      }}>{result.error}</MemoryNote>
+    {!loading && current?.failure !== undefined ? <MemoryNote kind="error" retry={refresh}>{current.failure}</MemoryNote>
+      : !memory ? <MemoryNote kind="loading">正在读取记忆详情…</MemoryNote>
         : <>
-          {result.memory.text ? <div className="memory-text"><SafeSessionMarkdown text={result.memory.text} /></div>
+          {memory.text ? <div className="memory-text"><SafeSessionMarkdown text={memory.text} /></div>
             : <p className="memory-text memory-text-empty">此记忆没有正文。</p>}
           {onToggleReference && <>
             {!refusal && <Button className="memory-insert" disabled={target === undefined} icon={<Icon name="link" />}
               title={target === undefined ? undefined : referenced ? `从「${target}」移除此引用` : `引用到「${target}」`}
               onClick={() => {
-                const { id, title, text } = result.memory;
+                const { id, title, text } = memory;
                 setAttached(!referenced);
                 onToggleReference({ id, title, text });
               }}>{referenced ? '取消引用' : '引用到当前会话'}</Button>}
@@ -272,7 +259,7 @@ export function MemoryView({ blocked, icon: Icon, connectionAction, onAddWorkspa
   const heading = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState('');
   const [type, setType] = useState('');
-  const range = useScope(scope, 'pair', workspaces, !blocked);
+  const range = useScope(scope, 'pair', workspaces);
   const { status } = range;
   const q = search.trim();
   useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);

@@ -138,8 +138,8 @@ never conflict on the notes.
   each `-with` path (an untracked build output) copied from the checkout. The checkout is not touched and
   the clone is removed; a killed run leaves only its
   `$TMPDIR/fragments-composed-*` directory. The local gate's
-  `G0.fragments-composed` runs the notes' pins and every internal
-  package through it.
+  `G0.fragments-composed` runs the notes' pins and the links'
+  check (`./internal/contracttest`) through it.
 - Release preparation runs `go run ./tools/fragments assemble`, which
   appends the fragments to `docs/upgrade.md` and deletes them, and merges
   that commit before the freeze; the release kit's preflight and freeze
@@ -322,7 +322,8 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     one gets the check in the plan's `deferred` instead of `commands`.
   - The local gate's `G0.fragments-composed` (`tools/gate/groups.tsv`) runs
     the tests that read the upgrade notes
-    (`TestDocsQuoteTheWindowSQL` and the pins in `./test`)
+    (`TestDocsQuoteTheWindowSQL`, `./internal/contracttest` and the pins in
+    `./test`)
     once more on HEAD with its fragments assembled (`tools/fragments composed`,
     the section above), so a test that reads a fragment's path, or an order
     only the assembled file has, is red before the release. A test elsewhere

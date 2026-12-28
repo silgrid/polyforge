@@ -376,7 +376,7 @@ async function preserved(detail: Locator, page: Page) {
   await expect(waitingTab.locator('.run-step-dot')).toHaveText('!');
   await expect(selected).toContainText('最多 1 小时');
   await expect(selected).toContainText('第 1 轮');
-  await expect(detail).toContainText('执行人 你 · 本机');
+  await expect(detail).not.toContainText('执行人');
   await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
   await selected.getByRole('button', { name: '看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { encode } from 'uqr';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, FoldRow, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge, useFold } from '@polyforge/ui/kit/components';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
+import { qrPath } from '@polyforge/ui/kit/state';
 
 /*
  * The Mac app's built-in Tailscale node (packages/ui/src/kit/page-bridge.ts MobileAccessBridge, the app's
@@ -32,25 +32,9 @@ export function mobileAccessText(state: MobileAccessState): { text: string; tone
   }
 }
 
-/** The host pages may not read the settings module tree, so this is settings/qr.ts's encoding again. */
-function certQrPath(value: string): { size: number; path: string } {
-  const { size, data } = encode(value, { ecc: 'M', border: 2 });
-  let path = '';
-  data.forEach((row, y) => {
-    for (let x = 0; x < size; x++) {
-      if (!row[x]) continue;
-      let end = x;
-      while (end + 1 < size && row[end + 1]) end++;
-      path += `M${x} ${y}h${end - x + 1}v1H${x}z`;
-      x = end;
-    }
-  });
-  return { size, path };
-}
-
 /** Black on white in either theme, as cameras read it best. */
 function CertQr({ value, label, className }: { value: string; label: string; className?: string }) {
-  const { size, path } = certQrPath(value);
+  const { size, path } = qrPath(value);
   return <svg className={className} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label} shapeRendering="crispEdges">
     <rect width={size} height={size} fill="#fff" />
     <path d={path} fill="#000" />

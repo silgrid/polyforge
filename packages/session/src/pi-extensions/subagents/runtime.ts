@@ -28,7 +28,7 @@ import {
 } from './worktree.ts';
 import type { WorktreeRecord } from './worktree.ts';
 import { inputLimits, loadInputFiles, parseInputFiles, withInputFiles } from './input.ts';
-import { POLICY_ENV, parsePolicy } from '../policy/policy.ts';
+import { POLICY_ENV, SUBAGENT_ENV, parsePolicy } from '../policy/policy.ts';
 
 /**
  * One child `pi --mode rpc` per Agent call, behind a guard process. The event reading and the outcome rules are adapted
@@ -149,7 +149,7 @@ export function piInvocation(argv1: string | undefined = process.argv[1], execPa
   return { command: 'pi', args: [] };
 }
 
-/** Loaded by a child of a session under a policy too (PROTOCOL.md §12.5). */
+/** Loaded by a child of a session under a policy too (PROTOCOL.md §12.4). */
 export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts', import.meta.url));
 
 /** Nothing the parent loaded goes to the child (no extension, so no nested Agent; no skill, no MCP server) but the access policy. */
@@ -169,9 +169,6 @@ export function childArgs(input: {
     ...(input.workspaceRules ?? []),
   ];
 }
-
-/** An extension Pi loads where it is set registers nothing (index.ts). */
-export const SUBAGENT_ENV = 'POLYFORGE_SUBAGENT';
 
 /**
  * The child's bash inherits {@link SUBAGENT_ENV}, so a `pi -e …/subagents` it runs cannot start agents either. The parent's

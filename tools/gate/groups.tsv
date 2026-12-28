@@ -42,7 +42,7 @@ group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	testsql	cmd	host	GOWORK=off go test -count=1 -tags aihub_testsql -run '^TestAihubTestSQLRollback$' ./internal/aihub
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*)$'"
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/contracttest && GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*)$'"
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
 item	AU	audit	cmd	host	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate

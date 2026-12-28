@@ -641,13 +641,11 @@ async function pushCarrier(
     if (u.err) return { out: u.out, behind: false, err: u.err };
     const ref = taskRefName(name);
     const boundary = await carrierBoundary(o, env, tmp, reposDir, name, sha, credAdditions);
-    if (boundary !== '') {
-      // The shallow file names the commits the send side treats as roots.
-      try {
-        await fsp.writeFile(path.join(tmp, 'shallow'), boundary + '\n', { mode: 0o600 });
-      } catch (err) {
-        return { out: '', behind: false, err: asError(err) };
-      }
+    // The shallow file names the commits the send side treats as roots.
+    try {
+      await fsp.writeFile(path.join(tmp, 'shallow'), boundary + '\n', { mode: 0o600 });
+    } catch (err) {
+      return { out: '', behind: false, err: asError(err) };
     }
     const p = await carrierPush(o, env, tmp, sha + ':' + ref, credAdditions);
     if (!p.err || !isNonFastForward(p.err, p.out)) return { out: p.out, behind: false, err: p.err };
@@ -807,16 +805,12 @@ export function carrierProtocolFlags(o: Opts): string[] {
   return ['-c', 'protocol.allow=never', '-c', 'protocol.' + scheme + '.allow=always'];
 }
 
-export function carrierPush(o: Opts, env: string[], tmp: string, refspec: string, credAdditions: readonly string[]): Promise<GitResult> {
-  return carrierPushWithOpts(o, env, tmp, refspec, credAdditions);
-}
-
 /** The lease is on the tip the containment check read. */
 function carrierReconcilePush(o: Opts, env: string[], tmp: string, sha: string, ref: string, tip: string, credAdditions: readonly string[]): Promise<GitResult> {
-  return carrierPushWithOpts(o, env, tmp, sha + ':' + ref, credAdditions, '--force-with-lease=' + ref + ':' + tip);
+  return carrierPush(o, env, tmp, sha + ':' + ref, credAdditions, '--force-with-lease=' + ref + ':' + tip);
 }
 
-function carrierPushWithOpts(o: Opts, env: string[], tmp: string, refspec: string, credAdditions: readonly string[], ...opts: string[]): Promise<GitResult> {
+export function carrierPush(o: Opts, env: string[], tmp: string, refspec: string, credAdditions: readonly string[], ...opts: string[]): Promise<GitResult> {
   const args = [...carrierTmpFlags(tmp), ...carrierProtocolFlags(o), 'push', '--no-recurse-submodules', ...opts, o.remoteURL, refspec];
   return gitT(seams.carrierPushTimeoutMs, [...env, ...credAdditions], tmp, ...args);
 }

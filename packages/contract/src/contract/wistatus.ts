@@ -19,8 +19,6 @@ export const Statuses = [StatusDraft, StatusNeedsOwner, StatusReady, StatusRunni
   StatusWrapping, StatusDone, StatusCanceled, StatusFailed] as const;
 export type Status = (typeof Statuses)[number];
 
-/** The statuses a live session holds. */
-export const HeldStatuses: readonly string[] = [StatusRunning, StatusPaused, StatusWrapping];
 /** The work item is read-only. */
 export const TerminalStatuses = terminalWorkItemStatuses;
 /** The lane may still be bound or changed. */
@@ -29,8 +27,9 @@ export const PrepStatuses: readonly string[] = [StatusDraft, StatusNeedsOwner, S
 export function isTerminal(s: string): boolean {
   return TerminalStatuses.includes(s);
 }
+/** A live session holds the work item. */
 export function isHeld(s: string): boolean {
-  return HeldStatuses.includes(s);
+  return s === StatusRunning || s === StatusPaused || s === StatusWrapping;
 }
 
 /** A work item's source (who filed it): human, ai or butler; rows filed before the butler may carry schedule:<name>. */

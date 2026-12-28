@@ -26,7 +26,7 @@ export function WorkflowPage({ workspaces, blocked, ensureSession, renderSession
   /** Opens a project's 工作流 tab in 设置 › AIHub at the selected workflow. */
   onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
 }) {
-  const scope = useScope(undefined, 'pair', workspaces, !blocked); const client = blocked ? undefined : pageLanes;
+  const scope = useScope(undefined, 'pair', workspaces); const client = blocked ? undefined : pageLanes;
   const phone = usePhone(); const narrow = useNarrow();
   const readOnly = phone || narrow; const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;

@@ -1,10 +1,9 @@
 // Antigravity's side of its accounts: `agy login`, its `--status` and `agy logout`, each run on one account's own login
 // (agy-account.ts).
 import { spawn } from 'node:child_process';
-import type { AccountEntry } from '@polyforge/contract';
+import { agyCommandEnv, type AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { agyAccountArgs, createAgyAccountDir } from '../../agy-account.ts';
-import { agyCommandEnv } from '../../runtime/proc/env.ts';
 import { antigravityQuota } from '../quota/antigravity.ts';
 import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';
 import { savedAccounts, saveAccounts } from './saved.ts';
@@ -46,7 +45,7 @@ export function antigravityProvider(select: () => string | undefined, state: str
     const binary = select();
     if (!binary || signal.aborted) return Promise.resolve(unavailable);
     const { kill, result } = runCommand(binary, [...agyAccountArgs(account), 'login', '--status'],
-      { env: agyCommandEnv(), timeout: 5000, signal });
+      { env: agyCommandEnv(process.env), timeout: 5000, signal });
     const run: Reading = { kill, stale: false, result: result.then(({ code }) => {
       if (readings.get(account) === run) readings.delete(account);
       return run.stale ? unknown : fromCode(code);
@@ -62,7 +61,7 @@ export function antigravityProvider(select: () => string | undefined, state: str
       const binary = select();
       if (!binary) throw failure(503, notFound(name));
       const child = spawn(binary, [...agyAccountArgs(account), 'login', '--no-browser'], {
-        env: { ...agyCommandEnv(), BROWSER: '/bin/false', TERM: 'dumb', NO_COLOR: '1' }, stdio: ['pipe', 'pipe', 'ignore'],
+        env: { ...agyCommandEnv(process.env), BROWSER: '/bin/false', TERM: 'dumb', NO_COLOR: '1' }, stdio: ['pipe', 'pipe', 'ignore'],
       });
       return commandSignIn(report, { name, child, official, force: 'SIGKILL', stop: () => { child.stdin.end(); child.kill('SIGTERM'); } });
     },
@@ -76,7 +75,7 @@ export function antigravityProvider(select: () => string | undefined, state: str
         reading.kill();
         readings.delete(account);
       }
-      const { result } = runCommand(binary, [...agyAccountArgs(account), 'logout'], { env: agyCommandEnv(), timeout: 10_000, signal });
+      const { result } = runCommand(binary, [...agyAccountArgs(account), 'logout'], { env: agyCommandEnv(process.env), timeout: 10_000, signal });
       signingOut = result.then(({ code }) => {
         signingOut = undefined;
         if (code !== 0) throw failure(502, `无法退出 ${name} 登录。`);

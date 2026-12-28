@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { expectFits, signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
-import { qrPath } from '@polyforge/ui/settings/read';
+import { qrPath } from '@polyforge/ui/kit/state';
 
 // The station's device routes are a stand-in; packages/identity/src/devices.ts's own tests cover the rules. /app/pair
 // is where a camera app lands without the Polyforge app.

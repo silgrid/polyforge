@@ -2,8 +2,7 @@
 // session of the same harness. A record without a timestamp of its own is stamped with the receive time. A malformed
 // line is skipped, never an error.
 
-import { type protocol } from '@polyforge/contract/host';
-import { goTrimSpace } from '../parse/gojson.ts';
+import { trimSpace, type protocol } from '@polyforge/contract/host';
 import { agyEventPayload, agyEventType, agyUsageTotal } from '../parse/agy-task.ts';
 import { instantNanos } from '../record-time.ts';
 
@@ -372,7 +371,7 @@ export class ContextReader {
   }
 
   feed(line: string): Context | null {
-    const text = goTrimSpace(line);
+    const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return null;
     let value: unknown;
     try {

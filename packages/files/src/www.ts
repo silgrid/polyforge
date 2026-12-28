@@ -32,15 +32,10 @@ export type WwwOptions = {
   workspaces: () => readonly { path: string }[] | undefined;
 };
 
-type Found = { kind: 'file'; path: string; size: number } | { kind: 'slash' } | { kind: 'missing' };
+/** `shared`: several workspaces' folders have the name. */
+type Found = { kind: 'file'; path: string; size: number } | { kind: 'slash' } | { kind: 'missing' } | { kind: 'shared'; name: string };
 
 export function createWww({ workspaces }: WwwOptions) {
-  /** None when several share the name. */
-  function workspaceNamed(name: string): string | undefined {
-    const hits = (workspaces() ?? []).filter(entry => basename(entry.path) === name);
-    return hits.length === 1 ? hits[0].path : undefined;
-  }
-
   /** Checked against the disk, by the rules above. */
   async function find(pathname: string): Promise<Found> {
     const missing: Found = { kind: 'missing' };
@@ -48,14 +43,15 @@ export function createWww({ workspaces }: WwwOptions) {
     let names: string[];
     try { names = raw.map(part => decodeURIComponent(part)); } catch { return missing; }
     const [name, ...rest] = names;
-    if (!name || !rest.length) return name && names.length === 1 && validName(name) && workspaceNamed(name) ? { kind: 'slash' } : missing;
+    const [workspace, another] = (workspaces() ?? []).filter(entry => basename(entry.path) === name);
+    if (another) return { kind: 'shared', name };
+    if (!workspace || !validName(name)) return missing;
+    if (!rest.length) return { kind: 'slash' };
     const folder = rest.at(-1) === '';
     if (folder) rest.pop();
-    if (!validName(name) || !rest.every(validName)) return missing;
-    const workspace = workspaceNamed(name);
-    if (!workspace) return missing;
+    if (!rest.every(validName)) return missing;
     try {
-      const root = join(await realpath(workspace), 'www');
+      const root = join(await realpath(workspace.path), 'www');
       if (!(await lstat(root)).isDirectory()) return missing;
       let target = await realpath(join(root, ...rest));
       if (!contains(root, target)) return missing;

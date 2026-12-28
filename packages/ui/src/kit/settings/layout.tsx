@@ -1,5 +1,6 @@
 import { createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { placePopover, useDismiss } from '../menu.ts';
 
 /* Styles are in apps/desktop/src/renderer/settings-view.css (.pf-set-*). */
 
@@ -94,87 +95,17 @@ export function HelpTip({ children, controlId, label, className, id: providedId 
     };
   });
 
-  useEffect(() => {
-    if (!visible) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      setOpen(false);
-      setDismissed(true);
-    };
-    const onDown = (event: PointerEvent) => {
-      if (!(event.target instanceof Node)) return;
-      if (trigger.current?.contains(event.target) || popup.current?.contains(event.target)) return;
-      setOpen(false);
-      setDismissed(true);
-    };
-    document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onDown, true);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('pointerdown', onDown, true);
-    };
-  }, [visible]);
+  useDismiss(visible, [trigger, popup], how => {
+    if (how === 'focus') return;
+    setOpen(false);
+    setDismissed(true);
+  });
 
   useLayoutEffect(() => {
-    const box = popup.current;
-    const anchor = button.current;
-    if (!box || !anchor) return;
-    if (!visible) {
-      if (box.matches(':popover-open')) box.hidePopover();
-      return;
-    }
-    if (!box.matches(':popover-open')) box.showPopover();
-    const place = () => {
-      const content = anchor.closest('.pf-settings-content') ?? anchor.closest('.pf-settings');
-      const bounds = content?.getBoundingClientRect();
-      const rect = bounds
-        ? { left: Math.max(0, bounds.left), top: Math.max(0, bounds.top), right: Math.min(window.innerWidth, bounds.right), bottom: Math.min(window.innerHeight, bounds.bottom) }
-        : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
-      const margin = 8;
-      box.style.maxWidth = `${Math.max(0, Math.min(240, rect.right - rect.left - 2 * margin))}px`;
-      box.style.maxHeight = `${Math.max(40, rect.bottom - rect.top - 2 * margin)}px`;
-      box.style.left = '0px';
-      box.style.top = '0px';
-      const measured = box.getBoundingClientRect();
-      const at = anchor.getBoundingClientRect();
-      const gap = 6;
-      const above = at.top - rect.top - margin - gap;
-      const below = rect.bottom - at.bottom - margin - gap;
-      let top: number;
-      if (measured.height <= above) {
-        top = at.top - gap - measured.height;
-      } else if (measured.height <= below) {
-        top = at.bottom + gap;
-      } else if (above >= below) {
-        box.style.maxHeight = `${Math.max(40, above)}px`;
-        top = at.top - gap - box.getBoundingClientRect().height;
-      } else {
-        box.style.maxHeight = `${Math.max(40, below)}px`;
-        top = at.bottom + gap;
-      }
-      const height = box.getBoundingClientRect().height;
-      top = Math.max(rect.top + margin, Math.min(top, rect.bottom - margin - height));
-      const width = box.getBoundingClientRect().width;
-      const left = Math.max(rect.left + margin, Math.min(at.left - 12, rect.right - margin - width));
-      box.style.left = `${Math.round(left)}px`;
-      box.style.top = `${Math.round(top)}px`;
-    };
-    place();
-    const resize = new ResizeObserver(place);
-    resize.observe(anchor);
-    resize.observe(box);
-    const content = anchor.closest('.pf-settings-content');
-    if (content) resize.observe(content);
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      resize.disconnect();
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-      if (box.matches(':popover-open')) box.hidePopover();
-    };
+    const anchor = button.current!;
+    if (visible) return placePopover(popup.current!, anchor, {
+      within: anchor.closest('.pf-settings-content') ?? anchor.closest('.pf-settings'), gap: 6, shift: -12, maxWidth: 240,
+    });
   }, [visible]);
 
   function toggle() {

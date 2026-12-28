@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { homebrewBin, lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
-import { candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, minimumAgyVersion, satisfiesRange,
+import { agyCommandEnv, candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, minimumAgyVersion, satisfiesRange,
   type AgyInstallInput, type AgyInstaller, type AgyInstallResult } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import { object as record } from '@polyforge/contract';
@@ -15,7 +15,6 @@ import { claudeStepEnv } from '@polyforge/contract/host';
 import { redactedDetail as redactedTail } from '@polyforge/kernel';
 export { redactedTail };
 import { messageOf, readCapped, runFile, StepFailure } from '@polyforge/kernel';
-import { agyCommandEnv } from './runtime/proc/env.ts';
 
 // Pi and Claude Code are ordinary npm installs under `$HOME/.local` (on the image's PATH, so the pf daemon finds the
 // same harness). They are the owner's tools on the owner's Node, the `node` and `npm` PATH finds: never the Node the

@@ -9,7 +9,7 @@ cd "$GATE/../.." || exit 2
 gate_plan_validate || exit 2
 if [[ ${1:-} == --list ]]; then gate_quick_items "${@:2}"; exit; fi
 export GATE_BASE=${1:?usage: quick.sh BASE}
-changed=$(git diff --name-only --no-renames "$GATE_BASE" HEAD) || exit 2
+changed=$(git -c core.quotePath=false diff --name-only --no-renames "$GATE_BASE" HEAD) || exit 2
 mapfile -t paths <<< "$changed"
 red=()
 while IFS=$'\t' read -r name cmd; do

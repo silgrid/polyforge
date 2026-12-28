@@ -176,6 +176,8 @@ test('agy permission reads real tool fields and limits read-only Step writes to 
   assert.equal(check('edit', { path: '/outside.txt' }, 'read-only'), 'deny');
   assert.equal(agyPermission({ access: guard, step: { network: 'open', files: 'workspace', deny: ['push'] },
     cwd: '/caps', options: [], unattended: true, toolCall: { kind: 'execute', rawInput: { CommandLine: 'git push' } } }), 'deny');
+  assert.equal(check('edit', { file: '/caps/a.txt', Path: '/outside.txt' }), 'deny');
+  assert.equal(check('edit', { file: '/outside.txt', Path: '/caps/a.txt' }), 'allow');
   const session = (access: Parameters<typeof agyPermission>[0]['access'], rawInput: Record<string, unknown>, kind = 'edit') =>
     agyPermission({ access, cwd: '/caps', options: [], unattended: false, toolCall: { kind, rawInput } });
   assert.equal(session(normalize({ files: 'read-only' }), { Path: '/caps/artifacts/a.txt' }), 'deny');
@@ -197,7 +199,7 @@ test('agy task supervision: init and usage-only updates wait for the model and s
     tr.begin({ kind: 'step_started', step: 'test', spawnN: 1, harness: 'antigravity', thresholds: { silenceMs: 100, toolMs: 1000 } });
     new AgyTaskTranslator(tr).feed(JSON.stringify(frame));
     const end = new Date(now.getTime() + 5000);
-    const snap = tr.snapshot(end);
+    const snap = tr.snapshot();
     assert.equal(snap.waiting, true);
     assert.equal(judgeTask(snap, end)?.cause, 'model_hung');
   }
@@ -208,12 +210,12 @@ test('agy task supervision: init and usage-only updates wait for the model and s
   tl.feed(JSON.stringify({ type: 'init' }));
   now = new Date(100050);
   tl.feed(JSON.stringify({ type: 'step_update', text_delta: 'working' }));
-  const snap = tr.snapshot(now);
+  const snap = tr.snapshot();
   assert.equal(snap.waiting, true);
   assert.equal(judgeTask(snap, now), null);
   now = new Date(now.getTime() + 60);
   tl.feed(JSON.stringify({ type: 'step_update', text_delta: 'still' }));
-  const later = tr.snapshot(now);
+  const later = tr.snapshot();
   assert.equal(judgeTask(later, now), null);
 });
 

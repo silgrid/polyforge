@@ -10,7 +10,8 @@
 
 import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, fedRecord } from './supervise.ts';
-import { goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
+import { trimSpace } from '@polyforge/contract/host';
+import { goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
 
 export type Frame = Record<string, unknown>;
 
@@ -104,7 +105,7 @@ export interface ClaudeRecord {
 
 /** null for a blank line. */
 export function decodeClaude(line: string): ClaudeRecord | null {
-  const text = goTrimSpace(line);
+  const text = trimSpace(line);
   if (text === '') return null;
   let value: unknown;
   try { value = JSON.parse(text); } catch { value = undefined; }
@@ -141,8 +142,8 @@ export function decodeClaude(line: string): ClaudeRecord | null {
       blocks: Array.isArray(message.content) ? claudeBlocks(text, message.content) : [],
     },
     error: {
-      category: goTrimSpace(typeof error === 'string' ? error : errorObject ? str(error.type) : ''),
-      message: goTrimSpace(errorObject ? str(error.message) : ''),
+      category: trimSpace(typeof error === 'string' ? error : errorObject ? str(error.type) : ''),
+      message: trimSpace(errorObject ? str(error.message) : ''),
     },
     errorStatus: int(raw.error_status),
     isError: raw.is_error === true,
@@ -253,7 +254,7 @@ export class ClaudeTranslator implements Translator {
         if (category !== '') {
           const text: string[] = [];
           for (const b of blocks) {
-            if (b.type === 'text' && goTrimSpace(b.text) !== '') text.push(goTrimSpace(b.text));
+            if (b.type === 'text' && trimSpace(b.text) !== '') text.push(trimSpace(b.text));
           }
           this.#lastCategory = category;
           this.#lastText = text.join(' ');
@@ -287,8 +288,8 @@ export class ClaudeTranslator implements Translator {
         }
         // A null entry of `errors` counts as ''.
         const errors = Array.isArray(rec.raw.errors) ? rec.raw.errors.map(item => str(item)) : [];
-        let msg = goTrimSpace(rec.result);
-        if (errors.length > 0) msg = goTrimSpace([msg, ...errors].join(' '));
+        let msg = trimSpace(rec.result);
+        if (errors.length > 0) msg = trimSpace([msg, ...errors].join(' '));
         if (msg === '') msg = this.#lastText;
         let category = this.#lastCategory;
         if (category === '' && rec.subtype !== '' && rec.subtype !== 'success') category = rec.subtype;
@@ -317,13 +318,13 @@ export function claudeCanonicalError(category: string, status: number, terminalR
   if (terminalReason !== '') meta.push(`terminal_reason=${terminalReason}`);
   let out = `claude-code ${phrase}`;
   if (meta.length > 0) out += ` (${meta.join(', ')})`;
-  const m = goTrimSpace(message);
+  const m = trimSpace(message);
   if (m !== '') out += `: ${goTruncateBytes(m, 400)}`;
   return out;
 }
 
 function claudePhrase(category: string, status: number, terminalReason: string, message: string): string {
-  const cat = goTrimSpace(category).toLowerCase();
+  const cat = trimSpace(category).toLowerCase();
   const low = message.toLowerCase();
   if (cat === 'rate_limit' || status === 429) return 'rate limit (429)';
   if (cat === 'overloaded' || cat === 'overloaded_error' || status === 529) return 'overloaded (529)';
@@ -345,5 +346,5 @@ function claudePhrase(category: string, status: number, terminalReason: string, 
 const maxToolArgsBytes = 8 << 10;
 
 export function boundedArgs(raw: string): string {
-  return goTruncateBytes(goTrimSpace(raw), maxToolArgsBytes);
+  return goTruncateBytes(trimSpace(raw), maxToolArgsBytes);
 }

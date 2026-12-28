@@ -1,6 +1,6 @@
 import { applyClaudeStep, compileClaudeStep, compilePiStep, EnvStepAccess, type StepAccess } from './access/index.ts';
 import { claudeIsolationArgs, claudeIsolationSettings, ClaudeStepTools, claudeToolArgs } from './runtime/spawn/claudespawn.ts';
-import { agyCommandEnv, agyManagedEnv, withAgyEnv } from './runtime/proc/env.ts';
+import { withAgyEnv } from '@polyforge/contract';
 import { agyStepEnv, ownerEnv, stepEnv } from './runtime/proc/stepenv.ts';
 import type { StepAgentConfig } from './runtime/spawn/stepagentdir.ts';
 import type { Harness } from './store.ts';
@@ -26,11 +26,10 @@ export type Dispatch = {
 };
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };
 export type LaunchHarness = Harness;
-export { agyCommandEnv, agyManagedEnv };
 
 type TaskPolicy = Pick<Dispatch, 'env' | 'secrets'> & { kind: 'task' };
 const interactiveEnvDenied: Readonly<Record<LaunchHarness, readonly string[]>> = {
-  pi: ['PF_PI_POLICY', 'PF_PI_POLICY_NONCE'],
+  pi: ['PF_PI_POLICY'],
   claude: ['CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE'],
   antigravity: [],
 };

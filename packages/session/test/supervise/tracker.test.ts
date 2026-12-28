@@ -27,24 +27,24 @@ test('TestNewModelActivityClearsStaleLastError', { timeout: 5_000 }, () => {
   const c = new FixClock(unix(1000));
   const tr = newTrackerAt(c, {});
   tr.errorSeen('429 rate limit (retried)');
-  assert.notEqual(tr.snapshot(c.now).lastError, '');
+  assert.notEqual(tr.snapshot().lastError, '');
   tr.waitingModel();
-  assert.equal(tr.snapshot(c.now).lastError, '', 'a new turn clears the stale error');
+  assert.equal(tr.snapshot().lastError, '', 'a new turn clears the stale error');
   tr.errorSeen('again');
   tr.modelOutput('thinking');
-  assert.equal(tr.snapshot(c.now).lastError, '', 'new model output clears the stale error');
+  assert.equal(tr.snapshot().lastError, '', 'new model output clears the stale error');
 });
 
 test('TestClaudeResultReportsContextWindow (Tracker half)', { timeout: 5_000 }, () => {
   const c = new FixClock(unix(1000));
   const tr = newTrackerAt(c, { silenceMs: HOUR, toolMs: HOUR, stepTimeoutMs: HOUR });
-  assert.equal(tr.snapshot(c.now).contextWindows, null);
+  assert.equal(tr.snapshot().contextWindows, null);
   tr.contextWindow('claude-model-x', 200000);
   tr.contextWindow('claude-model-small', 0); // a non-positive report is ignored
   tr.contextWindow('', 5);
-  assert.deepEqual(tr.snapshot(c.now).contextWindows, new Map([['claude-model-x', 200000]]));
+  assert.deepEqual(tr.snapshot().contextWindows, new Map([['claude-model-x', 200000]]));
   tr.contextWindow('claude-model-x', 1000000); // a later result replaces the value
-  assert.deepEqual(tr.snapshot(c.now).contextWindows, new Map([['claude-model-x', 1000000]]));
+  assert.deepEqual(tr.snapshot().contextWindows, new Map([['claude-model-x', 1000000]]));
 });
 
 
@@ -87,7 +87,7 @@ for (const [label, fixture, tool, cadence, records] of [
       }
       feedSignals(tr, l.signals, l.raw);
       feedSignals(twinSink, l.signals, l.raw);
-      if (started === null && tr.snapshot(c.now).tools.length > 0) started = c.now;
+      if (started === null && tr.snapshot().tools.length > 0) started = c.now;
       for (const t of started === null ? [c.now] : [c.now, c.add(cadence - SEC)]) {
         assert.equal(judgeAt(tr, t), null, 'the working sub-agent was judged dead');
         if (judgeAt(twin, t)?.cause === CauseToolHung) twinHung = true;
@@ -136,7 +136,7 @@ test('TestParallelSubagentsAreJudgedEachOnItsOwnSilence', { timeout: 5_000 }, ()
   );
   const tr2 = newTrackerAt(c, { silenceMs: 10 * MIN, toolMs: Y });
   tr2.toolActive('gone');
-  const s = tr2.snapshot(c.now);
+  const s = tr2.snapshot();
   assert.equal(s.workSignals, 1);
   assert.equal(s.tools.length, 0);
 });
@@ -199,7 +199,7 @@ for (const pc of parallelCalls) {
     pc.start(tr);
     c.advance(8 * SEC);
     pc.plainReturns(tr);
-    assert.equal(tr.snapshot(c.now).tools.length, 1, 'the sub-agent call is the one running tool');
+    assert.equal(tr.snapshot().tools.length, 1, 'the sub-agent call is the one running tool');
     for (let i = 0; i < 15; i++) {
       for (const t of [c.now, c.add(MIN - SEC)]) assert.equal(judgeAt(tr, t), null, 'the sub-agent still works');
       c.advance(MIN);
