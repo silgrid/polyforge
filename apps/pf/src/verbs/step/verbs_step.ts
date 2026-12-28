@@ -13,7 +13,7 @@ import { type FlagSet, parseCommandArgs, StringList, subFlags } from '../../kern
 import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
-import { finish, finishRead, memoryHits, noteLine, out, renderMemories } from '../../render/index.ts';
+import { finishRead, memoryHits, noteLine, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
 import { plan, readGit, stationClient } from '@polyforge/execution';
