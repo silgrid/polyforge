@@ -2,11 +2,8 @@ package test
 
 // carries: conformance/tables/run-summary.schema.json, conformance/tables/run-summary.example.json, internal/contracttest/run_summary_schema_contract_test.go
 
-// The run summary is one shape for its writer (the host at session end)
-// and its readers (the metrics tool, the lane analysis): the example
-// validates, every field says where its value comes from, the reason
-// prefix table only names kinds the outcome enum has, and a document off
-// the shape is refused.
+// The run summary is one shape for its writer (the host at session end) and its readers
+// (the metrics tool, the lane analysis).
 
 import (
 	"bytes"
@@ -77,8 +74,7 @@ func TestRunSummaryExampleValidatesAndOffShapeIsRefused(t *testing.T) {
 	}
 }
 
-// Every property, at any depth, carries a description (the field's
-// source) unless a $ref or a one-of names the definition that does.
+// A $ref or a one-of may leave the description to the definition it names.
 func TestRunSummaryEveryFieldNamesItsSource(t *testing.T) {
 	var schema map[string]any
 	if err := json.Unmarshal(runSummaryRead(t, runSummarySchema), &schema); err != nil {

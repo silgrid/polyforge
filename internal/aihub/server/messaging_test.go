@@ -1,9 +1,5 @@
 package server
 
-// messaging_test.go: POST /api/v1/messages/ack, a Bearer route: it is not
-// reachable without a key and moves the caller's own read cursor, forward
-// only; and the AI-drafted mark POST /api/v1/messages takes.
-
 import (
 	"net/http"
 	"reflect"
@@ -43,8 +39,6 @@ func TestMessagingAckRoute(t *testing.T) {
 		t.Fatalf("ack without a key: %d", code)
 	}
 
-	// The ack route moves the read cursor, forward only, and refuses a
-	// sequence past the newest message with CORE-400.
 	if code, raw := e.do(t, "POST", "/api/v1/messages/ack", aliceKey.Plain,
 		api.AckMessage{ConversationID: sent.ConversationID, Seq: sent.Seq + 1}, nil); code != http.StatusBadRequest {
 		t.Fatalf("ack past newest: %d %s", code, raw)
@@ -66,8 +60,6 @@ func TestMessagingAckRoute(t *testing.T) {
 	}
 }
 
-// TestChatAIDrafted: the mark a send carries is stored and every reader
-// gets it back; a message without it grows no key.
 func TestChatAIDrafted(t *testing.T) {
 	e := newSrvEnv(t)
 	p := groupPeers(t, e, "ai-alice", "ai-bob")

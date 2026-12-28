@@ -1,12 +1,5 @@
 package server
 
-// alerts_test.go: the alert records' HTTP face. An admin opens a record
-// once per key (a second open of an open key changes nothing and posts no
-// message), clears it once, and the team message rides the same request;
-// a writer reads the records it may see and the settings, and writes
-// neither; the settings take only a group the writer is in and minutes in
-// range.
-
 import (
 	"net/http"
 	"strings"
@@ -16,7 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// alertGroup creates a group named name by creator (members besides it).
 func alertGroup(t *testing.T, e *srvEnv, key, name string, members ...string) string {
 	t.Helper()
 	var g api.Conversation
@@ -26,7 +18,6 @@ func alertGroup(t *testing.T, e *srvEnv, key, name string, members ...string) st
 	return g.ID
 }
 
-// alertMessages answers the texts of a conversation, oldest first.
 func alertMessages(t *testing.T, e *srvEnv, key, conv string) []string {
 	t.Helper()
 	var page api.MessagePage
@@ -82,7 +73,6 @@ func TestAlertSettingsDefaultsAndWrites(t *testing.T) {
 	if code, raw := e.do(t, "GET", "/api/v1/alerts/settings", writer.key, nil, &again); code != http.StatusOK || again != s {
 		t.Fatalf("read back: %d %s, want %+v", code, raw, s)
 	}
-	// the group's name only to its members
 	outsider := groupPeers(t, e, "al-outsider")[0]
 	var seen api.AlertSettings
 	if code, raw := e.do(t, "GET", "/api/v1/alerts/settings", outsider.key, nil, &seen); code != http.StatusOK || seen.GroupID != mine || seen.GroupName != "" {
@@ -151,7 +141,6 @@ func TestAlertOpenClearOncePerKeyWithTheTeamMessage(t *testing.T) {
 		t.Fatalf("an unknown state: %d %s, want 400", code, raw)
 	}
 
-	// the key opens anew once cleared
 	var reopened api.AlertChange
 	if code, raw := e.do(t, "POST", "/api/v1/alerts", e.key, open, &reopened); code != http.StatusOK || !reopened.Changed || reopened.Alert.ID == first.Alert.ID {
 		t.Fatalf("reopen: %d %s", code, raw)

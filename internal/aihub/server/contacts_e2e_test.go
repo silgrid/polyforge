@@ -1,10 +1,5 @@
 package server
 
-// End-to-end acceptance for the read-only project member face.
-// The HTTP path and the {contacts:[{id,display_name}]} answer are the shape
-// fixed by the plan; the spec only names the face. A pre-implementation tree
-// answers 404 from the mux, so these are assertion-level reds, not build errors.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -44,16 +39,12 @@ func contactNames(t *testing.T, a contactsAnswer) map[string]any {
 	return out
 }
 
-// TestAihubMemberContactsIncludeCaller: only the explicit
-// include_caller=true keeps the caller's own row; the default and any
-// other value still exclude it, and no machine member appears either way.
 func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 	e := newSrvEnv(t)
 	project, err := e.admin.GetProject("alpha")
 	if err != nil {
 		t.Fatalf("project: %v", err)
 	}
-	// Nobody but the caller in the project yet: an empty list, never null.
 	if code, raw, _ := readContacts(t, e, e.key, project.ID, ""); code != http.StatusOK || !strings.Contains(string(raw), `"contacts":[]`) {
 		t.Fatalf("empty project read: %d %s", code, raw)
 	}
@@ -99,8 +90,7 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 			t.Fatalf("%q = %v, want %v", tc.query, got, want)
 		}
 	}
-	// A global admin who is no member reads every human member, by project
-	// name too, and a blank display name stays blank (never the id).
+	// A blank display name stays blank, never the id.
 	admin, err := e.admin.CreateUser("Admin Ada", "ada@example.com", "admin", "human")
 	if err != nil {
 		t.Fatalf("admin: %v", err)
@@ -150,8 +140,6 @@ func TestAihubMemberContactsRefusals(t *testing.T) {
 		t.Fatalf("scoped key: %v", err)
 	}
 
-	// Neither member nor admin: the existing concealed 404, with no member
-	// id, name or count in the refusal.
 	code, raw, _ := readContacts(t, e, outsiderKey.Plain, project.ID, "")
 	if code != http.StatusNotFound {
 		t.Fatalf("non-member read: %d %s", code, raw)
@@ -162,8 +150,6 @@ func TestAihubMemberContactsRefusals(t *testing.T) {
 		}
 	}
 
-	// An admin key scoped to another project is refused by the existing
-	// project-scope rule and learns nothing about alpha's members.
 	code, raw, _ = readContacts(t, e, scopedKey.Plain, project.ID, "")
 	if code != http.StatusForbidden {
 		t.Fatalf("scoped read: %d %s", code, raw)

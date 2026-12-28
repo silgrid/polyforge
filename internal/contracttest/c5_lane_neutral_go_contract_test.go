@@ -1,19 +1,11 @@
 package test
 
-// c5_lane_neutral_go_contract_test.go (workflow contract 1): integrate is a
-// lane like any other, so the code that runs lanes and stores work items
-// names it nowhere. The scan includes "integrat" in any case mix, in an identifier, a string
-// literal or a comment alike — a comment naming the lane is the first
-// step back to special-casing it. Test files are out of scope (a test may
-// load the shipped lane set, integrate among it, as its fixture), and so
-// is testdata.
+// integrate is a lane like any other, so the code that runs lanes and stores work items
+// names it nowhere, comments included: a comment naming it is the first step back to
+// special-casing it. Test files and testdata are not scanned.
 //
-// The exceptions are c5IntegratAllowed: per file, the lines that may still
-// mention the term — each line mentioning it must match one of its file's
-// patterns, each pattern with the reason — so a new mention elsewhere in an
-// exempt file is red like any other. The list is data: a pattern no line
-// matches any more is red too, naming the entry to delete, so the list
-// only shrinks.
+// A pattern of c5IntegratAllowed no line matches any more is red too, so the list only
+// shrinks.
 
 import (
 	"io/fs"
@@ -26,7 +18,6 @@ import (
 	"testing"
 )
 
-// c5IntegratRoots are the trees scanned, relative to the repository root.
 var c5IntegratRoots = []string{
 	"apps/station/src",
 	"packages/session/src",
@@ -41,14 +32,11 @@ var c5IntegratRoots = []string{
 	"internal/aihub",
 }
 
-// c5Allowed is one exempt line shape of a file: a line mentioning the term
-// may when it matches Line (a regular expression), for Why.
+// c5Allowed exempts a file's lines that match Line, for Why.
 type c5Allowed struct {
 	Line, Why string
 }
 
-// c5IntegratAllowed are the lines that may still mention the term, per
-// file (see the file comment).
 var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/execution/src/step/keyedfile.ts": {
 		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},

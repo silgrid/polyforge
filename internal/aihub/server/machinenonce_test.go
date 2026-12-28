@@ -1,12 +1,5 @@
 package server
 
-// machinenonce_test.go: the X-PF-Nonce form of the machine signature over
-// real HTTP, on the heartbeat and on a signedMachine route: two
-// byte-identical requests in one second both pass with their own nonces,
-// the same nonce again is AUTH-401, a malformed nonce is AUTH-401, and the
-// five-line form a host older than its AIHub signs (no X-PF-Nonce) is
-// still accepted and still refused on a same-second repeat.
-
 import (
 	"bytes"
 	"crypto/ed25519"
@@ -29,8 +22,8 @@ func TestNonceSignedSameSecondRequestsBothAccepted(t *testing.T) {
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-nonce", pub, priv)
 
-	// A whole-second timestamp shared by every request below: a restart
-	// inside one second resends exactly these bytes.
+	// One timestamp for every request below: a restart inside one second resends
+	// exactly these bytes.
 	ts := time.Now().Unix()
 	beat := map[string]any{"machine_id": "m-nonce", "live_wi_ids": []string{"wi-n"}}
 	n1, n2 := machinesign.NewNonce(), machinesign.NewNonce()
@@ -93,9 +86,7 @@ func TestFiveLineSignatureStillAcceptedAndReplayChecked(t *testing.T) {
 	}
 }
 
-// sendSignature posts body to path with the given five-line signature
-// spelled as given, so a test can resend one signature in another
-// spelling.
+// sendSignature sends the five-line signature spelled as given.
 func (e *srvEnv) sendSignature(t *testing.T, path, machineID string, ts int64, body any, sig string) (int, []byte) {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -120,9 +111,7 @@ func (e *srvEnv) sendSignature(t *testing.T, path, machineID string, ts int64, b
 	return resp.StatusCode, out
 }
 
-// The five-line form is checked by its signature: the same signature in
-// another hex spelling (upper case, surrounding space) is the same
-// signature and a replay, on the heartbeat and on a signedMachine route.
+// Another hex spelling (upper case, surrounding space) is the same signature.
 func TestFiveLineSignatureReplayIgnoresHexSpelling(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)

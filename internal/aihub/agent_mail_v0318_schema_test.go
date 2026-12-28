@@ -1,12 +1,5 @@
 package aihub
 
-// agent_mail_v0318_schema_test.go — the agent mail window (deploy/sql)
-// through the built-in AIHub's executor: a store from before it migrates
-// with `pf aihub migrate`, a second run finds nothing to do, and a store
-// that records the version is refused as aihub-schema-newer by a pf that
-// does not embed it — the signal a host rollback reads before it restores
-// the snapshot taken before the upgrade.
-
 import (
 	"slices"
 	"strings"

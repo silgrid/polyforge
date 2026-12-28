@@ -63,7 +63,6 @@ func TestLoadConf(t *testing.T) {
 	if c.Section == nil || c.Key == nil {
 		t.Fatal("section and key must load")
 	}
-	// No conf declares nothing.
 	c, err = LoadConf(t.TempDir())
 	if err != nil || len(c.Docs) != 0 {
 		t.Fatalf("missing conf: %+v %v", c, err)
@@ -103,12 +102,10 @@ func TestComposeIsTheHeadThenEveryFragmentByteForByte(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("compose:\n%q\nwant\n%q", got, want)
 	}
-	// A file no conf line declares composes as itself.
 	root2 := fixture(t, map[string]string{"docs/other.md": "x\n"})
 	if got, err := Compose(root2, "docs/other.md"); err != nil || string(got) != "x\n" {
 		t.Fatalf("undeclared doc: %q %v", got, err)
 	}
-	// No fragment directory: the head alone.
 	root3 := fixture(t, map[string]string{ConfPath: fixtureConf, "docs/notes.md": head})
 	if got, err := Compose(root3, "docs/notes.md"); err != nil || string(got) != head {
 		t.Fatalf("no fragments: %q %v", got, err)
@@ -161,7 +158,6 @@ func TestAssembleAppendsThenDeletesTheFragments(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "docs/notes.d")); !os.IsNotExist(err) {
 		t.Fatalf("the emptied fragment directory must be gone: %v", err)
 	}
-	// Again: nothing to do, nothing changes.
 	done, err = Assemble(root, c)
 	if err != nil || len(done) != 0 || read(t, root, "docs/notes.md") != string(want) {
 		t.Fatalf("second assemble: %v %v", done, err)
@@ -195,7 +191,6 @@ func TestAdoptMovesTheSectionsPastTheReleaseIntoFragments(t *testing.T) {
 	if got := read(t, root, "docs/notes.d/7.md"); got != "\n## v1.0.1, b first (proj#7)\n\n## v1.0.1, b (proj#7)\nbody b\n" {
 		t.Fatalf("7.md %q", got)
 	}
-	// Nothing past the release: nothing moves.
 	if moved, err := Adopt(root, c, c.Docs[0], []byte(released)); err != nil || len(moved) != 0 {
 		t.Fatalf("second adopt: %v %v", moved, err)
 	}
@@ -262,8 +257,6 @@ func TestLatestTag(t *testing.T) {
 	}
 }
 
-// TestReleaseOrderFollowsTheSharedVectors: the release order LatestTag uses
-// is the one conformance/tables/release-versions.json pins for every runtime.
 func TestReleaseOrderFollowsTheSharedVectors(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "conformance", "tables", "release-versions.json"))
 	if err != nil {

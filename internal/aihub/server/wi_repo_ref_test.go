@@ -1,10 +1,5 @@
 package server
 
-// The §4.6 repo inventory on the HTTP surface: a create carrying the
-// removed base array is refused with CORE-400 and persists nothing; a PATCH
-// of the frozen inventory is refused IMMUTABLE. The refused entries are
-// core/inventory_test.go's.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -13,8 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// refuseShape asserts the typed refusal envelope: HTTP 400, CORE-400,
-// machine-readable reason.
 func refuseShape(t *testing.T, code int, raw []byte, reason string) {
 	t.Helper()
 	if code != http.StatusBadRequest {
@@ -33,7 +26,6 @@ func refuseShape(t *testing.T, code int, raw []byte, reason string) {
 	}
 }
 
-// nothingPersisted asserts project alpha holds no work items at all.
 func nothingPersisted(t *testing.T, e *srvEnv) {
 	t.Helper()
 	var list struct {

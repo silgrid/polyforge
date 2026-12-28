@@ -14,13 +14,9 @@ import (
 	"github.com/silgrid/polyforge/internal/testenv"
 )
 
-// TestMain isolates HOME/XDG/POLYFORGE_* so no test can touch the real install.
 func TestMain(m *testing.M) { testenv.Main(m) }
 
-// TestRegisteredFlagsCarryNoHTTPBoundKnobs: the flag set
-// is exactly the six production flags — nothing can change the HTTP
-// server's header deadline, idle timeout or header size, which are
-// constants in internal/aihub/server.
+// The HTTP server's bounds are constants: no flag may change them.
 func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
 	fs := flag.NewFlagSet("aihub", flag.ContinueOnError)
 	DefineFlags(fs)
@@ -33,9 +29,6 @@ func TestRegisteredFlagsCarryNoHTTPBoundKnobs(t *testing.T) {
 	}
 }
 
-// TestBackupKeepBelowOneIsAUsageError: --backup-keep defaults to 3, and
-// a count below one (no snapshot kept, not even the newest) is refused
-// exit 2 before the data dir is locked or anything is created.
 func TestBackupKeepBelowOneIsAUsageError(t *testing.T) {
 	fs := flag.NewFlagSet("aihub", flag.ContinueOnError)
 	fl := DefineFlags(fs)
@@ -54,10 +47,6 @@ func TestBackupKeepBelowOneIsAUsageError(t *testing.T) {
 	}
 }
 
-// TestBootstrapAdminKeyFile pins repo review 2026-10-16 V-10: a fresh
-// install writes the bootstrap key to <data-dir>/bootstrap-admin.key
-// (0600) and the key authenticates; an already-seeded database writes
-// nothing.
 func TestBootstrapAdminKeyFile(t *testing.T) {
 	dir := t.TempDir()
 	db, err := core.Open(dir)

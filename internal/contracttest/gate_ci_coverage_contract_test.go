@@ -2,16 +2,8 @@
 
 package test
 
-// gate_ci_coverage_contract_test.go: the local gate (tools/gate/) holds
-// every check; the GitHub CI runs none of them.
-//
-//   - .github/workflows/pf-ci.yml: one job, gate-verify, which runs the
-//     signed-result check and no test, only on pushes to main;
-//   - .polyforge/verify-scope.conf: the full tier is the gate wrapper, and
-//     the gate runs the Go units, the acceptance harness and the
-//     fragments-composed check.
-//
-// Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestGate' -count=1
+// The local gate (tools/gate/) holds every check; the GitHub CI runs none of them, only
+// the signed-result check.
 
 import (
 	"os"
@@ -24,7 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// gateItems: groups.tsv's items, "G.name" → command.
+// gateItems answers groups.tsv's items, "G.name" → command.
 func gateItems(t *testing.T, root string) map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(root, "tools", "gate", "groups.tsv"))
@@ -46,7 +38,7 @@ func gateItems(t *testing.T, root string) map[string]string {
 
 var gateLibScript = regexp.MustCompile(`tools/gate/lib/[A-Za-z0-9_.-]+\.sh`)
 
-// gateRuns: the item's command and the text of the tools/gate/lib scripts it runs.
+// gateRuns answers the item's command and the text of the tools/gate/lib scripts it runs.
 func gateRuns(t *testing.T, root, cmd string) string {
 	t.Helper()
 	text := cmd

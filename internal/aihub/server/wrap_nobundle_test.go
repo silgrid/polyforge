@@ -1,10 +1,5 @@
 package server
 
-// wrap_nobundle_test.go — POST /api/v1/work-items/{id}/wrap: the terminal
-// verdict on a work item with no bundle. queued/paused/blocked becomes
-// wrapped (failed with "fail") with closed_at and a work_item_closed
-// event; execution tickets, held work items and terminal ones are refused.
-
 import (
 	"encoding/json"
 	"strings"
@@ -29,8 +24,7 @@ func createPlainWI(t *testing.T, e *srvEnv, key, goal string) string {
 	return wi.ID
 }
 
-// closedEvents answers the work_item_closed events of id: payload plus
-// the actor under "_actor".
+// closedEvents puts the event's actor under "_actor".
 func closedEvents(t *testing.T, e *srvEnv, id string) []map[string]any {
 	t.Helper()
 	rows, err := e.db.Query(`SELECT actor, payload FROM wi_events
@@ -84,8 +78,6 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+pausedWI+"/wrap", e.key, nil, nil); code != 409 {
 		t.Fatalf("wrap paused: %d %s", code, raw)
 	}
-	// parked, ready and needs_owner registration tickets close too; the body
-	// is optional
 	for _, st := range []string{api.StatusParked, api.StatusReady, api.StatusNeedsOwner} {
 		x := createPlainWI(t, e, e.key, "parked "+st)
 		if _, err := e.db.Exec(`UPDATE work_items SET status=?1 WHERE id=?2`, st, x); err != nil {
@@ -99,8 +91,7 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		}
 	}
 
-	// the failed verdict is gone: asking for it is refused, the work item
-	// untouched (never closed done in its place)
+	// the removed failed verdict is refused, never closed done in its place
 	f := createPlainWI(t, e, e.key, "decision dropped as wrong")
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+f+"/wrap", e.key,
 		map[string]any{"fail": true}, nil); code != 400 {
@@ -110,7 +101,6 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		t.Fatalf("a refused wrap closed it: %v", ev)
 	}
 
-	// already terminal: wrapped again, or canceled
 	code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/wrap", e.key, map[string]any{}, nil)
 	if c, reason := errEnvelope(t, raw); code != 410 || c != api.ErrCoreGone || reason != "TERMINAL_STATE" {
 		t.Fatalf("re-wrap: %d %s", code, raw)
@@ -138,7 +128,6 @@ func TestHubWrapRefusesExecutionAndHeldWorkItems(t *testing.T) {
 		t.Fatalf("wrap of an execution ticket: %d %s", code, raw)
 	}
 
-	// a session holds it (running)
 	held := createExecWIOverHTTP(t, e, "running ticket")
 	if code, raw, _ := sessClaim(t, e, held, strings.Repeat("h", 32), "k-held"); code != 200 {
 		t.Fatalf("claim: %d %s", code, raw)
@@ -159,8 +148,6 @@ func TestHubWrapRefusesExecutionAndHeldWorkItems(t *testing.T) {
 	}
 }
 
-// TestHubWrapEpicWaitsForChildren: an epic (a ticket with children) wraps
-// only once every child is terminal.
 func TestHubWrapEpicWaitsForChildren(t *testing.T) {
 	e := newSrvEnv(t)
 	epic := createPlainWI(t, e, e.key, "epic")

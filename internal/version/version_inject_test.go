@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// TestLdflagsInjection pins the release plumbing itself: building cmd/aihub
-// with -ldflags "-X .../internal/version.Version=<tag>" must stamp the
-// tag into the binary, and `aihub --version` must print exactly it. This
-// is the ldflags -X injection `make release` and `make dev-build` perform.
 func TestLdflagsInjection(t *testing.T) {
 	if testing.Short() {
 		t.Skip("build+exec integration test")

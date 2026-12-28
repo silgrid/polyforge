@@ -1,24 +1,9 @@
 package test
 
-// docs_drift_contract_test.go: the documentation drift checks. They
-// read only repository files; the pf surface they compare against is
-// the TS pf's, read from its sources:
-//
-//   - the verbs: the rows of apps/pf/src/kernel/command.ts (the
-//     table `pf help` prints), plus help;
-//   - the flags: the global flag set of apps/pf/src/kernel/run.ts
-//     and every flag a CLI or domain verb defines (`.string('x'`, `.bool('x'`,
-//     …) or matches as a literal ('--x'), plus the AIHub entry's own Go
-//     flag registrations (internal/aihub, `pf aihub` hands its arguments
-//     to it) — the Go check's package-wide literal allowance, made over
-//     the TS tree;
-//   - StatusJob's fields: the contract type
-//     (packages/contract/src/contract/cli.ts);
-//   - the extensions index: command.ts's extensionPoints.
-//
-// The page bars themselves are unchanged: every `pf <verb>` and `--flag` a
-// page names in a code span or fenced block exists, every relative link
-// resolves, the doc set covers every top-level docs page.
+// The documentation drift checks compare each page with the pf surface read from the TS
+// sources: the verb table and global flags in apps/pf/src/kernel, the flags the verbs
+// define or match, and the AIHub entry's own Go flags, as `pf aihub` hands its arguments
+// to it.
 
 import (
 	"fmt"
@@ -34,22 +19,17 @@ import (
 var (
 	guidePfRe   = regexp.MustCompile(`\bpf ([a-z][a-z-]*)`)
 	guideFlagRe = regexp.MustCompile(`(?:^|[\s\[(|"'=])(--[a-z][a-z-]*)`)
-	// guideSpanRe is one single-backtick code span on a non-fence line
-	// (the guide's authoring rule: commands never sit in bare prose).
+	// guideSpanRe: the guide's authoring rule keeps commands out of bare prose.
 	guideSpanRe = regexp.MustCompile("`([^`\n]+)`")
-	// guideInlineRe is an inline or image markdown link's target
-	// ([text](target), ![alt](target)); a title after the target is
-	// ignored (the capture stops at whitespace).
+	// guideInlineRe captures an inline or image link's target; the capture stops at
+	// whitespace, so a title is left out.
 	guideInlineRe = regexp.MustCompile(`!?\[[^\]]*\]\(\s*<?([^)\s>]*)`)
-	// guideRefDefRe is a reference-definition link's target
-	// (^  [label]: target).
+	// guideRefDefRe captures a reference definition's target.
 	guideRefDefRe = regexp.MustCompile(`(?m)^[ \t]{0,3}\[[^\]]+\]:[ \t]*<?([^>\s]+)`)
 )
 
-// guideScanned answers the guide's scanned text, one entry per scanned
-// line, each carrying its 1-based guide line number: fenced-block lines
-// whole, code spans per span. That is where the guide names commands
-// (its format contract); prose like "the pf binary" names no verb.
+// guideScanned answers the fenced lines and code spans, where the guide names commands,
+// each with its 1-based line number.
 func guideScanned(body string) [][2]string {
 	var out [][2]string
 	inFence := false
@@ -69,13 +49,8 @@ func guideScanned(body string) [][2]string {
 	return out
 }
 
-// guideVisible answers the guide's link-visible text: the whole
-// body, line structure preserved (only line contents are blanked,
-// never a newline), with fenced-block lines and single-backtick code
-// spans blanked. That is the prose a markdown renderer sees — where
-// links live; a '](' inside a fence or a code span is literal text,
-// not a link. Preserving the line structure keeps every offset's line
-// number the guide's own (guideLine).
+// guideVisible blanks fences and code spans, where a '](' is literal text and no link.
+// It keeps the line structure, so an offset still names the guide's own line.
 func guideVisible(body string) string {
 	lines := strings.Split(body, "\n")
 	inFence := false
@@ -94,17 +69,13 @@ func guideVisible(body string) string {
 	return strings.Join(lines, "\n")
 }
 
-// guideLine answers the 1-based line number of an offset into a text
-// whose line structure matches the guide's (guideVisible preserves
-// it, so a visible-body offset names the guide's own line).
+// guideLine answers the 1-based line of an offset into guideVisible's text.
 func guideLine(text string, offset int) int {
 	return 1 + strings.Count(text[:offset], "\n")
 }
 
-// guideSlug answers a GitHub-style heading slug: lowercase, word
-// characters and hyphens kept, spaces to hyphens, other punctuation
-// dropped. The guide's headings are ASCII words and hyphens (its own
-// authoring rule), so the ASCII walk is exact.
+// guideSlug answers a GitHub-style heading slug; the guide's headings are ASCII, so the
+// ASCII walk is exact.
 func guideSlug(heading string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(heading)) {
@@ -118,7 +89,6 @@ func guideSlug(heading string) string {
 	return b.String()
 }
 
-// pfCLISrc is the TS pf CLI's source tree.
 const pfCLISrc = "apps/pf/src"
 
 var (
@@ -130,11 +100,8 @@ var (
 	pfGlobalDefRe = regexp.MustCompile(`gfs\.\w+\('([a-z][a-z0-9-]*)'`)
 )
 
-// docDriftSets answers the known-surface sets every documented page's
-// drift check compares against (see the file comment). verbFlags stays
-// empty: the TS verbs build their flag sets when they run, so the
-// per-verb allowance is the package-wide one (pkg), as the Go check's
-// sub-action literal scan already allowed.
+// docDriftSets leaves verbFlags empty: the TS verbs build their flag sets when they run,
+// so a flag any verb defines (pkg) is allowed for all.
 func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFlags map[string]map[string]bool) {
 	t.Helper()
 	root := v1Root(t)
@@ -179,7 +146,6 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 		}
 		return nil
 	}
-	// Domain packages also own verb implementations and their flags.
 	verbs, err := filepath.Glob(filepath.Join(root, "packages", "*", "src", "verbs"))
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +159,7 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 			t.Fatalf("scan %s: %v", dir, err)
 		}
 	}
-	// `pf aihub` hands its arguments to the AIHub binary: its flags (the
-	// server's and the local store subcommands') are pf aihub's
+	// `pf aihub` hands its arguments to the AIHub binary, so these are its flags
 	aihubSrcs, err := filepath.Glob(filepath.Join(root, "internal", "aihub", "*.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -217,28 +182,10 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 	return knownVerbs, global, pkg, map[string]map[string]bool{}
 }
 
-// docDriftCheck checks one documented page's body against the pf
-// surface — the core of TestUserGuideNoDrift and TestDocsSetNoDrift
-// (docs_drift_test.go), so the doc set and the guide meet the same bar:
-//
-//   - every `pf <verb>` the page names in a code span or fenced block
-//     is a verb of the CLI (docDriftSets' registry);
-//   - every `--flag` inside a `pf <verb>` segment (to the next `pf `
-//     start or a shell boundary |;#, skill_flags_test.go's
-//     segmentation) is known to the CLI: the global flag set, the
-//     flag a CLI or domain verb defines or matches (docDriftSets), or one
-//     of the AIHub entry's own flags;
-//   - every markdown link target — inline, image or reference
-//     definition — resolves: absolute URLs are skipped, a same-file
-//     #anchor must slug-match one of the page's own #-headings, and a
-//     path target (its #fragment stripped) must exist under the page's
-//     own directory (dir). Cross-file
-//     fragments are not checked: path existence is the bar.
-//
-// name is the page's repo-relative path (error messages carry it).
-// Sub-action names (the word after file, ops, watch, result) are
-// intentionally not checked: the spec's bar is verbs and flags, and no
-// sub-action registry exists as data — they are switch arms.
+// docDriftCheck requires that every `pf <verb>` and `--flag` in a code span or fence is
+// known, and that every relative link resolves: a same-file #anchor to one of the page's
+// headings, a path under dir. Cross-file fragments are not checked, and neither are
+// sub-action names, which exist only as switch arms.
 func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedFlags, checkedLinks, skippedLinks int, bad []string) {
 	t.Helper()
 	knownVerbs, global, pkg, verbFlags := docDriftSets(t)
@@ -258,8 +205,7 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 				end = locs[i+1][0]
 			}
 			seg := line[loc[1]:end]
-			// stop at a shell boundary: anything after |, ; or # belongs
-			// to another word (another command, a slug, a comment).
+			// stop at a shell boundary: what follows |, ; or # is another word
 			if j := strings.IndexAny(seg, "|;#"); j >= 0 && !strings.Contains(seg[:j], "[") {
 				seg = seg[:j]
 			}
@@ -274,9 +220,7 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 		}
 	}
 
-	// The page's own #-headings, as slugs, for same-file anchors.
-	// Fenced lines are skipped: a `#` line inside a fence is shell text,
-	// not a heading.
+	// A `#` line inside a fence is shell text, not a heading.
 	anchors := map[string]bool{}
 	inFence := false
 	for _, line := range strings.Split(body, "\n") {
@@ -291,14 +235,9 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 			anchors[guideSlug(strings.TrimSpace(strings.TrimLeft(h, "#")))] = true
 		}
 	}
-	// Links are scanned over the whole visible body, not per line: a
-	// link whose [text] wraps onto the next line is still one link, and
-	// its line number comes from its offset (guideLine).
+	// Links are scanned over the whole body: one whose [text] wraps onto the next line
+	// is still one link.
 	visible := guideVisible(body)
-	// checkTarget verifies one relative target: a same-file #anchor
-	// must slug-match one of the page's own headings; a path target
-	// (its #fragment stripped) must resolve under the page's dir.
-	// Absolute URLs never reach here (the callers skip them).
 	checkTarget := func(where, target string) {
 		if strings.HasPrefix(target, "#") {
 			if !anchors[guideSlug(target[1:])] {
@@ -333,21 +272,14 @@ func docDriftCheck(t *testing.T, name, dir, body string) (checkedVerbs, checkedF
 		}
 		checkTarget(name+":"+strconv.Itoa(guideLine(visible, m[0]))+" (reference definition)", target)
 	}
-	// The links guard is exact, not a floor: every '](' a renderer
-	// sees outside fences and code spans is one inline or image link,
-	// and the scan must have examined exactly that many (checked, or
-	// skipped as an absolute URL). A link shape the regex missed fails
-	// here instead of passing vacuously.
+	// Exact, not a floor: a link shape the regex missed fails here instead of passing
+	// vacuously.
 	if n := strings.Count(visible, "]("); n != checkedLinks+skippedLinks {
 		bad = append(bad, fmt.Sprintf("%s carries %d '](' link shapes outside fences and code spans, but the scan examined %d (%d checked, %d skipped as absolute URLs) — the scan lost links", name, n, checkedLinks+skippedLinks, checkedLinks, skippedLinks))
 	}
 	return checkedVerbsN, checkedFlagsN, checkedLinks, skippedLinks, bad
 }
 
-// TestUserGuideNoDrift is the drift check over docs/user-guide.md:
-// every pf verb and flag the guide names exists in the real surface and
-// every link resolves (docDriftCheck; the sanity floors below guard
-// the scan against losing its subject).
 func TestUserGuideNoDrift(t *testing.T) {
 	root := v1Root(t)
 	raw, err := os.ReadFile(filepath.Join(root, "docs", "user-guide.md"))
@@ -355,9 +287,7 @@ func TestUserGuideNoDrift(t *testing.T) {
 		t.Fatalf("docs/user-guide.md is the drift check's subject and the repo must carry it: %v", err)
 	}
 	checkedVerbs, checkedFlags, _, _, bad := docDriftCheck(t, "docs/user-guide.md", filepath.Join(root, "docs"), string(raw))
-	// Sanity floor: a scan that lost its subject (a broken extraction)
-	// would pass vacuously — the counts guard it, the same way
-	// skill_flags_test.go's `checked < 20` does.
+	// A scan that lost its subject would pass vacuously.
 	if checkedVerbs < 10 {
 		t.Errorf("only %d pf commands scanned in docs/user-guide.md — the scan lost its subject", checkedVerbs)
 	}
@@ -369,10 +299,6 @@ func TestUserGuideNoDrift(t *testing.T) {
 	}
 }
 
-// docsSetPages is the explicit page list: every page of the doc set
-// in docs/ (the plan's names, the spec's
-// destinations). A page renamed or added without this list noticing is
-// a finding here waiting to happen — add it to the list.
 var docsSetPages = []string{
 	"docs/concepts.md",
 	"docs/install.md",
@@ -389,10 +315,6 @@ var docsSetPages = []string{
 	"docs/reference/release.md",
 }
 
-// TestDocsSetNoDrift: every page of the doc set exists, is non-empty,
-// is English-only, names only real pf verbs and flags, and carries
-// only resolving links (docDriftCheck — the same bar the user guide
-// meets).
 func TestDocsSetNoDrift(t *testing.T) {
 	root := v1Root(t)
 	for _, p := range docsSetPages {
@@ -405,7 +327,6 @@ func TestDocsSetNoDrift(t *testing.T) {
 				t.Fatalf("%s is empty: a documentation page is a document, not a placeholder", p)
 			}
 			body := string(raw)
-			// English-only (the w241 guide's assertion pattern).
 			nonASCII, total := 0, 0
 			for _, r := range body {
 				total++
@@ -416,7 +337,6 @@ func TestDocsSetNoDrift(t *testing.T) {
 			if nonASCII*4 > total {
 				t.Fatalf("%s is English-only (no bilingual pages); %d of %d runes are non-ASCII", p, nonASCII, total)
 			}
-			// verbs, flags, links — the same check the guide meets.
 			dir := filepath.Dir(filepath.Join(root, p))
 			_, _, _, _, bad := docDriftCheck(t, p, dir, body)
 			if len(bad) > 0 {
@@ -426,13 +346,6 @@ func TestDocsSetNoDrift(t *testing.T) {
 	}
 }
 
-// TestGettingStartedRejectsDocumentationDrift: the mainline page
-// meets the same drift bar as every other doc-set page. The delivered page
-// passes; a planted revision naming a pf verb the CLI does not have fails
-// naming the drifted verb, and one carrying a relative link that resolves to
-// no file fails naming the dead link. docDriftCheck is the one
-// implementation (TestDocsSetNoDrift runs it over the real page), so no
-// throwaway tree copy is needed here.
 func TestGettingStartedRejectsDocumentationDrift(t *testing.T) {
 	dir := filepath.Join(v1Root(t), "docs")
 	real, err := os.ReadFile(filepath.Join(dir, "getting-started.md"))
@@ -453,11 +366,6 @@ func TestGettingStartedRejectsDocumentationDrift(t *testing.T) {
 	}
 }
 
-// TestDocsSetCoversEveryDocsGuide: the
-// drift check's subject set is a promise about the real tree — every
-// top-level docs/*.md page is a page of the doc set, or one of the
-// exclusions that carries its own check. It reads the directory, not any
-// source text, so a new top-level page that nothing registers is red here.
 func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 	dir := filepath.Join(v1Root(t), "docs")
 	entries, err := os.ReadDir(dir)
@@ -468,10 +376,8 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 	for _, p := range docsSetPages {
 		listed[p] = true
 	}
-	// Pages deliberately outside the doc set: the append-only upgrade
-	// history (its frozen prefix pinned by TestDocSetUpgradeAppendOnly), the Chinese
-	// routing page (not an English page) and the user guide (its own drift
-	// check, TestUserGuideNoDrift).
+	// The upgrade history is pinned by TestDocSetUpgradeAppendOnly, zh.md is not an
+	// English page and the user guide has its own drift check.
 	excluded := map[string]bool{
 		"docs/upgrade.md":    true,
 		"docs/zh.md":         true,
@@ -492,8 +398,6 @@ func TestDocsSetCoversEveryDocsGuide(t *testing.T) {
 	}
 }
 
-// extendingSubsections answers the `### ` headings of docs/extending.md
-// (the extension-point index page), in order.
 func extendingSubsections(t *testing.T) []string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), "docs", "extending.md"))
@@ -509,11 +413,6 @@ func extendingSubsections(t *testing.T) []string {
 	return subs
 }
 
-// TestHelpExtensionsIndexesTheExtendingSubsections: `pf
-// help extensions` — command.ts's extensionPoints and printExtensions —
-// indexes every docs/extending.md subsection once, in order, names the
-// memory policy key, and points at the daily-use guide. The [summarize]
-// keys and their subsection are gone: nine items.
 func TestHelpExtensionsIndexesTheExtendingSubsections(t *testing.T) {
 	src := w68Raw(t, pfCLISrc+"/kernel/command.ts")
 	block := regexp.MustCompile(`(?s)const extensionPoints: readonly \[string, string\]\[\] = \[(.*?)\n\];`).FindStringSubmatch(src)

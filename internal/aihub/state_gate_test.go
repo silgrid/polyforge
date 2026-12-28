@@ -10,12 +10,7 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// A store without schema.json starts only once the state-model window
-// (stateModelVersion) is in:
-// no database yet and a current one pass, one rolled back below the window
-// is
-// refused aihub-schema-pending naming the version; a store with
-// schema.json is schemaGate's alone.
+// A store with schema.json is schemaGate's alone.
 func TestSharedStoreGateNeedsTheStateModel(t *testing.T) {
 	dir := t.TempDir()
 	if err := sharedStoreGate(dir); err != nil {

@@ -73,7 +73,7 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		}
 	}
 
-	// PATCH before the first claim: pin, rename (the pin goes), unpin; never an earlier release's source
+	// an earlier release's source is never written
 	_, _, wi := create("develop", nil)
 	patch := func(fields map[string]any) (int, []byte, api.WorkItem) {
 		var out api.WorkItem
@@ -137,7 +137,6 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		t.Fatalf("takeover changed the frozen pin: %+v", got.LanePin)
 	}
 
-	// a work item claimed first without a pin is never backfilled later
 	_, _, late := create("demo", nil)
 	if code, body := claim(late.ID, "s-late-1", nil); code != http.StatusOK {
 		t.Fatalf("claim: %d %s", code, body)

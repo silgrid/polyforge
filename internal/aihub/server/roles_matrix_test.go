@@ -1,8 +1,7 @@
 package server
 
-// roles_matrix_test.go — every caller against every work-item door, one
-// expected answer per cell, read from conformance/tables/wi-roles.json so
-// the documented matrix and the hub cannot drift apart.
+// Every caller against every work-item door, read from conformance/tables/wi-roles.json
+// so the documented matrix and the hub cannot drift apart.
 
 import (
 	"encoding/json"
@@ -50,7 +49,6 @@ func loadRolesTable(t *testing.T) rolesTable {
 	return tab
 }
 
-// rolesVerdict reads an HTTP answer as the table's word.
 func rolesVerdict(code int) string {
 	switch {
 	case code >= 200 && code < 300:
@@ -63,7 +61,6 @@ func rolesVerdict(code int) string {
 	return fmt.Sprintf("HTTP %d", code)
 }
 
-// rolesErrVerdict reads a gate's error as the table's word.
 func rolesErrVerdict(err error) string {
 	if err == nil {
 		return "allow"
@@ -81,9 +78,8 @@ func rolesErrVerdict(err error) string {
 	return err.Error()
 }
 
-// The transition doors are judged on the grant itself, and every row also
-// over POST /work-items/{id}/transition: an answer and an approval leave
-// needs_owner, a prep move leaves draft.
+// The transition doors are judged on the grant itself and over the route: an answer
+// and an approval leave needs_owner, a prep move leaves draft.
 var rolesGateDoors = map[string]struct {
 	from    string
 	approve bool
@@ -144,8 +140,8 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 		keys[c], ids[c] = k.Plain, u.ID
 	}
 
-	// creatorOf is whose ticket a caller acts on: the ex-reporter acts on
-	// its own, everyone else on the reporter's.
+	// creatorOf is whose ticket a caller acts on: the ex-reporter's own, else the
+	// reporter's.
 	creatorOf := func(caller string) string {
 		if caller == "ex_reporter" {
 			return keys["ex_reporter"]
@@ -166,13 +162,10 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 		return wi.ID
 	}
 
-	// Every fixture first, so the ex-reporter still files its own tickets.
 	type cellFix struct{ wi string }
 	fix := map[string]cellFix{}
 	for _, d := range tab.Doors {
 		if _, gate := rolesGateDoors[d.Door]; gate {
-			// the answer and prep rows also run over the route: an answer
-			// leaves needs_owner, a prep move leaves draft
 			for _, c := range tab.Callers {
 				name := fmt.Sprintf("roles %s %s", d.Door, c)
 				switch d.Door {
@@ -269,8 +262,7 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	}
 }
 
-// TestTransitionGateRecordsTheBasis: the gate names what the caller's
-// right rests on, so a reader of the event never re-derives a role.
+// A reader of the event must never re-derive a role.
 func TestTransitionGateRecordsTheBasis(t *testing.T) {
 	for _, c := range []struct {
 		caller, from string
@@ -292,9 +284,6 @@ func TestTransitionGateRecordsTheBasis(t *testing.T) {
 	}
 }
 
-// TestTransitionRecordsTheApprovalAndItsBasis: the status_changed event of a
-// prep move names what the caller's right rested on, and an approval says
-// so; a writer's approval on a PATCH's transition is refused like the door's.
 func TestTransitionRecordsTheApprovalAndItsBasis(t *testing.T) {
 	e := newSrvEnv(t)
 	_, repKey := memberUser(t, e, "basis-reporter", "writer")

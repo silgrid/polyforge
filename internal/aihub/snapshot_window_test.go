@@ -1,18 +1,7 @@
 package aihub
 
-// snapshot_window_test.go: between restore's
-// two renames (D → Q, D.restore → D) the data dir D does not exist.
-//
-//   - an opener of D (the server, `pf aihub init`) that comes while D is
-//     gone — a restore killed between the renames, or one running beside
-//     it (`pf supervise --with-aihub` relaunching a crash-looping hub, a
-//     user's own `pf aihub`) — never creates a store at D: it is refused
-//     aihub-restore-interrupted and the same restore command finishes;
-//   - an opener racing a live restore (one that already holds D's
-//     service.lock) never lands between the renames: the restore
-//     completes and D is the snapshot's data;
-//   - the swap lock on D's parent holds an opener back until the
-//     restore's renames are done.
+// Between restore's two renames (D → Q, D.restore → D) the data dir D does not exist: no
+// opener may land there and create a store.
 
 import (
 	"os"
@@ -55,12 +44,9 @@ func TestAihubRestoreWindow(t *testing.T) {
 	})
 
 	t.Run("an opener racing a live restore never lands between the renames", func(t *testing.T) {
-		// The opener starts once the restore is live — it holds D's
-		// service.lock, which it takes before it builds D.restore.partial.
-		// An opener that holds service.lock at the instant restore starts is
-		// a live server, and restore refuses it CORE-508 by design ("refused
-		// beside a live server's lock", snapshot_test.go); that is no window
-		// case, so the opener does not race restore's first lock.
+		// The opener starts once the restore holds D's service.lock, which it takes
+		// before it builds D.restore.partial: an opener holding that lock first is a
+		// live server, which restore refuses by design.
 		live := func(w *restoreWorld) bool {
 			for _, p := range []string{w.dir + restoreSuffix + ".partial", w.dir + restoreSuffix} {
 				if ok, _ := exists(p); ok {

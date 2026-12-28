@@ -1,10 +1,7 @@
 package server
 
-// notes_test.go — the run-note doors: a note is written and marked only by
-// a signed request of the machine holding the session (an unsigned one is
-// refused before anything is written); the list narrows to the caller's
-// projects; nobody concludes a note (the resolve door is gone, a create's
-// resolves_note is an unknown field it ignores).
+// Nobody concludes a note: the resolve door is gone, and a create's resolves_note is
+// an unknown field it ignores.
 
 import (
 	"encoding/json"
@@ -40,8 +37,8 @@ func TestNoteDoorsWriteMarkList(t *testing.T) {
 	if err := json.Unmarshal(raw, &n); err != nil || n.State != "open" || n.MachineID != "m_notes" {
 		t.Fatalf("stored: %v %s", err, raw)
 	}
-	// a host's retry carries a fresh nonce, so it signs new bytes even
-	// within the same second
+	// a host's retry carries a fresh nonce, so it signs new bytes even within the
+	// same second
 	if code, raw := e.doSignedNonce(t, "POST", path, e.key, "m_notes", priv, 0, machinesign.NewNonce(), note); code != 200 || !strings.Contains(string(raw), n.ID) {
 		t.Fatalf("the same dedup again: %d %s", code, raw)
 	}

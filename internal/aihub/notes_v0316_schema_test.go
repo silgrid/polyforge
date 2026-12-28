@@ -1,14 +1,5 @@
 package aihub
 
-// notes_v0316_schema_test.go — the run notes without a
-// person's conclusion window (deploy/sql) through the built-in AIHub's
-// executor: a store with
-// the run notes table already in migrates with `pf aihub migrate`, and a
-// store that
-// records the version is refused as aihub-schema-newer by a pf that does
-// not embed it — the signal a host rollback reads before it
-// restores the snapshot taken before the upgrade.
-
 import (
 	"slices"
 	"strings"

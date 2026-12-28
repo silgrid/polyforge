@@ -1,13 +1,7 @@
 package server
 
-// session_machine_test.go — over HTTP: claim and session-attach record the
-// machine id the caller names. Another operator's machine is refused
-// AUTH-403 with no state change (admins follow the same rule); a machine
-// not registered yet is recorded by its name, and until its first heartbeat
-// a progress query gets the CORE-410 missing-holder answer.
-//
-// The file is self-contained against the pre-change tree, so the
-// external oracle can run it red on the base and green on the branch.
+// A machine not registered yet is recorded by its name; until its first heartbeat a
+// progress query answers CORE-410.
 
 import (
 	"strings"
@@ -16,8 +10,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w74mSeedMachine inserts a machines row owned by operatorID ("" =
-// NULL operator), the fixture the ownership rule reads.
+// w74mSeedMachine: operatorID "" = a NULL operator.
 func w74mSeedMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	t.Helper()
 	var op any
@@ -30,8 +23,6 @@ func w74mSeedMachine(t *testing.T, e *srvEnv, machine, operatorID string) {
 	}
 }
 
-// w74mRow reads the session columns of a work item straight from the
-// store.
 func w74mRow(t *testing.T, e *srvEnv, wiID string) (status, hash, machine string) {
 	t.Helper()
 	if err := e.db.QueryRow(`SELECT status, COALESCE(session_hash,''), COALESCE(session_machine,'')
@@ -47,8 +38,6 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	callerID, callerKey := memberUser(t, e, "w74m-caller", "writer")
 	w74mSeedMachine(t, e, "m-w74m-own", ownerID)
 
-	// Another operator's machine on claim: AUTH-403, the work item
-	// stays queued with no session and no event.
 	wi := createExecWIOverHTTP(t, e, "w74m foreign claim")
 	events := wiaEventCount(t, e, wi)
 	code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi+"/claim", callerKey,
@@ -65,14 +54,12 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	if got := wiaEventCount(t, e, wi); got != events {
 		t.Fatalf("rejected claim wrote events: %d -> %d", events, got)
 	}
-	// An admin names another operator's machine: the same refusal.
 	code, raw = e.do(t, "POST", "/api/v1/work-items/"+wi+"/claim", e.key,
 		map[string]string{"session_id": strings.Repeat("88", 16), "machine_id": "m-w74m-own"}, nil)
 	if code != 403 || errCodeOf(raw) != api.ErrAuthForbidden {
 		t.Fatalf("admin foreign-machine claim: %d %s", code, raw)
 	}
 
-	// A caller-owned machine is recorded, and so is one not registered yet.
 	w74mSeedMachine(t, e, "m-w74m-mine", callerID)
 	var resp struct {
 		Claim struct {
@@ -96,16 +83,12 @@ func TestClaimAndAttachMachineOwnershipOverHTTP(t *testing.T) {
 	if _, _, machine := w74mRow(t, e, unknown); machine != "m-w74m-nobody" {
 		t.Fatalf("unknown-machine claim stored %q, want m-w74m-nobody", machine)
 	}
-	// A progress query before that machine registers: the CORE-410
-	// missing-holder answer.
 	priv, _ := signedMachineFor(t, e, "m-w74m-caller", callerID)
 	if code, body := signedPost(t, e, callerKey, "m-w74m-caller", priv,
 		"/api/v1/work-items/"+unknown+"/progress-query", api.ProgressQuery{WorkItem: unknown}); code != 410 || errCodeOf(body) != api.ErrCoreGone {
 		t.Fatalf("progress query of an unregistered holder: %d %s, want 410 %s", code, body, api.ErrCoreGone)
 	}
 
-	// Attach: another operator's machine is refused with the paused WI
-	// untouched; an unknown machine is recorded by its name.
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+unknown+"/session-end", callerKey,
 		map[string]any{"session_id": secret, "status": "paused", "clean_pause": false}, nil); code != 200 {
 		t.Fatalf("pause: %d %s", code, raw)

@@ -38,7 +38,6 @@ func TestRegistryServesAStoredLaneVersionReadOnly(t *testing.T) {
 	}
 	request("GET", catalog, "", nil, nil, 401)
 
-	// No publishing or choosing a version for a project.
 	request("POST", versions, e.key, map[string]any{"files": map[string]string{"LANE.md": "lane"}}, nil, 404, 405)
 	request("PUT", "/api/v1/projects/alpha/workflow-installs/demo", e.key, map[string]int{"version": 1}, nil, 404, 405)
 }

@@ -1,11 +1,5 @@
 package aihub
 
-// message_images_v0319_schema_test.go — the chat images window (deploy/sql)
-// through the built-in AIHub's executor: a store from before it migrates
-// with `pf aihub migrate` once, and a store that records the version is
-// refused as aihub-schema-newer by a pf that does not embed it — the signal
-// a host rollback reads before it restores the snapshot.
-
 import (
 	"slices"
 	"strings"

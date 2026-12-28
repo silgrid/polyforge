@@ -1,11 +1,8 @@
 package server
 
-// pf295_ready_items_test.go (QUEUE-LOAD): the ready queue's
-// ?view=items answer — the one a host's auto-pull asks for every few
-// seconds. It carries only the executable segment, each row without the
-// ticket's content and attrs but with the content_facts the drain checks
-// read, and echoes the view; a request without the parameter (an older
-// host, `pf doctor`, `pf queue --ready`) keeps the three-segment answer.
+// ?view=items is what a host's auto-pull asks for every few seconds. A request without
+// the parameter (`pf doctor`, `pf queue --ready`, an older host) keeps the
+// three-segment answer.
 
 import (
 	"encoding/json"
@@ -17,7 +14,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// pf295Keys answers an object's keys, sorted.
 func pf295Keys(m map[string]json.RawMessage) string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -40,7 +36,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 	running := w286CreateWI(t, e, map[string]any{"goal": "running", "bundle_name": "develop", "content": big})
 	fleetClaim(t, e, runnerKey, running, "m-pf295")
 
-	// The default answer: three segments, full rows (the regression pin).
 	var full map[string]json.RawMessage
 	if code, raw := e.do(t, "GET", "/api/v1/projects/alpha/ready-queue", e.key, nil, &full); code != http.StatusOK {
 		t.Fatalf("default ready-queue: %d %s", code, raw)
@@ -54,7 +49,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 	if len(fullItems) != 2 || len(fullRunning) != 1 {
 		t.Fatalf("default answer: %d items, %d running: %s", len(fullItems), len(fullRunning), full["items"])
 	}
-	// The running row carries the session block.
 	_, _, fp, _ := wibSession(t, e, running)
 	if row := fullRunning[0]; string(row["id"]) != `"`+running+`"` || fp == "" || string(row["session_fingerprint"]) != `"`+fp+`"` ||
 		string(row["session_machine"]) != `"m-pf295"` || string(row["clean_pause"]) == "true" {
@@ -69,7 +63,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 		}
 	}
 
-	// The items view: one segment, the same rows less content and attrs, plus content_facts and the claim fields, the view echoed.
 	var slim map[string]json.RawMessage
 	code, raw := e.do(t, "GET", "/api/v1/projects/alpha/ready-queue?view=items", e.key, nil, &slim)
 	if code != http.StatusOK {
@@ -111,8 +104,7 @@ func TestReadyQueueItemsView(t *testing.T) {
 		if facts != api.ContentFactsOf(contents[id]) {
 			t.Fatalf("row %s content_facts = %+v, want %+v", id, facts, api.ContentFactsOf(contents[id]))
 		}
-		// every other field is the default row's, byte for byte (the landing-lock
-		// projection is stamped at read time: its state is compared)
+		// the landing-lock projection is stamped at read time: only its state is compared
 		for k, v := range fullItems[i] {
 			if k == "content" || k == "attrs" {
 				continue
@@ -132,8 +124,7 @@ func TestReadyQueueItemsView(t *testing.T) {
 				t.Fatalf("row %s field %s = %s, the default answer's %s", id, k, row[k], v)
 			}
 		}
-		// plus content_facts, the claim fields (waited_by, required_capabilities; claim_for only when set)
-		// and the analysis facts (components, foundational)
+		// claim_for is there only when set
 		if len(row) != len(fullItems[i])+5 {
 			t.Fatalf("row %s keys %s, the default row's %s plus content_facts, waited_by, required_capabilities, components and foundational", id, pf295Keys(row), pf295Keys(fullItems[i]))
 		}
@@ -154,8 +145,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 	}
 }
 
-// TestReadyQueueViewRefusals: an unknown view is CORE-400; the read
-// gate is the default answer's for every view (an outsider's 403/404 alike).
 func TestReadyQueueViewRefusals(t *testing.T) {
 	e := newSrvEnv(t)
 	for _, v := range []string{"summary", "ITEMS", "items,running"} {

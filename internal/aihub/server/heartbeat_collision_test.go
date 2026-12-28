@@ -1,12 +1,6 @@
 package server
 
-// heartbeat_collision_test.go — over real HTTP: the
-// machine-id collision refusal stays the typed AUTH-403, still says the
-// machine is registered to another operator and suggests a different
-// --machine-id, but names neither the operator's id nor the display
-// name; the admin machine inventory still maps the machine to its
-// operator. Self-contained against the pre-change tree for the external
-// oracle (red on the base, green on the branch).
+// The refusal names neither the operator's id nor the display name.
 
 import (
 	"net/http"
@@ -45,7 +39,6 @@ func TestHeartbeatCollisionNamesNoOperator(t *testing.T) {
 		t.Fatalf("collision changed operator_id to %q", got)
 	}
 
-	// The admin machine inventory still maps the machine to its operator.
 	var list machinesResp
 	if code, raw := e.do(t, "GET", "/api/v1/machines", e.key, nil, &list); code != http.StatusOK {
 		t.Fatalf("machines inventory: %d %s", code, raw)

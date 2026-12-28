@@ -1,10 +1,5 @@
 package server
 
-// runsummaries_list_test.go: GET /api/v1/run-summaries reads one lane's
-// summaries newest first across the projects the caller reads (or one of
-// them), within a window of session ends, a page at a time; every row
-// carries its work item's slug and project and the summary as stored.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -108,7 +103,6 @@ func TestRunSummariesListOneLaneNewestFirstAcrossReadableProjects(t *testing.T) 
 		t.Fatalf("the next page: %v next %q", got, second.NextCursor)
 	}
 
-	// A member of alpha only reads alpha's rows, and beta is unknown to it.
 	viewer, err := e.admin.CreateUser("Vera", "vera@example.com", "writer", "human")
 	if err != nil {
 		t.Fatal(err)

@@ -1,15 +1,10 @@
 package server
 
-// Regression tests for the audit items B5 / B11 / B12:
-// memory search honors project=, non-member memory
-// reads answer 404, and dependency reads surface DB errors as 5xx.
-
 import (
 	"net/http"
 	"testing"
 )
 
-// projectIDOfName resolves a project name to its id via the DB.
 func projectIDOfName(t *testing.T, e *srvEnv, name string) string {
 	t.Helper()
 	var id string
@@ -19,9 +14,7 @@ func projectIDOfName(t *testing.T, e *srvEnv, name string) string {
 	return id
 }
 
-// B11: a non-member reading a memory must get 404, not 403 — the object
-// must not be revealed to exist. Before the fix memReadAllowed answered
-// MEM-403 for non-members.
+// A 403 would reveal that the memory exists.
 func TestReproB11NonMemberMemoryReadIs404(t *testing.T) {
 	e := newSrvEnv(t)
 
@@ -35,7 +28,6 @@ func TestReproB11NonMemberMemoryReadIs404(t *testing.T) {
 		t.Fatalf("create memory: %d %s", code, raw)
 	}
 
-	// A writer with no membership in alpha.
 	outsider, _ := e.admin.CreateUser("stranger", "stranger@example.com", "writer", "human")
 	okeyIssued, _ := e.admin.CreateAPIKey(outsider.ID, "o", "")
 
@@ -45,8 +37,7 @@ func TestReproB11NonMemberMemoryReadIs404(t *testing.T) {
 	}
 }
 
-// B12: a database error while resolving a work item's dependencies must
-// surface as a typed 5xx error, not an empty 200 list.
+// Never an empty 200 list.
 func TestReproB12DepsDBErrorReturns5xx(t *testing.T) {
 	e := newSrvEnv(t)
 
@@ -61,12 +52,10 @@ func TestReproB12DepsDBErrorReturns5xx(t *testing.T) {
 		t.Fatalf("create WI: no id in %s", raw)
 	}
 
-	// Sanity: the healthy deps view answers 200.
 	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id+"/dependencies", e.key, nil, nil); code != http.StatusOK {
 		t.Fatalf("healthy deps: %d %s", code, raw)
 	}
 
-	// Break exactly the dependency query: drop the table it reads.
 	if _, err := e.db.Exec(`DROP TABLE wi_dependencies`); err != nil {
 		t.Fatalf("drop wi_dependencies: %v", err)
 	}

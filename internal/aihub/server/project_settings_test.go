@@ -1,8 +1,5 @@
 package server
 
-// project_settings_test.go: project settings over HTTP — GET carries them,
-// the list omits settings, and PUT enforces expected_rev and the PATCH gate.
-
 import (
 	"encoding/json"
 	"net/http"
