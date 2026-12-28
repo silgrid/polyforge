@@ -280,7 +280,7 @@ function StreamSection({ input }: { input: DebugInput }) {
   </Section>;
 }
 
-/** Against the 30 s after which the page reconnects, a mark at each 10 s heartbeat. */
+/** Since the last frame: a full bar is 30 s, with a mark at each 10 s. */
 function Freshness({ ageMs }: { ageMs: number }) {
   const fraction = Math.min(1, ageMs / 30_000);
   return <span className="debug-fresh" data-tone={ageMs >= 20_000 ? 'warning' : undefined} aria-hidden="true">
