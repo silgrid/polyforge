@@ -1,6 +1,5 @@
-import { cli, decode } from '@polyforge/contract/host';
+import { cli, decode, go } from '@polyforge/contract/host';
 import type { RawJSON } from '@polyforge/execution';
-import { itemList } from '../render/management.ts';
 import { displayName } from './wi.ts';
 
 export function text(raw: Uint8Array | null | undefined): string {
@@ -23,8 +22,10 @@ export function replyFields(source: string): Record<string, unknown> {
   return { ...doc };
 }
 
+const itemList = go.struct<{ items?: cli.WIView[] | null }>('cli.itemList', () => [go.field('items', go.slice(cli.WIView))]);
+
 export function workItems(source: string): cli.WIView[] {
-  return decode(itemList(cli.WIView), source)?.items ?? [];
+  return decode(itemList, source)?.items ?? [];
 }
 
 /** null when raw is not a JSON object. */

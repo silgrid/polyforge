@@ -146,13 +146,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   verb.setup(fs);
   let pos: string[];
   try {
-    const tail = args.slice(1);
-    // A bare --events follows the bus; --events N still limits a snapshot.
-    if (cmd.name === 'watch') {
-      const at = tail.indexOf('--events');
-      if (at >= 0 && !/^-?\d+$/.test(tail[at + 1] ?? '')) tail[at] = '--events=stream';
-    }
-    pos = parseCommandArgs(fs, tail);
+    pos = parseCommandArgs(fs, args.slice(1));
   } catch {
     return 2;
   }

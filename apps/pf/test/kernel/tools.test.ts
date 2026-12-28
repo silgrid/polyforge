@@ -116,7 +116,7 @@ test('host drain and watch use aggregate status; resume and cancel route to the 
   const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
   const pause = await runPf(['pause', '--host'], env);
   assert.match(pause.stdout, /still draining/);
-  for (const cmd of [['watch', '--host'], ['resume', '--host'], ['resume', 'w'], ['cancel', 'w'], ['watch', '--events', '--topics', 'host', '--since', 'e:3', '--once']]) {
+  for (const cmd of [['watch', '--host'], ['resume', '--host'], ['resume', 'w'], ['cancel', 'w'], ['watch', '--bus', '--topics', 'host', '--since', 'e:3', '--once']]) {
     const r = await runPf(['--json', ...cmd], env);
     assert.equal(r.code, 0, r.stderr);
   }
@@ -149,11 +149,41 @@ test('event watch advances the reset cursor before the next poll and reports sta
     { body: '[{"reset":true,"snapshot":{},"epoch":"epoch","seq":4}]' });
   t.after(() => st.close());
   const env = { PF_DAEMON_SOCKET: st.socket };
-  const r = await runPf(['watch', '--events'], env);
+  const r = await runPf(['watch', '--bus'], env);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /offline/);
   assert.deepEqual(JSON.parse(r.stdout), { reset: true, snapshot: {}, epoch: 'epoch', seq: 4 });
   assert.equal(st.seen.length, 2);
   assert.equal((await runPf(['watch', '--host'], { ...env, ...step })).code, 1);
   assert.equal(st.seen.length, 2);
+});
+
+test('watch --bus reads the event bus; --events needs a number', async t => {
+  const events = Array.from({ length: 12 }, (_, i) => ({ seq: i + 1, at: '', kind: `k${i + 1}` }));
+  const st = await fakeStation(r => ({ body: r.path.startsWith('/events') ? '[{"epoch":"e","seq":4}]' : JSON.stringify({ work_item: '12', events }) }));
+  t.after(() => st.close());
+  const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
+  const bus = await runPf(['watch', '--bus', '--once'], env);
+  assert.deepEqual([bus.code, bus.stdout, bus.stderr], [0, '{"epoch":"e","seq":4}\n', '']);
+  assert.deepEqual(st.seen.map(r => r.path), ['/events?topics=host&wait=25s']);
+
+  const shown = async (...argv: string[]) => {
+    const r = await runPf(['watch', '12', ...argv], env);
+    assert.equal(r.code, 0, r.stderr);
+    return r.stdout.match(/ {2}#\d+/g)?.map(line => Number(line.trim().slice(1)));
+  };
+  assert.deepEqual(await shown('--events', '5'), [8, 9, 10, 11, 12]);
+  assert.deepEqual(await shown('--once'), [5, 6, 7, 8, 9, 10, 11, 12]);
+
+  const asked = st.seen.length;
+  for (const argv of [['--events'], ['--events', '--once'], ['12', '--once', '--events']]) {
+    const r = await runPf(['watch', ...argv], env);
+    assert.equal(r.code, 2, argv.join(' '));
+    assert.match(r.stderr, /-events/);
+  }
+  const lone = await runPf(['watch', '--topics', 'host', '--once'], env);
+  assert.deepEqual([lone.code, lone.stderr], [1, 'pf: watch: --topics and --since require --bus\n']);
+  const ticket = await runPf(['watch', '12', '--bus', '--once'], env);
+  assert.deepEqual([ticket.code, ticket.stderr], [1, 'pf: watch: host and event watch take no work item\n']);
+  assert.equal(st.seen.length, asked, 'a refused command asks the station nothing');
 });

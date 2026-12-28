@@ -23,7 +23,7 @@ export const TranscriptMaxMaxChars = 65536;
 
 export const watch: Verb = {
   usage:
-    'pf watch --host | pf watch --events [--topics <list>] [--since epoch:seq] [--once]\n' +
+    'pf watch --host | pf watch --bus [--topics <list>] [--since epoch:seq] [--once]\n' +
     'pf watch <wi> --once [--json] [--after N] [--events N] [--artifact <relpath>]\n' +
     '       pf watch <wi> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--limit N] [--max-chars N] [--json]\n' +
     "                                                      (a step agent's conversation, from the capsule on this machine)",
@@ -31,9 +31,10 @@ export const watch: Verb = {
     fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, latest events, run notes)');
     fs.int('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
     fs.bool('host', false, 'host admission and job status');
-    fs.string('events', '8', 'follow the event bus, or limit snapshot events with a number');
-    fs.string('topics', '', 'comma-separated topics');
-    fs.string('since', '', 'cursor epoch:seq');
+    fs.int('events', 8, '--once: how many of the latest events to show');
+    fs.bool('bus', false, 'follow the event bus (with --once: read one batch and exit)');
+    fs.string('topics', '', '--bus: comma-separated topics');
+    fs.string('since', '', '--bus: cursor epoch:seq');
     fs.string('artifact', '', '--once: read a capsule artifacts/<relpath> file (local holder or signed remote relay)');
     fs.bool('transcript', false, "read a step agent's conversation (messages, tool calls and results) from the work item's capsule on this machine");
     fs.string('step', '', "--transcript: the step (default: the latest dispatch's)");
@@ -44,8 +45,8 @@ export const watch: Verb = {
   },
   async run(cli, fs, args) {
     transcriptFlagsValid(fs);
-    const follow = fs.text('events') === 'stream';
-    if (!follow && (fs.changed('topics') || fs.changed('since'))) throw new Error('watch: --topics and --since require --events');
+    const follow = fs.on('bus');
+    if (!follow && (fs.changed('topics') || fs.changed('since'))) throw new Error('watch: --topics and --since require --bus');
     if (fs.on('host') || follow) {
       if (cli.task || cli.step) throw new PfError('DAEMON-403', 'host and event watch are not available to dispatched agents');
       if (args.length || fs.on('transcript') || fs.text('artifact')) throw new Error('watch: host and event watch take no work item');
@@ -99,7 +100,7 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
     out(cli, marshal(protocol.WatchSnapshot, snap));
     return;
   }
-  cli.stdout.write(formatOnce(snap, cli.now(), Number(BigInt(fs.text('events')))));
+  cli.stdout.write(formatOnce(snap, cli.now(), fs.number('events')));
   // The notes live on the work item's AIHub, not in the station's snapshot: a failure to read them is a line, not an error.
   let notes: api.RunNotesList | undefined;
   let failure = '';

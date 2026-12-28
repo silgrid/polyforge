@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { go } from '@polyforge/contract/host';
-import { emit, finish, finishAs, finishOrRaw, memoryHits, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
+import { decode, go } from '@polyforge/contract/host';
+import { emit, finish, finishRead, memoryHits, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
 import { Sink } from '../helpers.ts';
 
 test('render: renderMemories reproduces the Go memory table (two goldens)', { timeout: 10_000 }, () => {
@@ -40,8 +40,9 @@ test('render: --json hands the raw body through (a newline added when missing); 
   assert.equal(j.stdout.text(), '{ "z":1,  "a" :2 }\n[]\n');
   const h = { json: false, stdout: new Sink() };
   const T = go.struct<{ a?: number }>('t', () => [go.field('a', go.int)]);
-  finishAs(h, raw, T, (v) => h.stdout.write(`a=${v.a}\n`));
-  finishAs(h, Buffer.from('not json'), T, () => assert.fail('a body that does not decode renders nothing'));
-  finishOrRaw(h, Buffer.from('[1]'), T, () => true);
+  const read = (source: string) => decode(T, source);
+  finishRead(h, raw, read, (v) => h.stdout.write(`a=${v.a}\n`));
+  finishRead(h, Buffer.from('not json'), read, () => assert.fail('a body that does not decode renders nothing'));
+  finishRead(h, Buffer.from('[1]'), read, () => true, true);
   assert.equal(h.stdout.text(), 'a=2\n[\n  1\n]\n');
 });

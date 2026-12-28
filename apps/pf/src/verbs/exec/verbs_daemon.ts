@@ -250,11 +250,10 @@ export const wrapVerb: Verb = {
     if (args.length !== 1) throw new Error('wrap: expected exactly one work item id');
     const id = args[0]!;
     cli.bindRef(id);
-    const reason = 'wrap';
     const note = fs.text('note');
     let raw: RawJSON;
     try {
-      raw = await d.wrap(await cli.engine(), id, reason);
+      raw = await d.wrap(await cli.engine(), id);
     } catch (err) {
       const ae = asPfError(err);
       // no station here, or no local job: the work item may be a ticket with no bundle, or one parked on another host
@@ -273,7 +272,7 @@ export const wrapVerb: Verb = {
     if (stringField(objectOf(raw), 'outcome') === 'session_closed') {
       finishLine(cli, raw, `wrapped ${closeName(raw, id)}: the session claim closed — wrapping, its open run notes marked, done\n`);
     } else {
-      finishLine(cli, raw, `${reason} requested for ${closeName(raw, id)}\n`);
+      finishLine(cli, raw, `wrap requested for ${closeName(raw, id)}\n`);
     }
     if (note !== '') cli.stderr.write('note not recorded: --note is kept only when aihub closes the work item; this wrap went through the daemon\n');
   },
