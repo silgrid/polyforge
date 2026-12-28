@@ -410,7 +410,8 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 ### 10.4 主机侧（`subagent-types.ts`，路由在 `apps/station/src/faces/settings.ts`，鉴权同其他设置路由）
 
 - `GET /api/settings/subagents` 的快照多一个 `types`：`{dir, truncated, items: [{file, name, valid, errors[], fields, harnesses?: {pi?, claude?:
-  {label, model}}}], builtins, reserved, tools: {pi, claude}, thinking}`。
+  {label, model}}}], builtins: {pi, claude}, reserved, tools: {pi, claude}, thinking}`。`builtins` 每项是 `{name, description}`，用途是中文；
+  Claude Code 的是固定清单（`claude.native.test.ts` 拿真的 Claude Code 核对）。
 - `POST /api/settings/subagents/types`：`{action:'save', type:{name, description, prompt, model, piTools|null, claudeTools|null, piModel?, piThinking?,
   claudeModel?, isolation?}, previous?}`（`previous` = 改名前的名字）或 `{action:'delete', name}`；回完整快照 + `saved`/`deleted`。
   校验失败 400 `{error, fields: {<字段>: 中文原因}}`；同名已存在 409；删除不存在 404；主机不能写 HOME 409。

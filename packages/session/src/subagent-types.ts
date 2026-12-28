@@ -14,6 +14,18 @@ import { writeFileAtomic } from '@polyforge/settings';
 
 const PIECE = { pi: 'Pi', claude: 'Claude Code' } as const;
 
+const PI_BUILTIN_USES: Record<string, string> = {
+  'general-purpose': '通用：读写文件、跑命令，做多步的活',
+  explore: '只读：在代码里找东西，回一份摘要',
+};
+const CLAUDE_BUILTINS = [
+  { name: 'general-purpose', description: '通用：查资料、找代码，做多步的活' },
+  { name: 'Explore', description: '只读：快速找到代码在哪里' },
+  { name: 'Plan', description: '想实现方案：列步骤、关键文件和取舍' },
+  { name: 'claude', description: '没有更合适的类型时用它' },
+  { name: 'statusline-setup', description: '设置 Claude Code 的状态栏' },
+];
+
 export interface TypesListing { dir: string; files: AgentFile[]; truncated: boolean }
 
 export function readTypes(dataRoot: string): TypesListing {
@@ -71,7 +83,7 @@ export function typesSnapshot(listing: TypesListing, pi: SubagentModel | null, c
     truncated: listing.truncated,
     tools: { pi: [...PI_AGENT_TOOLS], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob', 'WebFetch', 'WebSearch'] },
     thinking: [...PI_THINKING_LEVELS],
-    builtins: [...BUILTIN_PROFILES.values()].map(profile => ({ name: profile.name, description: profile.description })),
+    builtins: { pi: [...BUILTIN_PROFILES.keys()].map(name => ({ name, description: PI_BUILTIN_USES[name] })), claude: CLAUDE_BUILTINS },
     reserved: [...RESERVED_TYPE_NAMES],
     items: listing.files.map(entry => ({
       file: join(listing.dir, entry.file),

@@ -1,14 +1,16 @@
 // carries: packages/session/src/adapters/*.ts packages/session/src/pi-extensions/* packages/session/src/store.ts
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { allowAll, presets, claudeRewindPoint, listClaudeForkEntries, type Access, type Runtime } from '@polyforge/session/host';
+import { allowAll, presets, claudeRewindPoint, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude } from './adapters.ts';
 import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
@@ -236,4 +238,21 @@ test('Claude CLI: a timer is reported as its turn ends, comes back with the sess
   await runtime.prompt('drop');
   await s.settled(from);
   assert.deepEqual(timers(from), [{ ...made, status: 'completed' }]);
+});
+
+test('Claude CLI: the built-in subagent types it reports are the ones the settings page lists', realClaude, async t => {
+  const { cwd, home } = await claudeHome(t, 'http://127.0.0.1:9');
+  const child = spawn('claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence'],
+    { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+  later(t, () => child.kill('SIGKILL'));
+  child.stdin.write(`${JSON.stringify({ type: 'control_request', request_id: 'types', request: { subtype: 'initialize' } })}\n`);
+  let names: string[] = [];
+  for await (const line of createInterface({ input: child.stdout })) {
+    const message = JSON.parse(line);
+    if (message.type !== 'control_response') continue;
+    names = message.response.response.agents.map((agent: { name: string }) => agent.name);
+    break;
+  }
+  const listed = typesSnapshot(readTypes(home), null, () => ({ kind: 'native' })).builtins.claude;
+  assert.deepEqual(names.sort(), listed.map(item => item.name).sort());
 });
