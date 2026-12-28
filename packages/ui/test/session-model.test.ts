@@ -1,7 +1,7 @@
-// carries: packages/ui/src/kit/model-label.ts, packages/contract/src/wire/client/wire.ts
+// carries: packages/ui/src/models/model-label.ts, packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claudeModelName, modelDisplay } from '@polyforge/ui/kit/state';
+import { claudeModelName, modelDisplay } from '../src/models/model-label.ts';
 import { agentEvent, backgroundTask, historyNotice, message } from '@polyforge/contract';
 
 test('a reply keeps the model and provider that wrote it; a prompt has none, and odd values are dropped', () => {

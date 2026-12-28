@@ -1,7 +1,7 @@
 import { ConfigProvider } from './ConfigSections.tsx';
 import { clientApp } from '../client-workstations.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { StepStrip, stepUsesSession } from '@polyforge/ui';
+import { StepStrip, stepUsesSession } from '@polyforge/ui/workflow';
 import { WorkspaceAddPage } from '@polyforge/ui/workspace';
 import { ButlerHandbook } from '@polyforge/ui/execution';
 import { SettingsView } from '../SettingsView.tsx';

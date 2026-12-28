@@ -16,8 +16,9 @@ import { SettingsButler } from '@polyforge/ui/execution';
 import { errorText } from '@polyforge/contract';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostAdvanced } from '../pages/ConfigSections.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import { Button, Empty, HostTimeoutRows, Icon, ObjectPage, ScopeTag, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
+import type { SettingsProps } from '@polyforge/ui/models';
 
 const { settings: copy, dialog: dialogCopy, menu, err, localHost } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
@@ -31,7 +32,7 @@ const hostTabs = [
   { id: 'models', label: '默认模型', sections: ['default-chain'] }, { id: 'advanced', label: '高级', sections: ['advanced'] },
 ] as const;
 
-export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate }) {
+export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsProps; target?: SettingsTarget; navigate?: Navigate }) {
   const hosts = useClientWorkstations();
   const other = hosts?.rows?.find(row => row.id === target.host && !row.current);
   if (hosts && other) return <HostDetail key={other.id} row={other} hosts={hosts} askKey={target.focus === 'key'} />;
@@ -39,7 +40,7 @@ export function SettingsWorkstations({ props, target = {}, navigate }: { props: 
 }
 
 function ShownHost({ props, target, navigate, hosts }: {
-  props: SettingsViewProps; target: SettingsTarget; navigate?: Navigate; hosts: ClientHosts | undefined;
+  props: SettingsProps; target: SettingsTarget; navigate?: Navigate; hosts: ClientHosts | undefined;
 }) {
   const currentEdit = useRef<HTMLDivElement>(null);
   const { workstation } = props;

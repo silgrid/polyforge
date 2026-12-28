@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { InlineGroup, useInlineGroup } from './inline.tsx';
-import { Button, Icon } from './ui.tsx';
+import { Button } from '../ui/index.ts';
+import { Icon } from './ui.tsx';
 import './rows.css';
 
 /** 「a · b · c」 wraps at its 「·」 only. */

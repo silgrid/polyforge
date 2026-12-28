@@ -129,7 +129,7 @@ the working map for placing code. The exact dependency edges are
 [the module table](.polyforge/arch.tsv)'s, enforced by `Q.arch-lint`:
 apps → UI components → kit and domain models → domain services → kernel /
 contract / events. Only apps assemble packages, and a UI domain depends
-on `ui/src/kit`, the contract and its own domain's model.
+on `ui/src/kit`, `ui/src/models`, the contract and its own domain's model.
 
 The twelve domains under `packages/`, one line each:
 
@@ -160,7 +160,7 @@ Where code goes:
 | The code | Its home |
 | --- | --- |
 | A business rule | the owning domain's service |
-| A screen or control | `packages/ui/src/<domain>`; a component two domains share, `packages/ui/src/kit` |
+| A screen or control | `packages/ui/src/<domain>`; a component two domains share, `packages/ui/src/kit`; choosing and naming a model, `packages/ui/src/models` |
 | An interface type or pure parsing | `packages/contract` |
 | A base utility no domain owns | `packages/kernel` |
 | Startup, wiring, route mounting, platform integration | the assembly app |

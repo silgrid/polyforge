@@ -5,7 +5,7 @@ import { parseCandidate } from '@polyforge/contract';
 import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { clockMinute, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { SessionPopover, TicketWordsContext, type GoTo, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';

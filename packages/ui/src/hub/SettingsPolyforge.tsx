@@ -19,13 +19,14 @@ import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, builtinAddress, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { builtinName } from '../kit/aihub-label.ts';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
+import type { SettingsProps } from '../models/settings-types.ts';
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 /** The page's cross-domain parts, injected by the composition that renders it (nav.tsx). */
 export type PolyforgeExtras = {
   /** ui/workspace's 工作空间 page. */
-  workspacesTab?: (input: { props: SettingsViewProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
+  workspacesTab?: (input: { props: SettingsProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
   /** 「版本与升级」 (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
   butler?: () => ReactNode;
@@ -33,7 +34,7 @@ export type PolyforgeExtras = {
 };
 
 type HubPageProps = {
-  props: SettingsViewProps;
+  props: SettingsProps;
   target: SettingsTarget;
   navigate: Navigate;
   projects: ProjectList;
@@ -62,7 +63,7 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
 const profileOf = (cell?: string) => cell === builtinRowId ? 'default' : cell ?? '';
 
 /** The pf engine down, and the Cell list pf could not read. */
-export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)[] {
+export function cellsNotices(props: SettingsProps): (PageNotice | undefined)[] {
   const { issues, failures } = props;
   return [
     issues?.engine ? { id: 'engine', tone: 'error', content: issues.engine } : undefined,
@@ -74,13 +75,13 @@ export function cellsNotices(props: SettingsViewProps): (PageNotice | undefined)
 }
 
 /** A refusal of this account reads in the page's own words. */
-export function cellsRead(props: SettingsViewProps) {
+export function cellsRead(props: SettingsProps) {
   const read = props.polyforgeSettingsRead;
   return read?.status === 403 && read.error ? { ...read, error: '当前账号无权读取或添加 AIHub。' } : read;
 }
 
 /** pf's unset placeholder does not count. */
-export function cellsSummary(props: SettingsViewProps) {
+export function cellsSummary(props: SettingsProps) {
   const listed = props.cells?.filter(cell => cell.identity !== 'placeholder').length;
   return listed ? `${listed} 个` : undefined;
 }
@@ -98,7 +99,7 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 const projectCount = (mappings: ReturnType<typeof cellMappings>) => mappings && new Set([...mappings.values()].flat()).size;
 
 /** The one named, else the built-in one, else the first. pf's unset placeholder is never shown. */
-function useHub({ props, id }: { props: SettingsViewProps; id?: string }) {
+function useHub({ props, id }: { props: SettingsProps; id?: string }) {
   const { cells, workstation } = props;
   const connected = Boolean(workstation?.connected);
   const read = props.polyforgeSettingsRead;
@@ -169,7 +170,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
 }
 
 function HubConnection({ props, cell, builtin, readOnly, connected, opened, onReached }: {
-  props: SettingsViewProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
+  props: SettingsProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
   opened: boolean;
   onReached: () => void;
 }) {

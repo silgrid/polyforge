@@ -21,7 +21,7 @@ import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption, ScopeWorkspaces } from '@polyforge/ui/kit/components';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { LaneEntry, ProjectSettings } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';

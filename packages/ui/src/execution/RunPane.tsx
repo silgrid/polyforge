@@ -12,7 +12,7 @@ import type { RenderStep, RunSettingsHook, RunTicketButler } from './RunView.tsx
 import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { groupRunCards, unreadIn, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';

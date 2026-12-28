@@ -5,20 +5,21 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
-import { ConfirmActionDialog, ErrorDetail, toast, useConfirmAction } from '../kit/ui/index.ts';
+import { Button, ConfirmActionDialog, ErrorDetail, toast, useConfirmAction } from '../kit/ui/index.ts';
 import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { AddRow, FoldRow, RemoveButton } from '../kit/settings/rows.tsx';
 import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
+import type { SettingsPage, SettingsTarget } from '../kit/settings/types.ts';
+import { Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
 import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
+import type { SettingsProps } from '../models/settings-types.ts';
 
 // AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock) and shows a
 // refusal in the host's words.
@@ -72,7 +73,7 @@ export function useProjectList(connected: boolean): ProjectList {
 
 /** Shown once the list has the project, or while the list is on its way. */
 export function ProjectPage({ props, projects, profile, target, navigate, revision, onRefresh }: {
-  props: SettingsViewProps; projects: ProjectList; profile: string;
+  props: SettingsProps; projects: ProjectList; profile: string;
   target: SettingsTarget; navigate: Navigate;
   /** Counts the page's 「刷新」: the project is read again on each. */
   revision: number; onRefresh: () => void;
@@ -123,7 +124,7 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
 }
 
 /** A workspace that is off, or not registered, is listed only while the project is in it. */
-function PlaceSelect({ props, profile, project, onMove }: { props: SettingsViewProps; profile: string; project: string; onMove: MoveProject }) {
+function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps; profile: string; project: string; onMove: MoveProject }) {
   const index = props.workspaces;
   const at = placeOf(index, profile, project) ?? '';
   const spaces = index?.workspaces.filter(space => !space.disabled || space.path === at) ?? [];
@@ -135,7 +136,7 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsViewP
 
 /** The projects in no workspace fold behind 「其余 N 个」. */
 export function HubProjects({ props, projects, profile, connected, navigate, onSelect }: {
-  props: SettingsViewProps; projects: ProjectList; profile: string; connected: boolean; navigate: Navigate; onSelect: (name: string) => void;
+  props: SettingsProps; projects: ProjectList; profile: string; connected: boolean; navigate: Navigate; onSelect: (name: string) => void;
 }) {
   const { list, loadList } = projects;
   const move = useMoveProject(props);
@@ -207,7 +208,7 @@ function ScopeGroup({ scope, readOnly, children }: { scope: keyof typeof scopes;
 
 function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, revision }: {
   data: ProjectDetail; read: Read<ProjectDetail>; refresh: ReactNode; onWrite: (input: ProjectWrite) => Promise<void>;
-  navigate: Navigate; target: SettingsTarget; props: SettingsViewProps; revision: number;
+  navigate: Navigate; target: SettingsTarget; props: SettingsProps; revision: number;
 }) {
   const [tab, setTab] = usePageTab('project', projectTabs, target);
   const settingsState = useProjectSettings(data.profile, data.project.name, revision);

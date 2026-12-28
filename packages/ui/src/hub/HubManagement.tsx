@@ -4,8 +4,8 @@ import { listMachines, setPrimary } from './users-client.ts';
 import type { Machines } from './users-client.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { InlineSelect } from '../kit/settings/inline.tsx';
-import { Button, Empty, useSettingsAction } from '../kit/settings/ui.tsx';
-import { ErrorDetail } from '../kit/ui/index.ts';
+import { Button, ErrorDetail } from '../kit/ui/index.ts';
+import { Empty, useSettingsAction } from '../kit/settings/ui.tsx';
 import { Advanced, SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 
 export function useList<T>(profile: string, read: (profile: string, signal: AbortSignal) => Promise<T>) {

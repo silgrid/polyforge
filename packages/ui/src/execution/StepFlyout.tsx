@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { LedgerEntry } from '@polyforge/execution/model';
 import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { GoTo } from '@polyforge/ui/session/pane';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import { stateText, stepWord, type RunStepView } from './run-steps.ts';

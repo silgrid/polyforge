@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { useUnsentDraft } from '../kit/unsent-draft.ts';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { ReactNode } from 'react';
 import type { ButlerPending } from './butler-client.ts';
 

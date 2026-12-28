@@ -1,7 +1,7 @@
 // The page's sessions on the host it is connected to: the list, each view's watch, and what the user does in them.
-import { forwards, HostConnection, hostSwitched } from '@polyforge/ui/kit/browser';
-import type { ChannelListener, ConnectedHost, Forward, PageStream } from '@polyforge/ui/kit/browser';
-import { HttpError, noteWorkstation, type PageConnection, type WorkstationDebug } from '@polyforge/ui/kit/requests';
+import { forwards, HostConnection, hostSwitched, noteWorkstation } from '@polyforge/ui/kit/browser';
+import type { ChannelListener, ConnectedHost, Forward, PageStream, WorkstationDebug } from '@polyforge/ui/kit/browser';
+import { HttpError, type PageConnection } from '@polyforge/ui/kit/requests';
 import { effectiveClaude, errorText, harnessLabel, harnessUsable, HostRefused, HostUnavailable, runtimeCapability, TimedOut, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { Action, Answer, Config, Dialog, Event, EventPacket, Harness, ImageAttachment, Input, Output, Session } from '@polyforge/contract';
 import { agentEvent, record } from '@polyforge/contract';

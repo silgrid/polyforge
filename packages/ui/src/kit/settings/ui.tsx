@@ -58,7 +58,6 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 /** Pass an icon as <Icon name=…/>. */
-export { Button };
 
 export type BadgeTone = 'blue' | 'green' | 'amber' | 'red';
 /** `tone` omitted reads neutral. */

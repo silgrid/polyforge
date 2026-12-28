@@ -1,12 +1,8 @@
 import type { ReactNode } from 'react';
 import type { InitResult, LaneStep, WorkspaceIndex } from '@polyforge/contract';
-import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, UsersAccess, WorkspaceBinding,
+import type { BindingResult, Harness, ListFailure, ProjectCandidates, UsersAccess, WorkspaceBinding,
   WorkspaceDeregistered } from '@polyforge/contract';
-import type { HarnessSetup } from '../useHarnessSetup.ts';
-import type { SettingsModel, SettingsHarnessCatalogs } from '../model-label.ts';
 import type { SettingsPreferences } from '../shell-preferences.ts';
-import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
-import type { SettingsChoice } from './inline.tsx';
 
 /**
  * `users` is the 用户 tab of an AIHub whose key is an admin's; without one, an opening at it lands on the first AIHub.
@@ -54,40 +50,6 @@ export type SettingsWorkstation = {
   local?: boolean;
 };
 
-/** Pi's models.json fields. null restores Pi's default; an empty efforts list means no reasoning. */
-export type SettingsModelMetadata = Partial<{
-  contextTokens: number | null; imageInput: boolean | null; efforts: readonly string[] | null;
-  inputPrice: number | null; outputPrice: number | null;
-}>;
-export type SettingsPiAuthorization = { provider: string; method: 'api-key' | 'oauth' | 'unknown' };
-
-export type SettingsModelConnection = {
-  id: string;
-  name: string;
-  harness: Harness;
-  authentication: 'third-party';
-  status?: { label: string; tone?: 'blue' | 'green' | 'amber' };
-  address?: string;
-  lastCheck?: string;
-  models?: readonly SettingsModel[];
-};
-
-export type SettingsHarnessDefaults = {
-  harness: Harness;
-  model?: string;
-  modelOptions?: readonly SettingsChoice[];
-  /** The new-session point: the host's preset table, worded for the harness, as a session's chip has it. */
-  permission?: { requested: PermissionChoice; presets: readonly PermissionPreset[]; description?: string };
-  effort?: string;
-  effortOptions?: readonly SettingsChoice[];
-  effortDescription?: string;
-};
-
-/** `access` is a point the host gave, posted back. */
-export type SettingsHarnessChange =
-  | { harness: Harness; field: 'model' | 'effort'; value: string }
-  | { harness: Harness; access: AccessPoint };
-
 export type SettingsCell = {
   id: string;
   name: string;
@@ -121,10 +83,6 @@ export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: stri
 export type SettingsServerStatus = 'switched' | 'pending' | 'unchanged' | 'saved';
 /** As the client state keeps it (../session-filter.ts). */
 export type SettingsSessionFilter = { hideRules: readonly string[]; showFiltered: boolean; recentDays: number };
-/**
- * The default chain shows an empty placeholder when host.default_models is unset.
- */
-export type SettingsTier = { id: string; name: string; candidates?: readonly string[]; builtin?: boolean };
 /**
  * Why a settings area cannot be read; `station` is the workstation's failed start precondition (an outdated Mac app or
  * image).
@@ -170,30 +128,8 @@ export type SettingsViewProps = {
   onboarding?: Partial<Record<SettingsOnboardingStep, boolean>>;
   /** Closes 设置 and starts a session; missing while none can start. */
   onNewSession?: SettingsAction;
-  connections?: readonly SettingsModelConnection[];
-  harnessCatalogs?: SettingsHarnessCatalogs;
-  piAuthorizations?: readonly SettingsPiAuthorization[];
-  onAddConnection?: SettingsAction<ConnectionDraft>;
-  onEditConnection?: SettingsAction<ConnectionEdit>;
-  /** The host refuses while a model of it is in use. */
-  onRemoveConnection?: SettingsAction<ConnectionRef>;
-  onTestConnection?: SettingsAction<ConnectionRef>;
-  /** One write. */
-  onSetModels?: SettingsAction<SetModelsInput>;
-  /** Nothing is saved. Rejects with the host's reason. */
-  onProbeModels?: (input: ModelProbe) => Promise<ModelProbeResult>;
-  onSetModelMetadata?: SettingsAction<ConnectionRef & { modelId: string } & SettingsModelMetadata>;
-  modelConnectionsError?: string;
-  onSetModelEnabled?: SettingsAction<ConnectionRef & { modelId: string; enabled: boolean }>;
-  /** Into Pi's native auth.json. */
-  onSetProviderKey?: SettingsAction<{ provider: string; apiKey: string }>;
-  harnessSetup?: HarnessSetup;
-  harnessDefaults?: readonly SettingsHarnessDefaults[];
-  sessionDefaultsRead?: { loading: boolean; error?: string };
-  onChangeHarnessDefault?: SettingsAction<SettingsHarnessChange>;
   cells?: readonly SettingsCell[];
   canAddCells?: boolean;
-  tiers?: readonly SettingsTier[];
   capacity?: SettingsCapacity;
   issues?: SettingsIssues;
   failures?: SettingsFailures;
@@ -236,8 +172,6 @@ export type SettingsViewProps = {
   onSetWorkspaceDisabled?: (path: string, disabled: boolean) => Promise<void>;
   /** Written against the value read (`expected`, null for unset); null unsets it (the default applies). */
   onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
-  /** `id` 'default', written against the list read (`expected`, null for no row); an empty list removes the row. */
-  onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
   /** The ticket butlers' 「手册」, injected by the shell. */
   renderHandbook?: (props: { cell: string; project: string }) => ReactNode;
   /** `marked`: the steps the project's 工作流 tab sets. Injected by the shell so ui-hub does not import ui-workflow. */

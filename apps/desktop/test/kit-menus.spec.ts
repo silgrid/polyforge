@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/menu.ts, packages/ui/src/kit/ContextMenu.tsx, packages/ui/src/kit/CheckboxSelect.tsx, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/kit/details-menu.ts, packages/ui/src/kit/model-controls.tsx
+// carries: packages/ui/src/kit/menu.ts, packages/ui/src/kit/ContextMenu.tsx, packages/ui/src/kit/CheckboxSelect.tsx, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/kit/details-menu.ts, packages/ui/src/models/model-controls.tsx
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
@@ -8,7 +8,8 @@ const script = buildSync({
   stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
     import { createRoot } from 'react-dom/client';
     import { useState } from 'react';
-    import { CheckboxSelect, ChoiceSelect, ContextMenu, ModelControls, RailMenu, ThemeMenu } from '../../../packages/ui/src/kit/components/index.ts';
+    import { CheckboxSelect, ChoiceSelect, ContextMenu, RailMenu, ThemeMenu } from '../../../packages/ui/src/kit/components/index.ts';
+    import { ModelControls } from '../../../packages/ui/src/models/index.ts';
     const icon = () => <i />;
     const items = ['甲', '乙', '丙'];
     const models = items.map(name => ({ id: name, name, provider: 'p' }));

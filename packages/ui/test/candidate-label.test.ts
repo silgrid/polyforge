@@ -1,8 +1,8 @@
-// carries: packages/ui/src/kit/model-label.ts
+// carries: packages/ui/src/models/model-label.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { candidateHarnesses, isCandidateHarness, readCandidate } from '@polyforge/contract';
-import { candidateName, candidateText, firstUsable, internalProvider } from '@polyforge/ui/kit/state';
+import { candidateName, candidateText, firstUsable, internalProvider } from '../src/models/model-label.ts';
 
 const managed = 'polyforge-4d6e27dc-0b1c-4a7e-9a55-2f1d0c9e8b7a';
 const catalogs = {

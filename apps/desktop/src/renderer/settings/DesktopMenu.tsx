@@ -6,9 +6,10 @@ import { builtinName } from '@polyforge/ui/kit/browser';
 import { adminCells, builtinRowId } from '@polyforge/ui/hub';
 import type { ProjectList } from '@polyforge/ui/hub';
 import { harnesses } from '@polyforge/ui/settings/models';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
+import type { SettingsPage, SettingsTarget } from '@polyforge/ui/settings';
 import type { ClientHosts } from '../client-workstations.ts';
 import type { SettingsNavGroup } from './nav.tsx';
+import type { SettingsProps } from '@polyforge/ui/models';
 
 // 设置's menu on a desktop, derived from settingsNav's pages and the settings the shell already read.
 
@@ -37,7 +38,7 @@ export type DesktopMenuData = {
 const unregistered = 'unregistered';
 const groupIcons: Record<string, ComponentProps<typeof Icon>['name']> = { interface: 'moon', host: 'computer', agents: 'spark', aihub: 'grid', workspaces: 'folder' };
 
-export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavGroup[], projects: ProjectList, target: SettingsTarget,
+export function desktopMenu(props: SettingsProps, nav: readonly SettingsNavGroup[], projects: ProjectList, target: SettingsTarget,
   hosts: ClientHosts | undefined): DesktopMenuData {
   const spaces = props.workspaces?.workspaces ?? [];
   const admins = adminCells(props).map(item => item.profile);

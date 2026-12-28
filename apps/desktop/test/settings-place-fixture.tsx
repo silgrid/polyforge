@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { SettingsView } from '../src/renderer/SettingsView.tsx';
-import { StepStrip, stepUsesSession } from '@polyforge/ui';
+import { StepStrip, stepUsesSession } from '@polyforge/ui/workflow';
 import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';

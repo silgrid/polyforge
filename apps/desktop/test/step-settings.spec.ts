@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workspace/step-settings.css, packages/ui/src/workspace/index.ts, packages/ui/src/kit/model-chain.tsx, packages/ui/src/kit/model-controls.tsx
+// carries: packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workspace/step-settings.css, packages/ui/src/workspace/index.ts, packages/ui/src/models/model-chain.tsx, packages/ui/src/models/model-controls.tsx
 // 步骤设置 in isolation. Adding models has no four-row cap.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';

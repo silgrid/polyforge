@@ -22,7 +22,7 @@ import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import type { ToolRun } from './tool-runs.ts';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
-import { useSessionOptions } from '../kit/useSessionOptions.ts';
+import { useSessionOptions } from '../models/useSessionOptions.ts';
 import { uploadSessionFile } from '../kit/session-upload.ts';
 import { sessionPlace } from './session-place.ts';
 import { useComposerMenus } from './ComposerMenus.tsx';

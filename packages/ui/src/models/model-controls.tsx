@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { catalogModel, effortLabel, harnessFacts, sameModel } from '@polyforge/contract';
 import type { HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
-import { placePopover, roveFocus, useMenu } from './menu.ts';
+import { placePopover, roveFocus, useMenu } from '../kit/menu.ts';
 import { modelDisplay } from './model-label.ts';
 import './model-controls.css';
 

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { TopicContext } from '@polyforge/ui';
+import { TopicContext } from '@polyforge/ui/kit';
 import { App } from './App.tsx';
 import { BootStatus } from './boot-status.tsx';
 import { signedIn } from './browser-pairing.ts';

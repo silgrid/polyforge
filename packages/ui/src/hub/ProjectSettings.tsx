@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, LaneStep, ProjectSettings, StepSettings } from '@polyforge/contract';
-import { ChainField, chainText } from '../kit/model-chain.tsx';
+import { ChainField, chainText } from '../models/model-chain.tsx';
 import { Button, ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, InlineField, InlineSelect, InlineSwitch } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../kit/settings/layout.tsx';
@@ -14,6 +14,7 @@ import { useScopedRead } from '../kit/after-outage.ts';
 import { hostJson } from '../kit/host-login.ts';
 import { readProjectSettings, writeProjectSettings } from './projects-client.ts';
 import type { ProjectSettingsRecord } from './projects-client.ts';
+import type { SettingsModelProps } from '../models/settings-types.ts';
 
 export const projectTabs = [
   { id: 'overview', label: '概况', sections: ['overview', 'butler'] },
@@ -111,14 +112,14 @@ async function readLanes(signal: AbortSignal): Promise<WorkflowLane[]> {
  */
 type FollowSource = { label: string; models?: readonly string[] };
 
-function followText(source: FollowSource, catalogs: SettingsViewProps['harnessCatalogs']) {
+function followText(source: FollowSource, catalogs: SettingsModelProps['harnessCatalogs']) {
   if (source.models === undefined) return `跟随${source.label}`;
   const first = source.models[0];
   return `跟随${source.label} · ${first ? chainText(first, catalogs) : 'Pi 默认模型'}`;
 }
 
 function FollowChain({ label, own, source, catalogs, pending, addLabel, removeTitle, onWrite, onOpenConnections }: {
-  label: string; own: readonly string[] | undefined; source: FollowSource; catalogs: SettingsViewProps['harnessCatalogs'];
+  label: string; own: readonly string[] | undefined; source: FollowSource; catalogs: SettingsModelProps['harnessCatalogs'];
   pending?: boolean; addLabel: string; removeTitle: string;
   onWrite: (next: readonly string[] | undefined) => Promise<void>; onOpenConnections?: () => void;
 }) {
@@ -168,7 +169,7 @@ function paramProblem(value: string) {
 
 function StepCard({ id, stepDef, laneParams, step, catalogs, saving, hostModels, stepUsesSession, onChange, onOpenConnections }: {
   id: string; stepDef?: LaneStep; laneParams?: Record<string, string>; step: StepSettings;
-  catalogs: SettingsViewProps['harnessCatalogs']; saving: boolean; hostModels?: readonly string[];
+  catalogs: SettingsModelProps['harnessCatalogs']; saving: boolean; hostModels?: readonly string[];
   stepUsesSession?: SettingsViewProps['stepUsesSession'];
   onChange: (change: (step: StepSettings) => StepSettings | undefined) => Promise<void>; onOpenConnections?: () => void;
 }) {
@@ -243,7 +244,7 @@ function UnavailableRow({ lane, step, saving, onRemove }: {
 }
 
 function WorkflowsTab({ state, catalogs, hostModels, initialWorkflow, renderLaneGraph, stepUsesSession, onOpenConnections }: {
-  state: ProjectSettingsState; catalogs: SettingsViewProps['harnessCatalogs'];
+  state: ProjectSettingsState; catalogs: SettingsModelProps['harnessCatalogs'];
   hostModels?: readonly string[];
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph'];
   stepUsesSession?: SettingsViewProps['stepUsesSession']; onOpenConnections?: () => void;
@@ -392,7 +393,7 @@ function FilingRules({ state }: { state: ProjectSettingsState }) {
 
 function TicketButler({ state, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
   profile: string; project: string; renderHandbook?: SettingsViewProps['renderHandbook'];
-  state: ProjectSettingsState; catalogs: SettingsViewProps['harnessCatalogs'];
+  state: ProjectSettingsState; catalogs: SettingsModelProps['harnessCatalogs'];
   hostModels?: readonly string[]; onOpenConnections?: () => void;
 }) {
   const settings = state.record?.settings ?? {};
@@ -446,7 +447,7 @@ export function ProjectSettingsTab({ tab, state, catalogs, profile, project, hos
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];
   tab: 'overview' | 'workflows' | 'memory';
-  state: ProjectSettingsState; catalogs: SettingsViewProps['harnessCatalogs'];
+  state: ProjectSettingsState; catalogs: SettingsModelProps['harnessCatalogs'];
   profile: string; project: string; hostModels?: readonly string[];
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph'];
   stepUsesSession?: SettingsViewProps['stepUsesSession']; onOpenConnections?: () => void;

@@ -8,7 +8,7 @@ import { QuotaAge, QuotaIntervalRow, QuotaMeters, useHarnessQuota } from './Harn
 import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, RailMenu, RowForm, SettingBlock, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { RailMenuItem } from '@polyforge/ui/kit/components';
 import { usePhone } from '../kit/mobile-shell.ts';
-import type { ConnectionUse } from '../kit/settings/connection-types.ts';
+import type { ConnectionUse } from '../models/connection-types.ts';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 

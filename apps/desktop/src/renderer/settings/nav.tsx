@@ -8,6 +8,7 @@ import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, useProjectList } from '@polyforge/ui/hub';
 import type { ProjectList } from '@polyforge/ui/hub';
+import type { SettingsProps } from '@polyforge/ui/models';
 export { useProjectList };
 export { useClientWorkstations } from '../client-workstations.ts';
 export { DesktopMenu, desktopMenu, desktopPlace } from './DesktopMenu.tsx';
@@ -27,7 +28,7 @@ import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 // deeper (`detail`). A desktop's menu lists the objects themselves.
 
 export type SettingsPageContext = {
-  props: SettingsViewProps;
+  props: SettingsProps;
   /** The page shown: a row sharing its `mount` renders for each of them. */
   page: SettingsPage;
   /** A `keep` page renders while another one shows. */
@@ -47,7 +48,7 @@ const polyforgeExtras = {
     <AihubVersionSection server={server} admin={admin} />,
   butler: () => <SettingsButler />,
   hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
-  workspacesTab: ({ props, target, navigate }: { props: SettingsViewProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void }) =>
+  workspacesTab: ({ props, target, navigate }: { props: SettingsProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void }) =>
     <WorkspacesTab props={props} target={target} navigate={navigate} />,
 };
 
@@ -60,16 +61,16 @@ export type SettingsNavPage = {
   mount?: string;
   /** Kept mounted while hidden (Harness: Claude Code's login runs on). */
   keep?: boolean;
-  shown?: (props: SettingsViewProps) => boolean;
+  shown?: (props: SettingsProps) => boolean;
   /** A phone does not list it, and 设置 opened at it there says to use a computer or a tablet instead. */
   desktopOnly?: true;
   /** The data the page reads from App; its state shows atop the page with 「重试」. */
-  read?: (props: SettingsViewProps) => { loading?: boolean; error?: string } | undefined;
+  read?: (props: SettingsProps) => { loading?: boolean; error?: string } | undefined;
   /** Atop the page. */
-  notices?: (props: SettingsViewProps) => readonly (PageNotice | undefined)[];
+  notices?: (props: SettingsProps) => readonly (PageNotice | undefined)[];
   /** Its value in a word or two, at its row's right in a phone's list, from what 设置 has read already: undefined while unknown
    * or when there is nothing to say. */
-  summary?: (props: SettingsViewProps) => string | undefined;
+  summary?: (props: SettingsProps) => string | undefined;
   /** Whether `target` names one of the page's objects, or a place on one: a phone then shows that object a level deeper. */
   detail?: (target: SettingsTarget) => boolean;
   /** false: never the page 设置 opens on next time (调试: going there writes nothing). */
@@ -81,9 +82,9 @@ export type SettingsNavPage = {
 
 export type SettingsNavGroup = { id: string; title?: string; pages: readonly SettingsNavPage[] };
 
-const connected = (props: SettingsViewProps) => Boolean(props.workstation?.connected);
+const connected = (props: SettingsProps) => Boolean(props.workstation?.connected);
 /** The host's sentence while its pf engine does not run. */
-const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engine', tone: 'error' as const, content: props.issues.engine } : undefined];
+const engine = (props: SettingsProps) => [props.issues?.engine ? { id: 'engine', tone: 'error' as const, content: props.issues.engine } : undefined];
 
 export const settingsNav: readonly SettingsNavGroup[] = [
   { id: 'interface', title: '界面', pages: [
@@ -139,7 +140,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
 ];
 
-export function visibleNav(props: SettingsViewProps, phone = onPhone()): SettingsNavGroup[] {
+export function visibleNav(props: SettingsProps, phone = onPhone()): SettingsNavGroup[] {
   return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => !(phone && page.desktopOnly) && (page.shown?.(props) ?? true)) }))
     .filter(group => group.pages.length);
 }

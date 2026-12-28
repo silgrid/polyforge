@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useScopedRead } from '../../kit/after-outage.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, EditableConnection, GatewayModel, ModelProbe, ModelProbeResult,
-  SetModelsInput } from '../../kit/settings/connection-types.ts';
-import type { SettingsViewProps } from '../../kit/settings/types.ts';
+  SetModelsInput } from '../../models/connection-types.ts';
 import { HostError, hostJson } from '../../kit/host-login.ts';
+import type { SettingsModelProps } from '../../models/settings-types.ts';
 
 async function readConnections(signal: AbortSignal, body?: Record<string, unknown>): Promise<EditableConnection[]> {
   return (await hostJson('/api/settings/connections', { signal, ...(body ? { method: 'POST', body } : {}) })).connections as EditableConnection[];
@@ -76,23 +76,23 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     return write;
   }
   const canEdit = Boolean(scope && active && rows && !current.failure);
-  const onAddConnection: SettingsViewProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
-  const onEditConnection: SettingsViewProps['onEditConnection'] = canEdit ? (edit: ConnectionEdit) => update({ ...edit, action: 'edit' }) : undefined;
-  const onTestConnection: SettingsViewProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
-  const onRemoveConnection: SettingsViewProps['onRemoveConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'remove' }) : undefined;
-  const onSetModels: SettingsViewProps['onSetModels'] = canEdit ? (input: SetModelsInput) => update({ ...input, action: 'set-models' }) : undefined;
+  const onAddConnection: SettingsModelProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
+  const onEditConnection: SettingsModelProps['onEditConnection'] = canEdit ? (edit: ConnectionEdit) => update({ ...edit, action: 'edit' }) : undefined;
+  const onTestConnection: SettingsModelProps['onTestConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'test' }) : undefined;
+  const onRemoveConnection: SettingsModelProps['onRemoveConnection'] = canEdit ? (ref: ConnectionRef) => update({ ...ref, action: 'remove' }) : undefined;
+  const onSetModels: SettingsModelProps['onSetModels'] = canEdit ? (input: SetModelsInput) => update({ ...input, action: 'set-models' }) : undefined;
   // A failed read throws the host's reason; a host switch aborts it.
-  const onProbeModels: SettingsViewProps['onProbeModels'] = canEdit ? (input: ModelProbe) => {
+  const onProbeModels: SettingsModelProps['onProbeModels'] = canEdit ? (input: ModelProbe) => {
     const signal = connectionScope.current?.signal;
     if (!signal || signal.aborted) return Promise.reject(new Error('当前主机已切换。'));
     return probeModels(signal, input);
   } : undefined;
-  const onSetModelMetadata: SettingsViewProps['onSetModelMetadata'] = canEdit ? input =>
+  const onSetModelMetadata: SettingsModelProps['onSetModelMetadata'] = canEdit ? input =>
     inTurn(input, 'set-model-metadata') : undefined;
-  const onSetModelEnabled: SettingsViewProps['onSetModelEnabled'] = canEdit ? input =>
+  const onSetModelEnabled: SettingsModelProps['onSetModelEnabled'] = canEdit ? input =>
     inTurn(input, 'set-model-enabled') : undefined;
   // The key travels once in the request body. Errors never include it.
-  const onSetProviderKey: SettingsViewProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
+  const onSetProviderKey: SettingsModelProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
   return { rows, error: current?.failure, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,
     onSetModelMetadata, onSetModelEnabled, onSetProviderKey, refresh };
 }

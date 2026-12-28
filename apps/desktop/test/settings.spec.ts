@@ -4,7 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsGroup, settingsNav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
-import type { SettingsHarnessDefaults } from '@polyforge/ui/settings';
+import type { SettingsHarnessDefaults } from '@polyforge/ui/models';
 import { HttpError, readJson } from '../../station/src/http.ts';
 import { configFile, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/settings';
 import { createSettingsService } from '../../station/src/settings/settings-service.ts';

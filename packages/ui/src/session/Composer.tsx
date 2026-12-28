@@ -7,7 +7,7 @@ import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import { runningWork } from './session-running.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { ModelControls } from '../kit/model-controls.tsx';
+import { ModelControls } from '../models/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 

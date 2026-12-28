@@ -12,7 +12,7 @@ import { TicketInputRow } from './TicketInput.tsx';
 import { pendingStatus } from './pending-send.ts';
 import type { PendingSend } from './pending-send.ts';
 import { messageKey } from './reading-position.ts';
-import { modelDisplay } from '../kit/model-label.ts';
+import { modelDisplay } from '../models/model-label.ts';
 import { quietTimes } from '../kit/session-time.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import { noSteering, SessionRunningDetail } from './SessionRunningDetail.tsx';

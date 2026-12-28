@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
-import { ConfirmActionDialog, ErrorDetail, toast, useClosed, useConfirmAction } from '../kit/ui/index.ts';
+import { Button, ConfirmActionDialog, ErrorDetail, toast, useClosed, useConfirmAction } from '../kit/ui/index.ts';
 import { GroupField, GroupSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { AddRow, FoldRow, Under } from '../kit/settings/rows.tsx';
 import { createUser, displayNameProblem, emailProblem, issueKey, listKeys, readUsers, revokeKey } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
+import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
 import { useUnsaved } from '../kit/settings/unsaved.ts';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard } from '../kit/settings/layout.tsx';
 import './settings-aihub.css';

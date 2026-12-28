@@ -1,14 +1,14 @@
 import { useState } from 'react';
-import { ChainField } from '../../kit/model-chain.tsx';
-import type { SettingsViewProps } from '../../kit/settings/types.ts';
+import { ChainField } from '../../models/model-chain.tsx';
 import { ErrorDetail } from '../../kit/ui/index.ts';
 import { Empty } from '../../kit/settings/ui.tsx';
 import { SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
 import { usePhone } from '../../kit/mobile-shell.ts';
+import type { SettingsProps } from '../../models/settings-types.ts';
 
 /* host.default_models: what a step tries in order when neither its lane nor the workspace names models of its own. */
 
-export function DefaultChainSection({ props, onOpenConnections }: { props: SettingsViewProps; onOpenConnections?: () => void }) {
+export function DefaultChainSection({ props, onOpenConnections }: { props: SettingsProps; onOpenConnections?: () => void }) {
   const [announcement, setAnnouncement] = useState('');
   const { tiers, onSaveTier, workstation } = props;
   const candidates = tiers?.find(tier => tier.id === 'default')?.candidates;
