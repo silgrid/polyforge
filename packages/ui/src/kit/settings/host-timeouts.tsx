@@ -23,7 +23,7 @@ function shortDuration(value: string) {
 }
 
 /** Undefined values are a host that does not report them (`noted`: a phone says so under the row). */
-export function HostTimeoutRows({ host, readOnly, noted }: { host: SettingsViewProps; readOnly?: boolean; noted?: boolean }) {
+export function HostTimeoutRows({ host, readOnly, noted }: { host: Pick<SettingsViewProps, 'stepTimeout' | 'stallWindow' | 'onSetHostTimeout'>; readOnly?: boolean; noted?: boolean }) {
   const phone = usePhone();
   const save = readOnly ? undefined : host.onSetHostTimeout;
   return ([['step_timeout', '单步超时', host.stepTimeout, '如 45m、1h30m；留空用默认。'],

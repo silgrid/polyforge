@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow } from '@polyforge/contract';
 import { hostJson, dateMinute, formatDuration, useScopedRead } from '@polyforge/ui/kit/browser';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { ReactNode } from 'react';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import type { ButlerPending } from './butler-client.ts';

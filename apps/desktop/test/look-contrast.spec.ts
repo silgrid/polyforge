@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/model-controls.css, packages/ui/src/kit/list-filters.css, packages/ui/src/session/composer-menu.css
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/models/model-controls.css, packages/ui/src/kit/list-filters.css, packages/ui/src/session/composer-menu.css
 // Every text keeps WCAG's 4.5 in the three themes. The see-through menus (tokens.css --glass) are measured over black
 // and over white, the extremes of what can lie behind them.
 import { expect, test } from '@playwright/test';

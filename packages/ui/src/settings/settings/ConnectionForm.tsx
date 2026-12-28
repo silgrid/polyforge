@@ -2,18 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
 import { dateMinute } from '../../kit/format.ts';
-import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
-import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../kit/settings/connection-types.ts';
+import { Button, ConfirmDialog, ErrorDetail, toast, useClosed } from '../../kit/ui/index.ts';
+import { piKeyProviders, protocolLabels, protocols, providerLabel } from '../../models/connection-types.ts';
 import type { ConnectionUse, ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionModelPick, ConnectionProtocol, EditableConnection, ModelProbe,
-  ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
+  ModelProbeResult, SetModelsInput } from '../../models/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
 import { AddRow, FoldRow, RemoveButton } from '../../kit/settings/rows.tsx';
 import { usePhone } from '../../kit/mobile-shell.ts';
-import { ModelPicker, pickOf } from '../../kit/model-picker.tsx';
-import type { ProbeState } from '../../kit/model-picker.tsx';
-import type { SettingsPiAuthorization } from '../../kit/settings/types.ts';
-import { Button } from '../../kit/settings/ui.tsx';
+import { ModelPicker, pickOf } from '../../models/model-picker.tsx';
+import type { ProbeState } from '../../models/model-picker.tsx';
+import type { SettingsPiAuthorization } from '../../models/settings-types.ts';
 import { SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import './connections.css';
 

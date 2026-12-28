@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, type Harness, type LaneClient, type LaneRead, type Session } from '@polyforge/contract';
-import { WorkflowCopyEditor } from '@polyforge/ui';
+import { WorkflowCopyEditor } from '@polyforge/ui/workflow';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { registerRefreshParticipant } from './refresh-check.ts';
 

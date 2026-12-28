@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/models/model-controls.css
 // A message's actions are hidden until the message is hovered or a button has the keyboard's focus. A phone has no hover: a
 // tap on the message shows them, a second one or one elsewhere hides them. The time always shows on a desktop; on a phone
 // only ten minutes or more after the last one shown, a closer one with the actions (session-time.ts quietTimes).

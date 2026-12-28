@@ -5,7 +5,7 @@ import { errorText, harnessLabel, type Session, type Workspace } from '@polyforg
 import { askForDraft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
-import { firstUsable } from '@polyforge/ui/kit/state';
+import { firstUsable } from '@polyforge/ui/models';
 import { SessionPicker, SessionPickPopover } from '@polyforge/ui/session/pane';
 import { workspaceTags, type useDesktop } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';

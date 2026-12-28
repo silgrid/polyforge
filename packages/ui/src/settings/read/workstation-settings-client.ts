@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { parseHostVersion } from '@polyforge/contract';
 import type { HostConfig, HubSection, Patch, Snapshot, WorkspaceSection } from '@polyforge/settings';
-import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
-  SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsViewProps } from '../../kit/settings/types.ts';
+import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsViewProps } from '../../kit/settings/types.ts';
+import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelProps, SettingsProps } from '../../models/settings-types.ts';
 import { HostError, hostJson, hostText } from '../../kit/host-login.ts';
 import { useScopedRead } from '../../kit/after-outage.ts';
 import type { Method } from '../../kit/http-outcome.ts';
@@ -10,7 +10,7 @@ import type { Method } from '../../kit/http-outcome.ts';
 type SectionChange = { cas: string } & (
   | { kind: 'host'; patch: Patch<HostConfig> }
   | { kind: 'hub'; id: string; patch: Patch<Pick<HubSection, 'heartbeat_every'>> });
-type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' |
+type SettingsSnapshot = Pick<SettingsProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' | 'stepTimeout' | 'stallWindow' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures' | 'issues' | 'bundleVersion'> & {
   version?: string;
   config?: { host: Snapshot<HostConfig>; hub: Record<string, Snapshot<HubSection>>; workspace: Record<string, Snapshot<WorkspaceSection>> };
@@ -128,7 +128,7 @@ export function useWorkstationSessionDefaults(scope: string | undefined, active:
   const { current, loading, refresh, wrote } = useScopedRead(scope, active, readWorkstationSessionDefaults, sessionDefaultsFailure);
   // The scope's last save; the next one starts after it (the host applies them one at a time too).
   const queue = useMemo(() => scope ? { saving: Promise.resolve() } : undefined, [scope]);
-  const onChangeHarnessDefault: SettingsViewProps['onChangeHarnessDefault'] = queue && current?.data && !current.failure && active && !loading ? async input => {
+  const onChangeHarnessDefault: SettingsModelProps['onChangeHarnessDefault'] = queue && current?.data && !current.failure && active && !loading ? async input => {
     // One changed while another saves waits its turn instead of being refused, so a quick model-then-Effort change keeps both.
     const save = queue.saving.then(async () => {
       const rows = await saveWorkstationSessionDefault(input);
@@ -174,7 +174,7 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
       refresh();
     }
   } : undefined;
-  const onSaveTier: SettingsViewProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
+  const onSaveTier: SettingsModelProps['onSaveTier'] = current?.snapshot?.canWriteTiers ? async input => {
     await writeHost({ kind: 'tier', ...input });
     // The host default chain is the one row listed; emptied, it reads 未配置 again.
     const candidates = [...input.candidates];

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { errorText, parseCandidate } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { useScopedRead, writeRefused } from '@polyforge/ui/kit/browser';
-import { ChainField } from '../kit/model-chain.tsx';
-import { candidateName, candidateText } from '@polyforge/ui/kit/state';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import { ChainField } from '../models/model-chain.tsx';
+import { candidateName, candidateText } from '@polyforge/ui/models';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import './step-settings.css';
 
 /** ui/workitem's dispatchClient is one. */

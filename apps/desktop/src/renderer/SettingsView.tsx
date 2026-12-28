@@ -12,6 +12,7 @@ import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { ConfirmDialog, EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
+import type { SettingsProps } from '@polyforge/ui/models';
 
 /** The dialog opens again at a new key. */
 const placeKey = (place?: SettingsPlace) => place ? JSON.stringify(place) : '';
@@ -19,16 +20,16 @@ const pageLabel = (label: string) => /^[A-Za-z]/.test(label) ? `${label} 设置`
 const backTo = (label: string) => /^[A-Za-z]/.test(label) ? `返回 ${label}` : `返回${label}`;
 
 /** Keep this component mounted; set open to false in onClose. See SettingsViewProps for data ownership. */
-export function SettingsView(props: SettingsViewProps) {
+export function SettingsView(props: SettingsProps) {
   return props.open ? <LazySettings key={placeKey(props.place)} props={props} /> : null;
 }
 
 type Nav = typeof import('./settings/nav.tsx');
-const LazySettings = lazyView(() => import('./settings/nav.tsx').then(nav => ({ props }: { props: SettingsViewProps }) =>
+const LazySettings = lazyView(() => import('./settings/nav.tsx').then(nav => ({ props }: { props: SettingsProps }) =>
   <SettingsDialog nav={nav} props={props} />), ({ props }, failed) => <SettingsFrame props={props} failed={failed} />);
 
 /** While the pages load, or once they failed to: the dialog's frame as SettingsDialog has it on its first level. */
-function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: boolean }) {
+function SettingsFrame({ props, failed }: { props: SettingsProps; failed: boolean }) {
   const { onClose } = props;
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const phone = usePhone();
@@ -71,7 +72,7 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  * same navigation is two levels on the whole screen, the list of pages and one page, and a page that lists objects has a
  * third. ←, Esc and the phone's back go up one level; from the list they close 设置.
  */
-function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
+function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   const { landingPage, navPage, settingsPageOf, visibleNav } = nav;
   const { onClose, onNavigate, onShown, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.

@@ -1,8 +1,8 @@
 // The run panels (ui/execution) receive these as props (WorkLabels) from the desktop's composition: the packages cannot
 // import each other.
-import { candidateName, candidateText } from '@polyforge/ui/kit/state';
+import { candidateName, candidateText } from '@polyforge/ui/models';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
-import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import type { SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import { sessionLane, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 

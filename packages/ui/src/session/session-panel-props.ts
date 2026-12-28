@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Connection, Session, Transport } from '@polyforge/contract';
-import type { HarnessChoice } from '../kit/model-controls.tsx';
+import type { HarnessChoice } from '../models/model-controls.tsx';
 import type { ComposerState } from './composer-state.ts';
 
 export const forkUnknownText = '新会话结果未知，请刷新会话列表核对。';

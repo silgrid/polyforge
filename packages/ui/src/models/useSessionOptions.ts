@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { HarnessOptions, HarnessPicks } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
 import type { Transport } from '@polyforge/contract';
-import { call } from './transport.ts';
-import { whenShown } from './poll.ts';
+import { call } from '../kit/transport.ts';
+import { whenShown } from '../kit/poll.ts';
 
 type Catalog = NonNullable<HarnessOptions['catalog']>;
 

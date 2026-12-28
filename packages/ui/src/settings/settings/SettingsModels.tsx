@@ -2,26 +2,26 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useNow } from '../../kit/session-time.ts';
-import { ErrorDetail } from '../../kit/ui/index.ts';
-import { installationLabels } from '../../kit/useHarnessSetup.ts';
-import { internalProvider } from '../../kit/model-label.ts';
+import { Button, ErrorDetail } from '../../kit/ui/index.ts';
+import { installationLabels } from '../../models/useHarnessSetup.ts';
+import { internalProvider } from '../../models/model-label.ts';
 import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@polyforge/contract';
 import { effortLabel } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
-import { isEditableConnection, providerLabel } from '../../kit/settings/connection-types.ts';
-import type { ConnectionUse, EditableConnection } from '../../kit/settings/connection-types.ts';
+import { isEditableConnection, providerLabel } from '../../models/connection-types.ts';
+import type { ConnectionUse, EditableConnection } from '../../models/connection-types.ts';
 import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, InlineSelect, InlineStatus, InlineSwitch, useInlineGroup,
   useInstant } from '../../kit/settings/inline.tsx';
 import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
-import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.ts';
-import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
-  SettingsModelMetadata, SettingsTarget, SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, Icon, ObjectPage, StatusBadge, TabPanel, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
+import type { SettingsCatalogModel, SettingsModel } from '../../models/model-label.ts';
+import type { SettingsTarget } from '../../kit/settings/types.ts';
+import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection, SettingsModelMetadata, SettingsModelProps, SettingsProps } from '../../models/settings-types.ts';
+import { Empty, Icon, ObjectPage, StatusBadge, TabPanel, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
 import { Dotted, FoldRow, HelpTip, InlineChecks, InlineRadio, reveal, ScrollList, SettingBlock, SettingRow, SettingsSection, useFold } from '@polyforge/ui/kit/components';
-import { contextText } from '../../kit/model-picker.tsx';
+import { contextText } from '../../models/model-picker.tsx';
 import type { PageTab } from '../../kit/settings/ui.tsx';
-import { invalidateSessionOptions } from '../../kit/useSessionOptions.ts';
+import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { HarnessEnv } from './HarnessEnv.tsx';
 import { HarnessInstructions } from './HarnessInstructions.tsx';
@@ -82,7 +82,7 @@ function groupModels(harness: Harness, catalog: readonly SettingsCatalogModel[],
  * A harness's install as the pages show it. The host reports an update in progress as `installing` (harnesses.ts):
  * the installed version stays usable meanwhile, so it reads `ready` with `updating`.
  */
-export function installationState(setup: SettingsViewProps['harnessSetup'], harness: Harness) {
+export function installationState(setup: SettingsModelProps['harnessSetup'], harness: Harness) {
   const row = setup?.rows?.find(item => item.id === harness);
   const error = setup?.installErrors?.[harness];
   const updating = Boolean(setup?.updating?.includes(harness));
@@ -127,7 +127,7 @@ function registryHost(url: string) {
  * official registry whichever is chosen. `select` is disabled while an install or update runs (`busy`); `below` goes under
  * the install line: the address field, which saves nothing until Enter, and a refused choice.
  */
-function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boolean, busy: boolean, enabled = true): { select?: ReactNode; below?: ReactNode } {
+function useNpmRegistry(setup: SettingsModelProps['harnessSetup'], connected: boolean, busy: boolean, enabled = true): { select?: ReactNode; below?: ReactNode } {
   const registry = setup?.registry;
   const write = setup?.setRegistry;
   const [editing, setEditing] = useState(false);
@@ -172,7 +172,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
   };
 }
 
-export function harnessSummary(props: SettingsViewProps) {
+export function harnessSummary(props: SettingsProps) {
   if (!props.harnessSetup?.rows) return;
   const ready = harnesses.filter(harness => installationState(props.harnessSetup, harness).state === 'ready').length;
   return ready ? `已安装 ${ready} 个` : installationLabels.missing;
@@ -191,7 +191,7 @@ const harnessTabs = [
 type HarnessTab = typeof harnessTabs[number]['id'];
 
 export function SettingsModels({ props, active, harness: initial, place, accountPanel, onOpenDefaultChain }: {
-  props: SettingsViewProps; active: boolean;
+  props: SettingsProps; active: boolean;
   accountPanel: (harness: Harness, onAuthenticated: () => void, shown: boolean, revision: number,
     connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode) => ReactNode;
   harness?: Harness;
@@ -469,7 +469,7 @@ function extensionLine(extensions: PiExtensionsState) {
 
 /** `extensions`: Pi only. */
 function HarnessInstallation({ harness, setup, connected, device, extensions }: {
-  harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; device: boolean; extensions?: PiExtensionsState;
+  harness: Harness; setup: SettingsModelProps['harnessSetup']; connected: boolean; device: boolean; extensions?: PiExtensionsState;
 }) {
   const phone = usePhone();
   const anti = harness === 'antigravity';
@@ -532,7 +532,7 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
 
 /** A stored API key is replaced in place; OAuth stays in Pi. */
 function PiAuthorizations({ authorizations, loading, onUpdate }: {
-  authorizations: SettingsViewProps['piAuthorizations']; loading?: boolean;
+  authorizations: SettingsModelProps['piAuthorizations']; loading?: boolean;
   onUpdate?: (input: { provider: string; apiKey: string }) => Promise<void>;
 }) {
   const phone = usePhone();

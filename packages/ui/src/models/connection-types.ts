@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { SettingsModelConnection } from './types.ts';
+import type { SettingsModelConnection } from './settings-types.ts';
 
 /** How a harness's gateway stands among its accounts: whether it is in use, what takes it into use, a word under it. */
 export type ConnectionUse = { badge: ReactNode; action: ReactNode; note: ReactNode };

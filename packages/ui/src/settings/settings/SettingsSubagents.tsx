@@ -8,12 +8,12 @@ import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './Settings
 import type { SubagentTypes } from './SettingsSubagentTypes.tsx';
 import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
-import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Empty, ReadState } from '../../kit/settings/ui.tsx';
 import { Dotted, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
+import type { SettingsProps } from '../../models/settings-types.ts';
 
 /*
  * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { harnesses: { pi, claude }, types };
@@ -68,7 +68,7 @@ export async function saveSubagentType(input: Record<string, unknown>): Promise<
 
 /** Reads the settings again each time the tab shows. */
 export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }: {
-  props: SettingsViewProps; harness: Harness; active: boolean; onOpenDefaultChain?: () => void;
+  props: SettingsProps; harness: Harness; active: boolean; onOpenDefaultChain?: () => void;
 }) {
   const phone = usePhone();
   const disabled = !props.workstation?.connected;

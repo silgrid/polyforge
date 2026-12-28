@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { Harness, HarnessInstallation, HarnessInstallations, HarnessNodeState, HarnessRegistry, PiExtensionsState, Transport } from '@polyforge/contract';
-import { whenShown } from './poll.ts';
+import { whenShown } from '../kit/poll.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 
 const pollInterval = 1500;

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '@polyforge/ui';
+import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '@polyforge/ui/workflow';
 import { failedText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
