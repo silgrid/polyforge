@@ -4,7 +4,7 @@ import { readPageDebug, routeOf, trackedFetch } from '@polyforge/ui/kit/browser'
 import { idleTimeoutMs, loginStreams, onLoginStreams, PageStream, stallGraceMs } from '@polyforge/ui/kit/browser';
 import type { ChannelListener } from '@polyforge/ui/kit/browser';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import type { PageClient } from '@polyforge/contract';
+import type { PageClient } from '@polyforge/ui/kit/requests';
 import { Workstation } from '@polyforge/ui/session/connection';
 
 // The bookkeeping records each attempt and the stream's frames without changing how either goes, and keeps no path beyond

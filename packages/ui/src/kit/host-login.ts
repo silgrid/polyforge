@@ -5,9 +5,10 @@
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
 import type { ConnectionLink } from './connection-status.ts';
-import { CommandOutcomeUnknown, errorText, HostUnavailable, HttpError, TimedOut, WriteRefused } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, HostUnavailable, TimedOut, WriteRefused } from '@polyforge/contract';
 import { hostUnavailableText, untouched } from './http-outcome.ts';
 import type { Method } from './http-outcome.ts';
+import { HttpError } from './requests/page-client.ts';
 import { trackedFetch } from './page-debug.ts';
 import type { PhoneAppBridge } from './page-bridge.ts';
 import { pageFetch } from './requests/page-fetch.ts';

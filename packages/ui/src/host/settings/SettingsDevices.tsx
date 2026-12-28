@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { copyText } from '@polyforge/ui/kit/browser';
 import { countdown, dateMinute } from '@polyforge/ui/kit/browser';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '@polyforge/ui/kit/components';
-import { androidApp, fingerprintText } from './android-app.ts';
 import { connectionLost, HostError } from '@polyforge/ui/kit/browser';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { useNow } from '@polyforge/ui/kit/browser';
 import { SETTINGS_TERMS } from '@polyforge/ui/kit/components';
-import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from '@polyforge/ui/settings/read';
-import type { DeviceList, Pairing, PairedDevice } from '@polyforge/ui/settings/read';
+import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from '../devices/index.ts';
+import type { DeviceList, Pairing, PairedDevice } from '../devices/index.ts';
 import { QrCode } from './QrCode.tsx';
 import { Button, Dotted, Empty, FoldRow, HelpTip, Icon, ReadState, reveal, RemoveButton, ScrollList, SettingBlock, SettingsSection, StatusBadge, useFold } from '@polyforge/ui/kit/components';
 import './settings-devices.css';
@@ -30,7 +29,9 @@ type Failure = { message: string };
 /** `receivedAt`: when this page got it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ connected }: { connected: boolean }) {
+export type AndroidAppRelease = { downloadUrl: string; certificateSha256: string | null };
+
+export function SettingsDevices({ connected, androidApp }: { connected: boolean; androidApp: AndroidAppRelease }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
@@ -192,7 +193,7 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
           此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。</p>}
       </div></SettingBlock>}
       {add}
-      {!phone && <AndroidApp />}
+      {!phone && <AndroidApp release={androidApp} />}
     </>}
     {failure && <SettingBlock><ErrorDetail className="pf-settings-error">{failure.message}</ErrorDetail></SettingBlock>}
     <ConfirmActionDialog action={removing} title={`移除「${removing.subject?.name ?? ''}」？`} confirmLabel="移除" onConfirm={remove}
@@ -202,11 +203,14 @@ export function SettingsDevices({ connected }: { connected: boolean }) {
   </div>;
 }
 
-function AndroidApp() {
+/** `AB:CD:…` as apksigner and Android's installer print it. */
+const fingerprintText = (hex: string) => hex.replace(/:/g, '').toUpperCase().match(/../g)?.join(':') ?? '';
+
+function AndroidApp({ release }: { release: AndroidAppRelease }) {
   const row = useFold()('cert');
-  const fingerprint = androidApp.certificateSha256;
+  const fingerprint = release.certificateSha256;
   return <FoldRow {...row} role="group" aria-label="安卓 App" name="安卓 App" control={<a className="desktop-button" data-kind="secondary" data-size="small"
-    href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener"><Icon name="download" />下载安卓 App</a>}>
+    href={release.downloadUrl} target="_blank" rel="noreferrer noopener"><Icon name="download" />下载安卓 App</a>}>
     <SettingBlock className="pf-settings-devices-cert"><p>签名证书 SHA-256</p>{fingerprint ? <code>{fingerprintText(fingerprint)}</code> : '尚未发布'}</SettingBlock>
   </FoldRow>;
 }

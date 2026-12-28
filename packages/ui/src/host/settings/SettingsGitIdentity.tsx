@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, gitEmailIssue, gitNameIssue } from '@polyforge/contract';
 import { ConfirmDialog } from '@polyforge/ui/kit/components';
-import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/host/git-identity';
-import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';
+import { changeGitIdentity, conditionText, readGitIdentity } from '../git-identity-client.ts';
+import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '../git-identity-client.ts';
 import { AddRow, FoldRow, GroupField, InlineGroup, RemoveButton, useFold } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, Empty, HelpTip, Icon, ObjectPage, PageNotices, ReadState, ScrollList, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
-import { SettingsGitHub } from '@polyforge/ui/host';
-import type { SettingsTarget } from '@polyforge/ui/settings';
+import { SettingsGitHub } from './SettingsGitHub.tsx';
+import type { SettingsTarget } from '@polyforge/ui/kit/state';
 import './settings-git-identity.css';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -16,12 +16,8 @@ import { useReadAgain } from '@polyforge/ui/kit/browser';
 type Draft = { name: string; email: string };
 type RuleDraft = { remote: string; name: string; email: string };
 
-// The service's rules (git-identity.ts), checked here first so a typo shows under its field.
 const remotePattern = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/\s]+@)?[A-Za-z0-9.-]+(?:[:/][A-Za-z0-9._/*-]*)?$/;
-const nameProblem = (required: boolean) => (value: string) =>
-  !value.trim() ? (required ? '请填写名字。' : undefined)
-    : value.trim().length > 100 || /[<>\n]/.test(value) ? '名字不能超过 100 个字符，也不能含 < > 或换行。' : undefined;
-const emailProblem = (value: string) => /^[^\s<>@]+@[^\s<>@]+$/.test(value.trim()) ? undefined : '请填写有效的邮箱，例如 you@example.com。';
+const nameProblem = (required: boolean) => (value: string) => gitNameIssue(value, required);
 const remoteProblem = (value: string) => remotePattern.test(value.trim()) ? undefined : '写成「主机」或「主机/组织」，例如 github.com/GMISWE。';
 const who = (user: { name?: string; email?: string }) => user.email ? `${user.name ? `${user.name} ` : ''}<${user.email}>` : user.name ?? '';
 
@@ -114,7 +110,7 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
   const own = <InlineGroup<Draft> label="默认身份" layout="bare" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
     onSave={editable ? ({ name, email }) => change({ action: 'default', name, email }) : undefined}>
     <SettingRow label="名字"><GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" /></SettingRow>
-    <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} placeholder="例如 you@example.com" /></SettingRow>
+    <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={gitEmailIssue} placeholder="例如 you@example.com" /></SettingRow>
   </InlineGroup>;
   return <>{section(<>
     {readError && <SettingBlock><ReadState error={readError} onRetry={() => void read()} /></SettingBlock>}
@@ -135,13 +131,13 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
           onSave={editable ? ({ remote, name, email }) => change({ action: 'update', id: rule.id, remote, email, ...(name && { name }) }) : undefined}>
           <SettingRow label="仓库地址"><RemoteField /></SettingRow>
           <SettingRow label="名字"><RuleName /></SettingRow>
-          <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} /></SettingRow>
+          <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={gitEmailIssue} /></SettingRow>
         </InlineGroup>
       </FoldRow>)}</ScrollList>}
       {editable && <AddRow<RuleDraft> label="添加规则" groupLabel="新规则" values={{ remote: '', name: '', email: '' }}
         onSave={({ remote, name, email }) => change({ action: 'add', remote, email, ...(name && { name }) })}>
         <RemoteField /><RuleName />
-        <GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} placeholder="邮箱" />
+        <GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={gitEmailIssue} placeholder="邮箱" />
       </AddRow>}
     </SettingsSection>}
     {!phone && status.manual.length > 0 && <SettingsSection title="手工配置（只读）">

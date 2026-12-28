@@ -26,6 +26,7 @@
     "./kit/state": "./src/kit/state/index.ts",
     "./kit/theme": "./src/kit/theme/index.ts",
     "./host/debug": "./src/host/debug/index.ts",
+    "./host/devices": "./src/host/devices/index.ts",
     "./host/git-identity": "./src/host/git-identity/index.ts",
     "./memory": "./src/memory/index.ts",
     "./messaging": "./src/messaging/index.ts",

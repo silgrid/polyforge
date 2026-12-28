@@ -3,10 +3,11 @@
 import { hostBackgroundFrame, hostBackgroundLost } from '../background-store.ts';
 import { connectionLink, type ConnectionLink } from '../connection-status.ts';
 import type { WorkstationDebug } from '../page-debug.ts';
+import type { PageConnection } from '../requests/page-client.ts';
 import { onHostNotice, PageStream, terminalEvent } from './page-stream.ts';
 import type { Cursor, Message } from '@polyforge/events';
 import { effectiveClaude, jobDispatchChange, randomUuid, record } from '@polyforge/contract';
-import type { Action, Config, Connection, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, Input, Output, PageConnection, SessionList } from '@polyforge/contract';
+import type { Action, Config, Connection, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, Input, Output, SessionList } from '@polyforge/contract';
 
 // The last delay repeats until a stream opens.
 const reopenDelays = [1_000, 2_000, 4_000, 8_000, 10_000];

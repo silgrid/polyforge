@@ -1,9 +1,9 @@
-// The HTTP mechanics under the typed calls (contract's PageClient), which name every route.
+// The HTTP mechanics under the typed calls (page-client.ts), which name every route.
 import { pageFetch } from './page-fetch.ts';
 import { hostUnavailableText, untouched, type Method } from '../http-outcome.ts';
-import { HttpError, HostUnavailable, pageAuth, randomUuid, record, TimedOut } from '@polyforge/contract';
+import { HostUnavailable, pageAuth, randomUuid, record, TimedOut } from '@polyforge/contract';
 import type { Config } from '@polyforge/contract';
-import { PageClient } from '@polyforge/contract';
+import { HttpError, PageClient } from './page-client.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter, type RequestReporter } from '../request-links.ts';
 import { trackedFetch } from '../page-debug.ts';
 

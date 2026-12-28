@@ -1,4 +1,4 @@
-// carries: apps/station/*.ts packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts packages/contract/src/wire/client/wire.ts
+// carries: apps/station/*.ts packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -1,7 +1,7 @@
 // A phone browser signs itself in with a pairing ticket (packages/identity/src/devices.ts). The host answers with an HttpOnly
 // session cookie only (30 days, renewed whenever the page opens), so the page keeps nothing.
 import { pageFetch } from '@polyforge/ui/kit/requests';
-import { cleartextOrigin, loopbackOrigin } from '@polyforge/ui/settings/read';
+import { cleartextOrigin, loopbackOrigin } from '@polyforge/ui/host/devices';
 
 /** `<origin>/app/pair#v1.<ticket>[.<pin>]`, of this page's own host. The optional pin is the host certificate's SHA-256, which
  * the Android app checks and a browser ignores. */

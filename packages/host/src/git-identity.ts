@@ -1,4 +1,4 @@
-import { type Principal } from '@polyforge/contract';
+import { gitEmailIssue, gitNameIssue, type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -105,21 +105,16 @@ export function normalizeRemote(value: unknown): string {
   return [host, ...groups].join('/');
 }
 
-const control = /[\u0000-\u001f\u007f]/;
-
-/** No `<` or `>`: git's ident syntax. */
 export function checkName(value: unknown, required: boolean): string | undefined {
-  const name = typeof value === 'string' ? value.trim() : value === undefined || value === null ? '' : undefined;
-  if (name === undefined || name.length > 100 || control.test(name) || /[<>]/.test(name)) throw new PfError('HTTP-400', '名字不能超过 100 个字符，也不能含 < > 或换行。');
-  if (!name && required) throw new PfError('HTTP-400', '请填写名字。');
-  return name || undefined;
+  const issue = gitNameIssue(value, required);
+  if (issue) throw new PfError('HTTP-400', issue);
+  return (value as string | undefined)?.trim() || undefined;
 }
 
-/** `local@domain`, no space, `<` or `>`. */
 export function checkEmail(value: unknown): string {
-  const email = typeof value === 'string' ? value.trim() : '';
-  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(email) || email.length > 254) throw new PfError('HTTP-400', '请填写有效的邮箱，例如 you@example.com。');
-  return email;
+  const issue = gitEmailIssue(value);
+  if (issue) throw new PfError('HTTP-400', issue);
+  return (value as string).trim();
 }
 
 /** An unreadable version counts as new enough, as in `pf doctor`. */

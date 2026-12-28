@@ -8,7 +8,7 @@ import { probeMs, probeTimeoutMs, RequestLinks } from '@polyforge/ui/kit/browser
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
 import { PageStream, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
-import type { PageClient } from '@polyforge/contract';
+import type { PageClient } from '@polyforge/ui/kit/requests';
 
 /** `run()` fires the earliest one. */
 function manualTimers() {

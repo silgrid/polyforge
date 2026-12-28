@@ -4,7 +4,7 @@ import { copyText } from '@polyforge/ui/kit/browser';
 import { ShareGlyph } from './InstallGuide.tsx';
 import { appleMobile, browserDeviceName, requestInstallGuide, standalone } from './pwa.ts';
 import { androidApp } from './settings/android-app.ts';
-import { cleartextOrigin } from '@polyforge/ui/settings/read';
+import { cleartextOrigin } from '@polyforge/ui/host/devices';
 import { Button, useDocumentTheme } from '@polyforge/ui/kit/components';
 import './pair-landing.css';
 
