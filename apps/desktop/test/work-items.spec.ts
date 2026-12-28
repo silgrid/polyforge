@@ -623,7 +623,7 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   await expect(detail(page, '记忆').getByRole('heading', { name: memories[1].title })).toBeFocused();
   await expect(detail(page, '记忆')).toContainText(memories[1].text);
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
-  for (const [width, x, leftWidth, rightWidth] of [[1440, 249, 374.64, 782.36], [2200, 514.5, 448.8, 937.2]]) {
+  for (const [width, x, leftWidth, rightWidth] of [[1440, 249, 374.64, 782.36], [2200, 334.5, 565.37, 1180.63]]) {
     await page.setViewportSize({ width, height: 980 });
     const [left, right] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail')]);
     expect(left.x).toBeCloseTo(x, 1);

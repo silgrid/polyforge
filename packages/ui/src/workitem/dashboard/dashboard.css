@@ -10,7 +10,7 @@
 }
 .dash:focus { outline: 0; }
 .dash :is(h1, h2, h3, h4, p, ul, ol, dl, dd) { margin: 0; }
-.dash-content { max-width: 1440px; min-width: 0; min-height: 100%; margin-inline: auto; padding: 14px 20px 24px; background: var(--surface); }
+.dash-content { max-width: 1800px; min-width: 0; min-height: 100%; margin-inline: auto; padding: 14px 20px 24px; background: var(--surface); }
 .dash-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
 .dash-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); line-height: 27px; }
 .dash-hub { min-width: 0; max-width: 260px; font-size: calc(14px * var(--pf-ui-scale, 1)); }

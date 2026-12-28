@@ -10,7 +10,7 @@
 }
 .work-workspace:focus { outline: 0; }
 .work-content {
-  max-width: 1440px;
+  max-width: 1800px;
   min-width: 0;
   min-height: 100%;
   margin-inline: auto;
