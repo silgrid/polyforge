@@ -1210,6 +1210,11 @@ test('a paused host is idle between two steps, whatever waits in line; a step, a
   assert.deepEqual(await pause(), busy, 'the butler is in a round');
   round.resolve();
   await eventually(async () => assert.deepEqual(await pause(), idle));
+  const runtime = sessions.hosts.get('sess_butler')!;
+  sessions.hosts.set('sess_butler', { ...runtime, status: () => ({ running: true }) } as never);
+  assert.deepEqual(await pause(), busy, 'the butler answers a letter outside its wake queue');
+  sessions.hosts.set('sess_butler', runtime);
+  assert.deepEqual(await pause(), idle);
 
   const summary = Promise.withResolvers<void>();
   t.mock.method(sessions, 'contextUsage', () => ({ usedTokens: 1e9, contextWindow: 1e9 }));

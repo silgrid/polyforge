@@ -162,6 +162,21 @@ test('a butler that starts on a paused host is woken only when the host goes on'
   assert.deepEqual(x.kinds(), ['run.recovered']);
 });
 
+test('a new ticket paused before its first wake is woken when the host goes on', async t => {
+  const x = await setup(t);
+  x.butler().stop();
+  x.turns.length = 0;
+  const butler = ticketButler(x.options);
+  t.after(() => butler.stop());
+  await butler.start();
+  x.guard.slots.pause();
+  await x.flush();
+  assert.deepEqual(x.kinds(), []);
+  x.guard.slots.resume();
+  await x.flush();
+  assert.deepEqual(x.kinds(), ['run.recovered']);
+});
+
 const runTopic = topics.run(scope.hub, wi);
 
 test('a hand-off on a paused host wakes the butler once, when the host goes on; a stalled step wakes it at once', async t => {

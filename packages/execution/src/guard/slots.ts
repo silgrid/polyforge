@@ -166,9 +166,11 @@ export class Slots {
   }
 
   pause(): { running: number } {
-    this.#paused = true;
     const running = this.#pools.task.busy.size + this.#pools.heavy.busy.size;
-    this.#bus?.publish('host', 'slots.changed', { paused: true, running });
+    if (!this.#paused) {
+      this.#paused = true;
+      this.#bus?.publish('host', 'slots.changed', { paused: true, running });
+    }
     return { running };
   }
 

@@ -146,6 +146,17 @@ test('a paused host still lets the commands of its running steps through the gat
   assert.deepEqual(slots.pause(), { running: 0 });
 });
 
+test('asking a paused host again tells the open pages nothing new', () => {
+  const told: unknown[] = [];
+  const slots = new Slots({ job: 1, task: 1, heavy: 1 }, { publish: (_topic, _kind, data) => { told.push(data); } });
+  for (let i = 0; i < 3; i++) assert.deepEqual(slots.pause(), { running: 0 });
+  assert.deepEqual(told, [{ paused: true, running: 0 }]);
+  slots.resume();
+  told.length = 0;
+  slots.pause();
+  assert.equal(told.length, 1);
+});
+
 test('pause queues work, abort removes waiters and resume drains in order', async () => {
   const slots = new Slots({ job: 1, task: 1, heavy: 1 });
   await slots.acquire('job', 'a');
