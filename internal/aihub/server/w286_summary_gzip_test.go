@@ -27,7 +27,6 @@ func w286CreateWI(t *testing.T, e *srvEnv, body map[string]any) string {
 	return wi.ID
 }
 
-// w286Raw's transport never decompresses, so the wire answer is what is read.
 func w286Raw(t *testing.T, e *srvEnv, path, key, acceptEncoding string) (*http.Response, []byte) {
 	t.Helper()
 	req, err := http.NewRequest("GET", e.ts.URL+path, nil)
@@ -152,7 +151,7 @@ func TestSummaryListRows(t *testing.T) {
 		Items []api.WorkItemSummary `json:"items"`
 	}
 	e.do(t, "GET", "/api/v1/work-items/summary?project=alpha&bundle=develop&limit=1", e.key, nil, &filtered)
-	if len(filtered.Items) != 1 || filtered.Items[0].ID != analysed { // newest first: the newer develop ticket
+	if len(filtered.Items) != 1 || filtered.Items[0].ID != analysed {
 		t.Fatalf("filtered summary = %+v", filtered.Items)
 	}
 	_, outsider := memberUser(t, e, "w286-outsider", "")
@@ -205,7 +204,6 @@ func TestSummaryChildCount(t *testing.T) {
 			break
 		}
 	}
-	// a canceled child counts; a detached one does not
 	if counts[epic] != 2 || counts[bound] != 1 || counts[plain] != 0 || counts[children[2]] != 0 || len(counts) != 7 {
 		t.Fatalf("child counts = %v (epic %s, bound %s, plain %s)", counts, epic, bound, plain)
 	}
@@ -318,7 +316,6 @@ func TestGzipBusinessFace(t *testing.T) {
 		t.Fatalf("a 404 through the wrapper: %d %s", resp.StatusCode, body)
 	}
 
-	// The production client asks for gzip and decompresses by itself.
 	raw, err := aihubclient.New(e.ts.URL, e.key).ListWorkItemsFilteredRaw(aihubclient.WorkItemFilter{Project: "alpha"})
 	if err != nil {
 		t.Fatal(err)

@@ -4,7 +4,6 @@ import (
 	"testing"
 )
 
-// A changed state word is a protocol change.
 func TestLandingLockStates(t *testing.T) {
 	if LeaseWaiting != "waiting" || LeaseNone != "none" ||
 		LeaseStale != "stale" || LeaseUnavailable != "unavailable" {

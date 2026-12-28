@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# secret-scan of a rehearsal's run directory: the throwaway signing key in its own directory is no leak, the same key in a log is.
-# Needs no release config, no real key, no Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KIT=$(cd -- "$HERE/.." && pwd -P)
@@ -24,7 +22,7 @@ chmod 600 "$T/release.env"
 export PF_RELEASE_CONFIG=$T/release.env
 
 pass=0 fail=0
-run_case() {   # run_case NAME EXPECT KEY_LINE [LEAK]: KEY_LINE is what the scan reports, LEAK the log the key is copied to
+run_case() {
   local name=$1 want=$2 line=$3 leak=${4:-}
   local W=$T/$name/w L=$T/$name/l rc
   mkdir -p "$W/rehearsal-key" "$L"

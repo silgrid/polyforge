@@ -21,7 +21,6 @@ class LicensesTest {
         assertEquals("Some License\nhttps://x/l", items.single { it.name == "x:y" }.text)
     }
 
-    /** testDebugUnitTest depends on generateDebugOpenSourceLicenses. */
     @Test fun generatedListsAreComplete() {
         val dir = File(System.getProperty("pf.licensesDir") ?: error("pf.licensesDir not set by the build"))
         val items = Licenses.parse(dir.resolve("go.json").readText(), dir.resolve("maven.json").readText(), dir.resolve("Apache-2.0.txt").readText())

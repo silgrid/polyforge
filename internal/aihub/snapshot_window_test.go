@@ -1,8 +1,5 @@
 package aihub
 
-// Between restore's two renames (D → Q, D.restore → D) the data dir D does not exist: no
-// opener may land there and create a store.
-
 import (
 	"os"
 	"strings"
@@ -23,7 +20,6 @@ func TestAihubRestoreWindow(t *testing.T) {
 		if _, err := os.Lstat(w.dir); !os.IsNotExist(err) {
 			t.Fatalf("the crash at %s must leave D gone: %v", crashRestoreAside, err)
 		}
-		// the server's open: the single-active lock is its first step
 		if release, err := lockDataDir(w.dir); err == nil {
 			release()
 			t.Fatal("the server's lock must refuse a data dir an interrupted restore left gone")
@@ -44,9 +40,8 @@ func TestAihubRestoreWindow(t *testing.T) {
 	})
 
 	t.Run("an opener racing a live restore never lands between the renames", func(t *testing.T) {
-		// The opener starts once the restore holds D's service.lock, which it takes
-		// before it builds D.restore.partial: an opener holding that lock first is a
-		// live server, which restore refuses by design.
+		// The opener starts once the restore holds service.lock: an opener holding it first is a live server, which
+		// restore refuses.
 		live := func(w *restoreWorld) bool {
 			for _, p := range []string{w.dir + restoreSuffix + ".partial", w.dir + restoreSuffix} {
 				if ok, _ := exists(p); ok {
@@ -55,7 +50,7 @@ func TestAihubRestoreWindow(t *testing.T) {
 			}
 			return false
 		}
-		var raced atomic.Int64 // opener attempts made while a restore was live
+		var raced atomic.Int64
 		for i := 0; i < 15; i++ {
 			w := newRestoreWorld(t)
 			var stop atomic.Bool

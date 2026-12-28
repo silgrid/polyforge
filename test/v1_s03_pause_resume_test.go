@@ -9,10 +9,8 @@ import (
 	"time"
 )
 
-// The same claim must survive both a live resume and a flag clear while the holder is down.
 func TestPauseResume(t *testing.T) {
 	inst := newV1Install(t)
-	// Each dispatch of fix holds until released: the pauses interrupt the first two, the third finishes.
 	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
 	actions := []map[string]any{
 		holdAction("fix", first),
@@ -21,7 +19,6 @@ func TestPauseResume(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}
 	wi := inst.newWI(t, "s03: pause then resume (retained record)", actions, nil)
-	// The resumed fix is held, so the owner's answer reaches it as a note.
 	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_notes": true})
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -35,7 +32,6 @@ func TestPauseResume(t *testing.T) {
 	d.pf(t, "pause", wi)
 	inst.waitWIStatus(t, wi, "paused", 30*time.Second)
 
-	// A pause keeps the session.
 	sess := inst.sessionOf(t, wi)
 	if sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("pause changed the session: %q -> %q", sessBefore.Fingerprint, sess.Fingerprint)
@@ -44,7 +40,6 @@ func TestPauseResume(t *testing.T) {
 		t.Errorf("operator pause did not set clean_pause: %+v", sess)
 	}
 
-	// Paused is a retained claim, not an active agent or a released slot's lost job.
 	st := d.status(t)
 	if len(st.Jobs) != 1 || st.Jobs[0].WorkItemID != wi || st.Jobs[0].Status != "paused" {
 		t.Errorf("the paused job must be retained in the paused state: %+v", st.Jobs)
@@ -59,7 +54,6 @@ func TestPauseResume(t *testing.T) {
 	if run := lifecycleState(t, dir); run.Status != "needs_owner" || run.Session != "" || run.Awaiting != "owner" {
 		t.Fatalf("expected paused sessionless guard: %+v", run)
 	}
-	// A pause does not seal the scene read-only: the resume goes on working in it.
 	cst, err := statPerm(filepath.Join(dir, "capsule.json"))
 	if err != nil {
 		t.Fatalf("retained capsule.json: %v", err)
@@ -72,10 +66,8 @@ func TestPauseResume(t *testing.T) {
 		t.Fatal("paused chain never reached the server")
 	}
 
-	// The CLI submit only enqueues, so the typed refusal is asserted at the claim endpoint.
 	refuseClaim(t, inst, wi, "ALREADY_HELD")
 
-	// Resuming clears clean_pause and tells the holder, which goes on in place.
 	const answer = "continue, and keep the s03 margin"
 	d.pf(t, "answer", wi, "--text", answer)
 	sess = inst.sessionOf(t, wi)
@@ -85,13 +77,11 @@ func TestPauseResume(t *testing.T) {
 	if sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("unpause changed the session: %+v", sess)
 	}
-	// No daemon restart is involved: the holder runs fix again under the same session.
 	inst.waitWIStatus(t, wi, "running", 30*time.Second)
 	if sess = inst.sessionOf(t, wi); sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("the in-place attach changed the session: %q, want %q", sess.Fingerprint, sessBefore.Fingerprint)
 	}
 	waitHeld(t, second, 30*time.Second)
-	// The answer reaches the step in the resumed round's brief, or as a note when the butler had already resumed it.
 	told := func() int {
 		n := 0
 		for _, row := range fakeJournal(t, dir) {
@@ -110,8 +100,6 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("the in-place resume must dispatch fix once more; spawn journal = %d entries", n)
 	}
 
-	// The holder is down when the flag is cleared, so the clear goes through the hub API: the CLI's business needs a daemon. The
-	// restarted daemon then attaches the same way.
 	d.pf(t, "pause", wi)
 	inst.waitWIStatus(t, wi, "paused", 30*time.Second)
 	d.stop()
@@ -136,15 +124,12 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}
 
-	// The hook admits only fast-forward pushes to main.
 	if n := inst.bareCommitCount(t, wi); n <= pausedCommits {
 		t.Fatalf("chain did not grow past the pause (%d <= %d)", n, pausedCommits)
 	}
 
-	// fix's three dispatches, then review.
 	lifecycleHandoffs(t, lifecycleDir(d2, wi))
 	spawns := lifecycleSpawns(t, dir)
-	// Pi resumes by opening the same session id, not by passing a resume flag.
 	if len(spawns) != 4 {
 		t.Fatalf("got %d dispatches, want 4", len(spawns))
 	}

@@ -1,8 +1,5 @@
 package test
 
-// A directory of _test.go files exports nothing, so this package keeps its own copies of
-// readers test/ also has.
-
 import (
 	"os"
 	"path/filepath"
@@ -22,8 +19,6 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// w68Flat collapses every whitespace run, so line wrapping cannot break the text
-// assertions.
 func w68Flat(t *testing.T, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(rel)))

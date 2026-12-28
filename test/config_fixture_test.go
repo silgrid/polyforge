@@ -34,7 +34,6 @@ func fixtureWorkspace(hub string, projects ...string) map[string]any {
 	return map[string]any{"project": entries}
 }
 
-// Keep fixture credentials on stdin. Only the public snapshot may cross back to Go.
 const fixtureSettings = `
 import {configFile, ConfigConflict} from '@polyforge/settings';
 import {readFileSync} from 'node:fs';
@@ -150,7 +149,6 @@ func fixtureProject(t *testing.T, path, ws, project string, value map[string]any
 	return fixtureUpdate(t, path, section, map[string]any{"project": entries}, cas)
 }
 
-// fixtureProjectFile is where a host keeps its settings of a project on the default AIHub.
 func fixtureProjectFile(config, project string) string {
 	return filepath.Join(filepath.Dir(config), "projects", "default", project+".json")
 }
@@ -176,7 +174,6 @@ func stepModels(step string, models ...string) map[string]any {
 	return w079Steps(map[string]any{step: w079Models(models...)})
 }
 
-// Malformed input must reach the reader under test, not fail in the writer first.
 func fixtureRawConfig(t *testing.T, path, body string) string {
 	t.Helper()
 	if path == "" {

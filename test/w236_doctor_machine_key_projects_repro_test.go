@@ -11,12 +11,9 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// The README's flow leaves a machine key: global role writer, maintainer of the project. Doctor must pass with
-// it, so its project read must not require the global admin role.
 func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	inst := newV1Install(t)
 
-	// The user `pf users create --user-type machine` makes: without --role its global role is writer.
 	raw, err := inst.client.CreateUser(aihubclient.UserCreateRequest{
 		DisplayName: "smoke-machine",
 		UserType:    "machine",
@@ -46,13 +43,11 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 		t.Fatalf("machine key answer: %v (%s)", err, raw)
 	}
 
-	// Only an admin or a project maintainer may register a machine, so the README's flow makes this grant.
 	members := []aihubclient.ProjectMember{{UserID: user.ID, Role: "maintainer"}}
 	if _, err := inst.client.PatchProject(v1Project, aihubclient.ProjectPatchRequest{Members: &members}); err != nil {
 		t.Fatalf("grant the machine user the maintainer role on %s: %v", v1Project, err)
 	}
 
-	// If this read fails, the setup is broken and the two rows below would fail for the wrong reason.
 	machine := aihubclient.New(inst.url, key.Plain)
 	if _, err := machine.ReadyQueueRaw(v1Project); err != nil {
 		t.Fatalf("the machine key must read %s's ready queue (the daemon's own fetch): %v", v1Project, err)
@@ -63,7 +58,6 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Doctor reads the hub through the station's proxy on the Cell's connection, here the machine key.
 	cfg := fixtureConfigPath(home)
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(home))
 	hub := fixtureHub(inst.url, key.Plain)
@@ -73,7 +67,6 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	d.start()
 	defer d.stop()
 
-	// The exit code is not judged: other rows may fail on this scratch machine.
 	var out, errb strings.Builder
 	c := exec.Command(inst.pfPath, "--json", "--config", cfg, "doctor")
 	c.Env = w236DoctorEnv(home, os.Getenv("PATH"))
@@ -101,7 +94,6 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 		return "", ""
 	}
 
-	// A pass here means a 401/403 in the two rows is an auth answer, not an outage.
 	if st, detail := row("server reach"); st != "pass" {
 		t.Fatalf("w236 control: aihub must answer (server reach pass); got status %q, detail %q", st, detail)
 	}
@@ -116,8 +108,6 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	}
 }
 
-// Without the PF_* and POLYFORGE_* of a step agent: `pf` refuses most verbs inside a workflow step, where this
-// suite may run.
 func w236DoctorEnv(home, pathDir string) []string {
 	var out []string
 	for _, kv := range os.Environ() {

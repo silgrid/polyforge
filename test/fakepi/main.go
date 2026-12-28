@@ -1,9 +1,3 @@
-// Command fakepi stands in for the real `pi --mode rpc`, one process per step; run with -p it is the fake `claude` (claude.go).
-// It reads one JSON command per line on stdin, echoes a prompt's id in its response, writes pi's event records to stdout and
-// the transcript to the session file its arguments name, so that crash recovery really resumes.
-// The script is a JSON plan (plan, drive.go): FAKEPI_PLANS/<PF_WI_ID>.json or default.json, read at every process start.
-// Unlike the real harness it does not exit on stdin EOF: the crash scenarios need an agent that outlives the daemon. It exits
-// instead once the test binary FAKEPI_TEST_PID names is gone, so that a killed test run leaves no agent behind.
 package main
 
 import (
@@ -20,10 +14,8 @@ import (
 	"time"
 )
 
-// journalPath lies in logs/, which the capsule's git chain carries, so the sealed scene can be asserted too.
 const journalPath = "logs/fakepi.jsonl"
 
-// outMu serializes stdout records between the stdin loop and the other goroutines.
 var outMu sync.Mutex
 
 var drv *driveEnv
@@ -33,13 +25,11 @@ func main() {
 		fmt.Println("1.4.0")
 		return
 	}
-	// The same binary is the fake `claude` (claude.go).
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(fakeClaudeVersion + " (Claude Code)")
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "-p" {
-		// Without a step identity, -p is a one-shot summary call.
 		if os.Getenv("PF_WI_ID") == "" && claudeArg("--session-id") == "" && claudeArg("--resume") == "" {
 			runOneShotSummarize()
 			return
@@ -68,8 +58,6 @@ func main() {
 		parkForever()
 	}
 	if drv.mustFail {
-		// Die at birth: nothing of this process may look like a live agent, so no record, no transcript line and no stdin read. The
-		// journal line lets the scenario see that the mode engaged.
 		drv.journal("spawn_fail", map[string]any{
 			"pid":     os.Getpid(),
 			"handle":  drv.handle,
@@ -81,25 +69,22 @@ func main() {
 		os.Exit(9)
 	}
 	if bad := drv.badModel(); bad != "" {
-		// An unresolvable pinned model: a non-zero exit at startup, the error on stderr.
 		drv.journal("model_fail", map[string]any{"model": bad, "spawn_n": drv.spawnN, "pid": os.Getpid()})
 		fmt.Fprintf(os.Stderr, "error: model %q not found (unknown model); available models: none\n", bad)
 		os.Exit(1)
 	}
 	drv.journal("spawn", map[string]any{
-		"pid":     os.Getpid(),
-		"handle":  drv.handle,
-		"spawn_n": drv.spawnN,
-		"resume":  drv.resumed,
-		"session": drv.sessionArg,
-		"model":   pinnedModelOf(),
-		"wi":      drv.wi,
-		// The launch configuration, for the scenarios to pin without engine internals.
+		"pid":       os.Getpid(),
+		"handle":    drv.handle,
+		"spawn_n":   drv.spawnN,
+		"resume":    drv.resumed,
+		"session":   drv.sessionArg,
+		"model":     pinnedModelOf(),
+		"wi":        drv.wi,
 		"argv":      os.Args,
 		"agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
 	})
 	serveRPC()
-	// The crash drills need the WI agent to survive its parent's death.
 	parkForever()
 }
 
@@ -109,7 +94,6 @@ func serveRPC() {
 		drv.transcript = filepath.Join(dir, sessionID+".jsonl")
 	}
 	state := map[string]any{"sessionId": sessionID, "sessionFile": drv.transcript}
-	// The real harness emits agent_settled for a session before any prompt arrives.
 	emitRecord(map[string]any{"type": "agent_settled"})
 	drv.appendTranscript(map[string]any{"t": "spawn", "at": nowStamp(), "handle": drv.handle, "spawn_n": drv.spawnN, "resume": drv.resumed})
 
@@ -150,8 +134,6 @@ func serveRPC() {
 	}
 }
 
-// handlePrompt takes a prompt as pi does: idle, it starts a run; while a run is active a prompt without streamingBehavior is
-// refused with pi's own error text, and one with it is queued.
 func (drv *driveEnv) handlePrompt(id, message, streamingBehavior string) {
 	if !isStreaming() {
 		drv.answerPrompt(id, message)
@@ -168,8 +150,6 @@ func (drv *driveEnv) handlePrompt(id, message, streamingBehavior string) {
 	drv.queueMessage(id, "prompt", message)
 }
 
-// queueMessage answers as the real harness does and leaves the message for the next turn boundary (drainSteers). park and
-// open_turn never reach one: there a message is acknowledged but never delivered.
 func (drv *driveEnv) queueMessage(id, command, message string) {
 	emitRecord(map[string]any{
 		"id": id, "type": "response", "command": command, "success": true,
@@ -184,8 +164,6 @@ func (drv *driveEnv) queueMessage(id, command, message string) {
 
 type queuedMessage struct{ id, message string }
 
-// drainSteers hands each queued message over as pi does: written to the session file, then a user message in the stream, which
-// the host takes as its delivery.
 func (drv *driveEnv) drainSteers() {
 	drv.mu.Lock()
 	queued := drv.steers
@@ -198,7 +176,6 @@ func (drv *driveEnv) drainSteers() {
 	}
 }
 
-// Session history records only completed messages.
 func emitUserMessage(text string) {
 	message := map[string]any{
 		"role": "user", "content": []any{map[string]any{"type": "text", "text": text}},
@@ -207,8 +184,8 @@ func emitUserMessage(text string) {
 	emitRecord(map[string]any{"type": "message_end", "message": message})
 }
 
-// answerPrompt answers with exactly one assistant turn: a greeting before a scripted turn would end normally and be judged as
-// a turn without a result. The scripted turn fires once; every prompt goes to the transcript first.
+// Exactly one assistant turn: a greeting before a scripted turn would end normally and be judged as a turn without a
+// result.
 func (drv *driveEnv) answerPrompt(id, message string) {
 	emitRecord(map[string]any{
 		"id": id, "type": "response", "command": "prompt", "success": true,
@@ -220,8 +197,7 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	}
 	drv.promptsSeen++
 	drv.journal("prompt", map[string]any{
-		"spawn_n": drv.spawnN,
-		// 1 is the dispatch's initial prompt, a later one a message into the resident session.
+		"spawn_n":              drv.spawnN,
 		"n_in_session":         drv.promptsSeen,
 		"prompt_has_reference": strings.Contains(message, "Previous attempt (read-only reference)"),
 		"prompt_bytes":         len(message),
@@ -229,11 +205,9 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		"prompt_headings":      promptHeadings(message),
 	})
 	drv.appendTranscript(map[string]any{"t": "user", "at": nowStamp(), "n_in_session": drv.promptsSeen, "text": message})
-	// A silent dispatch emits no record at all, this one included.
 	if !drv.silentThisSpawn() {
 		emitUserMessage(message)
 	}
-	// The initial prompt alone is kept beside the journal: a later message never overwrites it.
 	if drv.promptsSeen == 1 {
 		_ = os.WriteFile(filepath.Join("logs", "fakepi-prompt-"+strconv.Itoa(drv.spawnN)+".txt"), []byte(message), 0o644)
 	}
@@ -256,8 +230,6 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	}
 }
 
-// emitAssistantTurn: a provider error rides the ordinary records (message_start, message_end and turn_end carry
-// stopReason=error and errorMessage); there is no type:"error" record.
 func emitAssistantTurn(d *driveEnv, text, errMsg string) {
 	message := map[string]any{"role": "assistant", "content": []any{map[string]any{"type": "text", "text": text}}}
 	if errMsg != "" {
@@ -270,7 +242,7 @@ func emitAssistantTurn(d *driveEnv, text, errMsg string) {
 		"cost":        map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0, "total": 0},
 	}
 	firstDelta := text
-	if len(firstDelta) > 16 { // two deltas, as real text may be split anywhere
+	if len(firstDelta) > 16 {
 		firstDelta = text[:16]
 	}
 	emitRecord(map[string]any{"type": "agent_start"})
@@ -310,7 +282,6 @@ func stopOf(errMsg string) string {
 	return "stop"
 }
 
-// emitRecord also keeps the run-active flag, pi's isStreaming: set by agent_start, cleared by agent_settled.
 func emitRecord(rec map[string]any) {
 	raw, err := json.Marshal(rec)
 	if err != nil {
@@ -327,7 +298,6 @@ func emitRecord(rec map[string]any) {
 	fmt.Fprintln(stdout, string(raw))
 }
 
-// streaming is guarded by outMu.
 var streaming bool
 
 func isStreaming() bool {
@@ -336,10 +306,8 @@ func isStreaming() bool {
 	return streaming
 }
 
-// stdout is a variable so that the package's tests can capture it.
 var stdout io.Writer = os.Stdout
 
-// watchTestBinary exits the process once the test binary FAKEPI_TEST_PID names is gone.
 func watchTestBinary() {
 	pid, err := strconv.Atoi(os.Getenv("FAKEPI_TEST_PID"))
 	if err != nil || pid <= 1 {
@@ -384,7 +352,6 @@ func sessionDispatch(wi string) (spawnJournalEntry, bool) {
 	}
 	spawnN := round
 	if spawnN == 0 {
-		// A woken step carries round zero; keep a distinct positive spawn ordinal for the step's dispatch count.
 		for _, e := range spawnEntries(wi) {
 			if e.SpawnN > spawnN {
 				spawnN = e.SpawnN
@@ -397,7 +364,6 @@ func sessionDispatch(wi string) (spawnJournalEntry, bool) {
 	return entry, true
 }
 
-// Resuming the same round must not consume another by-step action.
 const dispatchLog = "logs/fake-dispatches.jsonl"
 
 func spawnEntries(wi string) []spawnJournalEntry {
@@ -423,7 +389,6 @@ func spawnEntries(wi string) []spawnJournalEntry {
 	return out
 }
 
-// stepDispatchN is the by-step plan's cursor: 1 for the step's first dispatch.
 func stepDispatchN(wi string, self spawnJournalEntry) int {
 	return countStepSpawns(spawnEntries(wi), self)
 }

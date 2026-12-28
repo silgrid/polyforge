@@ -1,11 +1,5 @@
 package test
 
-// Every high or critical finding of the readings in test/testdata/audit/baseline/ has a valid row in the committed
-// ledger. Rows the readings do not need are fine, so adding or removing one needs no new recording. The readings:
-//
-//	npm-root.json: npm audit --json --audit-level=high --package-lock-only --include=dev
-//	go-module.json: GOWORK=off govulncheck -json ./... (config and reachable findings only)
-
 import (
 	"os"
 	"path/filepath"
@@ -16,8 +10,6 @@ import (
 	"time"
 )
 
-// Every well-formed row's window is moved to start today, its length kept: the 90-day cap is still judged, while
-// expiry stays the live gate's business. Any other line is copied as it is.
 func w320bAnchored(raw string) string {
 	lines := strings.Split(raw, "\n")
 	today := time.Now().UTC().Truncate(24 * time.Hour)

@@ -1,4 +1,3 @@
-// Package atomicfile is the one crash-safe way to replace a file.
 package atomicfile
 
 import (
@@ -8,20 +7,13 @@ import (
 	"path/filepath"
 )
 
-// ErrDirSync: the file was replaced, but the fsync of its directory could not
-// confirm the rename is durable.
 var ErrDirSync = errors.New("atomicfile: rename committed but directory fsync failed")
 
-// Write creates the parent directory, writes and fsyncs a temp file beside path,
-// renames it over path and fsyncs the directory. On ErrDirSync the file may already
-// be replaced: its on-disk state is uncertain, not unchanged.
+// On ErrDirSync the file may already be replaced.
 func Write(path string, data []byte, perm os.FileMode) error {
 	return WriteHooked(path, data, perm, nil, nil)
 }
 
-// WriteHooked runs beforeRename after the temp file is fsynced and closed, and
-// afterRename right after the rename, before the directory fsync: crash points for
-// the config writer.
 func WriteHooked(path string, data []byte, perm os.FileMode, beforeRename, afterRename func()) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

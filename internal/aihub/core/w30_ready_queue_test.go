@@ -12,7 +12,6 @@ func TestReadyQueueExcludesDeactivated(t *testing.T) {
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("deactivate w30: %v", err)
 	}
-	// Seeded directly: the API refuses to create it in a deactivated project.
 	projID := projectIDOfTest(t, env, "w30")
 	queued := "wi_w30_rqueue"
 	if _, err := env.DB.Exec(`INSERT INTO work_items(id,seq,project_id,goal,reporter,bundle_name,status,created_at,updated_at)

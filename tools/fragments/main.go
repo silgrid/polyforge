@@ -1,11 +1,3 @@
-// Command fragments works the files .polyforge/fragments.conf declares fragmented: a head file plus one fragment per work item,
-// assembled by a release. It never commits.
-//
-//	compose <file>                   print the file as a release assembles it
-//	check                            fragment shapes; no direct append beside waiting fragments
-//	assemble                         write each file's assembly, delete its fragments (release prep)
-//	adopt [-tag T]                   move sections appended past the latest tag (or T) into fragments
-//	composed [-with P]... <command>  run a command on the assembled tree, in a throwaway clone of HEAD; -with copies in an untracked path
 package main
 
 import (
@@ -163,7 +155,6 @@ func composed(root string, with []string, command string, stdout, stderr io.Writ
 	}
 	defer os.RemoveAll(tmp)
 	tree := filepath.Join(tmp, "tree")
-	// --shared borrows the checkout's objects: the clone lives only as long as this run.
 	if _, err := gitOut(root, "clone", "-q", "--shared", "--no-checkout", root, tree); err != nil {
 		return err
 	}

@@ -153,7 +153,6 @@ func TestCarriesSelection(t *testing.T) {
 	fmt.Println("PASS S03")
 }
 
-// Naming the changed path in its text declares nothing.
 func TestCarriesUndeclaredSuite(t *testing.T) {
 	files := w227NpmFiles()
 	files["e2e/undeclared.mjs"] = "console.log('components/PolyforgePanel.tsx');\n"
@@ -269,7 +268,6 @@ func TestCarriesHelpers(t *testing.T) {
 	fmt.Println("PASS S08")
 }
 
-// The runner's own target is no suite: neither tier selects it.
 func TestCarriesRunner(t *testing.T) {
 	files := w227RunnerFiles()
 	files[".polyforge/verify-scope.conf"] = "stack=npm\ne2e_runner=npm run test:e2e:all --\n"
@@ -329,7 +327,6 @@ func TestCarriesMap(t *testing.T) {
 	}
 	w227RequireCmd(t, r, "node e2e/that.mjs")
 
-	// Replaced, not merged: a path only the replaced header declares is uncovered.
 	dirR, _ := w227Repo(t, map[string]string{
 		"package.json":                 "{\n  \"name\": \"w227-map-replaced\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
 		"components/a/one.ts":          "export const one = 1;\n",
@@ -391,7 +388,6 @@ func TestCarriesSuiteGlob(t *testing.T) {
 	fmt.Println("PASS S13")
 }
 
-// A known key that is empty or malformed fails closed; an unknown key is ignored.
 func TestCarriesConfFailClosed(t *testing.T) {
 	cases := []struct{ name, conf, want string }{
 		{"empty runner", "stack=npm\ne2e_runner=\n", "e2e_runner"},
@@ -462,7 +458,6 @@ func TestCarriesPythonAnalyzer(t *testing.T) {
 	fmt.Println("PASS S15")
 }
 
-// Only top-level tests/*.rs are suites: tests/common/mod.rs is a helper.
 func TestCarriesRustAnalyzer(t *testing.T) {
 	dir, _ := w227Repo(t, w227RsFiles())
 	w227Change(t, dir, "src/app.rs", "pub fn value() -> u32 {\n    2\n}\n")
@@ -494,7 +489,6 @@ func TestCarriesRustAnalyzer(t *testing.T) {
 	fmt.Println("PASS S16")
 }
 
-// Several manifests without a stack= pin are ambiguous, so the plan is full with the conf's commands only.
 func TestCarriesStackDetection(t *testing.T) {
 	pyDir, _ := w227Repo(t, w227PyFiles())
 	w227Change(t, pyDir, "app/mod.py", "def value():\n    return 2\n")

@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// The first process has a transcript to resume. The retry must die at birth, before it reads a prompt, not merely report a failed
-// hand-off.
+// The retry must die at birth, before it reads a prompt.
 func TestRecoveryBudgetBoundedFail(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "every retry fails at birth", nil, nil)
@@ -49,7 +48,6 @@ func TestRecoveryBudgetBoundedFail(t *testing.T) { // suite: kill9
 		t.Fatalf("expected a new process to die at birth: type=%v mode=%v pid=%v", retry["type"], retry["mode"], retry["pid"])
 	}
 	t.Logf("resume birth: round=%v resumed=%v mode=%v", retry["spawn_n"], retry["resume"], retry["mode"])
-	// Its butler asks the owner, so the ticket stays claimed here.
 	inst.waitWIStatus(t, wi, "paused", time.Until(deadline))
 	item, err := inst.client.GetWorkItem(wi)
 	if err != nil {

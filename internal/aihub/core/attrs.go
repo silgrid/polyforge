@@ -1,13 +1,5 @@
 package core
 
-// The generic attrs write and filter. aihub keeps no lane's business rules: a
-// lane keeps its record in one top-level attrs key, and its own scripts judge
-// what goes in it.
-//
-// A step agent cannot reach WriteAttr directly: it holds no aihub key and no
-// machine key. It goes through the station (`pf step hub attrs`), for the keys
-// on its step's whitelist.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -29,11 +21,6 @@ var (
 
 const ReasonAttrsIfMismatch = "ATTRS_IF_MISMATCH"
 
-// WriteAttr writes one top-level attrs key whole, on a work item of any status:
-// a later lane moves a finished one's record on. It is a compare-and-swap on
-// the caller's `if` paths, an absent path reading as null. A null value deletes
-// the key. The reserved keys are refused here as at create, save the ones
-// checkCurrentStep and checkClaimFor admit.
 func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor, machine string) (*WIView, error) {
 	if !AttrKeyPattern.MatchString(req.Key) {
 		return nil, Fail(api.ErrCoreBadInput, "", "key %q is not an attrs key (%s)", req.Key, AttrKeyPattern)
@@ -110,16 +97,14 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 		return nil, err
 	}
 	now := Now()
-	// The step mark is progress, not an edit: updated_at (a content write's
-	// compare-and-set) stays.
+	// updated_at stays: it is a content write's compare-and-set, and the step mark is no edit.
 	if !stepMark {
 		if _, err := tx.Exec(`UPDATE work_items SET updated_at=?1 WHERE id=?2`, now, id); err != nil {
 			return nil, err
 		}
 	}
 	payload := map[string]any{"key": req.Key, "machine_id": machine}
-	// The step history is replayed from these events, so the mark's value
-	// rides along; other keys' values may be large and stay out.
+	// The step history is replayed from these events, so the mark's value rides along.
 	if stepMark {
 		payload["value"] = value
 	}
@@ -135,9 +120,6 @@ func (m *WIManager) WriteAttr(idOrSlug string, req api.AttrsWriteRequest, actor,
 	return m.load(id)
 }
 
-// checkCurrentStep admits a current_step write only from the machine whose
-// session holds the work item: null, or {"step","since","machine","last"?}
-// naming that machine, last being {"step","outcome","ended_at"}.
 func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	var held sql.NullString
 	if err := tx.QueryRow(`SELECT session_machine FROM work_items WHERE id=?1 AND session_hash IS NOT NULL`, id).Scan(&held); err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -181,9 +163,6 @@ func checkCurrentStep(tx *sql.Tx, id, status, machine string, value any) error {
 	return nil
 }
 
-// checkClaimFor admits a claim_for write on a work item in preparation: null,
-// or {"user","reason"} with a "fixes:<culprit>" reason. Which step may write it
-// is the station's to judge.
 func checkClaimFor(tx *sql.Tx, status string, value any) error {
 	if !isPrepStatus(status) {
 		return Fail(api.ErrCoreConflict, "EXECUTION_STATE_REJECTED",
@@ -225,8 +204,6 @@ type AttrMatch struct {
 	Path, Value string
 }
 
-// ParseAttrFilters reads `<path>:<value>` parameters; the value is the rest,
-// the empty string included.
 func ParseAttrFilters(raw []string) ([]AttrMatch, error) {
 	var out []AttrMatch
 	for _, r := range raw {
@@ -239,7 +216,6 @@ func ParseAttrFilters(raw []string) ([]AttrMatch, error) {
 	return out, nil
 }
 
-// jsonPath quotes each segment, as one may start with a digit.
 func jsonPath(path string) string {
 	return `$."` + strings.ReplaceAll(path, ".", `"."`) + `"`
 }

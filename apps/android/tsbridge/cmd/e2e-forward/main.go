@@ -1,7 +1,3 @@
-// Command e2e-forward is the Redroid E2E's stand-in for `tailscale serve` in front of a station: a tsnet node on the private
-// Headscale tailnet that forwards http on :80, keeping the Host header (the station's primary origin is then the tailnet
-// name), or with -tls-cert/-tls-key https on :443. -rate-file makes it a slow phone link.
-// Test tooling only: never used against a real tailnet.
 package main
 
 import (
@@ -27,13 +23,9 @@ func main() {
 	hostname := flag.String("hostname", "station", "tailnet hostname")
 	control := flag.String("control", "", "control URL (Headscale)")
 	target := flag.String("to", "", "station base URL, e.g. http://172.31.226.1:30192")
-	// While this file holds N > 0, every response body goes out at N bytes/s in total (all connections share one budget,
-	// like one radio link); N = 0 holds every body (a stalled link); no file or an empty one: full speed. Read again every
-	// 250 ms, so a test changes it mid-load.
 	rateFile := flag.String("rate-file", "", "response bytes per second, shared by all connections (see above)")
 	certFile := flag.String("tls-cert", "", "serve https on :443 with this certificate (PEM) instead of http on :80")
 	keyFile := flag.String("tls-key", "", "the certificate's key (PEM)")
-	// An older host sends its page uncompressed (1.8 MB before the first screen).
 	identity := flag.Bool("identity", false, "ask the station for uncompressed bodies (drop Accept-Encoding), as a dev.27 host")
 	flag.Parse()
 	to, err := url.Parse(*target)
@@ -49,12 +41,12 @@ func main() {
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(to)
-			r.Out.Host = r.In.Host // the station matches its origin by Host
+			r.Out.Host = r.In.Host
 			if *identity {
 				r.Out.Header.Del("Accept-Encoding")
 			}
 		},
-		FlushInterval: -1, // SSE
+		FlushInterval: -1,
 	}
 	var ln net.Listener
 	if *certFile != "" {
@@ -88,16 +80,14 @@ func main() {
 	log.Fatal(http.Serve(ln, h))
 }
 
-// slowLink is the shared budget of -rate-file: one queue for all connections.
 type slowLink struct {
 	file   string
 	mu     sync.Mutex
-	next   time.Time // when the link is free again
+	next   time.Time
 	read   time.Time
-	rateBs int // < 0: no limit
+	rateBs int
 }
 
-// rate answers -1 for no limit; the file is read at most every 250 ms.
 func (l *slowLink) rate() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -123,7 +113,6 @@ func (l *slowLink) reserve(n, rate int) time.Time {
 	return l.next
 }
 
-// slowWriter flushes each 1 KiB piece, so the client sees bytes trickle.
 type slowWriter struct {
 	http.ResponseWriter
 	link *slowLink

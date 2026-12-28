@@ -24,7 +24,6 @@ func TestScopedSelectionIncludesTestOnlyImporters(t *testing.T) {
 	r := projectPlan(t, dir, base, "light")
 	want := "GOWORK=off go test -count=1 ./internal/common/bar ./internal/polyforge/driver ./internal/polyforge/runtime"
 	scoped := r.phase("scoped")
-	// The rest of the phase is what the shipped conf declares for these paths.
 	tests := slices.DeleteFunc(slices.Clone(scoped), func(c string) bool { return !strings.HasPrefix(c, "GOWORK=off go test ") })
 	specs := slices.Contains(scoped, `GOWORK=off go run ./tools/affected-specs -run -base "`+base+`"`)
 	if got := strings.Join(tests, "\n"); r.full() || got != want || !specs {

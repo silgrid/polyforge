@@ -140,7 +140,6 @@ func TestFleetListMine(t *testing.T) {
 	}
 	assigned := createExecWIOverHTTP(t, e, "mine assigned and ran")
 	fleetClaim(t, e, userKey, assigned, "m-fleet-mine")
-	// ran without being assigned: set in the store, as a claim assigns its caller
 	ranOnly := createExecWIOverHTTP(t, e, "mine ran only")
 	fleetClaim(t, e, userKey, ranOnly, "m-fleet-mine")
 	if _, err := e.db.Exec(`UPDATE work_items SET assignee=?1 WHERE id=?2`, e.adminID, ranOnly); err != nil {
@@ -148,7 +147,6 @@ func TestFleetListMine(t *testing.T) {
 	}
 	others := createExecWIOverHTTP(t, e, "someone else's")
 	fleetClaim(t, e, e.key, others, "m-fleet-root")
-	// reported by the user in a project they cannot read: never listed
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +227,6 @@ func fleetGet(t *testing.T, e *srvEnv, key, query string) (int, api.FleetLive, [
 	return code, ans, raw
 }
 
-// fleetClock pins the live table's clock; the returned func moves it.
 func fleetClock(e *srvEnv, start time.Time) func(time.Duration) {
 	now := start
 	e.srv.live.now = func() time.Time { return now }
@@ -322,7 +319,7 @@ func TestFleetLiveTable(t *testing.T) {
 	if _, ans, raw = fleetGet(t, e, e.key, ""); len(ans.Machines) != 1 || !ans.Machines[0].Stale {
 		t.Fatalf("past 120 s the machine is stale: %s", raw)
 	}
-	move(179 * time.Second) // 300 s: still kept
+	move(179 * time.Second)
 	if _, ans, raw = fleetGet(t, e, e.key, ""); len(ans.Machines) != 1 {
 		t.Fatalf("at 300 s: %s", raw)
 	}
@@ -330,7 +327,6 @@ func TestFleetLiveTable(t *testing.T) {
 	if _, ans, raw = fleetGet(t, e, e.key, ""); len(ans.Machines) != 0 || ans.Machines == nil {
 		t.Fatalf("past 300 s the machine is forgotten (machines: []): %s", raw)
 	}
-	// forgotten, the machine's next beat is kept whatever its as_of
 	if code, raw := fleetBeat(t, e, userKey, "m-fleet-tbl", priv, fleetLiveOf("2026-12-05T09:00:00Z", wi1)); code != 200 {
 		t.Fatalf("beat after forgetting: %d %s", code, raw)
 	}
@@ -358,9 +354,6 @@ func TestFleetLiveTable(t *testing.T) {
 	}
 }
 
-// fleetScene: m-fleet-1 (operated by op, a writer of alpha and beta) runs wA (alpha,
-// reported by op), wA2 (alpha, assigned to member) and wB (beta), plus a work item no
-// AIHub holds; m-fleet-2 (the admin's) is idle. member is an alpha viewer.
 type fleetScene struct {
 	e                            *srvEnv
 	opID, opKey                  string
@@ -496,7 +489,6 @@ func TestFleetLiveVisibility(t *testing.T) {
 		}
 	}
 
-	// a filter drops the admin view's idle machines too
 	if _, ans, raw := fleetGet(t, e, e.key, "?project=beta"); !ans.AdminView || strings.Join(fleetView(ans), " ") != "m-fleet-1:"+s.wB {
 		t.Fatalf("admin ?project=beta: %s", raw)
 	}

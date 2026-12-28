@@ -1,16 +1,3 @@
-// Command commentlint judges the comments of a revision's tree, never the
-// working tree, by that tree's own .polyforge/comment-lint.conf.
-// long-ok: command line reference and what the markers mean.
-//
-//	commentlint -all <rev>                  count the hits per rule (exit 0)
-//	commentlint -all-check <rev>            exit 1 when a fail rule hits (the local gate's Q.comment-lint-all)
-//	commentlint -ticket-ref <rev> <title>   exit 1 unless a rule named "ticket" matches the pull request title
-//
-// A line carrying "provenance-ok: <reason>" is not judged; the marker
-// without a reason fails. Exit 2 when the revision, the conf or a ticket
-// rule cannot be read: a required check that passes everything would
-// protect nothing. pf CI (.github/workflows/pf-ticket-ref.yml) runs
-// -ticket-ref on the base branch, whose conf the pull request cannot loosen.
 package main
 
 import (
@@ -33,8 +20,6 @@ import (
 
 const confPath = ".polyforge/comment-lint.conf"
 
-// suppress marks a comment line the author vouches for; its reason is the
-// rest of the line.
 const suppress = "provenance-ok:"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
@@ -49,7 +34,7 @@ type conf struct {
 	rules            []rule
 	allow            []*regexp.Regexp
 	include, exclude []*regexp.Regexp
-	long             int // a comment block's most lines; 0 leaves them unjudged
+	long             int
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -189,7 +174,6 @@ func loadConf(rev string) (conf, bool, error) {
 	return c, true, nil
 }
 
-// globRe compiles a path glob: ** spans directories, * and ? stay within one.
 func globRe(g string) *regexp.Regexp {
 	var b strings.Builder
 	b.WriteString("^")
@@ -230,9 +214,6 @@ func (c conf) judged(p string) bool {
 	return false
 }
 
-// hits answers, in the conf's order, the rules a comment line hits, after
-// the allow patterns are taken out; a line marked "provenance-ok: <reason>"
-// hits none, the marker without a reason hits the suppression failure.
 func (c conf) hits(text string) []rule {
 	if i := strings.Index(text, suppress); i >= 0 {
 		reason := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text[i+len(suppress):]), "*/"))
@@ -253,24 +234,14 @@ func (c conf) hits(text string) []rule {
 	return hs
 }
 
-// fullHit is one comment line a fail rule hits in the whole tree: where,
-// by which rule, and the line's text.
 type fullHit struct {
 	path       string
 	line       int
 	rule, text string
 }
 
-// areaCount splits one area's comment lines carrying provenance into the
-// ones a fail rule hits and the ones only a warning does.
 type areaCount struct{ fails, warns int }
 
-// fullScan is one revision's whole tree judged comment line by comment
-// line: hits counts the lines carrying
-// provenance; rule counts per rule, file and dir per area, and failing
-// collects the lines a fail rule hits, the count the checking form fails
-// on. A line marked "provenance-ok: <reason>" counts nowhere, the marker
-// without a reason as a failure.
 type fullScan struct {
 	rule               map[string]int
 	file, dir          map[string]areaCount
@@ -278,16 +249,12 @@ type fullScan struct {
 	failing            []fullHit
 }
 
-// count reports the whole tree's backlog and exits 0: the local gate
-// records the numbers while the old comments are being cleaned.
 func (s *fullScan) count(c conf, rev string, stdout io.Writer) int {
 	fmt.Fprintf(stdout, "commentlint -all %s: %d comment line(s) in %d file(s) carry provenance\n", rev, s.hits, len(s.file))
 	s.report(c, stdout)
 	return 0
 }
 
-// check reports the same count and fails when any comment line hits a fail
-// rule: the form the gate switches to once the cleanup is done.
 func (s *fullScan) check(c conf, rev string, stdout io.Writer) int {
 	fmt.Fprintf(stdout, "commentlint -all-check %s: %d failing and %d warning comment line(s) among %d line(s) in %d file(s) carrying provenance (%s)\n", rev, s.fails, s.warns, s.hits, len(s.file), confPath)
 	for _, h := range s.failing {
@@ -301,7 +268,6 @@ func (s *fullScan) check(c conf, rev string, stdout io.Writer) int {
 	return 1
 }
 
-// trunc answers a finding's text capped at 160 bytes.
 func trunc(s string) string {
 	if len(s) > 160 {
 		return s[:160] + "…"
@@ -309,10 +275,6 @@ func trunc(s string) string {
 	return s
 }
 
-// report writes the backlog's tables: rules in the conf's order (a
-// synthetic failure, the suppression marker without a reason, after them),
-// then the directories (a lane's worth of work) and the files, each by
-// failing lines first, warning ones second.
 func (s *fullScan) report(c conf, w io.Writer) {
 	fmt.Fprintf(w, "rule\tlines\n")
 	seen := map[string]bool{}
@@ -347,8 +309,6 @@ func (s *fullScan) report(c conf, w io.Writer) {
 	}
 }
 
-// scanAll walks rev's whole tree, judging every comment line of the paths
-// the conf does not exclude (product code and tests).
 func scanAll(c conf, rev string) (*fullScan, error) {
 	out, err := gitOut("ls-tree", "-r", "--name-only", "-z", rev)
 	if err != nil {
@@ -417,8 +377,6 @@ const longOK = "long-ok:"
 
 type block struct{ line, lines int }
 
-// longBlocks answers the runs of comment-only lines longer than the conf allows. A carries: line is a program's input
-// and not counted; a block that says "long-ok: <reason>" passes.
 func (c conf) longBlocks(src []byte, cm map[int]string) []block {
 	if c.long == 0 {
 		return nil
@@ -447,8 +405,6 @@ func (c conf) longBlocks(src []byte, cm map[int]string) []block {
 	return out
 }
 
-// dirOf answers the area a path's counts roll up to: the first two
-// segments of its directory, a shorter directory itself, "." at the root.
 func dirOf(p string) string {
 	d := path.Dir(p)
 	if d == "." {
@@ -460,8 +416,6 @@ func dirOf(p string) string {
 	return d
 }
 
-// bump adds one comment line to an area's count, on the failing or the
-// warning side.
 func bump(areas map[string]areaCount, k string, fail bool) {
 	a := areas[k]
 	if fail {
@@ -472,8 +426,6 @@ func bump(areas map[string]areaCount, k string, fail bool) {
 	areas[k] = a
 }
 
-// sortedAreas answers the keys by failing lines first, warning ones
-// second, then by name.
 func sortedAreas(counts map[string]areaCount) []string {
 	keys := make([]string, 0, len(counts))
 	for k := range counts {
@@ -492,7 +444,6 @@ func sortedAreas(counts map[string]areaCount) []string {
 	return keys
 }
 
-// readBlobs answers rev's bytes of each path (one git cat-file --batch).
 func readBlobs(rev string, paths []string) (map[string][]byte, error) {
 	res := map[string][]byte{}
 	if len(paths) == 0 {
@@ -543,8 +494,6 @@ func gitOut(args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// lang names the comment syntax of a path ("" when it has none we read);
-// with src nil a file without an extension answers "maybe" (its shebang decides).
 func lang(p string, src []byte) string {
 	base := path.Base(p)
 	switch base {
@@ -578,7 +527,6 @@ func lang(p string, src []byte) string {
 	return ""
 }
 
-// comments answers, per 1-based line, the comment text on it.
 func comments(p string, src []byte) map[int]string {
 	out := map[int]string{}
 	add := func(line int, text string) {
@@ -588,7 +536,6 @@ func comments(p string, src []byte) map[int]string {
 			out[line] = text
 		}
 	}
-	// addSpan records text starting on line, split at its newlines.
 	addSpan := func(line int, text string) {
 		for i, part := range strings.Split(text, "\n") {
 			if part != "" {
@@ -625,16 +572,13 @@ func firstLine(src []byte) []byte {
 	return l
 }
 
-// scanC reads C-family comments: // to the end of the line (not in css),
-// /* … */ (and -- in sql), skipping string literals and, in js, template
-// literals with their ${…} expressions.
 func scanC(src []byte, l string, addSpan func(int, string)) {
 	line := 1
-	var stack []int // template frames: -1 inside the literal, ≥0 the brace depth of a ${…} expression
+	var stack []int
 	n := len(src)
 	for i := 0; i < n; i++ {
 		ch := src[i]
-		if len(stack) > 0 && stack[len(stack)-1] < 0 { // inside a template literal
+		if len(stack) > 0 && stack[len(stack)-1] < 0 {
 			switch {
 			case ch == '\n':
 				line++
@@ -680,13 +624,13 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 				if src[j] == '\\' {
 					j++
 					if j < n && src[j] == '\n' {
-						line++ // a continued literal
+						line++
 					}
 				}
 				j++
 			}
 			if j < n && src[j] == '\n' {
-				j-- // an unterminated literal ends at its line
+				j--
 			}
 			i = j
 		case ch == '`' && l == "js":
@@ -695,7 +639,7 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 			stack[len(stack)-1]++
 		case ch == '}' && len(stack) > 0:
 			if stack[len(stack)-1] == 0 {
-				stack = stack[:len(stack)-1] // back inside the literal
+				stack = stack[:len(stack)-1]
 			} else {
 				stack[len(stack)-1]--
 			}
@@ -703,7 +647,6 @@ func scanC(src []byte, l string, addSpan func(int, string)) {
 	}
 }
 
-// regexAt answers whether the slash at i starts a regular expression rather than a division.
 func regexAt(src []byte, i int) bool {
 	before := bytes.TrimRight(src[:i], " \t")
 	return len(before) == 0 || bytes.IndexByte([]byte("(,=:[!&|?{;>\n"), before[len(before)-1]) >= 0 || bytes.HasSuffix(before, []byte("return"))
@@ -728,7 +671,6 @@ func regexEnd(src []byte, i int) int {
 
 var heredocRe = regexp.MustCompile(`^<<-?[ \t]*(['"]?)([A-Za-z_][A-Za-z0-9_]*)(['"]?)`)
 
-// heredocEnd answers the offset past the here-document of word that starts at i, or i when no line ends it (a shift).
 func heredocEnd(src []byte, i int, word string) int {
 	for j := i; j < len(src); {
 		l := firstLine(src[j:])
@@ -739,15 +681,11 @@ func heredocEnd(src []byte, i int, word string) int {
 	return i
 }
 
-// scanHash reads # comments: a # outside quotes at the start of a line or
-// after a blank. Python's triple-quoted strings and shell's multi-line
-// quotes and here-documents carry over lines; elsewhere a quote ends with
-// its line.
 func scanHash(src []byte, python, shell bool, addSpan func(int, string)) {
 	line := 1
 	n := len(src)
 	var quote string
-	var docs []string // the here-documents that start at the next line
+	var docs []string
 	for i := 0; i < n; i++ {
 		ch := src[i]
 		if quote != "" {

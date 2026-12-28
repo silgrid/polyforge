@@ -11,13 +11,11 @@ class OpeningTest {
     private var t = 1_000_000L
     private val load = PageLoad({ t })
     private val opening = Opening(load)
-    /** The host in the WebView and its navigation, as WebShell counts them. */
     private var shell: String? = null
     private var gen = 0
 
     private val ready = PageLoad.Marker(boot = "ready", fatal = null, message = null, complete = true)
 
-    /** The turn once the login starts, null when the page is kept. */
     private fun tap(host: String, held: Boolean = false): Int? =
         opening.open(host, shell, held)?.also { load.begin(listOf(PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START)) }
 
@@ -54,7 +52,7 @@ class OpeningTest {
     }
 
     @Test fun aKeptPageIsStillThereAfterTheListWhileItsHostIsUnreachable() {
-        reading("A") // the network goes, 「连不上主机」 covers the page: its main frame did not fail
+        reading("A")
         opening.leave()
         assertNull(tap("A", held = true))
         assertTrue(opening.pageReady)
@@ -69,7 +67,7 @@ class OpeningTest {
 
         downloads("A")
         assertTrue("on its own screen the user is told", opening.failed(shell, watching = true))
-        opening.leave() // while the watch still probes the host: the load had not ended
+        opening.leave()
         assertEquals(PageLoad.Outcome.Idle, load.outcome)
         assertNotNull(tap("A", held = true))
     }

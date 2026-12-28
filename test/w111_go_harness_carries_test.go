@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// No glob here is a substring of a path, so the literal-reference rule selects nothing and every
-// selection below is the carries rule's own.
 func w111HarnessFiles() map[string]string {
 	return map[string]string{
 		"go.mod":                       "module fixture.test/w111\n\ngo 1.21\n",
@@ -23,7 +21,6 @@ func w111HarnessFiles() map[string]string {
 	}
 }
 
-// The carried name joins the literal-referenced ones in one command.
 func w111HarnessCarried(t *testing.T, light bool) {
 	t.Helper()
 	dir, base := w25e2eFixture(t, w111HarnessFiles())
@@ -49,7 +46,6 @@ func w111HarnessCarried(t *testing.T, light bool) {
 	}
 }
 
-// The deep path pins that a glob's `*` crosses `/`, which path.Match's does not.
 func TestGoHarnessCarries(t *testing.T) {
 	w111HarnessCarried(t, false)
 	w111HarnessCarried(t, true)
@@ -81,7 +77,6 @@ func TestGoHarnessCarriesNeedAMatch(t *testing.T) {
 	}
 }
 
-// One malformed declaration makes them all untrustworthy, so the plan falls back to the full tier.
 func TestGoHarnessCarriesMalformedFailsClosed(t *testing.T) {
 	for name, head := range map[string]string{
 		"empty value":        "// carries:\n",
@@ -102,7 +97,6 @@ func TestGoHarnessCarriesMalformedFailsClosed(t *testing.T) {
 	}
 }
 
-// Without go_harness, test/ is an ordinary package and nobody reads its declarations.
 func TestGoHarnessCarriesNeedAHarness(t *testing.T) {
 	files := w111HarnessFiles()
 	delete(files, ".polyforge/verify-scope.conf")

@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// Graceful shutdown must stop local processes without surrendering the hub session.
 func TestGracefulShutdown(t *testing.T) {
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s09: graceful shutdown with a running job",
@@ -39,7 +38,6 @@ func TestGracefulShutdown(t *testing.T) {
 		t.Fatalf("orphan step processes survived the graceful shutdown: %v", pids)
 	}
 
-	// Shutdown leaves the session in place, for the next start to attach to.
 	if st := inst.wiStatus(t, wi); st != "running" {
 		t.Fatalf("work item status after shutdown: %q, want running", st)
 	}
@@ -54,7 +52,6 @@ func TestGracefulShutdown(t *testing.T) {
 	restartSameDaemon(t, d, "daemon2.log")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	// The restart attached to the session the shutdown kept, and the wrap cleared it.
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}

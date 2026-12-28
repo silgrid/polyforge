@@ -1,8 +1,6 @@
 // carries: .polyforge/deploy.sh, test/deploy_dev_channel_test.go
 package test
 
-// deploy.sh and dev versions, in the fake world of deploy_image_test.go.
-
 import (
 	"os"
 	"os/exec"
@@ -23,9 +21,6 @@ func (d *deployWorld) setRunningID(id string) {
 	wf(d.t, f, id+"\n"+lines[1], 0o644)
 }
 
-// newDevDeployWorld: the server runs a tagged dev.25 without a release or a registry image, so the rollback reuses the running
-// image; dev.30 is released. With sql its tree carries deploy/sql/v0.3.0, the core release's dir; oldShape adds the column that
-// dir's upgrade drops, so that its probe says "not applied".
 func newDevDeployWorld(t *testing.T, sql, oldShape bool) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v0.3.0-dev.25")
@@ -64,7 +59,7 @@ func TestDeployDevRunningWithoutRecordRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDevDeployWorld(t, false, false)
-			d.git("tag", "-d", "v0.3.0-dev.25") // a build deployed by hand, never released
+			d.git("tag", "-d", "v0.3.0-dev.25")
 			out, err := d.run("", args...)
 			if exitCode(err) != 1 || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "git fetch --tags") || !strings.Contains(out, "v0.3.0-dev.25") {
 				t.Fatalf("want exit 1 + REFUSED naming git fetch --tags, got %v\n%s", err, out)
@@ -110,11 +105,9 @@ func TestDeployDevForeignLineAndRetiredFlag(t *testing.T) {
 	}
 }
 
-// A dev version that release.sh published has its tag and is recognized like any release.
 func TestDeployDevReleaseRecordIsTheTag(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.setRunningID(devRunID)
-	// A deploy by hand left the rollback tag on the server.
 	wf(t, filepath.Join(d.w, "dk-server", "img", "polyforge_aihub_v0.3.0-dev.30"), devRunID+"\nv0.3.0-dev.30\n\naihub\n", 0o644)
 	d.release("v0.3.0-dev.30", true, digOld, digOld)
 	d.release("v0.3.0-dev.31", true, digNew, digNew)
@@ -158,7 +151,6 @@ func TestDeployDateFormDevRunningTag(t *testing.T) {
 	})
 }
 
-// A dev target's core dir (v0.3.0 for v0.3.0-dev.30) has no tag of its own, so its probe decides whether it runs.
 func TestDeployDevCoreSQLIsAProbedCandidate(t *testing.T) {
 	t.Run("dry-run names it", func(t *testing.T) {
 		d := newDevDeployWorld(t, true, false)
@@ -277,8 +269,6 @@ func TestDeployBackupKeep(t *testing.T) {
 	}
 }
 
-// An AIHub removes its own snapshots beyond --backup-keep (3 unless the compose file passes one) at its
-// next backup. The plan names them; the deploy removes none.
 func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	seed := func(d *deployWorld) string {
 		dir := filepath.Join(d.w, "srv", "data", "aihub", "backups")
@@ -321,7 +311,6 @@ func TestDeployPlanNamesAIHubSnapshots(t *testing.T) {
 	})
 }
 
-// A verified backup that appears after the confirmed plan is kept, even when it now falls beyond the keep.
 func TestDeployPruneOnlyTheConfirmedPlan(t *testing.T) {
 	d, srv, _ := retentionWorld(t)
 	late := filepath.Join(srv, "aihub-backup-v1.0.0-20250601T000000Z")

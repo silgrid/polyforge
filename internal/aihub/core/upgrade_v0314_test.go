@@ -45,7 +45,7 @@ func TestV0314ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		}
 	}
 	for _, m := range []struct{ id, op, hb string }{
-		{"busy-retired", "u-busy", at(30 * 24 * time.Hour)}, // inserted first, long silent
+		{"busy-retired", "u-busy", at(30 * 24 * time.Hour)},
 		{"busy-first", "u-busy", at(time.Hour)},
 		{"busy-later", "u-busy", at(time.Minute)},
 		{"gone-old", "u-gone", at(40 * 24 * time.Hour)},

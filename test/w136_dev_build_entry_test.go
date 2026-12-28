@@ -19,7 +19,6 @@ func w136Root(t *testing.T) string {
 	return root
 }
 
-// The release kit builds every host Bundle's AIHub through this one target (tools/release/lib/steps/pf.sh).
 func TestDevBuildEntry(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(w136Root(t), "Makefile"))
 	if err != nil {
@@ -32,7 +31,6 @@ func TestDevBuildEntry(t *testing.T) {
 	if !strings.Contains(mf, "-z \"$(VERSION)\"") || !strings.Contains(mf, "-z \"$(COMMIT)\"") || !strings.Contains(mf, "-z \"$(OUT)\"") {
 		t.Fatal("make dev-build must refuse an empty VERSION, COMMIT or OUT (the build's facts are the caller's; the target never guesses from git)")
 	}
-	// A version with +build metadata has no SemVer order, so the guard must reject it.
 	gr := regexp.MustCompile("grep -Eq '([^']+)'").FindStringSubmatch(mf)
 	if gr == nil {
 		t.Fatal("make dev-build carries no grep -Eq version guard")

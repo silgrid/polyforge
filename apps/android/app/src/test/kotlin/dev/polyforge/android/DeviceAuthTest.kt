@@ -206,10 +206,6 @@ class DeviceAuthTest {
         assertTrue(e.hosts.all().isEmpty())
     }
 
-    /**
-     * Each login keeps its cookie under pi_web_session_<port> too, the name the host reads first, so another host's login at
-     * the same address cannot take it.
-     */
     @Test fun twoHostsAtOneAddressEachHoldTheirOwnLogin() = runBlocking {
         FakeHost().use { ha -> FakeHost().use { hb ->
             var now = 1_000_000L
@@ -225,7 +221,7 @@ class DeviceAuthTest {
             assertTrue(auth.login(a.id) is DeviceAuth.Outcome.Ok)
             assertEquals(listOf("put ${ha.origin} pi_web_session", "put ${ha.origin} pi_web_session_${ha.origin.substringAfterLast(':')}"),
                 jar.events.map { it.substringBefore('=') })
-            now += 43_200_000L - 5 * 60_000L // the login's Max-Age=43200 is nearly over
+            now += 43_200_000L - 5 * 60_000L
             assertFalse("a login about to end is not relied on", auth.holds(a))
             assertTrue(auth.holds(b) == false)
             assertTrue(auth.login(a.id) is DeviceAuth.Outcome.Ok)
@@ -242,7 +238,6 @@ class DeviceAuthTest {
         } }
     }
 
-    /** The host name's pi_web_session is the place of a host without a port at that name: it goes with the cleared host's. */
     @Test fun clearingAHostsCookiesEndsWhatTheyHeldForAnotherHostAtTheName() = runBlocking {
         FakeHost().use { h ->
             val dir = tmp.newFolder()
@@ -263,7 +258,6 @@ class DeviceAuthTest {
         }
     }
 
-    /** Cookies ignore ports and schemes, so without a port any other host's login at the name takes the place. */
     @Test fun theCookiesPlaceIsTheHostNameOrTheOriginWithAPort() {
         assertEquals(listOf("pi_web_session"), HostApi.cookieNames("https://pf.tail1.ts.net"))
         assertEquals(listOf("pi_web_session", "pi_web_session_30190"), HostApi.cookieNames("http://10.0.0.7:30190"))

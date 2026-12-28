@@ -1,8 +1,5 @@
 package main
 
-// A scripted error_turn or end_turn is itself the answer to the prompt, never preceded by a greeting: a greeting that ends normally
-// first could be judged ended_without_result before the scripted error is judged model_error.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -21,11 +18,10 @@ func capture(t *testing.T) *bytes.Buffer {
 	prev := stdout
 	stdout = &buf
 	t.Cleanup(func() { stdout = prev })
-	t.Chdir(t.TempDir()) // the journal and prompt files land here
+	t.Chdir(t.TempDir())
 	return &buf
 }
 
-// turns answers each agent_end's stop reason ("" = ended normally) and text.
 func turns(t *testing.T, out string) (stops, texts []string) {
 	t.Helper()
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {

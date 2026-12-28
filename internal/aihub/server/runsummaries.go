@@ -1,9 +1,5 @@
 package server
 
-// The machine holding a work item's session writes a run summary at each session end
-// that leaves the capsule. Reachability: the station writes it from its own engine,
-// never on a step's call.
-
 import (
 	"net/http"
 	"strconv"
@@ -35,8 +31,6 @@ func (s *Server) hWriteRunSummary(w http.ResponseWriter, r *http.Request, idn *i
 	return reply(w, http.StatusOK, out)
 }
 
-// hListRunSummaries answers one lane's summaries across the projects the caller
-// reads, newest session end first.
 func (s *Server) hListRunSummaries(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	f := core.RunSummaryFilter{Lane: q.Get("lane"), Since: q.Get("since"), Until: q.Get("until"), After: q.Get("after")}

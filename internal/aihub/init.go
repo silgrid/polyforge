@@ -1,13 +1,5 @@
 package aihub
 
-// `pf aihub init` opens the store in process, so a host's boot can establish the
-// daily identity before the server starts; the server's own bootstrap then never
-// runs, because the users table is not empty.
-//
-// Reach: a boot process only. It refuses a step or task environment, shares the
-// server's single-active lock and opens no network listener; the issued key's
-// plaintext reaches only the 0600 --key-out file, never stdout, the log or argv.
-
 import (
 	"flag"
 	"fmt"
@@ -19,7 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// The flag defaults.
 const (
 	InitUserEmail       = "workstation@polyforge.local"
 	InitUserDisplayName = "workstation"
@@ -29,27 +20,15 @@ const (
 )
 
 type InitOptions struct {
-	DataDir string
-	// Email is the identity a re-run finds again.
+	DataDir     string
 	Email       string
 	DisplayName string
-	// Role is admin or writer.
-	Role string
-	// Project is created (or found) with the user as its maintainer; empty
-	// means no project.
-	Project string
-	// KeyName: a re-run revokes the user's unrevoked keys of that name and
-	// issues a fresh one.
-	KeyName string
-	// UserID, when set, is the id the user must have: a created user gets it,
-	// a found one with another id is refused.
-	UserID string
+	Role        string
+	Project     string
+	KeyName     string
+	UserID      string
 }
 
-// InitLocal finds the user by its email, never duplicates it, and reissues the key
-// under its name. A new store's schema.json is recorded before its database exists,
-// an existing store's after the transaction. The result's PlainKey exists only in
-// the returned value.
 func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	if err := refuseStepEnv("aihub init"); err != nil {
 		return nil, err
@@ -87,8 +66,6 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	return res, nil
 }
 
-// ensureAdminLocal sets the role of the user found by email; a missing database or
-// user changes nothing and writes no store.
 func ensureAdminLocal(opts InitOptions) (bool, error) {
 	if err := refuseStepEnv("aihub init"); err != nil {
 		return false, err
@@ -124,10 +101,8 @@ type initFlags struct {
 	email, displayName, role, project, keyName, userID *string
 }
 
-// initUserIDRe matches core.NewID's usr_ ids.
 var initUserIDRe = regexp.MustCompile(`^usr_[A-Za-z0-9]{1,64}$`)
 
-// defineInitFlags is deliberately not part of DefineFlags: that set is the server's knobs, pinned by test.
 func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	return &initFlags{
 		dataDir:     fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory"),
@@ -141,8 +116,6 @@ func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	}
 }
 
-// initMain writes the key file after the transaction commits: a crash in between
-// loses the plaintext, and the retry revokes the same-named key and reissues it.
 func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("pf aihub init", flag.ContinueOnError)
 	fset.SetOutput(stderr)
@@ -171,8 +144,7 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	// checked before anything commits: a key issued into a missing directory
-	// would be lost
+	// before anything commits: a key issued into a missing directory would be lost
 	if fi, err := os.Stat(filepath.Dir(*fl.keyOut)); err != nil || !fi.IsDir() {
 		fmt.Fprintf(stderr, "pf aihub init: --key-out %s: its directory does not exist — create it (0700) first; nothing was written\n", *fl.keyOut)
 		return 2

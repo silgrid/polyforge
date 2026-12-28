@@ -1,18 +1,11 @@
 #!/usr/bin/env bash
-# pf: this release's pf artifact in W/pf-artifact, which every later step uses, built from the frozen commit:
-#   <platform>/pf          the TS pf, one JavaScript file with the same bytes everywhere, stamped <version> without a v: the native
-#                          packer compares it with the Bundle's version
-#   <platform>/aihub       the built-in AIHub, by `make dev-build`; the linux ones are also the shared AIHub's
-#   darwin-arm64/pf-pty    the station's terminal helper on a Mac
-#   <platform>/workflows, <platform>/skills, SHA256SUMS, BUILD-INFO
-# It builds in W/pf-src, so that W/source stays the snapshot.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
 dest=$W/pf-artifact
-commit=$(dryval "$(release_head 2> /dev/null || echo HEAD)" source_commit)   # a dry run: the HEAD the freeze would take
+commit=$(dryval "$(release_head 2> /dev/null || echo HEAD)" source_commit)
 run rm -rf "$dest" "$W/pf-src"
 run mkdir -p "$W/pf-src" "$dest"
 run tar -x -C "$W/pf-src" -f "$W/source.tar"

@@ -1,5 +1,3 @@
-// A HOME and a host state directory of the test's own, whose Claude Code is claude-accounts-cli.mjs, with several accounts and a
-// gateway to put in use as the settings page does.
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,7 +13,6 @@ export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 
 
 export const gateway = 'token for https://gateway.example.com';
 
-/** Keeps each timer of 20 minutes and more for the test to fire, which moves the clock to when it is due, or on at its word. */
 export function handClock(t: TestContext) {
   const timer = globalThis.setTimeout, now = Date.now, long: { due: number; run(): void }[] = [];
   let ahead = 0;
@@ -36,7 +33,6 @@ export function handClock(t: TestContext) {
   };
 }
 
-/** `stateAt`: where the host keeps its state, under `root`. */
 export function claudeAccounts(t: TestContext, stateAt = 'state') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-claude-accounts-')));
   const home = join(root, 'home'), state = join(root, stateAt), workspace = join(root, 'work'), binary = join(root, 'claude');
@@ -47,7 +43,6 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
   chmodSync(binary, 0o700);
   writeFileSync(join(claude, '.credentials.json'), 'login of default');
   writeFileSync(join(home, '.claude.json'), '{"mcpServers":{"mine":{"command":"mine"}}}');
-  // What 设置 › Harness saves of a gateway.
   const saved = JSON.stringify({ env: { ANTHROPIC_BASE_URL: 'https://gateway.example.com', ANTHROPIC_AUTH_TOKEN: 'fixture-gateway-key' },
     polyforgeConnection: { name: '公司网关', address: 'https://gateway.example.com' } });
   writeFileSync(settings, saved);
@@ -67,31 +62,24 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
   const dir = (id: string) => join(state, 'claude-accounts', id, '.claude');
   return {
     root, home, state, workspace, binary, dir, rows,
-    /** Puts `id` in use. */
     use: (id: string) => act({ action: 'enable', account: id }),
-    /** Adds an account and signs it in. */
     async add(name: string) {
       const { id } = (await act({ action: 'add', name })).accounts.at(-1)!;
       writeFileSync(join(dir(id), '.credentials.json'), `login of ${name}`);
       return id;
     },
     starts: () => rows().filter(row => row.event === 'start'),
-    /** Each prompt with the sign-in it was sent on. */
     prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
-    /** Makes the file the fixture waits for. */
     tell: (name: 'go' | 'bg-end' | 'slow' | 'gone') => writeFileSync(join(home, name), ''),
-    /** The allowance of `signIn` is used up until `resetsAt` (ms, a whole second; none: a 429 that names no reset). */
     limit(signIn: string, resetsAt?: number) {
       if (resetsAt === undefined) rmSync(join(home, 'reset'), { force: true });
       else writeFileSync(join(home, 'reset'), String(resetsAt / 1000));
       writeFileSync(join(home, 'limit'), signIn);
     },
-    /** There is allowance again. */
     lift: () => rmSync(join(home, 'limit')),
     until: async (what: string, met: () => boolean) => {
       for (const end = Date.now() + 20_000; !met(); await delay(5)) if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(rows())}`);
     },
-    /** The gateway's settings are as they were saved. */
     settingsKept: () => readFileSync(settings, 'utf8') === saved,
     history: (session: string) => {
       const file = join(claude, 'projects', 'fixture', `${session}.jsonl`);

@@ -1,7 +1,5 @@
 package core
 
-// The rounds are written raw: this is the read side alone.
-
 import (
 	"encoding/json"
 	"reflect"
@@ -11,8 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// roundWorld is alice's session (machine m-a) writing bob, whose session (m-b)
-// answered, and carol, a third person.
 type roundWorld struct {
 	*testEnv
 	alice, bob, carol string

@@ -24,8 +24,6 @@ func serveBounded(t *testing.T, srv *http.Server) string {
 	return "http://" + ln.Addr().String()
 }
 
-// A global deadline would cut long git transfers and the 25s long-poll, so the global
-// read and write deadlines must stay zero.
 func TestNewHTTPServerBounds(t *testing.T) {
 	srv := NewHTTPServer(":8420", http.NotFoundHandler())
 	if srv.ReadHeaderTimeout != 10*time.Second {
@@ -117,7 +115,6 @@ func TestOversizedHeaderRejected(t *testing.T) {
 	}
 }
 
-// Long git transfers rely on this.
 func TestSlowBodyNotCut(t *testing.T) {
 	const chunks = 6
 	srv := newHTTPServer(":0", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +140,7 @@ func TestSlowBodyNotCut(t *testing.T) {
 		if _, err := conn.Write(make([]byte, chunk)); err != nil {
 			t.Fatalf("write chunk %d: %v", i, err)
 		}
-		time.Sleep(150 * time.Millisecond) // 6×150ms = 900ms, well past the 250ms header bound
+		time.Sleep(150 * time.Millisecond)
 	}
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	raw, rerr := io.ReadAll(io.LimitReader(conn, 4096))
@@ -159,7 +156,6 @@ func TestInboxLongPollUnderBounds(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-bounded", pub, priv)
-	// The production bounds, with a short poll so the test stays fast.
 	srv := NewHTTPServer(":0", e.srv)
 	base := serveBounded(t, srv)
 	start := time.Now()

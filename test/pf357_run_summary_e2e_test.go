@@ -1,7 +1,5 @@
 package test
 
-// A station killed after writing its run summary, before the done end, writes it again on the restart into the same row.
-
 import (
 	"bytes"
 	"database/sql"

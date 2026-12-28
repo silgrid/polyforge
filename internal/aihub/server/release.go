@@ -1,11 +1,5 @@
 package server
 
-// Binding the shipped release lane is a maintainer's release confirmation. A version
-// ticket stays unbound through its prepare phase, so nothing claims it before, and a
-// rollback to a hub without this rule finds an unbound ticket it never runs. The
-// confirmation is one PATCH: bundle_name "release" with the transition
-// needs_owner → ready, under the approval gate.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -14,7 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// releaseBundle is the shipped lane's name; a copy under another name is not guarded.
 const releaseBundle = "release"
 
 func errReleaseNeedsConfirm(what string) error {
@@ -29,9 +22,6 @@ func releaseCreateDoor(bundle *string) error {
 	return nil
 }
 
-// releaseMoveDoor judges a status move of a work item bound to the release lane: into
-// ready it is an approval (only from needs_owner or parked), back into the prepare
-// phase it is refused. approve: the move needs the approval gate.
 func releaseMoveDoor(g *wiGrant, from, to string) (approve bool, err error) {
 	if g.bundle != releaseBundle {
 		return false, nil
@@ -49,8 +39,6 @@ func releaseMoveDoor(g *wiGrant, from, to string) (approve bool, err error) {
 	return false, nil
 }
 
-// releasePatchDoor: binding the release lane must carry the transition
-// needs_owner → ready; on an already bound work item a transition is judged as a move.
 func releasePatchDoor(g *wiGrant, fields map[string]json.RawMessage) (approve bool, err error) {
 	var move *api.TransitionRequest
 	if raw, ok := fields["transition"]; ok {
@@ -68,7 +56,6 @@ func releasePatchDoor(g *wiGrant, fields map[string]json.RawMessage) (approve bo
 			return true, nil
 		}
 		if name == nil || *name != releaseBundle {
-			// unbinding or rebinding elsewhere is judged by the core
 			return false, nil
 		}
 	}
@@ -78,7 +65,6 @@ func releasePatchDoor(g *wiGrant, fields map[string]json.RawMessage) (approve bo
 	return false, nil
 }
 
-// hWaiveKnownRed is for a project maintainer or an admin.
 func (s *Server) hWaiveKnownRed(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {

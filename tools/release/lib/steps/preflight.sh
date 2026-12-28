@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# preflight: everything this run relies on, checked before anything is built or published. A dry run evaluates the local, read-only
-# checks. The signing key is only checked for its file mode, never read. A rehearsal asks nothing online and only reports a missing
-# gate result.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
 problems=0
-ARM64_PROBE=debian:bookworm-slim   # deploy/Dockerfile's base: the shared AIHub's arm64 image needs it anyway
-verdict() {   # verdict WHAT CMD...: a dry run reports, a real run stops at the first failure
+ARM64_PROBE=debian:bookworm-slim
+verdict() {
   local what=$1 out
   shift
   if out=$("$@" 2>&1); then
@@ -48,7 +45,7 @@ mirror_newer() {
       _ "$STAGE_MJS" "$VERSION" "$v" || { echo "频道 $DIST_CHANNEL 已有上线版本 $v，不比它新"; return 1; }
   done
 }
-vm_ready() {   # read only: status of the VM against the kit and the mirror (publish-vm checks the same again)
+vm_ready() {
   local tmp
   tmp=$(mktemp -d)
   pub_ssh status --json --verify > "$tmp/vm.json" || { rm -rf "$tmp"; echo "取不到 VM 状态（$PUB_USER）"; return 1; }
@@ -61,14 +58,14 @@ vm_ready() {   # read only: status of the VM against the kit and the mirror (pub
   echo "VM 磁盘 $(jq -r .disk_used_pct "$tmp/vm.json")%"
   rm -rf "$tmp"
 }
-tls_days() {   # both sites' certificates are valid for 14 more days
+tls_days() {
   local host
   for host in "${DL_ORIGIN#https://}" "${SITE_ORIGIN#https://}"; do
     openssl s_client -connect "$host:443" -servername "$host" < /dev/null 2> /dev/null | openssl x509 -noout -checkend 1209600 > /dev/null ||
       { echo "$host 的证书 14 天内到期或取不到"; return 1; }
   done
 }
-apk_source_ok() {   # the pinned APK carries its source archive (android-pin.sh)
+apk_source_ok() {
   local rec=$ARTIFACTS/android/$VERSION/android.json
   [[ -e $rec ]] || { echo "本版本没有 APK（$rec 不存在）：不发 android"; return 0; }
   if ! jq -e '.sourceSha256 | type == "string" and test("^[0-9a-f]{64}$")' "$rec" > /dev/null ||
@@ -87,7 +84,6 @@ verdict '没有等待拼接的片段（.polyforge/fragments.conf；README：发�
 [[ -z $WANT_COMMIT ]] || verdict "HEAD = --commit $WANT_COMMIT" head_is "$WANT_COMMIT"
 verdict "钉住的门禁公钥是发版签名公钥（tools/gate/release-public.pem，key id $DEV_KEY_ID）" pinned_gate_key
 if (( REHEARSAL )); then
-  # a rehearsal publishes nothing: it reports a missing or bad gate result and goes on
   gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION" > /dev/null 2>&1 || say '演练：这个提交还没有有效的本地门禁签名结果（正式发布会拒绝）'
 else
   verdict '提交有本地门禁的有效签名结果（tools/gate/gate.sh --release：全部项为 0；只有 dev 版收偶发项）' gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION"

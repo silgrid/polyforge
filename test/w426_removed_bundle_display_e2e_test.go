@@ -2,9 +2,6 @@
 // carries: test/session_dispatch_test.go, test/fakepi/project.go, test/lane_run_test.go
 package test
 
-// The display paths read the hub record and the capsule's own snapshot of the bundle, never the installed
-// workflows; only a claim needs the bundle installed.
-
 import (
 	"encoding/json"
 	"os"
@@ -16,7 +13,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// No plan: it never runs on a daemon that lacks the bundle.
 func w426NewWI(t *testing.T, inst *v1Install, goal, bundle string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(bundle)})
@@ -112,7 +108,6 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 		}
 	}
 
-	// The vehicle lane's ready ticket proves that the restarted station really dropped the lane.
 	queued := w426NewWI(t, inst, "w426: queued on a removed lane", "feature-full")
 	vehicleReady := w426NewWI(t, inst, "w426: queued on the removed vehicle lane", vehicleLane)
 	for _, tc := range []struct{ wi, lane string }{{queued, "feature-full"}, {vehicleReady, vehicleLane}} {

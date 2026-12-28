@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// A step's PI_CODING_AGENT_DIR is a directory under the daemon's data dir, never in the capsule, and declares no packages even when
-// the user's own settings do.
 func TestStepAgentDedicatedAgentDirectory(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	home, err := os.UserHomeDir()

@@ -23,7 +23,6 @@ func (e *env) browseEntry(t *testing.T, typ, title, content string, tags []strin
 	return entry
 }
 
-// The cursor points past the last entry: everything after it was redacted.
 func TestBrowseCursorEdgeCases(t *testing.T) {
 	e := newEnv(t)
 	ids := make([]string, 5)
@@ -69,8 +68,6 @@ func TestBrowseFiltersTypeTagsVisibilityAndProjects(t *testing.T) {
 		t.Fatalf("type+tags browse = %v, want %s and %s (the private one keeps its visibility tier for the predicate)",
 			entryIDs(items), kept.ID, private.ID)
 	}
-	// As the server's memVisible does for a caller who is neither owner nor
-	// admin.
 	visible := func(en *Entry) bool { return en.Visibility != "private" }
 	items, _, err = e.store.Browse([]string{alphaID(t, e)}, "", "", "experience.*", "", []string{"a", "b"}, 20, visible)
 	if err != nil {
@@ -158,8 +155,8 @@ func TestBrowseTotalCountsTheVisibleWalk(t *testing.T) {
 	}
 }
 
-// Several creates of a slow machine can share one instant. With random ids, ten
-// tied entries would pass by luck once in 10!.
+// Several creates of a slow machine can share one instant; with random ids, ten tied entries would pass by luck once in
+// 10!.
 func TestBrowseTiedTimestampsKeepCreationOrder(t *testing.T) {
 	e := newEnv(t)
 	const tied = "2026-11-08T00:00:00.123456789Z"

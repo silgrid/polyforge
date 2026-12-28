@@ -1,9 +1,5 @@
 package server
 
-// ?view=items is what a host's auto-pull asks for every few seconds. A request without
-// the parameter (`pf doctor`, `pf queue --ready`, an older host) keeps the
-// three-segment answer.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -104,7 +100,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 		if facts != api.ContentFactsOf(contents[id]) {
 			t.Fatalf("row %s content_facts = %+v, want %+v", id, facts, api.ContentFactsOf(contents[id]))
 		}
-		// the landing-lock projection is stamped at read time: only its state is compared
 		for k, v := range fullItems[i] {
 			if k == "content" || k == "attrs" {
 				continue
@@ -124,7 +119,6 @@ func TestReadyQueueItemsView(t *testing.T) {
 				t.Fatalf("row %s field %s = %s, the default answer's %s", id, k, row[k], v)
 			}
 		}
-		// claim_for is there only when set
 		if len(row) != len(fullItems[i])+5 {
 			t.Fatalf("row %s keys %s, the default row's %s plus content_facts, waited_by, required_capabilities, components and foundational", id, pf295Keys(row), pf295Keys(fullItems[i]))
 		}

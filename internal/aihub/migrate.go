@@ -1,13 +1,6 @@
 package aihub
 
-// schema.json records the set of deploy/sql versions a store carries. It is
-// compared with the embedded set as sets, never by a maximum, so a dev or rc
-// binary compares right: a recorded version that is not embedded means the store
-// is newer (aihub-schema-newer), an embedded one not recorded is pending.
-//
-// The record is written ahead: a version joins it, marked applying, before its
-// upgrade.sql runs, so an applied version is never missing from it. A kill in
-// between leaves the mark; a re-run's probe settles it.
+// Compared as sets, never by a maximum, so a dev or rc binary compares right.
 
 import (
 	"encoding/json"
@@ -30,23 +23,16 @@ import (
 
 const schemaFile = "schema.json"
 
-// builtinSchemaFloor is the first deploy/sql version (minor, patch of major 0) this
-// executor owns; the ones below stay deploy.sh's alone.
 var builtinSchemaFloor = [2]int{3, 0}
 
-// builtinVersionRe takes release tags only: a deploy/sql directory is named after
-// the tag that ships it.
 var builtinVersionRe = regexp.MustCompile(`^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-// retiredVersionRe names the retired internal line, deploy.sh's alone; it takes no new one.
+// The same regex as in .polyforge/deploy.sh and sql_frozen (tools/release/lib/aihub-build.sh).
 var retiredVersionRe = regexp.MustCompile(`^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$`)
 
 type schemaRecord struct {
-	// Versions is ascending and includes the one Applying names.
 	Versions []string `json:"versions"`
-	// Applying is the version whose upgrade.sql was started and has not been
-	// seen to commit; "" when none is in flight.
-	Applying string `json:"applying,omitempty"`
+	Applying string   `json:"applying,omitempty"`
 }
 
 func builtinVersionKey(name string) (key [2]int, ok bool) {
@@ -71,11 +57,9 @@ func sortVersions(vs []string) {
 	})
 }
 
-// embeddedSQL is a variable so a test can swap in a tree with extra versions.
 var embeddedSQL fs.FS = deploysql.FS
 
-// embeddedVersions fails on a directory it cannot classify: a skipped version
-// would be neither applied nor held at the start gate.
+// Fails on a directory it cannot classify: a skipped version would be neither applied nor held at the start gate.
 func embeddedVersions() ([]string, error) {
 	entries, err := fs.ReadDir(embeddedSQL, ".")
 	if err != nil {
@@ -110,7 +94,6 @@ func readSchemaRecord(dataDir string) (rec schemaRecord, exists bool, err error)
 	return rec, true, nil
 }
 
-// readSchema includes a version in flight.
 func readSchema(dataDir string) (versions []string, exists bool, err error) {
 	rec, exists, err := readSchemaRecord(dataDir)
 	return rec.Versions, exists, err
@@ -137,7 +120,6 @@ func writeSchema(dataDir string, versions []string) error {
 	return writeSchemaRecord(dataDir, schemaRecord{Versions: versions})
 }
 
-// syncDir makes a rename or a new entry in dir durable.
 func syncDir(dir string) error {
 	d, err := os.Open(dir)
 	if err != nil {
@@ -147,8 +129,6 @@ func syncDir(dir string) error {
 	return d.Sync()
 }
 
-// schemaDiff: a recorded version marked applying is pending too, as its commit is
-// unconfirmed.
 func schemaDiff(record schemaRecord, embedded []string) (newer, pending []string) {
 	rec := map[string]bool{}
 	for _, v := range record.Versions {
@@ -173,9 +153,6 @@ func schemaDiff(record schemaRecord, embedded []string) (newer, pending []string
 	return newer, pending
 }
 
-// schemaGate is the start gate of every in-process opener of a store, run under
-// the single-active lock before the Core opens the database. A store without
-// schema.json (a deploy.sh-served AIHub) passes: sharedStoreGate judges it.
 func schemaGate(dataDir string) error {
 	record, exists, err := readSchemaRecord(dataDir)
 	if err != nil || !exists {
@@ -195,14 +172,8 @@ func schemaGate(dataDir string) error {
 	return nil
 }
 
-// stateModelVersion rebuilt work_items for the current main states; a binary that
-// reads them cannot run on a store without it.
 const stateModelVersion = "v0.3.2"
 
-// sharedStoreGate judges a store without schema.json by the stateModelVersion
-// probe, so one the deploy window has not migrated is refused instead of answering
-// statuses its CHECK cannot hold. A store with no database yet passes: the Core DDL
-// creates the current schema.
 func sharedStoreGate(dataDir string) error {
 	if _, exists, err := readSchemaRecord(dataDir); err != nil || exists {
 		return err
@@ -231,10 +202,7 @@ func sharedStoreGate(dataDir string) error {
 	return nil
 }
 
-// recordNewStoreSchema runs before core.Open creates the database, so an init that
-// is killed afterwards never leaves a database without schema.json. Every embedded
-// version is recorded, as the Core DDL is the current schema (pinned by test). A
-// schema.json without a database describes nothing and is replaced.
+// Before core.Open creates the database, so a killed init never leaves a database without schema.json.
 func recordNewStoreSchema(dataDir string) error {
 	if _, err := os.Stat(filepath.Join(dataDir, dbFile)); err == nil || !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -246,8 +214,6 @@ func recordNewStoreSchema(dataDir string) error {
 	return writeSchema(dataDir, embedded)
 }
 
-// recordSchemaIfAbsent records the embedded versions whose probe answers 0 on an
-// existing store; an existing schema.json is left as it is.
 func recordSchemaIfAbsent(dataDir string, db *core.DB) error {
 	if _, exists, err := readSchema(dataDir); err != nil || exists {
 		return err
@@ -273,8 +239,6 @@ func recordSchemaIfAbsent(dataDir string, db *core.DB) error {
 	return writeSchema(dataDir, present)
 }
 
-// refuseStepEnv keeps a step or task process out of the hub's store: every local
-// store entry is a host-boot process only.
 func refuseStepEnv(entry string) error {
 	for _, marker := range []string{"PF_WI_ID", "PF_TASK_ID"} {
 		if os.Getenv(marker) != "" {
@@ -284,17 +248,15 @@ func refuseStepEnv(entry string) error {
 	return nil
 }
 
-// The kill -9 points PF_CRASH_AT can name (internal/common/crashpoint).
 const (
-	crashMigrateIntent    = "aihub.migrate.intent"    // the version recorded as applying, its upgrade.sql not yet run
-	crashMigrateCommitted = "aihub.migrate.committed" // a version committed, its applying mark not yet dropped
-	crashSnapshotSynced   = "aihub.snapshot.synced"   // S.partial whole and fsynced, not yet renamed to S
-	crashRestoreBuilt     = "aihub.restore.built"     // D.restore published, D not yet moved aside
-	crashRestoreAside     = "aihub.restore.aside"     // D moved aside to Q, D.restore not yet renamed to D
-	crashRestoreSwapped   = "aihub.restore.swapped"   // D.restore renamed to D, the run not yet ended
+	crashMigrateIntent    = "aihub.migrate.intent"
+	crashMigrateCommitted = "aihub.migrate.committed"
+	crashSnapshotSynced   = "aihub.snapshot.synced"
+	crashRestoreBuilt     = "aihub.restore.built"
+	crashRestoreAside     = "aihub.restore.aside"
+	crashRestoreSwapped   = "aihub.restore.swapped"
 )
 
-// --check: 0 = up to date, 1 = a refusal or an error, 2 = usage.
 const migrateExitPending = 3
 
 func defineMigrateFlags(fset *flag.FlagSet) (dataDir *string, check *bool) {
@@ -319,7 +281,6 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if _, err := os.Stat(filepath.Join(*dataDir, dbFile)); errors.Is(err, fs.ErrNotExist) {
-		// no store yet: `pf aihub init` creates one at this binary's schema
 		fmt.Fprintf(stdout, "aihub migrate: no store at %s — nothing to migrate\n", *dataDir)
 		return 0
 	} else if err != nil {
@@ -361,7 +322,6 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		}
 		return migrateExitPending
 	}
-	// the version in flight is pending above and settled by its probe below
 	var recorded []string
 	for _, v := range record.Versions {
 		if v != record.Applying {
@@ -374,7 +334,6 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "pf aihub migrate: %v\n", err)
 			return 1
 		}
-		// write ahead: recorded as applying before its upgrade.sql runs
 		if err := writeSchemaRecord(*dataDir, schemaRecord{Versions: append(append([]string(nil), recorded...), name), Applying: name}); err != nil {
 			fmt.Fprintf(stderr, "pf aihub migrate: %s not applied: recording it as applying failed: %v\n", name, err)
 			return 1
@@ -382,9 +341,7 @@ func migrateMain(argv []string, stdout, stderr io.Writer) int {
 		crashpoint.At(crashMigrateIntent)
 		applied, err := core.MigrateVersion(*dataDir, v)
 		if err != nil {
-			// the version leaves the record only when it is proved absent: its
-			// probe says so, or this run added it and reached no commit; one an
-			// earlier run marked, or whose commit erred, may be applied and
+			// the version leaves the record only when it is proved absent; one whose commit erred may be applied and
 			// stays marked for a re-run's probe
 			if !errors.Is(err, core.ErrVersionAbsent) && (name == record.Applying || errors.Is(err, core.ErrCommitUnknown)) {
 				fmt.Fprintf(stderr, "pf aihub migrate: %v (%s stays marked applying in %s: it may be applied — a re-run's probe settles it)\n", err, name, schemaFile)

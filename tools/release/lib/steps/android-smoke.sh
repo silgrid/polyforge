@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# android-smoke: the release APK's cold-start smoke on a fresh Redroid; nothing to do when this release ships no APK.
-# long-ok: why two builds run, and what makes the second stand for the first.
-#  - The released APK is arm64-v8a and Redroid is x86_64: the image's arm64 native bridge runs the released bytes, but translated,
-#    which is no arm64 phone. So the same source's x86_64 build runs natively too, each pass a fresh install and a fresh station.
-#  - Same source: the APK is rebuilt offline from its archived source, and the rebuilt arm64 build must be the released APK
-#    (bytes, or entries when only the signature block differs), with the released version and certificate on the x86_64 build.
-#  - The station and page are this release's own, on the smoke network's gateway.
-#  - Budget: 10 minutes from the build to the cleanup (the driver cleans up on timeout(1)'s SIGTERM). Evidence stays in
-#    W/android-smoke/out on success and failure.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -49,7 +40,6 @@ fi
 smoke_apk=$src/app/build/outputs/apk/redroid/app-redroid.apk
 android_rebuild_same_source "$src" "$VERSION" "$release_apk" "$L/android-smoke-build.log" "$L/android-smoke-same-source.log" full ||
   die '冒烟构建不是发布 APK 的同一源码'
-# A client run packages no Bundle: the channel's live one stands in.
 host=$W/bundle/linux-amd64/polyforge-host-$VERSION-linux-amd64.tar
 if [[ ! -f $host ]] && ! dry; then
   host=$(live_native "$MIRROR_ROOT" "$DIST_CHANNEL" linux-amd64) && [[ -n $host ]] || die "频道 $DIST_CHANNEL 没有可用的 linux-amd64 主机 Bundle"

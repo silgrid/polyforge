@@ -73,7 +73,6 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		}
 	}
 
-	// an earlier release's source is never written
 	_, _, wi := create("develop", nil)
 	patch := func(fields map[string]any) (int, []byte, api.WorkItem) {
 		var out api.WorkItem
@@ -99,7 +98,6 @@ func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
 		t.Fatalf("unpin: %d %s", code, body)
 	}
 
-	// the first claim backfills an empty pin; afterwards it is frozen
 	claim := func(id, session string, pin *api.LanePin) (int, []byte) {
 		body := map[string]any{"session_id": session, "machine_id": "m1"}
 		if pin != nil {

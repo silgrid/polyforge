@@ -28,13 +28,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * A host's /preview/<port>/ page in a screen of its own: a Custom Tab has no login and, through the embedded Tailscale node,
- * no way to the host at all. The global CookieManager gives it the host page's login, and the node's proxy override applies
- * process-wide. No bridge, no file access, no permission: the dev server's page is not the host's page. It stays on that
- * host's /preview/ pages; another http(s) link goes to a Custom Tab. The request travels in memory (`pending`), never in
- * the intent.
- */
+// In a screen of its own: a Custom Tab has no login and no way to a tailnet host.
 class PreviewActivity : ComponentActivity() {
     class Request(val url: String, val origin: String, val ca: X509Certificate?)
 
@@ -42,13 +36,12 @@ class PreviewActivity : ComponentActivity() {
     private lateinit var origin: String
     private var ca: X509Certificate? = null
     private val main = Handler(Looper.getMainLooper())
-    /** 407s of the embedded node's proxy answered here (a wrong credential must not loop). */
     private var proxyAuths = 0
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val r = pending.getAndSet(null) ?: run { finish(); return } // recreated after the process died: nothing to show
+        val r = pending.getAndSet(null) ?: run { finish(); return }
         origin = r.origin
         ca = r.ca
         val w = WebView(this).apply {
@@ -98,10 +91,7 @@ class PreviewActivity : ComponentActivity() {
             }
         }
 
-        /**
-         * The app's WebViews share one render process: when it goes, a client answering false takes the whole app down, WebShell's
-         * recovery of the host page included. The preview is not restored: this screen lets go of its WebView and closes.
-         */
+        // The app's WebViews share one render process: when it goes, a client answering false takes the whole app down.
         override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
             Log.i(TAG, "preview: render process gone (crash=${detail.didCrash()}), closed")
             (v.parent as? ViewGroup)?.removeView(v)
@@ -111,7 +101,6 @@ class PreviewActivity : ComponentActivity() {
             return true
         }
 
-        /** The embedded node's local proxy, as WebShell answers it; nothing else. */
         override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, host: String, realm: String) {
             val cred = EmbeddedTs.webProxyCredential(host, realm)
             if (cred != null && proxyAuths++ < 3) handler.proceed(cred.first, cred.second) else handler.cancel()
@@ -136,7 +125,6 @@ class PreviewActivity : ComponentActivity() {
     }
 }
 
-/** A Custom Tab, else any browser. */
 fun openExternalLink(from: Activity, url: String) {
     val uri = Uri.parse(url)
     try { CustomTabsIntent.Builder().build().launchUrl(from, uri) } catch (_: ActivityNotFoundException) {

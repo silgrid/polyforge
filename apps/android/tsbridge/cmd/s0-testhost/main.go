@@ -1,6 +1,3 @@
-// Command s0-testhost is a tsnet node on a private Headscale tailnet serving a small page on :80 and :443 (a test-CA
-// certificate), or with -direct on a plain listener. The page reports whether the session cookie came back.
-// Test tooling only: never used against a real tailnet.
 package main
 
 import (

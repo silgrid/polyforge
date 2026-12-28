@@ -51,7 +51,6 @@ export default function check(ctx) {
       return result;
     }
     for (const moved of wi === second ? [true, false] : [false]) {
-      // A sync merge invalidates the previous proof. Only that change permits a new session.
       if (wi === second && pending[0]?.end.result?.status === 'merged') {
         const seq = pending[0].end.seq;
         const changed = take('sync', 'merged', 'a');

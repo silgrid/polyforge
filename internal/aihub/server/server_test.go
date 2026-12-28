@@ -31,7 +31,7 @@ type srvEnv struct {
 	dataDir  string
 	admin    *core.AdminManager
 	messages *core.MessageManager
-	key      string // admin api key plaintext
+	key      string
 }
 
 func newSrvEnv(t *testing.T) *srvEnv {
@@ -48,7 +48,6 @@ func newSrvEnv(t *testing.T) *srvEnv {
 	return newSrvEnvWithDB(t, dataDir, db)
 }
 
-// newSrvEnvWithDB: the caller owns the handle's cleanup.
 func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	t.Helper()
 	admin := core.NewAdminManager(db)
@@ -73,11 +72,9 @@ func newSrvEnvWithDB(t *testing.T, dataDir string, db *core.DB) *srvEnv {
 	return &srvEnv{srv: srv, ts: ts, db: db, dataDir: dataDir, admin: admin, messages: core.NewMessageManager(db), key: issued.Plain, adminID: u.ID}
 }
 
-// do also takes a create and a close through the extra steps a real client makes.
 func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (int, []byte) {
 	t.Helper()
 	if method == "POST" && strings.HasSuffix(path, "/session-end") {
-		// A done close goes through wrapping first, as the engine's does.
 		if m, ok := asFields(body); ok && m["status"] == "done" {
 			if c, r := e.doRaw(t, method, path, key, map[string]any{"session_id": m["session_id"], "status": "wrapping"}, nil); c != http.StatusOK {
 				return c, r
@@ -88,8 +85,6 @@ func (e *srvEnv) do(t *testing.T, method, path, key string, body any, out any) (
 	if method != "POST" || path != "/api/v1/work-items" || code != http.StatusCreated || !filesOnALane(body) {
 		return code, raw
 	}
-	// Filing on a lane is a create and the move to ready: a bound create a test
-	// makes is answered ready.
 	var wi struct {
 		ID string `json:"id"`
 	}
@@ -256,7 +251,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		map[string]any{"session_id": "aaaa1111bbbb2222cccc3333dddd4444"}, &envl); code != 409 || envl.Code != "CORE-409" || !strings.Contains(string(envl.Extra), "NOT_CLAIMABLE") {
 		t.Fatalf("registration claim: %d %s", code, raw)
 	}
-	// The answer never carries the secret nor any hash.
 	if code, _ := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key, map[string]string{"machine_id": "m1"}, nil); code != 400 {
 		t.Fatalf("a claim without a session_id: %d, want 400", code)
 	}
@@ -278,7 +272,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 			CleanPause         bool   `json:"clean_pause"`
 		} `json:"work_item"`
 	}
-	// idempotency_key: an older daemon still sends it; the claim ignores it.
 	code, raw := e.do(t, "POST", "/api/v1/work-items/"+wi.ID+"/claim", e.key,
 		map[string]string{"session_id": secret, "machine_id": "m1", "idempotency_key": "http-1"}, &resp)
 	if code != 200 {
@@ -317,7 +310,6 @@ func TestClaimFlowOverHTTP(t *testing.T) {
 		map[string]string{"session_id": "ffffffffffffffffffffffffffffffff"}, &envl); code != 409 || !strings.Contains(string(envl.Extra), "ALREADY_HELD") {
 		t.Fatalf("double claim not refused: %d %s", code, raw)
 	}
-	// The session secret is the git face's push password.
 	gitURL := fmt.Sprintf("%s/git/%s.git/info/refs?service=git-upload-pack", e.ts.URL, wi.ID)
 	req, _ := http.NewRequest("GET", strings.Replace(gitURL, "http://", "http://"+wi.ID+":"+secret+"@", 1), nil)
 	gresp, err := http.DefaultClient.Do(req)
@@ -420,8 +412,6 @@ func TestMemoryOverHTTP(t *testing.T) {
 	}
 }
 
-// A replay with the same key must answer the original body verbatim: the step
-// summary write compares it with what it sent.
 func TestMemoryDBOnlyOverHTTP(t *testing.T) {
 	e := newSrvEnv(t)
 	const body = "## Step summary\n\nthe wrap lesson about wallabies\n"
@@ -513,8 +503,6 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 		}
 	}
 
-	// No existence leak: a writer of beta who is no member of alpha gets, for
-	// alpha's work item, exactly the answer an unknown one gets.
 	outsider, err := e.admin.CreateUser("out3", "out3@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("outsider: %v", err)
@@ -538,7 +526,6 @@ func TestMemoryWorkItemSlug(t *testing.T) {
 		}
 	}
 
-	// Nor through the key scope: here the scope, not the membership, conceals it.
 	both, err := e.admin.CreateUser("both3", "both3@example.com", "writer", "human")
 	if err != nil {
 		t.Fatalf("two-project writer: %v", err)
@@ -630,7 +617,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 		map[string]any{"description": "first"}, &p); code != 200 || p.Description != "first" {
 		t.Fatalf("projects patch description: %d %s", code, raw)
 	}
-	// Removal runs after upsert, so alpha never lacks a maintainer.
 	u2, _ := e.admin.CreateUser("maint", "maint@example.com", "writer", "human")
 	mk, _ := e.admin.CreateAPIKey(u2.ID, "m", "")
 	if code, raw := e.do(t, "PATCH", "/api/v1/projects/alpha", e.key,
@@ -703,7 +689,6 @@ func TestAdminFaceEndpointsOverHTTP(t *testing.T) {
 	}
 }
 
-// The CLI sends the scope as project_id: the key must not be minted global.
 func TestApiKeyScopeField(t *testing.T) {
 	e := newSrvEnv(t)
 	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
@@ -724,15 +709,13 @@ func TestApiKeyScopeField(t *testing.T) {
 	betaID := wi.ID
 
 	target, _ := e.admin.CreateUser("scoped", "scoped@example.com", "writer", "human")
-	// A writer on alpha, so that scoping alone keeps the key off beta (a plain
-	// membership denial would be a 404).
+	// A writer on alpha, so that scoping alone keeps the key off beta: a plain membership denial would be a 404.
 	if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), target.ID, "writer"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.admin.AddMember(e.adminProjectID(t, "beta"), target.ID, "writer"); err != nil {
 		t.Fatal(err)
 	}
-	// The real client, which sends project_id, against the real server.
 	client := aihubclient.New(e.ts.URL, e.key)
 	raw, err := client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: target.ID, ProjectID: strPtrTest("alpha")})
 	if err != nil {
@@ -744,8 +727,6 @@ func TestApiKeyScopeField(t *testing.T) {
 	if err := json.Unmarshal(raw, &issued); err != nil || issued.Plain == "" {
 		t.Fatalf("no plaintext in issue response: %s", raw)
 	}
-	// On another project's work item the key sees what an unknown reference gets:
-	// the scope mismatch conceals the object.
 	if code, _ := e.do(t, "GET", "/api/v1/work-items/"+alphaID, issued.Plain, nil, nil); code != 200 {
 		t.Fatalf("scoped key denied on its own project: %d", code)
 	}
@@ -759,7 +740,6 @@ func TestApiKeyScopeField(t *testing.T) {
 
 func strPtrTest(s string) *string { return &s }
 
-// A plain search must not grow an excerpt key.
 func TestMemorySearchExcerpt(t *testing.T) {
 	e := newSrvEnv(t)
 	if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{
@@ -795,7 +775,6 @@ func TestMemorySearchExcerpt(t *testing.T) {
 }
 
 // doSigned draws a fresh nonce; doSignedNonce signs with the caller's, for a replay.
-// priv == nil sends no X-PF-* header at all.
 func (e *srvEnv) doSigned(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedTo(t, e.ts.URL, method, path, key, machineID, priv, ts, body)
@@ -806,7 +785,6 @@ func (e *srvEnv) doSignedNonce(t *testing.T, method, path, key, machineID string
 	return e.doSignedWith(t, e.ts.URL, method, path, key, machineID, priv, ts, nonce, body)
 }
 
-// doSignedTo is doSigned against an explicit base URL.
 func (e *srvEnv) doSignedTo(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedWith(t, baseURL, method, path, key, machineID, priv, ts, machinesign.NewNonce(), body)
@@ -836,7 +814,6 @@ func (e *srvEnv) doSignedWith(t *testing.T, baseURL, method, path, key, machineI
 		if ts == 0 {
 			ts = time.Now().Unix()
 		}
-		// The signature covers r.URL.Path, never the query.
 		signPath := path
 		if i := strings.IndexByte(signPath, '?'); i >= 0 {
 			signPath = signPath[:i]

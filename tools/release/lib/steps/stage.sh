@@ -1,27 +1,10 @@
 #!/usr/bin/env bash
-# stage: sign the envelopes, build the home page from them, lay out the upload in W/channel/ (upload/, payloads/, plan.json, run).
-# long-ok: two modes with their own inputs, and outputs that later steps read by name.
-#  1. W/channel-input/items.json from this run's artifacts, by release type (common.sh stage_kinds; the format: vm/lib/stage.mjs);
-#     an APK only when ARTIFACTS/android/<v>/android.json exists.
-#  2. stage.mjs build: one process signs every new envelope with DIST_KEY on its stdin, verifies each, and builds the page from this
-#     upload's client envelopes, or the channel's live one for a client it does not ship. It refuses a name the mirror already
-#     serves with other bytes and a series whose live version is not older than VERSION.
-# Outside a release run (no W/bundle: test/channel/pipeline-test.sh) the caller writes items.json and no page is
-# built. A finished stage (W/channel/run exists) is kept on --resume.
-#
-# --site-only (dev-release.sh site): only the home page; nothing is signed and the private key is never read.
-#  1. The builder comes from the commit (HEAD, clean, detached, with the local gate's signed result) by git archive, plus
-#     node_modules/@polyforge/contract, the workspace link build.mjs imports through. The pipeline test gives a tree in SITE_V.
-#  2. The VM's site files must equal the mirror's: an out-of-band page change stops the run.
-#  3. Only files whose bytes differ go up. plan.json's remove: live files pf-channel published that the build does not write;
-#     liveOnly: the others, never deleted. site_only_guard then refuses anything but site/ files.
-#  4. Nothing changed: W/channel/noop, no upload, and dev-release.sh stops there.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_channel_context
 
-site_diff() {   # site_diff STAGE_DIR: the files removed and kept live only, diff -u of every changed/added file (live → built)
+site_diff() {
   local out=$1 p
   jq -r '.site | "主页：变了 \(.changed | length)，新增 \(.added | length)，未变 \(.unchanged | length)，删除 \(.remove | length)（发布过、这次不再生成），只在线上 \(.liveOnly | length)（不是发布写的，保留）"' "$out/plan.json"
   for p in $(jq -r '.site.remove[]' "$out/plan.json"); do printf '删除（发布过、这次不再生成）：site/%s\n' "$p"; done
@@ -34,12 +17,11 @@ site_diff() {   # site_diff STAGE_DIR: the files removed and kept live only, dif
 
 if [[ ${1:-} == --site-only ]]; then
   run_name=$(channel_run_name "$DIST_CHANNEL-site" "$VERSION")
-  stage_site() {   # stage_site OUT PRODUCT_TREE: stage.mjs site; its version must be VERSION (the index did not move)
+  stage_site() {
     node "$STAGE_MJS" site --mirror "$MIRROR_ROOT" --channel "$DIST_CHANNEL" --out "$1" --run "$run_name" \
       --site-builder "$2/site/build.mjs" --public-key "$DIST_PUBKEY" < /dev/null || die '只发主页：stage.mjs site 失败'
     [[ $(jq -r .version "$1/plan.json") == "$VERSION" ]] || die "只发主页：线上 index 已不是 $VERSION"
   }
-  # DIR gets the SITE_FILES of the commit (or of SITE_V, set by the pipeline test) and the contract link; prints the commit.
   SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/contract/src packages/contract/package.json)
   site_snapshot() {
     local dir=$1 f commit
@@ -93,7 +75,6 @@ if [[ ${1:-} == --site-only ]]; then
   from=$(site_snapshot "$W/source") || die '只发主页：取不到主页源码'
   [[ $from == SITE_V=* ]] || printf '%s\n' "$from" > "$W/source-commit.txt"
   say "快照 W/source（$from 的 site + envelope.mjs + shared/src）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
-  # The diff below is against the mirror, and publish-vm compares channels only.
   pub_ssh status --json > "$L/site-vm-status.json" || die '只发主页：取不到 VM 状态'
   pfc_at "$MIRROR_ROOT" status --json > "$L/site-mirror-status.json"
   if [[ $(jq -S '.site // {}' "$L/site-vm-status.json") != "$(jq -S '.site // {}' "$L/site-mirror-status.json")" ]]; then
@@ -265,7 +246,7 @@ if [[ ${MODE:-} == dev-publish ]]; then
   exit 0
 fi
 input=$W/channel-input/items.json
-ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/tools/release/lib/envelope.mjs}   # the frozen snapshot's signer
+ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/tools/release/lib/envelope.mjs}
 SITE_BUILDER=$P/site/build.mjs
 release_run=0
 if [[ -n ${MODE:-} ]]; then need_context; release_run=1; fi

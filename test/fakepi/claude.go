@@ -1,10 +1,3 @@
-// The fake `claude` persona, selected by argv[1] == "-p". It never calls a model or touches a real credential.
-// stdin carries one stream-json user message per line, the first being the step prompt; stdout carries stream-json records, with
-// command_lifecycle acknowledgements naming a message's uuid.
-// After a result the process does not exit: it answers each further message with a turn of its own and exits 0 on stdin EOF
-// (measured on Claude Code 2.1.322), 143 on SIGTERM. Both journal their reason, so a scenario can tell who ended it.
-// The plan file is the pi persona's; planAction.Claude* are for this one only. The journal, logs/fakeclaude.jsonl, records a
-// token only as set or unset.
 package main
 
 import (
@@ -59,7 +52,6 @@ func claudeJournal(kind string, body map[string]any) {
 	}
 }
 
-// claudeConfigRoot resolves the config dir as real claude does.
 func claudeConfigRoot() string {
 	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
 		return root
@@ -68,7 +60,6 @@ func claudeConfigRoot() string {
 	return filepath.Join(home, ".claude")
 }
 
-// claudeNativeSession is the path the host reads the session by.
 func claudeNativeSession(uuid string) string {
 	root := claudeConfigRoot()
 	cwd, _ := os.Getwd()
@@ -81,7 +72,6 @@ func claudeNativeSession(uuid string) string {
 	return filepath.Join(root, "projects", dashed, uuid+".jsonl")
 }
 
-// claudeEnvironFacts counts the entries of the raw environment: os.Getenv sees only the first of a duplicated name.
 func claudeEnvironFacts() (claudeConfigDirCount, anthropicAuthTokenCount, nonessentialOff int, claudeConfigDirVal string) {
 	for _, kv := range os.Environ() {
 		name, val, ok := strings.Cut(kv, "=")
@@ -101,7 +91,6 @@ func claudeEnvironFacts() (claudeConfigDirCount, anthropicAuthTokenCount, noness
 	return
 }
 
-// claudeSettingsEnvFacts answers which pairing keys the step's settings.json sets, never their values.
 func claudeSettingsEnvFacts() (authTokenSet, baseUrlSet, cfgDirSet bool) {
 	raw, err := os.ReadFile(filepath.Join(claudeConfigRoot(), "settings.json"))
 	if err != nil {
@@ -186,8 +175,6 @@ func runClaude() {
 				continue
 			}
 			if text, id, ok := parseClaudeUserMessage(sc.Text()); ok {
-				// Claude acknowledges a message as `queued` the moment it reads it; `started` follows when the model gets it, in the running
-				// turn after its tool call (absorbQueued) or as a turn of its own (claudeMessageLoop).
 				claudeLifecycle(id, "queued")
 				msgs <- claudeUserMessage{uuid: id, text: text}
 			}
@@ -198,21 +185,19 @@ func runClaude() {
 	argv := append([]string(nil), os.Args[1:]...)
 	clCfgDirCount, clAuthTokenCount, clNonessentialOff, clCfgDirVal := claudeEnvironFacts()
 	claudeJournal("spawn", map[string]any{
-		"pid":             os.Getpid(),
-		"spawn_n":         entry.SpawnN,
-		"step":            entry.Step,
-		"argv":            argv,
-		"session":         session,
-		"resume":          resume != "",
-		"model":           claudeArg("--model"),
-		"auth_token_set":  os.Getenv("ANTHROPIC_AUTH_TOKEN") != "",
-		"background_off":  os.Getenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") == "1",
-		"autoupdater_off": os.Getenv("DISABLE_AUTOUPDATER") == "1",
-		"startup_results": os.Getenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS") == "1",
-		// TodoWrite exists only while Claude Code's Tasks family is off.
-		"tasks_off":    os.Getenv("CLAUDE_CODE_ENABLE_TASKS") == "false",
-		"pi_agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
-		// The raw values the adapter derived.
+		"pid":                         os.Getpid(),
+		"spawn_n":                     entry.SpawnN,
+		"step":                        entry.Step,
+		"argv":                        argv,
+		"session":                     session,
+		"resume":                      resume != "",
+		"model":                       claudeArg("--model"),
+		"auth_token_set":              os.Getenv("ANTHROPIC_AUTH_TOKEN") != "",
+		"background_off":              os.Getenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") == "1",
+		"autoupdater_off":             os.Getenv("DISABLE_AUTOUPDATER") == "1",
+		"startup_results":             os.Getenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS") == "1",
+		"tasks_off":                   os.Getenv("CLAUDE_CODE_ENABLE_TASKS") == "false",
+		"pi_agent_dir":                os.Getenv("PI_CODING_AGENT_DIR"),
 		"bash_default_timeout_ms":     os.Getenv("BASH_DEFAULT_TIMEOUT_MS"),
 		"bash_max_timeout_ms":         os.Getenv("BASH_MAX_TIMEOUT_MS"),
 		"env_count_claude_config_dir": clCfgDirCount,
@@ -227,10 +212,9 @@ func runClaude() {
 		"prompt_headings":             promptHeadings(prompt),
 		"prompt_has_handoff":          strings.Contains(prompt, "# Handoff from step"),
 		"prompt_has_reference":        strings.Contains(prompt, "Previous attempt (read-only reference)"),
-		// The prompt must arrive as a stream-json user message, never as raw stdin text.
-		"stdin_stream_json": streamJSON,
-		"init_uuid":         initUUID,
-		"wi":                wi,
+		"stdin_stream_json":           streamJSON,
+		"init_uuid":                   initUUID,
+		"wi":                          wi,
 	})
 	if ok && entry.SpawnN > 0 {
 		if path := claudeLog("fakeclaude-prompt-" + strconv.Itoa(entry.SpawnN) + ".txt"); path != "" {
@@ -256,7 +240,7 @@ func runClaude() {
 		spawnN:     entry.SpawnN,
 		sessionArg: session,
 		resumed:    resume != "",
-		transcript: native, // the native session; the daemon copies it into the capsule
+		transcript: native,
 		plan:       pl,
 		msgs:       msgs,
 	}
@@ -270,14 +254,12 @@ func runClaude() {
 		"tools": []string{"Bash", "Read", "Edit", "Write", "Glob", "Grep", "TodoWrite", "Agent"},
 		"model": claudeArg("--model"), "permissionMode": "dontAsk", "mcp_servers": []any{}})
 
-	// A native session can accept a steer only after its first command starts.
 	if pl.SessionTurn && streamJSON && initUUID != "" {
 		claudeLifecycle(initUUID, "queued")
 		claudeLifecycle(initUUID, "started")
 	}
 	switch act := d.currentAction(); {
 	case d.badModel() != "":
-		// The first request answers 404; the process idles on, as claude does.
 		bad := d.badModel()
 		claudeJournal("model_fail", map[string]any{"model": bad, "spawn_n": d.spawnN})
 		claudeFail("model_not_found", 404, "", fmt.Sprintf("There's an issue with the selected model (%s). It may not exist or you may not have access to it.", bad))
@@ -307,7 +289,6 @@ func parseClaudeUserMessage(line string) (text, uuid string, ok bool) {
 	return m.Message.Content, m.UUID, true
 }
 
-// claudeMessageLoop answers each message that arrives while idle with one turn of its own; stdin EOF exits 0.
 func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 	for m := range msgs {
 		claudeLifecycle(m.uuid, "started")
@@ -322,9 +303,6 @@ func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 	claudeExit(d.wi, "stdin_eof", 0)
 }
 
-// absorbQueued hands the messages queued during a tool call to the model, as claude does right after the call returns: a
-// queue-operation record in the native session (remove, absorbed_mid_turn). The running turn's one result closes the merged
-// turn.
 func (d *driveEnv) absorbQueued() {
 	for {
 		select {
@@ -354,8 +332,7 @@ func claudeLifecycle(uuid, state string) {
 	emitRecord(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": state})
 }
 
-// The host's teardown closes stdin and signals the group at once, so the EOF path and the SIGTERM handler race: only the
-// first reason is journaled.
+// The host's teardown closes stdin and signals the group at once: only the first reason is journaled.
 var claudeExitOnce sync.Once
 
 func claudeExit(wi, reason string, code int) {
@@ -384,7 +361,6 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	emitClaude(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta", "index": 0,
 		"delta": map[string]any{"type": "text_delta", "text": "Working on " + act.ID}}})
 	emitClaude(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_stop"}})
-	// Scripted commands run first, as in the pi persona: they are the tool calls the turn makes before it ends.
 	d.runCommands(act.Run)
 	if act.EndTurn {
 		claudeJournal("end_turn", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
@@ -400,7 +376,7 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 		}
 		sleepMS(act.ToolMS)
 		claudeToolResult("toolu_wait")
-		d.absorbQueued() // joins a message queued during the tool call into the turn
+		d.absorbQueued()
 	}
 	sleepMS(act.MS)
 	if act.Crash == "before" {
@@ -410,9 +386,7 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 		}
 		os.Exit(101)
 	}
-	// The pf call below delivers; the tool_use record mirrors how a real Claude Code step hands off.
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
-	// Journaled before the hand-off: the daemon may end this process as soon as it records it.
 	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
 	if d.sessionHandoff(act) != 0 {
 		claudeToolResult("toolu_handoff")
@@ -429,8 +403,6 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	d.completeAbsorbed()
 }
 
-// runOneShotSummarize answers one line naming what the test pins: the model, the stdin prompt's size, the context flag and its
-// pid. A model whose name has "fail" in it fails on stderr, a "slow" one answers after 12 s.
 func runOneShotSummarize() {
 	watchTestBinary()
 	prompt, _ := io.ReadAll(os.Stdin)
@@ -483,7 +455,6 @@ func claudeResultOK(d *driveEnv) {
 	emitRecord(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "done", "session_id": d.sessionArg})
 }
 
-// claudeFail ends a turn as Claude Code ends one it gave up on; an interactive session survives its error turn.
 func claudeFail(category string, status int, terminal, message string) {
 	if message == "" {
 		message = "API Error: " + category

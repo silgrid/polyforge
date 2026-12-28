@@ -1,4 +1,3 @@
-// A scripted ticket butler. The step harness, Guard and hub never read this script.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

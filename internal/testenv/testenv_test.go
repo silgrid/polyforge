@@ -51,7 +51,6 @@ func TestMainIsolatesGitConfig(t *testing.T) {
 	}
 }
 
-// A detached gc or maintenance would outlive the test that ran the command.
 func TestMainTurnsOffAutomaticGitHousekeeping(t *testing.T) {
 	for key, want := range map[string]string{"gc.auto": "0", "maintenance.auto": "false"} {
 		out, err := exec.Command("git", "config", "--global", "--get", key).Output()
@@ -105,17 +104,13 @@ func TestNullDeviceGuard(t *testing.T) {
 	}
 }
 
-// capsuleChild marks a fresh process whose Main has isolated the environment.
 const capsuleChild = "TESTENV_CAPSULE_CHILD"
 
-// stationLive carries the state directory the fresh process was started with.
 const (
 	stationChild = "TESTENV_STATION_CHILD"
 	stationLive  = "TESTENV_STATION_LIVE"
 )
 
-// This binary is already isolated, so isolation is proven on a fresh process started with
-// PF_CAPSULE set and without the isolated-env marker.
 func TestMainIsolatesPFCapsule(t *testing.T) {
 	if os.Getenv(capsuleChild) == "1" {
 		if got, ok := os.LookupEnv("PF_CAPSULE"); ok {

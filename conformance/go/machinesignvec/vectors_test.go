@@ -97,7 +97,6 @@ type file struct {
 	Describe  []describeVec `json:"describe"`
 }
 
-// seed answers a fixed 32-byte seed: sha256 of a label.
 func seed(label string) []byte {
 	s := sha256.Sum256([]byte("pf286-b3-machinesign-" + label))
 	return s[:]
@@ -164,7 +163,6 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		})
 	}
 
-	// Verify: one signed request, then every way it can be refused.
 	priv := ed25519.NewKeyFromSeed(seed("a"))
 	pub := priv.Public().(ed25519.PublicKey)
 	other := ed25519.NewKeyFromSeed(seed("b")).Public().(ed25519.PublicKey)
@@ -230,7 +228,6 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 		f.Window = append(f.Window, tsVec{NowMs: c.now, Timestamp: c.ts, Want: machinesign.VerifyTimestamp(time.UnixMilli(c.now), c.ts)})
 	}
 
-	// Replay: the plan-pinned cache (512 per bucket, 600 s TTL).
 	cache := machinesign.NewReplayCache()
 	const t0 = int64(1_764_800_000_000)
 	check := func(at int64, bucket, sig string) {
@@ -280,9 +277,6 @@ func TestMachinesignVectorsAreCurrent(t *testing.T) {
 	}
 }
 
-// The TS side: every request the TS port signed must carry Go's canonical
-// string and verify under Go's machinesign; Ed25519 is deterministic, so
-// Go's own signature over the same request is the same bytes.
 type tsSigned struct {
 	SeedHex      string `json:"seed_hex"`
 	PublicHex    string `json:"public_hex"`

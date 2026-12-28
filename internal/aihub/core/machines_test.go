@@ -1,8 +1,5 @@
 package core
 
-// The cryptographic verdict is the server's, so these tests construct proofs
-// directly.
-
 import (
 	"strings"
 	"testing"
@@ -27,7 +24,6 @@ func registerMachine(t *testing.T, env *testEnv, machineID, operatorID, keyB64 s
 	return res
 }
 
-// seedMachineRow: operator and public key are NULL when their argument is "".
 func seedMachineRow(t *testing.T, env *testEnv, machineID, operatorID, publicKey string) {
 	t.Helper()
 	var op, pk any
@@ -68,8 +64,6 @@ func TestHeartbeatRegistersOnceThenRefreshes(t *testing.T) {
 		t.Fatalf("repeat must refresh in place: %+v", h2)
 	}
 
-	// Registration mints no machine user and issues no api key: the daemon
-	// runs on its operator-issued key.
 	var minted int
 	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM users WHERE email LIKE '%@machines.local'`).Scan(&minted); err != nil {
 		t.Fatalf("count machine users: %v", err)
@@ -119,7 +113,6 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("live_wi_ids round-trip: %+v", ms[0].LiveWIIDs)
 	}
 
-	// Empty mode / nil live_wi_ids KEEP the stored values.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live"}, proof); err != nil {
 		t.Fatalf("keep heartbeat: %v", err)
 	}
@@ -128,7 +121,6 @@ func TestHeartbeatLivenessProjectionKeepVsReplace(t *testing.T) {
 		t.Fatalf("empty payload must keep the stored projection: %+v", ms[0])
 	}
 
-	// Empty (non-nil) live_wi_ids REPLACE with nothing held live.
 	if _, err := env.Admin.HeartbeatAuthorized(MachineHeartbeat{MachineID: "m-live", LiveWIIDs: []string{}}, proof); err != nil {
 		t.Fatalf("replace heartbeat: %v", err)
 	}
@@ -302,8 +294,6 @@ func TestHeartbeatSequentialLostClaimAnd409Backstop(t *testing.T) {
 		t.Fatalf("lost claim rebound public_key to %q", got)
 	}
 
-	// A row that slipped past the transaction's read is not reachable through
-	// HeartbeatAuthorized; the backstop is called directly.
 	seedMachineRow(t, env, "m-backstop", env.UserID, "pk-b")
 	tx, terr := env.DB.Begin()
 	if terr != nil {

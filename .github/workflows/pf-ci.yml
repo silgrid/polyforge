@@ -1,7 +1,5 @@
-# Runs no test: the full verification is the local gate (tools/gate/gate.sh) on a host the maintainers control, which signs its
-# result and posts it on the commit (tools/gate/post.sh). gate-verify checks the newest signed result of every push to main.
-# The gate host posts after the push, so the job waits (GATE_WAIT seconds), and post.sh re-runs a job that gave up too early.
-# It finds the job by its id, the check-run name: keep it stable (internal/contracttest/gate_ci_coverage_contract_test.go).
+# Runs no test: the local gate (tools/gate/gate.sh) signs its result and posts it after the push, so the job waits for
+# it.
 name: pf CI
 
 on:

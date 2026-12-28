@@ -2,9 +2,6 @@ package test
 
 // carries: packages/execution/src/step/stepnote.ts, apps/pf/src/verbs/step/verbs_step.ts, apps/pf/src/verbs/file/note.ts, packages/workitem/src/verbs/file/note.ts, packages/execution/src/station/connect.ts, packages/execution/src/station/progress.ts, packages/execution/src/guard/*, internal/aihub/core/notes.go, internal/aihub/server/notes.go
 
-// Run notes end to end: a step's notes land on its own work item, stamped by the station; the seal marks the open ones by kind;
-// nothing concludes a note. A kill -9 between the marks and the session end leaves the same marks, made once.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -34,7 +31,6 @@ type runNoteRow struct {
 	MarkedAt   string `json:"marked_at"`
 }
 
-// Keep the ticket out of ready until its target host submits it.
 func unsubmittedWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
@@ -136,8 +132,7 @@ func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 	}
 }
 
-// Hold the real hub's successful answer, so the station cannot send done before SIGKILL. A retry must observe the committed
-// write.
+// Holds the real hub's successful answer, so the station cannot send done before SIGKILL.
 func crashAfterRunWrite(t *testing.T, inst *v1Install, wi, endpoint string, opts ...daemonOpt) *v1Daemon {
 	t.Helper()
 	target, err := url.Parse(inst.url)
@@ -198,7 +193,6 @@ func crashAfterRunWrite(t *testing.T, inst *v1Install, wi, endpoint string, opts
 	return d
 }
 
-// The proxy URL is part of the hub identity pinned by the first process.
 func restartRunWriter(d *v1Daemon) *v1Daemon {
 	d.t.Helper()
 	next := d.restarted()

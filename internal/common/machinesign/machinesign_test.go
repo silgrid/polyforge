@@ -60,7 +60,6 @@ func TestNonceSeparatesSameSecondRequests(t *testing.T) {
 	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", n1, s1, cache) {
 		t.Fatal("a verbatim replay of a nonce request was accepted")
 	}
-	// the same nonce over other bytes is still the nonce seen before
 	s1b := Sign(priv, "POST", "/api/v1/work-items", []byte(`{"goal":"other"}`), ts+1, "m1", n1)
 	if Verify(pub, now, "POST", "/api/v1/work-items", []byte(`{"goal":"other"}`), ts+1, "m1", n1, s1b, cache) {
 		t.Fatal("a reused nonce over other bytes was accepted")
@@ -78,7 +77,7 @@ func TestNonceSpelling(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	good := "0123456789abcdef0123456789abcdef"
 	for _, n := range []string{
-		"0123456789ABCDEF0123456789ABCDEF", // one spelling per value
+		"0123456789ABCDEF0123456789ABCDEF",
 		"", good[:31], good + "0", "0123456789abcdef0123456789abcdeg", " " + good[1:], "\n" + good[1:],
 	} {
 		if ValidNonce(n) {
@@ -144,14 +143,11 @@ func TestReplayCachePerMachineQuotaAndRecovery(t *testing.T) {
 	if got := c.Check(now.Add(61*time.Second), "m1", "d"); got != ReplayFresh {
 		t.Fatalf("quota did not recover after expiry: %d", got)
 	}
-	// A refused signature was never recorded: it stays fresh once the bucket drained.
 	if got := c.Check(now.Add(61*time.Second), "m1", "c"); got != ReplayFresh {
 		t.Fatalf("a refused signature was recorded: %d", got)
 	}
 }
 
-// An idle machine's expired bucket must go once any other machine checks, else memory
-// follows every machine id seen since startup.
 func TestReplayCacheSweepDropsIdleExpiredBuckets(t *testing.T) {
 	c := newReplayCache(4, time.Minute)
 	now := time.Unix(1_700_000_000, 0)
@@ -176,15 +172,13 @@ func TestReplayCacheSweepDropsIdleExpiredBuckets(t *testing.T) {
 	}
 }
 
-// Over 4096 entries from other machines, each within its own quota, must not flush a
-// captured signature.
 func TestReplayCacheFloodCannotEvictCapturedSignature(t *testing.T) {
-	c := NewReplayCache() // the production shape: 512 per bucket / 600 s
+	c := NewReplayCache()
 	now := time.Now()
 	if c.Check(now, "captured", "the-captured-signature") != ReplayFresh {
 		t.Fatal("captured signature refused on first sight")
 	}
-	const machines, perMachine = 9, 500 // 4500 live entries
+	const machines, perMachine = 9, 500
 	for m := 0; m < machines; m++ {
 		id := fmt.Sprintf("flood-%d", m)
 		for i := 0; i < perMachine; i++ {
@@ -198,12 +192,10 @@ func TestReplayCacheFloodCannotEvictCapturedSignature(t *testing.T) {
 	}
 }
 
-// Between sweeps a check prunes only the caller's bucket, so an idle machine's expired
-// one is not walked on every request.
 func TestReplayCacheSweepsOtherBucketsOncePerTTL(t *testing.T) {
 	c := newReplayCache(4, time.Minute)
 	now := time.Unix(1_700_000_000, 0)
-	c.Check(now, "m-a", "sweep-0") // the first check sweeps (none yet)
+	c.Check(now, "m-a", "sweep-0")
 	c.Check(now.Add(10*time.Second), "m-idle", "old")
 	c.Check(now.Add(50*time.Second), "m-live", "live")
 	swept := func() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.lastSweep }
@@ -211,8 +203,6 @@ func TestReplayCacheSweepsOtherBucketsOncePerTTL(t *testing.T) {
 	if !swept().Equal(now) {
 		t.Fatalf("lastSweep = %v, want the first check's %v (no sweep inside the window)", swept(), now)
 	}
-	// 65s is past the window opened at 0s: every bucket is swept. m-a's entry (0s)
-	// expired, m-idle's (10s) and m-live's (50s) are live.
 	if c.Check(now.Add(65*time.Second), "m-b", "x") != ReplayFresh {
 		t.Fatal("m-b refused")
 	}
@@ -225,8 +215,6 @@ func TestReplayCacheSweepsOtherBucketsOncePerTTL(t *testing.T) {
 	if !has("m-idle") || !has("m-live") {
 		t.Fatal("the sweep evicted an unexpired entry")
 	}
-	// inside the new window: m-idle's entry expires at 70s, but a check by another
-	// machine at 80s prunes only its own bucket
 	c.Check(now.Add(80*time.Second), "m-b", "y")
 	if !has("m-idle") || !swept().Equal(now.Add(65*time.Second)) {
 		t.Fatal("a check inside the window swept another machine's bucket")

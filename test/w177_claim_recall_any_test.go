@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The goal shares only some terms with the relevant memory. Neither the
-// markdown body nor the acceptance criteria belong in the recall query.
 func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	inst := newV1Install(t)
 	mkMem := func(content string) string {

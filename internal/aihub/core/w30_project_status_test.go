@@ -37,8 +37,6 @@ func w30Reason(t *testing.T, err error) (string, []string) {
 	return extra.Reason, extra.WorkItems
 }
 
-// w30Terminal drives a ticket of project w30 to a TERMINAL status through the
-// real doors.
 func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	t.Helper()
 	id := execWI(t, env, "w30", goal)

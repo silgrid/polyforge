@@ -5,9 +5,7 @@ import (
 	"time"
 )
 
-// s21Window is the shortened silence and stall bound; only real work, not UI records, may count as a sign of life.
-// It must not fire on the short idle stretches of legitimate work, such as a fresh dispatch's first output: at 2 s a loaded
-// machine exceeded it, and the stall rule cancelled a healthy dispatch.
+// At 2 s a loaded machine exceeded it on a fresh dispatch's first output.
 const s21Window = 5 * time.Second
 
 func TestProgressSemantics(t *testing.T) {
@@ -24,7 +22,6 @@ func startProgressStep(t *testing.T, inst *v1Install, wi string) (*v1Daemon, tim
 	prepareSessionPlan(t, inst, wi)
 	d.start()
 	d.pf(t, "submit", wi)
-	// The operator's dispatch counts towards the same observation window.
 	deadline := time.Now().Add(15 * time.Second)
 	d.pf(t, "run", "start", wi)
 	d.pf(t, "agent", "start", "--role", "step", wi, "fix")

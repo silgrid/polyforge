@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Reuse requires the same user, umask, HOME, container engine and declared tool paths.
 set -uo pipefail
 
 die() { printf 'env-fingerprint: %s\n' "$*" >&2; exit 2; }
@@ -45,7 +44,7 @@ if [[ -n $setting ]]; then
   exit 0
 fi
 
-resolved() {   # resolved NAME: NAME's real path on PATH, or "-"
+resolved() {
   local p
   p=$(command -v -- "$1" 2> /dev/null) || { echo -; return; }
   [[ $p == /* ]] || { echo -; return; }

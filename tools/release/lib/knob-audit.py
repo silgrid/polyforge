@@ -50,14 +50,11 @@ MARKER = re.compile(r"(?i)(?:\btest[- ]only\b|\btests only\b|\bonly (?:in|for) t
 SKIP_DIRS = {"node_modules", "test", "tests", "__tests__", "fixtures", "__fixtures__", "out", "build", "dist",
              ".gradle", ".kotlin", ".cache", "test-results", "testDebug", "vectors", "__pycache__", "e2e", "netlab",
              "cmd", "Tests", "playwright-report"}
-# Test files and test harness entry points (smoke-*.sh, playwright.config.ts): never shipped, their knobs are theirs.
 SKIP_FILE = re.compile(r"(?:\.test\.|\.spec\.|_test\.go$|^test-|^mutate\.mjs$|^smoke-|^playwright\.config\.)")
 SRC_EXT = re.compile(r"\.(?:ts|tsx|mjs|cjs|js|sh|kt|kts|swift|go|py|yaml|yml|xml)$|^Containerfile")
-# Names only test harnesses use: never inside a shipped bundle.
 HARNESS = ["CLIENT_SMOKE_", "PI_TEST_CLAUDE_STUB", "PF_TEST_", "MCP_TEST_", "__PLAYWRIGHT", "PLAYWRIGHT_",
            "SEGFETCH_TEST_", "LAUNCHER_TEST_NETNS", "PF_BOOT_TEST_BOOTLOADER", "WORKSTATION_TEST_"]
 RUNTIME_CLASSES = {"bypass", "trust", "test"}
-# apps/brand holds only the icons and their generator.
 PRODUCT_ROOTS = {"client": "apps/desktop", "pf": "apps/pf", "station": "apps/station", "hostop": "apps/hostop",
                  "site": "apps/site", "android": "apps/android", "packages": "packages"}
 
@@ -92,8 +89,6 @@ def load_registry(path):
                          "where": [w for w in where.split(",") if w], "note": note})
     return rows
 
-
-# inventory
 
 def product_files(root):
     for dirpath, dirnames, filenames in os.walk(root):
@@ -160,8 +155,6 @@ def inventory(registry, roots):
     return bad
 
 
-# release artefacts: env, images
-
 def knob_names(registry, classes=RUNTIME_CLASSES):
     return {r["name"] for r in registry if r["kind"] in {"env", "build-env"} and r["class"] in classes}
 
@@ -216,14 +209,14 @@ def image_tar(registry, label, path):
         out("FAIL", f"{label}: zstd 解不开 {path}")
         return 1
     cfg_blob = None
-    if "manifest.json" in small:   # docker save
+    if "manifest.json" in small:
         man = json.loads(small["manifest.json"])
         cfg_blob = small.get(man[0]["Config"].lstrip("./"))
-    elif "index.json" in small:    # OCI layout
+    elif "index.json" in small:
         idx = json.loads(small["index.json"])
         d = idx["manifests"][0]["digest"].split(":", 1)[1]
         man = json.loads(small[f"blobs/sha256/{d}"])
-        if "manifests" in man:   # an index inside
+        if "manifests" in man:
             d = man["manifests"][0]["digest"].split(":", 1)[1]
             man = json.loads(small[f"blobs/sha256/{d}"])
         cfg_blob = small.get(f"blobs/sha256/{man['config']['digest'].split(':', 1)[1]}")
@@ -232,8 +225,6 @@ def image_tar(registry, label, path):
         return 1
     return config_check(registry, label, json.loads(cfg_blob).get("config"))
 
-
-# shipped JS bundles
 
 def bundle_files(target):
     if os.path.isdir(target):
@@ -278,8 +269,6 @@ def bundle(registry, label, targets):
         out("PASS", f"{label}: {files} 个脚本文件，没有测试文件、测试挂钩或未登记的开关（登记的运行时开关由 image-tar 证明未设置）")
     return bad
 
-
-# the APK
 
 def build_tools():
     bt = os.environ.get("ANDROID_BUILD_TOOLS")
@@ -382,13 +371,11 @@ def apk(registry, path):
     comps = {r["name"]: r for r in reg_android if r["kind"] == "android-component"}
     present = dex_strings_present(z, [r["name"] for r in reg_android if r["kind"] in {"android-extra", "android-file"} and "." in r["name"]])
     present |= {n for n in comps if any(e.endswith("." + n) for e in exported)}
-    # A bare extra name ("url") is everywhere in a dex: it is there when its component (same file) is.
+    # A bare extra name ("url") is everywhere in a dex: it counts when its component is there.
     present |= {r["name"] for r in reg_android if r["kind"] == "android-extra" and "." not in r["name"]
                 and any(c in present and set(comps[c]["where"]) & set(r["where"]) for c in comps)}
-    if debuggable:   # code paths gated by BuildConfig.DEBUG (no name of their own) are live in a debuggable APK
+    if debuggable:
         present |= {r["name"] for r in reg_android if r["kind"] == "marker"}
-    # A component the manifest declares without exporting it is in the package, but no other app can start it, nor
-    # reach the bare extras it reads (same file): `hidden` maps each such name to that component.
     hidden = {n: n for n in comps if n not in present and any(d.endswith("." + n) for d in declared)}
     hidden.update({r["name"]: c for r in reg_android if r["kind"] == "android-extra" and "." not in r["name"]
                    and r["name"] not in present for c in hidden if set(comps[c]["where"]) & set(r["where"])})
@@ -419,8 +406,6 @@ def apk(registry, path):
             out("PASS", f"apk: {r['name']}（{r['class']}，{r['reach']}）在 debug 包里，不绕过签名/sha/TLS 校验：{r['note']}")
     return bad
 
-
-# self-test (pure functions)
 
 def self_test():
     ok = True
@@ -485,8 +470,6 @@ def self_test():
     findings, QUIET = saved, False
     return 0 if ok else 1
 
-
-# CLI
 
 def main(argv):
     if argv[:1] == ["--self-test"]:

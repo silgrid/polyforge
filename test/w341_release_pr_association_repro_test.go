@@ -2,9 +2,6 @@
 
 package test
 
-// GitHub's commits/<sha>/pulls returns [] for some merge commits although the commit is a PR's merge_commit_sha.
-// The fixture models that gap for a merge commit and for a one-parent squash commit.
-
 import (
 	"fmt"
 	"os"
@@ -13,15 +10,12 @@ import (
 	"testing"
 )
 
-// flaky: commits/<sha>/pulls returns [] for this merge commit.
 type w341PR struct {
 	number      int
 	mergeCommit string
 	flaky       bool
 }
 
-// The reliable reads (the pull list, `gh pr list`) answer from the same truth as the flaky one, so a script that
-// does not rely on the flaky endpoint still finds the PR.
 func w341FakeGitHub(t *testing.T, w *relWorld, prs []w341PR) {
 	t.Helper()
 
@@ -110,7 +104,7 @@ func TestReleasePROnlyReliableAssociation(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		setup func(w *relWorld) string // returns the flaky PR-associated commit
+		setup func(w *relWorld) string
 	}{
 		{
 			name: "merge commit missing from commits/<sha>/pulls",
@@ -129,7 +123,6 @@ func TestReleasePROnlyReliableAssociation(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newRelWorld(t, []string{floor}, nil)
-			// newRelWorld already lands one change through a merged PR.
 			known := relGit(t, w.work, "rev-parse", "HEAD")
 			flaky := c.setup(w)
 			w341FakeGitHub(t, w, []w341PR{

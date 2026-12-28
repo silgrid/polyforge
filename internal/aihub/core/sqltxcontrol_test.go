@@ -2,10 +2,8 @@ package core
 
 // carries: deploy/sql/*/upgrade.sql, internal/aihub/core/sqltxcontrol_test.go
 
-// Both executors run a version's whole upgrade.sql inside ONE transaction they
-// open themselves and check the probe and expected_deltas before they commit. A
-// transaction statement in the script would land part of it outside, so a
-// failure after it would not mean "nothing applied".
+// Both executors run upgrade.sql inside ONE transaction they open themselves: a transaction statement in the script
+// would land part of it outside.
 
 import (
 	"fmt"
@@ -21,20 +19,17 @@ type sqlToken struct {
 	line int
 }
 
-// sqlTokens skips comments, literals and quoted identifiers; their newlines
-// still count.
 func sqlTokens(script string) []sqlToken {
 	var out []sqlToken
 	line := 1
 	r := []rune(script)
-	skipTo := func(i int, end string) int { // the index past end, counting newlines; len(r) when unterminated
+	skipTo := func(i int, end string) int {
 		e := []rune(end)
 		for ; i < len(r); i++ {
 			if r[i] == '\n' {
 				line++
 			}
 			if i+len(e) <= len(r) && string(r[i:i+len(e)]) == end {
-				// a doubled quote inside a quoted run is the quote itself, not its end
 				if len(e) == 1 && (end == "'" || end == "\"" || end == "`") && i+1 < len(r) && r[i+1] == e[0] {
 					i++
 					continue
@@ -77,9 +72,6 @@ func sqlTokens(script string) []sqlToken {
 	return out
 }
 
-// sqlTxControl answers, as "line N: <word> …", each statement of script that is
-// transaction control. A CREATE TRIGGER statement runs to its body's END, so the
-// body's own BEGIN and END are not the script's.
 func sqlTxControl(script string) []string {
 	var found []string
 	var stmt []sqlToken

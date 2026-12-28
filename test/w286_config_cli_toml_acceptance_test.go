@@ -23,7 +23,6 @@ func TestLegacyYamlRefused(t *testing.T) {
 		out, _ := w113Pf(t, nil, w113Env{config: cfg, noConn: true, json: true}, "doctor")
 		return w113DoctorJSON(t, out)
 	}
-	// The active reader must fail on malformed input, not import the old policy.
 	fixtureRawConfig(t, cfg, before+"\nmemory_policy = [\n")
 	broken := doctor()
 	if broken.OK {

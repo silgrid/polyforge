@@ -93,7 +93,6 @@ func TestReviewReentryTwoRound(t *testing.T) {
 		t.Errorf("later review read %s", doc)
 	}
 	prompt := gateRead(t, dir, fmt.Sprintf("logs/fakepi-prompt-%d.txt", hs[3].Round))
-	// A step is told its capsule by the real path, not by the entry that links to it.
 	home, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatal(err)

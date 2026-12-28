@@ -1,13 +1,7 @@
-// aihub-invoke.ts — the TS twin of conformance/go/aihubcall's Invoke: runs
-// one client call named as in Go, with Go's JSON arguments, and answers the
-// same language-neutral result ({"ok": answer} | {"err": error}), for the
-// vector replay (aihub-client.test.ts).
-
 import { GoRawJSON } from '@polyforge/kernel';
 import { decode, go, marshal, api, type GoType } from '@polyforge/contract/host';
 import { AihubError, AihubClient, CreateWorkItemRequest, type WorkItemFilter } from '@polyforge/hub';
 
-/** A call; an argument is a JSON value, or a GoRawJSON holding the exact text Go decoded (number literals as written). */
 export interface Call {
   call: string;
   args?: unknown[] | null;
@@ -23,10 +17,8 @@ function fail(e: unknown): Result {
 const okBytes = (b: Buffer | null): Result => ({ ok: b === null ? { nil: true } : { b64: b.toString('base64') } });
 const okJSON = <T,>(t: GoType<T>, v: T): Result => ({ ok: { json: marshal(t, v) } });
 
-/** A Go argument as the JSON text it was written as. */
 const text = (v: unknown): string => (v instanceof GoRawJSON ? v.text : JSON.stringify(v));
 
-/** Go's WorkItemFilter (untagged: Go field names) as the TS filter. */
 function filter(v: unknown): WorkItemFilter {
   const f = decode(
     go.struct<Record<string, unknown>>('aihubclient.WorkItemFilter', () => [
@@ -53,7 +45,6 @@ function filter(v: unknown): WorkItemFilter {
   };
 }
 
-/** A generic body argument: JSON null is no body, anything else the JSON value as written. */
 const body = (v: unknown): GoRawJSON | null => {
   const t = v === undefined ? 'null' : text(v);
   return t.trim() === 'null' ? null : new GoRawJSON(t);
@@ -63,7 +54,6 @@ const ProjectContacts = go.slice(api.ProjectMemberContact);
 
 export async function invoke(c: AihubClient, call: Call): Promise<Result> {
   const raw = call.args ?? [];
-  // every argument as a plain value too (the raw text decides typed decodes and bodies)
   const a = raw.map((x) => JSON.parse(text(x)) as unknown);
   const s = (i: number) => a[i] as string;
   const n = (i: number) => a[i] as number;

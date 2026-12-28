@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# sql-frozen.sh [REPO [STATE_DIR]]: sql_frozen on HEAD against shipped_revs; the tests pass a throwaway repository and state.
-# Without a release config (a work item's verification container) the shipped revisions are the tags alone; one that
-# PF_RELEASE_CONFIG names must exist.
+# sql-frozen.sh [REPO [STATE_DIR]]
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 lib=$here/../../release/lib

@@ -105,8 +105,6 @@ func TestLeaseFIFO(t *testing.T) {
 	if c.Status != LeaseStatusQueued || c.Position != 2 {
 		t.Fatalf("third acquire = %+v, want queued position 2", c)
 	}
-	// A release frees the key but grants nothing: the grant is made in the
-	// granted caller's own poll.
 	if _, err := m.Release(leaseReq("r-a", key, "m-a", "alpha#1"), a.Token); err != nil {
 		t.Fatalf("release A: %v", err)
 	}
@@ -134,27 +132,25 @@ func TestLeaseKeysIndependent(t *testing.T) {
 	}
 }
 
-// A waiter whose last poll is exactly the TTL old is out; the old sequence
-// position never comes back.
 func TestLeaseWaiterEviction(t *testing.T) {
 	m, _, clk := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"
 	holder := mustLeaseAcquire(t, m, leaseReq("r-hold", key, "m0", "alpha#0"))
 	_ = holder
 
-	b := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#1")) // t0
+	b := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#1"))
 	if b.Status != LeaseStatusQueued || b.Position != 1 {
 		t.Fatalf("B at t0 = %+v, want queued 1", b)
 	}
 	clk.Advance(59 * time.Second)
-	c := mustLeaseAcquire(t, m, leaseReq("r-c", key, "m-c", "alpha#2")) // t0+59
+	c := mustLeaseAcquire(t, m, leaseReq("r-c", key, "m-c", "alpha#2"))
 	if c.Status != LeaseStatusQueued || c.Position != 2 {
 		t.Fatalf("C at t0+59 = %+v, want queued 2 (B still live)", c)
 	}
 	if _, err := m.Lookup("r-b", "m-b", "alpha#1"); err != nil {
 		t.Fatalf("B must still be queued at t0+59: %v", err)
 	}
-	clk.Advance(time.Second) // t0+60: B's last poll is exactly the TTL old
+	clk.Advance(time.Second)
 	c2 := mustLeaseAcquire(t, m, leaseReq("r-c", key, "m-c", "alpha#2"))
 	if c2.Status != LeaseStatusQueued || c2.Position != 1 {
 		t.Fatalf("C at t0+60 = %+v, want position 1 after B's eviction", c2)
@@ -174,11 +170,11 @@ func TestLeaseExpiryHandover(t *testing.T) {
 	if b := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#2")); b.Status != LeaseStatusQueued {
 		t.Fatalf("B = %+v, want queued", b)
 	}
-	clk.Advance(298 * time.Second) // t0+299: A's lease is still live
+	clk.Advance(298 * time.Second)
 	if b := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#2")); b.Status != LeaseStatusQueued || b.Position != 1 {
 		t.Fatalf("B at t0+299 = %+v, want still queued", b)
 	}
-	clk.Advance(time.Second) // t0+300: A's lease is exactly the TTL old
+	clk.Advance(time.Second)
 	b := mustLeaseAcquire(t, m, leaseReq("r-b", key, "m-b", "alpha#2"))
 	if b.Status != LeaseStatusGranted || !leaseTokenShape.MatchString(b.Token) || b.Token == a.Token {
 		t.Fatalf("B at t0+300 = %+v, want granted with a new token", b)
@@ -247,7 +243,6 @@ func TestLeaseRequestIDIdempotent(t *testing.T) {
 	}
 }
 
-// The (kind, key) primary key itself refuses a second holder row.
 func TestLeaseRestartNoDoubleHolder(t *testing.T) {
 	dir := t.TempDir()
 	const key = "github.com/o/app\nmain"
@@ -269,14 +264,12 @@ func TestLeaseRestartNoDoubleHolder(t *testing.T) {
 	if b := mustLeaseAcquire(t, m2, leaseReq("r-b", key, "m-b", "alpha#2")); b.Status != LeaseStatusQueued {
 		t.Fatalf("B after restart = %+v, want queued behind the surviving holder", b)
 	}
-	clk.Advance(299 * time.Second) // t0+300
+	clk.Advance(299 * time.Second)
 	if b := mustLeaseAcquire(t, m2, leaseReq("r-b", key, "m-b", "alpha#2")); b.Status != LeaseStatusGranted {
 		t.Fatalf("B after the TTL = %+v, want granted", b)
 	}
 }
 
-// A read-then-write split instead of one transaction turns the extra callers
-// into errors or a second grant.
 func TestLeaseConcurrentAcquire(t *testing.T) {
 	m, _, _ := newLeaseEnv(t)
 	const key = "github.com/o/app\nmain"

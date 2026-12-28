@@ -99,7 +99,6 @@ func TestBrowseSortAndUnknownSort(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join([]string{ids[2], ids[1], ids[0]}, ",") {
 		t.Fatalf("default order = %v, want newest-updated first", got)
 	}
-	// Backdate the newest entry: sort=created must put it last.
 	if _, err := e.db.Exec(`UPDATE memories SET created_at=?1 WHERE id=?2`,
 		"2020-01-01T00:00:00Z", ids[2]); err != nil {
 		t.Fatalf("backdate: %v", err)
@@ -294,7 +293,7 @@ func TestBrowseUnreadableProjectsCostNoMembershipQueryPerCandidate(t *testing.T)
 	for i, unreadable := range []int{3, 300} {
 		e := newCountingSrvEnv(t)
 		seedBeta(t, e)
-		_, member := memberUser(t, e, "member", "viewer") // member of alpha only
+		_, member := memberUser(t, e, "member", "viewer")
 		for j := 0; j < unreadable; j++ {
 			scopeMem(t, e, "beta", fmt.Sprintf("w103browse unreadable match %d", j))
 		}

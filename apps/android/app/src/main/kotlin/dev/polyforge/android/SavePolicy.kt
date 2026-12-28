@@ -2,12 +2,9 @@ package dev.polyforge.android
 
 import org.json.JSONObject
 
-/** The rules behind saveFile and readClipboard, pure for the JVM tests; Saves.kt is the Android half. */
 object SaveNames {
-    /** Characters, the extension included. */
     const val MAX = 120
     private val compound = Regex("""\.tar\.(gz|xz|bz2|zst)$""", RegexOption.IGNORE_CASE)
-    /** Control characters and what file systems refuse; a slash never reaches here (cut before). */
     private val bad = Regex("""[\u0000-\u001f\u007f<>:"|?*\\]""")
     private val extensions = mapOf(
         "text/plain" to "txt", "text/markdown" to "md", "text/csv" to "csv", "text/html" to "html", "application/json" to "json",
@@ -44,7 +41,6 @@ object SaveNames {
         return "$base (${System.currentTimeMillis()})$ext"
     }
 
-    /** Never splits a surrogate pair. */
     fun safeTake(s: String, n: Int): String {
         if (s.length <= n) return s
         val end = if (n > 0 && Character.isHighSurrogate(s[n - 1])) n - 1 else n
@@ -52,13 +48,12 @@ object SaveNames {
     }
 }
 
-/** The clipboard is read only within WINDOW_MS of the user's last touch on the page (the tap on 「粘贴」 that made it ask). */
 object ClipboardGate {
     const val WINDOW_MS = 1_500L
-    /** As the contract says (packages/ui/src/kit/page-bridge.ts readClipboard). */
+    // As the contract says (packages/ui/src/kit/page-bridge.ts readClipboard).
     const val MAX_CHARS = 262_144
 
-    /** Both on one clock (SystemClock.uptimeMillis, MotionEvent.eventTime); 0 = no touch yet. */
+    // Both on one clock (SystemClock.uptimeMillis, MotionEvent.eventTime).
     fun allowed(now: Long, lastTouchUp: Long): Boolean = lastTouchUp > 0 && now >= lastTouchUp && now - lastTouchUp <= WINDOW_MS
 
     fun value(text: CharSequence?): JSONObject? {
@@ -69,27 +64,19 @@ object ClipboardGate {
     }
 }
 
-/**
- * A transfer is a Begin, the bytes as ArrayBuffer messages and an End with their count; one at a time. Each ends in exactly
- * one Outcome, at its End, or when the next Begin or a new document cuts it off. `open` may throw Refused; a failed
- * transfer's sink is abandoned and its further bytes are dropped. Not thread-safe: one thread drives it (Saves' I/O thread).
- */
+// Not thread-safe: one thread drives it.
 class Transfers(private val open: (Bridge.Message.Begin) -> Sink) {
     interface Sink {
         fun write(bytes: ByteArray)
-        /** Makes the file final and returns what the shell does next with it (Saves). */
         fun finish(): Any
-        /** Removes what was written. */
         fun abandon()
     }
 
-    /** The page reads the message as is (code 'refused'). */
     class Refused(message: String) : Exception(message)
 
     sealed class Outcome {
         abstract val begin: Bridge.Message.Begin
         data class Done(override val begin: Bridge.Message.Begin, val result: Any, val size: Long) : Outcome()
-        /** `code` and `message` as the page's AppFileResult has them. */
         data class Failed(override val begin: Bridge.Message.Begin, val code: String, val message: String) : Outcome() {
             fun json(): JSONObject = JSONObject().put("ok", false).put("code", code).put("message", message)
         }
@@ -103,7 +90,6 @@ class Transfers(private val open: (Bridge.Message.Begin) -> Sink) {
 
     private var current: Current? = null
 
-    /** One still open is cut off (its End never came) and returned as Failed. */
     fun begin(b: Bridge.Message.Begin): Outcome? {
         val cut = reset()
         val c = Current(b)
@@ -112,7 +98,6 @@ class Transfers(private val open: (Bridge.Message.Begin) -> Sink) {
         return cut
     }
 
-    /** Dropped when no transfer is open or it already failed. */
     fun bytes(data: ByteArray) {
         val c = current ?: return
         val sink = c.sink
@@ -126,7 +111,6 @@ class Transfers(private val open: (Bridge.Message.Begin) -> Sink) {
         }
     }
 
-    /** Done once every byte the page counted arrived and the sink took them; null for another id. */
     fun end(e: Bridge.Message.End): Outcome? {
         val c = current ?: return null
         if (c.begin.id != e.id) return null
@@ -143,7 +127,6 @@ class Transfers(private val open: (Bridge.Message.Begin) -> Sink) {
         }
     }
 
-    /** The page went away mid-transfer: the open one fails. */
     fun reset(): Outcome? {
         val c = current ?: return null
         current = null

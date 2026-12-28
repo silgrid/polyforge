@@ -60,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 
-/** The WebView lives under every screen and is visible on Web only. */
 sealed class Screen {
     object Hosts : Screen()
     object Scan : Screen()
@@ -72,7 +71,6 @@ sealed class Screen {
     data class Gate(val message: String) : Screen()
 }
 
-/** No secret: the login link stays in TsNode. */
 data class TsView(
     val mode: AppSettings.TsMode = AppSettings.TsMode.EMBEDDED,
     val started: Boolean = false,
@@ -83,7 +81,6 @@ data class TsView(
     val expiry: Tailnet.Expiry = Tailnet.Expiry.None,
     val nodeName: String = "",
     val control: String = "",
-    /** Logged in once: the node name cannot be changed here any more. */
     val hasNode: Boolean = false,
 )
 
@@ -103,7 +100,7 @@ sealed class Dialog {
     object TsLogout : Dialog()
 }
 
-/** MainActivity owns it; configChanges keep the activity, so no ViewModel. */
+// configChanges keep the activity, so no ViewModel.
 class UiModel {
     var screen by mutableStateOf<Screen>(Screen.Hosts)
     var hosts by mutableStateOf<List<Host>>(emptyList())
@@ -115,17 +112,13 @@ class UiModel {
     var webError by mutableStateOf<String?>(null)
     var webErrorTitle by mutableStateOf("主机页面打不开")
     var webBanner by mutableStateOf<String?>(null)
-    /** The loading screen says a recovery runs; a loaded page shows it in its own connection bar, the shell draws none. */
     var reconnecting by mutableStateOf(false)
     var pairBusy by mutableStateOf(false)
     var pairError by mutableStateOf<String?>(null)
     var scanError by mutableStateOf<String?>(null)
-    /** The scanned code was the host's own address: a hint, not an error. */
     var scanHostUrl by mutableStateOf<String?>(null)
     var themeSource by mutableStateOf("system")
-    /** The page's canvas (opaque ARGB) behind the system bars while the page shows; null when none. */
     var pageCanvas by mutableStateOf<Int?>(null)
-    /** Less than ALL for a page that makes room itself (PageEdge). */
     var webBottom by mutableStateOf(WebBottom.ALL)
     var exitHint by mutableStateOf(false)
     var savedHint by mutableStateOf<SavedHint?>(null)
@@ -140,9 +133,7 @@ class UiModel {
     var notificationsDenied by mutableStateOf(false)
     var alertsOn by mutableStateOf(true)
     var alertsMuteUntil by mutableStateOf(0L)
-    /** Debug previews (screenshots): the scanner's frame over an empty camera area. */
     var previewViewfinder by mutableStateOf(false)
-    /** Debug previews: "denied", "denied-forever", "nocamera", "failed" instead of the real camera state. */
     var previewCamera by mutableStateOf<String?>(null)
 }
 
@@ -177,7 +168,6 @@ interface Actions {
     fun setKeepAlive(on: Boolean)
     fun setBgMinutes(minutes: Int)
     fun setAlerts(on: Boolean)
-    /** From now; 0 ends the mute. */
     fun muteAlerts(minutes: Int)
     fun allowNotifications()
     fun copyDiagnostics()
@@ -185,7 +175,6 @@ interface Actions {
     fun openSaved()
 }
 
-/** `serial` restarts the hint's 8 s. */
 data class SavedHint(val text: String, val uri: android.net.Uri? = null, val mime: String = "", val serial: Long = System.nanoTime())
 
 const val HOST_KEY_WHERE = "主机密钥在电脑上主机页「设置 › 主机 › 此主机」里。也可以改用扫码，更省事。"
@@ -195,7 +184,6 @@ const val PINNED_CA_NOTE = "这些主机用它们自己签发的 HTTPS 证书（
 fun pinnedNotice(pin: String) = "这台主机用它自己签发的 HTTPS 证书。添加时会核对二维码里的证书指纹（" +
     (PinnedCa.displayPin(pin)?.let(::shortFingerprint) ?: "?") + "），只对这台主机信任。"
 
-/** Enough to compare with the host's settings page at a glance. */
 fun shortFingerprint(display: String) = display.split(':').take(8).joinToString(":") + "…"
 
 const val HOST_URL_HINT = "这是主机网址。请在主机页「对外访问 → 手机」里点「添加手机」生成配对码"
@@ -347,7 +335,6 @@ fun TsGateScreen(g: Tailnet.Gate, host: Host?, a: Actions, retry: () -> Unit) {
     }
 }
 
-/** The same, compact, inside the confirm page. */
 @Composable
 fun TsGateCard(g: Tailnet.Gate, a: Actions, retry: () -> Unit) {
     val p = LocalPf.current
@@ -726,7 +713,6 @@ fun WebOverlay(m: UiModel, a: Actions) {
     }
 }
 
-/** Shown from the tap to the page's first screen, never a blank WebView meanwhile. */
 @Composable
 fun PageLoadingScreen(m: UiModel, v: PageLoad.View, a: Actions) {
     val p = LocalPf.current

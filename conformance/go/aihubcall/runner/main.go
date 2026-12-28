@@ -1,13 +1,3 @@
-// Command runner runs a call list through the frozen Go AIHub client
-// against a live AIHub and prints the results; tools/scenario starts it.
-//
-//	runner --base URL --key-file F --machine-id ID --seed-hex HEX < calls.json > results.json
-//
-// calls.json is a JSON array of {"as": client, "call": name, "args": [...]};
-// client is "admin" (the --key-file key, with the machine identity), "anon"
-// (no key) or "bogus" (an unknown key). It prints a JSON array of
-// aihubcall results. The runner only talks to the --base it is given; the
-// live test starts that AIHub on a temporary data directory.
 package main
 
 import (

@@ -1,5 +1,4 @@
 #!/bin/sh
-# macOS hdiutil as the app calls it: attach … -mountpoint <dir> <image>, detach … <dir>. The rig's image is a tar of the app.
 for last; do :; done
 case $1 in
   attach) while [ "$1" != -mountpoint ]; do shift; done; exec tar -xf "$last" -C "$2" ;;

@@ -10,7 +10,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-/** Against FakeHost with the real DeviceAuth. */
 class AlertPollerTest {
     @get:Rule val tmp = TemporaryFolder()
 
@@ -41,7 +40,6 @@ class AlertPollerTest {
             poller.look()
             assertEquals("shown already: quiet", 1, shade.events.size)
 
-            // the host ended the login (a restart, another login elsewhere): one fresh login, then the read
             h.sessions.clear()
             h.alerts = JSONObject(alerts("alr_2"))
             poller.look()

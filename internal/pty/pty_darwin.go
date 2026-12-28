@@ -31,7 +31,6 @@ func openSlave(fd int) (*os.File, error) {
 			return nil, err
 		}
 	}
-	// TIOCPTYGNAME writes a 128-byte C string; x/sys has no wrapper for it.
 	var name [128]byte
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), unix.TIOCPTYGNAME, uintptr(unsafe.Pointer(&name[0]))); errno != 0 {
 		return nil, errno

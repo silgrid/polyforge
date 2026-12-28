@@ -1,8 +1,5 @@
 package test
 
-// Two hosts submit, at the same moment, two work items that share a component: only one may start. The other waits and goes once
-// the first is done; an item on another component starts beside it.
-
 import (
 	"encoding/json"
 	"os"
@@ -30,7 +27,6 @@ func pf433Submit(t *testing.T, d *v1Daemon, wi string) (int, string) {
 	return 0, string(out)
 }
 
-// pf433Facts writes the facts as an analysis round does, under a registered machine's analysis lease.
 func pf433Facts(t *testing.T, c *aihubclient.Client, wi string, components ...string) {
 	t.Helper()
 	var grant struct {
@@ -64,7 +60,6 @@ func pf433WI(t *testing.T, inst *v1Install, goal string) string {
 	if err := json.Unmarshal(raw, &item); err != nil {
 		t.Fatalf("create work item answer: %v (%s)", err, raw)
 	}
-	// The fix step outlasts both submits, so the winner is still running when the loser claims.
 	inst.setPlanFull(t, item.ID, []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{"sleep 15"}},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
@@ -102,7 +97,6 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	pf433Facts(t, facts, y, "demo:core")
 	pf433Facts(t, facts, z, "demo:docs")
 
-	// Script each ticket only on the station it is submitted to.
 	plan := func(i int, wi string) {
 		name := wi + ".json"
 		if err := os.Link(filepath.Join(inst.planDir, name), filepath.Join(plans[i], name)); err != nil {
@@ -111,8 +105,6 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	}
 	plan(0, x)
 	plan(1, y)
-	// All three machines are one user's: with no primary host either daemon may claim, which leaves the component holds as the only
-	// refusals.
 	waitUntil(t, 60*time.Second, "the two daemons never registered", func() bool {
 		db := w11DB(t, inst)
 		defer db.Close()
@@ -193,7 +185,6 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 		t.Fatal("disjoint claims did not overlap")
 	}
 	inst.waitWIStatus(t, winner, "done", time.Until(deadline))
-	// The held submission kept its place: it starts by itself once the component is free.
 	pf468WaitDoneOn(t, inst, loser, hosts[lost].machineID)
 	inst.waitWIStatus(t, z, "done", 180*time.Second)
 }

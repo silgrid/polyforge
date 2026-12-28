@@ -5,8 +5,6 @@ import (
 )
 
 func TestEndToEndFixturesCarryDistinctBases(t *testing.T) {
-	// With a shared base SHA, a scenario that reused another fixture's base would pass unnoticed. A pinned date
-	// (CI, a git hook, a bisect) must not cause that.
 	t.Setenv("GIT_AUTHOR_DATE", "2026-01-02T03:04:05Z")
 	t.Setenv("GIT_COMMITTER_DATE", "2026-01-02T03:04:05Z")
 	files := map[string]string{

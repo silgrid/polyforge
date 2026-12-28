@@ -20,8 +20,6 @@ func v030Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v030Fixture answers a populated database of the schema before v0.3.0 and a
-// raw handle with foreign_keys OFF, as the deploy runner's.
 func v030Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -133,7 +131,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		t.Fatal("probe answers 0 (already applied) on a v0.2.4-shaped database")
 	}
 
-	// foreign_keys ON: the DROP refuses on the member rows.
 	if _, err := raw.Exec(`PRAGMA foreign_keys=ON`); err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +189,6 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 	if _, err := env.Messages.Send("u-bob", api.SendMessage{ConversationID: group.ID, Text: "group hello"}); err != nil {
 		t.Fatalf("post-upgrade group send: %v", err)
 	}
-	// The rebuilt table under foreign_keys ON.
 	gone, err := env.Messages.CreateGroup("u-alice", api.CreateGroup{Name: "gone", Members: []string{"u-carol"}})
 	if err != nil {
 		t.Fatal(err)

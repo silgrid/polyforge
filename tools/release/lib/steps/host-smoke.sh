@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# host-smoke (host, full): the native host's lifecycle on throwaway Ubuntu hosts without systemd or sudo
-# (lib/smoke/host-smoke.sh), from this run's own linux-amd64 inputs.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

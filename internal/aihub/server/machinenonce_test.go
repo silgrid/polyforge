@@ -17,8 +17,6 @@ func TestNonceSignedSameSecondRequestsBothAccepted(t *testing.T) {
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-nonce", pub, priv)
 
-	// One timestamp for every request below: a restart inside one second resends
-	// exactly these bytes.
 	ts := time.Now().Unix()
 	beat := map[string]any{"machine_id": "m-nonce", "live_wi_ids": []string{"wi-n"}}
 	n1, n2 := machinesign.NewNonce(), machinesign.NewNonce()

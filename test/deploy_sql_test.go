@@ -1,11 +1,5 @@
 package test
 
-// The upgrade SQL that .polyforge/deploy.sh runs in its switch window, in the fake world of deploy_image_test.go. The "server"
-// runs the real local python3 on a real sqlite file, so the upgrade, rollback and probe SQL really execute.
-// The old schema is an identifier_hash column added to the fixture. The SQL files are tagged and then removed from the working
-// tree, so `git show <tag>:deploy/sql/...` is the path that runs.
-// FAKE_SQLITE_VERSION fakes the version gate's one-line program alone; unset, the gate sees the host's real version.
-
 import (
 	"os"
 	"os/exec"
@@ -15,7 +9,6 @@ import (
 	"testing"
 )
 
-// One column stands in for the real v2.4.0 files, which internal/aihub/core/upgrade_test.go pins.
 const (
 	testProbeSQL = `SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = 'identifier_hash';
 `
@@ -27,7 +20,6 @@ const (
 
 type sqlVer struct{ ver, upgrade, rollback, probe string }
 
-// newSQLWorld: oldShape adds the old column, which makes the probe report "not yet applied".
 func newSQLWorld(t *testing.T, upgradeSQL string, oldShape bool) *deployWorld {
 	t.Helper()
 	var cols []string
@@ -38,8 +30,6 @@ func newSQLWorld(t *testing.T, upgradeSQL string, oldShape bool) *deployWorld {
 		[]sqlVer{{"v2.3.0", upgradeSQL, testRollbackSQL, testProbeSQL}}, cols)
 }
 
-// newSQLWorldVers: the server runs oldVer; every version in releases is a published release and a local tag; oldCols are the
-// old shapes of the projects table.
 func newSQLWorldVers(t *testing.T, oldVer string, releases []string, vers []sqlVer, oldCols []string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, oldVer)
@@ -91,7 +81,6 @@ print("yes" if sys.argv[2] in cols else "no")`
 	return strings.TrimSpace(string(out)) == "yes"
 }
 
-// hostSQLiteVersion is what deploy.sh's version gate reads: the ssh stub runs this same interpreter.
 func hostSQLiteVersion(t *testing.T) string {
 	t.Helper()
 	cmd := exec.Command("python3", "-")
@@ -103,7 +92,6 @@ func hostSQLiteVersion(t *testing.T) string {
 	return strings.TrimSpace(string(out))
 }
 
-// sqlRuns counts executions of a staged SQL file, not its copy to the server.
 func sqlRuns(d *deployWorld, file string) int {
 	n := 0
 	for _, ln := range strings.Split(d.logOf("log-ssh"), "\n") {
@@ -114,7 +102,6 @@ func sqlRuns(d *deployWorld, file string) int {
 	return n
 }
 
-// sqlRunIndex: the window's stop and up snippets are in the ssh log too, so one log carries the whole order.
 func sqlRunIndex(sshLog, file string) int {
 	for _, ln := range strings.Split(sshLog, "\n") {
 		if strings.HasPrefix(ln, "ssh python3 - ") && strings.Contains(ln, file) {
@@ -149,19 +136,17 @@ func TestDeployWindowAppliesUpgradeSQLInOrder(t *testing.T) {
 	if n := sqlRuns(d, "v2.3.0-rollback.sql"); n != 0 {
 		t.Errorf("rollback SQL executed on the happy path (%d)\n%s", n, d.logOf("log-ssh"))
 	}
-	// Probe before the window, then old container stop, upgrade SQL, new container up.
 	sshLog := d.logOf("log-ssh")
 	iProbe := sqlRunIndex(sshLog, "v2.3.0-probe.sql")
-	iStop := strings.Index(sshLog, " aihub-app aihub 15\n") // stop snippet: compose project service drain
+	iStop := strings.Index(sshLog, " aihub-app aihub 15\n")
 	iSQL := sqlRunIndex(sshLog, "v2.3.0-upgrade.sql")
-	iUp := strings.Index(sshLog, " aihub-app aihub 8080 5") // up snippet: compose project service port wait
+	iUp := strings.Index(sshLog, " aihub-app aihub 8080 5")
 	if !(iProbe >= 0 && iProbe < iStop && iStop < iSQL && iSQL < iUp) {
 		t.Errorf("wrong window order probe=%d stop=%d sql=%d up=%d\n%s", iProbe, iStop, iSQL, iUp, sshLog)
 	}
 }
 
 func TestDeploySQLFailureRollsBackWithoutRollbackSQL(t *testing.T) {
-	// The failed transaction applied nothing, so no rollback SQL may run.
 	d := newSQLWorld(t, "ALTER TABLE projects DROP COLUMN no_such_column;\n", true)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 10 {
@@ -186,7 +171,6 @@ func TestDeploySQLFailureRollsBackWithoutRollbackSQL(t *testing.T) {
 	if !strings.Contains(d.composeText(), "image: polyforge/aihub:v2.2.1") {
 		t.Errorf("compose not rolled back:\n%s", d.composeText())
 	}
-	// The only `up` is the rollback's: the new container was never started.
 	if n := strings.Count(d.logOf("log-docker"), " up -d --no-deps aihub"); n != 1 {
 		t.Errorf("want exactly 1 compose up (the rollback's), got %d\n%s", n, d.logOf("log-docker"))
 	}
@@ -197,7 +181,7 @@ func TestDeploySQLFailureRollsBackWithoutRollbackSQL(t *testing.T) {
 
 func TestDeployPostSwapFailureRunsRollbackSQLBeforeOldImage(t *testing.T) {
 	d := newSQLWorld(t, testUpgradeSQL, true)
-	d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v2.3.0") // new image: verification fails after the swap
+	d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v2.3.0")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 10 {
 		t.Fatalf("want exit 10, got %v\n%s", err, out)
@@ -215,7 +199,6 @@ func TestDeployPostSwapFailureRunsRollbackSQLBeforeOldImage(t *testing.T) {
 	if !dbHasColumn(t, d.dbPath()) {
 		t.Error("identifier_hash missing after the rollback SQL - the old binary would not run")
 	}
-	// The old binary must never see the new schema, so the rollback SQL runs before the old image starts.
 	sshLog := d.logOf("log-ssh")
 	iSQL := sqlRunIndex(sshLog, "v2.3.0-upgrade.sql")
 	iRb := sqlRunIndex(sshLog, "v2.3.0-rollback.sql")
@@ -296,7 +279,7 @@ func TestDeployDryRunStagesAndRunsNoSQL(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// v2.9.0 drops col_a and v2.10.0 col_b, on a server at v2.8.0: a lexical sort would put v2.10.0 first.
+// A lexical sort would put v2.10.0 first.
 
 func colProbe(c string) string {
 	return "SELECT COUNT(*) FROM pragma_table_info('projects') WHERE name = '" + c + "';\n"
@@ -338,7 +321,7 @@ func TestDeploySQLGapAppliesAscending(t *testing.T) {
 }
 
 func TestDeploySQLGapProbeSkipsAppliedVersion(t *testing.T) {
-	d := newGapWorld(t, "col_b") // v2.9.0 already applied (col_a gone), v2.10.0 not
+	d := newGapWorld(t, "col_b")
 	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
 	if err != nil {
 		t.Fatalf("deploy failed: %v\n%s", err, out)
@@ -360,7 +343,6 @@ func TestDeploySQLGapProbeSkipsAppliedVersion(t *testing.T) {
 	}
 }
 
-// assertGapRolledBack wants the rollbacks newest first, and all of them before the compose file points at the old image.
 func assertGapRolledBack(t *testing.T, d *deployWorld, out string) {
 	t.Helper()
 	sshLog := d.logOf("log-ssh")
@@ -391,8 +373,6 @@ func TestDeploySQLGapRollbackDescending(t *testing.T) {
 }
 
 func TestDeploySQLConnectionDropAfterCommitStillRollsBack(t *testing.T) {
-	// The upgrade commits and then the connection drops: the exit says failure, the repeated probe says applied, so the rollback
-	// SQL must run.
 	d := newGapWorld(t, "col_a", "col_b")
 	d.env = append(d.env, "FAKE_SSH_DROP_AFTER=v2.10.0-upgrade.sql")
 	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
@@ -407,7 +387,7 @@ func TestDeploySQLConnectionDropAfterCommitStillRollsBack(t *testing.T) {
 
 func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
 	d := newGapWorld(t, "col_a", "col_b")
-	d.git("tag", "-d", "v2.10.0") // a stale clone: released, but not fetched
+	d.git("tag", "-d", "v2.10.0")
 	out, err := d.run("", "v2.10.0", "--confirm", "v2.10.0")
 	if exitCode(err) != 1 || !strings.Contains(out, "tag v2.10.0 not in the local repo - git fetch --tags") {
 		t.Fatalf("want exit 1 + the missing-tag refusal, got %v\n%s", err, out)
@@ -422,11 +402,9 @@ func TestDeployRefusesTargetTagMissingLocally(t *testing.T) {
 }
 
 func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
-	// With --force the v2.9.0 binary would start on v2.10.0's schema, which lacks col_b.
 	d := newSQLWorldVers(t, "v2.10.0", []string{"v2.9.0"}, []sqlVer{
 		{"v2.10.0", "ALTER TABLE projects DROP COLUMN col_b;\n", "ALTER TABLE projects ADD COLUMN col_b TEXT;\n", colProbe("col_b")},
 	}, nil)
-	// A real v2.9.0 tree lacks deploy/sql/v2.10.0, which is what the downgrade check compares.
 	d.git("tag", "-f", "v2.9.0", "HEAD~1")
 	out, err := d.run("", "v2.9.0", "--confirm", "v2.9.0", "--force")
 	if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: the downgrade v2.10.0 -> v2.9.0 crosses the schema change of v2.10.0") {
@@ -434,9 +412,6 @@ func TestDeployRefusesDowngradeAcrossSQLVersion(t *testing.T) {
 	}
 	d.assertNothingMutated("v2.10.0")
 }
-
-// A table that an applied upgrade.sql drops is left out of the row check; every other table must keep its rows. Comparing every
-// table would roll back a good deploy.
 
 func seedTable(t *testing.T, dbPath, name string, rows int) {
 	t.Helper()
@@ -450,7 +425,6 @@ c.commit()`
 	}
 }
 
-// newDropWorld has Core_Meta in mixed case on purpose.
 func newDropWorld(t *testing.T, upgradeSQL string) *deployWorld {
 	t.Helper()
 	d := newSQLWorldVers(t, "v2.2.1", []string{"v2.3.0"}, []sqlVer{{"v2.3.0", upgradeSQL,
@@ -462,8 +436,6 @@ func newDropWorld(t *testing.T, upgradeSQL string) *deployWorld {
 	return d
 }
 
-// dropUpgradeSQL has the shapes the extraction must see through (IF EXISTS, a quoted mixed-case name, two lines) and those it
-// must not take as a drop (both kinds of comment).
 const dropUpgradeSQL = `-- drops the dead ledger; DROP TABLE machines would be a comment here
 /* DROP TABLE machines; */
 DROP TABLE IF EXISTS wi_ship_ledger;
@@ -498,7 +470,6 @@ func TestDeployVerifyExcludesTablesTheUpgradeDrops(t *testing.T) {
 }
 
 func TestDeployVerifyStillStrictForTablesTheUpgradeKeeps(t *testing.T) {
-	// machines is named only in comments, so losing its rows is still a loss.
 	d := newDropWorld(t, dropUpgradeSQL+"DELETE FROM machines;\n")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 10 {
@@ -521,10 +492,6 @@ func TestDeployVerifyStillStrictForTablesTheUpgradeKeeps(t *testing.T) {
 	}
 }
 
-// A rebuild drops the table and creates it again under the same name, so its rows are compared like any other's.
-
-// rebuildUpgradeSQL has one statement per line: the runner refuses two. The column drop makes the probe report "not yet
-// applied".
 func rebuildUpgradeSQL(where string) string {
 	return "ALTER TABLE projects DROP COLUMN identifier_hash;\n" +
 		"CREATE TABLE audit_log_new(id integer);\n" +
@@ -655,7 +622,6 @@ func TestDeployV0317ProjectSettingsSQL(t *testing.T) {
 
 func newV0318World(t *testing.T) *deployWorld { return newChatWorld(t, "v0.3.17", "v0.3.18", "") }
 
-// newChatWorld runs ver's real SQL on a database in the v0.3.0 shape, after `after` has run on it.
 func newChatWorld(t *testing.T, from, ver, after string) *deployWorld {
 	t.Helper()
 	d := newSQLWorldVers(t, from, []string{ver}, []sqlVer{{ver,
@@ -681,7 +647,6 @@ c.commit()`
 	return d
 }
 
-// chatRows reads only columns that both shapes have.
 func chatRows(t *testing.T, dbPath string) string {
 	t.Helper()
 	py := `import sqlite3, sys
@@ -811,8 +776,7 @@ func TestDeployV0319ChatImagesSQL(t *testing.T) {
 	})
 }
 
-// rc1SQLThrough is the newest dir the v0.3.0-rc.1 tag shipped. The scenarios release versions up to rc.2 on this one tree, and a
-// later dir in it would be taken as their own schema.
+// The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 
 func copyRealSQLTree(t *testing.T, d *deployWorld) {
@@ -835,7 +799,6 @@ func sqlDirVersion(name string) (v [3]int, ok bool) {
 	return v, true
 }
 
-// copySQLTreeThrough copies the retired v2.x line whole and every other dir up to through.
 func copySQLTreeThrough(t *testing.T, src, dst, through string) {
 	t.Helper()
 	limit, ok := sqlDirVersion(through)
@@ -874,7 +837,6 @@ func copySQLTreeThrough(t *testing.T, src, dst, through string) {
 	}
 }
 
-// The retired v2.20.x line gets no special rank: v0.3.0 after it is a downgrade.
 func TestDeployVersionOrderIsPlainSemVer(t *testing.T) {
 	d := newDeployWorld(t, "v2.20.22")
 	d.release("v2.20.22", true, digOld, digOld)

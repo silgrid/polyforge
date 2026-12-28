@@ -34,8 +34,7 @@ type w103BrowsePage struct {
 }
 
 var w103HTTP = &http.Client{
-	Timeout: 30 * time.Second,
-	// A redirect is a failure of the "no redirect" rule, so never follow one.
+	Timeout:       30 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
@@ -43,7 +42,6 @@ func w103Basic(user, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 }
 
-// authz is the whole Authorization header; empty sends none.
 func w103Req(t *testing.T, inst *v1Install, method, path, authz, body string) (int, http.Header, string) {
 	t.Helper()
 	var rdr io.Reader
@@ -136,7 +134,6 @@ func w103Browse(t *testing.T, inst *v1Install, key, query string) (int, w103Brow
 		if err := json.Unmarshal([]byte(raw), &page); err != nil {
 			t.Fatalf("browse %q answer: %v (%s)", query, err, raw)
 		}
-		// total counts every entry the caller can see, not the page.
 		if page.Total < len(page.Items) {
 			t.Fatalf("browse %q: total %d < len(items) %d: %s", query, page.Total, len(page.Items), raw)
 		}
@@ -144,7 +141,6 @@ func w103Browse(t *testing.T, inst *v1Install, key, query string) (int, w103Brow
 	return code, page, raw
 }
 
-// The RUNNING aihub's file: two scenarios need an entry to move between pages.
 func w103DB(t *testing.T, inst *v1Install) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(inst.dataDir, "aihub.db")+"?_pragma=busy_timeout(5000)")

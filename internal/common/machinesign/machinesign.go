@@ -1,10 +1,5 @@
-// Package machinesign is the one signing scheme of machine requests: Ed25519 over
-//
-//	METHOD\nPATH\nsha256hex(body)\nTIMESTAMP\nMACHINE_ID\nNONCE
-//
-// The nonce makes two identical requests in one second differ (Ed25519 is
-// deterministic). PATH is the URL path only: query parameters are not covered by the
-// signature.
+// The nonce makes two identical requests in one second differ: Ed25519 is deterministic. Query parameters are not
+// covered by the signature.
 package machinesign
 
 import (
@@ -26,19 +21,10 @@ const (
 	HeaderNonce     = "X-PF-Nonce"
 )
 
-// NonceLen counts lowercase hex characters (16 bytes).
 const NonceLen = 32
 
-// Window is the accepted clock skew in seconds, either direction.
 const Window = 300
 
-// Per-bucket quota and entry TTL. aihub keys a bucket by machine id and signed-route
-// lane, so traffic another member can induce (answers to its queries, inbox wakes)
-// never uses up the heartbeat's quota. A correct daemon beats at most 11 times per
-// TTL; only about 0.85 signed requests a second on one route class for a whole TTL
-// is refused (CORE-429), and it recovers by itself: a refused request records
-// nothing. An entry is about 300 B, a full bucket about 150 KiB. There is no global
-// cap: that is the price of never evicting an unexpired entry.
 const (
 	ReplayQuota = 512
 	ReplayTTL   = 600 * time.Second
@@ -62,7 +48,6 @@ func NewNonce() string {
 	return hex.EncodeToString(b[:])
 }
 
-// ValidNonce takes one spelling per value, so the cache key is exact.
 func ValidNonce(n string) bool {
 	if len(n) != NonceLen {
 		return false
@@ -84,9 +69,6 @@ func VerifyTimestamp(now time.Time, timestamp int64) bool {
 	return delta <= Window
 }
 
-// Verify records the nonce in the bucket named by the machine id itself when replay
-// is not nil; aihub passes nil and records in its machine and lane bucket only after
-// authorization (server/machineface.go).
 func Verify(publicKey ed25519.PublicKey, now time.Time, method, path string, body []byte, timestamp int64, machineID, nonce, signatureHex string, replay *ReplayCache) bool {
 	if !VerifyTimestamp(now, timestamp) {
 		return false
@@ -110,18 +92,16 @@ func Verify(publicKey ed25519.PublicKey, now time.Time, method, path string, bod
 type ReplayVerdict int
 
 const (
-	ReplayFresh     ReplayVerdict = iota // recorded
-	ReplayDuplicate                      // a verbatim repeat
-	ReplayOverQuota                      // the bucket is full; not recorded
+	ReplayFresh ReplayVerdict = iota
+	ReplayDuplicate
+	ReplayOverQuota
 )
 
-// ReplayCache keeps one bucket per key, so one bucket's flood never flushes another's entry.
 type ReplayCache struct {
-	mu    sync.Mutex
-	seen  map[string]map[string]time.Time
-	quota int
-	ttl   time.Duration
-	// lastSweep is when every bucket was last pruned.
+	mu        sync.Mutex
+	seen      map[string]map[string]time.Time
+	quota     int
+	ttl       time.Duration
 	lastSweep time.Time
 }
 
@@ -139,9 +119,7 @@ func newReplayCache(quota int, ttl time.Duration) *ReplayCache {
 	return &ReplayCache{seen: map[string]map[string]time.Time{}, quota: quota, ttl: ttl}
 }
 
-// Check records key when fresh. An unexpired entry is never evicted. Every check
-// prunes its own bucket; the others are swept at most once per TTL, so a request
-// does not pay for every bucket and an idle machine's expired entries still go.
+// An unexpired entry is never evicted.
 func (c *ReplayCache) Check(now time.Time, bucket, key string) ReplayVerdict {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -169,7 +147,6 @@ func (c *ReplayCache) Check(now time.Time, bucket, key string) ReplayVerdict {
 	return ReplayFresh
 }
 
-// pruneLocked also drops a bucket that became empty. The caller holds c.mu.
 func (c *ReplayCache) pruneLocked(bucket string, cutoff time.Time) {
 	entries, ok := c.seen[bucket]
 	if !ok {

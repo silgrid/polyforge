@@ -42,7 +42,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 	a := w140Create(t, inst, project, "w161 blocker", strPtr("w161-b"), nil)
 	aSlug := w161Slug(t, inst, a)
 
-	// Notices may follow the record in the combined output, so only the first JSON value is read.
 	out := w113PfWant(t, inst, -1, jsonEnv, "file", "create", "--project", project,
 		"--goal", "w161 after the blocker", "--bundle", "w161-b", "--after", aSlug,
 		"--content", "## 分析\n\n- fixture\n")
@@ -95,7 +94,6 @@ func TestDependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("cross-project refusal:\n%s", out)
 	}
 
-	// --after is atomic: one blocker that runs nothing refuses the create, and nothing is filed.
 	reg := w140Create(t, inst, project, "w161 registration ticket", nil, nil)
 	before := len(w140SegIDs(w161List(t, inst, project), "items"))
 	out = w113PfWant(t, inst, 1, env, "file", "create", "--project", project,

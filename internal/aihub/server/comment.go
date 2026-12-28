@@ -1,14 +1,11 @@
 package server
 
-// Comments are append-only: there is no PATCH and no DELETE.
-
 import (
 	"net/http"
 
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// hAddWIComment has PATCH's write gate.
 func (s *Server) hAddWIComment(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	g, err := s.resolveWIGrant(idn, r.PathValue("id"))
 	if err != nil {

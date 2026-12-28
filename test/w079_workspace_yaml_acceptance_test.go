@@ -22,7 +22,6 @@ func w079Steps(steps map[string]any) map[string]any {
 	return map[string]any{"workflows": map[string]any{vehicleLane: map[string]any{"step": steps}}}
 }
 
-// Simulate a manual edit without exposing a partially written file to a live reader.
 func w079Edit(t *testing.T, cfg, body string) {
 	t.Helper()
 	tmp := fixtureRawConfig(t, cfg+".tmp", body)
@@ -31,7 +30,6 @@ func w079Edit(t *testing.T, cfg, body string) {
 	}
 }
 
-// The CLI needs a cwd inside a mapped workspace for project inference.
 type w079Env struct {
 	home   string
 	config string
@@ -95,7 +93,6 @@ func w079CapsuleRaw(t *testing.T, capDir string) string {
 	return string(raw)
 }
 
-// Only the fields a configuration change must leave as they are.
 type w079Identity struct {
 	WorkItemID string            `json:"work_item_id"`
 	Project    string            `json:"project"`
@@ -112,7 +109,6 @@ func w079IdentityOf(t *testing.T, capDir string) *w079Identity {
 	return &id
 }
 
-// Both the durable claim and the active run must carry the whole chain, not just the first model.
 func w079Frozen(t *testing.T, dir string, defaults, fix, review []string) {
 	t.Helper()
 	for _, file := range []string{"claim.json", "run.json"} {
@@ -132,7 +128,6 @@ func w079Frozen(t *testing.T, dir string, defaults, fix, review []string) {
 	}
 }
 
-// The refusal is stable: wi is never claimed, not even briefly, and the daemon keeps serving.
 func w079Refused(t *testing.T, d *w113Daemon, inst *v1Install, wi, submitOut string, submitCode int, needles ...string) {
 	t.Helper()
 	w079RefusalOutput(t, wi, submitOut, submitCode, needles...)
@@ -152,16 +147,14 @@ func w079RefusalOutput(t *testing.T, wi, submitOut string, submitCode int, needl
 	}
 }
 
-// capDir is where a claim would put the capsule; name is "" outside a table.
 type w079RefusedWI struct {
 	name, wi, capDir string
 }
 
-// How long a refused work item is watched for a wrong claim.
 const w079RefusalWindow = 3 * time.Second
 
-// One window covers every item, as all were refused before the call. The last sweep starts after it closes
-// and also reads aihub's event history, where even a brief claim leaves a session_claimed event.
+// The last sweep starts after the window closes and also reads aihub's event history, where even a brief claim leaves a
+// session_claimed event.
 func w079StayQueued(t *testing.T, d *w113Daemon, inst *v1Install, refused []w079RefusedWI) {
 	t.Helper()
 	deadline := time.Now().Add(w079RefusalWindow)
@@ -268,7 +261,6 @@ func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	}
 }
 
-// A manual edit can bypass the settings page. Admission must reject it before a claim.
 func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -290,7 +282,6 @@ func TestInvalidYamlRefusesWithoutClaim(t *testing.T) {
 		{"duplicate project key", project, "e2e"},
 		{"duplicate list key", "models = [\"pi:a\"]\nmodels = [\"pi:b\"]", "line"},
 	}
-	// One window after the last refusal covers every case for at least the full bound.
 	var refused []w079RefusedWI
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -330,7 +321,6 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}))
 	engineReloadOK(t, d.sock, "default")
 	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, []string{"pi:fixture/w079-reclaimed"}, []string{"pi:fixture/w079-reclaimed"})
-	// The station keeps its claim and submit journals beside, not inside, the ticket directories.
 	got := w113TopLevel(t, filepath.Dir(dir))
 	got = slices.DeleteFunc(got, func(name string) bool { return name == ".claims" || name == ".members" || name == ".submitted" })
 	if len(got) != 1 || got[0] != wi {
@@ -356,7 +346,6 @@ func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, nil, nil)
 }
 
-// A quota or transport error must not consume the next candidate.
 const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not found (fake harness injected)`
 
 func w079FixModels(t *testing.T, cfg string, models []string) {
@@ -364,8 +353,6 @@ func w079FixModels(t *testing.T, cfg string, models []string) {
 	fixtureProjectSettings(t, cfg, "e2e", w079Steps(map[string]any{"fix": w079Models(models...)}))
 }
 
-// A rework can start fresh or resume. This project asks to resume the judged fix;
-// only the station knows which session and candidate that means.
 const w079ReworkBrain = `
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -431,7 +418,6 @@ func w079Rework(t *testing.T, fix []string) {
 	if err := os.WriteFile(pi, []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}
-	// The project uses the same host default as review; its Pi fixture advertises this model.
 	defaults := []string{"pi:fixture/butler-model", "pi:fixture/second"}
 	cfg := w079Config(t, inst, defaults, w113WS{key: ws, projects: []string{"e2e"}})
 	if fix != nil {
@@ -581,7 +567,6 @@ func TestExplicitProjectBypassesInference(t *testing.T) {
 	w113EnsureProject(t, inst, "w079second")
 	ws := t.TempDir()
 	env := w079FileEnv(t, inst, ws, "e2e", "w079second")
-	// Invalid project settings cannot invalidate an otherwise usable mapping.
 	fixtureProjectSettings(t, env.config, "e2e", w079Steps(map[string]any{"fix": w079Models("unprefixed")}))
 	goal := "explicit project after invalid settings edit"
 	w079PfWant(t, inst, -1, env, "file", "create", "--project", "e2e", "--goal", goal)

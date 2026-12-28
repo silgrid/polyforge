@@ -66,7 +66,6 @@ func TestLeaseAuthz(t *testing.T) {
 	}
 	key = held.Key
 
-	// What a step or task agent could send: a Bearer without the machine signature.
 	if code, _ := e.do(t, "POST", leaseKindPath+"/acquire", e.key, leaseAcquireBody(repo, branch, "r-bare", wiA), nil); code != http.StatusUnauthorized {
 		t.Fatalf("Bearer-only acquire = %d, want AUTH-401", code)
 	}
@@ -85,15 +84,11 @@ func TestLeaseAuthz(t *testing.T) {
 		replayTS, replayNonce, leaseAcquireBody(repo, branch, "r-replay", wiA)); code != http.StatusUnauthorized {
 		t.Fatalf("replayed signature = %d, want AUTH-401", code)
 	}
-	// The replay's own first call queued a request; withdraw it so the withdrawal
-	// below starts from an empty queue.
 	if code, _, raw := leasePost(t, e, leaseKindPath+"/release", e.key, "m-lease", privLease, 0,
 		map[string]any{"key": key, "request_id": "r-replay", "work_item": wiA}); code != http.StatusOK {
 		t.Fatalf("withdraw the replay request: %d %s", code, raw)
 	}
 
-	// Another operator cannot speak for the holder's machine, and a project
-	// writer's own machine still does not hold the ticket's session.
 	if code, _, _ := leasePost(t, e, leaseKindPath+"/acquire", otherKey, "m-lease", privLease, 0,
 		leaseAcquireBody(repo, branch, "r-wrong-op", wiA)); code != http.StatusForbidden {
 		t.Fatalf("foreign operator = %d, want AUTH-403", code)
@@ -113,7 +108,6 @@ func TestLeaseAuthz(t *testing.T) {
 		}
 	}
 
-	// Withdrawing a queued request needs no token; releasing the holder does.
 	wiB := createExecWIOverHTTP(t, e, "lease waiter B")
 	leaseClaim(t, e, wiB, "m-lease", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", e.key)
 	code, queued, raw := leasePost(t, e, leaseKindPath+"/acquire", e.key, "m-lease", privLease, 0,
@@ -142,8 +136,6 @@ func TestLeaseAuthz(t *testing.T) {
 		t.Fatalf("force-ended session = %d, want AUTH-403", code)
 	}
 
-	// Reclaimed: the machine of the user it is assigned to claims it, the old one is
-	// refused, and the old request id cannot release the holder.
 	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+wiA, e.key, map[string]any{"assignee": otherID}, nil); code != http.StatusOK {
 		t.Fatalf("assign to the other user: %d %s", code, raw)
 	}

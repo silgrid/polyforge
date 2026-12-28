@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# toolchain-fingerprint.sh ROOT: the toolchain and environment a test result holds for, one "key<TAB>value" line each, defined here
-# only; "-" for a missing part. PLAYWRIGHT_BROWSERS_PATH as Playwright reads it. The env.* lines are env-fingerprint.sh's; when it
-# fails, env.error carries a timestamp, so that such a record never equals another. Reads no release config: it runs in any checkout.
+# toolchain-fingerprint.sh ROOT
+# When env-fingerprint.sh fails, env.error carries a timestamp, so that such a record never equals another.
 set -uo pipefail
 root=${1:?usage: toolchain-fingerprint.sh ROOT}
 lock=$(sha256sum "$root/package-lock.json" 2> /dev/null | cut -d ' ' -f1)

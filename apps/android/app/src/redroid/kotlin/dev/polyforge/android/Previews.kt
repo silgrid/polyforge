@@ -1,9 +1,5 @@
 package dev.polyforge.android
 
-/**
- * Canned screens for e2e/shots_and4.py: Redroid has no camera, no device approval, no key expiry on demand. Only UiModel
- * changes; nothing is stored, no host is contacted.
- */
 object Previews {
     val names = listOf(
         "hosts-empty", "hosts", "hosts-ts-login", "hosts-expiry", "hosts-menu",

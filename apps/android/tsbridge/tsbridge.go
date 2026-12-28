@@ -1,6 +1,3 @@
-// Package tsbridge embeds a Tailscale node (tsnet, userspace, no VpnService) in the Polyforge Android app behind a small
-// gomobile API. State goes through Kotlin (nothing secret is written under dir), which also hands over the interface list
-// and the default route: Android 11+ blocks netlink. ../build-aar.sh has the build flags.
 package tsbridge
 
 import (
@@ -23,20 +20,14 @@ import (
 )
 
 type Host interface {
-	// ReadState returns the stored value or an empty slice when absent.
 	ReadState(id string) ([]byte, error)
 	WriteState(id string, data []byte) error
-	// InterfacesJSON lists the device's interfaces: [{"name","index","mtu","up","loopback","pointToPoint",
-	// "multicast","addrs":[{"ip","prefixLen"}]}].
 	InterfacesJSON() string
-	// OnState reports the backend state (NoState, NeedsLogin, NeedsMachineAuth, Starting, Running, Stopped), when a login is
-	// needed the URL to open in a Custom Tab, and NodeJSON's object. Also called on a change of the node's own
-	// account/name/key expiry.
 	OnState(state, authURL, infoJSON string)
 	Log(line string)
 }
 
-// hostRef holds the Kotlin Host; read without mu because tsnet may log while Start holds mu.
+// read without mu: tsnet may log while Start holds mu
 var hostRef atomic.Pointer[hostBox]
 
 type hostBox struct{ h Host }
@@ -49,45 +40,40 @@ func currentHost() Host {
 }
 
 var (
-	mu      sync.Mutex
-	srv     *tsnet.Server
-	cancel  context.CancelFunc
-	proxy   *localProxy
-	ready   = make(chan struct{}) // closed while srv is non-nil
-	state   = "NoState"
-	authURL string
-	started time.Time
-	running time.Duration // Start → first Running of the current server
-	info    nodeInfo      // refreshed by watch
-	// lastStart: Logout restarts with these.
+	mu        sync.Mutex
+	srv       *tsnet.Server
+	cancel    context.CancelFunc
+	proxy     *localProxy
+	ready     = make(chan struct{})
+	state     = "NoState"
+	authURL   string
+	started   time.Time
+	running   time.Duration
+	info      nodeInfo
 	lastStart struct {
 		dir, hostname, controlURL string
 		host                      Host
 	}
 )
 
-// nodeInfo has no secrets.
 type nodeInfo struct {
 	State          string `json:"state"`
-	LoginName      string `json:"loginName,omitempty"` // the Tailscale account; must be the host's
+	LoginName      string `json:"loginName,omitempty"`
 	Tailnet        string `json:"tailnet,omitempty"`
-	MagicDNSSuffix string `json:"magicDNSSuffix,omitempty"` // e.g. tail1234.ts.net: hosts under it go through the node
-	DNSName        string `json:"dnsName,omitempty"`        // the node's own MagicDNS name
+	MagicDNSSuffix string `json:"magicDNSSuffix,omitempty"`
+	DNSName        string `json:"dnsName,omitempty"`
 	IP4            string `json:"ip4,omitempty"`
-	KeyExpiry      string `json:"keyExpiry,omitempty"` // RFC 3339 UTC; absent = no expiry (disabled in the admin console)
+	KeyExpiry      string `json:"keyExpiry,omitempty"`
 	KeyExpired     bool   `json:"keyExpired,omitempty"`
 }
 
-// SetRootsFile points Go's TLS root store at a PEM file (tests with a private control server only; the app passes ""
-// in normal use). Must be called before the first Start.
+// Must be called before the first Start.
 func SetRootsFile(path string) {
 	if path != "" {
 		_ = os.Setenv("SSL_CERT_FILE", path)
 	}
 }
 
-// Start starts the node and, once per process, the local proxy. controlURL "" means Tailscale's default; authKey "" means
-// interactive login (OnState delivers the URL). Safe to call again after Close.
 func Start(dir, hostname, controlURL, authKey string, h Host) (err error) {
 	defer func() { err = exported(err) }()
 	mu.Lock()
@@ -116,7 +102,7 @@ func Start(dir, hostname, controlURL, authKey string, h Host) (err error) {
 		ControlURL: controlURL,
 		AuthKey:    authKey,
 		Store:      &hostStore{},
-		Logf:       backendLogf, // backend chatter dropped (no logtail either)
+		Logf:       backendLogf,
 		UserLogf:   func(format string, a ...any) { logf("tsnet: "+format, a...) },
 	}
 	started = time.Now()
@@ -134,8 +120,7 @@ func Start(dir, hostname, controlURL, authKey string, h Host) (err error) {
 	return nil
 }
 
-// appDirs points the process-wide directories tailscale looks for at dir (every Start: dir may differ). An app process has
-// no HOME/XDG dirs and no writable TMPDIR, and tailscale's logpolicy.LogsDir panics without one.
+// An app process has no HOME/XDG dirs and no writable TMPDIR, and tailscale's logpolicy.LogsDir panics without them.
 func appDirs(dir string) error {
 	for _, e := range [...]struct{ env, sub string }{{"TS_LOGS_DIR", "logs"}, {"XDG_CACHE_HOME", "cache"}, {"XDG_CONFIG_HOME", "config"}, {"TMPDIR", "tmp"}} {
 		p := filepath.Join(dir, e.sub)
@@ -187,11 +172,10 @@ func watch(ctx context.Context, s *tsnet.Server) {
 		}
 		st := state
 		mu.Unlock()
-		// A change of the node itself is e.g. its key expiry set or extended in the admin console.
 		if changed || n.SelfChange != nil || n.LoginFinished != nil {
 			ni := readInfo(ctx, lc, st)
 			mu.Lock()
-			if srv != s { // closed meanwhile
+			if srv != s {
 				mu.Unlock()
 				return
 			}
@@ -213,7 +197,6 @@ type statusClient interface {
 	StatusWithoutPeers(context.Context) (*ipnstate.Status, error)
 }
 
-// readInfo leaves the fields empty while the node has no account.
 func readInfo(ctx context.Context, lc statusClient, st string) nodeInfo {
 	ni := nodeInfo{State: st}
 	c, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -247,7 +230,6 @@ func (n nodeInfo) json() string {
 	return string(b)
 }
 
-// NodeJSON has no secrets. Before the first Start or after Close: {"state":"NoState"|"Stopped"}.
 func NodeJSON() string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -256,9 +238,8 @@ func NodeJSON() string {
 	return ni.json()
 }
 
-// Login asks for a fresh interactive login URL (delivered through OnState). After Logout (or a key expiry) the backend is on
-// a fresh profile that does not want to run and has no control URL: Login sets those back, as tsnet's Start and
-// `tailscale up` do, so a custom control server (Headscale) stays in use.
+// After Logout or a key expiry the backend is on a fresh profile with no control URL that does not want to run: set both
+// back, as `tailscale up` does.
 func Login() (err error) {
 	defer func() { err = exported(err) }()
 	mu.Lock()
@@ -282,10 +263,6 @@ func Login() (err error) {
 	return lc.StartLoginInteractive(ctx)
 }
 
-// Logout invalidates the node key at the control server and clears the stored state. The backend is then on a fresh profile
-// without the control URL, hostname and "want running" tsnet set at Start (it would turn to Tailscale's default control
-// server), so the node restarts with the same settings and comes back in NeedsLogin with a fresh login URL. A logout the
-// control server refused returns its error, and the node comes back as it was.
 func Logout() (err error) {
 	defer func() { err = exported(err) }()
 	lc, err := localClient()
@@ -295,8 +272,7 @@ func Logout() (err error) {
 	ctx, c := context.WithTimeout(context.Background(), 15*time.Second)
 	defer c()
 	logoutErr := lc.Logout(ctx)
-	// Restart either way: after a failed logout the backend refuses to run (it set that before asking the
-	// control server), and tsnet's Start brings the stored node back; after a good one it asks for a fresh login.
+	// Also after a failed logout: the backend refuses to run then, and tsnet's Start brings the stored node back.
 	mu.Lock()
 	a := lastStart
 	mu.Unlock()
@@ -309,7 +285,6 @@ func Logout() (err error) {
 	return logoutErr
 }
 
-// Close keeps the node's state; the proxy keeps listening and holds new connections until the next Start.
 func Close() (err error) {
 	defer func() { err = exported(err) }()
 	mu.Lock()
@@ -340,7 +315,6 @@ func localClient() (interface {
 	return s.LocalClient()
 }
 
-// dialTailnet waits up to 30 s for a running server: the node restarts on foreground.
 func dialTailnet(ctx context.Context, network, addr string) (net.Conn, error) {
 	mu.Lock()
 	r := ready
@@ -361,7 +335,6 @@ func dialTailnet(ctx context.Context, network, addr string) (net.Conn, error) {
 	return s.Dial(ctx, network, addr)
 }
 
-// ProxyAddr is "127.0.0.1:<port>" ("" before the first Start).
 func ProxyAddr() string {
 	mu.Lock()
 	defer mu.Unlock()
@@ -383,7 +356,6 @@ func cred() (string, string) {
 	return proxy.Credential()
 }
 
-// SetTargets takes comma-separated "host:port".
 func SetTargets(csv string) {
 	mu.Lock()
 	p := proxy
@@ -393,8 +365,6 @@ func SetTargets(csv string) {
 	}
 }
 
-// NetworkChanged tells the node the default network changed (Kotlin NetworkCallback): iface is the new default route's
-// interface ("" = no network). netmon then re-reads the interfaces from Host.InterfacesJSON and rebinds.
 func NetworkChanged(iface string) {
 	setDefaultRouteInterface(iface)
 	mu.Lock()
@@ -408,9 +378,7 @@ func NetworkChanged(iface string) {
 	}
 }
 
-// CloseProxyTunnels also drops idle upstream connections; it returns how many tunnels were open. Kotlin calls it when the
-// default network really changed: a tunnel bound to the old path otherwise stalls until the WebView gives up (over a minute).
-// The WebView reconnects through the proxy, whose CONNECT dial retries until the node has rebound.
+// A tunnel bound to the old path otherwise stalls until the WebView gives up (over a minute).
 func CloseProxyTunnels(why string) int64 {
 	mu.Lock()
 	p := proxy
@@ -450,8 +418,6 @@ func ProxyEventsJSON() string {
 	return p.EventsJSON()
 }
 
-// ProbeTarget dials hostport through the node (TCP only, closed at once) and retries until it connects or timeoutMs passed.
-// Returns JSON {"ok":bool,"ms":n,"attempts":n,"err":"…"}.
 func ProbeTarget(hostport string, timeoutMs int64) string {
 	start := time.Now()
 	deadline := start.Add(time.Duration(timeoutMs) * time.Millisecond)
@@ -460,7 +426,7 @@ func ProbeTarget(hostport string, timeoutMs int64) string {
 	backoff := 200 * time.Millisecond
 	for {
 		attempts++
-		// at most 3 s per attempt: a SYN into a path that is not ready yet is retried with a fresh dial
+		// a SYN into a path that is not ready yet is retried with a fresh dial
 		ctx, c := context.WithDeadline(context.Background(), minTime(deadline, time.Now().Add(3*time.Second)))
 		conn, err := dialTailnet(ctx, "tcp", hostport)
 		c()
@@ -490,7 +456,6 @@ func ProbeTarget(hostport string, timeoutMs int64) string {
 	return string(b)
 }
 
-// StatusJSON has no secrets.
 func StatusJSON() string {
 	mu.Lock()
 	s, st, u, st0, run := srv, state, authURL, started, running
@@ -537,21 +502,18 @@ func logf(format string, a ...any) {
 	}
 }
 
-// lastDefaultRoute: "" = none or no network.
 var lastDefaultRoute atomic.Value
 
 func DefaultRouteInterface() string { s, _ := lastDefaultRoute.Load().(string); return s }
 
-// backendLogf drops tsnet's backend log (it names peers and endpoints); PF_TSBRIDGE_VERBOSE=1 (tests only) keeps it.
 func backendLogf(format string, a ...any) {
 	if os.Getenv("PF_TSBRIDGE_VERBOSE") == "1" {
 		fmt.Fprintf(os.Stderr, "tsnet: "+format+"\n", a...)
 	}
 }
 
-// exported makes an error safe to hand to gomobile, which keeps it in a map to throw it as a Java exception: an error whose
-// dynamic type is not hashable (tailscale's local.httpStatusError holds an http.Header) panics the app process. Every
-// exported function returning an error defers this.
+// gomobile keeps a returned error in a map: one whose dynamic type is not hashable (local.httpStatusError holds an
+// http.Header) panics.
 func exported(err error) error {
 	if err == nil {
 		return nil

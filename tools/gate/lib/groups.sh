@@ -1,5 +1,4 @@
 # shellcheck shell=bash
-# tools/gate/groups.tsv read, planned, run and merged. Sourced by gate.sh after the release kit's common.sh.
 GATE_TABLE=${GATE_TABLE:-$GATE/groups.tsv}
 
 declare -gA GATE_SELECTED=() GATE_REUSE_FROM=() GATE_DONE=() GATE_GROUP_FP=()
@@ -9,17 +8,14 @@ gate_groups() { awk -F '\t' '$1 == "group" { print $2 }' "$GATE_TABLE"; }
 gate_group_field() {
   awk -F '\t' -v g="$1" -v f="$2" '$1 == "group" && $2 == g { print (f == "reuse" ? $3 : $4) }' "$GATE_TABLE"
 }
-# Whether GROUP enters a round by itself; gate.sh --groups selects regardless.
 gate_due() {
   local when
   when=$(gate_group_field "$1" when)
   [[ $when == always || ($2 == 1 && $when == release) ]]
 }
 
-# GROUP's definition, part of its fingerprint.
 gate_group_rows() { awk -F '\t' -v g="$1" '($1 == "group" || $1 == "item") && $2 == g' "$GATE_TABLE"; }
 
-# "NAME<TAB>COMMAND" of every quick item one of PATHS reaches, by the table's paths rows.
 gate_quick_items() {
   local _t name globs glob path
   while IFS=$'\t' read -r _t name globs; do
@@ -102,7 +98,6 @@ gate_plan_validate() {
   ' "$table"
 }
 
-# The group's rows, the tracked tree but the paths its reuse policy leaves out, and the toolchain and environment lines TOOLS.
 gate_group_fingerprint() {
   local g=$1 policy skip='^$'
   policy=$(gate_group_field "$g" reuse)
@@ -112,7 +107,7 @@ gate_group_fingerprint() {
     printf '%s\n' "$2"; } | sha256sum | cut -d ' ' -f1
 }
 
-# /dev/null is bound over the release signing key: a test never reads it, and gate.sh signs as its last step.
+# /dev/null is bound over the release signing key: a test never reads it.
 gate_isolate() {
   local iso=$1
   shift
@@ -123,7 +118,6 @@ gate_isolate() {
     gate "$KEY" "$iso" "$@"
 }
 
-# The output goes to a log, never a pipe. An items row's command writes its own lines "name rc log from" into $GATE_ITEMS.
 gate_run_item() {
   local g=$1 name=$2 kind=$3 iso=$4 cmd=$5 log=$GATE_OUT/$1.$2.log rc=0
   local items='' res=$GATE_OUT/results/$1.$2
@@ -133,7 +127,6 @@ gate_run_item() {
   (cd "$REPO" && GATE_ITEMS=$items gate_isolate "$iso" sh -c "$cmd") > "$log" 2>&1 || rc=$?
   if [[ $kind == items ]]; then
     awk -F '\t' -v g="$g" 'NF >= 4 { printf "%s.%s\t%s\t%s\t%s%s\n", g, $1, $2, $3, $4, (NF == 5 ? "\t" $5 : "") }' "$items" >> "$res"
-    # the command itself failing (nothing written, or a broken run) is an item of its own
     if (( rc != 0 )) || [[ ! -s $items ]]; then printf '%s.%s\t%s\t%s\trun\n' "$g" "$name" "$(( rc == 0 ? 1 : rc ))" "$log" >> "$res"; fi
   else
     printf '%s.%s\t%s\t%s\trun\n' "$g" "$name" "$rc" "$log" >> "$res"
@@ -141,7 +134,6 @@ gate_run_item() {
   say "  $g.$name $rc"
 }
 
-# codes.tsv in the table's item order. A selected group's missing or empty item result becomes a failed item.
 gate_merge_results() {
   local _t g name kind iso cmd res
   local -A reused=()
@@ -215,8 +207,7 @@ gate_run_job() {
   GATE_JOBS=()
 }
 
-# The queue rows serially, then every lane in parallel. A lane is a bash function, not an external command, whose children would
-# inherit an ignored SIGINT.
+# A lane is a bash function: an external command's children would inherit an ignored SIGINT.
 gate_run_plan() {
   local _t name members pid
   gate_run_job gate_run_queue
@@ -238,7 +229,7 @@ gate_tree() {
   echo "$1"
 }
 
-# TERM, then KILL, without signalling this process's own group.
+# Without signalling this process's own group.
 gate_stop() {
   local rc=${1:-1} pid pids=()
   trap '' INT TERM

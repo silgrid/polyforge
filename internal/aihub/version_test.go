@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// The output is the version and one newline, byte for byte: deploy.sh, the rollback
-// checks and the release kit's pf step (tools/release/lib/steps/pf.sh) read it.
 func TestAihubVersionFlag(t *testing.T) {
 	if testing.Short() {
 		t.Skip("build+exec integration test")

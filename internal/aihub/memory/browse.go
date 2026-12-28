@@ -1,10 +1,6 @@
 package memory
 
-// Browse mode: the empty-query list. The narrowing runs in SQL before the page
-// cut. Paging is a strict keyset walk on (sort key, rowid), so a write between
-// pages neither duplicates nor skips an unmodified entry. The tie-break is the
-// rowid, the insertion order: julianday() keeps only milliseconds, so creates of
-// one millisecond tie, and the random id would order them by chance.
+// The tie-break is the rowid: julianday() keeps only milliseconds, so creates of one millisecond tie.
 
 import (
 	"database/sql"
@@ -19,18 +15,10 @@ import (
 
 const browseSortKeys = `"updated" or "created"`
 
-// browseCursorVersion tags the cursor's encoding, so a value this store did not
-// issue is refused instead of misread.
 const browseCursorVersion = "2"
 
 const defaultBrowseLimit = 20
 
-// Browse answers one page, newest first, and the next page's cursor ("" on the
-// last page). projects nil = every project, an empty non-nil set = nothing
-// readable. sort is "updated" (default) or "created"; memType is an exact type,
-// an "X.*" prefix, or "" / "*" for every type; every listed tag must match.
-// after must come from a page of the same sort. allowed enforces the visibility
-// tiers.
 func (s *Store) Browse(projects []string, sort, after, memType, writerKind string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, string, error) {
 	if sort == "" {
 		sort = "updated"
@@ -66,9 +54,7 @@ func (s *Store) Browse(projects []string, sort, after, memType, writerKind strin
 	if sort == "created" {
 		column = "created_at"
 	}
-	// Rows stream through allowed until limit+1 survived: the probe row tells
-	// whether a next page exists. allowed must do no I/O, as the statement is
-	// still open.
+	// allowed must do no I/O: the statement is still open.
 	where, args := browseFilter(projects, memType, writerKind, tags)
 	if after != "" {
 		n := len(args)
@@ -95,7 +81,7 @@ func (s *Store) Browse(projects []string, sort, after, memType, writerKind strin
 		out = append(out, *e)
 		rowids = append(rowids, rowid)
 		if len(out) > limit {
-			break // the limit+1 probe row: a next page exists
+			break
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -114,14 +100,12 @@ func (s *Store) Browse(projects []string, sort, after, memType, writerKind strin
 	return out, next, nil
 }
 
-// browseSelect's columns are in scanBrowseRow's order.
+// The columns are in scanBrowseRow's order.
 const browseSelect = `SELECT m.rowid, m.id, m.project_id, m.owner_user_id, u.display_name, m.work_item_id, m.type,
 		m.title, m.visibility, m.content_sha, m.content_len, m.tags, m.related, m.status, m.created_at, m.updated_at,
 		m.writer_kind, m.writer_details
 		FROM memories m JOIN users u ON u.id = m.owner_user_id`
 
-// browseFilter is the narrowing the page and the total share. Its placeholders
-// are numbered from ?1; callers append after them.
 func browseFilter(projects []string, memType, writerKind string, tags []string) (string, []any) {
 	where := " WHERE m.status='active' AND m.content IS NOT NULL"
 	args := []any{}
@@ -155,9 +139,7 @@ func browseFilter(projects []string, memType, writerKind string, tags []string) 
 	return where, args
 }
 
-// BrowseTotal answers how many entries a whole browse walk visits. An entry the
-// caller cannot read is not counted: a count must not leak it. It costs
-// O(matching rows).
+// An entry the caller cannot read is not counted: a count must not leak it.
 func (s *Store) BrowseTotal(projects []string, memType, writerKind string, tags []string, allowed func(*Entry) bool) (int, error) {
 	if memType == "*" {
 		memType = ""
@@ -189,7 +171,6 @@ func (s *Store) BrowseTotal(projects []string, memType, writerKind string, tags 
 
 type browseScanner interface{ Scan(dest ...any) error }
 
-// scanBrowseRow also answers the row's rowid, the keyset tie-break.
 func scanBrowseRow(scan browseScanner) (*Entry, int64, error) {
 	var e Entry
 	var rowid int64
@@ -217,7 +198,6 @@ func scanBrowseRow(scan browseScanner) (*Entry, int64, error) {
 	return &e, rowid, nil
 }
 
-// jsonUnmarshalStrings never leaves a nil slice, so the answer carries [].
 func jsonUnmarshalStrings(raw string, out *[]string) error {
 	if raw != "" {
 		if err := json.Unmarshal([]byte(raw), out); err != nil {

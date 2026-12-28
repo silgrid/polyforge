@@ -1,5 +1,4 @@
-// Loaded with `node --import` before the station's src.ts: a free loopback port of its own, as a fixed one breaks tests that keep
-// one station alive while another starts. src.ts stays the argv's last element: the harness knows the engine process by it.
+// src.ts stays the argv's last element: the harness knows the engine process by it.
 import { createServer } from 'node:net';
 
 const port = await new Promise((resolve, reject) => {

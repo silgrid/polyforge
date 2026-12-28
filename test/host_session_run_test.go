@@ -12,7 +12,6 @@ import (
 	"time"
 )
 
-// The headless station authorizes interactive sessions under its working directory.
 func hostProjectDir(t *testing.T, root string) string {
 	t.Helper()
 	path, err := os.MkdirTemp(root, "project-")
@@ -22,7 +21,6 @@ func hostProjectDir(t *testing.T, root string) string {
 	return path
 }
 
-// Ready-queue discovery and multi-item runs need scripts installed before launch.
 func hostSessionPlan(t *testing.T, inst *v1Install, wi string, actions []map[string]any) {
 	t.Helper()
 	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
@@ -42,7 +40,6 @@ func hostCapsule(d *v1Daemon, wi string) string {
 	return filepath.Join(v1CellStateDir(d.dataDir), "capsules", wi)
 }
 
-// Each dispatch must have exactly one terminal record, for the same session.
 func checkSessionRun(t *testing.T, d *v1Daemon, wi string) map[string]string {
 	t.Helper()
 	dir := hostCapsule(d, wi)

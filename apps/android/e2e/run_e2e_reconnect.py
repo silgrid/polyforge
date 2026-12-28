@@ -155,9 +155,8 @@ class Lab:
         for k, v in (("captive_portal_http_urls", "/generate_204"), ("captive_portal_https_urls", "/gen_https_204")):
             adb("shell", "device_config", "put", "connectivity", k, url + v)
         self.dex()
-        # NetworkMonitor reads the probe URLs when a network is created: recreate eth0's network once (before the app
-        # runs). eth1 goes down first: two equally scored networks, the one that comes first stays default (and the
-        # other is torn down unless held), and adb lives on eth0.
+        # NetworkMonitor reads the probe URLs when a network is created, so eth0's is recreated once. eth1 goes down
+        # first: of two equally scored networks the first one stays default, and adb lives on eth0.
         root("nohup sh -c \"ip link set eth1 down; ip link set eth0 down; sleep 2; ip link set eth0 up\" >/dev/null 2>&1 &")
         time.sleep(12)
         adb_back()
@@ -211,8 +210,8 @@ class Lab:
             root(f"pkill -f \"NetHold {iface}\"")
             p.terminate()
         if iface == "eth1":
-            # eth1 only exists during the scenarios that need it: an idle second network could win the default when
-            # eth0 is re-evaluated, and adb lives on eth0.
+            # eth1 only exists during the scenarios that need it: an idle second network could win the default when eth0
+            # is re-evaluated, and adb lives on eth0.
             root("ip link set eth1 down")
 
     def hold_eth1(self):
@@ -236,7 +235,6 @@ class Lab:
             adb("shell", "device_config", "delete", "connectivity", k)
         if self.rules:
             self.iptables("-D")
-        # eth0's NetworkMonitor still holds the stub's URLs: recreate its network with the defaults.
         root("nohup sh -c \"ip link set eth1 down; ip link set eth0 down; sleep 2; ip link set eth0 up\" >/dev/null 2>&1 &")
         time.sleep(12)
         adb_back()
@@ -303,7 +301,6 @@ def sc_flap(origin):
     held = LAB_.hold("eth0") and LAB_.hold_eth1()
     time.sleep(5)
     set_marker("flap"); t0 = now_dev()
-    # eth0 fails validation → the default moves to eth1 (eth0 stays connected, held)
     open(BAD, "w").write(f"{E.NET_BASE}.20\n")
     LAB_.report("eth0")
     to1 = LAB_.wait_default("eth1", 40)
@@ -313,7 +310,6 @@ def sc_flap(origin):
     LAB_.report("eth0")
     LAB_.wait_validated("eth0", 30)
     time.sleep(10)
-    # eth1 fails validation → back to eth0; then eth1 validates again (both up, eth0 default)
     open(BAD, "w").write(f"{NET2_BASE}.\n")
     LAB_.report("eth1")
     to0 = LAB_.wait_default("eth0", 40)
@@ -373,14 +369,14 @@ def sc_outage(origin):
     without a tap once the path works again."""
     set_marker("outage"); t0 = now_dev()
     sh(["docker", "pause", T.FWD])
-    LAB_.report("eth0")  # any network event: the shell probes, the probe fails
+    LAB_.report("eth0")
     root("ip -6 addr add 2001:db8:5::30/64 dev eth0")
-    time.sleep(17)  # the quiet probe (12 s) fails first, then the bar (after 600 ms)
+    time.sleep(17)
     shot("outage-a-bar")
     err = E.wait_for(70, desc="web-error")
     shot("outage-b-error")
     sh(["docker", "unpause", T.FWD])
-    end = time.time() + 40  # no network event here: the error state's own probes bring the page back
+    end = time.time() + 40
     while time.time() < end and E.find(desc="web-error") is not None:
         time.sleep(1)
     ok = E.find(desc="web-error") is None and page_ok(origin, 40) is not None
@@ -438,7 +434,7 @@ def sc_keepalive(origin, minutes=12):
     E.wait_for(10, desc="ts-mode-embedded")
     E.tap(E.scroll_to(desc="keep-alive-switch"))
     allow = E.wait_for(4, rid="com.android.permissioncontroller:id/permission_allow_button")
-    if allow is not None:  # installed with -g: normally already granted
+    if allow is not None:
         E.tap(allow)
     time.sleep(2)
     shot("keepalive-a-settings-on")

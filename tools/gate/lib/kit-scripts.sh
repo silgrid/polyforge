@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# The release kit's scripts on this tree: they compile, and the secret scanner's self-test passes.
 set -uo pipefail
 lib=tools/release/lib bad=0
 for f in "$lib"/smoke/*.py "$lib"/gates/*.py; do

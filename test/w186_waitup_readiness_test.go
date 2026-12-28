@@ -1,8 +1,5 @@
 package test
 
-// The station binds its socket before startup recovery runs, so a bare dial does not mean ready: a running task
-// seeded right after it can be rewritten as interrupted. This fake takes the dial but answers only when released.
-
 import (
 	"net"
 	"net/http"
@@ -13,7 +10,7 @@ import (
 )
 
 func TestWaitUpRequiresServedFace(t *testing.T) {
-	v1Bins(t) // the readiness read is the pf CLI under test (engine_host_test.go)
+	v1Bins(t)
 	sock := filepath.Join(shortTmp(t, "w186sock"), "d.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {

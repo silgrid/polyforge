@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// A clone of a fresh bare remote with its branch pushed: clean, with nothing unpushed, until the caller dirties it.
 func w198Clone(t *testing.T, ws, name, branch string) string {
 	t.Helper()
 	bare := t.TempDir()

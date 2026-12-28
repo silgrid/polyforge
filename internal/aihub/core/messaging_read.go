@@ -1,7 +1,5 @@
 package core
 
-// Who reads a conversation: see conversationAccess and joinedAtSQL.
-
 import (
 	"database/sql"
 	"errors"
@@ -27,10 +25,6 @@ func (m *MessageManager) conversationRow(callerID, convID string) (*api.Conversa
 	return &list[0], nil
 }
 
-// conversationAccess refuses a caller who may not read the conversation, and
-// answers its kind. An admin also reads a direct conversation it is not in, but
-// a group only as a member; a round of agent letters has no members and is its
-// two people's alone.
 func (m *MessageManager) conversationAccess(callerID, convID string, isAdmin bool) (string, error) {
 	var kind string
 	err := m.db.QueryRow(`SELECT kind FROM conversations WHERE id=?1`, convID).Scan(&kind)
@@ -64,16 +58,11 @@ func (m *MessageManager) conversationAccess(callerID, convID string, isAdmin boo
 	return kind, nil
 }
 
-// joinedAtSQL is the seq after which the reader ?1 sees the conversation conv:
-// a group's newest message when it joined, 0 for the other kinds. It is NULL,
-// which no seq is above, for a reader outside the group: one removed between
-// the access check and the read sees nothing.
 func joinedAtSQL(conv string) string {
 	return `(SELECT CASE jc.kind WHEN 'group' THEN jm.delivered_seq ELSE 0 END FROM conversations jc
 		LEFT JOIN conversation_members jm ON jm.conversation_id=jc.id AND jm.user_id=?1 WHERE jc.id=` + conv + `)`
 }
 
-// messageSQL reads message rows for scanMessage, as the user ?1 may see them.
 var messageSQL = `SELECT msg.id, msg.seq, msg.conversation_id, msg.sender_id, msg.text,
 	COALESCE(msg.about_wi,''), COALESCE(msg.reply_to,''), msg.created_at, msg.ai_drafted,
 	COALESCE(msg.from_agent,''), ` + agentNameSQL("msg.from_agent") + `,
@@ -109,8 +98,6 @@ func (m *MessageManager) Page(callerID, convID string, isAdmin bool, after, befo
 		q += ` AND msg.seq<?3`
 		args = append(args, before)
 	}
-	// Backwards paging takes the messages immediately below the cursor, so it
-	// selects downwards; the page is reversed to ascending below.
 	order := "ASC"
 	if before > 0 && after <= 0 {
 		order = "DESC"
@@ -136,7 +123,7 @@ func (m *MessageManager) Page(callerID, convID string, isAdmin bool, after, befo
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows.Close() // addImages asks again on the one connection
+	rows.Close()
 	if order == "DESC" {
 		for i, j := 0, len(page.Messages)-1; i < j; i, j = i+1, j-1 {
 			page.Messages[i], page.Messages[j] = page.Messages[j], page.Messages[i]
@@ -145,8 +132,6 @@ func (m *MessageManager) Page(callerID, convID string, isAdmin bool, after, befo
 	return page, m.addImages(page.Messages)
 }
 
-// Get: a group's message from before the caller joined is CORE-404, as an
-// unknown one.
 func (m *MessageManager) Get(callerID, messageID string, isAdmin bool) (*api.Message, error) {
 	var convID string
 	var msg api.Message
@@ -168,12 +153,7 @@ func (m *MessageManager) Get(callerID, messageID string, isAdmin bool) (*api.Mes
 	return &one[0], m.addImages(one)
 }
 
-// ListConversations answers the caller's own conversations; to an admin also
-// every direct one, never a group it is not in. The unread count leaves out the
-// caller's own messages, and a group's from before the caller joined.
 func (m *MessageManager) ListConversations(callerID string, isAdmin bool) ([]api.Conversation, error) {
-	// A row without the caller's own member row is another pair's direct
-	// conversation or a group the caller is not in.
 	where := ` WHERE cm.user_id IS NOT NULL`
 	if isAdmin {
 		where += ` OR c.kind='direct'`
@@ -181,8 +161,6 @@ func (m *MessageManager) ListConversations(callerID string, isAdmin bool) ([]api
 	return m.conversations(callerID, where)
 }
 
-// conversations answers the rows the where clause selects; ?1 is the caller,
-// later placeholders are args.
 func (m *MessageManager) conversations(callerID, where string, args ...any) ([]api.Conversation, error) {
 	q := `SELECT c.id, c.kind, COALESCE(c.name,''), COALESCE(c.created_by,''), c.created_at,
 		COALESCE(MAX(msg.seq),0), COALESCE(cm.read_seq,0)
@@ -211,8 +189,7 @@ func (m *MessageManager) conversations(callerID, where string, args ...any) ([]a
 		return nil, err
 	}
 	rows.Close()
-	// Enrich after the cursor is closed: the single connection must not be
-	// held while another statement runs.
+	// After the cursor is closed: the store has one connection.
 	for i := range out {
 		c := &out[i]
 		c.Members, c.MemberNames, err = m.conversationMembers(c.ID)
@@ -231,8 +208,6 @@ func (m *MessageManager) conversations(callerID, where string, args ...any) ([]a
 }
 
 func (m *MessageManager) conversationMembers(convID string) ([]string, map[string]string, error) {
-	// The map is always non-nil (JSON {}, never null), and an empty display
-	// name keeps its key.
 	rows, err := m.db.Query(`SELECT cm.user_id, COALESCE(u.display_name,'')
 		FROM conversation_members cm LEFT JOIN users u ON u.id=cm.user_id
 		WHERE cm.conversation_id=?1 ORDER BY cm.user_id`, convID)
@@ -253,8 +228,6 @@ func (m *MessageManager) conversationMembers(convID string) ([]string, map[strin
 	return ids, names, rows.Err()
 }
 
-// Acknowledge only ever moves the caller's read cursor forward. A round of
-// agent letters keeps no read cursor.
 func (m *MessageManager) Acknowledge(callerID string, req api.AckMessage) error {
 	if req.Seq <= 0 {
 		return Fail(api.ErrCoreBadInput, "", "seq must be a positive message sequence")

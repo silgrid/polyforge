@@ -16,7 +16,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// stdout and stderr stay apart, so the notice of a whitelisted verb can be asserted exactly.
 func w350RunSplit(t *testing.T, e w348Env, dir string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 	if e.home == "" {
@@ -51,7 +50,6 @@ func w350RunSplit(t *testing.T, e w348Env, dir string, args ...string) (stdout, 
 	return out.String(), errb.String(), code
 }
 
-// Admission is a per-connection count, not the host aggregate.
 func w350QueueStats(t *testing.T, h *w348Host, profile string) map[string]any {
 	t.Helper()
 	status, body := w348Request(t, h.sock, "GET", "/status", map[string]string{"X-PF-Profile": profile}, "", 120*time.Second)
@@ -98,7 +96,6 @@ func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
 	h.start(30 * time.Second)
-	// The effective index still owns routing until the deletion is applied.
 	wi := hubDraft(t, alpha, "alpha-only", "effective mapping")
 	h.patch(map[string]string{"hub": "alpha"}, nil)
 	out, code := h.pf(wsAlpha, "--json", "file", "show", wi)
@@ -155,8 +152,6 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	if got := w348Num(t, profileAlpha(), "max_concurrent"); got != 7 {
 		t.Fatalf("the reloaded effective Cell limit = %v, want 7", got)
 	}
-	// Two more jobs queue above the limit; lowering it stops new starts but
-	// kills none of the seven already running.
 	for i := 7; i < 9; i++ {
 		wi := w348SessionWI(t, alpha, fmt.Sprintf("w350 cell limit %d", i), w348LongPlan(30000))
 		if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
@@ -226,7 +221,6 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "paused", 30*time.Second)
 	h.stop()
-	// Dropping the Cell's workspace closes its execution plane.
 	h.patch(map[string]string{"workspace": wsAlpha}, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
@@ -250,7 +244,6 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 	fmt.Println("PASS S10")
 }
 
-// Watched for a settle window, so a late start would show.
 func w350AssertStillPaused(t *testing.T, h *w348Host, inst *v1Install, wi, when string) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
@@ -298,7 +291,6 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	h.stop()
-	// Unmapping the project at restart must leave the held job blocked.
 	h.patch(map[string]string{"workspace": wsAlpha}, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
@@ -324,7 +316,6 @@ func TestDisabledCellRefusesAnswer(t *testing.T) {
 	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no workspace configured") {
 		t.Fatalf("the answer refusal must be DAEMON-409 naming the execution-disabled reason: %q", out)
 	}
-	// Nothing continued: the refused message reached no step and the work item did not end.
 	time.Sleep(3 * time.Second)
 	if st := alpha.wiStatus(t, wi); st == "done" {
 		t.Fatalf("the refused answer let the work item end: %s", st)

@@ -3,11 +3,6 @@ package dev.polyforge.android
 import java.io.File
 import java.util.Base64
 
-/**
- * The tsnet state, one sealed file per key (`s-<base64url(id)>.enc`), AAD = package + key id. A value that fails to decrypt
- * (key lost, file corrupt, file moved to another key) is deleted and reads as absent, so the node falls back to a fresh
- * login instead of failing.
- */
 class StateCrypto(private val dir: File, private val box: SecretBox, private val pkg: String) {
     init { dir.mkdirs() }
 
@@ -27,7 +22,7 @@ class StateCrypto(private val dir: File, private val box: SecretBox, private val
         }
     }
 
-    /** An empty value deletes the key: tailscale writes nil to drop a profile, e.g. on logout. */
+    // An empty value deletes the key: tailscale writes nil to drop a profile.
     @Synchronized
     fun write(id: String, data: ByteArray) {
         if (data.isEmpty()) { file(id).delete(); return }

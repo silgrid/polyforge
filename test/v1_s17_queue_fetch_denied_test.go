@@ -12,8 +12,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/observe"
 )
 
-// A single AUTH-401 is no change of the queue's health: the log keeps one durable signal, and the hub event names the project
-// without blaming a ticket.
 func queueDenials(t *testing.T, d *v1Daemon) int {
 	t.Helper()
 	n := 0
@@ -69,7 +67,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	d.start()
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
-	// No explicit submit: the queue must pick up the ticket.
 	waitHeld(t, hold, 60*time.Second)
 	checkReadyWake(t, d, []string{wiA})
 	if !d.status(t).Auto {
@@ -84,7 +81,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("revoke machine key: %v", err)
 	}
 
-	// Changing the host default chain triggers a reload and real discovery without waiting for the one-minute timer.
 	refresh := func(model string) {
 		w3Update(t, cfg, "host", map[string]any{"default_models": []string{model}})
 		if code, body := w348UDS(t, d.sock, "POST", "/config/reload", nil, ""); code != 200 {
@@ -96,7 +92,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	waitUntil(t, time.Until(deadline), "queue_fetch_denied event never landed after revocation", func() bool {
 		return queueDenials(t, d) == 1
 	})
-	// Two more discovery waves in the same episode must not emit another edge.
 	refresh("pi:second")
 	refresh("pi:third")
 	time.Sleep(12 * time.Second)

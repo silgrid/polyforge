@@ -9,7 +9,6 @@ packages/*/dist/
 
 __pycache__/
 
-# An older checkout keeps its install and build output here; delete the line when none is in use. provenance-ok: /pi-web/ on disk
 /pi-web/
 
 tools/release/state/

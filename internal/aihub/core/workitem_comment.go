@@ -8,8 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// AddComment is the only write of a comment: there is no edit and no delete. A
-// reply_to must name a comment on the same work item.
 func (m *WIManager) AddComment(wiID, author string, req api.AddCommentRequest) (*api.Comment, error) {
 	if strings.TrimSpace(req.Body) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "comment body required")
@@ -61,7 +59,6 @@ func (m *WIManager) AddComment(wiID, author string, req api.AddCommentRequest) (
 	return &api.Comment{ID: id, Author: author, Body: req.Body, ReplyTo: req.ReplyTo, CreatedAt: now}, nil
 }
 
-// Comments answers one work item's thread in insertion order.
 func (m *WIManager) Comments(wiID string) ([]api.Comment, error) {
 	rows, err := m.db.Query(`SELECT id, author, body, COALESCE(reply_to,''), created_at
 		FROM wi_comments WHERE work_item_id=?1 ORDER BY seq`, wiID)

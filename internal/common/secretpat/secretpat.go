@@ -1,4 +1,3 @@
-// Package secretpat is the one secret-shape scanner; aihub runs it before a message is stored (CORE-422).
 package secretpat
 
 import "regexp"
@@ -8,7 +7,7 @@ type Pattern struct {
 	Re   *regexp.Regexp
 }
 
-// Patterns is in scan order.
+// In scan order.
 var Patterns = []Pattern{
 	{"polyforge_key", regexp.MustCompile(`pf_k1_[A-Za-z0-9]{16,}`)},
 	{"polyforge_short_key", regexp.MustCompile(`\bkey_[A-Za-z0-9]{12}`)},
@@ -22,7 +21,6 @@ var Patterns = []Pattern{
 	{"hex64", regexp.MustCompile(`\b[0-9a-fA-F]{64}\b`)},
 }
 
-// Scan answers the first matching pattern's name.
 func Scan(text string) (string, bool) {
 	for _, p := range Patterns {
 		if p.Re.MatchString(text) {
@@ -32,9 +30,7 @@ func Scan(text string) (string, bool) {
 	return "", false
 }
 
-// masks are the shapes Mask replaces beside Patterns: a URL's userinfo, an
-// assignment whose name says it holds a credential, and the --password flag.
-// Over-masking costs only fidelity, under-masking leaks, so the values are greedy.
+// Greedy on purpose: over-masking costs only fidelity, under-masking leaks.
 var masks = []struct {
 	re   *regexp.Regexp
 	repl string
@@ -44,7 +40,6 @@ var masks = []struct {
 	{regexp.MustCompile(`(?i)(--password\s+)\S+`), "${1}***"},
 }
 
-// Mask answers text with every credential-shaped substring replaced.
 func Mask(text string) string {
 	for _, m := range masks {
 		text = m.re.ReplaceAllString(text, m.repl)

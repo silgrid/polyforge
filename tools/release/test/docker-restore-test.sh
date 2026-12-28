@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# docker-restore's comparison with the Docker baseline, against a fake docker. Needs no release config, key or real Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KIT=$(cd -- "$HERE/.." && pwd -P)
@@ -58,7 +57,7 @@ reset_state() {
 }
 
 pass=0 fail=0
-run_case() {   # run_case NAME EXPECT MUTATE...
+run_case() {
   local name=$1 want=$2 mutate=$3
   local W=$T/$name/w L=$T/$name/l rc
   mkdir -p "$W" "$L"
@@ -77,7 +76,7 @@ run_case() {   # run_case NAME EXPECT MUTATE...
     sed 's/^/    /' "$L/restore.log"
   fi
 }
-restart() {   # restart NAME: change one running container's StartedAt
+restart() {
   local name=$1 tmp=$T/state/running.tmp
   awk -v n="$name" '$1 == n { $3 = "2026-12-02T00:00:00Z" } { print }' "$T/state/running" > "$tmp" && mv "$tmp" "$T/state/running"
 }

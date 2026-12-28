@@ -7,9 +7,8 @@
 #   --product-root  default this checkout's apps/; --client-out  default ROOT/desktop/out
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
-# Before this script's first command: NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
+# NODE_ENV=production in the caller's session makes npm ci leave out devDependencies.
 unset NODE_ENV
-# The repository's umask, whatever the caller's. What must stay private is made 0700 explicitly, not by the umask.
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 # shellcheck source=lib/common.sh
@@ -34,7 +33,7 @@ install -d -m 0700 "$work" || die "建不了 $work"
 report=$work/report.txt
 fails=0
 lines=()
-item() {   # item N NAME CMD...: one check, its output in WORK/N.log
+item() {
   local n=$1 name=$2 log=$work/$1.log
   shift 2
   if "$@" > "$log" 2>&1; then lines+=("PASS  $n $name"); else lines+=("FAIL  $n $name（$log）"); fails=$((fails + 1)); fi

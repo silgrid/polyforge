@@ -1,8 +1,5 @@
 package server
 
-// Every signed request carries the Bearer key too, and its user must be the machine's
-// operator.
-
 import (
 	"bytes"
 	"crypto/ed25519"
@@ -27,38 +24,32 @@ type machineAuth struct {
 
 type machineHandler func(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error
 
-// replayLane is the signed-route class whose anti-replay bucket records a request.
-// With one bucket per machine, traffic another member induces (answers to its
-// queries, the inbox wakes they cause) could fill the quota the heartbeat needs, and
-// so push a holder stale. The duplicate check loses nothing: a signature covers its
-// method and path, and every path belongs to exactly one lane.
+// With one bucket per machine, traffic another member induces could fill the quota the heartbeat needs and push a holder
+// stale.
 type replayLane string
 
 const (
-	laneHeartbeat     replayLane = "heartbeat"      // POST /machines/heartbeat
-	laneInbox         replayLane = "inbox"          // GET /machines/inbox
-	laneAnswer        replayLane = "answer"         // POST /queries/{qid}/answer
-	laneQuery         replayLane = "query"          // POST /work-items/{id}/progress-query, /artifact-query
-	laneAttrs         replayLane = "attrs"          // PATCH /work-items/{id}/attrs
-	laneCreate        replayLane = "create"         // POST /work-items carrying the station's source stamp
-	laneNotes         replayLane = "notes"          // POST /work-items/{id}/notes, /notes/{nid}/mark
-	laneFollowups     replayLane = "followups"      // POST /work-items/{id}/followups
-	laneRunSummary    replayLane = "run-summary"    // PUT /work-items/{id}/run-summary
-	laneAnalysisFacts replayLane = "analysis-facts" // PUT /work-items/{id}/analysis-facts
-	laneAgents        replayLane = "agents"         // PUT /machines/agents
-	laneMail          replayLane = "mail"           // POST /agent-messages, an agent's /agent-conversations/{id}/done
-	laneReceipts      replayLane = "receipts"       // POST /machines/messages/received
-	// Both lease lanes are scoped by work item too, so one ticket's polls never
-	// refuse another ticket or its holder.
-	laneLeasePoll   replayLane = "lease-poll"   // POST /leases/{kind}/acquire
-	laneLeaseManage replayLane = "lease-manage" // POST /leases/{kind}/renew|release, GET /leases/requests/{rid}
+	laneHeartbeat     replayLane = "heartbeat"
+	laneInbox         replayLane = "inbox"
+	laneAnswer        replayLane = "answer"
+	laneQuery         replayLane = "query"
+	laneAttrs         replayLane = "attrs"
+	laneCreate        replayLane = "create"
+	laneNotes         replayLane = "notes"
+	laneFollowups     replayLane = "followups"
+	laneRunSummary    replayLane = "run-summary"
+	laneAnalysisFacts replayLane = "analysis-facts"
+	laneAgents        replayLane = "agents"
+	laneMail          replayLane = "mail"
+	laneReceipts      replayLane = "receipts"
+	laneLeasePoll     replayLane = "lease-poll"
+	laneLeaseManage   replayLane = "lease-manage"
 )
 
 func replayBucket(machineID string, lane replayLane) string {
 	return machineID + "\n" + string(lane)
 }
 
-// replayBucketScoped gives a non-empty scope its own quota.
 func replayBucketScoped(machineID string, lane replayLane, scope string) string {
 	if scope == "" {
 		return replayBucket(machineID, lane)
@@ -66,17 +57,12 @@ func replayBucketScoped(machineID string, lane replayLane, scope string) string 
 	return machineID + "\n" + string(lane) + "\n" + scope
 }
 
-// replayScope names a request's bucket scope.
 type replayScope func(*http.Request, []byte) string
 
-// signedMachine authenticates the Bearer key, verifies the machine signature and
-// that the caller is the machine's operator, and records the signature in lane.
 func (s *Server) signedMachine(lane replayLane, next machineHandler) http.HandlerFunc {
 	return s.signedMachineScoped(lane, nil, next)
 }
 
-// signedMachineScoped reads the bucket's scope from the verified bytes; nil keeps
-// the machine-wide bucket.
 func (s *Server) signedMachineScoped(lane replayLane, scope replayScope, next machineHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		idn, err := s.authenticate(r)
@@ -129,8 +115,8 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	if !machinesign.Verify(ed25519.PublicKey(pub), time.Now(), r.Method, r.URL.Path, body, ts, machineID, nonce, sig, nil) {
 		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "machine signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
-	// Before the replay check: a caller that does not speak for the machine gets
-	// AUTH-403 even when replaying that machine's signature.
+	// Before the replay check: a caller that does not speak for the machine gets AUTH-403 even when replaying that
+	// machine's signature.
 	if operatorID == "" || idn.UserID != operatorID {
 		return machineAuth{}, core.Fail(api.ErrAuthForbidden, "", "the Bearer user does not speak for machine %s", machineID)
 	}
@@ -144,8 +130,6 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	return machineAuth{MachineID: machineID, OperatorID: operatorID}, nil
 }
 
-// replayVerdict: a replay is AUTH-401; a machine over its lane's quota is CORE-429,
-// and only that lane is refused until its own entries expire.
 func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLane, replayDetail string) error {
 	switch v {
 	case machinesign.ReplayDuplicate:
@@ -159,9 +143,6 @@ func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLan
 	return nil
 }
 
-// heartbeatProof verifies a beat against the key the body presents (a first
-// registration, a first bind, a claim), else the row's bound key.
-//
 // The replay cache is in memory, so an aihub restart reopens one ±300 s window.
 func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHeartbeat, idn *identity) (core.HeartbeatProof, error) {
 	machineID := strings.TrimSpace(r.Header.Get(machinesign.HeaderMachineID))
@@ -202,9 +183,7 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "",
 			"machine heartbeat signature is missing, invalid, or out of the ±%d s window", machinesign.Window)
 	}
-	// The replay key is recorded at the accepted write, not here: a refused beat must
-	// not burn it, as the same signed bytes may be retried once the caller's
-	// eligibility is fixed.
+	// The replay key is recorded at the accepted write, not here: the same signed bytes may be retried.
 	return core.HeartbeatProof{CallerID: idn.UserID, KeyB64: expected,
 		Commit: func() error {
 			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), nonce),

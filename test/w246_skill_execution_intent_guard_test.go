@@ -9,8 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Pi reads a skill's frontmatter as strict YAML and drops the whole skill on an error, such as an unquoted
-// description holding ": ", with only a warning. Agent Skills caps the description at 1024.
 func TestRoutingSkillFrontmatterParses(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(v1Root(t), "skills", "polyforge", "SKILL.md"))
 	if err != nil {

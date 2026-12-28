@@ -13,7 +13,6 @@ import (
 
 var fuNonce int
 
-// signedReport uses a fresh nonce, as the station's client does.
 func signedReport(t *testing.T, e *srvEnv, wi, machine string, priv ed25519.PrivateKey, req api.FollowupAdd) (int, []byte) {
 	t.Helper()
 	fuNonce++

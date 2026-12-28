@@ -68,8 +68,6 @@ test('canonical source and destination identify each edge, including type import
     /relative\tpackages\/hub\/src\/x\.ts\tpackages\/identity\/src\/index\.ts/]) assert.match(rows, issue);
   assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
   assert.doesNotMatch(rows, /relative.*ui\/src\/session/);
-  // Only an application's production code (src) owes the no-other-app rule; a
-  // test harness or build script boots the apps it tests.
   assert.doesNotMatch(rows, /app\tapps\/b\/(test|build)/);
 });
 

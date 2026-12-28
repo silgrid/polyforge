@@ -43,7 +43,7 @@ certs() {
   local s=$WORK/secrets
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$s/ca.key" -out "$WORK/ca/ca.crt" -days 30 \
     -subj '/CN=pf286 S0 test CA' -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null
-  sign() { # name key crt san
+  sign() {
     openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$2" -out "$s/$1.csr" -subj "/CN=$1" 2>/dev/null
     printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$4" >"$s/$1.ext"
     openssl x509 -req -in "$s/$1.csr" -CA "$WORK/ca/ca.crt" -CAkey "$s/ca.key" -set_serial "0x$(openssl rand -hex 8)" \

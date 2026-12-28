@@ -1,11 +1,6 @@
 package aihub
 
-// The database opens read-write so SQLite can recover a WAL a killed server left;
-// the check itself changes no row.
-//
-// Exit codes: 0 the store answered ok; 4 damaged (stderr names
-// aihub-integrity-failed); 1 anything else (no store, the lock held, a step or task
-// environment); 2 usage.
+// Read-write, so SQLite can recover a WAL a killed server left.
 
 import (
 	"context"
@@ -75,7 +70,6 @@ func checkMain(argv []string, stdout, stderr io.Writer) int {
 
 var errIntegrity = errors.New("aihub-integrity-failed")
 
-// The caller holds service.lock until this connection closes.
 func checkIntegrity(ctx context.Context, path string) error {
 	lines, err := quickCheck(ctx, path)
 	if err != nil {
@@ -132,7 +126,7 @@ func damaged(err error) bool {
 		return false
 	}
 	switch se.Code() & 0xff {
-	case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
+	case 11, 26:
 		return true
 	}
 	return false

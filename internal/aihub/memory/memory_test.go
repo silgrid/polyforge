@@ -61,7 +61,6 @@ func TestFtsRoundTrip(t *testing.T) {
 	}
 	hits, err = e.store.SearchMode(MatchAll, nil, "中", "", "", nil, 10, nil)
 	if err != nil || len(hits) != 0 {
-		// no CJK content yet
 		t.Fatalf("short token on empty: %v %+v", err, hits)
 	}
 	e.create(t, "中文检索必须覆盖两字词。")
@@ -265,8 +264,6 @@ func TestSearchFillsLimitPastFilteredCandidates(t *testing.T) {
 	}
 }
 
-// The second writer is the host that claimed the work item again after its first
-// host was lost.
 func TestIdempotentStepMemoryAcrossHosts(t *testing.T) {
 	e := newEnv(t)
 	wi, _, err := core.NewWIManager(e.db).CreateIdempotent(core.CreateRequest{Project: "alpha", Goal: "wrap me", Reporter: e.user})

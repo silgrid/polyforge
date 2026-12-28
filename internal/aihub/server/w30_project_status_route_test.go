@@ -44,7 +44,6 @@ func w30RouteEnv(t *testing.T) (*srvEnv, map[string]w30RouteUser) {
 		}
 		users[name] = w30RouteUser{id: u.ID, role: role, key: issued.Plain}
 	}
-	// The same maintainer, through a key that only reaches "elsewhere".
 	scoped, err := e.admin.CreateAPIKey(users["w30-maintainer"].id, "scoped", elsewhereID)
 	if err != nil {
 		t.Fatalf("scoped key: %v", err)
@@ -81,8 +80,6 @@ func TestProjectDeactivateRouteAuthz(t *testing.T) {
 			if w.who != "admin" {
 				key = users[w.who].key
 			}
-			// Reset to the door's entry state, so one caller's success cannot answer for
-			// the next.
 			if door == "deactivate" {
 				e.do(t, "POST", "/api/v1/projects/w30/deactivate", e.key, nil, nil)
 				e.do(t, "POST", "/api/v1/projects/w30/restore", e.key, nil, nil)

@@ -1,7 +1,5 @@
 package test
 
-// The verification bar reaches the checks a merge could skip.
-
 import (
 	"os"
 	"path/filepath"
@@ -10,7 +8,6 @@ import (
 	"testing"
 )
 
-// confGlob is the scope engine's shell-case glob: * crosses /.
 func confGlob(glob string) *regexp.Regexp {
 	return regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(glob), `\*`, ".*") + "$")
 }
@@ -66,8 +63,6 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	}
 }
 
-// The image must hold the chromium of the lock's playwright-core, or the affected-specs
-// command is red there.
 func TestVerifyImageShipsThePageSpecsBrowser(t *testing.T) {
 	root := v1Root(t)
 	lock, err := os.ReadFile(filepath.Join(root, "package-lock.json"))

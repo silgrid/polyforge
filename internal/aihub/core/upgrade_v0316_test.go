@@ -20,8 +20,6 @@ func v0316Fixture(t *testing.T) *sql.DB {
 	return raw
 }
 
-// v0316Notes answers every note as "id state reason by at basis followup ms wi"; the
-// conclusion columns read empty once they are gone.
 func v0316Notes(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	concl := "'','','','','','',''"

@@ -228,7 +228,6 @@ func TestMessagingListKeepsTheAdminWideListing(t *testing.T) {
 	if len(adminList[0].Members) != 2 {
 		t.Fatalf("admin row lost its member ids: %+v", adminList[0])
 	}
-	// No admin-specific branch in the enrichment.
 	if len(adminList[0].MemberNames) != 2 ||
 		adminList[0].MemberNames[u2.ID] != "member-u2" ||
 		adminList[0].MemberNames[u3.ID] != "member-u3" {
@@ -271,7 +270,6 @@ func TestMessagingMemberNamesMatchMembersExactly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// display_name is NOT NULL, but an empty string is legitimate data.
 	if _, err := env.DB.Exec(`UPDATE users SET display_name='' WHERE id=?1`, u2.ID); err != nil {
 		t.Fatal(err)
 	}

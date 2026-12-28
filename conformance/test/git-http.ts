@@ -46,7 +46,6 @@ export async function startGitHTTP(t: TestContext, root: string): Promise<string
       REMOTE_USER: user,
       CONTENT_TYPE: req.headers['content-type'] ?? '',
     };
-    // A body-less GET has zero length; a chunked body has unknown length.
     const cl = req.headers['content-length'];
     if (cl !== undefined) env.CONTENT_LENGTH = cl;
     else if (req.headers['transfer-encoding'] === undefined) env.CONTENT_LENGTH = '0';

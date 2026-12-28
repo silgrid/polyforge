@@ -59,7 +59,6 @@ import com.journeyapps.barcodescanner.DefaultDecoderFactory
 
 private enum class CameraState { ASK, GRANTED, DENIED, DENIED_FOREVER, NO_CAMERA, FAILED }
 
-/** The camera is asked for only here; without it 「从图片识别」 and 「手动填写」 remain. */
 @Composable
 fun ScanScreen(m: UiModel, a: Actions) {
     val ctx = LocalContext.current
@@ -166,7 +165,6 @@ private fun Scanner(onText: (String) -> Unit, onError: () -> Unit) {
         var last: String? = null
         val callback = BarcodeCallback { result ->
             val text = result.text ?: return@BarcodeCallback
-            // Decoding goes on after a code that pairs nothing; the same code held in view counts once.
             if (text == last) return@BarcodeCallback
             last = text
             onText(text)

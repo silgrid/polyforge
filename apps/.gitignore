@@ -1,4 +1,3 @@
-# Build, install and test output of the apps; none of it is tracked.
 node_modules/
 .cache/
 test-results/

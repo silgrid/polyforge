@@ -1,8 +1,5 @@
 package core
 
-// The server handler checks too, but a deactivation can commit between that
-// check and the create's transaction.
-
 import (
 	"encoding/json"
 	"errors"

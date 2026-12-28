@@ -70,7 +70,6 @@ func checkLiveRound(t *testing.T, dir, step string, round int) {
 	}
 }
 
-// Pi reopens a transcript by session id. A retry advances the round, not the session.
 func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 	t.Helper()
 	spawns := recoverySpawns(t, dir, 3, 60*time.Second)
@@ -83,7 +82,6 @@ func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 	if len(run) != 1 || run[0].Status != "done" || run[0].Session != "" || handoffs[0].Session == handoffs[1].Session {
 		t.Fatalf("expected completed run and distinct fix/review sessions: %+v %+v", run, handoffs)
 	}
-	// Each decision also consumes one CAS round.
 	round := 0
 	for i, step := range []string{"fix", interrupted, "review"} {
 		round++

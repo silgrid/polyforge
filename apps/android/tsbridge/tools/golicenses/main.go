@@ -1,9 +1,3 @@
-// Command golicenses lists the Go modules linked into the tsbridge AAR with their license texts. `go list -deps` names the
-// packages built for the target; the Go standard library and golang.org/x/mobile are added (gomobile's bind runtime is
-// linked in but not imported). A module without a license file, or with a license it cannot name, fails the run: the list
-// must be complete.
-//
-//	go run ./tools/golicenses -goos android -goarch arm64 -tags ts_omit_logtail . > licenses-go.json
 package main
 
 import (
@@ -38,7 +32,7 @@ type pkg struct {
 type Entry struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
-	License string `json:"license"` // SPDX id
+	License string `json:"license"`
 	URL     string `json:"url,omitempty"`
 	Files   []File `json:"files"`
 }
@@ -157,7 +151,6 @@ func entry(name, version, dir, url string) Entry {
 	return e
 }
 
-// spdx goes by a text's well-known wording ("" = not a license this tool knows).
 func spdx(t string) string {
 	n := strings.Join(strings.Fields(t), " ")
 	switch {

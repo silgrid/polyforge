@@ -14,15 +14,10 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// Entry is the memories row as served. ContentSHA and ContentLen describe the
-// stored document. The daemon stamps the writer; it is nil on rows from before
-// those columns or from callers that send none, and never in the document.
 type Entry struct {
-	ID          string `json:"id"`
-	ProjectID   string `json:"project_id"`
-	OwnerUserID string `json:"owner_user_id"`
-	// OwnerDisplayName is joined live, so a rename shows on the next read. No
-	// users row is ever deleted, so the join always finds one.
+	ID               string          `json:"id"`
+	ProjectID        string          `json:"project_id"`
+	OwnerUserID      string          `json:"owner_user_id"`
 	OwnerDisplayName string          `json:"owner_display_name"`
 	WorkItemID       *string         `json:"work_item_id"`
 	Type             string          `json:"type"`
@@ -42,7 +37,6 @@ type Entry struct {
 type Store struct {
 	db *core.DB
 
-	// now is the clock the freshness term ages entries against; tests pin it.
 	now func() time.Time
 }
 
@@ -64,13 +58,10 @@ type CreateRequest struct {
 	WriterDetails  *json.RawMessage `json:"writer_details"`
 }
 
-// writerKinds: a session's pf remember and a step's pf step remember.
 var writerKinds = map[string]bool{"session": true, "step": true}
 
-// maxWriterDetailsBytes: the daemon sends a handful of small fields.
 const maxWriterDetailsBytes = 4096
 
-// checkWriter: details need a kind and must be a bounded JSON object.
 func checkWriter(kind *string, details *json.RawMessage) error {
 	k := ""
 	if kind != nil {
@@ -97,7 +88,6 @@ func checkWriter(kind *string, details *json.RawMessage) error {
 	return nil
 }
 
-// Create writes the row and its FTS row in one transaction.
 func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 	if strings.TrimSpace(req.Content) == "" {
 		return nil, errf(api.ErrMemBadInput, "", "content required")
@@ -121,10 +111,6 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 		}
 		return nil, err
 	}
-	// Same key + owner + project returns the original. A step memory is owned by
-	// the operator of the host that holds its work item, so one of the same work
-	// item replays for any owner: the host that claims it again after the first
-	// was lost.
 	if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
 		var existing, proj, own string
 		var kind, wi sql.NullString
@@ -143,8 +129,6 @@ func (s *Store) Create(req CreateRequest, owner string) (*Entry, error) {
 			return nil, qerr
 		}
 	}
-	// A client frontmatter block seeds nothing: one carrying an id is refused,
-	// any other is dropped whole.
 	var body string
 	if block, rest, ok := splitFrontmatter(req.Content); ok {
 		raw, err := parseFrontmatterBlock(block)
@@ -245,7 +229,6 @@ func (s *Store) Content(memID string) ([]byte, error) {
 	return []byte(doc), nil
 }
 
-// load reads one row. One without content does not exist for serving.
 func (s *Store) load(memID string) (*Entry, error) {
 	var e Entry
 	var wi, title, writerKind, writerDetails sql.NullString
@@ -287,13 +270,6 @@ func (s *Store) load(memID string) (*Entry, error) {
 	return &e, nil
 }
 
-// SearchMode is the one entry of search; match is MatchAll (or "") or MatchAny.
-// MatchAll ANDs q's tokens: FTS5 trigram for ≥3-rune tokens, a substring check
-// for shorter ones, which a trigram index cannot answer and which are common in
-// CJK. memType is an exact type or an "X.*" prefix. projects narrows the
-// candidates INSIDE the SQL, so unreadable matches cost no load: nil = every
-// project, an empty non-nil set = nothing readable. allowed still enforces the
-// visibility tiers.
 func (s *Store) SearchMode(match string, projects []string, q, memType, writerKind string, tags []string, limit int, allowed func(*Entry) bool) ([]Entry, error) {
 	switch match {
 	case "", MatchAll, MatchAny:
@@ -330,29 +306,23 @@ func (s *Store) SearchMode(match string, projects []string, q, memType, writerKi
 }
 
 type searchFilter struct {
-	projects   []string // nil = all, empty = none
+	projects   []string
 	memType    string
-	writerKind string // "" = no filter
+	writerKind string
 	tags       []string
 	limit      int
 	allowed    func(*Entry) bool
-	now        time.Time // what the freshness term ages entries against
+	now        time.Time
 }
 
-// collect answers the filtered hits. match is the FTS5 MATCH expression ("" =
-// scan every active body); every short token must appear as a substring of the
-// body. maxCands > 0 bounds the FTS candidates to one ranked window; 0 pages
-// until the limit is filled or the matches run out.
 func (s *Store) collect(match string, short []string, maxCands int, f searchFilter) ([]Entry, error) {
 	memType, tags, limit, allowed := f.memType, f.tags, f.limit, f.allowed
 	out := []Entry{}
 	if f.projects != nil && len(f.projects) == 0 {
 		return out, nil
 	}
-	// A write between two FTS pages can shift ranks, so an entry may come up on
-	// two pages: it is answered once.
+	// A write between two FTS pages can shift ranks, so an entry may come up on two pages.
 	seen := map[string]bool{}
-	// take filters one candidate batch into out; true once out is full.
 	take := func(cands []candRow) bool {
 		for _, c := range cands {
 			if seen[c.id] {
@@ -408,8 +378,7 @@ func (s *Store) collect(match string, short []string, maxCands int, f searchFilt
 		take(cands)
 		return out, nil
 	}
-	// The filters run after the MATCH, so one fixed window could silently answer
-	// fewer than limit hits while more exist: page until limit survive.
+	// The filters run after the MATCH: one fixed window could silently answer fewer than limit hits while more exist.
 	batch := limit * 4
 	for offset := 0; ; offset += batch {
 		cands, err := s.ftsPage(match, f.projects, f.now, batch, offset)
@@ -422,24 +391,16 @@ func (s *Store) collect(match string, short []string, maxCands int, f searchFilt
 	}
 }
 
-// ftsPage reads one page of FTS candidates in freshness-weighted rank order.
-// projects narrows inside the ranked statement, so a caller's unreadable matches
-// never enter the list.
-//
-// It costs two statements whatever the number of matches: the ranked one, which
-// never reads a stored document, and one for the page's bodies. The order needs
-// every match's rank and age, so scoring and the page cut happen in Go.
+// The ranked statement never reads a stored document; the second fetches the page's bodies.
 func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, offset int) ([]candRow, error) {
-	// The MATCH must name the table, not its alias: SQLite resolves it to the
-	// aliased one.
+	// The MATCH must name the table, not its alias: SQLite resolves it to the aliased one.
 	clause, pargs := sqlProjectSet(projects, 2)
 	rows, err := s.db.Query(`SELECT f.rowid, f.rank, m.id, m.type, m.title, m.updated_at
 		FROM memory_fts f JOIN memories m ON m.id = f.mem_id
 		WHERE memory_fts MATCH ?1 AND m.status='active'`+clause,
 		append([]any{match}, pargs...)...)
 	if err != nil {
-		// A typed refusal, never a degrade to a full scan: answering every
-		// memory for a query FTS could not parse is a leak.
+		// Never a degrade to a full scan: answering every memory for a query FTS could not parse is a leak.
 		return nil, errf(api.ErrMemUnavailable, "", "fts: %v", err)
 	}
 	var all []scoredCand
@@ -475,9 +436,6 @@ func (s *Store) ftsPage(match string, projects []string, now time.Time, limit, o
 	if err != nil {
 		return nil, err
 	}
-	// An entry redacted since the ranked statement keeps its slot with an empty
-	// body, as the page length tells collect the matches ran out; collect's
-	// status check drops it.
 	out := make([]candRow, len(all))
 	for i, c := range all {
 		out[i] = candRow{c.id, bodies[c.rowid]}
@@ -503,9 +461,6 @@ func (s *Store) ftsBodies(keys []int64) (map[int64]string, error) {
 	return out, rows.Err()
 }
 
-// sqlProjectSet renders the readable-project narrowing as an AND clause whose ?N
-// placeholders start at firstArg; nil answers none (every project), the empty
-// set a constant false.
 func sqlProjectSet(projects []string, firstArg int) (string, []any) {
 	if projects == nil {
 		return "", nil
@@ -530,21 +485,17 @@ func rowidList(keys []int64) string {
 	return strings.Join(parts, ",")
 }
 
-// scoredCand is one candidate; a lower score is better.
 type scoredCand struct {
 	candRow
 	rowid   int64
 	typ     string
-	title   string    // "" when NULL
-	updated time.Time // zero when unparseable
+	title   string
+	updated time.Time
 	score   float64
-	// anchor and revRank place a module map's revisions (rankRevisions); any
-	// other candidate has anchor = score and revRank 0.
 	anchor  float64
 	revRank int
 }
 
-// sortScored keeps a module map's revisions together at the current one's place.
 // updated_at compares as instants: whole-second and fractional stamps both occur.
 func sortScored(all []scoredCand) {
 	rankRevisions(all)
@@ -566,8 +517,6 @@ func sortScored(all []scoredCand) {
 	})
 }
 
-// typeMatches: "X.*" is a prefix match on "X.", so the bare type X does not
-// match; any other value is exact. There is no list of known types.
 func typeMatches(entryType, memType string) bool {
 	if memType == "" {
 		return true
@@ -580,8 +529,6 @@ func typeMatches(entryType, memType string) bool {
 
 type candRow struct{ id, body string }
 
-// scanBodies returns every active entry's body for the short-token path,
-// freshest first; projects nil = every project.
 func (s *Store) scanBodies(projects []string, now time.Time) ([]candRow, error) {
 	clause, pargs := sqlProjectSet(projects, 1)
 	rows, err := s.db.Query(`SELECT f.mem_id, f.body, m.updated_at, m.type, m.title FROM memories m
@@ -614,8 +561,7 @@ func (s *Store) scanBodies(projects []string, now time.Time) ([]candRow, error) 
 
 func ftsQuery(tokens []string) string { return ftsJoin(tokens, " AND ") }
 
-// ftsJoin makes every token an FTS5 string literal, so operator characters such
-// as - : * ( ) never reach the FTS5 parser.
+// Every token becomes an FTS5 string literal, so operator characters such as - : * ( ) never reach the FTS5 parser.
 func ftsJoin(tokens []string, op string) string {
 	parts := make([]string, len(tokens))
 	for i, p := range tokens {
@@ -637,8 +583,6 @@ func containsAll(have, want []string) bool {
 	return true
 }
 
-// Redact soft-deletes: the stored document stays in the row and is never served
-// again.
 func (s *Store) Redact(memID string) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -665,10 +609,9 @@ func (s *Store) Redact(memID string) error {
 	return tx.Commit()
 }
 
-// authorityRel fills the authority_path column, which is required and never read.
+// Fills the authority_path column, which is required and never read.
 func authorityRel(projectID, memID string) string { return "memory/" + projectID + "/" + memID }
 
-// ftsReplace deletes, then inserts: a mem_id has at most one FTS row.
 func ftsReplace(tx *sql.Tx, memID, body string) error {
 	if _, err := tx.Exec(`DELETE FROM memory_fts WHERE mem_id=?1`, memID); err != nil {
 		return err

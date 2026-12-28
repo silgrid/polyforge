@@ -66,14 +66,12 @@ beta 失败退回 alpha，超过两次停票。
 	}
 }
 
-// Helpers of the scripted steps: write to a member's fixed address, wait for a letter in one's own box.
 const wokenShell = `mail() { to=$(sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p' "$MEMBERS"); pf msg send --to "agent:$to@localhost" --text "$2" --about-wi "$PF_WI_ID"; }
 got() { for i in $(seq 1 600); do pf --json msg inbox --agent | grep -q "$1" && return; sleep 0.1; done; return 1; }
 hang() { touch "artifacts/$1"; while true; do sleep 1; done; }
 commit() { cd repos/demo-src && echo "$1" >> work.txt && git add -A && git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q -m "$1"; }
 `
 
-// wokenPlan scripts each step's processes in order, one command list per process.
 func wokenPlan(t *testing.T, d *v1Daemon, wi string, alpha, beta [][]string) {
 	t.Helper()
 	turns := func(id string, runs [][]string) (out []map[string]any) {
@@ -131,7 +129,6 @@ func wokenReads(t *testing.T, d *v1Daemon, session, text string) (n int) {
 	return n
 }
 
-// The later dispatch must go on in the woken step's session instead of opening a second one.
 func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wokenLane(t, inst)
@@ -181,8 +178,6 @@ func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 	}
 }
 
-// Only the first ticket has a letter its beta has not received: that letter alone may wake a step, in the session it had. Each
-// butler hears of its own interrupted member once, and the current step waits for --resume.
 func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wokenLane(t, inst)
@@ -203,7 +198,6 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 				{`hang alpha-resumed`},
 			},
 			[][]string{
-				// The letter reaches the model when this command ends its turn; the next command never ends one.
 				{`until grep '"type":"message_queued"' logs/fakepi.jsonl | grep -q LETTER_ONE; do sleep 0.1; done`, `hang beta-busy`},
 				{`hang beta-back`},
 			})
@@ -243,7 +237,6 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 	}
 	d2 := restartSameDaemon(t, d, "woken-restart.log")
 
-	// told lists when a ticket's butler was woken with all these event fields.
 	told := func(wi string, fields ...string) (at []time.Time) {
 		for _, row := range butlerJournal(t, d2) {
 			text, _ := row["text"].(string)
@@ -270,7 +263,6 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 		t.Fatalf("beta must keep its address and session: %+v, was %+v", after, before[pending])
 	}
 	for _, wi := range wis {
-		// The fake ticket butler answers run.recovered with --resume; nothing may start alpha before that.
 		waitUntil(t, 60*time.Second, wi+": alpha resumed", func() bool { return wokenArtifact(dirs[wi], "alpha-resumed") })
 		var steps []lifecycleEntry
 		for _, entry := range lifecycleLedger(t, dirs[wi]) {

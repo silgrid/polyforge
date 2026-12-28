@@ -28,8 +28,6 @@ func sqlFrozenVersionRegexes(text string) []string {
 	}
 }
 
-// deploy.sh (standalone on the server), the release kit and the migrate executor must
-// carry the one retired v2.x regex literally.
 func TestSQLFrozenRetiredRegexIsSameEverywhere(t *testing.T) {
 	root := v1Root(t)
 	files := []string{".polyforge/deploy.sh", "tools/release/lib/aihub-build.sh", "internal/aihub/migrate.go"}

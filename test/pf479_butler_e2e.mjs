@@ -1,11 +1,8 @@
-// Scripted model for the Pi and Claude wire fixtures. Only the station can issue a butler identity.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
-// Pi asks for the effort catalog when the project selects a model. The plan driver speaks the step protocol: forward every step
-// frame and answer that catalog query.
 if (process.env.PF_STEP) {
   const step = spawn(process.argv[2], process.argv.slice(3), { stdio: ['pipe', 'inherit', 'inherit'] });
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => step.kill(signal));
@@ -71,7 +68,6 @@ export function createBrain({ sessionId: session, harness }) {
       const { hub, project, events } = JSON.parse(line);
       record('prompt', { hub, project, events, text });
       if (exists('filing')) {
-        // Keep the commands inside this real turn, without exporting its station token.
         for (let i = 0; !exists('stop'); i++) {
           while (!exists('request' + i) && !exists('stop')) wait();
           if (exists('stop')) break;

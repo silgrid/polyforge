@@ -16,7 +16,6 @@ smoke_suite=e2e/smoke-core.mjs
 smoke_suite=e2e/smoke-jobs.mjs
 `
 
-// e2e/all.mjs is the runner's target, no suite; what the smoke suites carry matches nothing.
 func w260SelNpmFiles() map[string]string {
 	return map[string]string{
 		"package.json": "" +

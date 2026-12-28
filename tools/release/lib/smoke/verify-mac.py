@@ -10,7 +10,6 @@ import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile,
 import sys
 
 
-# client build checks (the app's out/ and package.json), also run alone by --static before the freeze
 def client_build_checks(out_dir, package_json):
     """The feature needles of the client build. Returns (passed lines, failures): every check runs, so one run lists
     every stale or missing marker."""
@@ -23,7 +22,6 @@ def client_build_checks(out_dir, package_json):
     need(pkg.get('name') == 'polyforge-client' and 'productName' not in pkg,
          f'package.json name polyforge-client, no productName: {pkg.get("name")} {pkg.get("productName")}')
     main = open(f'{out_dir}/main/index.js', encoding='utf8').read()
-    # 检查更新… reads the channel's signed mac envelope (dev key built in) and compares Resources/release.json.
     for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', 'mac/manifest.json', 'dev-1a312310322d2bf5',
                    'release.json', 'launcher:force-quit'):
         need(needle in main, f'main has {needle!r}')
@@ -34,8 +32,7 @@ def client_build_checks(out_dir, package_json):
         need(gone not in main, f'main has no {gone!r}')
     for needle in ('BaseWindow(', 'WebContentsView('):
         need(needle in main, f'main has {needle!r}')
-    # No app window is a BrowserWindow. The word may appear in two places only: 「打开原图」, a page's blob image opened
-    # scriptless (javascript: false, lockImageWindow on did-create-window), and openPreview, a host's own pages.
+    # The word may appear in two places only: 「打开原图」 (a blob image opened scriptless) and openPreview.
     preview = re.search(r'\nfunction openPreview\(.*?\n\}\n', main, re.S)
     in_preview = re.findall(r'new (?:[\w$]+\.)?BrowserWindow\(', preview.group(0) if preview else '')
     need(main.count('BrowserWindow') == main.count('overrideBrowserWindowOptions') + len(in_preview) and
@@ -44,21 +41,19 @@ def client_build_checks(out_dir, package_json):
     if 'overrideBrowserWindowOptions' in main:
         for needle in ('javascript: false', 'lockImageWindow', 'did-create-window'):
             need(needle in main, f'image window: main has {needle!r}')
-    # The traffic lights are centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
     row = re.search(r'TRAFFIC_LIGHT_ROW_HEIGHT = (\d+);', main)
     button = re.search(r'const BUTTON = \{ width: (\d+), height: (\d+), gap: (\d+) \};', main)
     position = re.search(r'TRAFFIC_LIGHT_POSITION = \{ x: (\d+), y: \(TRAFFIC_LIGHT_ROW_HEIGHT - BUTTON\.height\) / 2 \}', main)
     lights = (int(position.group(1)), (int(row.group(1)) - int(button.group(2))) // 2) if row and button and position else None
     need(lights == (12, 16), f'traffic lights at (12, 16): {lights}')
     need('trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }' in main, 'main has trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }')
-    # Each host page's session allows the clipboard only; the launcher's dialogs open Tailscale's login site.
     for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]', 'tailscaleLoginHost = "login.tailscale.com"'):
         need(needle in main, f'main has {needle!r}')
     need('homePageUrl' not in main, 'main has no homePageUrl (removed with the old-channel banner, dev.27 IMGUPD)')
-    # Retired code must stay out. 签名清单 is not a marker: the shaMismatch error names the channel's signed manifest.
+    # 签名清单 is not a marker: the shaMismatch error names the channel's signed manifest.
     for gone in ('stageUpdate', 'update-config.json', 'kiri-deployment', '已恢复原镜像与卷'):
         need(gone not in main, f'main has no {gone!r}')
-    # The SSH installer: ssh2 in its own lazily loaded chunk, cpu-features external and both native requires inside try.
+    # ssh2 in its own lazily loaded chunk, cpu-features external and both native requires inside try.
     need('client-remote-install:' in main, "main has 'client-remote-install:'")
     chunks = [name for name in os.listdir(f'{out_dir}/main') if name.startswith('ssh-session-') and name.endswith('.js')]
     if need(len(chunks) == 1, f'one ssh-session-*.js chunk: {chunks}'):
@@ -82,13 +77,13 @@ if args[:1] == ['--static']:
 
 W, ZIP_NAME, VERSION = args[:3]
 name, bundle_id = 'Polyforge', 'dev.polyforge.client'
-APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
+APPS = f'{W}/source/apps'
 rel = f'{APPS}/desktop/release'
 client_version = json.load(open(f'{APPS}/desktop/package.json'))['version']
 zip_path = f'{rel}/{ZIP_NAME}'
 out = f'{W}/mac-verify'
-rcodesign = os.environ['RCODESIGN']  # mac.sh passes the kit's deps/ copy
-asar = f'{W}/source/node_modules/.bin/asar'  # the workspaces install hoists @electron/asar to the root
+rcodesign = os.environ['RCODESIGN']
+asar = f'{W}/source/node_modules/.bin/asar'
 assert not os.path.exists(out)
 subprocess.run(['unzip', '-q', zip_path, '-d', out], check=True)
 assert os.listdir(out) == [f'{name}.app'], os.listdir(out)
@@ -97,7 +92,7 @@ info = plistlib.load(open(f'{app}/Contents/Info.plist', 'rb'))
 assert info['CFBundleName'] == name and info['CFBundleExecutable'] == name, info
 assert info.get('CFBundleDisplayName', name) == name, info.get('CFBundleDisplayName')
 assert info['CFBundleIdentifier'] == bundle_id and info['CFBundleShortVersionString'] == client_version, info
-assert info['LSMinimumSystemVersion'] == '13.0', info['LSMinimumSystemVersion']  # electron-builder's default since the Kiri runtime (macOS 14) left the app
+assert info['LSMinimumSystemVersion'] == '13.0', info['LSMinimumSystemVersion']
 print(f'PASS one top-level {name}.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 release = json.load(open(f'{app}/Contents/Resources/release.json'))
@@ -119,7 +114,6 @@ ssh = open(f'{unpacked}/out/main/{chunks[0]}', encoding='utf8').read()
 print(f'PASS main: one BaseWindow with WebContentsViews (no BrowserWindow), traffic lights at {lights}, '
       'clipboard for the host page\'s own origin')
 print('PASS dev.25 in main: no Mac image switch (stageUpdate, update-config.json, kiri-deployment, 已恢复原镜像与卷 gone)')
-# No .node anywhere in the package: ssh2's native parts stay external.
 native = []
 for root, _, files in os.walk(app):
     native += [os.path.join(root, name) for name in files if name.endswith('.node')]
@@ -130,8 +124,7 @@ zipped = subprocess.run(['unzip', '-Z1', zip_path], capture_output=True, text=Tr
 assert not [name for name in zipped if name.endswith('.node')]
 print(f'PASS SSH install in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
       f'no .node file in the app, its asar or the ZIP ({len(zipped)} entries)')
-# Every entry must be readable by other users, a directory also enterable: a private umask when packaging would close them.
-# Links are left out (their mode is not a permission).
+# A private umask when packaging would close them to other users.
 closed = []
 with zipfile.ZipFile(zip_path) as archive:
     for item in archive.infolist():

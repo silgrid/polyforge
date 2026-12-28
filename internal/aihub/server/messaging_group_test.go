@@ -112,8 +112,7 @@ func TestGroupRoutes(t *testing.T) {
 	if code, raw := e.do(t, "POST", members, alice.key, add, &row); code != http.StatusOK || len(row.Members) != 4 || row.MemberNames[dave.id] != "rg-dave" {
 		t.Fatalf("creator add: %d %s", code, raw)
 	}
-	// The newcomer starts after the newest message: nothing unread, no history.
-	row = api.Conversation{} // unread is omitempty: decode into a fresh row
+	row = api.Conversation{}
 	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, dave.key, nil, &row); code != http.StatusOK || row.Unread != 0 || row.LastSeq != 0 {
 		t.Fatalf("newcomer row: %d %s", code, raw)
 	}
@@ -235,7 +234,6 @@ func TestChatRemoveMember(t *testing.T) {
 	written := send(carol, api.SendMessage{ConversationID: g.ID, Text: "from carol"}, http.StatusOK)
 	direct := send(alice, api.SendMessage{To: carol.id, Text: "direct"}, http.StatusOK)
 
-	// A step's nearest thing to a key, its ticket's session credential, is refused.
 	const stepCredential = "abababababababababababababababab"
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-step", pub, priv)

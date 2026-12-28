@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// Only the fixture input on stdin carries the temporary Hub key.
 const machineOperations = `
 import { readFileSync } from 'node:fs';
 import { AihubClient, AihubError, machinesList, machinesPrimary, whoami } from '@polyforge/hub';

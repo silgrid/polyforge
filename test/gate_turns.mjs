@@ -1,4 +1,3 @@
-// A scripted ticket butler for the gate fixtures. The guard never interprets verdicts, so it reads the accepted hand-off.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 

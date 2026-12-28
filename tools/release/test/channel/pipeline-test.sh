@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# The channel steps (stage, rehearse, publish-vm, prune-vm) end to end against a fake VM: a temp pf-channel root reached only through a
-# copy of vm/files/pf-channel-ssh, with fake ssh (sets SSH_ORIGINAL_COMMAND as sshd does; FAKE_SSH_DROP=<verb> loses that command, FAKE_STATUS=<jq filter> edits the status answers), rsync, curl and lsattr. Throwaway key and
-# mirror: no VM, no network. The bash -c snippets read their own $1.. at run time: single quotes are meant.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 KITDIR=$(cd -- "$HERE/../.." && pwd -P)
 T=$(mktemp -d)
 trap '[[ -n ${KEEP_T:-} ]] || rm -rf "$T"' EXIT
-# A config of its own: run by itself, the test never reads the operator's.
 printf 'PF_RELEASE_%s\n' DL_ORIGIN=https://dl.example.test SITE_ORIGIN=https://site.example.test VM_HOST=192.0.2.10 VM_PUB_USER=nobody \
   "PUBLIC_KEY=$KITDIR/../gate/release-public.pem" {SIGNING_KEY,DATA_DIR,MIRROR,STATE_DIR,SCRATCH,VM_PUB_KEY}="$T/none" > "$T/release.env"
 export PF_RELEASE_CONFIG=$T/release.env
@@ -71,11 +67,11 @@ openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
 openssl pkey -in "$T/test-private.pem" -pubout -out "$T/test-public.pem" 2> /dev/null
 export MIRROR=$T/mirror DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$T/test-private.pem DIST_PUBKEY=$T/test-public.pem
 export ENVELOPE_MJS=$LIB/envelope.mjs DRY=0 DIST_MAX_DISK_PCT=101
-MIRROR_ROOT=$MIRROR/root   # as common.sh derives it (the steps this test starts derive their own from MIRROR)
+MIRROR_ROOT=$MIRROR/root
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
 
-release() {   # release N [STEP...]: run the steps for version base-dev.N in W=$T/wN
+release() {
   local n=$1 step
   shift
   export VERSION=$base-dev.$n W=$T/w$n L=$T/w$n/logs
@@ -92,7 +88,7 @@ release() {   # release N [STEP...]: run the steps for version base-dev.N in W=$
   fi
   for step in "$@"; do bash "$LIB/steps/$step.sh" || return $?; done
 }
-in_w() {   # in_w N CMD...: CMD with the context of version base-dev.N
+in_w() {
   local n=$1
   shift
   VERSION=$base-dev.$n W=$T/w$n L=$T/w$n/logs "$@"
@@ -105,7 +101,6 @@ vm_pointer_version() { python3 -I -c 'import base64,json,sys; print(json.loads(b
 
 ok 'v1：stage → rehearse → publish-vm' release 1 stage rehearse publish-vm
 ok 'v1：mac 指针在 fake VM 上是 v1' test "$(vm_pointer_version mac)" = "$base-dev.1"
-# Compact JSON (JSON.stringify): install-mac.sh and every other envelope reader parse exactly these bytes.
 ok 'v1：每个签名 payload 是紧凑 JSON' bash -c 'for f in "$1"/payloads/*; do
   node -e "const b=require(\"fs\").readFileSync(process.argv[1],\"utf8\"); process.exit(b===JSON.stringify(JSON.parse(b))?0:1)" "$f" || { echo "不紧凑：$f"; exit 1; }; done; ls "$1"/payloads/* > /dev/null' _ "$T/w1/channel"
 ok 'v1：主页文件已上线（fake VM）' bash -c 'grep -qx "echo $2" "$1/site/install-mac.sh"' _ "$VMROOT" "$base-dev.1"
@@ -130,7 +125,6 @@ ok 'v1 的清单、zip、tar.gz 已删；v2 仍在；每个系列留 5 版' bash
   [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/linux-client/linux-amd64/*.tar.gz | wc -l) == 5 ]]' _ "$VMROOT" "$base"
 ok 'prune-vm 再跑：没有要删的' release 6 prune-vm
 
-# Straight to the VM, bypassing stage.
 evil=20261202T000000Z-test-evil
 mkdir -p "$VMROOT/incoming/$evil/files/dl/channels/test/mac"
 printf 'other bytes' > "$VMROOT/incoming/$evil/files/dl/channels/test/mac/Polyforge-$base-dev.6-arm64.zip"
@@ -143,8 +137,6 @@ rc_is '覆盖已上线文件：VM 拒绝（exit 1）' 1 pub_ssh promote "$evil" 
 ok '被拒后 VM 一字未改' test "$before" = "$(cd "$VMROOT" && find dl -type f -exec sha256sum {} + | sort; cat ledger.tsv)"
 ok 'drop-incoming 清掉恶意上传' pub_ssh drop-incoming "$evil"
 
-# v7's rehearse has the run directory on its own mount of the mirror's filesystem (one st_dev, two mounts, like a container's home and
-# its workspace): link() across mounts is EXDEV, so rehearse must copy the mirror. The case first proves that setup.
 ok 'v7：stage' release 7 stage
 ok 'v7：rehearse 跨挂载点（同 st_dev、硬链接被拒）→ 完整复制镜像目录，通过' in_w 7 unshare -m bash -c '
   mount --bind "$1" "$1" || exit 1
@@ -181,7 +173,6 @@ ok 'refresh-aliases 后 VM 的 latest 别名是 v6' test "$(cat "$VMROOT/latest/
 ok 'ledger 只追加：早先的内容是现在的前缀，且更长' bash -c 'head -c "$(wc -c < "$2")" "$1/ledger.tsv" | cmp - "$2" && (( $(wc -c < "$1/ledger.tsv") > $(wc -c < "$2") ))' _ "$VMROOT" "$T/ledger-before.tsv"
 ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap"
 
-# Resuming a step that stopped between the VM and the mirror.
 snap_version() { jq -r '.channels.test.pointers["dl/channels/test/mac/manifest.json"].version' "$MIRROR/snapshots/$(cat "$T/w$1/channel/run").json"; }
 mirror_revert_to() { pfc_at "$MIRROR_ROOT" revert test --snapshot - --confirm "$(sha256sum < "$1" | cut -d ' ' -f1)" < "$1"; }
 both_revert_to() { revert_to "$1" && mirror_revert_to "$1"; }
@@ -195,7 +186,7 @@ ok '收尾断线续跑：按快照回退' both_revert_to "$MIRROR/snapshots/$(ca
 ok '收尾断线续跑：回退后 VM 是 v6' test "$(vm_pointer_version mac)" = "$base-dev.6"
 
 ok 'v9：stage → rehearse' release 9 stage rehearse
-mirror_full() {   # until rm "$T/bin/cp": nothing can be copied into the mirror's incoming/
+mirror_full() {
   printf '#!/bin/sh\nfor a; do last=$a; done\ncase $last in %s/incoming/*) echo "fake cp: No space left on device" >&2; exit 1 ;; esac\nexec /bin/cp "$@"\n' "$MIRROR_ROOT" > "$T/bin/cp"
   chmod +x "$T/bin/cp"
 }
@@ -238,8 +229,6 @@ ok '服务器先清完续跑：镜像目录里的 v2 没了' test ! -e "$MIRROR_
 ok '服务器先清完续跑：两边文件相同' same_trees
 ok '两边回到 v6' both_revert_to "$MIRROR/snapshots/$(cat "$T/w9/channel/run").json"
 
-# dev-release.sh site: the page is rebuilt by a copy of the checkout's apps/site and signer (SV, which the cases edit; SITE_V names its
-# root). DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
 SV=$T/sv/apps
 mkdir -p "$SV" "$T/sv/tools/release/lib" "$T/sv/packages/contract"
 cp -a "$APPS/site" "$SV/site"
@@ -247,14 +236,14 @@ cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
 cp -a "$REPO/packages/contract/src" "$T/sv/packages/contract/"
 cp "$REPO/packages/contract/package.json" "$T/sv/packages/contract/"
 mkdir -p "$T/sessions" "$T/raw"
-site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with the test's sessions, lock, sources, no key
+site_rel() {
   env -u ENVELOPE_MJS -u W -u L -u VERSION RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
     SITE_V="$T/sv" DIST_KEY="$T/no-such-private-key.pem" bash "$KITDIR/dev-release.sh" site --channel test "$@"
 }
-site_rel_in() { local d=$1; shift; RUN_DIR=$d site_rel "$@"; }   # site_rel_in RUN_DIR ARGS...: resume that run
-site_rel_to() { local o=$1; shift; site_rel "$@" > "$o" 2>&1; }  # site_rel_to OUT ARGS...: output kept in OUT
+site_rel_in() { local d=$1; shift; RUN_DIR=$d site_rel "$@"; }
+site_rel_to() { local o=$1; shift; site_rel "$@" > "$o" 2>&1; }
 touch "$T/seen-runs"
-newest_run() {   # the one run directory created since the last call (names can share a second: no sort by name)
+newest_run() {
   local d
   d=$(find "$T/sessions" -mindepth 1 -maxdepth 1 -name '*-286-site-*' | sort | comm -13 "$T/seen-runs" -)
   find "$T/sessions" -mindepth 1 -maxdepth 1 -name '*-286-site-*' | sort > "$T/seen-runs"
@@ -330,7 +319,6 @@ jq --arg p "$evil_rel" 'del(.files[$p]) | .pointers["dl/channels/test/index.json
 rc_is 'site：plan.json 有非 site/ 指针 → 拒绝（rc 1）' 1 site_rel_in "$S4" --resume rehearse
 ok 'site：三次拒绝后 VM 仍未动' test "$tree_before" = "$(vm_tree)"
 
-# The page stops writing favicon.svg, which the first site run published.
 sed -i "/'favicon.svg': src('favicon.svg'),/d" "$SV/site/build.mjs"
 fav=$(sha256sum < "$VMROOT/site/favicon.svg" | cut -c1-64)
 site_rel_kept() { FAKE_CURL_GONE=200 site_rel; }
@@ -354,7 +342,6 @@ ok 'site：revert --snapshot（镜像目录）同样还原，VM = 镜像目录' 
   _ "$MIRROR_ROOT" "$PF_CHANNEL" "$snap5" "$VMROOT" "$fav"
 ok 'site：回退后 VM = 镜像目录' test "$(vm_tree)" = "$(mirror_tree)"
 
-# The same removal, stopped twice: before the mirror's turn, then at the end.
 mirror_full
 rc_is '删主页文件的断线续跑：VM 删了 favicon.svg，镜像目录写不进去，停下' 1 site_rel
 rm "$T/bin/cp"

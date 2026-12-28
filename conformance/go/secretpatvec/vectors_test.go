@@ -32,7 +32,6 @@ func corpus() []string {
 	gh := "ghp_" + strings.Repeat("Zz9", 12)
 	hex64 := strings.Repeat("ab12", 16)
 	return []string{
-		// the package's own test corpus
 		"key pf_k1_ABCDEFGHIJKLMNOP",
 		strings.Repeat("a", 64),
 		"-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----",
@@ -43,7 +42,6 @@ func corpus() []string {
 		"push " + gh + " via https://deploy:pa55-word@proxy.example:3128/x and git://tok@h/r\n" +
 			"DEPLOY_API_KEY=k-123 GITHUB_TOKEN=t-456 db_password=p-789 --password  hunter-9 ok",
 		"ok 12 tests passed in 3.2s (see https://example.com/run/7)",
-		// each pattern at and around its bounds
 		"pf_k1_ABCDEFGHIJKLMNO", "pf_k1_ABCDEFGHIJKLMNOP", "xpf_k1_ABCDEFGHIJKLMNOPQRS-",
 		"key_ABCDEFGHIJK", "key_ABCDEFGHIJKL", "monkey_ABCDEFGHIJKL", "_key_ABCDEFGHIJKL", "-key_ABCDEFGHIJKL",
 		"ékey_ABCDEFGHIJKL", "key_ABCDEFGHIJKLMNOP",
@@ -56,7 +54,6 @@ func corpus() []string {
 		"AIza" + strings.Repeat("B", 35), "AIza" + strings.Repeat("_", 34),
 		hex64, hex64 + "a", "x" + hex64, "_" + hex64, "-" + hex64 + "-", "é" + hex64 + "é", strings.ToUpper(hex64),
 		"g" + hex64[1:], hex64 + " " + hex64,
-		// the masks
 		"https://user:pass@host/p", "HTTPS://USER:PASS@HOST/P", "s3+ssh://k@h", "1http://u@h", "x-http://u@h",
 		"http://@h", "http://u@", "http://a/b@h", "http://a b@h", "ftp://a\tb@h", "ftp://a\vb@h",
 		"éhttp://u:p@h", "ſhttp://u:p@h", "http\u212A://u@h", "ſcheme://u@h", "\u212Aey://u@h",
@@ -67,7 +64,6 @@ func corpus() []string {
 		"--password hunter2", "--PASSWORD\thunter2", "--password\nhunter2", "--password\vhunter2",
 		"--password\u00a0hunter2", "--pasſword hunter2", "--password=hunter2", "--password", "--password  ",
 		"x--password y", "---password z",
-		// mixed and overlapping
 		"sk-ant-abcdefghijklmnopqrstuvwxyz", "url https://pf_k1_ABCDEFGHIJKLMNOP@h", "API_KEY=" + hex64,
 		"token=sk-abcdefghijklmnopqrstuvwxyz", "--password " + gh, "\u00e9t\u00e9 sans secret", "",
 		"multi\nline https://a:b@c\nAPI_KEY=1\n--password p\n" + hex64,

@@ -40,8 +40,7 @@ func TestScopedCommandSelected(t *testing.T) {
 			t.Fatalf("the matched scoped_command follows, source conf: %+v", got)
 		}
 
-		// Each fixture's base has its own SHA (the helper gives every base its own commit second): a stale --base
-		// from the fixture before would fall back to the full tier and leave scoped() empty.
+		// Each base has its own SHA: a stale --base from the fixture before would fall back to the full tier.
 		dir, base = w25e2eFixture(t, w111scFiles(w111scConf))
 		w25e2eWrite(t, dir, "docs/guide.md", "# guide 2\n")
 		w25e2eCommit(t, dir, "change docs")
@@ -142,7 +141,6 @@ func TestScopedCommandExcludedFromFullAndFast(t *testing.T) {
 	}
 }
 
-// A nested root reads its own conf, whose paths are relative to it.
 func TestScopedCommandNestedRoot(t *testing.T) {
 	files := map[string]string{
 		"go.mod":                           "module fixture.test/w111sc\n\ngo 1.21\n",

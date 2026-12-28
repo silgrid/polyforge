@@ -217,8 +217,6 @@ func TestLeaseFenceRefusesStaleRound(t *testing.T) {
 	leaseWantErr(t, fencedPatch(env, wi, "x", LeaseFence{Kind: LeaseKindAnalysis}, ""), api.ErrCoreBadInput, "LEASE_BAD_REQUEST")
 }
 
-// The analysis round sits in the same leases table the landing kind reads, as
-// an older AIHub does after a rollback.
 func TestLeaseAnalysisInvisibleToLanding(t *testing.T) {
 	m, _, _ := newLeaseEnv(t)
 	mustLeaseAcquire(t, m, analysisReq("redo_side", "m1", "alpha#1"))

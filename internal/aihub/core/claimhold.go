@@ -1,13 +1,6 @@
 package core
 
-// The project-wide holds a claim meets besides its own work item's state.
-// They are judged inside the claim's transaction, so of two hosts claiming
-// conflicting work items only one starts one; the ready queue answers the same
-// judgement as held_by, so a host skips a held row.
-//
-// Before them, only the executor's primary machine may claim (executorHold). A
-// user with no primary machine holds nothing: their work items go to any host
-// rather than never running.
+// Judged inside the claim's transaction, so of two hosts claiming conflicting work items only one starts one.
 
 import (
 	"database/sql"
@@ -20,7 +13,6 @@ import (
 )
 
 const (
-	// ReasonClaimHeld's detail is the row's held_by.
 	ReasonClaimHeld = "CLAIM_HELD"
 	// The max_running column's default and CHECK must agree with these.
 	DefaultProjectRunning = 8
@@ -89,11 +81,6 @@ func sharedComponent(a, b []string) string {
 	return ""
 }
 
-// heldBy answers why the ready work item id may not be claimed now ("" when
-// nothing does): max_running is reached, a component of it is taken, or a
-// foundational work item shares one and goes first — unless that one waits on
-// this one, which would hold both forever. One whose analysis wrote no
-// components is held by max_running only.
 func (v *holdView) heldBy(q holdQuerier, id string) (string, error) {
 	var self *holdRow
 	running := 0
@@ -142,8 +129,7 @@ func (v *holdView) heldBy(q holdQuerier, id string) (string, error) {
 	return "", nil
 }
 
-// waitsOn reports whether waiter waits on blocker, directly or through others;
-// the relation and release predicate must be unfinishedBlockers'.
+// The relation and release predicate must be unfinishedBlockers'.
 func waitsOn(q holdQuerier, waiter, blocker string) (bool, error) {
 	var hit bool
 	err := q.QueryRow(`WITH RECURSIVE up(id) AS (
@@ -166,9 +152,6 @@ func executorOf(reporter string, assignee *string, attrs map[string]any) string 
 	return reporter
 }
 
-// executorHold answers why machine may not claim a work item executor executes
-// ("" when it may). The claim checks the machine's operator afterwards
-// (resolveSessionMachine), so naming another user's machine gains nothing.
 func executorHold(q holdQuerier, executor, machine string) (string, error) {
 	var name, primary string
 	err := q.QueryRow(`SELECT display_name, COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, executor).Scan(&name, &primary)

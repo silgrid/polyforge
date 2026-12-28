@@ -17,7 +17,6 @@ type handbookSpec struct {
 	sections []string
 }
 
-// butlerHandbooks are the shipped butler handbooks and their level-2 headings, in order.
 var butlerHandbooks = []handbookSpec{
 	{file: "common.md", name: "butler-common", sections: []string{
 		"必须交给人的", "查资料只取需要的部分", "「待你确认」的写法", "交接文档", "工具出问题时", "硬规矩",
@@ -27,8 +26,6 @@ var butlerHandbooks = []handbookSpec{
 	}},
 }
 
-// butlerHandoverSections are the handover document's six headings; the host
-// writes the same six when it has to compose a handover itself.
 var butlerHandoverSections = []string{
 	"现状",
 	"做过的决定",
@@ -38,8 +35,6 @@ var butlerHandoverSections = []string{
 	"下一步",
 }
 
-// butlerSplit answers the handbook's level-2 sections in order, title
-// and body; a heading inside a fenced template belongs to its section.
 func butlerSplit(doc string) (titles []string, bodies map[string]string) {
 	bodies = map[string]string{}
 	fenced, cur := false, ""
@@ -68,7 +63,6 @@ func butlerSection(t *testing.T, file string, bodies map[string]string, title st
 	return body
 }
 
-// firstFence answers the content of the first fenced block in s.
 func firstFence(t *testing.T, file, s, where string) string {
 	t.Helper()
 	open := strings.Index(s, "\n```")
@@ -105,8 +99,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 			t.Errorf("%s sections = %q, want %q in this order", path, own, spec.sections)
 		}
 
-		// every workspace's butler loads this text: no product component, no
-		// built-in lane, no ticket reference and no dated ruling
 		lower := strings.ToLower(doc)
 		for _, w := range []string{"polyforge", "aihub", "pi-web", "pi web", "webui", "pf-core", "pf-cli", "pf-station", "pf-engine", "workstation", "develop", "integrate", "epic"} {
 			if strings.Contains(lower, w) {
@@ -123,7 +115,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 				t.Errorf("%s contains a lane-specific rule or retired script: %q", path, w)
 			}
 		}
-		// a command the handbook tells the butler to run is a real pf verb
 		for _, m := range regexp.MustCompile("`pf ([a-z][a-z-]*)").FindAllStringSubmatch(doc, -1) {
 			if !verbs[m[1]] {
 				t.Errorf("%s runs `pf %s`, which the pf verb index does not list", path, m[1])
@@ -159,8 +150,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 	}
 }
 
-// pfVerbs answers the verbs of the generated verb index in the command
-// reference.
 func pfVerbs(t *testing.T) map[string]bool {
 	t.Helper()
 	raw, err := os.ReadFile("../../../docs/reference/commands.md")

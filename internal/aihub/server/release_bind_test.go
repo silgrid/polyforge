@@ -54,7 +54,6 @@ func TestReleaseLaneIsBoundOnlyByAMaintainersConfirmation(t *testing.T) {
 		t.Fatalf("the gate's move to needs_owner: %d %s", code, raw)
 	}
 
-	// a writer, even the reporter, may not confirm
 	code, raw = e.do(t, "PATCH", "/api/v1/work-items/"+wi, e.maint, map[string]any{"bundle_name": "release"}, nil)
 	e.wantErr(t, "binding without the transition", code, raw, api.ErrCoreConflict, "RELEASE_NEEDS_CONFIRM", http.StatusConflict)
 	code, raw = e.do(t, "PATCH", "/api/v1/work-items/"+wi, e.maint, map[string]any{

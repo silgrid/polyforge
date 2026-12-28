@@ -1,12 +1,5 @@
 #!/bin/sh
-# The dependency audit of what a release ships. A missing tool, an unreachable advisory source or a tool error is red, never a
-# skip, and no switch disables or relaxes it.
-#   --go                govulncheck in symbol mode: a vulnerable package that is imported but not reached is no finding
-#   --npm <dir>         the whole lockfile tree, dev dependencies included, from high up
-#   --npm-prod-level    adds a production-only audit from that level up; it may only tighten
-#   --ledger <path>     the exemptions: docs/reference/config.md, ".polyforge/audit-exemptions.conf"; an absent file exempts nothing
-# Each stderr line starts with its cause: tool-missing, db-unreachable, finding, ledger-invalid, ledger-expired, stale,
-# surface <name> or audit-deps. stale and ledger-expired alone are not red.
+# A missing tool, an unreachable advisory source or a tool error is red, never a skip.
 
 set -u
 export LC_ALL=C
@@ -73,8 +66,6 @@ command -v python3 >/dev/null 2>&1 || {
 	exit 1
 }
 
-# A missing tool or directory is recorded for the evaluation below, never skipped. The moment a run starts bounds its advisory
-# fetch.
 : >"$tmp/runs"
 while IFS="$(printf '\t')" read -r i kind dir; do
 	state="ran"

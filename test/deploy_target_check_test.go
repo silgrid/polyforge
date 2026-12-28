@@ -1,16 +1,12 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// A deploy that a step process started must go to the AIHub of the work item's own Cell, or a public release could land on an
-// internal hub. AIHUB_HOST, an ssh alias resolved locally with ssh -G, has to match PF_CELL_SERVER before any network work.
-
 import (
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// cellWorld states the Cell facts the daemon injects.
 func cellWorld(t *testing.T, cellServer string, extra ...string) *deployWorld {
 	t.Helper()
 	d := newReadyWorld(t)
@@ -67,7 +63,6 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 		!strings.Contains(out, "fakehost") || !strings.Contains(out, "other.example") {
 		t.Fatalf("a mismatched target must fail the preflight naming both sides, got %v\n%s", err, out)
 	}
-	// Preflight reports every problem in one message, so its read-only probes may run.
 	bad.assertNothingMutated("v2.2.1")
 
 	good := cellWorld(t, "http://fakehost:8080")
@@ -77,10 +72,7 @@ func TestDeployCellTargetCheckPreflight(t *testing.T) {
 	}
 }
 
-// The merged value is judged: a named Cell's AIHUB_HOST comes from its PF_DEPLOY_ENV file, which may carry the wrong host, and the
-// environment wins over the file.
 func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
-	// worldDeployFile sets AIHUB_HOST in a PF_DEPLOY_ENV file only.
 	worldDeployFile := func(host string) *deployWorld {
 		d := newReadyWorld(t)
 		d.env = withoutEnv(d.env, "AIHUB_HOST")
@@ -134,7 +126,6 @@ func TestDeployCellTargetCheckFileSourcedTarget(t *testing.T) {
 	})
 }
 
-// A person who runs the script by hand has no Cell facts.
 func TestDeployCellTargetCheckSkippedWithoutCell(t *testing.T) {
 	for name, args := range map[string][]string{
 		"dry-run":   {"v2.3.0", "--dry-run"},

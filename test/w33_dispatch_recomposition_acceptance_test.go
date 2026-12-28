@@ -47,7 +47,6 @@ func firstDispatch(t *testing.T, dir, want string) {
 	})
 }
 
-// A ledger entry is not proof that the harness got the requested model.
 func dispatchSequence(t *testing.T, dir string, models, causes []string) []gateChange {
 	t.Helper()
 	var starts []gateChange
@@ -90,7 +89,6 @@ func TestConfigEditGovernsNextDispatch(t *testing.T) {
 	inst := newV1Install(t)
 	d := gateProject(t, inst)
 	a, b, c := fixtureHostChain[0], fixtureHostChain[1], fixtureHostChain[2]
-	// Ticket overrides require a registered Pi model, not just a workspace candidate.
 	var models []map[string]string
 	for _, candidate := range []string{a, b, c} {
 		id, ok := strings.CutPrefix(candidate, "pi:fixture-gateway/")
@@ -161,8 +159,6 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	wi := inst.newWI(t, "Keep the accepted fix across a configuration repair", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
 	}, nil)
-	// The butler must not start review while the configuration is broken: the unknown first id leaves the fix
-	// hand-off unadvanced, and the answer then starts review directly.
 	prepareSessionPlan(t, inst, wi)
 	rawPlan, err := os.ReadFile(filepath.Join(inst.planDir, wi+".json"))
 	if err != nil {
@@ -190,8 +186,6 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	cfg := d.configPath()
 	valid := string(w22Read(t, cfg))
 	w079Edit(t, cfg, valid+"\n[broken\n")
-	// Frozen settings keep the existing run independent of the next claim.
-	// Invalid input must still be refused where the project file is read.
 	other := inst.newWI(t, "Refuse a fresh claim with malformed settings", []map[string]any{w222Env("fix")}, nil)
 	code, msg := v26cPfStderr(t, inst, d.sock, "submit", other)
 	if code == 0 || !strings.Contains(msg, "DAEMON-414") || !strings.Contains(msg, "config.toml") {
@@ -204,8 +198,7 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		r := gateRun(t, dir)
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
 	})
-	// Let the fix hand-off's wake finish first, so the two operator decisions do not race a butler decision; a
-	// paused host's minute check wakes nobody in between.
+	// The fix hand-off's wake finishes first, so the two operator decisions do not race a butler decision.
 	d.pf(t, "pause", "--host")
 	waitUntil(t, 30*time.Second, "the fix hand-off wake settled", func() bool {
 		for _, row := range butlerJournal(t, d) {

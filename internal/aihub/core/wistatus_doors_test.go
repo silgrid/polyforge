@@ -85,7 +85,6 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusNeedsOwner); *wi.Content == "lost" {
 		t.Fatal("a refused move wrote the content")
 	}
-	// the unbound ticket above is needs_owner
 	wi, err = env.WIs.PatchJudged(id, map[string]json.RawMessage{
 		"bundle_name": json.RawMessage(`"develop"`),
 		"content":     json.RawMessage(`"## 分析\nconfirmed"`),
@@ -387,7 +386,6 @@ func TestCreateStatusAndSource(t *testing.T) {
 	if err != nil || wi.Status != api.StatusReady || wi.Source != api.SourceButler {
 		t.Fatalf("the butler filing ready: %v %+v", err, wi)
 	}
-	// an older row may still carry a schedule source
 	for _, bad := range []string{"robot", "schedule:", "schedule:integrate", "schedule:Bad", "AI", "Butler"} {
 		if _, err := create("", bad, nil); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("source %q: %v", bad, err)

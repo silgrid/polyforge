@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# package: one native host tar per platform from the snapshot's station/bundle/native-package.mjs, then its envelope, signed with the
-# key on stdin only (sign_native): W/bundle/<platform>/polyforge-host-<v>-<platform>.tar and manifest-<v>.json, uploaded as they are.
-# One --published for the whole run, so a rerun signs the same bytes. The snapshot must still have its freeze fingerprint.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

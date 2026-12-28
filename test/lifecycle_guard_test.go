@@ -45,7 +45,6 @@ func lifecycleLedger(t *testing.T, dir string) []lifecycleEntry {
 	return committedRows[lifecycleEntry](t, filepath.Join(dir, "ledger.jsonl"))
 }
 
-// The guard records intent before a session process exists.
 func lifecycleSpawns(t *testing.T, dir string) []map[string]any {
 	t.Helper()
 	var spawns []map[string]any

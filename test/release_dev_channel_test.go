@@ -2,8 +2,6 @@
 
 package test
 
-// release.sh's dev channel, in the fake world of release_script_test.go.
-
 import (
 	"os"
 	"path/filepath"
@@ -13,7 +11,6 @@ import (
 
 const devVer = "v0.3.0-rc.4.dev.1"
 
-// newDevWorld's clone is a release worktree detached at origin/main's head.
 func newDevWorld(t *testing.T, originTags ...string) (*relWorld, string) {
 	t.Helper()
 	if len(originTags) == 0 {
@@ -38,7 +35,6 @@ func devPublished(calls []string) []string {
 
 func TestReleaseDevDryRunPublishesNothing(t *testing.T) {
 	w, commit := newDevWorld(t)
-	// An ignored local file, which the archive must not carry.
 	relWrite(t, filepath.Join(w.work, "artifacts", "release-local", "leak"), "x\n", 0o644)
 	build := `RELEASE_BUILD_CMD=echo build >> "$CALLLOG"; [ -d .git ] && echo build-in-a-git-checkout >> "$CALLLOG"; ` +
 		`[ -e artifacts/release-local/leak ] && echo build-saw-ignored-file >> "$CALLLOG"; ` +
@@ -84,11 +80,9 @@ func TestReleaseDevDryRunPublishesNothing(t *testing.T) {
 	}
 }
 
-// The dev channel publishes a formal release's objects in the same order. The PR-only check and the pins belong to the formal
-// line alone.
 func TestReleaseDevPublishesAPrerelease(t *testing.T) {
 	w := newRelWorld(t, []string{"v0.2.4"}, nil)
-	w.commitOnMain("lane", "lane merge, no PR") // a formal release would refuse this
+	w.commitOnMain("lane", "lane merge, no PR")
 	relGit(t, w.work, "checkout", "-q", "--detach", "HEAD")
 	commit := relGit(t, w.work, "rev-parse", "HEAD")
 	out, err := w.run(nil, "--channel", "dev", "--version", devVer, "--commit", commit, "--confirm", devVer)
@@ -159,7 +153,7 @@ func TestReleaseDevResumesItsOwnTag(t *testing.T) {
 func TestReleaseDevRefusals(t *testing.T) {
 	type tc struct {
 		name  string
-		setup func(w *relWorld, commit string) []string // the arguments
+		setup func(w *relWorld, commit string) []string
 		want  string
 		tags  []string
 	}
@@ -230,7 +224,6 @@ func TestReleaseDevRefusals(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			// newRelWorld puts the tags on origin's first commit, so the released head is another commit.
 			w, commit := newDevWorld(t, c.tags...)
 			args := c.setup(w, commit)
 			out, err := w.run(nil, args...)

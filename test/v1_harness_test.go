@@ -1,8 +1,5 @@
 package test
 
-// The end-to-end harness: the real pf, aihub and fakepi binaries run as OS processes and are judged by wire, git and process
-// state alone. Every test gets its own install, a free loopback port and cleanups that kill every process it started.
-
 import (
 	"context"
 	"crypto/rand"
@@ -41,7 +38,6 @@ var (
 	v1BinErr  error
 )
 
-// v1Root is the module root: the tests run in test/.
 func v1Root(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("..")
@@ -51,14 +47,10 @@ func v1Root(t *testing.T) string {
 	return root
 }
 
-// v1Bins puts pf, aihub and fakepi into one shared temp dir; the TS pf needs the root `npm ci`.
-// PFV1_COVER_BINS builds the Go ones instrumented and points GOCOVERDIR at <dir>/covdata.
-// PFV1_PREBUILT_BINS=<dir> (test/e2e-parallel.sh) links prebuilt ones instead of building.
-// PF_UNDER_TEST and FAKEPI_BIN replace one binary each.
 func v1Bins(t *testing.T) string {
 	t.Helper()
 	v1BinOnce.Do(func() {
-		// Coverage data stays outside the run's private TMPDIR, which must end empty.
+		// Outside the run's private TMPDIR, which must end empty.
 		parent := ""
 		if os.Getenv("PFV1_COVER_BINS") != "" {
 			parent = testenv.OrigTempDir()
@@ -106,7 +98,7 @@ func v1Bins(t *testing.T) string {
 				v1BinErr = err
 				return
 			}
-			os.Setenv("GOCOVERDIR", covDir) // every spawned process inherits it
+			os.Setenv("GOCOVERDIR", covDir)
 		}
 		build.Dir = v1Root(t)
 		build.Env = append(os.Environ(), "GOWORK=off")
@@ -123,7 +115,6 @@ func v1Bins(t *testing.T) string {
 	return v1BinDir
 }
 
-// buildTSPf drops NODE_ENV: under production, npm leaves out the devDependencies the bundler is.
 func buildTSPf(root, out string) error {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -145,7 +136,6 @@ func buildTSPf(root, out string) error {
 	return nil
 }
 
-// placeUnderTest symlinks a script or a node entry, so its relative imports still resolve; only pf may be one (mayLink).
 func placeUnderTest(src, dst string, mayLink bool) error {
 	abs, err := filepath.Abs(src)
 	if err != nil {
@@ -191,34 +181,28 @@ func linkOrCopy(src, dst string) error {
 const v1Project = "e2e"
 
 type v1Install struct {
-	t        *testing.T
-	binDir   string
-	root     string
-	dataDir  string // aihub data dir (bare repos under dataDir/git)
-	url      string
-	port     int
-	adminKey string
-	aihubLog string
-	aihubCmd *exec.Cmd
-	// Closed by aihubCmd's one waiter goroutine (startAihubProc).
+	t           *testing.T
+	binDir      string
+	root        string
+	dataDir     string
+	url         string
+	port        int
+	adminKey    string
+	aihubLog    string
+	aihubCmd    *exec.Cmd
 	aihubExited <-chan struct{}
 	client      *aihubclient.Client
 	planDir     string
 	pfPath      string
 	fakepiPath  string
 
-	// vehicleMaxRework, when set, replaces the vehicle lane's max_rework (2), too small for a ladder of several rewinds.
 	vehicleMaxRework int
-	// keepWrap keeps the lanes' wrap step, which workflowsPath strips by default.
-	keepWrap   bool
-	strippedWF string
-	// withoutLane leaves one lane out of the next workflows copy; reset strippedWF when setting it mid-scenario.
-	withoutLane string
+	keepWrap         bool
+	strippedWF       string
+	withoutLane      string
 
-	// wis are the work items whose processes sweepOrphans kills and asserts gone.
 	wis []string
 
-	// daemons are asked by settleClose whether a finished work item's close has drained.
 	dmu     sync.Mutex
 	daemons []*v1Daemon
 }
@@ -227,7 +211,6 @@ func newV1Install(t *testing.T) *v1Install {
 	return newV1InstallRepos(t, nil)
 }
 
-// taskRemote is a local git repo with one commit on main, cloned over file://.
 type taskRemote struct {
 	dir  string
 	url  string
@@ -268,14 +251,12 @@ func newV1InstallRepos(t *testing.T, repos []api.ProjectRepo) *v1Install {
 		pfPath:     filepath.Join(bins, "pf"),
 		fakepiPath: filepath.Join(bins, "fakepi"),
 	}
-	// Registered first: cleanups run last in, first out, so the sweep sees the state after every daemon teardown.
 	t.Cleanup(func() { inst.sweepOrphans() })
 
 	logf, err := os.Create(inst.aihubLog)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Another test process can take the probed port before the aihub binds it: retry on a fresh port and data dir.
 	for attempt := 1; ; attempt++ {
 		ln, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -310,8 +291,6 @@ func newV1InstallRepos(t *testing.T, repos []api.ProjectRepo) *v1Install {
 	return inst
 }
 
-// leaseableProjectRepos gives a local origin a forge-shaped URL, which the lease server can normalize, and maps it back to
-// the local repository with a `url.<local>.insteadOf` line in the test HOME. A URL that already normalizes is kept.
 func leaseableProjectRepos(t *testing.T, repos []api.ProjectRepo) []api.ProjectRepo {
 	t.Helper()
 	home, err := os.UserHomeDir()
@@ -350,7 +329,7 @@ func leaseableProjectRepos(t *testing.T, repos []api.ProjectRepo) []api.ProjectR
 	return out
 }
 
-// SIGTERM comes first: the server's graceful path also flushes the instrumented-coverage data.
+// SIGTERM first: the graceful path also flushes the coverage data.
 func (u *v1Install) startAihubProc(t *testing.T, cmd *exec.Cmd, logf *os.File) {
 	t.Helper()
 	ownGroup(cmd)
@@ -367,8 +346,6 @@ func (u *v1Install) startAihubProc(t *testing.T, cmd *exec.Cmd, logf *os.File) {
 	})
 }
 
-// waitHTTP waits until this install's own process listens, not until something answers there: another test process's aihub
-// may hold the probed port. False means the process exited first.
 func (u *v1Install) waitHTTP(t *testing.T) bool {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -396,7 +373,6 @@ func v1ListensOn(pid, port int) bool {
 	}
 	local, inode := fmt.Sprintf("0100007F:%04X", port), ""
 	for _, line := range strings.Split(string(raw), "\n") {
-		// sl local_address rem_address st ... inode (field 9); st 0A = LISTEN
 		if f := strings.Fields(line); len(f) > 9 && f[1] == local && f[3] == "0A" {
 			inode = f[9]
 			break
@@ -417,7 +393,6 @@ func v1ListensOn(pid, port int) bool {
 	return false
 }
 
-// v1HarvestBootstrapKey also pins that the key never reaches the log.
 func v1HarvestBootstrapKey(t *testing.T, dataDir, logPath string) string {
 	t.Helper()
 	keyPath := filepath.Join(dataDir, "bootstrap-admin.key")
@@ -428,7 +403,6 @@ func v1HarvestBootstrapKey(t *testing.T, dataDir, logPath string) string {
 			if fi, err := os.Stat(keyPath); err != nil || fi.Mode().Perm() != 0o600 {
 				t.Fatalf("bootstrap key file mode = %v (%v), want 0600", fi.Mode().Perm(), err)
 			}
-			// the log line naming the file is written right after it
 			for !strings.Contains(v1ReadString(logPath), "bootstrap-admin.key") && time.Now().Before(deadline) {
 				time.Sleep(20 * time.Millisecond)
 			}
@@ -476,7 +450,6 @@ func (u *v1Install) restartAihub() {
 	}
 }
 
-// Explicitly empty config keeps independent CLI probes off the station's file.
 func hermeticConfigPath(t *testing.T) string {
 	t.Helper()
 	return fixtureConfig(t, "", nil, nil, nil)
@@ -487,7 +460,7 @@ func mappingConfigPath(t *testing.T, ws string, projects []string) string {
 	return w113ConfigFile(t, "", "http://127.0.0.1:1", "", "", []w113WS{{key: ws, projects: projects}})
 }
 
-// pf must succeed; pfExit takes the wanted exit code, a negative one meaning success.
+// A negative wanted exit code means success.
 func (u *v1Install) pf(t *testing.T, args ...string) string {
 	t.Helper()
 	return u.pfExit(t, -1, "", args...)
@@ -505,14 +478,10 @@ func (u *v1Install) pfExit(t *testing.T, wantExit int, sock string, args ...stri
 	return stdout
 }
 
-// vehicleLane is the fixture lane of the lane-independent scenarios (writeVehicle): `fix`, then the `review` gate, whose fail
-// rewinds to fix.
 const vehicleLane = "vehicle"
 
-// Auto-pull skips a ticket that lists no criterion or carries no analysis.
 const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture\n"
 
-// newWI files a vehicleLane ticket; resumeActions, when non-nil, script its agent's resume dispatches.
 func (u *v1Install) newWI(t *testing.T, goal string, actions, resumeActions []map[string]any) string {
 	t.Helper()
 	return u.newWIContent(t, goal, v1AcceptanceContent, actions, resumeActions)
@@ -542,8 +511,6 @@ func (u *v1Install) newWIContent(t *testing.T, goal, content string, actions, re
 	return wi.ID
 }
 
-// handOver moves a raw-created ticket on a lane from draft to ready, as `pf file create --bundle` does: AIHub files draft and
-// claims ready only.
 func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.RawMessage {
 	t.Helper()
 	var wi struct {
@@ -564,7 +531,6 @@ func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.Raw
 	return moved
 }
 
-// awaitOwner moves a draft to needs_owner, where a passed plan review leaves it and `pf submit` takes it from.
 func awaitOwner(t *testing.T, inst *v1Install, wi string) {
 	t.Helper()
 	if inst.wiStatus(t, wi) != "draft" {
@@ -575,8 +541,6 @@ func awaitOwner(t *testing.T, inst *v1Install, wi string) {
 	}
 }
 
-// confirmRelease files req the one way AIHub binds the release lane: unbound, to needs_owner, then the lane and ready in one
-// PATCH with an admin's key.
 func confirmRelease(t *testing.T, c *aihubclient.Client, req aihubclient.CreateWorkItemRequest) json.RawMessage {
 	t.Helper()
 	req.BundleName = nil
@@ -633,7 +597,6 @@ func (u *v1Install) wiStatus(t *testing.T, wi string) string {
 	return item.Status
 }
 
-// wiSession is the public session block the server sends beside api.WorkItem's fields; it never carries the secret.
 type wiSession struct {
 	Fingerprint string `json:"session_fingerprint"`
 	Machine     string `json:"session_machine"`
@@ -656,7 +619,6 @@ func (u *v1Install) sessionOf(t *testing.T, wi string) wiSession {
 	return view.wiSession
 }
 
-// sessionClaimReq carries a random secret: callers only look at the refusal.
 func sessionClaimReq(wi string) api.SessionClaimRequest {
 	b := make([]byte, 32)
 	_, _ = rand.Read(b)
@@ -667,7 +629,6 @@ func sessionClaimReq(wi string) api.SessionClaimRequest {
 	}
 }
 
-// apiReason answers the server's refusal tag (ALREADY_HELD, NOT_CLAIMABLE), which the client's *api.Error keeps in Extra.
 func apiReason(t *testing.T, err error) string {
 	t.Helper()
 	if err == nil {
@@ -703,21 +664,20 @@ func strPtr(s string) *string { return &s }
 
 type v1Daemon struct {
 	hostProc
-	inst       *v1Install
-	launchedAt time.Time // just before cmd.Start: this process's events come after it
-	workspace  string
-	machineID  string
-	apiKey     string // optional dedicated aihub key (optAPIKey); "" = bootstrap admin key
-	extraEnv   []string
-	extraArgs  []string // extra `pf daemon` flags appended to the argv
-	config     string
-	hostConfig map[string]any
-	hostChain  []string
-	// up: the daemon answered a status read since this launch (waitUp).
+	inst           *v1Install
+	launchedAt     time.Time
+	workspace      string
+	machineID      string
+	apiKey         string
+	extraEnv       []string
+	extraArgs      []string
+	config         string
+	hostConfig     map[string]any
+	hostChain      []string
 	up             bool
 	serverURL      string
 	autoStart      bool
-	entry          engineHost // the station this daemon runs instead of the run's underTest (optEntry)
+	entry          engineHost
 	sessionFixture bool
 }
 
@@ -727,7 +687,6 @@ func optMachineID(id string) daemonOpt {
 	return func(d *v1Daemon) { d.machineID = id }
 }
 
-// optEnv adds environment entries to the daemon, e.g. a PATH with a fake gh first.
 func optEnv(kv ...string) daemonOpt {
 	return func(d *v1Daemon) { d.extraEnv = append(d.extraEnv, kv...) }
 }
@@ -745,7 +704,6 @@ func optHostConfig(fields map[string]any) daemonOpt {
 	}
 }
 
-// Shipped lanes name no models; pin candidates only where dispatch needs them.
 func optHostChain(candidates ...string) daemonOpt {
 	if len(candidates) == 0 {
 		candidates = fixtureHostChain
@@ -753,15 +711,12 @@ func optHostChain(candidates ...string) daemonOpt {
 	return func(d *v1Daemon) { d.hostChain = append(d.hostChain, candidates...) }
 }
 
-// Three models, so that a model-class failure has somewhere to switch to.
 var fixtureHostChain = []string{"pi:fixture-gateway/model-a", "pi:fixture-gateway/model-b", "pi:fixture-gateway/model-c"}
 
-// A zero duration leaves that bound at the production default.
 type supBounds struct {
 	silence, tool, stepTimeout, stall, modelErrorGrace time.Duration
 }
 
-// optSupervision uses the daemon's own flags, as an operator does, so the whole chain behind them is under test.
 func optSupervision(b supBounds) daemonOpt {
 	return func(d *v1Daemon) {
 		for _, f := range []struct {
@@ -785,7 +740,6 @@ func optAuto() daemonOpt {
 	return func(d *v1Daemon) { d.autoStart = true }
 }
 
-// optEntry runs this daemon on the given station whatever ENGINE_UNDER_TEST says.
 func optEntry(h engineHost) daemonOpt {
 	return func(d *v1Daemon) { d.entry = h }
 }
@@ -797,12 +751,10 @@ func (d *v1Daemon) host() engineHost {
 	return underTest
 }
 
-// optServerURL puts a proxy in front of the AIHub API; git traffic stays direct (launch).
 func optServerURL(url string) daemonOpt {
 	return func(d *v1Daemon) { d.serverURL = url }
 }
 
-// CLI edits and restarts must refer to the same file, not re-seed its defaults.
 func (d *v1Daemon) configPath() string {
 	d.t.Helper()
 	if d.config != "" {
@@ -831,8 +783,7 @@ func (d *v1Daemon) configPath() string {
 	return d.config
 }
 
-// shortTmp exists because a unix socket path is limited to 107 bytes on Linux, which t.TempDir() can exceed. It is removed
-// after the cleanups registered later, so after the daemon that binds a socket in it has stopped.
+// A unix socket path is limited to 107 bytes on Linux, which t.TempDir() can exceed.
 func shortTmp(t *testing.T, prefix string) string {
 	d, err := os.MkdirTemp("", prefix)
 	if err != nil {
@@ -870,7 +821,6 @@ func (d *v1Daemon) start() {
 func (d *v1Daemon) launch() {
 	d.t.Helper()
 	args := d.flags(d.inst.fakepiPath, d.inst.workflowsPath(), "--machine-id", d.machineID, "--config", d.configPath())
-	// A held API request must not block Git traffic to the install.
 	if d.serverURL != "" {
 		args = append(args, "--git-remote-base", d.inst.url+"/git")
 	}
@@ -900,15 +850,13 @@ func (d *v1Daemon) launch() {
 	})
 }
 
-// waitUp waits for an answered status read: a bare dial can succeed before startup recovery has finished, and a test that
-// then seeds the data dir would race it.
+// A bare dial can succeed before startup recovery has finished.
 func (d *v1Daemon) waitUp() {
 	d.t.Helper()
 	d.awaitUp(20 * time.Second)
 	d.up = true
 }
 
-// awaitAnsweredFace: a probe's own timeout bounds one read; deadline is the readiness bound.
 func awaitAnsweredFace(sock string, deadline time.Time, exit <-chan error) (answered, exited bool, werr error) {
 	for {
 		if _, err := engineStatusRaw(sock, 5*time.Second); err == nil {
@@ -941,7 +889,6 @@ func gitDescendants(pid int) []int {
 		if err != nil {
 			continue
 		}
-		// pid (comm) state ppid ...: comm may contain spaces/parens
 		str := string(raw)
 		lp, rp := strings.IndexByte(str, '('), strings.LastIndexByte(str, ')')
 		if lp < 0 || rp < lp {
@@ -970,7 +917,6 @@ func gitDescendants(pid int) []int {
 	return out
 }
 
-// waitPIDsGone never fails the test.
 func waitPIDsGone(pids []int, bound time.Duration) {
 	deadline := time.Now().Add(bound)
 	for _, p := range pids {
@@ -983,10 +929,9 @@ func waitPIDsGone(pids []int, bound time.Duration) {
 	}
 }
 
-// exitedWithin consumes the exit: a later stop() is a no-op.
 func (d *v1Daemon) exitedWithin(bound time.Duration) bool {
 	if d.cmd == nil || d.cmd.Process == nil {
-		return true // already collected (e.g. by a previous call)
+		return true
 	}
 	select {
 	case <-d.exit:
@@ -1002,7 +947,6 @@ func (d *v1Daemon) pf(t *testing.T, args ...string) string {
 	return d.inst.pfExit(t, -1, d.sock, args...)
 }
 
-// The status probe must use the published CLI surface.
 func (d *v1Daemon) status(t *testing.T) pfstatus.StatusResponse {
 	t.Helper()
 	if !d.up {
@@ -1052,7 +996,6 @@ func asideScenes(t *testing.T, capsule string) []string {
 	return scenes
 }
 
-// wiPathName is wi's capsule directory and delivery branch name, "<project>-<seq>".
 func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	item, err := inst.client.GetWorkItem(wi)
@@ -1062,7 +1005,6 @@ func wiPathName(t *testing.T, inst *v1Install, wi string) string {
 	return naming.PathName(item.Slug, item.ID)
 }
 
-// wiSlug is wi's "<project>#<seq>", the name the human faces show.
 func wiSlug(t *testing.T, inst *v1Install, wi string) string {
 	t.Helper()
 	item, err := inst.client.GetWorkItem(wi)
@@ -1112,7 +1054,6 @@ func (d *v1Daemon) eventsOf(t *testing.T, wi string) []protocol.EventEntry {
 	return out
 }
 
-// eventsTail is for a failed scenario's log: a timed-out wait names what it waited for, the events what happened instead.
 func eventsTail(dataDir string) string {
 	dir := filepath.Join(dataDir, "events")
 	des, err := os.ReadDir(dir)
@@ -1146,8 +1087,6 @@ func waitUntil(t *testing.T, bound time.Duration, desc string, cond func() bool)
 	waitDeadline(t, bound, func() string { return desc }, cond)
 }
 
-// waitDeadline builds the failure text at the deadline: a description that samples live state must report the state then, not
-// the one before the first poll.
 func waitDeadline(t *testing.T, bound time.Duration, desc func() string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
@@ -1170,13 +1109,12 @@ func (u *v1Install) waitWIStatus(t *testing.T, wi, status string, bound time.Dur
 		},
 		func() bool { return u.wiStatus(t, wi) == status })
 	if status == "done" {
-		// The server-side wrap lands before the daemon's own terminal close has drained; returning now would race the teardown
-		// of the aihub data dir.
+		// The server-side wrap lands before the daemon's own terminal close has drained: returning now would race the
+		// teardown of the data dir.
 		u.settleClose(wi)
 	}
 }
 
-// settleClose waits, without ever failing the scenario, until every started daemon has drained wi's terminal close.
 func (u *v1Install) settleClose(wi string) {
 	u.dmu.Lock()
 	ds := append([]*v1Daemon(nil), u.daemons...)
@@ -1193,7 +1131,7 @@ func (d *v1Daemon) settleClose(wi string) {
 	held := func() bool {
 		st, _, err := engineStatus(d.sock)
 		if err != nil {
-			return false // daemon gone: nothing left to drain
+			return false
 		}
 		for _, j := range st.Jobs {
 			if j.WorkItemID == wi {
@@ -1206,8 +1144,6 @@ func (d *v1Daemon) settleClose(wi string) {
 	for held() && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	// A monitor that started must also have written job_stopped, its last act. One that started before this launch died with a
-	// previous process and never writes it.
 	stopped := func() bool {
 		started, stopped := false, false
 		for _, e := range d.eventsOf(d.t, wi) {
@@ -1261,7 +1197,7 @@ func (u *v1Install) bareCommitCount(t *testing.T, wi string) int {
 	if err != nil {
 		if strings.Contains(string(out), "ambiguous argument") ||
 			strings.Contains(string(out), "unknown revision") {
-			return 0 // unborn branch: the chain has not started yet
+			return 0
 		}
 		t.Fatalf("rev-list count: %v: %s", err, out)
 	}
@@ -1278,8 +1214,6 @@ func (u *v1Install) waitBareCommits(t *testing.T, wi string, n int, bound time.D
 		func() bool { return u.bareCommitCount(t, wi) >= n })
 }
 
-// capsuleCommitCount is the local chain's length: a failed push leaves its commit there, and the server-side repo must
-// reach it once the aihub is back.
 func capsuleCommitCount(t *testing.T, dataDir, wi string) int {
 	t.Helper()
 	gitDir := filepath.Join(v1CellStateDir(dataDir), "git", wi+".git")
@@ -1292,7 +1226,7 @@ func capsuleCommitCount(t *testing.T, dataDir, wi string) int {
 	if err != nil {
 		if strings.Contains(string(out), "ambiguous argument") ||
 			strings.Contains(string(out), "unknown revision") {
-			return 0 // unborn branch: the chain has not started yet
+			return 0
 		}
 		t.Fatalf("capsule rev-list count: %v: %s", err, out)
 	}
@@ -1325,7 +1259,7 @@ func (u *v1Install) bareFileAtMain(t *testing.T, wi, path string) string {
 	return gitRun(t, u.bareRepo(wi), "show", "main:"+path)
 }
 
-// butlerJournal lies under FAKEPI_PLANS: the butler's cwd is the workspace root, which must get no logs directory.
+// Under FAKEPI_PLANS: the butler's cwd is the workspace root, which must get no logs directory.
 func butlerJournal(t *testing.T, d *v1Daemon) []map[string]any {
 	t.Helper()
 	plans := d.inst.planDir
@@ -1360,7 +1294,7 @@ func fakeJournal(t *testing.T, capsuleDir string) []map[string]any {
 	return out
 }
 
-// orphanPIDs works because every derived agent is born with PF_WI_ID=<wi> in its environment.
+// Works because every derived agent is born with PF_WI_ID=<wi> in its environment.
 func orphanPIDs(wi string) []int {
 	marker := "PF_WI_ID=" + wi
 	var out []int
@@ -1391,14 +1325,12 @@ func orphanPIDs(wi string) []int {
 	return out
 }
 
-// killOrphans is for crash scenarios, which leave a dead daemon's agents alive on purpose.
 func killOrphans(wi string) {
 	for _, pid := range orphanPIDs(wi) {
 		_ = syscall.Kill(pid, syscall.SIGKILL)
 	}
 }
 
-// trackWI adds a ticket filed through the raw client to sweepOrphans' set; newWI does so itself.
 func (u *v1Install) trackWI(wi string) {
 	for _, w := range u.wis {
 		if w == wi {
@@ -1408,8 +1340,6 @@ func (u *v1Install) trackWI(wi string) {
 	u.wis = append(u.wis, wi)
 }
 
-// sweepOrphans kills every live process that still carries one of the scenario's PF_WI_ID markers, then fails the test with
-// the pids of any that survive. A killed process takes a moment to leave /proc, hence the poll.
 func (u *v1Install) sweepOrphans() {
 	t := u.t
 	if len(u.wis) == 0 {
@@ -1455,7 +1385,6 @@ func httpStatusOf(method, url, user, secret string) (int, http.Header, string) {
 	return resp.StatusCode, resp.Header, string(body)
 }
 
-// statusQuiet answers nil on any transport hiccup: the caller's waitUntil retries.
 func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
 	if !d.up {
 		return nil
@@ -1467,7 +1396,6 @@ func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
 	return st
 }
 
-// holdAction is a plan action whose step keeps one tool call running until releaseHold on the same directory, then hands off.
 func holdAction(step, dir string) map[string]any {
 	held, rel := shellQuote(filepath.Join(dir, "held")), shellQuote(filepath.Join(dir, "release"))
 	return map[string]any{"do": "envelope", "id": step, "outcome": "completed", "run": []string{
@@ -1489,7 +1417,6 @@ func releaseHold(t *testing.T, dir string) {
 	}
 }
 
-// envelopeVehicle has one action per step in order: the Nth envelope action fires for spawn N.
 func envelopeVehicle() []map[string]any {
 	return []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
@@ -1506,7 +1433,6 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// watchSoft answers nil until the auto wave has claimed the ticket, so that a poll can retry.
 func watchSoft(d *v1Daemon, wi string) *protocol.WatchSnapshot {
 	if !d.up {
 		return nil
@@ -1518,7 +1444,6 @@ func watchSoft(d *v1Daemon, wi string) *protocol.WatchSnapshot {
 	return snap
 }
 
-// writePlanExtra adds top-level fields to the plan file, which each fake agent reads once, at its start.
 func writePlanExtra(t *testing.T, inst *v1Install, wi string, actions, resume []map[string]any, extra map[string]any) {
 	t.Helper()
 	body := map[string]any{"actions": actions}
@@ -1570,7 +1495,6 @@ func listWorkItems(inst *v1Install, project, status string) ([]api.WorkItem, err
 	return out.Items, nil
 }
 
-// v1BusinessCmd: without PF_DAEMON_SOCKET in the env, the front relays to the daemon the --config file names (host.socket).
 func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if cmd.Env == nil {
@@ -1580,7 +1504,6 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 	if i := slices.Index(cmd.Args, "--config"); i >= 0 && i+1 < len(cmd.Args) {
 		path := cmd.Args[i+1]
 		if info, err := os.Stat(path); err == nil && info.Size() > 0 {
-			// Invalid files are for the CLI itself to diagnose.
 			if raw, err := fixtureCall(t, path, map[string]any{"section": "host"}); err == nil {
 				var host struct{ Value struct{ Socket string } }
 				if err := json.Unmarshal(raw, &host); err != nil {
@@ -1594,16 +1517,13 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 	cmd.Args = append(cmd.Args[:1:1], submitAllowNoAcceptance(cmd.Args[1:])...)
 }
 
-// pfGlobalValueFlags are pf's global flags that take a value.
 var pfGlobalValueFlags = map[string]bool{"config": true, "server": true, "api-key": true, "socket": true, "user": true, "profile": true}
 
-// submitAllowNoAcceptance: the scenarios submit content-less tickets to exercise the daemon, not `pf submit`'s acceptance
-// precheck. The verb is the first positional after the global flags and their values.
 func submitAllowNoAcceptance(args []string) []string {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "--" {
 		if pfGlobalValueFlags[strings.TrimLeft(args[i], "-")] {
-			i++ // the flag's value
+			i++
 		}
 		i++
 	}
@@ -1619,9 +1539,6 @@ func submitAllowNoAcceptance(args []string) []string {
 	return append(slices.Clip(args), "--allow-no-acceptance")
 }
 
-// v1BusinessEnv: the CLI refuses PF_SERVER and PF_API_KEY, as every business call goes through the daemon's /aihub proxy. An
-// env that names the install's Hub that way gets a front standing in for that proxy (v1CellFront), which keeps the suites on
-// the install's admin identity. The last spelling of each variable wins, as for exec.
 func v1BusinessEnv(t *testing.T, env []string, fallbackSock string) []string {
 	t.Helper()
 	var hub, key, inner string
@@ -1650,7 +1567,6 @@ func v1BusinessEnv(t *testing.T, env []string, fallbackSock string) []string {
 	return append(out, underTest.cliEnv(underTest.front(t, hub, key, inner))...)
 }
 
-// v1CellFront returns a daemon socket that does not answer as it is: no daemon, no business.
 func v1CellFront(t *testing.T, hub, key, inner string) string {
 	t.Helper()
 	if inner != "" {
@@ -1683,8 +1599,7 @@ func v1CellFront(t *testing.T, hub, key, inner string) string {
 	if inner != "" {
 		toDaemon = &httputil.ReverseProxy{
 			Director: func(r *http.Request) { r.URL.Scheme, r.URL.Host = "http", "daemon" },
-			// no idle connection outlives a relayed request: the daemon's fd
-			// table (the leak probes) must see only the CLI's own traffic
+			// no idle connection outlives a relayed request: the leak probes must see only the CLI's own traffic
 			Transport: &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				var d net.Dialer
 				return d.DialContext(ctx, "unix", inner)
@@ -1702,8 +1617,6 @@ func v1CellFront(t *testing.T, hub, key, inner string) string {
 			return
 		}
 		if inner == "" && r.Method == http.MethodGet && r.URL.Path == "/profiles" {
-			// a front with no daemon behind it still answers the CLI
-			// resolver like a one-Cell Host (an empty effective index)
 			_, _ = w.Write([]byte(`{"profiles":[],"index":[]}`))
 			return
 		}
@@ -1714,7 +1627,6 @@ func v1CellFront(t *testing.T, hub, key, inner string) string {
 	return sock
 }
 
-// v1CellStateDir: every Cell writes under <data-dir>/cells/<profile>; a runtime running straight on its dir has no cells/.
 func v1CellStateDir(dataDir string) string {
 	cell := filepath.Join(dataDir, "cells", "default")
 	if _, err := os.Stat(cell); err == nil {
@@ -1723,8 +1635,8 @@ func v1CellStateDir(dataDir string) string {
 	return dataDir
 }
 
-// Every local origin gets its own forge-shaped host: the first insteadOf mapping wins on an equal-length tie, so a shared host
-// would send the second test to the first one's deleted directory.
+// A host per origin: the first insteadOf mapping wins on an equal-length tie, so a shared host would send the second
+// test to the first one's deleted directory.
 func TestLeaseableProjectReposMapPerCall(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
@@ -1766,7 +1678,6 @@ func eventBody(t *testing.T, e protocol.EventEntry, v any) {
 	}
 }
 
-// v1FilePf runs pf the way a human session does.
 func v1FilePf(t *testing.T, inst *v1Install, sock string, args ...string) (out, errOut string, code int) {
 	t.Helper()
 	home := t.TempDir()

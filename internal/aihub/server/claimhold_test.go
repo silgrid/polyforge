@@ -2,8 +2,6 @@ package server
 
 // carries: internal/aihub/core/claimhold.go, internal/aihub/core/session.go, internal/aihub/core/queue.go
 
-// Two hosts claim at once over HTTP.
-
 import (
 	"crypto/ed25519"
 	"fmt"
@@ -37,15 +35,12 @@ func newHoldRig(t *testing.T) *holdRig {
 		h.machine = map[*holdHost]string{&r.a: "host-a", &r.b: "host-b"}[h]
 		e.registerSigned(t, e.key, h.machine, pub, priv)
 	}
-	// both hosts are one user's: with no primary machine either may claim, leaving
-	// the holds below as the only refusals
 	if _, err := e.db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
 		t.Fatal(err)
 	}
 	return r
 }
 
-// wi files an executable work item whose analysis round (host A's) wrote the facts.
 func (r *holdRig) wi(t *testing.T, foundational bool, components ...string) string {
 	t.Helper()
 	r.n++

@@ -1,5 +1,3 @@
-// A HOME and a host state directory of the test's own, whose Antigravity is agy-accounts-cli.mjs, with several accounts to
-// put in use as the settings page does.
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,7 +10,6 @@ import { later } from './teardown.ts';
 export type AgyRow = { event: 'run' | 'new' | 'resume' | 'prompt' | 'exit'; signIn: string; pid: number;
   args?: string[]; step?: string | null; actor?: string | null; session?: string; text?: string };
 
-/** `stateAt`: where the host keeps its state, under `root`. */
 export function agyAccounts(t: TestContext, stateAt = 'state') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pf-agy-accounts-')));
   const home = join(root, 'home'), state = join(root, stateAt), workspace = join(root, 'work'), binary = join(root, 'agy');
@@ -37,19 +34,14 @@ export function agyAccounts(t: TestContext, stateAt = 'state') {
   const rows = (): AgyRow[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
   return {
     root, home, state, workspace, binary, dir, rows, act, accounts, quota: providers.antigravity.quota!,
-    /** Puts `id` in use. */
     use: (id: string) => act({ action: 'enable', account: id }),
-    /** Adds an account and signs it in. */
     async add(name: string) {
       const { id } = (await act({ action: 'add', name })).accounts.at(-1)!;
       writeFileSync(tokenFile(id), `login of ${name}`);
       return id;
     },
-    /** The arguments of each command run, but for the status reads the accounts service does by itself. */
     commands: () => rows().flatMap(({ args }) => args && args.at(-1) !== '--status' ? [args] : []),
-    /** Each prompt with the login it was sent on. */
     prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
-    /** Makes the file the fixture waits for or goes by. */
     tell: (name: 'go' | 'hold-new' | 'refuse') => writeFileSync(join(home, name), ''),
     until: async (what: string, met: () => boolean) => {
       for (const end = Date.now() + 20_000; !met(); await delay(5)) if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(rows())}`);

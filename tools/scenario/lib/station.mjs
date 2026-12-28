@@ -62,7 +62,6 @@ export async function supervise(worker, env, input, interrupt = [], stop) {
     stop?.throwIfAborted();
     const summary = { phase: point ?? 'completion', complete: !!complete, responses, code, signal };
     if (point === 'merge' && !reached && input.repo) {
-      // The restart fixture starts with no merges. Git can land before the barrier reports back.
       const count = spawnSync('git', ['rev-list', '--count', '--first-parent', '--merges', 'main'],
         { cwd: input.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
       if (count.status === 0) summary.merged = Number(count.stdout) > 0;

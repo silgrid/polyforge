@@ -23,8 +23,6 @@ func w74mEventMachine(t *testing.T, env *testEnv, wiID, event string) string {
 	return machine
 }
 
-// Caller-owned, unknown and foreign machines are asserted over HTTP
-// (server/session_machine_test.go).
 func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	env, m := sessionEnv(t)
 	seedMachineRow(t, env, "m-free", "", "")
@@ -99,7 +97,6 @@ func TestClaimBeforeTheFirstHeartbeatKeepsItsMachine(t *testing.T) {
 	}
 }
 
-// As when a host was renamed and its new name is not registered yet.
 func TestAttachUnderANewMachineNameKeepsIt(t *testing.T) {
 	env, m := sessionEnv(t)
 	id := mustCreateExecWI(t, env, "continued under a new name", nil, "")

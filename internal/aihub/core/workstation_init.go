@@ -1,9 +1,7 @@
 package core
 
-// The identity transaction behind `pf aihub init`. The user, its API key, the
-// local project and the maintainer membership are one transaction because the
-// AdminManager methods each commit on their own: an interruption between them
-// would leave a half-initialized hub.
+// One transaction of its own: the AdminManager methods each commit, and a kill between them would leave a
+// half-initialized hub.
 
 import (
 	"database/sql"
@@ -15,34 +13,23 @@ import (
 )
 
 type WorkstationInitRequest struct {
-	// Email is the user's fixed identity: the find-or-create key.
 	Email       string
 	DisplayName string
-	// Role is admin or writer. A user found by its email keeps its role.
-	Role string
-	// ProjectName empty means no project and no membership.
+	Role        string
 	ProjectName string
 	KeyName     string
-	// UserID, when set, is the id the user must have, or the call is refused:
-	// deleting the built-in hub's data makes a new store for the same
-	// administrator, to whose id the host stays bound. Empty makes a fresh id.
-	UserID string
+	UserID      string
 }
 
 type WorkstationInitResult struct {
-	UserID      string
-	UserCreated bool
-	// ProjectID is empty when the request named no project.
+	UserID         string
+	UserCreated    bool
 	ProjectID      string
 	ProjectCreated bool
 	KeyID          string
-	// PlainKey exists only here, once: the caller writes it into the machine's
-	// config and never logs or stores it anywhere else.
-	PlainKey string
+	PlainKey       string
 }
 
-// EnsureRole sets an existing user's role and creates nothing; an email no user
-// has answers false.
 func (m *AdminManager) EnsureRole(email, role string) (bool, error) {
 	if strings.TrimSpace(email) == "" {
 		return false, Fail(api.ErrCoreBadInput, "", "email required")
@@ -67,9 +54,6 @@ func (m *AdminManager) EnsureRole(email, role string) (bool, error) {
 	return true, nil
 }
 
-// WorkstationInit finds the user by email and the project by name, so a retry
-// never duplicates them. The key's plaintext exists only at issuance, so a
-// retry that lost it revokes the same-named keys and issues a fresh one.
 func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*WorkstationInitResult, error) {
 	if strings.TrimSpace(req.DisplayName) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "display_name required")
@@ -120,8 +104,6 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 		return nil, fmt.Errorf("aihub-identity-mismatch: %s is the user %s, not %s — nothing was written", req.Email, res.UserID, req.UserID)
 	}
 
-	// A same-named project inserted concurrently is adopted by the re-read
-	// below.
 	if req.ProjectName != "" {
 		if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {

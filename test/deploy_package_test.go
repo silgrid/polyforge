@@ -2,9 +2,6 @@
 
 package test
 
-// deploy.sh's server mode (`--on-server --package <dir>`), which the Mac app runs on the AIHub's server from an unpacked deploy
-// package. The configuration comes from the running container, the image and the SQL from the package, and the backup stays on
-// the server. The fakes are deploy_image_test.go's; ssh and scp fail the case when called.
 import (
 	"archive/tar"
 	"bufio"
@@ -21,22 +18,18 @@ import (
 const pkgImageHex = "5a8650d19ea14f5672f32423f42238df40938896301207a380e6f4174e431ae4"
 const pkgManifestHex = "aff531e2a4d087a752d65d72580e6470750a5b655863fb9098b30f42f1665e5a"
 
-// noSSH stands for ssh and scp, which server mode must never call.
 const noSSH = "#!/bin/sh\necho \"$0 $*\" >> \"$FAKE_W/log-nossh\"\nexit 97\n"
 
 type pkgWorld struct {
 	*deployWorld
-	pkg string // the unpacked deploy package (the run's cwd and --package)
+	pkg string
 }
 
-// pkgArchive writes the package's image.tar.zst: index.json names the manifest digests, each blob with configHex as its config;
-// manifest.json names configHex and the release run's tag; fake.txt tells the fake docker the image's version and layout.
 func pkgArchive(t *testing.T, path, configHex, version string, manifests ...string) {
 	t.Helper()
 	pkgArchiveChained(t, path, configHex, configHex, version, manifests...)
 }
 
-// pkgArchiveChained lets the manifest blobs name another image's config than manifest.json does.
 func pkgArchiveChained(t *testing.T, path, configHex, blobConfigHex, version string, manifests ...string) {
 	t.Helper()
 	var idx []map[string]string
@@ -70,7 +63,6 @@ func pkgArchiveChained(t *testing.T, path, configHex, blobConfigHex, version str
 	}
 }
 
-// newPkgWorld: the server runs oldVer; the package of newVer lies in <w>/pkg as the Mac app's start script leaves it.
 func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld {
 	t.Helper()
 	if _, err := exec.LookPath("zstd"); err != nil {
@@ -111,16 +103,13 @@ func newPkgWorld(t *testing.T, oldVer, newVer string, sqls ...sqlVer) *pkgWorld 
 	}
 	pkgArchive(t, filepath.Join(d.pkg, "image.tar.zst"), pkgImageHex, newVer, pkgManifestHex)
 	d.packageJSON(strings.TrimPrefix(newVer, "v"), "amd64", "sha256:"+pkgImageHex)
-	// The versions a server may run, which the release kit writes.
 	wf(t, filepath.Join(d.pkg, "released-versions"), oldVer+"\n"+newVer+"\n", 0o644)
 	d.seal()
-	// The start script passes AIHUB_CONTAINER and nothing else: no deploy configuration and no ssh target.
 	d.env = append(withoutEnv(d.env, "AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE", "BACKUP_ROOT", "DEPLOY_REMOTE_IS"),
 		"FAKE_SIDE=server", "AIHUB_CONTAINER=aihub")
 	return d
 }
 
-// seal writes sql/SHA256SUMS as the release kit's aihub_kit does.
 func (d *pkgWorld) seal() {
 	d.t.Helper()
 	cmd := exec.Command("sh", "-c", "find . -type f ! -path ./SHA256SUMS | sed 's|^\\./||' | LC_ALL=C sort | xargs -r sha256sum")
@@ -194,7 +183,6 @@ func deployPlan(out string) map[string]string {
 	return p
 }
 
-// The image is tagged by the package's imageId, never by the release run's name in the archive.
 func TestDeployPackageUpgrade(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
 	out, err := d.runPkg(d.upgradeArgs("v0.3.0-rc.1")...)
@@ -239,8 +227,6 @@ func TestDeployPackageUpgrade(t *testing.T) {
 	d.assertNoSSH()
 }
 
-// The containerd image store, Docker 29's default for a new install, names a loaded image by its manifest digest and not by its
-// config digest.
 func TestDeployPackageContainerdImageStore(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
 	d.env = append(d.env, "FAKE_CONTAINERD_STORE=1")
@@ -351,7 +337,6 @@ func TestDeployPackageFailedNewVersionRollsBack(t *testing.T) {
 	d.assertNoSSH()
 }
 
-// There is no git on the server, so the SQL comes from the package's sql/<version>/.
 func TestDeployPackageSQLFromPackage(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1", sqlVer{"v0.3.0",
 		"ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")})
@@ -378,7 +363,6 @@ func TestDeployPackageSQLFromPackage(t *testing.T) {
 
 func TestDeployPackageLockHeld(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
-	// One process holds the lock with flock(2), which flock(1) takes too, so killing it leaves nothing behind.
 	holder := exec.Command("python3", "-I", "-c", "import fcntl, sys, time\nf = open(sys.argv[1], 'a')\nfcntl.flock(f, fcntl.LOCK_EX)\nprint('held', flush=True)\ntime.sleep(30)",
 		filepath.Join(d.w, "srv", "compose", ".deploy.lock"))
 	held, err := holder.StdoutPipe()
@@ -401,7 +385,6 @@ func TestDeployPackageLockHeld(t *testing.T) {
 	}
 }
 
-// The kernel drops the lock with the killed process, so the same command can simply run again.
 func TestDeployPackageKilledBeforeBackupRerunSucceeds(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
 	cmd := exec.Command("sh", append([]string{"./deploy.sh"}, d.upgradeArgs("v0.3.0-rc.1")...)...)
@@ -454,7 +437,6 @@ func TestDeployPackageUsage(t *testing.T) {
 	d.assertNothingMutated("v0.3.0-dev.31")
 }
 
-// The command line deploy and server mode must share one lock, so a configuration that names another file is refused.
 func TestDeployLockFileIsComposeDir(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)
@@ -481,7 +463,6 @@ func TestDeployDryRunPrintsPlanLines(t *testing.T) {
 	}
 }
 
-// An incomplete or edited sql/ must never be read as "no upgrade SQL".
 func TestDeployPackageRefusesUnsealedSQL(t *testing.T) {
 	v030 := sqlVer{"v0.3.0", "ALTER TABLE projects DROP COLUMN col_a;\n", "ALTER TABLE projects ADD COLUMN col_a TEXT;\n", colProbe("col_a")}
 	for _, c := range []struct {
@@ -524,14 +505,12 @@ func TestDeployPackageRefusesUnreleasedRunningVersion(t *testing.T) {
 	d.assertNothingMutated("v0.3.0-dev.32")
 }
 
-// The server backup is the only copy in server mode, so the run stops when its rows differ from the snapshot's.
 func TestDeployPackageServerBackupMustMatch(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
 	realRsync, err := exec.LookPath("rsync")
 	if err != nil {
 		t.Skip("rsync not available")
 	}
-	// This rsync adds a row to the backup's database on its second pass, the catch-up after the snapshot.
 	wf(t, filepath.Join(d.w, "bin", "rsync"), "#!/bin/sh\n"+realRsync+" \"$@\" || exit $?\n"+
 		"for last; do :; done\ncase \"$last\" in */aihub-backup-*/) ;; *) exit 0 ;; esac\n"+
 		"n=$(cat \"$FAKE_W/rsync-passes\" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > \"$FAKE_W/rsync-passes\"\n"+
@@ -588,7 +567,6 @@ func TestDeployPackageSQLRolledBackWhenNewVersionFails(t *testing.T) {
 	}
 }
 
-// Backups on a named volume would land in Docker's volume directory and go with the volume.
 func TestDeployPackageRefusesWhatItCannotDeploySafely(t *testing.T) {
 	for _, c := range []struct {
 		name, want string
@@ -613,7 +591,6 @@ func TestDeployPackageRefusesWhatItCannotDeploySafely(t *testing.T) {
 	}
 }
 
-// Server mode keeps BACKUP_KEEP in <compose dir>/.deploy.keep.
 func TestDeployPackageBackupKeepFile(t *testing.T) {
 	d := newPkgWorld(t, "v0.3.0-dev.31", "v0.3.0-rc.1")
 	for _, stamp := range []string{"20261201T000000Z", "20261202T000000Z", "20261203T000000Z"} {
@@ -635,7 +612,6 @@ func TestDeployPackageBackupKeepFile(t *testing.T) {
 	}
 }
 
-// COMPOSE_FILE must be the file the running container was started from, so that both modes lock the same file.
 func TestDeployLockFileIsTheContainersComposeDir(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld)

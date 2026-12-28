@@ -1,12 +1,5 @@
 package tsbridge
 
-// The local HTTP/CONNECT proxy the WebView uses to reach tailnet hosts: on 127.0.0.1 only, behind a random Basic credential
-// and an allowlist of host:ports. CONNECT bytes are relayed as-is, so TLS stays end to end.
-//
-// Right after the node (re)starts the path to the peer is often not ready, so a CONNECT dial is retried with backoff for up
-// to retryWindow (8 s): Chromium on Android times a proxy tunnel out after 10 s, so we answer 502 before that. A client that
-// goes away while we dial is counted as clientAborts, not as an upstream error.
-
 import (
 	"context"
 	"crypto/rand"
@@ -26,10 +19,8 @@ import (
 	"time"
 )
 
-// dialFunc is tsnet's Server.Dial in the app.
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
-// localProxy: the zero value is not usable; use newProxy.
 type localProxy struct {
 	user, pass string
 	dial       dialFunc
@@ -38,16 +29,16 @@ type localProxy struct {
 	rp         *httputil.ReverseProxy
 
 	mu      sync.RWMutex
-	targets map[string]bool // lower-case "host:port"
+	targets map[string]bool
 
-	retryWindow time.Duration // CONNECT dial (all attempts) ends after this long: 8 s, below Chromium's 10 s tunnel timeout
-	retryBase   time.Duration // first backoff (default 250 ms, doubles, max 2 s)
+	retryWindow time.Duration // below Chromium's 10 s tunnel timeout
+	retryBase   time.Duration
 	transport   *http.Transport
 
 	tmu     sync.Mutex
 	tunnels map[*tunnel]struct{}
-	per     map[string]*targetStats // lower-case "host:port"
-	events  []proxyEvent            // ring, newest last
+	per     map[string]*targetStats
+	events  []proxyEvent
 
 	stats proxyStats
 }
@@ -61,13 +52,12 @@ type targetStats struct {
 	LastDialMs                                                         int64
 }
 
-// proxyEvent holds no credentials and no paths (plain http keeps only the host).
 type proxyEvent struct {
-	AtMs    int64  `json:"at"` // unix ms
+	AtMs    int64  `json:"at"`
 	Method  string `json:"method"`
-	Target  string `json:"target"`  // host:port
-	Outcome string `json:"outcome"` // 407, 403, ok, dial-error, client-abort, closed, http
-	Ms      int64  `json:"ms"`      // dial time (CONNECT) or request time
+	Target  string `json:"target"`
+	Outcome string `json:"outcome"`
+	Ms      int64  `json:"ms"`
 	Retries int    `json:"retries,omitempty"`
 	Up      int64  `json:"up,omitempty"`
 	Down    int64  `json:"down,omitempty"`
@@ -77,16 +67,16 @@ type proxyEvent struct {
 const proxyEventMax = 64
 
 type proxyStats struct {
-	Authorized  atomic.Int64 // requests that passed the credential check
-	Unauthed    atomic.Int64 // 407 answers
-	Forbidden   atomic.Int64 // 403 answers
+	Authorized  atomic.Int64
+	Unauthed    atomic.Int64
+	Forbidden   atomic.Int64
 	Connects    atomic.Int64
-	PlainHTTP   atomic.Int64 // absolute-URI requests forwarded
-	DialErrors  atomic.Int64 // 502 answers
-	DialRetries atomic.Int64 // extra dial attempts of CONNECTs
-	Aborts      atomic.Int64 // client went away while we dialed
-	Closed      atomic.Int64 // by CloseTunnels
-	LastTargetN atomic.Value // string: last allowed target
+	PlainHTTP   atomic.Int64
+	DialErrors  atomic.Int64
+	DialRetries atomic.Int64
+	Aborts      atomic.Int64
+	Closed      atomic.Int64
+	LastTargetN atomic.Value
 }
 
 func newProxy(dial dialFunc) (*localProxy, error) {
@@ -103,7 +93,7 @@ func newProxy(dial dialFunc) (*localProxy, error) {
 		ForceAttemptHTTP2:     false,
 		MaxIdleConnsPerHost:   4,
 		IdleConnTimeout:       60 * time.Second,
-		ResponseHeaderTimeout: 0, // SSE and long polls
+		ResponseHeaderTimeout: 0,
 	}
 	p.transport = transport
 	p.rp = &httputil.ReverseProxy{
@@ -135,7 +125,6 @@ func (p *localProxy) Addr() string { return p.ln.Addr().String() }
 
 func (p *localProxy) Credential() (string, string) { return p.user, p.pass }
 
-// SetTargets replaces the allowlist: "host:port" entries (port required), case-insensitive.
 func (p *localProxy) SetTargets(list []string) {
 	m := make(map[string]bool, len(list))
 	for _, t := range list {
@@ -161,7 +150,6 @@ func (p *localProxy) allowed(hostport string) bool {
 
 func (p *localProxy) Close() error { return p.srv.Close() }
 
-// StatsJSON has no secrets; "targets" has per host:port counters incl. live tunnel bytes.
 func (p *localProxy) StatsJSON() string {
 	last, _ := p.stats.LastTargetN.Load().(string)
 	p.tmu.Lock()
@@ -183,7 +171,6 @@ func (p *localProxy) StatsJSON() string {
 	return string(b)
 }
 
-// EventsJSON is oldest first, at most proxyEventMax; no secrets.
 func (p *localProxy) EventsJSON() string {
 	p.tmu.Lock()
 	ev := append([]proxyEvent(nil), p.events...)
@@ -192,7 +179,6 @@ func (p *localProxy) EventsJSON() string {
 	return string(b)
 }
 
-// CloseTunnels also closes idle upstream http connections; it returns the number of tunnels.
 func (p *localProxy) CloseTunnels(why string) int {
 	p.tmu.Lock()
 	ts := make([]*tunnel, 0, len(p.tunnels))
@@ -291,8 +277,6 @@ func (p *localProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.event(proxyEvent{Method: r.Method, Target: target, Outcome: "http", Ms: time.Since(t0).Milliseconds()})
 }
 
-// dialRetry retries failed attempts with backoff until retryWindow has passed. aborted: the client went away (request
-// context done), which is not an upstream problem.
 func (p *localProxy) dialRetry(r *http.Request, target string) (up net.Conn, retries int, aborted bool, err error) {
 	start := time.Now()
 	backoff := p.retryBase
@@ -323,10 +307,9 @@ func (p *localProxy) dialRetry(r *http.Request, target string) (up net.Conn, ret
 	}
 }
 
-// countingWriter counts live: tunnel bytes are visible while the tunnel is open.
 type countingWriter struct {
 	w           io.Writer
-	total, mine *atomic.Int64 // per target, per tunnel
+	total, mine *atomic.Int64
 }
 
 func (c countingWriter) Write(b []byte) (int, error) {
@@ -397,7 +380,6 @@ func (p *localProxy) connect(w http.ResponseWriter, r *http.Request) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		// bytes the client already sent after the CONNECT head
 		if n := buf.Reader.Buffered(); n > 0 {
 			b, _ := buf.Reader.Peek(n)
 			_, _ = countingWriter{up, &ts.BytesUp, &myUp}.Write(b)

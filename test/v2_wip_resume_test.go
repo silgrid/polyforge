@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// The next step crashes until the item is parked. That close snapshots the uncommitted work to refs/pf-wip on the hub, and the
-// re-claim after `pf answer` puts it back on top of the committed head, still uncommitted.
 func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // authored by the fix step, never committed\n"

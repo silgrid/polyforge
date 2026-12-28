@@ -1,9 +1,5 @@
 package memory
 
-// The doc.module-map convention: one memory per revision, titled
-// "<repo>/<module> rev<N>", tagged with the repo and the module, with a
-// "baseline @<commit> <YYYY-MM-DD>" line in its body.
-
 import (
 	"regexp"
 	"slices"
@@ -23,9 +19,6 @@ var (
 
 type moduleKey struct{ repo, module string }
 
-// parseModuleTitle reads "<repo>/<module> rev<N>": the key is cut at the first
-// "/", both segments are non-empty without white space, N >= 1. No key is ever
-// guessed for another title.
 func parseModuleTitle(title string) (key moduleKey, rev int, ok bool) {
 	m := moduleTitleRe.FindStringSubmatch(strings.TrimSpace(title))
 	if m == nil {
@@ -55,8 +48,6 @@ func hasBaselineLine(body string) bool {
 	return false
 }
 
-// checkModuleMap names every missing piece in one refusal. body is the document
-// body Create stores, client frontmatter dropped.
 func checkModuleMap(typ string, title *string, tags []string, body string) error {
 	if typ != moduleMapType {
 		return nil
@@ -91,11 +82,6 @@ func checkModuleMap(typ string, title *string, tags []string, body string) error
 	return errf(api.ErrMemBadInput, "", "doc.module-map convention: %s", strings.Join(missing, "; "))
 }
 
-// rankRevisions sets every candidate's anchor and revRank. Of the module maps
-// sharing a key, the latest updated_at is the current revision; each of them
-// takes the current one's score as its anchor and its own place by age as its
-// revRank, so a key's revisions sit together, newest first, whatever their bm25.
-// The values are fixed over the whole set, so every page is cut from one order.
 func rankRevisions(all []scoredCand) {
 	groups := map[moduleKey][]int{}
 	for i := range all {

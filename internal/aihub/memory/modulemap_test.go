@@ -40,8 +40,6 @@ func mmCount(t *testing.T, e *env) int {
 
 func TestModuleMapConformingAccepted(t *testing.T) {
 	e := newEnv(t)
-	// The baseline is not on the first line; client frontmatter is dropped before
-	// the check.
 	for _, c := range []struct{ title, body string }{
 		{"demo/widget rev1", mmBody},
 		{"  demo/widget rev01  ", "---\nfoo: bar\n---\nbaseline @abcdef1234567 2026-11-02\n"},
@@ -137,12 +135,12 @@ func TestModuleMapBaselineRefused(t *testing.T) {
 	e := newEnv(t)
 	for _, body := range []string{
 		"no pin line at all\n",
-		"baseline abc1234 2026-11-01\n",        // no @
-		"baseline @ABC1234 2026-11-01\n",       // upper-case hex
-		"baseline @abc12 2026-11-01\n",         // too short
-		"baseline @abc1234 2026/11/01\n",       // date shape
-		"see baseline @abc1234 2026-11-01\n",   // not the whole line
-		"baseline @abc1234 2026-11-01 extra\n", // trailing text
+		"baseline abc1234 2026-11-01\n",
+		"baseline @ABC1234 2026-11-01\n",
+		"baseline @abc12 2026-11-01\n",
+		"baseline @abc1234 2026/11/01\n",
+		"see baseline @abc1234 2026-11-01\n",
+		"baseline @abc1234 2026-11-01 extra\n",
 	} {
 		_, err := mmCreate(e, sp("demo/widget rev1"), []string{"demo", "widget"}, body)
 		d := mmRefusal(t, body, err)

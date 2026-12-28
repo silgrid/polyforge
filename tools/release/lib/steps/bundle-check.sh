@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# bundle-check: each platform's native tar against its inputs: the envelope verifies, and every component in the unpacked tar is the
-# one this run built or pinned, file for file. The page carries none of PAGE_FORBIDDEN.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -10,7 +8,7 @@ need_channel_context
 note "每个平台：信封验签（native-envelope.mjs verify）→ tar 解包到 W/bundle-check/<platform> → 与 pf 制品、runtime、tailscale、hostop、web 逐字节比"
 if dry; then exit 0; fi
 
-same_tree() {   # same_tree EXTRACTED REFERENCE [SKIP]: every file under EXTRACTED but ./SKIP equals REFERENCE's file of that path
+same_tree() {
   local file count=0
   while IFS= read -r -d '' file; do
     [[ -n ${3:-} && $file == "./$3" ]] && continue

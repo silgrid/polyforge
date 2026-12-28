@@ -55,7 +55,6 @@ func TestAgentMailAccess(t *testing.T) {
 		}
 		s.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:ss", "agent:sb", "x"))
 		s.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:ss", b.user, "x"))
-		// A ticket it may not read is one that does not exist.
 		real := s.refused(t, api.ErrCoreNotFound, "POST", letterPath, letterTo("agent:ss", "butler:"+wi, "x"))
 		none := s.refused(t, api.ErrCoreNotFound, "POST", letterPath, letterTo("agent:ss", "butler:wi_none", "x"))
 		if strings.ReplaceAll(real, wi, "wi_none") != none {
@@ -91,7 +90,6 @@ func TestAgentMailAccess(t *testing.T) {
 	})
 	t.Run("a butler is written to and writes within its ticket's project", func(t *testing.T) {
 		e, a, b := world(t)
-		// The two stay colleagues in beta.
 		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, b.user); err != nil {
 			t.Fatal(err)
 		}
@@ -172,7 +170,7 @@ func TestAgentMailAccess(t *testing.T) {
 		_, a, b := world(t)
 		m := a.writes(t, "agent:sa", b.user, "x")
 		other := a
-		other.key = b.key // bob's key over alice's machine
+		other.key = b.key
 		wrong := a
 		wrong.priv = b.priv
 		for _, r := range []struct {
@@ -220,7 +218,6 @@ func TestAgentMailAccess(t *testing.T) {
 			e.ticketAt(t, wi, status, "m-b")
 			b.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("butler:"+wi, a.user, "x"))
 		}
-		// The person running it must be in the ticket's project too.
 		s := stranger(t, e)
 		e.ticketAt(t, wi, api.StatusRunning, s.machine)
 		a.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:sa", "butler:"+wi, "x"))
@@ -245,8 +242,6 @@ func TestAgentMailAccess(t *testing.T) {
 			}
 			h.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:s"+strings.TrimPrefix(h.machine, "m-")[:1], m.ID, "me too"))
 		}
-		// The chat takes nothing from the two either, and a chat message is no letter
-		// to reply to.
 		b.person().refused(t, api.ErrAuthForbidden, "POST", "/api/v1/messages", api.SendMessage{ConversationID: m.ConversationID, Text: "hi"})
 		var chat api.Message
 		a.person().must(t, "POST", "/api/v1/messages", api.SendMessage{To: b.user, Text: "hi"}, &chat)
@@ -269,7 +264,6 @@ func TestAgentMailAccess(t *testing.T) {
 		}
 		m := a.writes(t, "agent:sa", "agent:sb", "x")
 		b.writes(t, "agent:sb", m.ID, "y")
-		// Everywhere the teammate reads: the inbox, the round, its letters.
 		seen := func() string {
 			var page api.MessagePage
 			a.person().must(t, "GET", "/api/v1/conversations/"+m.ConversationID+"/messages", nil, &page)
@@ -293,9 +287,7 @@ func TestAgentMailAccess(t *testing.T) {
 		a.writes(t, "agent:sa2", m.ID, "taking it on")
 		a.refused(t, api.ErrAuthForbidden, "POST", done, api.AgentDone{Agent: "agent:sa"})
 		a.must(t, "POST", done, api.AgentDone{Agent: "agent:sa2"}, nil)
-		// A signed request without an agent is nobody's.
 		a.refused(t, api.ErrAuthUnauthorized, "DELETE", done, nil)
-		// Of one person's two sides, too, only the starting one.
 		a2 := newMailHost(t, e, a.user, a.key, "m-a2")
 		a2.reports(t, "so")
 		own := a.writes(t, "agent:sa", "agent:so", "x")
@@ -320,7 +312,6 @@ func TestAgentMailAccess(t *testing.T) {
 	t.Run("a letter's id tells another sender nothing", func(t *testing.T) {
 		_, a, b := world(t)
 		m := a.writes(t, "agent:sa", a.user, "a note to myself")
-		// Bob names alice's agent and her letter: a repeat would answer its text.
 		theft := api.AgentLetter{ID: m.ID, FromAgent: "agent:sa", ToUser: b.user, Text: "x"}
 		if raw := b.refused(t, api.ErrCoreConflict, "POST", letterPath, theft); strings.Contains(raw, "note") {
 			t.Fatalf("the refusal quotes the letter: %s", raw)
@@ -391,7 +382,6 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 		in   api.MachineInbox
 		took time.Duration
 	}
-	// poll answers each host's channel once every poll has looked at an empty inbox.
 	poll := func(wait time.Duration, hosts ...mailHost) []chan answer {
 		out := []chan answer{}
 		for _, h := range hosts {
@@ -419,8 +409,6 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 	}
 	b.takes(t)
 
-	// A notice alone answers its sender's host at once, and a session that opens
-	// wakes the host for what waited.
 	lost := a.writes(t, "agent:sa", "agent:sb", "lost")
 	told := poll(long, a)
 	if n, err := e.messages.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
@@ -440,7 +428,6 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 	}
 	b.takes(t)
 
-	// A letter to a person, or to a session that closed, answers nobody.
 	all := poll(short, a, b, b2)
 	a.writes(t, "agent:sa", b.user, "for bob")
 	b2.receipts(t, api.MailAgentGone, "agent:sb2", m.ID)
@@ -473,11 +460,9 @@ func TestInboxLaneFitsQueriesAndMail(t *testing.T) {
 			t.Fatalf("poll %d was answered after %s: %+v", i+1, took, in)
 		}
 	}
-	// Past the quota the letter waits for the idle deadline …
 	if in, took := b.polls(t, short); len(in.Messages) != 1 || took < short {
 		t.Fatalf("past the quota a poll was answered after %s: %+v", took, in)
 	}
-	// … or for a query, which is answered at once and brings it along.
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		e.srv.pending.add(&pendingQuery{ID: "q-1", Kind: "progress", Holder: b.machine, Deadline: time.Now().Add(time.Minute), Waiter: make(chan *queryResult, 1)})
@@ -485,7 +470,6 @@ func TestInboxLaneFitsQueriesAndMail(t *testing.T) {
 	if in, took := b.polls(t, long); len(in.Queries) != 1 || len(in.Messages) != 1 || took >= long {
 		t.Fatalf("a query past the quota was answered after %s: %+v", took, in)
 	}
-	// Another machine has its own quota, and this one's comes back with time.
 	if b.waiting(t); !e.srv.mail.admit(time.Now(), "m-a") {
 		t.Fatal("one machine's quota refused another's letter")
 	}
@@ -521,7 +505,6 @@ func TestAgentDirectory(t *testing.T) {
 	a.person().must(t, "GET", "/api/v1/agents?limit=10", nil, &list)
 	slug := "alpha#" + e.slugSeq(t, wi)
 	want := []api.AgentEntry{
-		// Only the project both are in shows, and no secret-shaped words.
 		{Address: "agent:sb", Name: "Release", Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", Harness: "claude", Model: "opus", LastActiveAt: "2030-01-01T03:00:00Z"},
 		{Address: butler, Name: slug, WorkItem: slug, Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", LastActiveAt: "2030-01-01T02:30:00Z"},
 		{Address: "agent:sa", Name: "Fix THE build", Projects: []string{"alpha"}, UserID: a.user, UserName: "alice", MachineID: "m-a", MachineName: "a", Harness: "claude", Model: "opus", LastActiveAt: "2030-01-01T02:00:00Z"},

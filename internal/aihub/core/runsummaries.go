@@ -1,9 +1,5 @@
 package core
 
-// The run summaries. AIHub judges only a summary's envelope: the schema tag,
-// the size, that it is this work item's, and the fields the queries read. The
-// holding host writes one before its session end clears the session.
-
 import (
 	"bytes"
 	"database/sql"
@@ -17,14 +13,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// runSummaryWritable are the statuses a session end leaves.
 var runSummaryWritable = map[string]bool{api.StatusRunning: true, api.StatusPaused: true, api.StatusWrapping: true}
 
 type RunSummaryManager struct{ db *DB }
 
 func NewRunSummaryManager(db *DB) *RunSummaryManager { return &RunSummaryManager{db: db} }
 
-// runSummaryEnvelope is the part of a pf-run-summary/1 document AIHub reads.
 type runSummaryEnvelope struct {
 	Schema    string `json:"schema"`
 	WrittenAt string `json:"written_at"`
@@ -86,8 +80,6 @@ func checkRunSummary(raw json.RawMessage, wiID, machineID string) (*runSummaryEn
 	return &env, nil
 }
 
-// Write replaces the row of the same session and outcome, so an end sent again
-// adds none.
 func (m *RunSummaryManager) Write(wiID, machineID string, raw json.RawMessage) (*api.RunSummaryRecord, error) {
 	env, err := checkRunSummary(raw, wiID, machineID)
 	if err != nil {
@@ -149,8 +141,6 @@ func (m *RunSummaryManager) Write(wiID, machineID string, raw json.RawMessage) (
 	return rec, tx.Commit()
 }
 
-// RunSummaryFilter: Projects nil reads every project, an empty non-nil list
-// none. Since and Until bound the session end (inclusive, RFC 3339 text).
 type RunSummaryFilter struct {
 	Lane         string
 	Projects     []string
@@ -171,8 +161,6 @@ type RunSummaryRow struct {
 
 const RunSummaryPageMax = 200
 
-// List answers the lane's summaries, newest session end first; the cursor is ""
-// on the last page.
 func (m *RunSummaryManager) List(f RunSummaryFilter) ([]RunSummaryRow, string, error) {
 	out := []RunSummaryRow{}
 	if f.Projects != nil && len(f.Projects) == 0 {

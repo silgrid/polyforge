@@ -12,7 +12,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// Only the butler uses the gate script. Step agents remain the Go fakepi binary with no access to the butler's decisions.
 func gateProject(t *testing.T, inst *v1Install) *v1Daemon {
 	t.Helper()
 	root := filepath.Join(v1Root(t), "test")

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// A failed review goes back through run decide, and the next held fix starts for every round while the hub is unavailable.
 func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
 	const outageRounds = 4

@@ -6,11 +6,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-/**
- * Material Symbols Outlined, weight 400, 24 px (Apache-2.0, github.com/google/material-design-icons
- * symbols/web/<name>/materialsymbolsoutlined/<name>_24px.svg), path data copied verbatim. Their viewBox is
- * 0 -960 960 960, hence the translation.
- */
+// Material Symbols Outlined, weight 400, 24 px (Apache-2.0), path data copied verbatim; their viewBox is 0 -960 960 960,
+// hence the translation.
 object Symbols {
     private fun symbol(name: String, d: String): ImageVector = ImageVector.Builder(
         name = "ms_$name", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 960f, viewportHeight = 960f,

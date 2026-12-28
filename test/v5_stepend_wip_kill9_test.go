@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// The kill comes while the next step runs, so no close point ever snapshots the uncommitted work, and the local capsule is lost
-// too. The push at the fix step's end already carried it to refs/pf-wip, so a fresh claim has it back, still uncommitted.
 func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // left uncommitted by the fix step\n"
@@ -18,7 +16,6 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	wi := inst.newWI(t, "v5: step-end WIP survives kill -9",
 		[]map[string]any{
 			recoveryFix(authored),
-			// The next step stays in flight, before and after the re-claim.
 			review, review, review,
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -26,7 +23,6 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	d := newSessionDaemon(t, inst)
 	capA := submitSessionPlan(t, d, wi)
 
-	// The re-claim resumes from the hub's capsule chain, so that must already record the review step.
 	waitUntil(t, 120*time.Second, "the hub's capsule chain never recorded the review step running", func() bool {
 		return reviewCheckpoint(t, inst, wi) && len(recoveryBirths(t, capA)) == 2
 	})

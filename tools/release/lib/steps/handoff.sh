@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# W/BUILD-INFO and the run's Chinese summary, with the real-device list (apps/TESTING-real-devices.md) for a release with clients. When
-# every earlier step ended 0 it also records this release as the last one in STATE_DIR, which the next run starts from.
-# Usage: handoff.sh [--partial]   (--partial: after a failed step; the state is left alone)
-# The state variables are written by name (env_write).
 # shellcheck disable=SC2034
 set -uo pipefail
 # shellcheck source=../common.sh
@@ -27,13 +23,13 @@ fingerprint=$(first "$W/source-fingerprint.txt")
 commit=$(first "$W/source-commit.txt")
 subject=$( [[ $commit != - ]] && git -C "$REPO" log -1 --format=%s "$commit" 2> /dev/null || echo -)
 files=$([[ -f $W/source-files.sha256 ]] && wc -l < "$W/source-files.sha256" || echo -)
-changes() {   # the git diff --name-status against the last release's commit, counted by status letter
+changes() {
   if [[ -f $W/source-changes-vs-last.txt ]]; then
     printf '%s 个文件（%s；W/source-changes-vs-last.txt）' "$(wc -l < "$W/source-changes-vs-last.txt")" \
       "$(cut -c1 "$W/source-changes-vs-last.txt" | LC_ALL=C sort | uniq -c | awk '{ printf "%s%s %s", sep, $2, $1; sep = "，" }')"
   else echo '没有可比的提交'; fi
 }
-verify_from() {   # where the verify step's checks came from: reused per check (reused-from.txt: name, commit, record)
+verify_from() {
   # shellcheck disable=SC2016  # literal backticks: Markdown code
   if [[ -f $L/verify/reused-from.txt ]]; then
     awk -F '\t' -v all="${#VERIFY_ITEMS[@]}" '{ n[$2]++; names[$2] = names[$2] " " $1; rec[$2] = $3; total++ }
@@ -41,12 +37,12 @@ verify_from() {   # where the verify step's checks came from: reused per check (
             printf "；%d 项本次运行", all - total }' "$L/verify/reused-from.txt"
   else echo '本次运行'; fi
 }
-pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }   # pf_sha linux-amd64/pf
+pf_sha() { [[ -f $W/pf-artifact/SHA256SUMS ]] && grep " $1\$" "$W/pf-artifact/SHA256SUMS" | cut -d ' ' -f1 || echo -; }
 pf_info() { [[ -f $W/pf-artifact/BUILD-INFO ]] && sed -n "s/^$1=//p" "$W/pf-artifact/BUILD-INFO" | head -n 1 || echo -; }
 mac_zip=Polyforge-$VERSION-arm64.zip
 mac_dmg=Polyforge-$VERSION-arm64.dmg
 linux_client=Polyforge-$VERSION-linux-amd64.tar.gz
-host_tar() { printf '%s/bundle/%s/polyforge-host-%s-%s.tar\n' "$W" "$1" "$VERSION" "$1"; }   # host_tar PLATFORM
+host_tar() { printf '%s/bundle/%s/polyforge-host-%s-%s.tar\n' "$W" "$1" "$VERSION" "$1"; }
 first_field() { cut -d ' ' -f1 "$1" 2> /dev/null || echo -; }
 
 {
@@ -109,7 +105,7 @@ done
       echo "| 主机 Bundle $platform | \`$ch/bundle/$platform/$VERSION/polyforge-host-$VERSION-$platform.tar\`（信封 \`$ch/bundle/$platform/manifest.json\`） | \`$(first_field "$(host_tar "$platform").sha256")\` |"
     done
   fi
-  if stages_kind "$MODE" aihub; then   # the shared AIHub's channel files (aihub step)
+  if stages_kind "$MODE" aihub; then
     for arch in "${ARCHES[@]}"; do
       hub_file=polyforge-aihub-$VERSION-$arch.tar.zst
       echo "| 共享 AIHub 镜像 $arch（设置里的「升级…」下载到 AIHub 的服务器） | \`$ch/aihub/$arch/$hub_file\`（镜像 \`$(jq -r .imageId "$W/aihub/${hub_file%.tar.zst}.json" 2> /dev/null || echo -)\`） | \`$(cut -d ' ' -f1 "$W/aihub/$hub_file.sha256" 2> /dev/null || echo -)\` |"
@@ -130,12 +126,12 @@ done
   echo "| 步骤 | 退出码 | 内容 | 时间（UTC） | 日志 |"
   echo "|---|---|---|---|---|"
   step_rows
-  if [[ -f $L/verify/exit-codes.tsv ]]; then   # a name's last line counts (--resume verify --only appends)
+  if [[ -f $L/verify/exit-codes.tsv ]]; then
     echo
     echo "核心验证（L/verify/exit-codes.tsv，${#VERIFY_ITEMS[@]} 项：$(verify_from)）：$(awk -F '\t' '!($1 in rc) { order[++n] = $1 } { rc[$1] = $2 }
       END { for (i = 1; i <= n; i++) printf "%s %s；", order[i], rc[order[i]] }' "$L/verify/exit-codes.tsv")"
   fi
-  if [[ -f $W/gates/report.txt ]]; then   # the security gates (gates step)
+  if [[ -f $W/gates/report.txt ]]; then
     echo
     echo "安全门（W/gates/report.txt）："
     grep -E '^(PASS|FAIL|SKIP)  门' "$W/gates/report.txt" | sed 's/^/- /'
@@ -171,6 +167,5 @@ install -d -m 0700 "$STATE_DIR"
 LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit LAST_CHANNEL=$DIST_CHANNEL
 env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
-# version, mode, time, W, fingerprint, commit; the oldest rows have no column 6
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
 say "发布状态已更新：$STATE_DIR（下一次从 $VERSION 起）"

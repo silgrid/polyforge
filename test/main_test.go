@@ -9,12 +9,9 @@ import (
 	"github.com/silgrid/polyforge/internal/testenv"
 )
 
-// ambientAgentEnv must never reach a run: a station token or a task id of the session around it would make every pf the run starts
-// an agent of that session, and NODE_ENV=production switches the node libraries. testenv.Main drops PF_WI_ID and its like.
-// PF_DAEMON_ID, PF_DAEMON_SOCKET, …) itself.
+// A station token or task id of the session around it would make every pf of the run an agent of that session.
 var ambientAgentEnv = []string{"PF_STEP_TOKEN", "PF_TASK_TOKEN", "PF_TASK_ID", "NODE_ENV"}
 
-// TestMain keeps every test away from the real install and fails the run when one of its processes is still alive at exit.
 func TestMain(m *testing.M) {
 	for _, k := range ambientAgentEnv {
 		os.Unsetenv(k)

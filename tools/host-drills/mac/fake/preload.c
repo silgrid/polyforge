@@ -1,6 +1,3 @@
-// /etc/ld.so.preload: the host release's own node (…/releases/<v>/runtime/bin/node) loads /rig/fake/node-darwin.cjs first,
-// however it is started (the app, hostop and bin/pf all start it with a clean environment). It also trusts
-// the rig's channel. hostop also writes V8 coverage.
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>

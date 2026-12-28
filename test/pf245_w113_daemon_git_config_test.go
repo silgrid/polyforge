@@ -1,7 +1,7 @@
 package test
 
-// A w113 daemon has its own HOME, yet its git must read the test run's global config, which rewrites the forge-shaped repo URLs
-// (leaseableProjectRepos) to local repositories; otherwise its clone dials https://forge.invalid.
+// The daemon's git must read the test run's global config, which rewrites the forge-shaped repo URLs to local
+// repositories.
 
 import (
 	"os"

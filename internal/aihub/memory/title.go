@@ -1,19 +1,12 @@
 package memory
 
-// The row title. A memory written without one gets a title derived from its body,
-// so recall listings label every entry. A derived title lives on the row only:
-// the stored document's frontmatter keeps the title as requested.
-
 import (
 	"strings"
 	"unicode/utf8"
 )
 
-// titleMaxRunes includes the trailing "…".
 const titleMaxRunes = 80
 
-// rowTitle answers the explicit title, verbatim, when it has non-space content,
-// else the derived one (nil when the body has no usable line).
 func rowTitle(explicit *string, body string) *string {
 	if explicit != nil && strings.TrimSpace(*explicit) != "" {
 		return explicit
@@ -21,8 +14,6 @@ func rowTitle(explicit *string, body string) *string {
 	return deriveTitle(body)
 }
 
-// deriveTitle answers the body's first line with text, its markdown markers
-// stripped, cut to titleMaxRunes.
 func deriveTitle(body string) *string {
 	for _, line := range strings.Split(body, "\n") {
 		t := stripLineMarkers(line)
@@ -38,7 +29,6 @@ func deriveTitle(body string) *string {
 	return nil
 }
 
-// stripLineMarkers removes a line's leading block markers ("> - # x" → "x").
 func stripLineMarkers(line string) string {
 	t := strings.TrimSpace(line)
 	for {
@@ -61,7 +51,7 @@ func stripLineMarkers(line string) string {
 			n := len(t) - len(strings.TrimLeft(t, "0123456789"))
 			if n > 0 && n <= 9 && n < len(t) && (t[n] == '.' || t[n] == ')') {
 				switch {
-				case n+1 == len(t): // a bare marker ("1.")
+				case n+1 == len(t):
 					t = ""
 				case t[n+1] == ' ' || t[n+1] == '\t':
 					t = t[n+2:]
@@ -75,7 +65,6 @@ func stripLineMarkers(line string) string {
 	}
 }
 
-// isRuleLine reports a thematic break or setext underline.
 func isRuleLine(t string) bool {
 	s := strings.ReplaceAll(t, " ", "")
 	if len(s) < 3 {

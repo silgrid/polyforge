@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# dev-publish end to end against a fake VM: throwaway key, temp config, mirror and VM, a temp clone for the tag. No network, no real key,
-# no real channel.
 # shellcheck disable=SC2016
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -14,7 +12,7 @@ rc_is() { local n=$1 want=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
   if [[ $rc == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=%s 得 %s\n' "$n" "$want" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
 blocked() { local n=$1 pattern=$2; shift 2; ( "$@" ) > "$T/out" 2>&1; local rc=$?
   if [[ $rc == 1 ]] && grep -Eq -- "$pattern" "$T/out"; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 rc=1 且匹配 %s（实际 rc=%s）\n' "$n" "$pattern" "$rc"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
-write_content_digest() {   # write_content_digest DIR FILE: rewrite FILE.content-digest from the file's bytes
+write_content_digest() {
   local dir=$1 f=$2 d
   case $f in
     polyforge-host-*.tar) d=$(node "$KITDIR/lib/content-digest.mjs" native-host "$dir/$f") ;;
@@ -25,7 +23,7 @@ write_content_digest() {   # write_content_digest DIR FILE: rewrite FILE.content
   esac
   printf '%s  %s\n' "$d" "$f" > "$dir/$f.content-digest"
 }
-repack_file() {   # repack_file DIR VERSION linux|mac ASAR_ENTRY...
+repack_file() {
   local dir=$1 v=$2 kind=$3 tmp; shift 3; tmp=$(mktemp -d)
   node "$HERE/asar-fixture.mjs" ${TRUNCATE:+--truncate} "$tmp/app.asar" "$@"
   if [[ $kind == linux ]]; then
@@ -155,7 +153,7 @@ info_plist() {
 PLIST
 }
 
-make_host() {   # make_host DIR VERSION SEED
+make_host() {
   local dir=$1 v=$2 seed=$3 p os arch tmp f
   for p in linux-amd64 linux-arm64 darwin-arm64; do
     os=${p%-*}; arch=${p#*-}
@@ -171,7 +169,7 @@ make_host() {   # make_host DIR VERSION SEED
     write_content_digest "$dir" "$f"
   done
 }
-make_linux() {   # make_linux DIR VERSION SEED
+make_linux() {
   local dir=$1 v=$2 seed=$3 tmp f
   f=Polyforge-$v-linux-amd64.tar.gz
   node "$HERE/asar-fixture.mjs" "$dir/app.asar" out/main/index.js "out/main/variant-$seed.js"
@@ -182,7 +180,7 @@ make_linux() {   # make_linux DIR VERSION SEED
   (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
   write_content_digest "$dir" "$f"
 }
-make_mac() {   # make_mac DIR VERSION SEED
+make_mac() {
   local dir=$1 v=$2 seed=$3 tmp f
   f=Polyforge-$v-arm64.dmg
   node "$HERE/asar-fixture.mjs" "$dir/app.asar" out/main/index.js out/main/ssh-session-test.js
@@ -195,7 +193,7 @@ make_mac() {   # make_mac DIR VERSION SEED
   (cd "$dir" && sha256sum "$f") > "$dir/$f.sha256"
   write_content_digest "$dir" "$f"
 }
-make_android() {   # make_android DIR VERSION SEED: a debuggable dev APK fixture and its source snapshot
+make_android() {
   local dir=$1 v=$2 seed=$3 tmp apk snap cert code
   cert=$(printf 'c%.0s' {1..64})
   apk=polyforge-android-$v-arm64.apk
@@ -232,18 +230,18 @@ GRADLEW
   (cd "$dir" && sha256sum "$apk") > "$dir/$apk.sha256"
   write_content_digest "$dir" "$apk"
 }
-make_clients() {   # make_clients DIR VERSION MAC_SEED LINUX_SEED
+make_clients() {
   make_mac "$1" "$2" "$3"
   make_linux "$1" "$2" "$4"
 }
-make_input() {   # make_input DIR VERSION [SEED]
+make_input() {
   local dir=$1 v=$2 seed=${3:-base}
   rm -rf "$dir"; mkdir -p "$dir"
   make_host "$dir" "$v" "$seed"
   make_clients "$dir" "$v" "$seed" "$seed"
   make_android "$dir" "$v" "$seed"
 }
-make_aihub() {   # make_aihub SRC DIR VERSION SEED
+make_aihub() {
   local src=$1 dir=$2 v=$3 seed=$4 tmp d f a files=("polyforge-aihub-deploy-$3.tar.gz" "polyforge-aihub-$3-arm64.tar.zst" "polyforge-aihub-$3-amd64.tar.zst" "polyforge-aihub-$3-arm64.json" "polyforge-aihub-$3-amd64.json")
   tmp=$(mktemp -d); mkdir -p "$tmp/sql/v0.3.17"
   printf '#!/bin/sh\n# --on-server\necho deploy\n' > "$tmp/deploy.sh"; printf 'services: {}\n' > "$tmp/docker-compose.yml"; printf 'v0.3.0-rc.5\n' > "$tmp/released-versions"; printf 'select 1; -- %s\n' "$seed" > "$tmp/sql/v0.3.17/upgrade.sql"
@@ -517,7 +515,6 @@ ok 'linux-only v6：Linux 到 v6、主机留 v4、Mac 留 v5；install-mac-dev.s
   ! grep -q "/channels/dev/mac/" "$2/channel/post-check.txt"' \
   _ "$VMROOT" "$R6" "$v6" "$v4" "$v5" "$install_sha5" "$v2"
 
-# A live manifest without contentDigest counts as changed, for its own series only.
 v7=0.3.0-dev.$today.7
 oldrun=20261221T000000Z-dev-0-3-0-dev-20261221-7
 old=$T/oldrun
@@ -631,7 +628,6 @@ aihub_bad partial '缺少 polyforge-aihub-.*amd64\.tar\.zst' 'rm polyforge-aihub
 mkdir -p "$T/aihub-only"; for f in "${aihub_files[@]}"; do cp "$T/in12/$f" "$T/in12/$f.sha256" "$T/in12/$f.content-digest" "$T/aihub-only/"; done
 blocked 'dev-publish：不支持只发 AIHub 的 --from 目录（六件仍必需）' '缺少 polyforge-android-.*src\.tar\.gz' dev_release --from "$T/aihub-only"
 
-# Tag tests run the kit from a temp clone so no tag is ever created in the real repository.
 TAG=$T/tag-repo; mkdir -p "$TAG/tools" "$TAG/packages" "$TAG/deploy" "$TAG/cmd/aihub" "$TAG/apps/site"
 cp -a "$KITDIR" "$TAG/tools/release"; cp "$REPO/tools/android-env.sh" "$TAG/tools/"; cp -a "$REPO/.polyforge" "$TAG/"; cp -a "$REPO/packages/contract" "$TAG/packages/"
 cp "$REPO/go.mod" "$TAG/"

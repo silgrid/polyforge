@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// The reference must point to the failed session, not merely mention a previous attempt.
 func checkHarnessSwitch(t *testing.T, d *v1Daemon, dir, from, to string) boundarySession {
 	t.Helper()
 	fix := boundaryStarts(t, dir, "fix")
@@ -33,7 +32,6 @@ func checkHarnessSwitch(t *testing.T, d *v1Daemon, dir, from, to string) boundar
 	return second
 }
 
-// A Pi step sets its model and effort by RPC after startup, before the first prompt.
 func checkPiPick(t *testing.T, dir string, round float64, model, effort string) {
 	t.Helper()
 	var calls []string
@@ -92,7 +90,6 @@ func failedClaudeHead(t *testing.T, models ...string) (*v1Daemon, string) {
 func TestMixedChainPiToClaude(t *testing.T) {
 	inst := newV1Install(t)
 	d, _ := boundaryStation(t, inst, nil)
-	// Only the first dispatch fails. The manual head still applies to review.
 	wi := inst.newWI(t, "Pi provider error", nil, nil)
 	first := map[string]any{"do": "envelope", "id": "fix", "outcome": "completed", "crash": "before", "crash_stderr": w079ProviderErr}
 	steps := envelopeVehicle()

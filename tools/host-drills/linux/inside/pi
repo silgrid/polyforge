@@ -1,6 +1,4 @@
 #!/usr/local/bin/node
-// A stand-in for Pi without a model, speaking the RPC the host expects; the environment says whether it is a chat, a ticket's butler
-// or a step. A chat turn whose text has HOLD stays open until /tmp/drill/chat-go exists; a step hands off once /tmp/drill/step-go does.
 const { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { join } = require('node:path');

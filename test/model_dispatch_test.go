@@ -69,7 +69,6 @@ func modelRPCs(t *testing.T, dir string) []string {
 	return got
 }
 
-// Match both the guard's selected candidate and the RPC actually received by Pi.
 func wantDispatchModels(t *testing.T, d *v1Daemon, wi, dir string, want ...string) {
 	t.Helper()
 	var got, rpc []string

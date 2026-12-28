@@ -1,4 +1,3 @@
-// The whole gate.sh runs here on a small repository with a fake harness.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -97,7 +96,6 @@ test('each item that is rerun is one of the gate and keeps its isolation', () =>
   }
 });
 
-/** A repository with this gate, a table of prep and GROUP.ITEM, and a fake acceptance harness whose RED runs are red. */
 function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit } = {}) {
   const root = tempDir(t), state = tempDir(t), bin = join(state, 'bin'), data = join(state, 'data');
   const put = (file, body, mode = 0o644) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, body, { mode }); };
@@ -113,8 +111,6 @@ function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit }
     ['group', 'prep', 'never', 'always'].join('\t'), ['item', 'prep', 'npm', 'cmd', 'host', 'true'].join('\t'),
     ['group', item[0], 'tree', 'always'].join('\t'), ['item', item[0], item[1], 'cmd', item[2], 'sh test/e2e-parallel.sh'].join('\t'),
     'queue\tbefore\tprep', `lane\tone\t${item[0]}`));
-  // STATE/red lists the red runs by number; the whole package's red run prints STATE/first; a rerun hangs when STATE/hang
-  // exists; every run first does what STATE/leave says
   put(join(root, 'test/e2e-parallel.sh'), `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
 [ ! -e "$STATE/leave" ] || sh "$STATE/leave"
 if [ -n "\${E2E_RUN:-}" ] && [ -e "$STATE/hang" ]; then sleep 600 & echo $! > "$STATE/hang"; wait; fi
@@ -137,7 +133,6 @@ printf 'ok\\te2e\\t1 tests (0 skipped)\\t1s (E2E_JOBS=1)\\n'
     'PF_RELEASE_DL_ORIGIN=https://dl.example.org', 'PF_RELEASE_SITE_ORIGIN=https://example.org', 'PF_RELEASE_VM_HOST=192.0.2.1',
     'PF_RELEASE_VM_PUB_USER=pub', `PF_RELEASE_VM_PUB_KEY=${state}/ssh`), 0o600);
   put(join(state, 'first'), first);
-  // the host's namespaces, which a test process may not have
   put(join(bin, 'unshare'), '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n', 0o755);
   for (const name of ['mount', 'ip']) put(join(bin, name), '#!/bin/sh\n', 0o755);
   let runs = 0;
@@ -284,7 +279,6 @@ function rerun(t, root, item, output, env = {}) {
   return { code: r.status, log: r.stdout + r.stderr, tests: existsSync(join(out, 'tests')) ? read(join(out, 'tests')) : null };
 }
 
-/** ran(NAME) in the tests counts NAME's runs. */
 function workspace(t, tests) {
   const root = tempDir(t), ws = join(root, 'packages/demo');
   mkdirSync(join(ws, 'test'), { recursive: true });

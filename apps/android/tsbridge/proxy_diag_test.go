@@ -1,7 +1,5 @@
 package tsbridge
 
-// Loopback only (run under `unshare -n`).
-
 import (
 	"bufio"
 	"context"
@@ -50,7 +48,7 @@ func rawConnect(t *testing.T, p *localProxy, target string) (net.Conn, int, *buf
 	if err != nil {
 		return c, -1, br
 	}
-	for { // rest of the head
+	for {
 		l, err := br.ReadString('\n')
 		if err != nil || l == "\r\n" {
 			break
@@ -150,7 +148,7 @@ func TestClientAbortDuringDialIsNotUpstreamError(t *testing.T) {
 	b64 := base64.StdEncoding.EncodeToString([]byte(u + ":" + pw))
 	_, _ = io.WriteString(c, "CONNECT peer.example:443 HTTP/1.1\r\nHost: peer.example:443\r\nProxy-Authorization: Basic "+b64+"\r\n\r\n")
 	<-entered
-	c.Close() // the WebView aborted the navigation (a new loadUrl, stopLoading, …)
+	c.Close()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if m := statsMap(t, p); m["clientAborts"].(float64) == 1 {
@@ -179,7 +177,7 @@ func TestReusedTunnelBytesCountedLivePerTarget(t *testing.T) {
 	_, _ = io.WriteString(c, "first\n")
 	br.ReadString('\n')
 	before := tgt()["bytesDown"].(float64)
-	_, _ = io.WriteString(c, "second request on the same tunnel\n") // a reload reusing the tunnel: no new CONNECT
+	_, _ = io.WriteString(c, "second request on the same tunnel\n")
 	br.ReadString('\n')
 	after := tgt()
 	if after["bytesDown"].(float64) <= before || after["connects"].(float64) != 1 || after["active"].(float64) != 1 {
@@ -240,8 +238,7 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// Chromium on Android gives a proxy CONNECT 10 s (ERR_TIMED_OUT); a dial that hangs must end inside retryWindow with a 502,
-// so the WebView gets a clean ERR_TUNNEL_CONNECTION_FAILED.
+// Chromium on Android gives a proxy CONNECT 10 s; a dial that hangs must end inside retryWindow with a 502.
 func TestHangingDialBoundedByRetryWindow(t *testing.T) {
 	p, err := newProxy(func(ctx context.Context, n, a string) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() })
 	if err != nil {

@@ -1,5 +1,3 @@
-# Validation probe stub: 204, except 500 for sources starting with a prefix listed in the flag file (one per line), so
-# NetworkMonitor marks that network unvalidated.
 import http.server, os, sys
 FLAG = sys.argv[2]
 class H(http.server.BaseHTTPRequestHandler):

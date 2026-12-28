@@ -25,7 +25,6 @@ func TestCreatorBecomesMaintainer(t *testing.T) {
 	if err := env.DB.QueryRow(`SELECT COUNT(*) FROM project_members WHERE project_id=?1`, p.ID).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("member rows after the refused duplicate = %d (%v), want 1", n, err)
 	}
-	// One transaction: no project row is left behind.
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{Name: "orphan"}, "usr_nosuch"); err == nil {
 		t.Fatal("create with an unknown creator succeeded")
 	}
@@ -126,7 +125,7 @@ func TestLastMaintainerGuard(t *testing.T) {
 }
 
 func TestSearchUsers(t *testing.T) {
-	env := newEnv(t) // root (human), second (human)
+	env := newEnv(t)
 	for _, n := range []string{"Zhang San", "zhang si", "张三"} {
 		if _, err := env.Admin.CreateUser(n, n+"@example.com", "writer", "human"); err != nil {
 			t.Fatal(err)
@@ -154,7 +153,7 @@ func TestSearchUsers(t *testing.T) {
 		q    string
 		want []string
 	}{
-		{"ZHANG", []string{"Zhang San", "zhang si"}}, // ASCII case-insensitive, machine left out
+		{"ZHANG", []string{"Zhang San", "zhang si"}},
 		{" san ", []string{"Zhang San"}},
 		{"张", []string{"张三"}},
 		{"nobody", []string{}},

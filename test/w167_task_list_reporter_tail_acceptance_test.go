@@ -7,7 +7,6 @@ import (
 	"time"
 )
 
-// With the AIHub down the task list still answers from the station's own store.
 func TestTaskListAnswersWithAihubDown(t *testing.T) {
 	inst := newV1Install(t)
 	d := newV1Daemon(t, inst)
@@ -28,7 +27,6 @@ func TestTaskListAnswersWithAihubDown(t *testing.T) {
 	}
 }
 
-// Check the persisted author, not just the CLI's display of its own inputs.
 func TestCallerIDEnvWinsOverTheFile(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)

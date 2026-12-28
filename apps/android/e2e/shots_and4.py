@@ -73,7 +73,7 @@ def main():
                     capture(path)
                     index.append({"file": os.path.basename(path), "screen": name, "width": width, "theme": theme})
                     E.log(f"shot {os.path.basename(path)}")
-                    if name in SCROLLED:  # the rest of a long page
+                    if name in SCROLLED:
                         adb("shell", "input", "swipe", "540", "1800", "540", "500", "400")
                         time.sleep(1.0)
                         path2 = os.path.join(args.out, f"{width}dp-{theme}-{name}-2.png")

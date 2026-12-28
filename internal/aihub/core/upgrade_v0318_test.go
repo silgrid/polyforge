@@ -52,8 +52,6 @@ func indexOfSQLVer(t *testing.T, ver string) int {
 	return -1
 }
 
-// v0318Tables are the tables whose rows the upgrade must keep, each with the
-// columns it has before and after.
 var v0318Tables = map[string]string{
 	"conversations":        `SELECT id, kind, hex(direct_key), name, created_by, created_at FROM conversations WHERE kind<>'agent' ORDER BY id`,
 	"conversation_members": `SELECT conversation_id, user_id, delivered_seq, read_seq, joined_at FROM conversation_members ORDER BY 1, 2`,
@@ -103,8 +101,6 @@ var (
 	sqlPunctRe   = regexp.MustCompile(`\s*([(),])\s*`)
 )
 
-// v0318Shape answers the definition of the version's tables and their indexes,
-// whitespace, comments and the quotes a RENAME adds removed.
 func v0318Shape(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
@@ -215,8 +211,6 @@ func TestV0318ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 }
 
-// shapeWithout drops one object's line: conversation_members got its cursors by
-// ALTER TABLE in an earlier version, in another column order.
 func shapeWithout(shape, name string) string {
 	var out []string
 	for _, l := range strings.Split(shape, "\n") {
@@ -269,7 +263,6 @@ func TestV0318StoppedHalfWayChangesNothing(t *testing.T) {
 	}
 }
 
-// One of the stores already has the agents table: a binary's Core DDL adds it.
 func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	dataDir, raw := v0318Fixture(t)
 	before := v0318Rows(t, raw)

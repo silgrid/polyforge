@@ -1,10 +1,5 @@
 package core
 
-// The letters agents write each other. A round is a conversation of kind
-// agent between two people's agents. A letter waits for the host of the agent
-// it is for, or, while its side has no agent that can take it, for that side's
-// person to answer from a session, which then acts for the side.
-
 import (
 	"database/sql"
 	"errors"
@@ -17,16 +12,13 @@ import (
 )
 
 const (
-	mailKeep = 7 * 24 * time.Hour
-	// mailPage bounds each of the two lists of one inbox answer.
+	mailKeep        = 7 * 24 * time.Hour
 	mailPage        = 50
 	roundTitleRunes = 80
 )
 
 var letterIDRe = regexp.MustCompile(`^msg_[A-Za-z0-9_-]{1,64}$`)
 
-// roundPersonSQL is the person one side of a round is: the column person, or,
-// for the butler of a running ticket, whoever operates the machine running it.
 func roundPersonSQL(agent, person string) string {
 	return `COALESCE((SELECT pm.operator_id FROM work_items pw JOIN machines pm ON pm.id=pw.session_machine
 		WHERE ` + agent + ` LIKE 'butler:%' AND pw.id=substr(` + agent + `,8) AND pw.status IN ('running','wrapping')), ` + person + `)`
@@ -42,9 +34,6 @@ func (m *MessageManager) inRound(userID, convID string) (bool, error) {
 	return in, err
 }
 
-// SendLetter stores one letter of an agent on machineID (api.AgentLetter has
-// the rules). A letter whose id is already stored is answered before every
-// other check, so a host's retry succeeds whatever has changed since.
 func (m *MessageManager) SendLetter(machineID, operatorID string, req api.AgentLetter) (*api.Message, error) {
 	if !letterIDRe.MatchString(req.ID) {
 		return nil, Fail(api.ErrCoreBadInput, "", "id must be msg_ and at most 64 of [A-Za-z0-9_-] (got %q)", req.ID)
@@ -135,8 +124,7 @@ func checkLetter(req api.AgentLetter) error {
 	return nil
 }
 
-// agentSpeaksTx refuses an agent that is not machineID's. A closed session may
-// still speak: a letter may wait on its host for AIHub longer than it lives.
+// A closed session may still speak: a letter may wait on its host for AIHub longer than the session lives.
 func agentSpeaksTx(tx *sql.Tx, machineID, agent string) error {
 	if id, ok := strings.CutPrefix(agent, api.AgentAddress); ok {
 		var n int
@@ -161,7 +149,6 @@ func badAddress(agent string) error {
 	return Fail(api.ErrCoreBadInput, "", "an agent's address is %s<session id> or %s<work item id> (got %q)", api.AgentAddress, api.ButlerAddress, agent)
 }
 
-// openRoundTx: a letter with no reply_to starts a round.
 func openRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (string, error) {
 	person := req.ToUser
 	var err error
@@ -185,9 +172,6 @@ func openRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (
 	return id, err
 }
 
-// receiverTx answers the person of the agent a round is opened to; both people
-// must be in a project of the session or ticket. A closed session is no
-// refusal: its person has the letter to give out.
 func receiverTx(tx *sql.Tx, senderID, agent string) (string, error) {
 	if id, ok := strings.CutPrefix(agent, api.AgentAddress); ok {
 		var person string
@@ -236,8 +220,6 @@ func colleaguesTx(tx *sql.Tx, a, b string) error {
 	return err
 }
 
-// ticketMatesTx refuses a letter from or to a butler unless both people are
-// members of its ticket's project. A deleted ticket has no project to ask about.
 func ticketMatesTx(tx *sql.Tx, agent, a, b string) error {
 	id, ok := strings.CutPrefix(agent, api.ButlerAddress)
 	if !ok {
@@ -256,9 +238,6 @@ func ticketMatesTx(tx *sql.Tx, agent, a, b string) error {
 	return err
 }
 
-// roundSideTx answers whether agent writes for the starting side of a round
-// whose two sides are one person: the side it wrote for last, else the one
-// opposite the letter it answers.
 func roundSideTx(tx *sql.Tx, convID, agent string, answersStart bool) (bool, error) {
 	var side bool
 	err := tx.QueryRow(`SELECT from_start FROM messages WHERE conversation_id=?1 AND from_agent=?2 ORDER BY seq DESC LIMIT 1`, convID, agent).Scan(&side)
@@ -268,9 +247,6 @@ func roundSideTx(tx *sql.Tx, convID, agent string, answersStart bool) (bool, err
 	return side, err
 }
 
-// continueRoundTx answers the round reply_to is in and whether the letter is
-// its starting side's, and makes the sending agent act for that side — unless
-// it has closed and an open one acts there. The letter reopens a done round.
 func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (convID string, fromStart bool, err error) {
 	var seq int64
 	var fromAgent, toAgent, fromPerson, toPerson string
@@ -323,17 +299,13 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 		return "", false, err
 	}
 	if acting != req.FromAgent {
-		// The session was handed the round up to reply_to; only what came
-		// after is still to be sent to it.
 		_, err = tx.Exec(`UPDATE messages SET delivered_at=?4, undelivered_at=NULL
 			WHERE conversation_id=?1 AND seq<=?2 AND from_start<>?3 AND delivered_at IS NULL`, convID, seq, fromStart, now)
 	}
 	return convID, fromStart, err
 }
 
-// mailSQL selects letters as api.AgentMail rows, as the user ?1 may see them;
-// to_agent is the agent acting for the receiving side now. The first three
-// conditions are idx_messages_mail_pending's.
+// The first three conditions are idx_messages_mail_pending's.
 var mailSQL = `SELECT l.id, l.seq, l.conversation_id, l.to_agent, l.from_agent, ` + agentNameSQL("l.from_agent") + `,
 		l.sender_id, su.display_name, COALESCE(` + agentMachineSQL("l.from_agent") + `,''),
 		COALESCE(l.reply_to,''), l.text, l.created_at, COALESCE(l.undelivered_at,'')
@@ -343,9 +315,6 @@ var mailSQL = `SELECT l.id, l.seq, l.conversation_id, l.to_agent, l.from_agent, 
 
 const letterToSQL = `(CASE WHEN msg.from_start=1 THEN c.to_agent ELSE c.from_agent END)`
 
-// MachineMail answers machineID's inbox, oldest first: the letters for its
-// agents, and those its agents sent that were given up, until the machine
-// reports them. A letter whose side has no agent to take it is in no inbox.
 func (m *MessageManager) MachineMail(machineID, operatorID string) (letters, undelivered []api.AgentMail, err error) {
 	letters, err = m.mail(` WHERE l.undelivered_at IS NULL AND `+agentHostSQL("l.to_agent")+`=?2 ORDER BY l.seq LIMIT ?3`, operatorID, machineID, mailPage)
 	if err != nil {
@@ -374,9 +343,6 @@ func (m *MessageManager) mail(where string, args ...any) ([]api.AgentMail, error
 	return out, rows.Err()
 }
 
-// ReceiveMail records what machineID reports of its inbox. A receipt that is
-// out of date (the letter or the session has moved on) changes nothing and is
-// no error; a malformed one refuses them all.
 func (m *MessageManager) ReceiveMail(machineID, operatorID string, req api.MailReceipts) error {
 	for i, r := range req.Receipts {
 		switch {
@@ -411,9 +377,6 @@ func (m *MessageManager) ReceiveMail(machineID, operatorID string, req api.MailR
 	return tx.Commit()
 }
 
-// storedTx marks the letter delivered while the reported agent still takes its
-// side's letters on this machine. A butler's side becomes the person of the
-// machine that stored it: the round names them once the ticket stops.
 func storedTx(tx *sql.Tx, machineID, operatorID string, r api.MailReceipt, now string) error {
 	var convID string
 	var fromStart bool
@@ -435,8 +398,6 @@ func storedTx(tx *sql.Tx, machineID, operatorID string, r api.MailReceipt, now s
 	return err
 }
 
-// agentGoneTx closes the reported session. A letter stored for it, while it
-// still acts for its side, was read by nobody, so it waits again.
 func agentGoneTx(tx *sql.Tx, machineID string, r api.MailReceipt, now string) error {
 	id := strings.TrimPrefix(r.Agent, api.AgentAddress)
 	if _, err := tx.Exec(`UPDATE agents SET closed_at=?3 WHERE id=?1 AND machine_id=?2 AND closed_at IS NULL`, id, machineID, now); err != nil {
@@ -449,11 +410,6 @@ func agentGoneTx(tx *sql.Tx, machineID string, r api.MailReceipt, now string) er
 	return err
 }
 
-// ExpireMail gives up the letters that have waited mailKeep for their agent's
-// host. A letter waiting for a person to pick a session does not age until the
-// pick, so its wait starts at the first letter of the unbroken run the agent
-// now acting wrote for the side, or at its last one when a closed session's
-// late letter ended the run.
 func (m *MessageManager) ExpireMail(now time.Time) (int64, error) {
 	res, err := m.db.Exec(`UPDATE messages AS msg SET undelivered_at=?1
 		WHERE msg.from_agent IS NOT NULL AND msg.delivered_at IS NULL AND msg.bounced_at IS NULL AND msg.undelivered_at IS NULL
@@ -472,10 +428,6 @@ func (m *MessageManager) ExpireMail(now time.Time) (int64, error) {
 	return res.RowsAffected()
 }
 
-// roundsSQL is the rounds the user ?1 is a side of, each with its last letter
-// and its state: the first of api's Round states that holds, in this order. An
-// answer the starting side's agent got before it was gone waits for nobody; a
-// question does until answered.
 var roundsSQL = `WITH sides AS (
 		SELECT c.id, c.created_at, c.done_at, c.from_agent, c.to_agent,
 			` + roundPersonSQL("c.from_agent", "c.created_by") + ` AS from_person, ` + roundPersonSQL("c.to_agent", "c.to_user") + ` AS to_person,
@@ -549,8 +501,6 @@ func roundTitle(text string) string {
 	return string(runes)
 }
 
-// MarkRound: either of the round's two people may; with agent set the caller is
-// that agent on machineID, which must be the one acting for the starting side.
 func (m *MessageManager) MarkRound(callerID, machineID, agent, convID string, done bool) error {
 	tx, err := m.db.Begin()
 	if err != nil {

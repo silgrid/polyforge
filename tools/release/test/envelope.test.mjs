@@ -18,7 +18,6 @@ const payload = {
   schema: 2, kind: 'mac-app', channel: 'test', version: '0.3.0-dev.27', published: '2026-12-20T03:00:00Z',
   arch: 'arm64', file: 'Polyforge-0.3.0-dev.27-arm64.zip', size: 3, sha256: 'a'.repeat(64),
 };
-// Deliberately not JSON.stringify's form: the signature covers these exact bytes.
 const payloadBytes = Buffer.from(JSON.stringify(payload, null, 1) + '\n');
 const fingerprint = createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
 

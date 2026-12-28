@@ -148,9 +148,6 @@ func TestAllCountsTheWholeTree(t *testing.T) {
 	}
 }
 
-// A suppression with a reason, an allowed URL and a string count nowhere, a
-// warning lands in the backlog only, and -all-check fails on every line a
-// fail rule hits.
 func TestFullTreeCountsAndChecks(t *testing.T) {
 	dir := repo(t)
 	head := commit(t, dir, map[string]string{
@@ -233,8 +230,6 @@ func TestUsageErrors(t *testing.T) {
 	}
 }
 
-// The pull request title check counts as a work item number exactly what the
-// comment lint's ticket rules count, read from the base revision's conf.
 func TestTicketRefTitle(t *testing.T) {
 	dir := repo(t)
 	conf := testConf + "fail=ticket|(^|[^0-9A-Za-z&$/{#\\\\])#[0-9]{2,5}\\b\n"
@@ -267,8 +262,6 @@ func TestTicketRefTitle(t *testing.T) {
 	}
 }
 
-// Without a ticket rule to match against, the title check fails closed: a
-// required check that passes everything would protect nothing.
 func TestTicketRefFailsClosed(t *testing.T) {
 	dir := repo(t)
 	noConf := commit(t, dir, map[string]string{"a.go": "package a\n"})
@@ -287,8 +280,6 @@ func TestTicketRefFailsClosed(t *testing.T) {
 	}
 }
 
-// A long block fails at its first line; its reason, a program's lines, a shebang and code between two blocks do not
-// count towards it, and text in a string is no comment.
 func TestLongBlocks(t *testing.T) {
 	dir := repo(t)
 	head := commit(t, dir, map[string]string{

@@ -58,15 +58,15 @@ func TestReadyQueueSegments(t *testing.T) {
 		return wi.ID
 	}
 
-	x := mk("executable bound", strPtrTest("q-x"), nil)     // bound → items
-	reg := mk("registration ticket", nil, nil)              // no bundle → no segment
-	w := mk("waiting excluded", strPtrTest("q-w"), nil)     // waiting_on → excluded
-	wd := mk("waiting dependency", strPtrTest("q-wd"), nil) // waiting_on → excluded
-	bq := mk("blocker", strPtrTest("q-bq"), nil)            // bound blocker → items
-	d := mk("dependency excluded", strPtrTest("q-d"), nil)  // blocked → excluded
-	e := mk("epic parent", nil, nil)                        // epic → no segment
+	x := mk("executable bound", strPtrTest("q-x"), nil)
+	reg := mk("registration ticket", nil, nil)
+	w := mk("waiting excluded", strPtrTest("q-w"), nil)
+	wd := mk("waiting dependency", strPtrTest("q-wd"), nil)
+	bq := mk("blocker", strPtrTest("q-bq"), nil)
+	d := mk("dependency excluded", strPtrTest("q-d"), nil)
+	e := mk("epic parent", nil, nil)
 	ec := mk("epic bound child", strPtrTest("q-ec"), strPtrTest(e))
-	v := mk("later unbound", strPtrTest("q-v"), nil) // bound now, unbound below
+	v := mk("later unbound", strPtrTest("q-v"), nil)
 
 	for id, v := range map[string]string{w: `"owner"`, wd: `"dependency:demo-bundle"`} {
 		if _, err := env.WIs.PatchJudged(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(v)}, env.UserID, ""); err != nil {
@@ -133,8 +133,6 @@ func TestReadyQueueSegments(t *testing.T) {
 	}
 }
 
-// The claim refuses an empty-string bundle_name like NULL, so listing it would
-// offer every auto-pull wave an unclaimable head.
 func TestReadyQueueEmptyBundleIsRegistration(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "legacy empty bundle", nil, "")

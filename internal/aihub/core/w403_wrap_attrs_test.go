@@ -9,8 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// landedHandoff is the develop lane's record for the integration lane, as the
-// wrap carries it.
 func landedHandoff(pr string) map[string]any {
 	head, merge := strings.Repeat("a", 40), strings.Repeat("c", 40)
 	return map[string]any{"state": "landed",

@@ -12,9 +12,6 @@ type OwnerManager struct{ db *DB }
 
 func NewOwnerManager(db *DB) *OwnerManager { return &OwnerManager{db: db} }
 
-// CheckSessionCredential validates a push's Basic pair: username must be the
-// work item id and the password the secret of its LIVE session. Only a session
-// claim can make a push valid, and pushes are refused while paused.
 func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) error {
 	if wiID == "" || username != wiID || secret == "" {
 		return Fail(api.ErrGitUnauthorized, "BAD_CREDENTIAL", "credential rejected")
@@ -32,8 +29,6 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 	if !hash.Valid || hash.String == "" {
 		return Fail(api.ErrGitUnauthorized, "NO_SESSION", "credential rejected: no live session")
 	}
-	// The mismatch names the CURRENT holder's public fingerprint, so a
-	// superseded daemon can diagnose itself from the refusal alone.
 	if api.SessionHashHex(secret) != hash.String {
 		return Fail(api.ErrGitUnauthorized, "BAD_CREDENTIAL",
 			"credential rejected: the work item is held by session %s", fp.String)
@@ -45,11 +40,8 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 	return nil
 }
 
-// waitEdgesSQL is the ONE "runs after" relation every waiting judgment reads.
-// A row is (blocked_id, blocker_id, via): a `blocks` dependency edge (via "")
-// or a child of a bundle-bound parent (via "child"). An unbound parent runs
-// nothing, so it gains no edge. Consumers apply the release predicate: only a
-// DONE blocker releases.
+// The one "runs after" relation every waiting judgment reads: (blocked_id, blocker_id, via), via "" for a `blocks` edge,
+// "child" for a child of a bundle-bound parent.
 const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS blocker_id, '' AS via
 	FROM wi_dependencies d WHERE d.kind='blocks'
 	UNION ALL
@@ -57,11 +49,7 @@ const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS 
 	JOIN work_items par ON par.id = c.parent_id
 	WHERE par.bundle_name IS NOT NULL AND par.bundle_name <> ''`
 
-// unfinishedBlockers takes a queryRower so the session claim can recheck inside
-// its own transaction.
-//
-// A failed or canceled blocker keeps the dependent waiting ("B runs after A
-// succeeded") until a person removes the edge or detaches the child.
+// A failed or canceled blocker keeps the dependent waiting until a person removes the edge or detaches the child.
 func unfinishedBlockers(q queryRower, wiID string) (bool, error) {
 	var n int
 	err := q.QueryRow(`SELECT COUNT(*) FROM (`+waitEdgesSQL+`) e

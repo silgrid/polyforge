@@ -1,9 +1,6 @@
 // carries: packages/host/src/release/index.ts, packages/contract/src/contract/releasegate.ts, packages/contract/src/contract/version-ticket.ts, apps/pf/src/verbs/file/release.ts, packages/workitem/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
 package test
 
-// A milestone's version ticket through the real station and AIHub. The ticket is moved to needs_owner directly, as no station
-// process hands it over.
-
 import (
 	"bytes"
 	"encoding/json"
@@ -106,13 +103,11 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		t.Fatalf("the version ticket: %s bound %v, want an unbound draft", ticket.Status, ticket.BundleName)
 	}
 
-	// A running ticket and no batch fail checks 1 and 2.
 	out, _, code = pf("file", "release", "check", ticket.ID)
 	if code != 1 || !strings.Contains(out, "- 不通过 1. 里程碑的票全部到终态") || !strings.Contains(out, "PF-RELEASE-NO_GREEN_BATCH") {
 		t.Fatalf("check with the milestone open: exit %d\n%s", code, out)
 	}
 
-	// The known red is waived by the maintainer, who is the install's admin.
 	pf359SetStatus(t, inst, work.ID, "done")
 	batch := pf359File(t, inst, map[string]any{"goal": "pf359 batch", "attrs": map[string]any{"integration_batch": map[string]any{
 		"branch": "main", "result": "green", "closed_at": time.Now().UTC().Add(-time.Minute).Format(time.RFC3339), "main": map[string]any{"app": strings.Repeat("a", 40)}, "landings": []any{}}}})

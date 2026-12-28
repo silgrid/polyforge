@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# prune-vm: `prune` on the VM and the mirror. The VM may list only what the mirror lists (less when an earlier attempt pruned it
-# already). The mirror's list must not touch the retained set stage.mjs computes independently, and the VM must retain the same
-# versions. Each confirms its own list's sha256. Afterwards every path of the mirror's list answers 404 and every live pointer 200.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"

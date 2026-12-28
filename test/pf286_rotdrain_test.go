@@ -3,9 +3,6 @@
 
 package test
 
-// A same-user key rotation applies at once, so a held step is never parked on a dead key. After the rotation, a kill -9 or a
-// replaced AIHub store, the station must tell a surviving claim from a work item that is gone without writing to the new store.
-
 import (
 	"encoding/json"
 	"os"
@@ -17,7 +14,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
 
-// rotdrainKey mints a usr_root key: its id, to revoke it, and its plain value.
 func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	t.Helper()
 	raw, err := inst.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: "usr_root", Name: name})
@@ -36,16 +32,13 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	return issued.Token.ID, issued.Plain
 }
 
-// rotdrainRig is one Host whose Cell alpha holds one running job, on a minted key of alpha's AIHub.
 type rotdrainRig struct {
-	h     *w348Host
-	alpha *v1Install
-	// ws is alpha's workspace, which holds the capsule of wi.
-	ws    string
-	plans string
-	wi    string
-	k1ID  string
-	// earlierLogs holds the logs of this test's earlier starts: every start truncates the log file.
+	h           *w348Host
+	alpha       *v1Install
+	ws          string
+	plans       string
+	wi          string
+	k1ID        string
 	earlierLogs string
 }
 
@@ -81,7 +74,6 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	// A run is visible before the first step has actually taken its dispatch.
 	deadline := time.Now().Add(30 * time.Second)
 	w348WaitJobStatus(t, h, "alpha", wi, "running", time.Until(deadline))
 	waitHeld(t, before, time.Until(deadline))
@@ -94,7 +86,6 @@ func (r *rotdrainRig) bind(t *testing.T, key string) string {
 	return engineReloadOK(t, r.h.sock, "alpha")
 }
 
-// replaceStore restarts alpha's AIHub on its port over an empty store with the same usr_root.
 func (r *rotdrainRig) replaceStore(t *testing.T) {
 	t.Helper()
 	r.alpha.stopAihub()
@@ -127,7 +118,6 @@ func (r *rotdrainRig) waitSwitched(t *testing.T, key string, bound time.Duration
 	t.Fatalf("alpha's connection record never settled on the new key with no check due (fields: %s; log tail: %s)", rotdrainFields(last), r.h.logTail())
 }
 
-// rotdrainFields names the record's keys, never its values: they are credentials.
 func rotdrainFields(raw string) string {
 	var rec map[string]any
 	if json.Unmarshal([]byte(raw), &rec) != nil {
@@ -140,7 +130,6 @@ func rotdrainFields(raw string) string {
 	return strings.Join(names, ",")
 }
 
-// waitReleased wants the job released (capsule quarantined, the reason in the log), never blocked or parked on the refused key.
 func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(bound)
@@ -189,7 +178,6 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	hold := t.TempDir()
 	r := newRotdrainRig(t, hold, "")
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
-	// A reissue after a 401: the old key dies first, then the new one is bound.
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
 	}
@@ -207,11 +195,10 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 }
 
 func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) { // suite: kill9
-	// The crash ends the holding process: fix's second dispatch holds again.
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, before, after)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
-	r.bind(t, k2) // the rotation applies and persists before the answer, so the crash lands after it
+	r.bind(t, k2)
 	r.h.crash()
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
 		t.Fatalf("revoke the old key: %v", err)
@@ -232,7 +219,7 @@ func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) { // suite: kill9
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)
-	r.h.crash() // wherever the rotation was: pending, switched, checking, or done
+	r.h.crash()
 	r.relaunch(t)
 	r.waitSwitched(t, k2, 30*time.Second)
 	r.waitReleased(t, 30*time.Second)

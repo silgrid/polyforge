@@ -30,7 +30,6 @@ func execWI(t *testing.T, env *testEnv, project, goal string) string {
 	return wi.ID
 }
 
-// driveTo drives a ticket through the real state machine, not raw SQL.
 func driveTo(t *testing.T, env *testEnv, project, goal, status string) string {
 	t.Helper()
 	id := execWI(t, env, project, goal)
@@ -94,7 +93,6 @@ func TestDeleteProjectNonTerminalBlocked(t *testing.T) {
 func TestDeleteProjectFullCascade(t *testing.T) {
 	env := deleteEnv(t)
 	doomedID := projectIDOfTest(t, env, "doomed")
-	// Only project-scoped rows go: this unscoped key must survive.
 	unscoped, err := env.Admin.CreateAPIKey(env.UserID, "unscoped keeper key", "")
 	if err != nil {
 		t.Fatalf("mint unscoped key: %v", err)
@@ -107,8 +105,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.WIs.Wrap(less.ID, env.UserID, api.WrapRequest{}); err != nil {
 		t.Fatalf("wrap bundle-less: %v", err)
 	}
-	// A parent must be a registry ticket. Parent and child exercise the
-	// parent_id self-reference inside the deleted set.
 	child, err := fileWI(env, CreateRequest{Project: "doomed", Goal: "cascade child", Reporter: env.UserID,
 		ParentID: strPtrTest(less.ID), BundleName: strPtrTest("demo-bundle")})
 	if err != nil {
@@ -117,8 +113,7 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.WIs.Cancel(child.ID, env.UserID, api.CancelRequest{}); err != nil {
 		t.Fatalf("child cancel: %v", err)
 	}
-	// Raw SQL: the memory store imports core, so its Create cannot run from a
-	// core test; the row shape is the store's own INSERT.
+	// Raw SQL: the memory store imports core, so its Create cannot run from a core test.
 	memID := "mem_cascade"
 	now := Now()
 	if _, err := env.DB.Exec(`INSERT INTO memories(id, project_id, owner_user_id, work_item_id, type, title, visibility,
@@ -146,7 +141,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	if _, err := env.DB.Exec(`UPDATE projects SET repos='[{"name":"doomed-src","url":"https://example.invalid/doomed.git"}]' WHERE id=?`, doomedID); err != nil {
 		t.Fatalf("repos json: %v", err)
 	}
-	// Every table the cascade must empty carries rows beforehand.
 	for _, check := range []struct {
 		name, q string
 		args    []any
@@ -224,8 +218,6 @@ func TestDeleteProjectFullCascade(t *testing.T) {
 	}
 }
 
-// A comment and a reply to it: without the cascade the delete dies on the
-// foreign key.
 func TestDeleteProjectCascadesComments(t *testing.T) {
 	env := deleteEnv(t)
 	wi := driveTo(t, env, "doomed", "commented terminal ticket", api.StatusDone)

@@ -17,7 +17,7 @@ mode=$1
 shift
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 unset NODE_ENV TAR_OPTIONS
-dev_version() {   # dev_version X.Y.Z FIXED: FIXED, which must be a dev version, or without one the dev channel's next number for today
+dev_version() {
   if [[ -n $2 ]]; then
     node --input-type=module -e '
       import { parseReleasePayloadVersion } from "./packages/contract/src/release-order.mjs";
@@ -133,7 +133,6 @@ if [[ $mode == client ]]; then
     shift 2
   done
   cd "$repo"
-  # What the app's 检查更新… menu item compares.
   client_version=$(node -p 'require("./apps/desktop/package.json").version')
   out=$HOME/.polyforge/dev-builds/client
   app_release=$(dev_version "$client_version" "$app_release")
@@ -142,8 +141,6 @@ if [[ $mode == client ]]; then
     Linux|linux) os=linux ;;
     *) usage ;;
   esac
-  # The local dev client has its own appId, productName and Electron userData directory, so it runs beside the
-  # channel client.
   pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release" "PF_CLIENT_DEV=1")
   rcodesign=${rcodesign:-${RCODESIGN:-}}
   dmg_tools=${dmg_tools:-${PF_DMG_TOOLS:-}}
@@ -153,8 +150,7 @@ if [[ $mode == client ]]; then
   fi
   [[ -z $rcodesign ]] || pkg_env+=("RCODESIGN=$rcodesign")
   [[ -z $dmg_tools ]] || pkg_env+=("PF_DMG_TOOLS=$dmg_tools")
-  # Build in a throwaway tree: the developer's node_modules may carry native .node builds from install scripts, which
-  # electron-vite would bundle into the app; clean deps as snapshot_deps does, leaving the source tree untouched.
+  # In a throwaway tree: electron-vite would bundle native .node builds from the developer's node_modules into the app.
   work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
   tree=$work/tree
@@ -285,8 +281,6 @@ if [[ $os == darwin ]]; then
 fi
 tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-components=1 -- "$node_dir/bin/node" "$node_dir/LICENSE"
 
-# The host tar's embedded Tailscale: Linux takes the pinned release archive, darwin cross-builds that version's module source
-# with the same function as the release kit.
 tailscale=$work/tailscale
 mkdir -p -- "$tailscale"
 if [[ $os == linux ]]; then
@@ -322,7 +316,6 @@ node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch"
 host_tar=polyforge-host-$version-$os-$arch.tar
 digest=$(node "$repo/tools/release/lib/content-digest.mjs" native-host "$out/$host_tar")
 printf '%s  %s\n' "$digest" "$host_tar" > "$out/$host_tar.content-digest"
-# Keep the newest three versions for this OS, every architecture of each.
 node --input-type=module -e '
   import { existsSync, readdirSync, rmSync } from "node:fs";
   import { join } from "node:path";

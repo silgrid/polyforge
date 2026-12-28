@@ -41,7 +41,6 @@ cache=${XDG_CACHE_HOME:-${HOME:-$work}/.cache}/polyforge/e2e-durations
 export GOWORK=off
 tags=${E2E_TAGS-}
 go test -c ${tags:+-tags "$tags"} -o "$work/e2e.test" ./test
-# A binary that PF_UNDER_TEST or FAKEPI_BIN names is not built: the harness links the given one over it.
 pkgs="./cmd/aihub"
 [ -n "${FAKEPI_BIN:-}" ] || pkgs="$pkgs ./test/fakepi"
 mkdir -p "$work/bin"
@@ -89,10 +88,8 @@ E2E_WORK=$work PFV1_PREBUILT_BINS=$work/bin xargs -P "$jobs" -n 1 sh -c '
 ' _ <"$work/queue"
 wall=$(($(date +%s) - start))
 
-# Top-level verdicts only: those of subtests are indented.
 cat "$work"/logs/*.log 2>/dev/null |
 	sed -En 's/^--- (PASS|FAIL|SKIP): (Test[^ ]*) \(([0-9.]*)s\)$/\2 \3 \1/p' >"$work/times"
-# failed: a non-zero exit, or exit 0 without a PASS/SKIP verdict line
 failed=$(awk -v times="$work/times" 'FILENAME == times { if ($3 != "FAIL") ok[$1] = 1; next } $2 != 0 || !($1 in ok) { print $1 }' "$work/times" "$work/rc")
 skipped=$(awk '$3 == "SKIP"' "$work/times" | wc -l | tr -d ' ')
 ran=$(wc -l <"$work/rc" | tr -d ' ')
@@ -122,7 +119,6 @@ if [ -n "$failed" ] || [ "$ran" -ne "$total" ]; then
 		echo "=== output of $name"
 		cat "$work/logs/$name.log"
 	done
-	# A complete run has ran + excluded = listed.
 	echo "FAIL	e2e	$ran/$listed tests ran$excl_note, failed: $(echo "$failed" | tr '\n' ' ')	${wall}s (E2E_JOBS=$jobs)"
 	exit 1
 fi

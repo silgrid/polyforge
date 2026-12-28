@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// v3StartDaemon passes the connection on the command line, as production does. The directories may be a crashed daemon's.
 func v3StartDaemon(t *testing.T, inst *v1Install, sock, dataDir, workspace, machineID string) *hostProc {
 	t.Helper()
 	d := &hostProc{t: t, sock: sock, dataDir: dataDir, logPath: filepath.Join(t.TempDir(), "v3daemon.log")}
@@ -35,11 +34,8 @@ func v3CapsuleDir(d *hostProc, wi string) string {
 	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 }
 
-// No engine-selection or executor prompt flag may be needed for recovery.
 func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	inst, _ := newV1InstallTaskRepo(t)
-	// fix holds until released and takes an owner message meanwhile; the first review is delayed, which is the kill window; the
-	// second is the dispatch after the restart.
 	hold := t.TempDir()
 	wi := inst.newWI(t, "v3: driver-only lifecycle on a production argv",
 		[]map[string]any{
@@ -64,7 +60,6 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 
 	capDir := v3CapsuleDir(d, wi)
 
-	// The task repo lands in the capsule before the agent starts.
 	waitUntil(t, 30*time.Second, "task repo never cloned into the capsule", func() bool {
 		_, err := os.Stat(filepath.Join(capDir, "repos", "demo-src", "hello.txt"))
 		return err == nil
@@ -78,8 +73,6 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	}
 	releaseHold(t, hold)
 
-	// Crash only once review's process is born and journaled. The step starts earlier than that, and a crash in between is another
-	// recovery window.
 	waitUntil(t, 60*time.Second, "review never started", func() bool {
 		run := lifecycleState(t, capDir)
 		if run.Step != "review" || run.Awaiting != "session" || run.Session == "" {
@@ -106,7 +99,6 @@ func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	}
 }
 
-// The answer goes to a second, idle daemon that has no job for the held item, so nothing races a recovery window.
 func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	inst := newV1Install(t)
 	hold := t.TempDir()
@@ -125,7 +117,6 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 	capDir := v3CapsuleDir(d1, wi)
 	waitHeld(t, hold, 60*time.Second)
 
-	// The first daemon's claim keeps the item out of the ready queue, so this one stays idle.
 	sock2 := filepath.Join(t.TempDir(), "s2", "d.sock")
 	data2 := t.TempDir()
 	d2 := v3StartDaemon(t, inst, sock2, data2, data2, "m-v3a2")

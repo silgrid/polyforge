@@ -23,8 +23,6 @@ func harnessPf() string {
 	return filepath.Join(dir, "pf")
 }
 
-// harnessEnv puts the harness's bin dir first on PATH, so a bare `pf` in a script is always the binary under test, never the
-// machine's installed CLI.
 func harnessEnv() []string {
 	dir, err := harnessBinDir()
 	if err != nil {

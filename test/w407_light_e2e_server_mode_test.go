@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// Every suite carries lib/app.js, and the start threshold is 2.
 func w50PrefixFiles(suites int, prefix string) map[string]string {
 	files := map[string]string{
 		"package.json":                 `{"scripts":{"test:e2e":"node e2e/all.mjs"}}` + "\n",
@@ -24,7 +23,6 @@ func w50PrefixFiles(suites int, prefix string) map[string]string {
 	return files
 }
 
-// The prefix is only what the conf declares: no engine text may name a repository's own environment variable.
 func TestEndToEndStartPrefixKey(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

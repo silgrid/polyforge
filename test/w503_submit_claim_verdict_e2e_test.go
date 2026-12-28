@@ -179,7 +179,6 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	w3Outcome(t, d.sock, "host.max_jobs", "live", "applied")
 	deadline := time.Now().Add(60 * time.Second)
 	gate.wait(t, wi, deadline)
-	// Introduce the blocker after discovery, before AIHub decides the claim.
 	if _, err := inst.client.AddDependency(holder, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", holder, wi, err)
 	}

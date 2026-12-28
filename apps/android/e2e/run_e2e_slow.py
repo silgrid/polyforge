@@ -61,7 +61,7 @@ SLOW_ORIGIN = f"https://{SLOW_HOST}"
 TARGET = f"{SLOW_HOST}:443"
 CTL = os.path.join(E.WORK, "ctl")
 RATE_FILE = os.path.join(CTL, "rate")
-STALL_S = 60  # PageLoad.Config.stallMs
+STALL_S = 60
 summary = {}
 
 BOOT = """(() => { const d = document.documentElement.dataset; const r = document.getElementById('root');
@@ -94,7 +94,7 @@ def tls_cert():
     r2 = E.run(["openssl", "x509", "-req", "-in", csr, "-CA", f"{args.s0_work}/ca/ca.crt", "-CAkey", f"{args.s0_work}/secrets/ca.key",
                 "-set_serial", "0x" + os.urandom(8).hex(), "-out", crt, "-days", "5", "-extfile", ext])
     assert r1.returncode == 0 and r2.returncode == 0, "certificate for the slow host"
-    os.chmod(key, 0o644)  # read by the forwarder container (test-only key, never leaves the work dir)
+    os.chmod(key, 0o644)
     return d
 
 
@@ -153,7 +153,7 @@ class WebStation(E.Station):
 def page():
     try:
         return E.cdp(BOOT)
-    except Exception as e: # no WebView page yet
+    except Exception as e:
         return {"error": str(e)[:80]}
 
 
@@ -176,13 +176,12 @@ def overlay(ns):
 def sample(t0):
     ns = nodes()
     ov = overlay(ns)
-    busy = find(desc="web-busy", ns=ns) is not None # the shell's login spinner
+    busy = find(desc="web-busy", ns=ns) is not None
     err = find(desc="web-error", ns=ns)
     p = page()
     s = {"t": round(time.time() - t0, 1), "overlay": ov, "busy": busy, "error": (err.get("text") or "")[:120] if err is not None else None,
          "banner": find(desc="web-banner", ns=ns) is not None, "boot": p.get("boot"), "fatal": p.get("fatal"),
          "rendered": p.get("rendered"), "rs": p.get("rs"), "url": p.get("url")}
-    # neither a native screen nor the page's first screen: a white WebView
     s["blank"] = ov is None and not busy and err is None and not s["rendered"]
     return s
 
@@ -369,8 +368,6 @@ def cache(a):
     t0 = cold_start(clear_cache=False)
     samples, ready = watch_load("cache", t0, 300, a.origin, after_ready=2)
     b = bytes_down()
-    # transferSize 0 = the HTTP cache; the document's own status: 304 when the host revalidated index.html, 200 when it sent
-    # it again
     try:
         timing = E.cdp("""(() => { const n = performance.getEntriesByType('navigation')[0];
           const r = performance.getEntriesByType('resource').filter(e => e.name.includes('/app/assets/'));
@@ -424,7 +421,6 @@ def main():
     r = E.run(["go", "build", "-trimpath", "-o", os.path.join(E.WORK, "bin", "e2e-forward"), "./cmd/e2e-forward"],
               cwd=os.path.join(ROOT, "tsbridge"), env={**os.environ, "CGO_ENABLED": "0"})
     assert r.returncode == 0, r.stderr[-2000:]
-    # its entry script is gone (404): the boot guard reports asset-load
     broken = os.path.join(E.WORK, "web-broken")
     shutil.rmtree(broken, ignore_errors=True)
     shutil.copytree(os.path.join(E.WORK, "web"), broken)
@@ -462,7 +458,7 @@ def main():
         with open(os.path.join(E.OUT, f"{FWD}.log"), "w") as f:
             f.write(T.fwd_log(FWD))
         subprocess.run(["docker", "rm", "-f", FWD], capture_output=True)
-        for n in T.hs_nodes(): # only the nodes this run registered (forwarder, the app): the lab's own stay
+        for n in T.hs_nodes(): # only the nodes this run registered: the lab's own stay
             if n["id"] not in before_nodes:
                 T.hs("nodes", "delete", "--identifier", str(n["id"]), "--force", check_rc=False)
         for s in stations:

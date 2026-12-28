@@ -6,7 +6,6 @@ import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.os.Looper;
 
-/** Run with app_process as root: keeps a second Ethernet network (eth1) up, like a phone keeps cellular up beside Wi-Fi. */
 public class NetHold {
     public static void main(String[] a) throws Exception {
         Looper.prepareMainLooper();

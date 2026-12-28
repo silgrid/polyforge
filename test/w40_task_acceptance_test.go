@@ -6,7 +6,6 @@ import (
 	"time"
 )
 
-// Keep the hub and station isolated per task test.
 type w40Rig struct {
 	inst *v1Install
 	d    *v1Daemon

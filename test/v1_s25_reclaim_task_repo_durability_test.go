@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// A successful answer alone does not prove durability: the original checkout must be out of the way before the replacement is
-// inspected.
 func reclaimReview(t *testing.T, d *v1Daemon, wi, dir string) {
 	t.Helper()
 	inst := d.inst
@@ -73,8 +71,6 @@ func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duratio
 	})
 }
 
-// The tool is a direct child of the review harness: it kills that process before the hand-off and leaves the station alive to
-// count the exit.
 func crashReviewWI(t *testing.T, inst *v1Install, title, authored string) string {
 	t.Helper()
 	wi := inst.newWI(t, title, nil, nil)

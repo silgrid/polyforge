@@ -24,7 +24,6 @@ func createPlainWI(t *testing.T, e *srvEnv, key, goal string) string {
 	return wi.ID
 }
 
-// closedEvents puts the event's actor under "_actor".
 func closedEvents(t *testing.T, e *srvEnv, id string) []map[string]any {
 	t.Helper()
 	rows, err := e.db.Query(`SELECT actor, payload FROM wi_events
@@ -70,7 +69,6 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		t.Fatalf("work_item_closed events = %v", ev)
 	}
 
-	// a paused one is held: its daemon closes it, never the hub door
 	pausedWI := createPlainWI(t, e, e.key, "paused registration")
 	if _, err := e.db.Exec(`UPDATE work_items SET status='paused' WHERE id=?1`, pausedWI); err != nil {
 		t.Fatal(err)
@@ -91,7 +89,6 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 		}
 	}
 
-	// the removed failed verdict is refused, never closed done in its place
 	f := createPlainWI(t, e, e.key, "decision dropped as wrong")
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+f+"/wrap", e.key,
 		map[string]any{"fail": true}, nil); code != 400 {
@@ -121,7 +118,6 @@ func TestHubWrapNoBundleWorkItem(t *testing.T) {
 func TestHubWrapRefusesExecutionAndHeldWorkItems(t *testing.T) {
 	e := newSrvEnv(t)
 
-	// a bound bundle, never claimed: the daemon wraps execution tickets
 	ex := createExecWIOverHTTP(t, e, "execution ticket")
 	code, raw := e.do(t, "POST", "/api/v1/work-items/"+ex+"/wrap", e.key, map[string]any{}, nil)
 	if c, _ := errEnvelope(t, raw); code != 409 || c != api.ErrCoreConflict || !strings.Contains(string(raw), "execution ticket") {

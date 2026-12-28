@@ -1,10 +1,7 @@
 package core
 
-// What a ticket's analysis round found about it, in two reserved attrs keys:
-// components and foundational. Scheduling trusts them, so their one writer is
-// the machine holding the ticket's live analysis lease; every other door
-// refuses either key. A step agent cannot reach the write: it holds no AIHub
-// key and no machine key.
+// Scheduling trusts these two keys: their one writer is the machine holding the ticket's live analysis lease, every
+// other door refuses them.
 
 import (
 	"regexp"
@@ -21,18 +18,14 @@ const (
 	ReasonAnalysisLeaseNotHeld  = "ANALYSIS_LEASE_NOT_HELD"
 )
 
-// analysisComponentPattern is one "<repo>:<component>".
 var analysisComponentPattern = regexp.MustCompile(`^[^\s:\p{C}]{1,128}:[^\s:\p{C}]{1,128}$`)
 
-// AnalysisFactsWrite carries both facts, always together: an empty components
-// list is a fact too. Nonce makes a repeated write's signed bytes distinct.
 type AnalysisFactsWrite struct {
 	Components   []string `json:"components"`
 	Foundational *bool    `json:"foundational"`
 	Nonce        string   `json:"nonce,omitempty"`
 }
 
-// checkAnalysisFacts: a null value (a delete) is refused too.
 func checkAnalysisFacts(attrs map[string]any) error {
 	for _, k := range []string{AnalysisComponentsKey, AnalysisFoundationalKey} {
 		if _, has := attrs[k]; has {
@@ -65,8 +58,6 @@ func normalizeAnalysisComponents(in []string) ([]string, error) {
 	return out, nil
 }
 
-// WriteAnalysisFacts replaces both facts. updated_at stays: it is the
-// content's compare-and-set, and the facts are no content edit.
 func (m *WIManager) WriteAnalysisFacts(idOrSlug string, req AnalysisFactsWrite, actor, machine string) (*WIView, error) {
 	components, err := normalizeAnalysisComponents(req.Components)
 	if err != nil {
@@ -112,8 +103,6 @@ func (m *WIManager) WriteAnalysisFacts(idOrSlug string, req AnalysisFactsWrite, 
 	return m.load(id)
 }
 
-// analysisFactsOf answers nil and false for a value not of its shape: an older
-// AIHub took either key as a plain attr.
 func analysisFactsOf(attrs map[string]any) ([]string, bool) {
 	var components []string
 	if list, ok := attrs[AnalysisComponentsKey].([]any); ok {

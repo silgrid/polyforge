@@ -1,8 +1,5 @@
 package core
 
-// Users, api keys, machines and projects. A secret is stored hash-only and
-// returned in plaintext exactly once, at issuance.
-
 import (
 	"bytes"
 	"database/sql"
@@ -25,10 +22,8 @@ import (
 type AdminManager struct {
 	db *DB
 
-	// BackupKeep is how many snapshots Backup leaves in backups/, the one just
-	// written always among them. Zero: DefaultBackupKeep.
 	BackupKeep int
-	backupMu   sync.Mutex // one Backup (write, then prune) at a time
+	backupMu   sync.Mutex
 }
 
 const DefaultBackupKeep = 3
@@ -37,7 +32,6 @@ func NewAdminManager(db *DB) *AdminManager {
 	return &AdminManager{db: db}
 }
 
-// CreateUser requires an email for a human and generates one for a machine.
 func (m *AdminManager) CreateUser(displayName, email, role, userType string) (*api.User, error) {
 	if strings.TrimSpace(displayName) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "display_name required")
@@ -88,7 +82,6 @@ func (m *AdminManager) GetUser(id string) (*api.User, error) {
 	return &u, nil
 }
 
-// PatchUser: an empty field means "leave unchanged".
 func (m *AdminManager) PatchUser(id, displayName, role string) (*api.User, error) {
 	if strings.TrimSpace(displayName) == "" && role == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "nothing to update: display_name and/or role required")
@@ -107,8 +100,6 @@ func (m *AdminManager) PatchUser(id, displayName, role string) (*api.User, error
 	return m.GetUser(id)
 }
 
-// The admin lists answer one capped page (no cursor) beside the true
-// row count, so a caller can tell a capped answer from a complete one.
 const (
 	listUsersCap    = 200
 	listAPIKeysCap  = 500
@@ -166,12 +157,8 @@ func (m *AdminManager) ListUsers() ([]api.User, int, error) {
 	return out, total, nil
 }
 
-// searchUsersCap bounds one search answer: one page, no cursor.
 const searchUsersCap = 20
 
-// SearchUsers finds human users by a part of the display name
-// (case-insensitive for ASCII only). Machine users never match, and a blank
-// q is refused: the search never lists the whole directory.
 func (m *AdminManager) SearchUsers(q string) ([]api.UserSummary, int, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
@@ -256,9 +243,8 @@ func (m *AdminManager) CreateAPIKey(userID, name, projectScope string) (*IssuedK
 	}, nil
 }
 
-// RevokeAPIKey: both bind positions are numbered, as SQLite gives a bare `?`
-// the number after the highest one used so far: mixing `?` and `?1` would
-// bind the same argument twice.
+// Both positions are numbered: SQLite gives a bare `?` the number after the highest used, so mixing `?` and `?1` binds
+// one argument twice.
 func (m *AdminManager) RevokeAPIKey(keyID string) error {
 	res, err := m.db.Exec(`UPDATE api_keys SET revoked_at=?1 WHERE id=?2 AND revoked_at IS NULL`,
 		Now(), keyID)
@@ -267,7 +253,6 @@ func (m *AdminManager) RevokeAPIKey(keyID string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
-		// Either absent or already revoked; the second is no error.
 		var one int
 		if err := m.db.QueryRow(`SELECT 1 FROM api_keys WHERE id=?1`, keyID).Scan(&one); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -279,7 +264,6 @@ func (m *AdminManager) RevokeAPIKey(keyID string) error {
 	return nil
 }
 
-// APIKeyInfo is one admin-list row: metadata only, never the hash.
 type APIKeyInfo struct {
 	ID        string  `json:"id"`
 	UserID    string  `json:"user_id"`
@@ -320,27 +304,18 @@ func (m *AdminManager) ListAPIKeys() ([]APIKeyInfo, int, error) {
 	return out, total, rows.Err()
 }
 
-// MachineHeartbeat is the machines/heartbeat body. Authorization lives in the
-// server. The caller's authenticated user id is the machine's operator_id,
-// never a body field, and last_heartbeat_at is server-stamped.
 type MachineHeartbeat = api.MachineHeartbeat
 
 type HeartbeatResult = api.MachineHeartbeatResult
 
-// machineStaleDefault must match the server's 5×60s heartbeat window.
+// Must match the server's 5×60s heartbeat window.
 const machineStaleDefault = 5 * time.Minute
 
-// HeartbeatProof says what the server verified of one signed heartbeat. The
-// server owns the verdict (signature, freshness, replay) and refuses an
-// unsigned beat; this package owns the write decision.
 type HeartbeatProof struct {
 	CallerID string
-	KeyB64   string // the key the signature verified against
-	// Commit records the signature in the server's anti-replay cache; its error
-	// is the refusal (a replay, or a machine over its quota). It runs once,
-	// immediately before the write: a refused beat must not burn its signature
-	// (an eligible caller may retry with the same body and second), and an
-	// accepted one can never be replayed byte-for-byte.
+	KeyB64   string
+	// Runs once, right before the write: a refused beat must not burn its signature, an accepted one can never be
+	// replayed.
 	Commit func() error
 }
 
@@ -351,10 +326,6 @@ func commitProof(proof HeartbeatProof) error {
 	return nil
 }
 
-// HeartbeatCallerCheck refuses a caller who does not operate the machine row.
-// The server runs it before verifying a signature the caller may not even
-// hold, so a machine_id collision is AUTH-403 signed or not. A row with no
-// operator is open to a claim, and an absent row is a registration.
 func (m *AdminManager) HeartbeatCallerCheck(machineID, callerID string) error {
 	var operator string
 	err := m.db.QueryRow(`SELECT COALESCE(operator_id,'') FROM machines WHERE id=?1`, machineID).Scan(&operator)
@@ -370,15 +341,11 @@ func (m *AdminManager) HeartbeatCallerCheck(machineID, callerID string) error {
 	return m.machineCollisionError(machineID)
 }
 
-// machineCollisionError must not disclose the operator's id or display name.
 func (m *AdminManager) machineCollisionError(machineID string) error {
 	return Fail(api.ErrAuthForbidden, "",
 		"machine %q is registered to another operator; choose a different --machine-id (a heartbeat cannot move a machine to another operator)", machineID)
 }
 
-// HeartbeatAuthorized is the one heartbeat write path; one beat is one
-// transaction on the store's one connection, so concurrent beats serialize.
-// Refusal order: caller 403, signature 401.
 func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof HeartbeatProof) (*HeartbeatResult, error) {
 	if strings.TrimSpace(req.MachineID) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "machine_id required")
@@ -404,8 +371,6 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 			return nil, m.machineCollisionError(req.MachineID)
 		}
 		if curOperator == "" {
-			// Claiming a row with no operator is a registration too: the beat
-			// must be signed by a key it presents.
 			if req.PublicKey == "" || proof.KeyB64 != req.PublicKey {
 				return nil, Fail(api.ErrAuthUnauthorized, "", "claiming machine %q requires a signature by the public key it presents", req.MachineID)
 			}
@@ -480,8 +445,6 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 	}
 }
 
-// insertMachineRow: the heartbeat's transaction already serializes two
-// registrations of one id; the UNIQUE mapping is a backstop.
 func (m *AdminManager) insertMachineRow(tx *sql.Tx, req MachineHeartbeat, operator, role string, live any) error {
 	if _, err := tx.Exec(`INSERT INTO machines(id, runtime_version, mode, live_wi_ids, last_heartbeat_at,
 		public_key, launcher, role, operator_id, capability)
@@ -496,10 +459,6 @@ func (m *AdminManager) insertMachineRow(tx *sql.Tx, req MachineHeartbeat, operat
 	return nil
 }
 
-// refreshMachine updates an existing row the caller operates, inside the
-// heartbeat's open transaction; the caller fills MultiMachine after the
-// commit. A bound key is never rewritten by a heartbeat, only by an admin
-// Rekey.
 func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof HeartbeatProof, curRole, curSuperseded, curOperator, curPublicKey string, live any) (*HeartbeatResult, error) {
 	operator := curOperator
 	if operator == "" {
@@ -532,10 +491,7 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 				return nil, err
 			}
 			if holder != "" && holder != req.MachineID {
-				// Refused either way: a superseded daemon stays a runner and is
-				// told who holds the role.
 				if curSuperseded != "" {
-					// reported below from the interactive holder
 				} else {
 					refused = "interactive held by " + holder
 				}
@@ -570,7 +526,6 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 	if req.Launcher != "" {
 		launcher = req.Launcher
 	}
-	// A row with no key binds the key that signed this beat.
 	var bindKey any
 	if curPublicKey == "" {
 		bindKey = nullableText(req.PublicKey)
@@ -595,15 +550,11 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 	}, nil
 }
 
-// firstPrimaryTx makes the first machine a user registers their primary: the
-// one that claims their work items.
 func firstPrimaryTx(tx *sql.Tx, operator, machine string) error {
 	_, err := tx.Exec(`UPDATE users SET primary_machine_id=?2 WHERE id=?1 AND primary_machine_id IS NULL`, operator, machine)
 	return err
 }
 
-// SetPrimaryMachine names the machine that claims the work items userID
-// executes; it must be one the user operates.
 func (m *AdminManager) SetPrimaryMachine(userID, machineID string) error {
 	if strings.TrimSpace(machineID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "machine id required")
@@ -633,7 +584,6 @@ func interactiveHolderTx(tx *sql.Tx, operatorID, except string) (string, error) 
 	return id, err
 }
 
-// supersedeOthersTx demotes the operator's other interactive machines.
 func (m *AdminManager) supersedeOthersTx(tx *sql.Tx, operatorID, except string) error {
 	_, err := tx.Exec(`UPDATE machines SET role='runner', superseded_at=?1
 		WHERE operator_id=?2 AND role='interactive' AND id<>?3`, Now(), operatorID, except)
@@ -656,8 +606,6 @@ func (m *AdminManager) operatorHasPeer(operatorID, machineID string, staleAfter 
 	return n > 0
 }
 
-// Rekey overwrites a machine's bound public key; admin only, enforced by the
-// server. The old key simply stops verifying.
 func (m *AdminManager) Rekey(machineID, publicKey string) error {
 	if strings.TrimSpace(machineID) == "" {
 		return Fail(api.ErrCoreBadInput, "", "machine id required")
@@ -675,9 +623,6 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 	return nil
 }
 
-// ResolveHolder answers the machine holding wi (id or slug). A running/blocked
-// work item with no machine, or one whose machine has no row (deregistered, or
-// no heartbeat yet), is CORE-410.
 func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.HolderInfo, error) {
 	var id, status, machine, capJSON, lastHB string
 	var known bool
@@ -733,8 +678,6 @@ type MachineRow struct {
 	SupersededAt    string   `json:"superseded_at,omitempty"`
 }
 
-// Machines lists every machine oldest-heartbeat-first; the server computes
-// staleness.
 func (m *AdminManager) Machines() ([]MachineRow, error) {
 	rows, err := m.db.Query(`SELECT id, COALESCE(runtime_version,''), COALESCE(mode,''),
 		COALESCE(live_wi_ids,'[]'), last_heartbeat_at, COALESCE(public_key,''),
@@ -778,8 +721,6 @@ func capabilityJSON(c *api.CapabilityCard) any {
 	return string(b)
 }
 
-// nullableJSON: nil stays NULL ("keep the stored value" in the update's
-// COALESCE), an empty slice stores [] ("nothing held live").
 func nullableJSON(ids []string) any {
 	if ids == nil {
 		return nil
@@ -797,8 +738,6 @@ const MaxProjectSettingsBytes = 64 * 1024
 
 type CreateProjectRequest = api.ProjectCreateRequest
 
-// CreateProject inserts a project and, in the same transaction, makes
-// creatorID its first maintainer.
 func (m *AdminManager) CreateProject(req CreateProjectRequest, creatorID string) (*api.Project, error) {
 	if !projectNameRe.MatchString(req.Name) {
 		return nil, Fail(api.ErrCoreBadInput, "", "project name must be 1-40 chars of [a-z0-9-_]")
@@ -880,9 +819,6 @@ func (m *AdminManager) projectMembers(projectID string) ([]api.ProjectMember, er
 	return out, rows.Err()
 }
 
-// ListProjectMemberContacts returns the project's human members; callerID is
-// left out unless includeCaller is set. Machine members never leave this
-// function, so no client re-classifies peers. An empty display name is kept.
 func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, includeCaller bool) ([]api.ProjectMemberContact, error) {
 	excludeCaller, args := "", []any{projectID}
 	if !includeCaller {
@@ -907,10 +843,7 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 	return out, rows.Err()
 }
 
-// ListProjects returns the oldest listProjectsCap projects of the readable
-// set. readable nil = every project, non-nil = exactly those ids, and a
-// non-nil EMPTY set = nothing. The total counts deactivated projects too,
-// whether or not includeDeactivated lists them.
+// readable nil = every project, a non-nil empty set = nothing.
 func (m *AdminManager) ListProjects(includeDeactivated bool, readable []string) ([]api.Project, int, error) {
 	if readable != nil && len(readable) == 0 {
 		return []api.Project{}, 0, nil
@@ -979,11 +912,7 @@ func upsertMember(ex interface {
 
 type ProjectPatchRequest = api.ProjectPatchRequest
 
-// PatchProject applies a patch in one transaction: a refused entry leaves the
-// project as it was. Removal runs after the upserts, so it wins when a user is
-// in both lists. No version token is needed: every mutation names its user, so
-// concurrent patches converge row by row. A project that has a maintainer
-// keeps one, whoever asks; one that never had a maintainer is not held to it.
+// Removal runs after the upserts, so it wins when a user is in both lists.
 func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1009,7 +938,6 @@ func (m *AdminManager) PatchProject(idOrName string, req ProjectPatchRequest) (*
 			default:
 				return nil, Fail(api.ErrCoreBadInput, "", "member role must be viewer|writer|maintainer (got %q)", mem.Role)
 			}
-			// Checked first so a bad id answers 404, not an FK 500.
 			var one int
 			if err := tx.QueryRow(`SELECT 1 FROM users WHERE id=?1`, mem.UserID).Scan(&one); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
@@ -1109,8 +1037,6 @@ func (m *AdminManager) PutProjectSettings(idOrName string, req ProjectSettingsRe
 	return m.GetProject(projectID)
 }
 
-// projectSettingsText validates raw and answers its compact text; the service
-// stores it without reading its keys.
 func projectSettingsText(raw json.RawMessage) (string, error) {
 	trimmed := bytes.TrimSpace(raw)
 	var value any
@@ -1137,10 +1063,6 @@ func countMaintainers(tx *sql.Tx, projectID string) (int, error) {
 	return n, err
 }
 
-// DeactivateProject makes the server refuse every write that does work on the
-// project while its reads keep answering; nothing is deleted. The checks and
-// the flip share one transaction. Any work item in a non-terminal status
-// blocks it, as it does the hard delete: the caller settles the work first.
 func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1178,7 +1100,7 @@ func (m *AdminManager) DeactivateProject(idOrName string) (*api.Project, error) 
 		rows.Close()
 		return nil, err
 	}
-	rows.Close() // the flip runs on the same connection
+	rows.Close()
 	if len(slugs) > 0 {
 		extra, merr := json.Marshal(struct {
 			Reason    string   `json:"reason"`
@@ -1231,14 +1153,8 @@ func (m *AdminManager) RestoreProject(idOrName string) (*api.Project, error) {
 	return m.GetProject(projectID)
 }
 
-// DeleteProject hard-deletes a project and everything it owns in one
-// transaction with one admin_audit row. The per-WI bare git repos are the
-// caller's to remove after the commit: no disk I/O while the single-writer
-// connection is held. admin_audit.wi_ids is the durable intent from which the
-// startup replay finishes a delete that died before the removal.
-//
-// Cross-project references cannot exist, so the delete list is complete; with
-// foreign_keys(1) on, a reference it misses rolls everything back.
+// The bare repos are removed after the commit: admin_audit.wi_ids is what the startup replay finishes a killed delete
+// from.
 func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*api.ProjectDeleteResult, []string, error) {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -1275,7 +1191,6 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 			"project %s has non-terminal work items (move them to wrapped|failed|canceled first): %s",
 			name, strings.Join(slugs, ", "))
 	}
-	// A project no key can reach must not strand a live key's scope.
 	var keyIDs []string
 	rows, err = tx.Query(`SELECT id FROM api_keys WHERE project_id=?1 AND revoked_at IS NULL ORDER BY id`, projectID)
 	if err != nil {
@@ -1315,10 +1230,10 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 	}
 	res := &api.ProjectDeleteResult{ID: projectID, Name: name, WorkItems: len(wiIDs), DryRun: dryRun}
 	if dryRun {
-		return res, wiIDs, nil // nothing written: the deferred rollback
+		return res, wiIDs, nil
 	}
-	// Children before parents. work_items go in ONE statement: SQLite checks
-	// the parent_id self-references at statement end.
+	// Children before parents. work_items go in ONE statement: SQLite checks the parent_id self-references at statement
+	// end.
 	for _, stmt := range []string{
 		`DELETE FROM memory_fts WHERE mem_id IN (SELECT id FROM memories WHERE project_id=?1)`,
 		`DELETE FROM memories WHERE project_id=?1`,
@@ -1334,8 +1249,6 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 		`DELETE FROM wi_idempotency WHERE project_id=?1`,
 		`DELETE FROM work_items WHERE project_id=?1`,
 		`DELETE FROM project_members WHERE project_id=?1`,
-		// A workflow is every project's: a project_id an older store left on
-		// one is only released (the foreign key).
 		`DELETE FROM workflow_installs WHERE project_id=?1`,
 		`UPDATE workflows SET project_id=NULL WHERE project_id=?1`,
 		`DELETE FROM api_keys WHERE project_id=?1 AND revoked_at IS NOT NULL`,
@@ -1345,7 +1258,6 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 			return nil, nil, err
 		}
 	}
-	// Plain text columns, no FK: the audit row survives the cascade.
 	blob, err := json.Marshal(wiIDs)
 	if err != nil {
 		return nil, nil, err
@@ -1360,8 +1272,6 @@ func (m *AdminManager) DeleteProject(idOrName, actorID string, dryRun bool) (*ap
 	return res, wiIDs, nil
 }
 
-// DeletedWorkItemIDs answers every work item a performed delete recorded; the
-// startup replay removes those whose bare repos are left.
 func (m *AdminManager) DeletedWorkItemIDs() ([]string, error) {
 	rows, err := m.db.Query(`SELECT wi_ids FROM admin_audit`)
 	if err != nil {
@@ -1401,9 +1311,6 @@ func sanitizeFilename(s string) string {
 	return string(out)
 }
 
-// Backup snapshots the SQLite database only (the chat image files are not in
-// it) with VACUUM INTO under <dataDir>/backups, then prunes. A failed write
-// removes nothing, and a failed removal still answers the snapshot.
 func (m *AdminManager) Backup(dataDir string) (string, error) {
 	if dataDir == "" {
 		return "", Fail(api.ErrCoreInternal, "", "backup: data dir not configured")
@@ -1429,8 +1336,6 @@ func (m *AdminManager) Backup(dataDir string) (string, error) {
 	return name, nil
 }
 
-// backupNameRe matches the name Backup writes: the RFC 3339 UTC time with
-// every ':' made '_'.
 var backupNameRe = regexp.MustCompile(`^aihub-(\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}(?:\.\d+)?Z)\.db$`)
 
 func backupTime(name string) (at time.Time, ok bool) {
@@ -1442,9 +1347,6 @@ func backupTime(name string) (at time.Time, ok bool) {
 	return at, err == nil
 }
 
-// pruneBackups keeps the newest keep snapshots (keep >= 1) by the time in the
-// name; justWritten always stays and counts as one. Nothing else in dir is
-// touched.
 func pruneBackups(dir, justWritten string, keep int) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -77,8 +77,6 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	}
 }
 
-// A rerun on another host or after a crash finds its work item, whatever the
-// count.
 func TestOpenMaxCountsAfterTheReplay(t *testing.T) {
 	env := newEnv(t)
 	req := func(key string) CreateRequest {

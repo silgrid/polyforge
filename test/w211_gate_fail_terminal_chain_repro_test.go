@@ -31,7 +31,6 @@ func checkTerminalChain(t *testing.T, inst *v1Install, reason string, plan []map
 		t.Fatalf("wrong final step or verdict: %s %+v", r.Step, last)
 	}
 	bare := inst.bareRepo(wi)
-	// A previous successful step may already have published a valid but stale snapshot.
 	for _, file := range []string{"run.json", "ledger.jsonl", "handoffs.jsonl", "handoff.md"} {
 		local := gateRead(t, dir, file)
 		remote, err := gitShow(t, bare, "refs/heads/main:"+file)

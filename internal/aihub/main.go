@@ -1,11 +1,3 @@
-// Package aihub assembles the AIHub server: single-active, SQLite-backed, one HTTP
-// port for the business face, the admin face and the git proxy.
-//
-// Entry-point reach: a human operator, the native service unit or the deployed
-// container runs Main; it holds no aihub client credential, and step agents reach
-// memory only through their station. The native server and the local store
-// subcommands refuse step or task environments; the subcommands hold service.lock
-// and open no listener.
 package aihub
 
 import (
@@ -33,12 +25,7 @@ import (
 	"github.com/silgrid/polyforge/internal/version"
 )
 
-// lockDataDir takes the exclusive single-active lock, held for the process lifetime.
-//
-// It finds or creates the data dir under the swap lock `pf aihub restore` holds
-// around its renames, so an opener never sees the dir gone between them. A dir that
-// is gone while D.restore exists is a restore killed halfway: it is refused
-// aihub-restore-interrupted instead of becoming a new empty store.
+// Under the swap lock `pf aihub restore` holds around its renames, so an opener never sees the dir gone between them.
 func lockDataDir(dataDir string) (func(), error) {
 	dataDir = filepath.Clean(dataDir)
 	releaseSwap, err := lockSwap(dataDir)
@@ -73,9 +60,7 @@ func lockDataDir(dataDir string) (func(), error) {
 	}, nil
 }
 
-// lockSwap is a flock on dataDir's parent directory, waited for and held only for a
-// few syscalls, so stores that share a parent never wait on one another for long. A
-// lock on the directory itself adds no file to the layout.
+// On the parent: a lock inside dataDir would move away with restore's rename.
 func lockSwap(dataDir string) (func(), error) {
 	parent := filepath.Dir(filepath.Clean(dataDir))
 	if err := os.MkdirAll(parent, 0o750); err != nil {
@@ -105,17 +90,11 @@ type Flags struct {
 	dataDir     string
 	listen      string
 	janitorFreq time.Duration
-	// backupKeep: how many aihub-<time>.db files backups/ keeps after each
-	// POST /api/v1/admin/backup.
-	backupKeep int
-	// staleAfter: 5× the daemon's heartbeat default (60s); tune it to at least
-	// 5× the -heartbeat-every the fleet runs with.
+	backupKeep  int
 	staleAfter  time.Duration
 	showVersion bool
 }
 
-// DefineFlags registers the only knobs the server has; its HTTP pressure bounds are
-// deliberately constants (internal/aihub/server).
 func DefineFlags(fs *flag.FlagSet) *Flags {
 	f := &Flags{
 		dataDir:     "/var/lib/polyforge/aihub",
@@ -134,8 +113,6 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 }
 
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	// The local store subcommands have their own flag sets, so DefineFlags stays
-	// exactly the server's knobs (pinned by test).
 	if len(argv) > 0 {
 		switch argv[0] {
 		case "init":
@@ -222,9 +199,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: listen: %v", err)
 	}
 
-	// Finish an interrupted project delete: remove the bare repos a committed delete
-	// recorded (admin_audit.wi_ids) and a crash left behind. Idempotent; errors are
-	// logged and the next start retries.
 	srv.ReplayDeletedRepos()
 
 	sweepCtx, stopSweep := context.WithCancel(context.Background())
@@ -251,7 +225,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := httpSrv.Serve(ln); err != http.ErrServerClosed {
 		log.Fatalf("aihub: %v", err)
 	}
-	// Serve returns once the listener closes, not once requests drain.
 	drainErr := <-shutdown
 	jan.Stop()
 	stopSweep()
@@ -267,9 +240,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 const bootstrapKeyFile = "bootstrap-admin.key"
 
-// bootstrapAdmin seeds the first admin on a fresh install and answers the file its
-// plaintext key landed in, "" when it seeded none. The file is written before the
-// seed commits, so a failed write seeds nothing and the next start retries.
 func bootstrapAdmin(db *core.DB, dataDir string) string {
 	var n int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n); err != nil || n > 0 {
@@ -309,7 +279,6 @@ func bootstrapAdmin(db *core.DB, dataDir string) string {
 	return path
 }
 
-// writeKeyFile replaces a leftover file from an uncommitted bootstrap, never reuses it.
 func writeKeyFile(path, key string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err

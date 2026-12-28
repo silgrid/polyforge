@@ -23,12 +23,9 @@ import (
 	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
-// testColumnProbe answers 1 until users carries the column t_note.
 const testColumnProbe = `SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='t_note') = 1 THEN 0 ELSE 1 END;
 `
 
-// withExtraVersions swaps the embedded tree for the real one plus extra version
-// directories (name → file → content) for the test's duration.
 func withExtraVersions(t *testing.T, extra map[string]map[string]string) {
 	t.Helper()
 	m := fstest.MapFS{}
@@ -62,7 +59,6 @@ func migrateRun(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errb.String()
 }
 
-// initStore runs `pf aihub init` with the built-in hub's flags into a fresh data dir.
 func initStore(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "data")
@@ -192,7 +188,6 @@ func TestAihubMigrate(t *testing.T) {
 	t.Run("a crash between the commit and schema.json heals on the re-run", func(t *testing.T) {
 		dir := initStore(t)
 		sqlDir := t.TempDir()
-		// ADD COLUMN twice fails, so a re-run of the script would show
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		if err := os.MkdirAll(filepath.Join(sqlDir, "v0.9.1"), 0o755); err != nil {
 			t.Fatal(err)
@@ -223,8 +218,7 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("killed after the commit, a re-run that fails before its probe keeps the mark", func(t *testing.T) {
-		// another process's EXCLUSIVE lock fails the re-run's BEGIN before its
-		// probe: that proves nothing, so the version must stay in the record
+		// another process's EXCLUSIVE lock fails the re-run's BEGIN before its probe: that proves nothing
 		dir := initStore(t)
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		crashChild(t, crashMigrateCommitted, "migrate", dir, extraSQLDir(t, "v0.9.1", files))
@@ -256,8 +250,6 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a commit that errs keeps the mark: the version may have committed", func(t *testing.T) {
-		// a script that commits itself makes the executor's own commit err although
-		// the change is durable, as an fsync failure on the commit frame can too
 		dir := initStore(t)
 		files := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n", "rollback.sql": "SELECT 1;\n"}
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": files})
@@ -282,7 +274,6 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a version the record did not carry, failed before its probe, is taken out again", func(t *testing.T) {
-		// a malformed expected_deltas fails it before its probe
 		dir := initStore(t)
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
 			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "expected_deltas": "users -1\n", "rollback.sql": "SELECT 1;\n"}})
@@ -295,7 +286,6 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a marked version its probe finds absent and whose script fails is taken out", func(t *testing.T) {
-		// marked by a kill before its script ran
 		dir := initStore(t)
 		good := map[string]string{"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}
 		crashChild(t, crashMigrateIntent, "migrate", dir, extraSQLDir(t, "v0.9.1", good))
@@ -329,7 +319,6 @@ func TestAihubMigrate(t *testing.T) {
 		if got := recordedSchema(t, dir); got[len(got)-1] != "v0.9.1" || !strings.Contains(string(intent), `"applying": "v0.9.1"`) {
 			t.Fatalf("the write-ahead record must hold v0.9.1 marked applying before upgrade.sql runs:\n%s", intent)
 		}
-		// a binary that does not embed the version (the real tree alone)
 		if code, _, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 1 || !strings.Contains(errb, "aihub-schema-newer") || !strings.Contains(errb, "v0.9.1") {
 			t.Fatalf("--check of a binary without v0.9.1: %d %q, want exit 1 aihub-schema-newer naming v0.9.1", code, errb)
 		}
@@ -366,8 +355,6 @@ func TestAihubMigrate(t *testing.T) {
 	})
 
 	t.Run("a pre-applying pf's reader sees the version in flight", func(t *testing.T) {
-		// a pre-applying pf reads the versions only: the one in flight must be among
-		// them, so such a pf answers aihub-schema-newer
 		dir := initStore(t)
 		withExtraVersions(t, map[string]map[string]string{"v0.9.1": {
 			"probe.sql": testColumnProbe, "upgrade.sql": "ALTER TABLE users ADD COLUMN t_note TEXT;\n", "rollback.sql": "SELECT 1;\n"}})
@@ -455,7 +442,6 @@ func TestAihubMigrate(t *testing.T) {
 	})
 }
 
-// A skipped directory would be neither applied nor held at the start gate.
 func TestAihubUnknownVersionDirectoryFailsClosed(t *testing.T) {
 	if _, err := embeddedVersions(); err != nil {
 		t.Fatalf("the repo's own deploy/sql must classify: %v", err)
@@ -516,8 +502,6 @@ func TestAihubLocalEntriesRefuseStepEnv(t *testing.T) {
 	}
 }
 
-// extraSQLDir writes one extra version directory into a fresh directory a crash child
-// reads its tree from.
 func extraSQLDir(t *testing.T, name string, files map[string]string) string {
 	t.Helper()
 	sqlDir := t.TempDir()
@@ -532,8 +516,6 @@ func extraSQLDir(t *testing.T, name string, files map[string]string) string {
 	return sqlDir
 }
 
-// lockStore holds an EXCLUSIVE lock on the store's database from another process until
-// release runs: a migrate meanwhile fails at its BEGIN IMMEDIATE, before any probe.
 func lockStore(t *testing.T, dir string) (release func()) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
@@ -568,9 +550,6 @@ func lockStore(t *testing.T, dir string) (release func()) {
 	return release
 }
 
-// crashChild runs one store entry in a child process that SIGKILLs itself at point and
-// asserts it died there. op is "migrate" (dir, the extra SQL tree), "snapshot" (dir,
-// out) or "restore" (dir, from, aside).
 func crashChild(t *testing.T, point, op string, args ...string) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAihubCrashChild$", "-test.count=1")
@@ -592,8 +571,6 @@ func crashChild(t *testing.T, point, op string, args ...string) {
 	}
 }
 
-// TestAihubCrashChild is the child half of the crash tests; op "lock" (lockStore) holds
-// its lock until stdin closes.
 func TestAihubCrashChild(t *testing.T) {
 	dir := os.Getenv("PF_AIHUB_CRASH_DIR")
 	if dir == "" {

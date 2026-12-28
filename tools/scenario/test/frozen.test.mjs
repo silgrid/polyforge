@@ -51,7 +51,6 @@ test('the isolated tool reads only frozen claim documents, not current ticket va
   assert.match(tool.description, /work-item\.goal/);
   assert.match(tool.description, /work-item\.md/);
   await assert.rejects(read('world.json'));
-  // Only successful reads should be observable, never document contents.
   const trace = readFileSync(join(workspace, 'frozen-reads.jsonl'), 'utf8');
   assert.deepEqual(trace.trim().split('\n').map(line => JSON.parse(line)),
     ['LANE.md', 'LANE.md', 'work-item.goal', 'work-item.md'].map(file => ({ wi, file })));

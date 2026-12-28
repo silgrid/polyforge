@@ -1,9 +1,5 @@
 package core
 
-// User-to-user conversations: append-only history (only an image of a message
-// can be removed) and per-member read cursors. A direct conversation is
-// permanent.
-
 import (
 	"database/sql"
 	"errors"
@@ -27,12 +23,9 @@ const (
 type MessageManager struct {
 	db *DB
 
-	// flood is the anti-flood window (60 messages per sender per rolling
-	// 60 s). In memory: a restart resetting it is accepted.
 	floodMu sync.Mutex
 	flood   map[string][]time.Time
 
-	// DataDir holds chat-images/, the files of the messages' images.
 	DataDir string
 }
 
@@ -40,10 +33,7 @@ func NewMessageManager(db *DB) *MessageManager {
 	return &MessageManager{db: db, flood: map[string][]time.Time{}}
 }
 
-// Send stores one message. The address is exactly one of req.To (the pair's
-// direct conversation, created by its first message) and req.ConversationID.
-// The images' files are written before the transaction that names them; a send
-// refused or failed after that takes them away again.
+// The images' files are written before the transaction that names them.
 func (m *MessageManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
 	if strings.TrimSpace(senderID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "sender required")
@@ -64,7 +54,6 @@ func (m *MessageManager) Send(senderID string, req api.SendMessage) (*api.Messag
 	if len([]byte(req.AboutWI)) > aboutWIMaxBytes {
 		return nil, Fail(api.ErrCoreTooLarge, "", "about_wi is %d bytes; the anchor bound is %d", len([]byte(req.AboutWI)), aboutWIMaxBytes)
 	}
-	// Secret scan FIRST: a refused secret leaves no conversation and no row.
 	if name, hit := secretpat.Scan(req.Text); hit {
 		return nil, Fail(api.ErrCoreSecret, "", "message refused: secret-shaped content (%s) is never stored or sent", name)
 	}
@@ -97,8 +86,6 @@ func (m *MessageManager) Send(senderID string, req api.SendMessage) (*api.Messag
 		return nil, err
 	}
 	defer tx.Rollback()
-	// The address resolves inside the transaction, so a send racing the
-	// group's deletion or the sender's leaving is refused, never stored.
 	var convID string
 	if byID {
 		convID = req.ConversationID
@@ -168,7 +155,6 @@ func (m *MessageManager) allowSend(senderID string, now time.Time) bool {
 		}
 	}
 	if len(kept) >= sendCap {
-		// A refused request does not reset the rolling window.
 		m.flood[senderID] = kept
 		return false
 	}
@@ -206,14 +192,11 @@ func findOrCreateDirectTx(tx *sql.Tx, a, b string) (string, error) {
 	return id, nil
 }
 
-// rowQuerier is the database outside a transaction and the transaction inside
-// one: a second statement on the single connection would never return.
+// A second statement outside the transaction would never return: the store has one connection.
 type rowQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// requireHumans refuses any id that names no existing human user: machines are
-// never message addresses or members.
 func requireHumans(q rowQuerier, ids []string, field string) error {
 	for _, id := range ids {
 		var kind string
@@ -228,8 +211,6 @@ func requireHumans(q rowQuerier, ids []string, field string) error {
 	return nil
 }
 
-// memberTx refuses a caller who is not a member, admins included: an admin
-// writes only its own conversations.
 func memberTx(tx *sql.Tx, convID, callerID, action string) error {
 	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM conversations WHERE id=?1`, convID).Scan(&n); err != nil {

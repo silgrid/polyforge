@@ -68,7 +68,7 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	pf468Registered(t, inst, "m-b")
 	pf468Registered(t, inst, "m-c")
 
-	// A ready ticket may be claimed immediately, so the plan and any reassignment come while it is still a draft.
+	// A ready ticket may be claimed at once, so the plan and any reassignment come while it is a draft.
 	file := func(client *aihubclient.Client, goal, assignee string) string {
 		t.Helper()
 		raw, err := client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal,

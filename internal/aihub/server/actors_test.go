@@ -1,9 +1,5 @@
 package server
 
-// A server env with several actors: alice and bob (human project writers, unscoped
-// keys), alice's key scoped to alpha, a machine user, carol (a human viewer of alpha)
-// and maint (alpha's maintainer).
-
 import (
 	"encoding/json"
 	"testing"

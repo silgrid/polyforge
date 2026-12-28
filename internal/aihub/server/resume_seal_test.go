@@ -10,7 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// sealedBlockedWI is parked with the seal {abc123, m1}.
 func sealedBlockedWI(t *testing.T, e *srvEnv, goal string) string {
 	t.Helper()
 	id := createExecWIOverHTTP(t, e, goal)
@@ -88,7 +87,6 @@ func TestResumeBlockedAcceptLostWorkClearsSeal(t *testing.T) {
 	if ev["actor"] != adminID || ev["created_at"] == "" {
 		t.Fatalf("the event must say who and when: %v", ev)
 	}
-	// Its daemon continues from aihub's chain instead of refusing DAEMON-518.
 	if c := claimOn(t, e, id, "m2", strings.Repeat("b2", 16)); c.SealedHead != "" || c.SealedMachine != "" {
 		t.Fatalf("a claim after the override must carry no seal: %+v", c)
 	}
@@ -98,8 +96,6 @@ func TestResumeBlockedWithoutAcceptKeepsSeal(t *testing.T) {
 	e := newSrvEnv(t)
 	id := sealedBlockedWI(t, e, "plain resume")
 
-	// an empty body names no exit and is refused; to ready without the override is
-	// the plain door
 	req, _ := http.NewRequest("POST", e.ts.URL+"/api/v1/work-items/"+id+"/resume-parked", nil)
 	req.Header.Set("Authorization", "Bearer "+e.key)
 	resp, err := http.DefaultClient.Do(req)
@@ -117,8 +113,6 @@ func TestResumeBlockedWithoutAcceptKeepsSeal(t *testing.T) {
 	if c.SealedHead != "abc123" || c.SealedMachine != "m1" {
 		t.Fatalf("without the override the seal must stand: %+v", c)
 	}
-	// the daemon parks that claim again without a head: the seal still stands, and
-	// an explicit false keeps it too
 	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+id+"/session-end", e.key,
 		map[string]string{"session_id": strings.Repeat("b2", 16), "status": "parked"}, nil); code != 200 {
 		t.Fatalf("abandon: %d %s", code, raw)

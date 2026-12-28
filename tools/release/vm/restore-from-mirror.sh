@@ -1,21 +1,16 @@
 #!/bin/bash
-# Rebuilds a new distribution VM's channel from the mirror, which equals the VM after every publish: a new machine, vm/provision.sh,
-# this script, vm/vm-check.sh, then the DNS records (PROVISION.md: Rebuild from the mirror). It copies only
-#  - from a clean mirror (`pf-channel status --json --verify`: a broken one is not copied),
-#  - onto a fresh VM (empty ledger, no channel file): a rebuild never overwrites a channel and there is no --force,
-# and exits 0 only when the VM's verified status then equals the mirror's.
-# Usage: vm/restore-from-mirror.sh [--dry-run]   (--dry-run: steps 1–3 and what would be copied; nothing written)
+# Usage: vm/restore-from-mirror.sh [--dry-run]. Only from a clean mirror onto a fresh VM: a rebuild never overwrites a
+# channel.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/root-ssh.sh
-. "$here/lib/root-ssh.sh"   # the release config; VM_IP, VM_HOSTKEY, ROOT_KEY_FILE; vm_root_ssh
+. "$here/lib/root-ssh.sh"
 PUB_USER=${PUB_USER:-$PF_RELEASE_VM_PUB_USER}
 MIRROR_ROOT=${MIRROR_ROOT:-$PF_RELEASE_MIRROR/root}
 dry=0
 case ${1:-} in --dry-run) dry=1 ;; '') ;; *) echo "usage: vm/restore-from-mirror.sh [--dry-run]" >&2; exit 2 ;; esac
 die() { echo "restore-from-mirror: $*" >&2; exit 1; }
 pfc_mirror() { PF_CHANNEL_ROOT=$MIRROR_ROOT python3 -I "$here/files/pf-channel" "$@"; }
-# view STATUS_JSON: the comparable part of a `pf-channel status --json` (no time, disk, lock or helpers)
 view() {
   jq -S '{channels: (.channels | map_values({pointers: (.pointers | map_values(.sha256)), files: (.files | map_values({sha256, size})),
     unknown: (.unknown // [])})), site, keys, aliases, ledger: .ledger.sha256}' "$1"
@@ -23,7 +18,6 @@ view() {
 work=$(mktemp -d)
 trap 'rm -rf "$work"; rm -f "${VM_KNOWN_HOSTS:-}"' EXIT
 
-# 1. the VM and its tools
 vm_root_ssh
 trap 'rm -rf "$work"; rm -f "$VM_KNOWN_HOSTS"' EXIT
 for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do
@@ -33,7 +27,6 @@ for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do
 done
 echo "VM $VM_IP: helpers = kit"
 
-# 2. the mirror
 [ -d "$MIRROR_ROOT/dl/channels" ] || die "no mirror at $MIRROR_ROOT"
 pfc_mirror status --json --verify > "$work/mirror.json"
 [ "$(jq -r .lock "$work/mirror.json")" = free ] || die "the mirror's pf-channel lock is held"
@@ -43,19 +36,16 @@ parts=()
 for p in dl/channels dl/keys site pointers latest ledger.tsv; do [ -e "$MIRROR_ROOT/$p" ] && parts+=("$p"); done
 echo "mirror $MIRROR_ROOT: clean; $(cd "$MIRROR_ROOT" && find "${parts[@]}" -type f | wc -l) files, $(cd "$MIRROR_ROOT" && du -sb "${parts[@]}" | awk '{ s += $1 } END { print s }') bytes in ${parts[*]}"
 
-# 3. the VM is fresh; root's home below is the VM's path, not this machine's
 vm_root_home=/root
 remote=$vm_root_home/pf-restore
 "${ssh_root[@]}" "install -d -m 0700 $remote && cat > $remote/remote-restore.sh" < "$here/files/remote-restore.sh"
 "${ssh_root[@]}" "PUB_USER=$PUB_USER MODE=check bash $remote/remote-restore.sh" || die "the VM is not fresh: nothing restored"
 if [ "$dry" = 1 ]; then echo "dry run: would copy ${parts[*]} to the VM and compare its status with the mirror's"; exit 0; fi
 
-# 4. copy
 tar -C "$MIRROR_ROOT" -cf - "${parts[@]}" | "${ssh_root[@]}" "PUB_USER=$PUB_USER MODE=restore bash $remote/remote-restore.sh" > "$work/restore.out"
 sed '/^--- status$/,$d' "$work/restore.out"
 sed '1,/^--- status$/d' "$work/restore.out" > "$work/vm.json"
 
-# 5. the VM equals the mirror
 if ! cmp -s <(view "$work/vm.json") <(view "$work/mirror.json"); then
   diff <(view "$work/mirror.json") <(view "$work/vm.json") | head -20 || true
   die "the VM's channel differs from the mirror after the restore (above: < mirror, > VM)"

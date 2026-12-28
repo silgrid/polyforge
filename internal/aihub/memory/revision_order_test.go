@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// rev1Strong is a much better "sprocket" match than revWeak.
 const (
 	rev1Strong = "baseline @abc1234 2026-10-01\n\nsprocket sprocket sprocket sprocket sprocket sprocket\n"
 	revWeak    = "baseline @def5678 2026-10-10\n\nsprocket\n\nalpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango\n"
@@ -42,8 +41,6 @@ func wantOrder(t *testing.T, what string, got []string, want ...string) {
 
 var widgetTags = []string{"demo", "widget"}
 
-// The control: under a type with no module key the same bodies keep bm25 order,
-// so the module-map case below is the rule at work, not the corpus.
 func TestRevisionOrderControlKeepsRelevance(t *testing.T) {
 	for _, typ := range []string{"doc.track"} {
 		e := newEnv(t)
@@ -77,8 +74,6 @@ func TestRevisionOrderCurrentFirstBothModes(t *testing.T) {
 		}
 		wantOrder(t, match+" rev1-only", entryIDs(got), r1.ID)
 	}
-	// rev01 and rev2 of demo/widget are one key; the latest updated_at is
-	// current, whatever the revision number.
 	r01 := revEntry(t, e, moduleMapType, "demo/widget rev01", rev1Strong, widgetTags, 0)
 	got, err := e.store.SearchMode(MatchAll, nil, "sprocket", "", "", nil, 50, nil)
 	if err != nil {
@@ -152,8 +147,6 @@ func TestRevisionOrderOnlyKeyedRowsMove(t *testing.T) {
 	wantOrder(t, "legacy title", entryIDs(got), legacy.ID, cur.ID)
 }
 
-// The scan's score is freshness alone, so the revisions already come newest
-// first; the rule keeps them together at the current one's place.
 func TestRevisionOrderShortTokenScan(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)

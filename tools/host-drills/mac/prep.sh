@@ -1,15 +1,8 @@
 #!/bin/bash
-# In the prep container, once: from the two release directories (/old, /new) and their versions, fills /work with
-#   client-old, client-new   the DMG's own app.asar on the same release's Linux Electron
-#   pkg/<version>.tar        the darwin-arm64 host package with only its Mach-O programs taken from the linux-amd64 one
-#   pkg/<BROKEN>, <NEXT>, <LAST>  the new package renamed: BROKEN's station ends at once, the other two are the new one unchanged
-#   pkg/app-<NEW>.dmg        the new client as the Mac app the old one replaces itself with (drill main)
-#   pkg/app-<NEXT>.dmg       the new client as a Mac app of version NEXT, in a tar the rig's hdiutil "mounts"
-#   the test channel's key and certificate
 set -euo pipefail
 OLD=$1 NEW=$2 BROKEN=0.3.0-dev.20991231.8 NEXT=0.3.0-dev.20991231.9 LAST=0.3.0-dev.20991231.10
 mkdir -p /work/pkg /work/tmp; cd /work/tmp
-client() { # <out dir> <name>
+client() {
   mkdir -p "$2"; tar -xzf "$1"/Polyforge-*-linux-amd64.tar.gz -C "$2" --strip-components=1
   /dmg/dmg extract "$1"/Polyforge-*-arm64.dmg "$2.hfs" > /dev/null
   local app; app=$(/dmg/hfsplus "$2.hfs" ls / | grep -o 'Polyforge.*\.app')
@@ -22,16 +15,15 @@ import json,sys; p=json.load(open(sys.argv[1])); p['main']='main.cjs'; json.dump
 P
   mv "$2" /work/; rm -rf "$2.hfs" "$2.x"
 }
-host() { # <out dir> <version>
+host() {
   mkdir -p "$2"; tar -xf "$1/polyforge-host-$2-darwin-arm64.tar" -C "$2"
   mkdir "$2.l"; tar -xf "$1/polyforge-host-$2-linux-amd64.tar" -C "$2.l"
-  # Everything that is not a program must be the same file in both packages.
   diff -rq "$2" "$2.l" | sed "s/^/  $2 darwin≠linux: /" || true
   local f; for f in runtime/bin/node station/aihub/aihub tailscale/tailscale tailscale/tailscaled; do cp "$2.l/$f" "$2/$f"; done
   rm -rf "$2.l"; pack "$2"
 }
 pack() { (cd "$1" && tar --sort=name --owner=0 --group=0 --numeric-owner -cf "/work/pkg/$1.tar" .release.json $(ls)); }
-renamed() { # <version>
+renamed() {
   cp -r "$NEW" "$1"; sed -i "s/${NEW//./\\.}/$1/g" "$1/.release.json" "$1/bin/pf.mjs" "$1/station/station.mjs"
   sed -i "s/\"minClient\":\"[^\"]*\"/\"minClient\":\"$NEW\"/" "$1/.release.json"
 }

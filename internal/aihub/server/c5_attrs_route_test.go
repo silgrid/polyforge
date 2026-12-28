@@ -51,8 +51,6 @@ func TestAttrsRouteIsASignedWritersRoute(t *testing.T) {
 	}
 }
 
-// The slug's '#' is escaped on the wire, and the signature covers the path the server
-// verifies.
 func TestAttrsRouteThroughTheDaemonsClient(t *testing.T) {
 	e := newSrvEnv(t)
 	id := createExecWIOverHTTP(t, e, "c5 client route")

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Runs the local gate in this checkout: directly when the host can create mount and network namespaces, else in a temporary
-# container of the current container's image and mounts. A run that ended with flaky tests files a ticket for each; inside a
-# workflow step the lane does that.
 set -uo pipefail
 
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
@@ -10,8 +7,8 @@ cd "$REPO" || exit 2
 log=$(mktemp) || exit 1
 trap 'rm -f "$log"' EXIT
 
-# CMD is a background job so that a signal here reaches it at once; env undoes the ignored SIGINT and SIGQUIT such a job starts
-# with.
+# A background job, so that a signal here reaches it at once; env undoes the ignored SIGINT and SIGQUIT such a job
+# starts with.
 run_gate() {
   local rc gate output list
   exec 3> >(exec tee -i "$log")

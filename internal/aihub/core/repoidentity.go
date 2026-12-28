@@ -1,9 +1,5 @@
 package core
 
-// Repository identity for the landing lock's lease key: ssh, https, a trailing
-// `.git`, a port or another case of the same repository all name one lock. The
-// `repo_aliases` table has no write route: an operator fills it by hand.
-
 import (
 	"net/url"
 	"strings"
@@ -21,8 +17,6 @@ func (r RepoIdentity) Key() string {
 	return r.Host + "/" + r.Owner + "/" + r.Name
 }
 
-// NormalizeRepoURL drops the scheme, user info, port and a trailing `/` or
-// `.git`, and lowercases host and path.
 func NormalizeRepoURL(raw string) (RepoIdentity, error) {
 	host, path, err := parseRepoURL(raw)
 	if err != nil {
@@ -61,9 +55,6 @@ func NewRepoIdentities(db *DB) *RepoIdentities {
 	return &RepoIdentities{db: db}
 }
 
-// Key answers the lease key of one repository URL after the alias table. An
-// alias that names more than one key pauses the lock; it is never silently
-// resolved to one of them.
 func (r *RepoIdentities) Key(rawURL string) (string, error) {
 	id, err := NormalizeRepoURL(rawURL)
 	if err != nil {
@@ -98,8 +89,6 @@ func (r *RepoIdentities) Key(rawURL string) (string, error) {
 	}
 }
 
-// parseRepoURL accepts the URL forms (ssh/git/http/https/file) and the
-// SCP-style `[user@]host:path` git writes.
 func parseRepoURL(raw string) (host, path string, err error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -108,8 +97,6 @@ func parseRepoURL(raw string) (host, path string, err error) {
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err == nil && strings.EqualFold(u.Scheme, "file") {
-			// A repository on a machine's disk has no forge host: "file" stands in,
-			// so two machines' same path share one lock, which only serializes more.
 			if h := u.Hostname(); h != "" && !strings.EqualFold(h, "localhost") {
 				return "", "", Fail(api.ErrCoreBadInput, "LEASE_REPO_INVALID",
 					"repository %q is a file URL naming host %q", raw, h)
@@ -128,7 +115,6 @@ func parseRepoURL(raw string) (host, path string, err error) {
 		}
 		return u.Hostname(), u.Path, nil
 	}
-	// SCP-style: [user@]host:path, the host carrying no slash.
 	if i := strings.IndexByte(s, ':'); i > 0 && !strings.ContainsAny(s[:i], "/\\") {
 		hostPart := s[:i]
 		if j := strings.LastIndexByte(hostPart, '@'); j >= 0 {

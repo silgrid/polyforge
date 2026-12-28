@@ -15,8 +15,6 @@ type w286Who struct {
 	name, id, key string
 }
 
-// w286Identities seeds the six identities on alpha. The admin then leaves it, so the
-// maintainer is its one maintainer and the admin acts by its global role alone.
 func w286Identities(t *testing.T, e *srvEnv) map[string]w286Who {
 	t.Helper()
 	alpha := e.adminProjectID(t, "alpha")

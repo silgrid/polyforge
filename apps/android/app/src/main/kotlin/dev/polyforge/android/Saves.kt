@@ -22,17 +22,10 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.util.concurrent.Executors
 
-/**
- * Transfers run on one I/O thread in the order they came. A result goes back to the page, which shows a failure itself.
- * Messages arrive on the main thread; replies are posted back to it.
- */
 class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     interface Ui {
-        /** `name`: the system may have renamed the file. */
         fun saved(name: String, uri: Uri, mime: String)
-        /** A download the page did not hand to saveFile, which the shell does not save. */
         fun saveFailed(message: String)
-        /** Android 8–9: 「下载」 needs WRITE_EXTERNAL_STORAGE; the page was told to try again. */
         fun askStoragePermission()
     }
 
@@ -42,11 +35,9 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
     private val main = Handler(Looper.getMainLooper())
     private val resolver get() = activity.contentResolver
     private val authority = activity.packageName + ".files"
-    /** I/O thread only, as Transfers. */
     private val replies = HashMap<Int, (JSONObject) -> Unit>()
     private val transfers = Transfers(::open)
 
-    /** `reply` gets the result once, on the main thread. */
     fun begin(m: Bridge.Message.Begin, reply: (JSONObject) -> Unit) = io.execute {
         transfers.begin(m)?.let(::settle)
         replies[m.id] = reply
@@ -83,11 +74,9 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         return if (Build.VERSION.SDK_INT >= 29) downloadSink(name, mime) else legacyDownloadSink(name, mime)
     }
 
-    /** By the name's extension: what MediaStore keeps without renaming, and what 「打开」 asks an app for. */
     private fun mimeOf(name: String): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
 
-    /** A pending MediaStore entry, published at the end. */
     @RequiresApi(29)
     private fun downloadSink(clean: String, mime: String): Transfers.Sink {
         val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
@@ -115,11 +104,7 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
         }
     }
 
-    /**
-     * Android 8–9 have no MediaStore Downloads: the public Download directory needs WRITE_EXTERNAL_STORAGE. Without it the save
-     * is refused and the permission asked for; the user taps 「下载」 again. Not exercised on a device yet (Redroid is Android
-     * 15).
-     */
+    // Android 8–9 have no MediaStore Downloads: the public Download directory needs WRITE_EXTERNAL_STORAGE.
     private fun legacyDownloadSink(clean: String, mime: String): Transfers.Sink {
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             main.post { ui.askStoragePermission() }
@@ -148,7 +133,6 @@ class Saves(private val activity: ComponentActivity, private val ui: Ui) {
 
     companion object {
         const val TAG = "PF-SHELL"
-        /** One I/O thread for the process (an activity recreated keeps it). */
         private val IO = Executors.newSingleThreadExecutor { r -> Thread(r, "pf-saves").apply { isDaemon = true } }
     }
 }

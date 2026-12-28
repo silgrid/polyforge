@@ -2,14 +2,8 @@
 
 package tsbridge
 
-// Against Tailscale's in-process control server (testcontrol) and DERP/STUN on 127.0.0.1: the bridge is the phone, a second
-// tsnet node in the test is the Polyforge host. Run inside a network namespace with lo up and one dummy interface: netmon
-// pauses the control client while no non-loopback interface is up.
-//
-//	unshare -n sh -c 'ip link set lo up && ip link add pf0 type dummy && ip addr add 10.77.0.1/24 dev pf0 &&
-//	  ip link set pf0 up && exec go test -race -tags ts_omit_logtail .'
-//
-// The bridge keeps one node per process (package state), so these tests run one after another and Close at the end.
+// Run inside a network namespace with lo up and one dummy interface: netmon pauses the control client while no
+// non-loopback interface is up. One node per process, so these tests run one after another.
 
 import (
 	"bufio"
@@ -64,7 +58,7 @@ type fakeHost struct {
 	store      map[string][]byte
 	writes     int
 	ifaceCalls atomic.Int64
-	ifaces     func() string // nil: the real interfaces
+	ifaces     func() string
 	events     chan stateEv
 	last       stateEv
 }
@@ -87,7 +81,6 @@ func (h *fakeHost) WriteState(id string, data []byte) error {
 	return nil
 }
 
-// InterfacesJSON is what TsNode.interfacesJSON builds from java.net.NetworkInterface.
 func (h *fakeHost) InterfacesJSON() string {
 	h.ifaceCalls.Add(1)
 	if h.ifaces != nil {
@@ -171,7 +164,7 @@ func (h *fakeHost) awaitState(t *testing.T, state string) stateEv {
 
 func startControl(t *testing.T, configure func(*testcontrol.Server)) *testcontrol.Server {
 	t.Helper()
-	netns.SetEnabled(false) // no SO_MARK / bind-to-device in tests
+	netns.SetEnabled(false)
 	t.Cleanup(func() { netns.SetEnabled(true) })
 	derpMap := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
 	c := &testcontrol.Server{DERPMap: derpMap, DNSConfig: &tailcfg.DNSConfig{Proxied: true}, MagicDNSDomain: magicDomain,
@@ -185,11 +178,9 @@ func startControl(t *testing.T, configure func(*testcontrol.Server)) *testcontro
 	return c
 }
 
-// hostNode answers http on :80 and https on :443 with the caller's Tailscale login (WhoIs), as `tailscale serve` hands it to
-// the station.
 type hostNode struct {
 	s     *tsnet.Server
-	name  string // MagicDNS name
+	name  string
 	roots *tls.Config
 }
 
@@ -205,7 +196,7 @@ func startHostNode(t *testing.T, c *testcontrol.Server, name string) *hostNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.RequireAuth { // the host logs in interactively too
+	if c.RequireAuth {
 		completeLogin(t, c, lc)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -292,7 +283,6 @@ func completeLogin(t *testing.T, c *testcontrol.Server, lc *local.Client) {
 
 func startBridge(t *testing.T, c *testcontrol.Server, h *fakeHost, dir string) {
 	t.Helper()
-	// appDirs points these at dir (process-wide, as in the app); restore them after the test, t.TempDir needs TMPDIR.
 	for _, e := range []string{"TS_LOGS_DIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "TMPDIR", "HOME"} {
 		t.Setenv(e, os.Getenv(e))
 	}
@@ -323,7 +313,7 @@ func viaProxy(t *testing.T, rawURL string, roots *tls.Config) (int, string) {
 	pu := &url.URL{Scheme: "http", Host: ProxyAddr(), User: url.UserPassword(ProxyUser(), ProxyPass())}
 	cl := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{Proxy: http.ProxyURL(pu), TLSClientConfig: roots}}
 	var lastErr error
-	for i := 0; i < 20; i++ { // a fresh peer path can take a few seconds (DERP, then direct)
+	for i := 0; i < 20; i++ {
 		res, err := cl.Get(rawURL)
 		if err == nil {
 			b, _ := io.ReadAll(res.Body)
@@ -407,8 +397,6 @@ func TestLoginStateMachine(t *testing.T) {
 		t.Fatalf("restart is another node: %q vs %q", again.info.DNSName, run.info.DNSName)
 	}
 
-	// Logout: the state goes back to NeedsLogin at the same (custom) control server, and the stored profile does not hold
-	// the node key any more.
 	if err := Logout(); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
@@ -425,7 +413,6 @@ func TestLoginStateMachine(t *testing.T) {
 	h2.await(t, "Running after re-login", 60*time.Second, func(e stateEv) bool { return e.state == "Running" && e.info.LoginName != "" })
 }
 
-// A wrong root is a "tls" failure, never a silent pass.
 func TestFetchThroughNode(t *testing.T) {
 	c := startControl(t, nil)
 	host := startHostNode(t, c, "station")
@@ -434,7 +421,7 @@ func TestFetchThroughNode(t *testing.T) {
 	run := h.awaitState(t, "Running")
 	SetTargets(host.name + ":80," + host.name + ":443")
 	var r fetchReply
-	for i := 0; i < 20; i++ { // the first path to a new peer can take a moment
+	for i := 0; i < 20; i++ {
 		if r = fetch("GET", "http://"+host.name+"/api/web-auth", `{"Accept":"application/json"}`, nil, 5000); r.Status == 200 {
 			break
 		}
@@ -452,7 +439,7 @@ func TestFetchThroughNode(t *testing.T) {
 	if r = fetch("GET", "https://"+host.name+"/redirect", "", nil, 5000); r.Status != http.StatusFound {
 		t.Fatalf("redirect followed: %+v", r)
 	}
-	fetchRoots = x509.NewCertPool() // a root that did not sign the host's certificate
+	fetchRoots = x509.NewCertPool()
 	if r = fetch("GET", "https://"+host.name+"/", "", nil, 5000); r.Kind != "tls" {
 		t.Fatalf("unverified TLS: %+v", r)
 	}
@@ -470,7 +457,6 @@ func TestFetchThroughNode(t *testing.T) {
 	}
 }
 
-// A tailnet that approves devices leaves the node in NeedsMachineAuth until the admin approves it.
 func TestNeedsMachineAuth(t *testing.T) {
 	c := startControl(t, func(c *testcontrol.Server) { c.RequireMachineAuth = true })
 	h := newFakeHost()
@@ -486,7 +472,6 @@ func TestNeedsMachineAuth(t *testing.T) {
 	h.awaitState(t, "Running")
 }
 
-// The key expiry reaches the shell with OnState on the node's own change.
 func TestKeyExpiry(t *testing.T) {
 	c := startControl(t, func(c *testcontrol.Server) { c.RequireAuth = true })
 	h := newFakeHost()
@@ -519,7 +504,6 @@ func TestKeyExpiry(t *testing.T) {
 	h.awaitState(t, "Running")
 }
 
-// Kotlin encrypts what goes through Host.WriteState; nothing secret may be written under dir.
 func TestStateOnlyThroughHost(t *testing.T) {
 	c := startControl(t, nil)
 	h := newFakeHost()
@@ -557,9 +541,6 @@ func TestStateOnlyThroughHost(t *testing.T) {
 	}
 }
 
-// gomobile turns a returned error into a Java exception by keeping it in a map: an error whose dynamic type is not
-// hashable (local.httpStatusError holds an http.Header map) panics the whole app. A control server that refuses the
-// logout makes Logout fail through the LocalAPI.
 func TestExportedErrorsAreHashable(t *testing.T) {
 	var refuse atomic.Bool
 	c := startControl(t, func(c *testcontrol.Server) {
@@ -582,13 +563,13 @@ func TestExportedErrorsAreHashable(t *testing.T) {
 		t.Fatalf("Logout returned an unhashable %T (gomobile would panic): %v", err, err)
 	}
 	refuse.Store(false)
-	h.awaitState(t, "Running") // a refused logout leaves the node as it was
+	h.awaitState(t, "Running")
 	for _, f := range []func() error{Login, Close} {
 		if err := f(); err != nil && !reflect.TypeOf(err).Comparable() {
 			t.Fatalf("unhashable %T: %v", err, err)
 		}
 	}
-	if err := Login(); err == nil || !reflect.TypeOf(err).Comparable() { // node closed: errNoServer
+	if err := Login(); err == nil || !reflect.TypeOf(err).Comparable() {
 		t.Fatalf("Login without a node: %T %v", err, err)
 	}
 }
@@ -601,8 +582,6 @@ func keys(m map[string][]byte) []string {
 	return out
 }
 
-// The tunnels of the old path are dropped and the node keeps working. netmon re-reads Host.InterfacesJSON only behind the
-// android/ios build tag, so not here.
 func TestNetworkChangedFromKotlin(t *testing.T) {
 	c := startControl(t, nil)
 	host := startHostNode(t, c, "station")
@@ -626,14 +605,12 @@ func TestNetworkChangedFromKotlin(t *testing.T) {
 	if !strings.Contains(NodeJSON(), `"state":"Running"`) {
 		t.Fatalf("after: %s", NodeJSON())
 	}
-	NetworkChanged("") // network lost
+	NetworkChanged("")
 	if DefaultRouteInterface() != "" {
 		t.Fatal("lost network not recorded")
 	}
 }
 
-// An Android app process has no HOME, no XDG dirs and no writable TMPDIR: without appDirs, tsnet's logpolicy.LogsDir
-// panics. The child process runs as nobody with exactly that environment (cwd "/", /var/lib/tailscale not creatable).
 func TestStartWithoutHomeOrTmpdir(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs root to run the child as nobody")

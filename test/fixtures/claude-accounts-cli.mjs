@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-// A Claude Code of a host with several accounts, for tests with a HOME of their own. It takes its sign-in in the real one's
-// order (a token in `--settings`, settings.json or the environment, then the login of its config directory), keeps a
-// session's history under `projects`, and writes each start, prompt and exit to ~/claude.jsonl with that sign-in.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -49,7 +46,6 @@ if (kind === 'task') {
 const history = session && join(dir, 'projects', 'fixture', `${session}.jsonl`);
 if (history && existsSync(history) !== args.includes('--resume')) throw new Error('No history to resume, or one it was not told of.');
 const frame = value => say({ session_id: session, ...value });
-/** Waits for the test to make ~/<name>. */
 const told = async name => { while (!existsSync(join(home, name))) await delay(10); };
 let told429 = '';
 async function prompt(command) {
@@ -67,8 +63,6 @@ async function prompt(command) {
     frame({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_bg', content: 'Command running in background with ID: bg' }] } });
     void told('bg-end').then(() => frame({ type: 'system', subtype: 'task_notification', task_id: 'bg', tool_use_id: 'toolu_bg', status: 'stopped' }));
   }
-  // ~/limit names the sign-in whose allowance is used up, ~/reset when it is back, in seconds: told once for each time, as
-  // Claude Code does, and not at all without the file, as for another 429.
   if (read(join(home, 'limit')) === signIn) {
     const reset = read(join(home, 'reset'));
     if (reset && reset !== told429) frame({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Number(reset), rateLimitType: 'five_hour' } });
@@ -99,7 +93,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     say({ type: 'control_response', response: { subtype: 'success', request_id: command.request_id, response } });
   }
 }
-// The host closed its input: it writes what it has and goes, slowly when the test says so.
 if (existsSync(join(home, 'slow'))) { log({ event: 'closing', kind, session }); await told('gone'); }
 log({ event: 'exit', kind, session });
 process.exit(0);

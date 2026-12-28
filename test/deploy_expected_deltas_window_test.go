@@ -1,8 +1,5 @@
 package test
 
-// The declared delta is measured across the upgrade SQL, not against the earlier snapshot: a live write in between is not the
-// migration's. FAKE_BEFORE_STOP_SQL injects such a write in the fake docker's compose stop.
-
 import (
 	"fmt"
 	"os"
@@ -19,7 +16,7 @@ c.commit()
 
 func TestDeployDeclaredDeltaIsMeasuredAcrossTheUpgradeSQL(t *testing.T) {
 	d := newDeltaWorld(t, deltaDeclaration)
-	seedUsers(t, d, 2, 3) // 2 machine rows (deleted by the SQL) + 3 human
+	seedUsers(t, d, 2, 3)
 	d.env = append(d.env, "FAKE_BEFORE_STOP_SQL="+deltaLiveWriteSQL)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if err != nil {
@@ -45,11 +42,9 @@ c.execute("DELETE FROM users WHERE id = (SELECT id FROM users WHERE email NOT LI
 c.commit()
 `
 
-// A declared table's baseline becomes its count after the SQL instead of being dropped, so a row lost later still rolls the deploy
-// back. FAKE_AFTER_UP_SQL loses one here.
 func TestDeployDeclaredTableStaysGuardedAfterTheSwap(t *testing.T) {
 	d := newDeltaWorld(t, deltaDeclaration)
-	seedUsers(t, d, 2, 3) // 2 machine rows (deleted by the SQL) + 3 human
+	seedUsers(t, d, 2, 3)
 	d.env = append(d.env, "FAKE_AFTER_UP_SQL="+deltaAfterSwapLossSQL)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 10 {
@@ -96,7 +91,6 @@ func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	return d
 }
 
-// The declarations of all applied versions add up per table: two of -1 must be checked as -2.
 func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 	d := newMultiDeltaWorld(t)
 	seedUsers(t, d, 2, 3)
@@ -121,7 +115,7 @@ func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 }
 
 func TestDeployRefusesMalformedExpectedDeltas(t *testing.T) {
-	d := newDeltaWorld(t, "users -2\n") // missing the ':'
+	d := newDeltaWorld(t, "users -2\n")
 	seedUsers(t, d, 2, 3)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 1 {

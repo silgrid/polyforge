@@ -1,14 +1,10 @@
 # shellcheck shell=bash
-# The constants are used by the scripts that source this file.
 # shellcheck disable=SC2034
-# Sourced by dev-release.sh, every step script and the unit tests: the release config (lib/config.sh) under the kit's names, the
-# constants and the helpers. Only sign_native, sign_channel and scan_with_key read the signing key.
 
-KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)   # this kit (R)
-# With the caller's NODE_ENV=production, npm ci leaves out devDependencies and the client's test servers run in another mode.
+KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# With the caller's NODE_ENV=production, npm ci leaves out devDependencies.
 unset NODE_ENV
-# The kit prints and matches UTF-8 text, and a host container has no LANG. Character handling only: collation stays each command's
-# own (LC_ALL=C sort where an order matters), and a caller's LC_ALL still wins.
+# A host container has no LANG, and the kit prints and matches UTF-8. A caller's LC_ALL still wins.
 export LC_CTYPE=C.UTF-8
 LIB=$KIT/lib
 # shellcheck source=entry.sh
@@ -16,78 +12,64 @@ LIB=$KIT/lib
 # shellcheck source=config.sh
 . "$LIB/config.sh"
 release_config_load || exit 1
-SCRATCH=$PF_RELEASE_SCRATCH                      # sessions/ (run dirs W) and raw/ (logs L) under it
-CH=$PF_RELEASE_DATA_DIR                          # local release data: artifacts/, deps/, gate-records/
-KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin (sign_native, sign_channel, scan_with_key)
+SCRATCH=$PF_RELEASE_SCRATCH
+CH=$PF_RELEASE_DATA_DIR
+KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever on stdin (sign_native, sign_channel, scan_with_key)
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
-# A release ships one commit, this checkout's HEAD: source, pf with its AIHub, and the page. It runs in a dedicated, clean, detached
-# release worktree (README: 发布 worktree).
-REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout: its HEAD is what a release ships (read only)
-APPS=$REPO/apps                                  # its product tree: the self-tests, preflight and precheck read it
-STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, releases.tsv, scan-cache/
-SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
-RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
-RUN_LOCK=${RELEASE_RUN_LOCK:-/tmp/pf286-dev-release.lock}   # one release at a time (tests use their own)
-HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}   # heavy tasks (tests, builds, smokes) one at a time
-# <os>-<arch>: one native tar each, channel series bundle/<platform>.
+REPO=$(cd -- "$KIT/../.." && pwd -P)
+APPS=$REPO/apps
+STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}
+SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}
+RAW=${RELEASE_RAW:-$SCRATCH/raw}
+RUN_LOCK=${RELEASE_RUN_LOCK:-/tmp/pf286-dev-release.lock}
+HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}
 PLATFORMS=(linux-amd64 linux-arm64 darwin-arm64)
-LINUX_CLIENT_PLATFORMS=(linux-amd64)              # the Linux client's platforms: series linux-client/<platform>
+LINUX_CLIENT_PLATFORMS=(linux-amd64)
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
-SKILLS=(polyforge output-format lane-authoring ticket-talk polyforge-feedback project-onboarding)   # the host Bundle's
-DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release and rc (envelope.mjs key-id --name dev)
-# Test and packaging fixtures: SHA256SUMS and SYMLINKS.txt cover them (preflight checks), SOURCES.tsv names their origin.
+SKILLS=(polyforge output-format lane-authoring ticket-talk polyforge-feedback project-onboarding)
+DEV_KEY_ID=dev-1a312310322d2bf5
 DEPS=$CH/deps
 export PLAYWRIGHT_BROWSERS_PATH=$DEPS/playwright
-LINUX_LIBS_SYSROOT=$DEPS/linux-libs/root              # Electron's runtime libraries, unpacked as a sysroot
+LINUX_LIBS_SYSROOT=$DEPS/linux-libs/root
 DESKTOP_LIBS=$DEPS/gtk/usr/lib/x86_64-linux-gnu:$LINUX_LIBS_SYSROOT/usr/lib/x86_64-linux-gnu
 RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign
-# For package:mac's DMG (apps/desktop/scripts/mac-dmg.mjs, PF_DMG_TOOLS): libdmg-hfsplus built from mozilla/libdmg-hfsplus e18579b3
-# (apps/desktop/README.md has the build) and hfsprogs' mkfs.hfsplus, which needs the system libcrypto.so.3.
+# mkfs.hfsplus is hfsprogs' and needs the system libcrypto.so.3; apps/desktop/README.md has the build of libdmg-hfsplus.
 DMG_TOOLS=$DEPS/dmg-tools/bin
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
-# Never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS by path, as a tracked directory may be called
-# release (tools/release, workflows/release).
+# PRUNE_PATHS by path: a tracked directory may be called release (tools/release, workflows/release).
 PRUNE_NAMES=(node_modules out .cache test-results)
 PRUNE_PATHS=(apps/desktop/release)
-# The local gate's records and signed results by commit. The verify step reuses the checks of a record's GATE_VERIFY_GROUP that
-# still hold (lib/verify-items.sh verify_plan); preflight refuses a commit without a valid signed result.
 GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
 GATE_VERIFY_GROUP=G8
 # shellcheck source=verify-items.sh
 . "$LIB/verify-items.sh"
-# Words the built page's JavaScript must not carry (bundle-check, precheck).
 PAGE_FORBIDDEN=('工作站' '客户端' 'randomUUID')
 VM_KIT=$KIT/vm
 VM_IP=$PF_RELEASE_VM_HOST
 DL_ORIGIN=$PF_RELEASE_DL_ORIGIN
 SITE_ORIGIN=$PF_RELEASE_SITE_ORIGIN
-PUB_USER=$PF_RELEASE_VM_PUB_USER                 # the publishing account: forced command pf-channel-ssh, no shell
+PUB_USER=$PF_RELEASE_VM_PUB_USER
 PUB_SSH_KEY=${PUB_SSH_KEY:-$PF_RELEASE_VM_PUB_KEY}
-MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}             # root/ (pf-channel root = VM /srv/polyforge), snapshots/
-MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root (the VM's /srv/polyforge)
-PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
+MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}
+MIRROR_ROOT=$MIRROR/root
+PF_CHANNEL=$VM_KIT/files/pf-channel
 STAGE_MJS=$VM_KIT/lib/stage.mjs
-NATIVE_ENVELOPE=$KIT/native-envelope.mjs         # signs and verifies the native host envelopes (private key on stdin)
-# DIST_CHANNEL has no default: dev-release.sh --channel or the caller names it. release, rc and dev share the one key, named dev
-# (DEV_KEY_ID: the clients pin it); test signs with a throwaway key named test.
+NATIVE_ENVELOPE=$KIT/native-envelope.mjs
+# release, rc and dev share the one key named dev: the clients pin it. test signs with a throwaway key.
 PUBLIC_CHANNELS=(release rc dev)
-dist_key_name() { if [[ $1 == test ]]; then echo test; else echo dev; fi; }   # dist_key_name CHANNEL
+dist_key_name() { if [[ $1 == test ]]; then echo test; else echo dev; fi; }
 DIST_CHANNEL=${DIST_CHANNEL:-}
 DIST_KEY=${DIST_KEY:-$KEY}
 DIST_PUBKEY=${DIST_PUBKEY:-$PUBKEY}
 DIST_KEY_NAME=${DIST_KEY_NAME:-$(dist_key_name "$DIST_CHANNEL")}
 REHEARSAL=${REHEARSAL:-0}
-DIST_MAX_DISK_PCT=${DIST_MAX_DISK_PCT:-85}       # publish-vm refuses a VM disk fuller than this
+DIST_MAX_DISK_PCT=${DIST_MAX_DISK_PCT:-85}
 
 say() { printf '%s\n' "$*"; }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # Every check that can fail a release runs before publish-vm, so a failed one leaves the VM and the mirror untouched.
-#   site    only the home page, built from the channel's live envelopes: no build, no signing, no release state
-#   host    the native host Bundles and the shared AIHub (server before client)
-#   client  the Mac app, the Linux client and the Android APK
-#   full    host + client with one version
-plan_for() {   # plan_for MODE: the steps in order
+plan_for() {
   case $1 in
     site) echo stage rehearse publish-vm ;;
     dev-publish) echo stage rehearse publish-vm prune-vm ;;
@@ -100,7 +82,6 @@ plan_for() {   # plan_for MODE: the steps in order
     *) return 1 ;;
   esac
 }
-# The channel items a release type stages: native-host is one per platform; android only when this version has a pinned APK.
 stage_kinds() {
   case $1 in
     host) echo native-host aihub ;;
@@ -110,10 +91,8 @@ stage_kinds() {
     *) return 1 ;;
   esac
 }
-stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
-in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
-# A rehearsal's steps: MODE's plan through rehearse (nothing reaches the VM), then Docker back to the baseline and the run's logs
-# scanned. It is no release, so it leaves the release state alone.
+stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }
+in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }
 rehearsal_plan() {
   local s out=()
   for s in $(plan_for "$1"); do out+=("$s"); [[ $s != rehearse ]] || break; done
@@ -121,8 +100,6 @@ rehearsal_plan() {
   echo "${out[*]} docker-restore secret-scan"
 }
 builds_with_qemu() { in_plan "$1" aihub; }
-# live_native ROOT CHANNEL PLATFORM: the channel's live native host tar in a pf-channel root, its envelope verified; nothing when
-# there is none. host-smoke installs it as N-1.
 live_native() {
   local root=$1 ch=$2 platform=$3 pointer payload tar
   pointer=$root/dl/channels/$ch/bundle/$platform/manifest.json
@@ -134,8 +111,6 @@ live_native() {
     > /dev/null || { echo "$pointer 验签失败或 tar 不符" >&2; return 1; }
   printf '%s\n' "$tar"
 }
-# latest_alias REL FILE: "<url> <target>" of the fixed "latest" URL a pointer's series gets from dl-block.caddy; nothing for a
-# pointer without one (a Bundle; the test channel answers 404).
 latest_alias() {
   local rel=$1 file=$2 ch series
   [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|linux-client/linux-amd64)/manifest\.json$ ]] || return 0
@@ -143,13 +118,13 @@ latest_alias() {
   [[ $file =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
   printf '%s/channels/%s/%s/latest %s/channels/%s/%s/%s\n' "$DL_ORIGIN" "$ch" "$series" "$DL_ORIGIN" "$ch" "$series" "$file"
 }
-step_script() {   # step_script STEP [MODE]: the script (and its argument) under lib/steps
+step_script() {
   case $1 in
     stage) if [[ ${2:-} == site ]]; then echo 'stage.sh --site-only'; else echo stage.sh; fi ;;
     *) printf '%s.sh\n' "$1" ;;
   esac
 }
-step_title() {   # step_title STEP [MODE]
+step_title() {
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
     preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、频道镜像目录与 VM、上次发布状态" ;;
@@ -178,13 +153,11 @@ step_title() {   # step_title STEP [MODE]
   esac
 }
 
-# Checks that only read what earlier steps built: --keep-going records their failure and runs past it. The run stops before the
-# next other step with every failed check listed at once.
 keep_going_step() {
   case $1 in host-smoke|android-smoke) return 0 ;; *) return 1 ;; esac
 }
-# "<timeout> <stall>" seconds for run_watched: about 3x the step's longest passing run, and above its quietest legitimate phase
-# (QEMU, docker builds, the VM's re-hash).
+# About 3x the step's longest passing run, and above its quietest legitimate phase (QEMU, docker builds, the VM's
+# re-hash).
 step_limits() {
   case $1 in
     verify) echo 5400 900 ;;
@@ -199,8 +172,6 @@ step_limits() {
   esac
 }
 
-# A release ships each fragmented file whole (.polyforge/fragments.conf): the fragments are assembled and merged before the freeze.
-# Prints the ones that still wait, and fails when any does.
 fragments_assembled() {
   local repo=$1 c=$2 conf dir waiting="" key val rest
   git -C "$repo" rev-parse -q --verify "$c^{commit}" > /dev/null || { echo "读不到提交 $c"; return 1; }
@@ -215,25 +186,19 @@ fragments_assembled() {
   echo "还有没拼接的片段（$(tr '\n' ' ' <<< "$waiting")）：先跑 GOWORK=off go run ./tools/fragments assemble，提交合入后再冻结"
   return 1
 }
-# Admission and order are the product's: lib/release-version.mjs reads packages/contract/src/release-order.mjs.
 version_valid() { node "$LIB/release-version.mjs" core "$1" > /dev/null 2>&1; }
 version_in_line() { [[ $(node "$LIB/release-version.mjs" core "$1" 2> /dev/null) == "$LINE" ]]; }
-# The run dir's, image tag's and Docker prefix's short name, distinct per version: 0.3.0-dev.23 -> dev23, 0.3.0-rc.4.dev.2 ->
-# rc4dev2, 0.3.0-rc.3.1 -> rc3-1, 0.3.0 -> v0-3-0
 version_tag() {
   local t=$1
   if [[ $t == *-* ]]; then t=${t#*-}; else t=v$t; fi
   sed -E ':a; s/([0-9])\.([0-9])/\1-\2/; ta; s/\.//g' <<< "$t"
 }
-# LAST with its last number raised; none after a stable release or the bridge. The test channel has no live series, so any version
-# would stage: the next one only keeps the image tags apart from LAST's.
 rehearsal_version() {
   local next
   [[ $1 == *-* || $1 == *.dev.* ]] || return 1
   next=${1%.*}.$(( ${1##*.} + 1 ))
   version_in_line "$next" && printf '%s\n' "$next"
 }
-# Prints -1, 0 or 1; exit 2 when either is no release version.
 version_cmp() { node "$LIB/release-version.mjs" cmp "$1" "$2" 2> /dev/null; }
 
 dev_channel_versions() {
@@ -258,7 +223,6 @@ dev_version_newer() {
     [[ $(version_cmp "$v" "$x") == 1 ]] || return 1
   done < <(dev_channel_versions "$root")
 }
-# The one development version the artifact names in DIR agree on; fails when they do not.
 dev_input_version() {
   local dir=$1 f name v found=''
   [[ -d $dir ]] || return 1
@@ -306,7 +270,6 @@ dev_aihub_present() {
   for f in $(dev_aihub_files "$2"); do [[ -e $1/$f ]] && return 0; done
   return 1
 }
-# The digest in DIR/FILE.content-digest: one line "<64 hex>  FILE".
 dev_input_sidecar() {
   local dir=$1 f=$2 sidecar line digest
   sidecar=$dir/$f.content-digest
@@ -317,22 +280,19 @@ dev_input_sidecar() {
   [[ $line == "$digest  $f" && $digest =~ ^[0-9a-f]{64}$ ]] || { echo "$f.content-digest 格式不对（要 <64 位小写 hex>  $f）" >&2; return 1; }
   printf '%s\n' "$digest"
 }
-# Recomputed from the bytes: the Android APK's from its source snapshot beside it and its signing certificate, all five AIHub files'
-# from the deploy package.
 dev_content_digest() {
   local f=$1 name=${1##*/}
   case $name in
     polyforge-host-*.tar) node "$LIB/content-digest.mjs" native-host "$f" ;;
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
-    # apksigner needs Java; in a subshell, as the AIHub's digest is of a build with the caller's Go
+    # in a subshell: the AIHub's digest is of a build with the caller's Go
     polyforge-android-*.apk) (android_env_source; node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz") ;;
     polyforge-aihub-deploy-*.tar.gz|polyforge-aihub-*-arm64.tar.zst|polyforge-aihub-*-amd64.tar.zst|polyforge-aihub-*-arm64.json|polyforge-aihub-*-amd64.json)
       node "$LIB/content-digest.mjs" aihub "$f" --source "$REPO" ;;
     *) echo "未知的 dev-publish 输入类型：$f" >&2; return 1 ;;
   esac
 }
-# Prints the digest sidecar of a regular FILE whose .sha256 matches.
 dev_file_sidecars() {
   local dir=$1 f=$2 sha line want
   [[ -f $dir/$f && ! -L $dir/$f ]] || { echo "缺少 $f（$dir）" >&2; return 1; }
@@ -344,8 +304,6 @@ dev_file_sidecars() {
   want=$(dev_input_sidecar "$dir" "$f") || return 1
   printf '%s\n' "$want"
 }
-# Both sidecars of every published file must match its bytes. The AIHub inputs are optional, but when any is present all five must
-# be, with one content digest.
 dev_input_check() {
   local dir=$1 v=$2 f want got snap aihub_digest=''
   snap=$(dev_android_snapshot "$v")
@@ -363,7 +321,6 @@ dev_input_check() {
     done
   fi
 }
-# Empty when the channel has no live manifest for the series or its payload carries no contentDigest.
 dev_live_content_digest() {
   local root=$1 series=$2 pointer payload digest
   pointer=$root/dl/channels/dev/$series/manifest.json
@@ -374,8 +331,6 @@ dev_live_content_digest() {
   [[ -z $digest || $digest =~ ^[0-9a-f]{64}$ ]] || { echo "$pointer 的 contentDigest 格式不对" >&2; return 1; }
   [[ -z $digest ]] || printf '%s\n' "$digest"
 }
-# The dev-publish series whose content differs from the live dev channel: native-host once for its three platforms, aihub once for
-# both arches. A live series without contentDigest counts as changed; absent AIHub inputs select nothing.
 dev_selected_series() {
   local dir=$1 v=$2 root=$3 f digest old picked=''
   for f in "${PLATFORMS[@]}"; do
@@ -404,7 +359,6 @@ dev_selected_series() {
   fi
   printf '%s\n' "${picked# }"
 }
-# 0 when TAG is absent or points at COMMIT.
 dev_tag_check() {
   local repo=$1 commit=$2 tag=$3 got
   if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
@@ -412,7 +366,6 @@ dev_tag_check() {
     [[ $got == "$commit" ]] || { echo "标签 $tag 已存在并指向 $got，不是 $commit" >&2; return 1; }
   fi
 }
-# An existing tag that points at COMMIT is success, for a rerun.
 dev_release_tag() {
   local repo=$1 commit=$2 tag=$3
   git -C "$repo" rev-parse -q --verify "$commit^{commit}" > /dev/null || { echo "读不到提交 $commit" >&2; return 1; }
@@ -427,20 +380,18 @@ dev_mac_min_macos() {
   node "$LIB/dev-mac-minos.mjs" --dmg "$1" --tools "${PF_DMG_TOOLS:-$DMG_TOOLS}"
 }
 
-render_upgrade() {   # render_upgrade TEMPLATE PREV NEXT ZIP: PREV is the last full release; fails when a placeholder is left
+render_upgrade() {
   local out
   out=$(sed -e "s/{{PREV}}/$2/g" -e "s/{{NEXT}}/$3/g" -e "s/{{ZIP}}/$4/g" "$1") || return 1
   [[ $out != *'{{'* ]] || { echo "$1 还有未替换的占位符" >&2; return 1; }
   printf '%s\n' "$out"
 }
 
-# steps.tsv, append only: step, rc, started, ended, log
 steps_record() { printf '%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$6" >> "$1"; }
-steps_last_rc() {   # steps_last_rc FILE STEP: the step's latest exit code, empty when it never ran
+steps_last_rc() {
   [[ -f $1 ]] || return 0
   awk -F '\t' -v s="$2" '$1 == s { rc = $2 } END { if (rc != "") print rc }' "$1"
 }
-# STEP is in PLAN and every PLAN step before it last ended with 0.
 resume_check() {
   local file=$1 target=$2 s rc
   shift 2
@@ -452,7 +403,6 @@ resume_check() {
   echo "步骤 $target 不在本模式的计划里：$*" >&2
   return 1
 }
-# The newest <UTC>-286-<TAG>-<4 hex> holding a release.env.
 find_run() {
   local d last=
   for d in "$1"/*-286-"$2"-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]; do
@@ -462,14 +412,13 @@ find_run() {
 }
 new_run_name() { printf '%s-286-%s-%s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$1" "$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')"; }
 
-# env files: KEY=value, printf %q quoted
-env_write() {   # env_write FILE NAME...: the named variables' current values
+env_write() {
   local file=$1 name
   shift
   : > "$file"
   for name in "$@"; do printf '%s=%q\n' "$name" "${!name-}" >> "$file"; done
 }
-env_load() {   # env_load FILE: only NAME=value lines are read
+env_load() {
   local line
   [[ -f $1 ]] || return 1
   while IFS= read -r line; do
@@ -478,27 +427,23 @@ env_load() {   # env_load FILE: only NAME=value lines are read
   done < "$1"
 }
 
-# In a dry run (DRY=1) these print the command instead of running it.
-link_into() {   # link_into SRC DEST: DEST holds SRC's bytes — a hard link, or, when they lie on different filesystems
-  # (ARTIFACTS under the home, the run directory on another mount), a copy compared byte for byte
+link_into() {
   ln "$1" "$2" 2> /dev/null && return 0
   cp --preserve=mode,timestamps "$1" "$2" && cmp -s "$1" "$2"
 }
-can_hardlink() {   # can_hardlink SRC DEST: a hard link from SRC's tree into the directory DEST works — probed with one
-  # of SRC's files (the probe link is removed). Not st_dev: two mounts of one filesystem (a bind mount, as a host
-  # container's home and its workspace) share st_dev and link() between them still fails with EXDEV. Fails when SRC
-  # has no regular file (nothing to probe with: copying it costs nothing).
+can_hardlink() {
+  # Not st_dev: two mounts of one filesystem (a bind mount) share it, and link() between them still fails with EXDEV.
   local f probe=$2/.can-hardlink-probe.$$
   f=$(find "$1" -type f -print -quit) && [[ -n $f ]] || return 1
   ln "$f" "$probe" 2> /dev/null || return 1
   rm -f "$probe"
 }
-run_from() {   # run_from IN LOG CMD...: as run_to, with IN as CMD's stdin
+run_from() {
   local in=$1 log=$2
   shift 2
   if dry; then printf '    $ %s < %s > %s 2>&1\n' "$(shq "$@")" "$in" "$log"; else "$@" < "$in" > "$log" 2>&1; fi
 }
-check() {   # check WHAT CMD...: CMD must succeed (a dry run prints WHAT)
+check() {
   local what=$1
   shift
   if dry; then printf '    ? %s\n' "$what"; elif ! "$@"; then die "检查失败：$what"; fi
@@ -511,14 +456,12 @@ session_procs() {
   for p in /proc/[0-9]*; do
     { read -r stat < "$p/stat"; } 2> /dev/null || continue
     rest=${stat##*) }
-    read -r -a fields <<< "$rest"   # state ppid pgrp session …
+    read -r -a fields <<< "$rest"
     [[ ${fields[3]} == "$1" ]] || continue
     stat=${stat#*(}
     printf '%s %s %s\n' "${p#/proc/}" "${fields[1]}" "${stat%)*}"
   done
 }
-# "<signature> <waiting>": the signature changes with progress (see run_watched); waiting is 1 while a flock(1) of the session has
-# no child, so it still waits for its lock.
 watch_signature() {
   local sid=$1 pid ppid comm io total=0 waiting=0 key value
   local -A parent=() flock=()
@@ -532,10 +475,6 @@ watch_signature() {
   for pid in "${!flock[@]}"; do [[ -n ${parent[$pid]:-} ]] || waiting=1; done
   printf '%s|%s|%s %s\n' "$(stat -c %s "$2" 2> /dev/null)" "$(stat -c %.9Y "$3" 2> /dev/null)" "$total" "$waiting"
 }
-# CMD in a session of its own, its output appended to LOG, RELEASE_PROGRESS_FILE=LOG.progress in its environment (a step may touch
-# it as an explicit progress mark). Progress: LOG grew, LOG.progress changed, or a process of the session read or wrote. Waiting
-# for a lock counts neither as a stall nor against TIMEOUT. Over TIMEOUT seconds of work: 124; STALL seconds without progress: 125.
-# Then the whole session gets SIGTERM, and SIGKILL after RELEASE_WATCH_GRACE seconds; LOG.watchdog holds the reason.
 run_watched() {
   local log=$1 timeout=$2 stall=$3 pid t0 tprev tnow tlast wait_ms=0 sig prev='' waiting reason='' rc i
   local -a procs
@@ -548,7 +487,6 @@ run_watched() {
   local tick_ms poll
   tick_ms=$(awk -v t="$tick" 'BEGIN { printf "%d", t * 1000 }') poll=$(awk -v t="$tick" 'BEGIN { print (t < 0.2 ? t : 0.2) }')
   while kill -0 "$pid" 2> /dev/null; do
-    # a finished step is noticed within 0.2 s; the signature is taken once per tick
     while kill -0 "$pid" 2> /dev/null && (( $(now_ms) - tprev < tick_ms )); do sleep "$poll"; done
     kill -0 "$pid" 2> /dev/null || break
     tnow=$(now_ms)
@@ -585,8 +523,7 @@ run_watched() {
   if [[ $reason == 超时* ]]; then return 124; else return 125; fi
 }
 
-# The signing key goes on stdin only: never argv, the environment, a copy or a log; xtrace is refused, as a shell trace would show
-# the call.
+# The signing key goes on stdin only; xtrace is refused, as a shell trace would show the call.
 sign_native() {
   local log=$1
   shift
@@ -595,7 +532,6 @@ sign_native() {
   node "$NATIVE_ENVELOPE" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
 
-# The signing key on stdin, under sign_native's rules.
 scan_with_key() {
   local log=$1
   shift
@@ -603,13 +539,11 @@ scan_with_key() {
   if dry; then printf '    $ python3 -I %s < %s >> %s 2>&1\n' "$(shq "$LIB/gates/secret-scan.py" "$@")" "$DIST_KEY" "$log"; return 0; fi
   python3 -I "$LIB/gates/secret-scan.py" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
-# ANDROID_BUILD_TOOLS, else the newest build-tools under ~/Android/Sdk.
 android_build_tools() {
   if [[ -n ${ANDROID_BUILD_TOOLS:-} ]]; then printf '%s\n' "$ANDROID_BUILD_TOOLS"; return 0; fi
   find "$HOME/Android/Sdk/build-tools" -mindepth 1 -maxdepth 1 -type d 2> /dev/null | sort -V | tail -n 1
 }
 
-# stage.mjs build with the signing key on stdin, under sign_native's rules.
 sign_channel() {
   local log=$1
   shift
@@ -617,19 +551,16 @@ sign_channel() {
   if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$STAGE_MJS" "$@")" "$DIST_KEY" "$log"; return 0; fi
   node "$STAGE_MJS" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
-# The channel may be signed this way: test never with the real key.
 dist_check() {
   local channel=$1 name=$2 pub=$3
   case $channel in
     release|rc|dev) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
     test) [[ $name == test ]] || { echo "test 频道的密钥名必须是 test" >&2; return 1; }
-          # A rehearsal's dry run lists its steps before dev-release.sh has made the run's key.
           [[ -f $pub ]] || { [[ $REHEARSAL == 1 ]] && dry && return 0; echo "没有公钥 $pub" >&2; return 1; }
           if cmp -s "$pub" "$PUBKEY"; then echo 'test 频道不得使用正式签名密钥' >&2; return 1; fi ;;
     *) echo "未知频道：'$channel'（release、rc、dev、test）" >&2; return 1 ;;
   esac
 }
-# The pinned id (preflight checks that the public key has it); for test, the throwaway key's own.
 dist_key_id() {
   if [[ $DIST_KEY_NAME == test ]]; then dryval 'test-<一次性公钥的 key id>' key_id "$DIST_PUBKEY" test
   else printf '%s\n' "$DEV_KEY_ID"; fi
@@ -641,48 +572,43 @@ need_channel_context() {
   done
   dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY" || die '频道与密钥不匹配'
   DIST_KEY_ID=$(dist_key_id)
-  CW=$W/channel   # this run's channel work dir: run, upload/, plan.json, rehearse/, vm-*.json
-  P=$W/source/apps   # the frozen product tree (freeze; a site run's stage)
+  CW=$W/channel
+  P=$W/source/apps
 }
-channel_run_name() {   # channel_run_name CHANNEL VERSION: <UTC>-<channel>-<version with . and + as ->
+channel_run_name() {
   local v=${2//[.+]/-}
   printf '%s-%s-%s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$1" "${v,,}"
 }
-pub_ssh() {   # pub_ssh VERB ARGS...: the forced command on the VM (stdin passes through)
+pub_ssh() {
   ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i "$PUB_SSH_KEY" \
     "$PUB_USER@$VM_IP" "$*"
 }
-# --partial, not --partial-dir: a partial-dir is created next to the run (incoming/.rsync-partial) and stays behind;
-# an interrupted file kept under its own name is harmless, promote checks every sha256 and a rerun completes it.
-pub_rsync() {   # pub_rsync SRC_DIR RUN: SRC_DIR/ into /srv/polyforge/incoming/RUN/ (rrsync -wo on the VM)
+# --partial, not --partial-dir: that is created next to the run and stays behind; promote checks every sha256, so a kept
+# partial file is harmless.
+pub_rsync() {
   rsync -a --partial \
     -e "ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -i $PUB_SSH_KEY" \
     "$1/" "$PUB_USER@$VM_IP:$2/"
 }
-pfc_at() {   # pfc_at ROOT VERB ARGS...: pf-channel against a local root (mirror, rehearsal)
+pfc_at() {
   local root=$1
   shift
   PF_CHANNEL_ROOT=$root python3 -I "$PF_CHANNEL" "$@"
 }
-# The comparable part of a `pf-channel status --json`.
 channel_view() {
   jq -S --arg c "$2" '.channels[$c] // {pointers:{},files:{}} | {pointers: (.pointers | map_values(.sha256)),
     files: (.files | map_values({sha256, size})), unknown: (.unknown // [])}' "$1"
 }
-# Without this run's own files where they already have the plan's bytes: a resume skips what an earlier attempt left.
 channel_view_resume() {
   jq -S --arg c "$2" --slurpfile p "$3" '.channels[$c] // {pointers:{},files:{}} | {pointers: (.pointers | map_values(.sha256)),
     files: (.files | map_values({sha256, size}) | with_entries(select(.key as $k | ($p[0].files[$k].sha256 // null) != .value.sha256))),
     unknown: (.unknown // [])}' "$1"
 }
-# Unverified: it only names the run. site/build.mjs verifies the envelopes the page is built from.
 live_index_version() {
   local f=$1/dl/channels/$2/index.json
   [[ -f $f ]] || { echo "没有 $f（频道还没上线）" >&2; return 1; }
   jq -er .payload "$f" | base64 -d | jq -er .version
 }
-# CW is a site-only stage and nothing else: no files, and every pointer and removal lies under site/. Prints what sneaked in and
-# fails otherwise; dev-release.sh site runs it before rehearse and again before publish-vm.
 site_only_guard() {
   local cw=$1 re='^site/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}(/[A-Za-z0-9][A-Za-z0-9._+-]{0,127}){0,7}$' bad
   [[ -f $cw/plan.json && -f $cw/upload/PROMOTE.json ]] || { echo "只发主页：$cw 里没有 plan.json 或 upload/PROMOTE.json" >&2; return 1; }
@@ -702,8 +628,8 @@ site_only_guard() {
   [[ ! -e $cw/upload/files/site ]] || bad=$(cd "$cw/upload" && find files/site -mindepth 1 ! -type f ! -type d)
   [[ -z $bad ]] || { echo "只发主页：upload/ 里有非普通文件：$bad" >&2; return 1; }
 }
-# The VM's helpers are the kit's bytes. An older pf-channel refuses the series this kit stages, so the first release after a kit
-# change reinstalls them.
+# An older pf-channel refuses the series this kit stages, so the first release after a kit change reinstalls the
+# helpers.
 vm_helpers_current() {
   local h vm kit bad=''
   for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
@@ -712,8 +638,7 @@ vm_helpers_current() {
   done
   [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；旧的 pf-channel 拒收 kit 新发的系列），再重跑这一步" >&2; return 1; }
 }
-# disk_free_bytes >= 2 x UPLOAD_DIR's bytes + 1 GiB: the upload lands in incoming/ and promote links it into place; the margin
-# keeps the ledger, pointers/ and Caddy's logs writable.
+# The upload lands in incoming/ and promote links it into place; the margin keeps the ledger and Caddy's logs writable.
 vm_room() {
   local free size need
   free=$(jq -er '.disk_free_bytes | select(type == "number" and . >= 0)' "$1" 2> /dev/null) ||
@@ -728,9 +653,6 @@ status_problems() {
     | .key), (.unknown // [])[])' "$1"
 }
 
-# runtime_dir PLATFORM: bin/node and LICENSE of the nodejs.org release the snapshot's station/bundle/runtime.json pins, prepared
-# once under ARTIFACTS/node/<version>/. The archive is checked against the pinned sha256 (key <arch> on Linux, <platform> else)
-# before anything is taken from it.
 runtime_dir() {
   local platform=$1 pins=$P/station/bundle/runtime.json os arch pin version sha node_arch dir tarball name ext=xz
   os=${platform%-*} arch=${platform#*-} pin=$arch
@@ -754,9 +676,6 @@ runtime_dir() {
   fi
   printf '%s\n' "$dir"
 }
-# tailscale_dir PLATFORM: tailscale, tailscaled and LICENSE of the pkgs.tailscale.com release the snapshot's
-# station/bundle/tailscale.json pins, prepared once under ARTIFACTS/tailscale/<version>/, each checked against its pinned sha256
-# first. The official tgz carries no LICENSE, so it comes from the release's tag.
 tailscale_dir() {
   local platform=$1 pins=$P/station/bundle/tailscale.json arch version sha lic_sha dir tarball license name
   arch=${platform#*-}
@@ -788,11 +707,9 @@ tailscale_dir() {
 }
 # shellcheck source=aihub-build.sh
 . "$LIB/aihub-build.sh"
-# tailscale_build VERSION DIR: the darwin/arm64 build from that version's own module source.
 # shellcheck source=tailscale-build.sh
 . "$LIB/tailscale-build.sh"
-# darwin's tailscale_dir, built from source at the version station/bundle/tailscale.json pins; tsbridge's go.mod must stay on that
-# version (run-tests checks it). There is no sha256 pin for darwin: the inputs are that release's own go.mod and go.sum.
+# tsbridge's go.mod must stay on the version station/bundle/tailscale.json pins.
 tailscale_source_dir() {
   local platform=$1 pins=$P/station/bundle/tailscale.json version dir
   [[ $platform == darwin-arm64 ]] || { echo "tailscale_source_dir 只从源码构建 darwin 的 Tailscale（得到 $platform）" >&2; return 1; }
@@ -807,8 +724,6 @@ tailscale_source_dir() {
   fi
   printf '%s\n' "$dir"
 }
-# android_item VERSION: stage.mjs's android-apk item from ARTIFACTS/android/<version>/android.json (lib/android-pin.sh writes it);
-# nothing when the release has no APK. Keyed by release version, so a later release never sends the same APK again.
 android_item() {
   local dir=$ARTIFACTS/android/$1 rec file
   rec=$dir/android.json
@@ -826,7 +741,6 @@ android_item() {
   jq -c --arg f "$dir/$file" '{kind: "android-apk", file: $f, name: .file,
     payload: ({versionCode, versionName, minSdk, abi, signing, certSha256} + (if has("minHost") then {minHost} else {} end))}' "$rec"
 }
-# The oldest host Bundle the APK built from TREE pairs with, from its one top-level minHost line; the home page shows it.
 android_min_host() {
   local f=$1/app/build.gradle.kts v
   [[ -f $f ]] || { echo "android: 没有 $f" >&2; return 1; }
@@ -843,7 +757,6 @@ android_env_source() {
   # shellcheck source=../../android-env.sh
   . "$KIT/../android-env.sh"
 }
-# Rebuilds SRC offline and compares its arm64 debug APK with RELEASE_APK; full also builds x86_64 and runs same-source.
 android_rebuild_same_source() {
   local src=$1 version=$2 release=$3 build_log=$4 same_log=$5 mode=${6:-full}
   local rebuilt=$src/app/build/outputs/apk/debug/app-debug.apk smoke=$src/app/build/outputs/apk/redroid/app-redroid.apk
@@ -868,7 +781,7 @@ android_apk_gate() {
   [[ -x $bt/aapt2 ]] || { echo "找不到 aapt2（ANDROID_BUILD_TOOLS 或 ~/Android/Sdk/build-tools）" >&2; return 1; }
   PATH="$bt:$PATH" python3 -I "$checker" --owner "$apk"
 }
-# arm64_runs IMAGE: the Docker host emulates arm64. binfmt's qemu-aarch64 registration is lost when that host reboots.
+# binfmt's qemu-aarch64 registration is lost when that host reboots.
 arm64_runs() {
   local got
   docker rm -f "${PFX}arm64-probe" > /dev/null 2>&1 || true
@@ -877,14 +790,11 @@ arm64_runs() {
   echo "arm64 容器里 uname -m 是「${got:-空}」，应为 aarch64：Docker 宿主没有注册 binfmt 的 qemu-aarch64（宿主重启后会丢）。重新注册：docker run --privileged --rm tonistiigi/binfmt --install arm64，再重跑 preflight" >&2
   return 1
 }
-builder_name() { printf 'pf286-%s-builder\n' "$TAG"; }   # this run's docker-container builder (removed by its step)
-# <name>-<16 hex of sha256(SPKI DER)>, as envelope.mjs keyIdFor.
+builder_name() { printf 'pf286-%s-builder\n' "$TAG"; }
 key_id() {
   openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | sha256sum | cut -c1-16 | sed "s/^/$2-/"
 }
 
-# The run context, exported by dev-release.sh. LAST_*: the last release to any channel; LAST_COMMIT is empty when it shipped no
-# commit. MIN_CLIENT: the oldest client the host Bundles accept. WANT_COMMIT: --commit's full sha; empty means whatever HEAD is.
 CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT FROM
   LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL)
 need_context() {
@@ -894,11 +804,11 @@ need_context() {
   : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}" "${LAST_CHANNEL:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done
-  P=$W/source/apps   # the frozen commit's product tree (freeze.sh)
+  P=$W/source/apps
 }
 
-aihub_digest() { grep " $2/aihub\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }   # aihub_digest ARTIFACT_DIR ARCH: <arch>/aihub's sha256
-prune_find_args() {   # the find(1) arguments (run from the snapshot's root) that skip PRUNE_NAMES and PRUNE_PATHS
+aihub_digest() { grep " $2/aihub\$" "$1/SHA256SUMS" | cut -d ' ' -f1; }
+prune_find_args() {
   local first=1 name
   printf '%s\n' '('
   for name in "${PRUNE_NAMES[@]}"; do
@@ -909,7 +819,6 @@ prune_find_args() {   # the find(1) arguments (run from the snapshot's root) tha
   for name in "${PRUNE_PATHS[@]}"; do printf '%s\n' -o -path "./$name"; done
   printf '%s\n' ')' -prune
 }
-# Writes source-files.sha256 (sorted, ./-relative), source-symlinks.txt and source-fingerprint.txt to OUT_DIR.
 fingerprint_snapshot() {
   local src=$1 out=$2
   local -a prune
@@ -919,7 +828,6 @@ fingerprint_snapshot() {
   sha256sum "$out/source-files.sha256" | cut -d ' ' -f1 > "$out/source-fingerprint.txt"
   cat "$out/source-fingerprint.txt"
 }
-# Tests and builds left the frozen source unchanged.
 assert_snapshot() {
   local w=$1 tmp
   tmp=$(mktemp -d)
@@ -932,7 +840,6 @@ assert_snapshot() {
   fi
   rm -rf "$tmp"
 }
-# No change and no untracked file: the kit that runs is then the kit of the commit. Prints what is in the way.
 checkout_clean() {
   local dirty
   dirty=$(git -C "$REPO" status --porcelain 2>&1) || { echo "git status 失败：$dirty"; return 1; }
@@ -940,7 +847,6 @@ checkout_clean() {
   echo "工作树不干净：$(wc -l <<< "$dirty") 处改动或未跟踪文件（$(head -n 3 <<< "$dirty" | tr '\n' ' ')…）"
   return 1
 }
-# Never on a branch: someone may commit to it mid-release.
 checkout_detached() {
   local branch
   branch=$(git -C "$REPO" symbolic-ref -q --short HEAD) || return 0
@@ -959,8 +865,6 @@ source_commit() {
   [[ $c =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || { echo "没有冻结的提交（$W/source-commit.txt；先跑 freeze）" >&2; return 1; }
   printf '%s\n' "$c"
 }
-# A resume past the freeze may run on HEAD when it is the frozen commit, or when only the kit itself (tools/release/**) changed
-# since: a fix of the kit mid-release. Prints why not.
 resume_source_ok() {
   local frozen=$1 head=$2 outside
   [[ $frozen == "$head" ]] && return 0
@@ -970,11 +874,8 @@ resume_source_ok() {
   echo "HEAD $head 与冻结的 $frozen 之间改了 tools/release/ 以外的 $(wc -l <<< "$outside") 个文件（$(head -n 3 <<< "$outside" | tr '\n' ' ')…）"
   return 1
 }
-# snapshot_deps SRC LOG_PREFIX: also the local gate's G8 (tools/gate/lib/g8.sh).
-#   - no install scripts: they would build ssh2's and cpu-features' .node files, which electron-vite then bundles into out/;
-#   - desktop-smoke.mjs starts ./node_modules/electron/dist/electron from desktop/, and npm hoists electron to the root: a link;
-#   - umask 022: the images' tests mount node_modules and read it as node (1000:1000);
-#   - npm ci empties node_modules but keeps the directory with its old mode, so every workspace's is removed first.
+# No install scripts: they would build ssh2's .node files, which electron-vite bundles. A link: desktop-smoke.mjs starts
+# electron from desktop/, npm hoists it to the root. umask 022: the images' tests read node_modules as node.
 snapshot_deps() {
   local src=$1 log=$2 client=$1/apps/desktop ws list=''
   local -a workspaces=()
@@ -995,12 +896,11 @@ snapshot_deps() {
     run_in "$client" "$log-electron-install.log" node node_modules/electron/install.js || return 1
   fi
 }
-# The page's JavaScript carries none of PAGE_FORBIDDEN; prints every hit.
 page_text_scan() {
   local web=$1 text hits rc bad=0
   [[ -d $web/assets ]] || { echo "没有 $web/assets（页面没构建？）"; return 1; }
   for text in "${PAGE_FORBIDDEN[@]}"; do
-    # grep exits 1 for no match; 2 (a read error, a wrong option) fails the scan.
+    # grep exits 1 for no match; 2 fails the scan.
     hits=$(grep -rlF --include='*.js' -- "$text" "$web/assets")
     rc=$?
     if (( rc == 0 )); then echo "页面 JS 含「$text」：$(tr '\n' ' ' <<< "$hits")"; bad=1
@@ -1008,20 +908,14 @@ page_text_scan() {
   done
   return "$bad"
 }
-# gate_fingerprint COMMIT SRC: what a gate result holds for, "key<TAB>value" lines: the commit, then lib/toolchain-fingerprint.sh's.
-# The local gate records it and the verify step computes its own.
 gate_fingerprint() {
   printf 'commit\t%s\n' "$1"
   bash "$LIB/toolchain-fingerprint.sh" "$2"
 }
-# The check's exit code when it is in RECORD exactly once, else nothing.
 gate_record_rc() {
   awk -F '\t' -v s="$GATE_VERIFY_GROUP.$2" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$1" 2> /dev/null
 }
-# The pinned public half of the release signing key; preflight checks that its key id is DEV_KEY_ID.
 GATE_PUBKEY=$REPO/tools/gate/release-public.pem
-# The commit's signed result verifies with PUBKEY and has every group a release needs, every item 0; flaky ones pass only when
-# VERSION is a dev version. Prints why not.
 gate_result_check() {
   local flaky=()
   [[ $(node "$LIB/release-version.mjs" kind "${3:-}" 2> /dev/null) != dev ]] || flaky=(--allow-flaky)
@@ -1031,10 +925,8 @@ gate_result_check() {
     "$GATE_RECORDS/$1.result"
 }
 
-# Removes the containers, volumes and networks whose names start with PREFIX, and nothing else.
 cleanup_prefix() {
   local prefix=$1 item
-  # a run's own prefix only: pf286-[rh-]<version_tag>-
   [[ $prefix =~ ^pf286-(rh-)?(dev[0-9]+|dev[0-9]{8}-[0-9]+|rc[0-9]+(-[0-9]+)?|v[0-9]+-[0-9]+-[0-9]+)(dev[0-9]+)?- ]] || die "拒绝清理前缀 $prefix"
   while IFS= read -r item; do
     if [[ -n $item && $item == "$prefix"* ]]; then docker rm -fv "$item" > /dev/null; fi
@@ -1046,12 +938,11 @@ cleanup_prefix() {
     if [[ -n $item && $item == "$prefix"* ]]; then docker network rm "$item" > /dev/null; fi
   done < <(docker network ls --format '{{.Name}}')
 }
-docker_inventory() {   # docker_inventory OUT_PREFIX: OUT_PREFIX-{containers,volumes,networks,images,started}.txt
+docker_inventory() {
   docker ps -a --format '{{.Names}}' | LC_ALL=C sort > "$1-containers.txt"
   docker volume ls -q | LC_ALL=C sort > "$1-volumes.txt"
   docker network ls --format '{{.Name}}' | LC_ALL=C sort > "$1-networks.txt"
   docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}' | LC_ALL=C sort > "$1-images.txt"
-  # Running containers with their start time: a restart of an in-use container shows as a changed StartedAt.
   local id
   : > "$1-started.txt"
   for id in $(docker ps -q); do
@@ -1060,9 +951,7 @@ docker_inventory() {   # docker_inventory OUT_PREFIX: OUT_PREFIX-{containers,vol
   LC_ALL=C sort -o "$1-started.txt" "$1-started.txt"
 }
 
-# A rehearsal signs the test channel with the run's own key: the release's private key is never read, and nothing it signs verifies
-# on a host. It reads the release state and the artifacts through W's copies, so what it writes never becomes the next release's
-# input. The copies are hard links where possible: no step may rewrite an artifact in place.
+# Hard links into the release state and artifacts: no step may rewrite one in place.
 rehearsal_context() {
   DIST_CHANNEL=test DIST_KEY_NAME=test
   DIST_KEY=$W/rehearsal-key/private.pem DIST_PUBKEY=$W/rehearsal-key/public.pem

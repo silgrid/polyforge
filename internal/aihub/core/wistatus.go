@@ -1,16 +1,9 @@
 package core
 
-// The one judge of work item status transitions: every door that changes a
-// status asks legalTransition, then writes with a guarded UPDATE (the status it
-// read in the WHERE). The table must equal
-// conformance/tables/wi-status.json; wistatus_test.go checks it.
-
 import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// A pair belongs to exactly one door: a door cannot borrow another's
-// transition.
 const (
 	doorCreate       = "create"
 	doorTransition   = "transition"
@@ -25,7 +18,6 @@ const (
 
 type statusPair struct{ from, to string }
 
-// transitions maps every legal pair to its door; from "" is a create.
 var transitions = map[statusPair]string{
 	{"", api.StatusDraft}: doorCreate,
 	{"", api.StatusReady}: doorCreate,
@@ -82,7 +74,6 @@ func legalTransition(door, from, to string) error {
 	return Fail(api.ErrCoreConflict, "ILLEGAL_TRANSITION", "%s cannot move a work item from %s to %s", door, from, to)
 }
 
-// fromStatuses is the guarded UPDATE's WHERE set.
 func fromStatuses(door, to string) []any {
 	var out []any
 	for _, s := range api.Statuses {

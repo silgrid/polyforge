@@ -2,9 +2,6 @@ package server
 
 // carries: internal/aihub/server/*, internal/aihub/core/*, internal/common/api/lease.go
 
-// Two daemons spelling one repository differently (ssh, https, a name) share one lock.
-// An ambiguous alias pauses the lock instead of being taken as a new repository.
-
 import (
 	"net/http"
 	"testing"

@@ -1,26 +1,19 @@
 #!/usr/bin/env bash
-# repo-checks.sh: the kit's self-tests that only read the repository's files, which a change outside the kit turns red too. No release
-# config, no build: a work item whose paths reach them runs this before its merge (.polyforge/verify-scope.conf). run-tests.sh runs it
-# too and sources it for its functions.
 REPO_CHECKS_KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 REPO_CHECKS_REPO=$(cd -- "$REPO_CHECKS_KIT/../.." && pwd -P)
 
-# No private key path, VM host or account, mirror, origin or local path of this machine in the kit, docs included (they use
-# placeholders): those come from the release config (lib/config.sh).
-p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's values as fixed strings
+p2_hits() {
   local kit=$1 v values=()
   shift
   for v; do v=${v%%/*}; v=${v%%:*}; [[ -z $v ]] || values+=(-e "$v"); done
   (cd "$kit" && grep -rnIE '/roo[t]/|osp-w[s]|\.ss[h]/' --exclude-dir=state --exclude-dir=__pycache__ .
    (( ! ${#values[@]} )) || grep -rnIF "${values[@]}" --exclude-dir=state --exclude-dir=__pycache__ .)
 }
-verify_inputs_table() (   # verify_inputs_table: "<check>\t<glob>" of every check of verify-items.sh
+verify_inputs_table() (
   . "$REPO_CHECKS_KIT/lib/verify-items.sh"
   for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done
 )
-# Each release_check= line names one of verify's checks, run by lib/run-check.sh, and every path it lists is an input of that check, or
-# it is the kit's own self-test.
-rc_drift() (   # rc_drift CONF: the release_check lines of CONF that drift from verify's checks (nothing: none)
+rc_drift() (
   . "$REPO_CHECKS_KIT/lib/verify-items.sh"
   while IFS="|" read -r name globs cmd; do
     name=${name#release_check=}
@@ -35,7 +28,7 @@ rc_drift() (   # rc_drift CONF: the release_check lines of CONF that drift from 
 
 set -uo pipefail
 bad=0
-check() {   # check NAME CMD...: CMD succeeds and prints nothing but its report
+check() {
   local name=$1 out
   shift
   if out=$("$@" 2>&1); then echo "ok   $name"; else bad=1; printf 'FAIL %s\n%s\n' "$name" "$out"; fi
@@ -43,11 +36,9 @@ check() {   # check NAME CMD...: CMD succeeds and prints nothing but its report
 nothing() { local out; out=$("$@"); [[ -z $out ]] || { printf '%s\n' "$out"; return 1; }; }
 
 check 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径' nothing p2_hits "$REPO_CHECKS_KIT"
-# The VM helpers are installed byte for byte, so their comments name neither the publishing account nor the hosts.
 vm_names() { grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$REPO_CHECKS_KIT/vm/files/pf-channel" "$REPO_CHECKS_KIT/vm/files/pf-channel-ssh"; }
 check 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' nothing vm_names
 check '产品版本规则：生成产物与规则源逐字节一致' node "$REPO_CHECKS_KIT/gen-release-order.mjs" --check
-# The guard of the inputs, on the globs verify_inputs prints.
 reach() { node "$REPO_CHECKS_KIT/test/inputs-reach.mjs" "$REPO_CHECKS_REPO" <(verify_inputs_table); }
 check 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' reach
 conf=$REPO_CHECKS_REPO/.polyforge/verify-scope.conf

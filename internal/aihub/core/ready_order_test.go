@@ -85,7 +85,6 @@ func TestReadyQueueWaitedByAndRowAttrs(t *testing.T) {
 		got = append(got, r.Goal)
 		byID[r.Goal] = r
 	}
-	// nobody waits on urgent, three wait on root (mid, leaf through mid, other)
 	if strings.Join(got, ",") != "root,urgent" {
 		t.Fatalf("executable order %v, want root (waited on by 3) before urgent", got)
 	}

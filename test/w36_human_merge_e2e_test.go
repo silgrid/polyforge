@@ -17,8 +17,6 @@ func TestHumanMergeConfigurationAcceptsMergeButNotReview(t *testing.T) {
 	checkMergePolicy(t, "by")
 }
 
-// Step ids are user-defined. A review with the opposite policy must refuse
-// the same patch that a merge without that policy accepts.
 func checkMergePolicy(t *testing.T, key string) {
 	t.Helper()
 	inst, _ := newV1InstallTaskRepo(t)

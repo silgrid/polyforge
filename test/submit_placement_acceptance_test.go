@@ -15,7 +15,7 @@ import (
 
 const placementMachine = "m-place"
 
-// placementRepos never appear in a work item's goal, so an assertion on a name cannot be met by the submitted slug.
+// Never in a work item's goal, so an assertion on a name cannot be met by the submitted slug.
 var placementRepos = [2]string{"placera", "placerb"}
 
 func placementInstall(t *testing.T) *v1Install {
@@ -27,7 +27,6 @@ func placementInstall(t *testing.T) *v1Install {
 	})
 }
 
-// placementNewWI: inventory, when non-nil, is the work item's frozen repo_inventory.
 func placementNewWI(t *testing.T, inst *v1Install, goal string, inventory json.RawMessage) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
@@ -124,12 +123,10 @@ func TestSubmitPlacementAcceptedSubmitStatesPlacementHumanAndJSON(t *testing.T) 
 	}
 }
 
-// A declared repo_inventory is the exact check set; without one every repo of the project is checked.
 func TestSubmitPlacementCloneSetDeclaredInventoryElseAllProjectRepos(t *testing.T) {
 	inst := placementInstall(t)
 	d := placementStation(t, inst)
 	d.start()
-	// The mapped workspace carries no clone at all.
 
 	wiInv := placementNewWI(t, inst, "placement declared inventory is the exact check set",
 		json.RawMessage(`[{"name":"`+placementRepos[0]+`"}]`))

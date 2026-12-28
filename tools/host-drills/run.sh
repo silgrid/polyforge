@@ -18,7 +18,7 @@ trap 'rm -rf "$old"' EXIT
 mkdir "$old"
 
 channel=$MIRROR_ROOT/dl/channels/dev
-live() { jq -r .payload "$channel/$1/manifest.json" | base64 -d | jq -r ".$2"; }   # live SERIES FIELD
+live() { jq -r .payload "$channel/$1/manifest.json" | base64 -d | jq -r ".$2"; }
 oldv=$(live bundle/linux-amd64 version)
 for platform in linux-amd64 darwin-arm64; do
   tar=polyforge-host-$oldv-$platform.tar

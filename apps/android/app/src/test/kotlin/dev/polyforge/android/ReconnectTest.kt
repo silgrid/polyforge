@@ -20,7 +20,6 @@ class ReconnectTest {
 
     private fun watching() { w.setActive(true, wifi) }
 
-    /** The error state, with the probe that goes on behind it. */
     private fun failed(): Action.Probe {
         watching()
         w.network("link", wifi); t += 1_500
@@ -30,7 +29,6 @@ class ReconnectTest {
         return probes(a).single()
     }
 
-    /** The page failed again after its automatic reload: the error state of a broken page. */
     private fun failedPage(): Action.Probe {
         watching()
         assertTrue(w.probed(probes(w.pageFailed("x")).single().gen, true, "").any { it is Action.Reload })
@@ -49,7 +47,7 @@ class ReconnectTest {
         watching()
         assertEquals(1_500, settle(w.network("link", wifi)))
         t += 400
-        assertEquals(1_500, settle(w.network("link", wifi))) // debounced: one settle for the burst
+        assertEquals(1_500, settle(w.network("link", wifi)))
         t += 1_500
         val a = w.settled(wifi)
         assertTrue(a.none { it is Action.CloseTunnels || it is Action.Bar || it is Action.Reload })
@@ -116,7 +114,7 @@ class ReconnectTest {
             assertEquals(10_000, p.delayMs)
             assertEquals(10_000, p.timeoutMs)
             assertTrue(p.waitNode)
-            p = w.probed(p.gen, false, "x").single() as Action.Probe // nothing on the screen changes
+            p = w.probed(p.gen, false, "x").single() as Action.Probe
             assertEquals(State.Failed(false), w.state)
         }
         assertEquals("a long outage does not push its start out of the diagnostics", logged, w.log.size)
@@ -214,7 +212,7 @@ class ReconnectTest {
         watching()
         w.network("link", wifi); t += 1_500
         val old = probes(w.settled(wifi)).single()
-        w.network("available", cell) // a new burst while the probe runs
+        w.network("available", cell)
         assertTrue(w.probed(old.gen, false, "late").isEmpty())
         assertTrue(w.state is State.Settling)
     }
@@ -242,11 +240,11 @@ class ReconnectTest {
         val a = w.pageFailed("ERR_TUNNEL_CONNECTION_FAILED")
         val ok = w.probed(probes(a).single().gen, true, "")
         assertTrue(ok.any { it is Action.Reload })
-        val again = w.pageFailed("ERR_TUNNEL_CONNECTION_FAILED") // the reload failed too
+        val again = w.pageFailed("ERR_TUNNEL_CONNECTION_FAILED")
         assertTrue(again.any { it is Action.Error })
         w.retry().let { r -> assertTrue(w.probed(probes(r).single().gen, true, "").any { it is Action.Reload }) }
         w.pageLoaded()
-        assertTrue(probes(w.pageFailed("x")).isNotEmpty()) // budget back after a good load
+        assertTrue(probes(w.pageFailed("x")).isNotEmpty())
     }
 
     @Test fun stoppingTheWatchHidesTheBar() {
@@ -256,12 +254,11 @@ class ReconnectTest {
         assertEquals(State.Idle, w.state)
     }
 
-    /** Android blocks a background app's network: probing there would only show the error state. */
     @Test fun inTheBackgroundEventsWaitForTheForeground() {
         watching()
         w.network("link", wifi); t += 1_500
         val p = probes(w.settled(wifi)).single()
-        assertTrue(w.setForeground(false).isEmpty())            // a quiet check in flight is dropped silently (no bar)
+        assertTrue(w.setForeground(false).isEmpty())
         assertTrue(w.probed(p.gen, false, "blocked").isEmpty())
         assertTrue(w.network("blocked", wifi).isEmpty())
         assertTrue(w.network("unblocked", wifi).isEmpty())
@@ -278,7 +275,7 @@ class ReconnectTest {
         assertTrue("nothing happened: nothing to do", w.setForeground(true).isEmpty())
         w.nodeRestarted()
         assertEquals(listOf<Action>(Action.Bar(false)), w.setForeground(false))
-        assertEquals(1_500, settle(w.setForeground(true)))     // the interrupted recovery is checked again
+        assertEquals(1_500, settle(w.setForeground(true)))
     }
 
     @Test fun realChangeRule() {

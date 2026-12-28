@@ -14,14 +14,13 @@ import (
 
 const w159Token = "w159-SENTINEL-token"
 
-// The explicit harness root must be distinct from the test operator's home.
 func w159HarnessRoot(t *testing.T, inst *v1Install, ws, claudeBin string, daemonArgs ...string) (*w113Daemon, string, string) {
 	t.Helper()
 	sock := filepath.Join(shortTmp(t, "w159sock"), "d.sock")
 	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"), inst.url, inst.adminKey, sock,
 		[]w113WS{{key: ws, projects: []string{"e2e"}}})
 	fixtureProjectSettings(t, cfg, "e2e", w159Project)
-	root := t.TempDir() // an explicit --harness-root: it holds no claude dir
+	root := t.TempDir()
 	home := t.TempDir()
 	ccDir := claudeFixture(t, home)
 	if claudeBin == "" {
@@ -47,7 +46,6 @@ func claudeFixture(t *testing.T, home string) string {
 	return ccDir
 }
 
-// Answers version to --version; for everything else it is fakepi's claude persona.
 func w159VersionShim(t *testing.T, version string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "claude")
@@ -105,12 +103,11 @@ var w159Project = w079Steps(map[string]any{"fix": w079Models("claude:claude-opus
 
 func TestMixedHarnessWorkItem(t *testing.T) {
 	inst := newV1Install(t)
-	// A dropped tool window would leave the default in the child environment.
 	d, ccDir := boundaryStation(t, inst, w159Project, "--tool-window", "20m")
 	wi := inst.newWI(t, "mixed harness", envelopeVehicle(), nil)
 	capDir := boundarySubmit(t, d, wi)
 	boundaryDone(t, d, wi, capDir)
-	capDir = d.capsuleDir(wi) // the scan follows no link
+	capDir = d.capsuleDir(wi)
 	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
 	if len(cl) != 1 || cl[0]["step"] != "fix" {
 		t.Fatalf("claude spawns %v, want exactly the fix step", cl)
@@ -129,14 +126,11 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 			t.Fatalf("claude argv %q misses %q", argv, want)
 		}
 	}
-	// Token mode runs --safe-mode, never --bare: under --bare Claude Code offers Bash, Edit and Read whatever
-	// --tools names.
 	for _, banned := range []string{w159Token, "--bare", "--fallback-model", "claude:claude-opus-5-5"} {
 		if strings.Contains(argv, banned) {
 			t.Fatalf("claude argv carries %q: %s", banned, argv)
 		}
 	}
-	// Only settings.json may supply the sentinel; the raw process environment must not.
 	for _, k := range []string{"autoupdater_off", "startup_results", "tasks_off", "nonessential_off", "settings_auth_token_set"} {
 		if cl[0][k] != true {
 			t.Fatalf("claude spawn %s = %v (entry %v)", k, cl[0][k], cl[0])
@@ -160,7 +154,6 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if cl[0]["pi_agent_dir"] != "" {
 		t.Fatalf("a claude step got the pi agent dir: %v", cl[0]["pi_agent_dir"])
 	}
-	// settings.json carries neither key: the default is 10m, the max is --tool-window's 20m minus 1m.
 	if got := cl[0]["bash_default_timeout_ms"]; got != "600000" {
 		t.Fatalf("claude step BASH_DEFAULT_TIMEOUT_MS %v, want 600000", got)
 	}
@@ -223,18 +216,15 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	if len(accepted) != 2 || accepted[0] != cs.ID || accepted[1] != ps.ID {
 		t.Fatalf("accepted sessions: %v", accepted)
 	}
-	// Everywhere the station writes: the capsule tree, the data dir and its own output.
 	w159NoToken(t, capDir)
 	w159NoToken(t, d.dataDir)
 	w159NoToken(t, d.logPath)
-	// The hand-off reply waits for the runtime to close; Pi's close gives its
-	// process tree a bounded grace to exit after the run has reached done.
+	// Pi's close gives its process tree a bounded grace to exit after the run has reached done.
 	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
 		return len(orphanPIDs(wi)) == 0
 	})
 }
 
-// Claude Code's name for a directory's project: every character outside [A-Za-z0-9] becomes '-'.
 func w159DashedName(t *testing.T, capDir string) string {
 	t.Helper()
 	capDir, err := filepath.EvalSymlinks(capDir)
@@ -275,7 +265,6 @@ func w159NoToken(t *testing.T, root string) {
 func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
-	// The persona's built-in version is below the station's verification minimum.
 	claudeBin, claudeVersion := w159VersionShim(t, "2.1.326"), "2.1.326"
 	d, cfg, _ := w159HarnessRoot(t, inst, ws, claudeBin)
 	project := func(review map[string]any) map[string]any {
@@ -284,7 +273,6 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 			"review": review,
 		})
 	}
-	// The daemon booted with valid project settings; a boot refusal would never exercise claim admission.
 	fixtureProjectSettings(t, cfg, "e2e", project(map[string]any{"harness": "claude", "models": []string{"claude-opus-5-5"}}))
 	wi := w113NewWI(t, inst, "e2e", "w159 mismatch", envelopeVehicle())
 	out, code := w113Pf(t, inst, w113Env{socket: d.sock}, "submit", wi)
@@ -316,7 +304,6 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.workflows."+vehicleLane+".step.review.harness") {
 			t.Fatalf("doctor workspace yaml row does not report the retired key: %+v", row)
 		}
-		// the key gone, the unprefixed id refuses on its own
 		fixtureProjectSettings(t, cfg, "e2e", project(map[string]any{"models": []string{"claude-opus-5-5"}}))
 		row = doctorRow(t, 1)
 		if row.Status != "fail" || !strings.Contains(row.Detail, "settings.workflows."+vehicleLane+".step.review.models[0]") {
@@ -330,7 +317,6 @@ func TestRetiredHarnessKeyRefusedAndDoctor(t *testing.T) {
 		}
 	})
 	d.stop()
-	// Only the station with pages mounts the harness facts provider.
 	for _, bin := range []string{claudeBin, "/nonexistent/claude-w159"} {
 		station, _ := boundaryStation(t, inst, w159Project, "--claude-bin", bin)
 		root := v1Root(t)

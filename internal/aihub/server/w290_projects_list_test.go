@@ -25,7 +25,6 @@ func (l w290List) names() []string {
 	return out
 }
 
-// w290UserKey: scope "" = unscoped.
 func w290UserKey(t *testing.T, e *srvEnv, name, scope string) (string, string) {
 	t.Helper()
 	u, err := e.admin.CreateUser(name, name+"@example.com", "writer", "human")
@@ -40,7 +39,7 @@ func w290UserKey(t *testing.T, e *srvEnv, name, scope string) (string, string) {
 }
 
 func TestProjectsListByCaller(t *testing.T) {
-	e := newSrvEnv(t) // alpha
+	e := newSrvEnv(t)
 	for _, n := range []string{"beta", "gamma", "delta"} {
 		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: n, Description: n + " desc"}, e.adminID); err != nil {
 			t.Fatal(err)
@@ -82,7 +81,6 @@ func TestProjectsListByCaller(t *testing.T) {
 		{"member, deactivated included", memberKey, "/api/v1/projects?include_deactivated=1", []string{"alpha", "gamma"}, 2},
 		{"outsider", outsiderKey, "/api/v1/projects?include_deactivated=1", []string{}, 0},
 		{"member key scoped to alpha", scopedKey, "/api/v1/projects?include_deactivated=1", []string{"alpha"}, 1},
-		// the scope binds an admin's key too
 		{"admin key scoped to beta", scopedAdmin.Plain, "/api/v1/projects?include_deactivated=1", []string{"beta"}, 1},
 	} {
 		var l w290List

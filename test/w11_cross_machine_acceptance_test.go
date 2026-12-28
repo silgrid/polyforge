@@ -35,7 +35,6 @@ func w11ErrCode(err error) string {
 	return "ERR:" + err.Error()
 }
 
-// priv is the key of the body's public_key, or the machine's bound key when the body presents none.
 func w11Heartbeat(t *testing.T, c *aihubclient.Client, body map[string]any, priv ed25519.PrivateKey) map[string]any {
 	t.Helper()
 	machine, _ := body["machine_id"].(string)
@@ -112,7 +111,6 @@ func w11DB(t *testing.T, inst *v1Install) *sql.DB {
 	return db
 }
 
-// A missing table counts as zero.
 func w11Count(t *testing.T, inst *v1Install, table string) int {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -124,7 +122,6 @@ func w11Count(t *testing.T, inst *v1Install, table string) int {
 	return n
 }
 
-// A relay stores nothing: a persisted progress or artifact snapshot would show up as a table named like it.
 func w11HasTableLike(t *testing.T, inst *v1Install, subs ...string) bool {
 	t.Helper()
 	db := w11DB(t, inst)
@@ -226,9 +223,7 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 	waitUntil(t, 60*time.Second, "holder capsule snapshot known", func() bool {
 		return watchSoft(holder, wi) != nil
 	})
-	// Sample only once the step is parked. In the holder's claim window the hub already says running while the
-	// step still moves, so two samples would see different moments. Parking is silent: wait for the fake
-	// agent's park record and for the event sequence to stop.
+	// Sampled only once the step is parked: while it still moves, two samples would see different moments.
 	dir := lifecycleDir(holder, wi)
 	waitUntil(t, 90*time.Second, "holder running fix", func() bool {
 		run := lifecycleState(t, dir)
@@ -273,7 +268,6 @@ func TestRemoteProgressQueryRelaysSnapshot(t *testing.T) {
 		t.Fatalf("local --json snapshot undecodable: %v (%s)", err, localOut)
 	}
 	delete(remote, "holder_machine")
-	// Not value equality: two live samples differ in their time-relative fields.
 	if err := w11ShapeMatches("snapshot", remote, local); err != nil {
 		t.Fatalf("remote snapshot shape differs from local: %v\n remote=%v\n local=%v", err, remote, local)
 	}
@@ -313,8 +307,7 @@ func w11Nested(m map[string]any, keys ...string) any {
 	return cur
 }
 
-// Scalars are not compared: sequence numbers and timestamps move between samples. last_progress_ago_sec is
-// left out because its presence depends on when the sample ran; the test still checks its type.
+// last_progress_ago_sec is left out: its presence depends on when the sample ran.
 func w11ShapeMatches(path string, remote, local any) error {
 	switch rv := remote.(type) {
 	case map[string]any:
@@ -368,7 +361,6 @@ func TestMessagingGuardsAndCLI(t *testing.T) {
 	_, key := w11MintKey(t, inst, "w11-g1")
 	uid2, _ := w11MintKey(t, inst, "w11-g2")
 	c := aihubclient.New(inst.url, key)
-	// A message goes to one user as text: any other address or payload is refused.
 	for _, body := range []map[string]any{
 		{"chat_id": "chat_1", "text": "hi"},
 		{"wi": "wi_1", "text": "hi"},

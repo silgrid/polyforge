@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts:
-#  1. inventory: every knob the frozen sources read is registered; a new one stops the release until it is audited;
-#  2. images: the shared AIHub's image config sets no knob;
-#  3. shipped JS: the host tars and the Mac app hold no test file, no harness hook name and no unregistered knob;
-#  4. the APK (a debug build): fails only when another app can reach a knob that bypasses a signature, sha256 or TLS-trust check, or
-#     when it trusts extra CAs or is not the arm64 build. Debug hooks other apps can trigger are WARN lines.
-# full needs every artefact; host and client check what they produced.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -14,11 +7,11 @@ KA=(python3 -I "$LIB/knob-audit.py")
 REG=$LIB/knobs.tsv
 out=$W/knob-audit
 rc=0
-audit() {   # audit CMD-ARGS...: one knob-audit.py check; a failure is remembered, the others still run
+audit() {
   if dry; then printf '    $ %s\n' "$(shq "${KA[@]}" "$1" --registry "$REG" "${@:2}")"; return 0; fi
   "${KA[@]}" "$1" --registry "$REG" "${@:2}" | tee -a "$out/report.txt" || rc=1
 }
-need() {   # need PATH WHAT: full must have produced it; another mode skips the check
+need() {
   [[ -e $1 ]] && return 0
   dry && return 0
   if [[ $MODE == full ]]; then say "FAIL 缺 $2：$1" | tee -a "$out/report.txt"; rc=1; else say "SKIP $2（本模式不产出）"; fi
@@ -36,7 +29,7 @@ note '2. AIHub 镜像的 Env/Entrypoint/Cmd'
 if stages_kind "$MODE" aihub; then
   for arch in "${ARCHES[@]}"; do
     aihub_tar=$W/aihub/polyforge-aihub-$VERSION-$arch.tar.zst
-    if [[ -e $aihub_tar ]] || dry; then   # a plan with the aihub step makes it: missing is a failure in every mode
+    if [[ -e $aihub_tar ]] || dry; then
       audit image-tar --label "AIHub 镜像 tar（aihub/$arch，发布的字节）" "$aihub_tar"
     else
       say "FAIL 缺 AIHub 镜像 tar $arch：$aihub_tar（$MODE 的 aihub 步产出它）" | tee -a "$out/report.txt"; rc=1
@@ -48,7 +41,7 @@ note '3. 发布的 JS：每个平台原生主机 tar 的 pf、web、station、ho
 if stages_kind "$MODE" native-host; then
   for platform in "${PLATFORMS[@]}"; do
     x=$W/bundle-check/$platform
-    if [[ -e $x/bin/pf.mjs ]] || dry; then   # bundle-check unpacks every platform: missing is a failure
+    if [[ -e $x/bin/pf.mjs ]] || dry; then
       audit bundle --label "主机 Bundle $platform pf+web+station+hostop" "$x/bin" "$x/web" "$x/station" "$x/hostop"
     else
       say "FAIL 缺 主机 Bundle $platform 的解包：$x（bundle-check 产出它）" | tee -a "$out/report.txt"; rc=1

@@ -26,7 +26,6 @@ func readContacts(t *testing.T, e *srvEnv, key, project, query string) (int, []b
 	return code, raw, answer
 }
 
-// contactNames answers id → display_name; a row carrying anything else fails.
 func contactNames(t *testing.T, a contactsAnswer) map[string]any {
 	t.Helper()
 	out := map[string]any{}
@@ -90,7 +89,6 @@ func TestAihubMemberContactsIncludeCaller(t *testing.T) {
 			t.Fatalf("%q = %v, want %v", tc.query, got, want)
 		}
 	}
-	// A blank display name stays blank, never the id.
 	admin, err := e.admin.CreateUser("Admin Ada", "ada@example.com", "admin", "human")
 	if err != nil {
 		t.Fatalf("admin: %v", err)

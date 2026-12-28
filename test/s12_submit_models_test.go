@@ -35,7 +35,6 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	}
 }
 
-// Losing the local capsule must not lose the station's private claim settings.
 func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s12 reclaim keeps manual models",
@@ -48,7 +47,6 @@ func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	d.start()
 	capA := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-r1,pi:fixture/s12-r2")
 	waitModelRun(t, capA, "active", "review", 90*time.Second)
-	// A crash before the review start reaches the hub could replay its long first turn.
 	waitUntil(t, 60*time.Second, "the hub chain never carried capsule.json, the fix step done and the review step_start", func() bool {
 		if !inst.bareHasPath(t, wi, "capsule.json") || !inst.bareHasPath(t, wi, "run.json") || !inst.bareHasPath(t, wi, "handoffs.jsonl") {
 			return false
@@ -66,7 +64,6 @@ func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 		t.Fatalf("missing daemon-side manual record: %v", err)
 	}
 
-	// The list the ticket was submitted with outlives a project edit too.
 	setFixtureProject(t, d, stepModels("review", "pi:fixture/s12-n1"))
 	d.crash()
 	if err := os.RemoveAll(capA); err != nil {

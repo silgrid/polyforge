@@ -76,8 +76,6 @@ func gateRun(t *testing.T, dir string) gateState {
 	return r
 }
 
-// A process exit alone is not a hand-off: the archived record, the stamped document and the guard's completion must all name that
-// exact session.
 func checkGateRun(t *testing.T, dir, status string, rework int, want ...string) []gateHandoff {
 	t.Helper()
 	r := gateRun(t, dir)

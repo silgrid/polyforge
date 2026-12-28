@@ -1,9 +1,6 @@
 // carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/contract/src/contract/socket.ts, packages/execution/src/guard/*, packages/execution/src/butler/*, packages/hub/src/aihub/*, test/w348_cell_e2e_acceptance_test.go
 package test
 
-// Each station has its own socket and state. The clients and project sessions
-// must agree on routing even when the same directory belongs to two hubs.
-
 import (
 	"context"
 	"encoding/json"
@@ -167,9 +164,8 @@ func w348Num(t *testing.T, doc any, path ...string) float64 {
 
 type w348Host struct {
 	hostProc
-	home string
-	xdg  string
-	// stationEnv is added to the environment of the station w348LaunchWithPlans starts (a crash point)
+	home       string
+	xdg        string
 	stationEnv []string
 }
 
@@ -270,7 +266,6 @@ func (h *w348Host) pfEnv(extra []string, dir string, args ...string) (string, in
 func (h *w348Host) boot(bound time.Duration) (served bool, output string, code int) {
 	h.t.Helper()
 	binDir := v1Bins(h.t)
-	// Registered after v1Bins' process sweep, so teardown stops the station before the sweep looks for leftovers.
 	h.t.Cleanup(h.stop)
 	cmd := underTest.command(filepath.Join(binDir, "pf"),
 		h.flags(filepath.Join(binDir, "fakepi"), copyWorkflowsTrees(h.t, nil, filepath.Join(v1Root(h.t), "workflows"))))
@@ -326,8 +321,6 @@ func w348Request(t *testing.T, sock, method, path string, headers map[string]str
 	return resp.StatusCode, string(raw)
 }
 
-// Matches whole arguments: a substring match also counts processes that merely name the data dir, such as a
-// supervising `sh -c` loop.
 func w348DaemonPIDs(t *testing.T, dataDir string) []int {
 	t.Helper()
 	ents, err := os.ReadDir("/proc")
@@ -401,7 +394,6 @@ func w348Exists(path string) bool {
 	return err == nil
 }
 
-// A draft is visible to business reads without creating work for a project session.
 func hubDraft(t *testing.T, inst *v1Install, project, goal string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{Project: project, Goal: goal})
@@ -415,7 +407,6 @@ func hubDraft(t *testing.T, inst *v1Install, project, goal string) string {
 	return item.ID
 }
 
-// Check side effects at the Hub, independently of the station's reply.
 func hubGoals(t *testing.T, inst *v1Install) map[string]bool {
 	t.Helper()
 	items, err := inst.client.ListWorkItems(aihubclient.WorkItemFilter{Project: v1Project})
@@ -429,7 +420,6 @@ func hubGoals(t *testing.T, inst *v1Install) map[string]bool {
 	return out
 }
 
-// The ceiling may show as the config key or as a per-Cell effective value.
 func w348ReportsCellCeiling(doc any, want float64) bool {
 	if v, ok := w348FindKey(doc, "cell_max_concurrent_jobs"); ok && v == want {
 		return true
@@ -546,7 +536,6 @@ func TestDaemonDownNoDirectFallbackLocalRepairWorks(t *testing.T) {
 	}
 }
 
-// --profile > PF_PROFILE > cwd > default.
 func TestProfileResolverOrder(t *testing.T) {
 	wsDefault, wsAlpha, neutral := t.TempDir(), t.TempDir(), t.TempDir()
 	def, alpha := newV1Install(t), newV1Install(t)
@@ -605,7 +594,6 @@ func TestHostScopeIgnoresProfileAndShutdownIsHostLevel(t *testing.T) {
 	if out, code = h.pf("", "--profile", "alpha", "--json", "watch", "--host"); code != 0 {
 		t.Fatalf("pf --profile alpha watch --host: exit %d (%q)", code, out)
 	}
-	// No per-Cell shutdown exists: the one shutdown is the Host's, by SIGTERM as the launcher sends it.
 	if !h.alive() {
 		t.Fatalf("the Host stopped before its shutdown")
 	}
@@ -871,13 +859,11 @@ func w348ProfileRow(t *testing.T, body, profile string) map[string]any {
 	return row
 }
 
-// The id the step agent's ownership check is keyed on.
 func w348CellMachineID(t *testing.T, h *w348Host, profile string) string {
 	t.Helper()
 	return strings.TrimSpace(w348ReadString(t, filepath.Join(h.dataDir, "cells", profile, "daemon-id")))
 }
 
-// Admission checks need the host aggregate rather than one connection's jobs.
 func w348StatusDoc(t *testing.T, h *w348Host) map[string]any {
 	t.Helper()
 	raw, err := engineStatusRaw(h.sock, 120*time.Second)
@@ -918,7 +904,6 @@ func w348WaitJobStatus(t *testing.T, h *w348Host, profile, wi, want string, boun
 			if want != "running" {
 				return j
 			}
-			// The claim alone can appear before the project launches its first step.
 			dir := filepath.Join(h.dataDir, "cells", profile, "capsules", wi)
 			for _, event := range fakeJournal(t, dir) {
 				if event["type"] == "spawn" && event["wi"] == wi {
@@ -932,8 +917,6 @@ func w348WaitJobStatus(t *testing.T, h *w348Host, profile, wi, want string, boun
 	return nil
 }
 
-// Asks the hub, not GET /status: a job leaves /status as soon as its close settles, so a sparse poll could miss
-// its last state and wait for one that never shows again.
 func w348WaitTerminal(t *testing.T, h *w348Host, inst *v1Install, wi string, bound time.Duration) {
 	t.Helper()
 	last := ""
@@ -966,7 +949,6 @@ func w348WaitProfiles(t *testing.T, h *w348Host, what string, pred func(map[stri
 	return nil
 }
 
-// The effective index must ignore a valid edit until the connection reloads.
 func TestPendingCellMappingDoesNotPreRoute(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -1006,7 +988,6 @@ func TestPendingCellMappingDoesNotPreRoute(t *testing.T) {
 	if p != "alpha" {
 		t.Fatalf("the still-effective alpha mapping stopped routing: %q", out)
 	}
-	// Applying exactly that file proves the mapping was routable all along.
 	engineReload(h.sock, "alpha")
 	deadline := time.Now().Add(30 * time.Second)
 	last := ""
@@ -1053,7 +1034,6 @@ func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 		t.Fatalf("the refused cross-Cell request reached alpha's Hub")
 	}
 	out, _ = h.pfEnv(stepEnv, "", "watch", "wi_w348_cross", "--once")
-	// The unknown id is a lookup result, never a cross-Cell refusal.
 	if strings.Contains(out, "DAEMON-403") {
 		t.Fatalf("the owning Cell's own read was refused as cross-Cell: %q", out)
 	}
@@ -1126,7 +1106,6 @@ func w348SessionWI(t *testing.T, inst *v1Install, title string, actions []map[st
 func w348ProjectWI(t *testing.T, inst *v1Install, project, title string, actions []map[string]any) string {
 	t.Helper()
 	wi := w113NewWI(t, inst, project, title, nil)
-	// Each dispatch opens a new session; a recovered step consumes its next action.
 	steps := map[string][]map[string]any{}
 	for _, action := range actions {
 		id := action["id"].(string)
@@ -1220,7 +1199,6 @@ func TestFollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	}
 }
 
-// A verified same-identity key applies at once: no drain window, no pending_change, and running work goes on.
 func TestKeyRotationAppliesAtOnceWhileAJobRuns(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -1303,7 +1281,6 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
-	// Exercise slot admission immediately, ahead of the project session's wake.
 	for _, args := range [][]string{{"run", "start", next}, {"agent", "start", "--role", "step", next, "fix"}} {
 		if out, code := h.pf("", args...); code != 0 {
 			t.Fatalf("%v: exit %d (%q)", args, code, out)
@@ -1358,7 +1335,6 @@ func TestLoweringTheCeilingKillsNothing(t *testing.T) {
 func TestUnknownOutcomeIsNotResent(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
-	// posts is written on the proxy's handler goroutine and read here.
 	var posts atomic.Int32
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -1380,7 +1356,6 @@ func TestUnknownOutcomeIsNotResent(t *testing.T) {
 		defer resp.Body.Close()
 		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/work-items" {
 			posts.Add(1)
-			// The Hub applied the create; the caller never sees the answer.
 			_, _ = io.Copy(io.Discard, resp.Body)
 			if hj, ok := w.(http.Hijacker); ok {
 				if conn, _, err := hj.Hijack(); err == nil {
@@ -1421,7 +1396,6 @@ func TestUnknownOutcomeIsNotResent(t *testing.T) {
 
 func TestDaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 	dir := "/tmp/w348-host"
-	// Matched by its entry file, not by the word `daemon`.
 	ts := tsStationHost{argv: []string{"/usr/bin/node", "--conditions=source", "/repo/apps/station/test/engine/main.ts"}}
 	for _, c := range []struct {
 		argv []string
@@ -1439,9 +1413,6 @@ func TestDaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 	}
 }
 
-// One directory may be a workspace of several Cells when their projects there are disjoint: a capsule is named
-// <project>-<seq>, so the Cells never collide in it.
-
 func w348ProfilesBody(t *testing.T, h *w348Host) string {
 	t.Helper()
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
@@ -1451,7 +1422,6 @@ func w348ProfilesBody(t *testing.T, h *w348Host) string {
 	return body
 }
 
-// Both paths are compared with symlinks resolved; false when the index has no such row.
 func w348IndexProjects(t *testing.T, body, profile, workspace string) ([]string, bool) {
 	t.Helper()
 	var doc struct {
@@ -1482,7 +1452,6 @@ func w348Physical(t *testing.T, path string) string {
 	return p
 }
 
-// cells maps each candidate profile to the project it maps in the directory.
 func w348WantAmbiguousCwd(t *testing.T, what, out string, code int, cells map[string]string) {
 	t.Helper()
 	if code != 1 || !strings.Contains(out, "DAEMON-400") {
@@ -1495,7 +1464,6 @@ func w348WantAmbiguousCwd(t *testing.T, what, out string, code int, cells map[st
 	}
 }
 
-// A unique draft at each Hub tells which one actually answered, even before a mapping reload.
 func (h *w348Host) resolvedCell(t *testing.T, e w348Env, dir string, pre ...string) (string, string, int) {
 	t.Helper()
 	out, code := w348Run(t, e, dir, "", append(pre, "--json", "queue", "--readable")...)
@@ -1527,7 +1495,6 @@ func w348NoJobs(t *testing.T, h *w348Host, what string) {
 	}
 }
 
-// A shared cwd must not make a run visible in the other hub's recovery tree.
 func w348WantCapsule(t *testing.T, h *w348Host, inst *v1Install, profile, wi, project string) {
 	t.Helper()
 	name := wiPathName(t, inst, wi)
@@ -1549,7 +1516,6 @@ func w348WantCapsule(t *testing.T, h *w348Host, inst *v1Install, profile, wi, pr
 	}
 }
 
-// The crash ends the holding process; fix's next dispatch holds again, on after.
 func w348HoldPlan(before, after string) []map[string]any {
 	return []map[string]any{
 		holdAction("fix", before),
@@ -1591,7 +1557,6 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 		}
 	}
 
-	// No project named: the Cell is ambiguous, nothing is sent or started.
 	defBefore := def.wiStatus(t, wiDef)
 	both := map[string]string{"default": "e2e", "alpha": "alpha-only"}
 	out, code := h.pf(shared, "submit", wiDef)
@@ -1605,7 +1570,6 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 		t.Fatalf("the refused bare-id submit moved %s at the hub: %q -> %q", wiDef, defBefore, got)
 	}
 
-	// The <project>#<seq> slug names the Cell.
 	slugDef, slugAlpha := wiSlug(t, def, wiDef), wiSlug(t, alpha, wiAlpha)
 	if out, code := h.pf(shared, "submit", slugDef); code != 0 {
 		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugDef, code, out)
@@ -1628,8 +1592,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 }
 
-// slowFirstRequest fronts inst's AIHub and holds the request after each arm for 3 s, that one alone: a gate on every
-// request would outlast the station's start bound.
+// Holds one request after each arm: a gate on every request would outlast the station's start bound.
 func slowFirstRequest(t *testing.T, inst *v1Install) (string, func()) {
 	t.Helper()
 	target, err := url.Parse(inst.url)
@@ -1648,8 +1611,6 @@ func slowFirstRequest(t *testing.T, inst *v1Install) (string, func()) {
 	return server.URL, func() { armed.Store(true) }
 }
 
-// Alpha starts slowly: a ticket butler the default Cell wakes needs the socket, which opens only after the last
-// Cell.
 func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	def := newV1Install(t)
 	alpha := newV1Install(t)
@@ -1680,8 +1641,6 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
 
 	h.crash()
-	// Only this start: the first one's request is the heartbeat that registers the machine, and a ticket claimed before
-	// that has no holder at the AIHub.
 	slowAlpha()
 	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
 
@@ -1718,8 +1677,6 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	}
 }
 
-// One directory and one project name exactly one Cell: the named Cell is the invalid one, the default Cell the
-// baseline. The two paths differ by a symlink, so the check must compare resolved directories.
 func TestSharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)

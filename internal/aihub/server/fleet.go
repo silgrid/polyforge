@@ -1,8 +1,5 @@
 package server
 
-// The fleet's live table is in memory only: an AIHub restart starts it empty and the
-// next heartbeats refill it within 60 s.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -15,14 +12,11 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// liveStaleAfter is two heartbeat periods.
 const liveStaleAfter = 2 * time.Minute
 
-// maxLiveBytes bounds one machine's kept summary (about 0.5 KiB a job).
 const maxLiveBytes = 256 << 10
 
-// liveEntry is never changed once kept (put replaces it whole), so a snapshot may
-// share it.
+// Never changed once kept (put replaces it whole): snapshots share it.
 type liveEntry struct {
 	operator   string
 	receivedAt time.Time
@@ -30,8 +24,7 @@ type liveEntry struct {
 	live       api.MachineLive
 }
 
-// liveTable's mutex is never held across I/O; the heartbeat writes the table after
-// its store transaction committed.
+// The mutex is never held across I/O.
 type liveTable struct {
 	mu      sync.Mutex
 	now     func() time.Time
@@ -42,7 +35,6 @@ func newLiveTable() *liveTable {
 	return &liveTable{now: time.Now, entries: map[string]liveEntry{}}
 }
 
-// prune is called with mu held.
 func (t *liveTable) prune(now time.Time, dropAfter time.Duration) {
 	for id, e := range t.entries {
 		if now.Sub(e.receivedAt) > dropAfter {
@@ -51,7 +43,6 @@ func (t *liveTable) prune(now time.Time, dropAfter time.Duration) {
 	}
 }
 
-// put drops a summary older than the kept one: two beats can cross in flight.
 func (t *liveTable) put(machine, operator string, asOf time.Time, live api.MachineLive, dropAfter time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -75,9 +66,6 @@ func (t *liveTable) snapshot(dropAfter time.Duration) (map[string]liveEntry, tim
 	return out, now
 }
 
-// checkLive refuses the whole beat for an as_of the table cannot order or a summary
-// over maxLiveBytes. An unknown state or drain value passes through, so a newer
-// station's summary never costs it its heartbeat.
 func checkLive(live *api.MachineLive) (time.Time, error) {
 	asOf, err := time.Parse(time.RFC3339, live.AsOf)
 	if err != nil {
@@ -93,11 +81,6 @@ func checkLive(live *api.MachineLive) (time.Time, error) {
 	return asOf, nil
 }
 
-// hFleetLive lists a job only when its work item is on this AIHub and in the
-// caller's readable projects. The admin view (a global admin's unscoped key) lists
-// every kept machine with its operator, slots and drain, or with a project or mine
-// filter only those with a matching job; any other caller sees only machines running
-// a job it may see, and of each nothing but its id and the summary's age.
 func (s *Server) hFleetLive(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	mine, project, machine := q.Get("mine"), q.Get("project"), q.Get("machine")
@@ -180,7 +163,6 @@ func (s *Server) hFleetLive(w http.ResponseWriter, r *http.Request, idn *identit
 	return reply(w, http.StatusOK, out)
 }
 
-// mineMatches: "ran" is a job on a machine I operate.
 func mineMatches(mine, me string, o core.WIOwner, operator string) bool {
 	reported, assigned, ran := o.Reporter == me, o.Assignee == me, operator == me
 	switch mine {

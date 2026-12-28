@@ -1,23 +1,9 @@
-// The scripted butler's "model", shared by the fake Pi and the fake Claude (pf479_butler_e2e_test.go): a fixed rule
-// set acting as the handbook asks. It starts the watcher the opening prompt names in the background and takes the
-// watcher's exit as the harness's background-task wake (a turn of its own): exit 75 is only started again, a parked
-// work item in a wake becomes a 「待你确认」 entry; a relayed answer becomes `pf answer`; a handover request is written
-// in the six sections. No model and no network: every turn is canned.
-//
-// FAKE_BUTLER_CONTROL (inherited from the station) is the test's directory: pids/<session>, memory/<session>.json
-// (what the session learned, so a restarted process resumes it), tokens (the context the session reports),
-// turns.jsonl (one line per turn: its kind and what it did), errors.log (a fault of the fake itself), hold (while it
-// exists, a run-limit turn stays open: a test answers into a running turn).
-// FAKE_BUTLER_MINUTES, when set, runs the watcher with that run limit in place of the opening's --max-minutes, so a
-// test sees the limit's exit in seconds; the opening's own command is what the turn records.
-
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const control = process.env.FAKE_BUTLER_CONTROL ?? '';
 
-/** A fault of the fake is the test's to read, not a session that merely died. */
 export function guard() {
   process.on('uncaughtException', error => {
     if (control) appendFileSync(join(control, 'errors.log'), `${error.stack ?? error}\n`);
@@ -34,15 +20,10 @@ function alive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
-/** Ends a watcher and the pf it may be running: it leads a process group of its own. */
 function end(pid) {
-  try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } }
+  try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { } }
 }
 
-/**
- * One session's model. `selfTurn(work)` is the front end's turn of its own (the harness's wake): it runs `work`, which
- * answers the reply text (or a promise of it), inside a turn.
- */
 export function createBrain({ sessionId, harness, selfTurn }) {
   const memoryFile = control ? join(control, 'memory', `${sessionId}.json`) : '';
   const record = line => {
@@ -66,13 +47,11 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     memory.generation = generation ? Number(generation[1]) : 1;
     const handover = /# 上一代的交接[^\n]*\n\n([\s\S]*?)\n\n# 待你确认清单/.exec(text);
     memory.inherited = handover && handover[1].trim() !== '无' ? handover[1].trim() : '';
-    // the items the last generation left open: their tickets, from the titles this rule set writes
     const open = /# 待你确认清单\n\n([\s\S]*?)\n\n/.exec(text)?.[1] ?? '';
     for (const [, item, slug] of open.matchAll(/^- (q\d+)：(\S+) 的步骤在等人回答/gm)) memory.asked[item] = slug;
     remember();
   }
 
-  /** Starts the watcher; one left by this session's previous process ends first, as a harness's background task ends with it. */
   function startWatch() {
     if (!memory.watch || watcher) return;
     const lock = memory.dir ? join(memory.dir, 'watch.pid') : '';
@@ -81,7 +60,6 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     for (let i = 0; i < 50 && old > 0 && alive(old); i++) spawnSync('sleep', ['0.1']);
     const minutes = process.env.FAKE_BUTLER_MINUTES;
     const command = minutes ? memory.watch.replace(/--max-minutes \d+/, `--max-minutes ${minutes}`) : memory.watch;
-    // exec: the watcher is the group's leader, so its pid in watch.pid names the group
     const child = spawn('sh', ['-c', `exec ${command}`], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     watcher = child;
     let out = '';
@@ -93,7 +71,6 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     });
   }
 
-  /** The watcher's exit, read as the handbook says: the run limit is only started again; events are judged. */
   function woken(code, out) {
     if (code === 75) {
       const renew = () => {
@@ -133,7 +110,6 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     return added.length ? `记了待你确认 ${added.join('、')}，盯事件脚本已重起。` : '看过了，没有要你定的；盯事件脚本已重起。';
   }
 
-  /** One prompt from the host: what the handbook says to do with it; answers the reply text. */
   function prompt(text) {
     if (text.includes('按手册起盯事件脚本')) {
       readOpening(text);
@@ -163,7 +139,6 @@ export function createBrain({ sessionId, harness, selfTurn }) {
         '## 脚本与环境', '盯事件脚本照开场输入的命令运行。', '', '## 下一步', '1. 按手册起盯事件脚本。', ''].join('\n');
       mkdirSync(dirname(handover[1]), { recursive: true });
       writeFileSync(handover[1], body);
-      // The next generation starts with a fresh context.
       if (control) writeFileSync(join(control, 'tokens'), '10000\n');
       record({ kind: 'handover', path: handover[1] });
       return '交接已写好。';
@@ -177,7 +152,6 @@ export function createBrain({ sessionId, harness, selfTurn }) {
     return '收到。';
   }
 
-  // A harness's background task ends with its process; a kill -9 of this one leaves it to the next process (startWatch).
   process.on('exit', () => { if (watcher?.pid) end(watcher.pid); });
   for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT']) process.on(signal, () => process.exit(143));
   return {

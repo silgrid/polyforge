@@ -41,9 +41,8 @@ func TestLeaseAnalysisRoundOverHTTP(t *testing.T) {
 	pubR, privR := machineKey(t)
 	e.registerSigned(t, keyR, "m-r", pubR, privR)
 
-	wi := createExecWIOverHTTP(t, e, "analysis round") // ready, nobody's session
+	wi := createExecWIOverHTTP(t, e, "analysis round")
 
-	// no session needed; the key is the ticket's id, not the body's
 	code, g, raw := leasePost(t, e, analysisKindPath+"/acquire", e.key, "m-a", privA, 0,
 		map[string]any{"key": "someone-elses-key", "request_id": "redo_http_a", "work_item": wi})
 	if code != http.StatusOK || g.Status != "granted" || g.Token == "" || g.Key != wi {
@@ -58,7 +57,6 @@ func TestLeaseAnalysisRoundOverHTTP(t *testing.T) {
 		t.Fatalf("second machine = %d %s, want CORE-409 LEASE_HELD naming m-a/redo_http_a", code, raw)
 	}
 
-	// no write access: refused before any holder detail
 	code, _, raw = leasePost(t, e, analysisKindPath+"/acquire", keyR, "m-r", privR, 0,
 		map[string]any{"request_id": "redo_http_r", "work_item": wi})
 	if code != http.StatusForbidden || strings.Contains(string(raw), "m-a") || strings.Contains(string(raw), "redo_http_a") {

@@ -1,8 +1,5 @@
 package server
 
-// The relay registry must broadcast: a one-slot wake would hand a holder's query to
-// another machine's poll and leave the addressed holder asleep.
-
 import (
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +29,7 @@ func TestQueryRegistryBroadcastWakesEveryWaiter(t *testing.T) {
 		}()
 	}
 	ready.Wait()
-	time.Sleep(20 * time.Millisecond) // let every waiter block on the channel
+	time.Sleep(20 * time.Millisecond)
 
 	q.add(&pendingQuery{
 		ID: "q-broadcast", Holder: "holder", Deadline: time.Now().Add(time.Second),
@@ -66,9 +63,8 @@ func TestQueryRegistryAddressedHolderTakesOnlyItsQuery(t *testing.T) {
 	}
 }
 
-// The race is forced, not timed: the registry still knows the query, but its one-slot
-// waiter already holds the expiry notice. A naive answer would block there forever;
-// this one must answer 200 and leave the first result in place.
+// The race is forced, not timed: the registry still knows the query, but its one-slot waiter already holds the expiry
+// notice.
 func TestQueryAnswerAfterExpiryNoticeDoesNotBlock(t *testing.T) {
 	e := newSrvEnv(t)
 	waiter := make(chan *queryResult, 1)
@@ -102,8 +98,6 @@ func TestQueryAnswerAfterExpiryNoticeDoesNotBlock(t *testing.T) {
 	}
 }
 
-// A take whose waiter is full must return promptly too: nothing may send while q.mu
-// is held.
 func TestQueryRegistryExpiryIsFirstWinsAndPrompt(t *testing.T) {
 	q := newQueryRegistry()
 	waiter := make(chan *queryResult, 1)

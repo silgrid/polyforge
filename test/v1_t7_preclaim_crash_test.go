@@ -15,13 +15,12 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// claimHoldProxy forwards everything to aihub but holds the answer to the claim until the daemon is dead: the claim must land,
-// and the client must never see its answer.
+// Holds the answer to the claim until the daemon is dead: the claim must land, and the client must never see its answer.
 type claimHoldProxy struct {
 	proxy    *httputil.ReverseProxy
-	landed   chan struct{} // closed once the claim response reached the proxy
+	landed   chan struct{}
 	landOnce sync.Once
-	release  chan struct{} // closed to unblock the held response
+	release  chan struct{}
 	relOnce  sync.Once
 	srv      *http.Server
 	ln       net.Listener
@@ -99,7 +98,6 @@ func (p *claimHoldProxy) waitForLanded(t *testing.T, bound time.Duration) {
 	}
 }
 
-// drop writes the held response to a connection that is already dead.
 func (p *claimHoldProxy) drop() {
 	p.relOnce.Do(func() { close(p.release) })
 }
@@ -129,7 +127,6 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// Git pushes go direct (optServerURL), so the proxy sees the API alone.
 	proxy := newClaimHoldProxy(t, inst.url)
 	d := newSessionDaemon(t, inst, optServerURL(proxy.url()))
 	dir := submitSessionPlan(t, d, wi)
@@ -141,7 +138,6 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		t.Fatal("expected durable claim intent before the run opens")
 	}
 
-	// The hub must have installed this exact session before the crash.
 	waitUntil(t, 15*time.Second, "the claim never landed at aihub", func() bool {
 		return inst.sessionOf(t, wi).Fingerprint == api.SessionFingerprint(secret)
 	})
@@ -152,7 +148,6 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 	if claimIntent(t, d, wi) != secret {
 		t.Fatal("claim intent did not survive the crash")
 	}
-	// The server URL is part of the hub identity, so replay through the same proxy.
 	d2 := &v1Daemon{
 		hostProc: hostProc{t: t, sock: d.sock, dataDir: d.dataDir, logPath: filepath.Join(t.TempDir(), "daemon2.log")},
 		inst:     inst, workspace: d.workspace, machineID: d.machineID, extraArgs: d.extraArgs, serverURL: d.serverURL,
@@ -166,13 +161,11 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		return len(w159Spawns(t, dir, "fakepi.jsonl")) > 0
 	})
 
-	// The adopted session is the journaled one, not a fresh claim.
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != api.SessionFingerprint(secret) {
 		t.Fatalf("the adopted start changed the session: %q, want the journaled %q",
 			sess.Fingerprint, api.SessionFingerprint(secret))
 	}
 
-	// A claim is pending until run.json exists; the held intent lasts until close.
 	waitUntil(t, 30*time.Second, "the claiming entry never settled", func() bool {
 		return boundaryStatus(t, dir) == "active" && claimIntent(t, d2, wi) == secret
 	})

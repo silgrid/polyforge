@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# rehearse: the whole publish once more on a throwaway copy of the mirror, with the pf-channel the VM runs and the very upload:
-# promote, verify every envelope and reference, prune --dry-run (which must never touch the independently computed retained set) and a
-# revert. A local directory, not a container: what can differ on the VM (sshd, rrsync, Caddy, TLS) is vm-check.sh's and publish-vm's,
-# while everything that decides what gets published runs here byte for byte.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -21,7 +17,6 @@ fi
 rm -rf "$RH"
 mkdir -p "$root"
 if [[ -d $MIRROR_ROOT ]]; then
-  # Hard links where they work, else a full copy; pf-channel never writes a file in place either way (ledger.tsv aside).
   if can_hardlink "$MIRROR_ROOT" "$root"; then say "rehearse：镜像目录硬链接到 $root"; cp -al "$MIRROR_ROOT/." "$root/"
   else say "rehearse：镜像目录链不过来（跨文件系统或跨挂载点），完整复制到 $root"; cp -a --reflink=auto "$MIRROR_ROOT/." "$root/"; fi
   rm -rf "$root/incoming"
@@ -39,7 +34,6 @@ pfc_at "$root" status --json --verify > "$RH/after.json"
 want=$(jq -S --arg c "dl/channels/$DIST_CHANNEL/" '.pointers | with_entries(select(.key | startswith($c)))' "$CW/plan.json")
 got=$(jq -S --arg c "$DIST_CHANNEL" --argjson w "$want" '.channels[$c].pointers | map_values(.sha256) | with_entries(select(.key as $k | $w | has($k)))' "$RH/after.json")
 [[ $want == "$got" ]] || die "rehearse：promote 后的指针与 stage 不同"
-# Channel files are in .channels[c].files, public keys (dl/keys/*.pem) in .keys, home page files in .site.
 for f in $(jq -r '.files | keys[]' "$CW/plan.json"); do
   [[ $(jq -r --arg f "$f" --arg c "$DIST_CHANNEL" 'if ($f | startswith("dl/keys/")) then .keys[$f] else .channels[$c].files[$f].sha256 end' "$RH/after.json") == "$(jq -r --arg f "$f" '.files[$f].sha256' "$CW/plan.json")" ]] ||
     die "rehearse：$f 不在或字节不同"

@@ -1,8 +1,5 @@
 package test
 
-// A running work item whose acceptance changed goes back to draft at the next step boundary, with its capsule rewound to the first
-// step and the branch kept. A station killed after recording that close, before the hub hears it, still closes to draft.
-
 import (
 	"encoding/json"
 	"net/http"
@@ -17,7 +14,6 @@ import (
 	"time"
 )
 
-// pf348RunningWI's fix step waits for go before it hands off, so the test can edit the ticket meanwhile.
 func pf348RunningWI(t *testing.T, inst *v1Install, goal, dir string) string {
 	t.Helper()
 	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "go")
@@ -70,7 +66,6 @@ func TestKill9ReplanCloseConvergesToDraft(t *testing.T) { // suite: kill9
 	dir := t.TempDir()
 	wi := pf348RunningWI(t, inst, "pf348: kill -9 between the replan and the hub", dir)
 	t.Cleanup(func() { killOrphans(wi) })
-	// Stop the actual close before the hub can commit it. No station failpoint is needed.
 	target, err := url.Parse(inst.url)
 	if err != nil {
 		t.Fatal(err)

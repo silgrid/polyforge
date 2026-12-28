@@ -1,8 +1,5 @@
 package server
 
-// A statement-counting driver around the sqlite driver, so query cost is asserted by
-// counts, never by timing.
-
 import (
 	"database/sql"
 	"database/sql/driver"
@@ -15,7 +12,6 @@ import (
 	"modernc.org/sqlite"
 )
 
-// stmtCounts is process-wide: the package's server tests run serialized.
 type stmtCounts struct {
 	mu         sync.Mutex
 	statements []string
@@ -40,7 +36,6 @@ func (c *stmtCounts) snapshot() (total, membership int) {
 	return len(c.statements), membership
 }
 
-// having counts the recorded statements that contain substr.
 func (c *stmtCounts) having(substr string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -53,8 +48,6 @@ func (c *stmtCounts) having(substr string) int {
 	return n
 }
 
-// countingDriver's zero Driver equals the production "sqlite" one: this repository
-// registers no custom function or collation.
 type countingDriver struct{ inner driver.Driver }
 
 func (d countingDriver) Open(name string) (driver.Conn, error) {
@@ -65,8 +58,6 @@ func (d countingDriver) Open(name string) (driver.Conn, error) {
 	return &countingConn{Conn: conn}, nil
 }
 
-// countingConn forwards the base driver.Conn interface only, so database/sql prepares
-// every Exec and Query, which is what gets counted.
 type countingConn struct{ driver.Conn }
 
 func (c *countingConn) Prepare(query string) (driver.Stmt, error) {
@@ -80,8 +71,6 @@ func init() {
 	sql.Register("sqlite-stmtcount", countingDriver{inner: &sqlite.Driver{}})
 }
 
-// newCountingSrvEnv installs the schema with the production driver, then reopens the
-// data dir through the counter with core.Open's DSN pragmas.
 func newCountingSrvEnv(t *testing.T) *srvEnv {
 	t.Helper()
 	dataDir := t.TempDir()

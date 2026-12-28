@@ -1,6 +1,6 @@
 package test
 
-// A fresh station per ticket would hide both descriptor growth and duplicate event writes.
+// One station for all: a fresh one per ticket would hide descriptor growth and duplicate event writes.
 import (
 	"encoding/json"
 	"fmt"
@@ -15,8 +15,7 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
-// The settle windows are generous on purpose: 2 s before the baseline lets start-up reach a steady state, 3 s after the run lets
-// the last job's teardown finish. The fd count is the minimum of several reads: a transient fd is not in all of them, a leak is.
+// The fd count is the minimum of several reads: a transient fd is not in all of them, a leak is.
 const (
 	s19Jobs          = 20
 	s19StartupSettle = 2 * time.Second
@@ -25,8 +24,6 @@ const (
 	s19FDGap         = 200 * time.Millisecond
 )
 
-// s19FDCountsOf counts connections to the aihub apart: the client keeps up to http.DefaultMaxIdleConnsPerHost idle ones, and how
-// many it holds depends on whether two calls ever overlapped, so they are bounded and not pinned to the baseline.
 func s19FDCountsOf(pid, hubPort int) (hub, other int, err error) {
 	ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
 	if err != nil {
@@ -36,7 +33,6 @@ func s19FDCountsOf(pid, hubPort int) (hub, other int, err error) {
 	for _, e := range ents {
 		tgt, _ := os.Readlink(fmt.Sprintf("/proc/%d/fd/%s", pid, e.Name()))
 		if strings.HasPrefix(tgt, "socket:[") {
-			// "tcp <local> <remote> ..." (s19SocketPeer)
 			if f := strings.Fields(s19SocketPeer(tgt)); len(f) > 2 && f[0] == "tcp" && f[2] == peer {
 				hub++
 				continue
@@ -47,7 +43,6 @@ func s19FDCountsOf(pid, hubPort int) (hub, other int, err error) {
 	return hub, other, nil
 }
 
-// s19FDList names the descriptors, so that a failure shows which one grew.
 func s19FDList(pid int) []string {
 	ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
 	if err != nil {
@@ -68,7 +63,6 @@ func s19FDList(pid int) []string {
 	return out
 }
 
-// s19SocketPeer looks an inode up in the socket tables; "unknown" when no row matches.
 func s19SocketPeer(inode string) string {
 	inode = strings.TrimSuffix(strings.TrimPrefix(inode, "socket:["), "]")
 	for _, spec := range []struct {
@@ -123,7 +117,6 @@ func s19MinFDCount(t *testing.T, pid, hubPort int, n int, gap time.Duration) (hu
 	return hub, other
 }
 
-// Station events and guard ledgers have different schemas; neither may contain duplicates.
 func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Helper()
 	raw := eventsRaw(t, dataDir)
@@ -155,7 +148,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 		}
 		seenLine[line]++
 		if e.WI == "" {
-			daemonScope++ // daemon-scope bookkeeping (wi="" rows); whole-file by design
+			daemonScope++
 			continue
 		}
 		if !run[e.WI] {
@@ -163,7 +156,6 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 		}
 		perWI[e.WI]++
 	}
-	// Guard sequences are local to a run, so the key includes the capsule.
 	root := filepath.Join(dataDir, "cells", "default", "capsules")
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -171,7 +163,6 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	}
 	for _, dir := range dirs {
 		wi := dir.Name()
-		// A ticket's entry links to its capsule in the workspace.
 		if dir.Type()&os.ModeSymlink == 0 {
 			continue
 		}
@@ -230,8 +221,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Logf("s19: events clean: %d lines, %d per-WI + %d daemon-scope, no duplicates", lines, lines-daemonScope, daemonScope)
 }
 
-// The operator tools drive the two sessions: waiting for the batched butler wakes of every job would exceed the test's time
-// budget.
+// Waiting for the batched butler wakes of every job would exceed the test's time budget.
 func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
 	prepareSessionPlan(t, d.inst, wi)
@@ -274,18 +264,17 @@ func TestLongRunLeakProbe(t *testing.T) {
 	d.start()
 	pid := d.cmd.Process.Pid
 
-	// One uncounted job and one status call come before the baseline: they open the hub client's keep-alive connection and the
-	// accepted status connection, which would otherwise read as growth.
+	// One uncounted job and one status call open the keep-alive connections before the baseline: they would read as
+	// growth.
 	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeVehicle(), nil)
 	s19RunJob(t, d, warm)
 	d.status(t)
 
 	time.Sleep(s19StartupSettle)
 	baseHub, baseline := s19MinFDCount(t, pid, inst.port, s19FDSamples, s19FDGap)
-	baselineList := s19FDList(pid) // captured at baseline time for failure diagnosis
+	baselineList := s19FDList(pid)
 	t.Logf("s19: daemon fd baseline after start-up settle: %d (+%d hub connections)", baseline, baseHub)
 
-	// Consecutive jobs keep concurrent resource usage out of the measurement.
 	wis := make([]string, 0, s19Jobs)
 	for i := 0; i < s19Jobs; i++ {
 		wi := inst.newWI(t, fmt.Sprintf("s19: long-run leak probe job %02d", i+1),
@@ -294,7 +283,6 @@ func TestLongRunLeakProbe(t *testing.T) {
 		s19RunJob(t, d, wi)
 	}
 
-	// The work item is done before the last job's bookkeeping has drained.
 	waitUntil(t, 30*time.Second, "daemon still holds jobs after the run", func() bool {
 		return len(d.status(t).Jobs) == 0
 	})
@@ -309,8 +297,6 @@ func TestLongRunLeakProbe(t *testing.T) {
 		return true
 	})
 
-	// A connection leaked per job is never returned to the pool, so 20 of them pass the idle bound; a single leaked one may hide
-	// inside it.
 	time.Sleep(s19FinalSettle)
 	finalHub, final := s19MinFDCount(t, pid, inst.port, s19FDSamples, s19FDGap)
 	if final > baseline || finalHub > http.DefaultMaxIdleConnsPerHost {

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Prints LSMinimumSystemVersion of the Polyforge Dev.app inside a DMG.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

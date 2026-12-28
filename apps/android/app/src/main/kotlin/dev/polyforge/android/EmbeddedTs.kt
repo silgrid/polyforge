@@ -18,30 +18,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
-/**
- * The embedded Tailscale node, started on demand. The WebView reaches it through the local proxy, for the tailnet hosts
- * only (ProxyController reverse bypass); the native client dials through the node itself (Tsbridge.fetch, same allowlist).
- * Main thread unless noted.
- */
 object EmbeddedTs {
     private const val TAG = "PF-SHELL"
     private lateinit var app: PolyforgeApp
     private val main = Handler(Looper.getMainLooper())
 
-    /** Main thread: the node's state, account or proxy changed. */
     val listeners = CopyOnWriteArrayList<() -> Unit>()
-    /** Main thread: the node came back after a background close (TsLifecycle). */
     val restartListeners = CopyOnWriteArrayList<() -> Unit>()
 
-    /** The ProxyController override in force (null = none). */
     @Volatile var applied: Tailnet.ProxyPlan? = null; private set
     @Volatile var proxyMode = "none"; private set
-    /** A tailnet origin being paired (not in the host list yet): the proxy must allow it meanwhile. */
     @Volatile var pairing: String? = null
     private var applying: Tailnet.ProxyPlan? = null
     private val appliedWaiters = mutableListOf<CompletableDeferred<Unit>>()
 
-    /** Process-wide; main thread. */
     val watch = ConnectionWatch(System::currentTimeMillis)
     private var lastState = ""
 
@@ -64,7 +54,6 @@ object EmbeddedTs {
         }
     }
 
-    /** Call from the foreground only. */
     fun syncKeepAlive() = KeepAliveService.sync(app, app.settings.keepAlive)
 
     val mode get() = app.settings.tsMode
@@ -79,7 +68,6 @@ object EmbeddedTs {
 
     fun nodeName() = Tailnet.nodeName(app.settings.tsNodeName, Build.MODEL)
 
-    /** Idempotent; the proxy override follows once the node exists. */
     fun start() {
         if (!embedded) return
         if (TsNode.started) { applyProxy(); return }
@@ -92,7 +80,6 @@ object EmbeddedTs {
         }
     }
 
-    /** The node's stored state stays. */
     fun stop(done: () -> Unit = {}) {
         clearProxy()
         TsNode.close { main.post { listeners.forEach { it() }; done() } }
@@ -112,7 +99,6 @@ object EmbeddedTs {
         listeners.forEach { it() }
     }
 
-    /** null = direct. */
     fun transportFor(origin: String): Transport? {
         if (!carries(origin) || !TsNode.started) return null
         return TsTransport { m, u, h, b, t -> Tsbridge.fetch(m, u, h, b, t) }
@@ -120,11 +106,7 @@ object EmbeddedTs {
 
     fun webViewSupported() = WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)
 
-    /**
-     * With reverse bypass only the tailnet hosts in the list go through the proxy; the proxy's allowlist is the same set.
-     * Without it the override is set only while a tailnet host is shown (prepareWeb) and covers all traffic then: the WebView
-     * loads only that one origin.
-     */
+    // Without reverse bypass the override covers everything, so it is set only while a tailnet host is shown.
     fun applyProxy() {
         if (!embedded || !TsNode.started) return
         val plan = Tailnet.proxyPlan(Tsbridge.proxyAddr(), origins())
@@ -162,7 +144,7 @@ object EmbeddedTs {
         }
     }
 
-    /** Before the WebView loads `origin`: the override must be in force (its listener fired), or dropped for a direct host. */
+    // The override must be in force (its listener fired) before the WebView loads.
     suspend fun prepareWeb(origin: String) {
         if (!carries(origin)) {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS)) clearProxy()
@@ -185,13 +167,11 @@ object EmbeddedTs {
         withTimeoutOrNull(5_000) { w.await() }
     }
 
-    /** The 407 of the local proxy (realm "polyforge", host 127.0.0.1): answered only while the node runs. */
     fun webProxyCredential(host: String, realm: String): Pair<String, String>? {
         if (!embedded || !TsNode.started || realm != "polyforge" || host != "127.0.0.1") return null
         return Tsbridge.proxyUser() to Tsbridge.proxyPass()
     }
 
-    /** Waits until the node is Running and the proxy plan includes `origin`, or until it needs the user (login, approval). */
     suspend fun awaitReady(origin: String?, timeoutMs: Long = 30_000): Tailnet.Gate {
         if (!webViewSupported()) return Tailnet.Gate.Failed("这台手机的 Android System WebView 不支持代理设置，内置 Tailscale 无法使用。请更新 WebView，或在「设置 → Tailscale 连接方式」改用手机上的 Tailscale App。")
         start()
@@ -209,10 +189,6 @@ object EmbeddedTs {
         }
     }
 
-    /**
-     * Bytes received through the proxy's CONNECT tunnels (live while a tunnel is open): only an https tailnet host has them,
-     * null for any other.
-     */
     fun tunnelBytes(origin: String): Long? {
         if (!carries(origin) || !TsNode.started || !origin.startsWith("https://")) return null
         val t = Targets.parse(origin) ?: return null
@@ -228,13 +204,10 @@ object EmbeddedTs {
         }
     }
 
-    /** After a logout the node already has a login link; after a key expiry it needs this. */
     fun requestLogin() { start(); TsNode.login() }
 
-    /** The node is back in NeedsLogin with a fresh link. */
     fun logout(done: (String?) -> Unit) = TsNode.logout { err -> main.post { done(err); listeners.forEach { it() } } }
 
-    /** The stored node (keys, profile) belongs to the old control server, so it is dropped. */
     fun changeControl(url: String) {
         clearProxy()
         app.settings.tsControl = url
@@ -243,7 +216,6 @@ object EmbeddedTs {
         TsNode.forget { main.post { start() } }
     }
 
-    /** No credential, cookie or login link in it. */
     fun diagnostics(webViewVersion: String, nav: List<String>): JSONObject = JSONObject()
         .put("schema", "pf-android-diag/2")
         .put("app", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")")
@@ -255,7 +227,6 @@ object EmbeddedTs {
         .put("status", TsNode.status())
         .put("proxyMode", proxyMode)
         .put("proxyHosts", JSONArray(applied?.hosts ?: emptyList<String>()))
-        // How the node reaches each of them: direct, a peer relay or DERP (its region); never an address.
         .put("paths", try { JSONArray(Tsbridge.pathsJSON((applied?.hosts ?: emptyList()).joinToString(","))) } catch (_: Exception) { JSONArray() })
         .put("proxyEvents", try { JSONArray(Tsbridge.proxyEventsJSON()) } catch (_: Exception) { JSONArray() })
         .put("defaultRoute", Tsbridge.defaultRouteInterface())

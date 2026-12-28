@@ -9,7 +9,6 @@ object Targets {
             (if ((scheme == "http" && port == 80) || (scheme == "https" && port == 443)) "" else ":$port")
     }
 
-    /** null for anything but an http(s) URL without user info. */
     fun parse(url: String?): Target? {
         if (url.isNullOrBlank()) return null
         val u = try { URI(url.trim()) } catch (_: Exception) { return null }

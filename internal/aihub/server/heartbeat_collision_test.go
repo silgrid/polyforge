@@ -1,7 +1,5 @@
 package server
 
-// The refusal names neither the operator's id nor the display name.
-
 import (
 	"net/http"
 	"strings"

@@ -5,7 +5,6 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// The host side only carries Pi RPC bytes. The CLI and its dispatch environment never leave the station.
 export async function relay(dir, binary = 'pi') {
   const path = join(dir, 'rpc.sock');
   const active = new Set();

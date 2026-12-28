@@ -1,8 +1,5 @@
 package server
 
-// Any key reads the records it may see and the settings; only an admin opens, clears
-// or writes the settings: the hosts that patrol are their admins' hosts.
-
 import (
 	"net/http"
 

@@ -2,10 +2,8 @@
 
 package test
 
-// Real Pi and its bundled Agent extension against a loopback model service. The worker leaves a setsid'd sleep behind; nothing
-// with this work item's and this daemon's marks may outlive the lane, while three foreign processes must survive: the same item
-// under another daemon, another item under this daemon, and an unmarked one whose cwd is inside the capsule.
-// On Linux a missing pi is a failure, never a skip.
+// Three foreign processes must survive: the same item under another daemon, another item under this one, and an unmarked
+// one whose cwd is inside the capsule.
 
 import (
 	"encoding/json"
@@ -23,7 +21,6 @@ import (
 	"time"
 )
 
-// Both heading sets: the daemon checks the headings in the step's own language.
 const lifecycleHandoffBody = `### Conclusion
 The production-path lifecycle proof ran.
 
@@ -90,8 +87,6 @@ Run solo, then second.
 
 }
 
-// lifecycleModelService answers by role (the step, or its worker, whose prompt opens with "Task:") and turn, so a real pi walks
-// exactly this chain.
 type lifecycleModelService struct {
 	mu          sync.Mutex
 	stepTurns   int
@@ -113,7 +108,6 @@ func newLifecycleModelService(t *testing.T) *lifecycleModelService {
 	return m
 }
 
-// anyUserTextStartsWith looks at every user message: in a tool-result turn the last one is not the worker's "Task:" prompt.
 func anyUserTextStartsWith(body map[string]any, prefix string) bool {
 	msgs, _ := body["messages"].([]any)
 	for _, m := range msgs {
@@ -158,15 +152,14 @@ func (m *lifecycleModelService) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Unlock()
 
 	type block struct {
-		kind string // "text" | "tool_use"
+		kind string
 		id   string
 		name string
-		text string // a text block, or the tool_use input JSON
+		text string
 	}
 	var blk block
 	switch {
 	case worker && workerTurns == 1:
-		// Only the shell that started the background process knows its pid.
 		blk = block{kind: "tool_use", id: "toolu_w1", name: "bash",
 			text: `{"command":"bash -c 'setsid sleep 600 >/dev/null 2>&1 & echo $! > pf200-grandchild.pid'; echo spawned"}`}
 	case worker:
@@ -178,7 +171,6 @@ func (m *lifecycleModelService) serve(w http.ResponseWriter, r *http.Request) {
 		input, _ := json.Marshal(map[string]string{"command": "pf step handoff --status done --body - <<'PFEORF'\n" + lifecycleHandoffBody + "PFEORF\n"})
 		blk = block{kind: "tool_use", id: "toolu_s" + fmt.Sprint(stepTurns), name: "bash", text: string(input)}
 	case stepTurns == 3:
-		// Holding the successor open tells step cleanup and ticket cleanup apart.
 		blk = block{kind: "tool_use", id: "toolu_s3", name: "bash",
 			text: `{"command":"echo running > pf200-step2.running; for i in $(seq 1 4); do sleep 2; done; echo done > pf200-step2.finished"}`}
 	default:
@@ -231,7 +223,6 @@ func (m *lifecycleModelService) calls() (step, worker int) {
 	return m.stepTurns, m.workerTurns
 }
 
-// lifecycleMarkedProcs goes by the two marks the daemon's own cleanup goes by.
 func lifecycleMarkedProcs(t *testing.T, wi, daemon string) []int {
 	t.Helper()
 	entries, err := os.ReadDir("/proc")
@@ -292,7 +283,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	inst := newV1Install(t)
 	srv := newLifecycleModelService(t)
 
-	// Both the operator's and the step's profile can only select the loopback service.
 	opDir := t.TempDir()
 	models := map[string]any{"providers": map[string]any{
 		"acme": map[string]any{
@@ -312,7 +302,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	inst.strippedWF = wf
 
 	home := t.TempDir()
-	// The butler's session uses fakepi; both step sessions must run the real Pi.
 	mux := filepath.Join(t.TempDir(), "pi")
 	script := fmt.Sprintf("#!/bin/sh\nif [ -n \"$PF_STEP\" ]; then exec %q \"$@\"; fi\nexec %q \"$@\"\n", piBin, inst.fakepiPath)
 	if err := os.WriteFile(mux, []byte(script), 0755); err != nil {
@@ -322,11 +311,9 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		func(x *v1Daemon) {
 			x.extraArgs = []string{"--pi-bin", mux, "--operator-agent-dir", opDir, "--harness-root", filepath.Join(x.dataDir, "station")}
 		},
-		// The step's bash must find the built pf, not one installed on the host.
 		optEnv("PATH="+filepath.Dir(inst.pfPath)+":"+os.Getenv("PATH")),
 	)
 	d.extraEnv = append(d.extraEnv, "PF_STATION_PI="+mux)
-	// The headless session directory is isolated, so it needs the local model fixture too.
 	dir := filepath.Join(d.dataDir, "station", "step-agent")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -339,7 +326,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	d.start()
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// The foreign processes start once the capsule exists, so that the third can have its cwd inside it.
 	ctl1 := exec.Command("sleep", "300")
 	ctl1.Env = append(os.Environ(), "PF_WI_ID="+wi, "PF_DAEMON_ID=other-daemon")
 	if err := ctl1.Start(); err != nil {
@@ -379,8 +365,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	}
 	defer func() { _ = ctl3.Process.Kill(); _ = ctl3.Wait() }()
 
-	// Checked while the successor's slow turn runs and the lane has not wrapped, so that only the first step's own cleanup can have
-	// removed the process.
 	waitUntil(t, 3*time.Minute, "the successor step never started its slow turn", func() bool {
 		for _, row := range supervisedEvents(t, d.workspace, "butler_error") {
 			t.Fatalf("ticket butler: %v", row["detail"])
@@ -403,7 +387,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	inst.waitWIStatus(t, wi, "done", 4*time.Minute)
 	d.settleClose(wi)
 
-	// The chain really ran: the model service saw the step and its worker.
 	stepCalls, workerCalls := srv.calls()
 	if stepCalls < 4 || workerCalls < 1 {
 		t.Fatalf("the scripted chain did not run: step turns %d, worker turns %d (daemon log tail below)\n%s", stepCalls, workerCalls, d.logTail())
@@ -427,7 +410,6 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 		}
 	}
 
-	// The sidecar belongs to the first session, not the successor.
 	ledger := supervisedLedger(t, capDir)
 	if len(ledger) != 7 || ledger[1].Change.Step != "solo" || ledger[4].Change.Step != "second" || ledger[2].Change.Kind != "step.handed_off" || ledger[5].Change.Kind != "step.handed_off" || ledger[6].Change.Action != "done" {
 		t.Fatalf("unexpected step lifecycle: %+v", ledger)

@@ -46,22 +46,14 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import kotlin.concurrent.thread
 
-/** The one WebView that shows the active host's page. Main thread only. */
 class WebShell(private val activity: ComponentActivity, private val events: Events) {
     interface Events {
-        /** The page lost its login: log the device in again; `reply` exactly once. */
         fun reauth(reply: (Boolean) -> Unit)
-        /** `canvas`: see Bridge.Message.Theme. */
         fun theme(value: String, canvas: Int?)
-        /** `httpStatus`: 0 for a network or TLS error (`tls`: a certificate refusal). */
         fun mainFrameFailed(message: String, httpStatus: Int, tls: Boolean)
-        /** The main frame finished without an error. */
         fun pageLoaded()
-        /** Navigation `gen` was issued: load, reload, a renderer restart, the page's own reload. */
         fun pageNavigation(gen: Int)
-        /** The document of navigation `gen` exists: the bridge's hello, sent at document start by the shim. */
         fun pageDocument(gen: Int)
-        /** The page registered the back button, the first thing the host page does (main.tsx). */
         fun pageScript()
         fun retryConnection()
         fun pageEdge()
@@ -72,22 +64,15 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         fun renderGoneTooOften()
         val saveUi: Saves.Ui
         fun listHosts(): org.json.JSONArray
-        /** A login first; the page stays on a failure. `reply` exactly once, on the main thread. */
         fun switchHost(id: String, reply: (org.json.JSONObject) -> Unit)
         fun openHostList()
     }
 
     val container = FrameLayout(activity)
     lateinit var view: WebView; private set
-    /** Its origin is the only one the bridge and navigation allow. */
     var hostId: String? = null; private set
     var activeOrigin: String? = null; private set
-    /** Pinned at pairing (PinnedCa); null = the system's roots alone. */
     private var activeCa: X509Certificate? = null
-    /**
-     * By the served certificate's SHA-256, with the callbacks waiting on one being read (main thread only). After a refusal
-     * WebView asks again for every request; a new certificate asks once.
-     */
     private val verdicts = HashMap<String, PinnedCa.Verdict>()
     private val checking = HashMap<String, MutableList<(PinnedCa.Verdict?) -> Unit>>()
 
@@ -101,20 +86,15 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     private val crashes = ArrayDeque<Long>()
     private var lastBlankCheck = 0L
     private val main = Handler(Looper.getMainLooper())
-    /** The page's navigation generation, the one whose document exists, and a count of documents. */
     private var gen = 0
     private var docGen = -1
     private var docSeq = 0
     private val version = BuildConfig.VERSION_NAME
-    /** Without ArrayBuffer messages the shim offers no saveFile. */
     private val binary = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
     private val saves = Saves(activity, events.saveUi)
-    /** MotionEvent.eventTime (uptime), for ClipboardGate. */
     private var lastTouchUp = 0L
-    /** 407s answered for the current page load (a wrong credential must not loop). */
     private var proxyAuths = 0
     private var mainFrameError = false
-    /** For 「复制诊断」: the active origin's paths only, other URLs as scheme://host. */
     val nav = ArrayDeque<String>()
 
     private fun navLog(kind: String, url: String?, extra: String = "") {
@@ -128,8 +108,8 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     }
 
     init {
-        // From M139 on a WebView shrinks its visual viewport by a keyboard over it, from M144 on it hands the page the
-        // navigation bar as its safe area. The page has both from the shell already (PageEdge): they must not come twice.
+        // From M139 a WebView shrinks its visual viewport by a keyboard over it, from M144 it hands the page the
+        // navigation bar as its safe area. The page has both from the shell: they must not come twice.
         ViewCompat.setOnApplyWindowInsetsListener(container) { _, insets ->
             WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime() or WindowInsetsCompat.Type.navigationBars(), Insets.NONE).build()
         }
@@ -150,12 +130,10 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             settings.setGeolocationEnabled(false)
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             settings.mediaPlaybackRequiresUserGesture = true
-            // The page's fallback detection when the bridge did not arrive.
             settings.userAgentString = WebSettings.getDefaultUserAgent(activity) + " PolyforgeAndroid/" + version
             webViewClient = Client()
             webChromeClient = Chrome()
             setOnTouchListener { _, e -> if (e.actionMasked == MotionEvent.ACTION_UP) lastTouchUp = e.eventTime; false }
-            // The page hands its files to saveFile, where the shim offers it.
             setDownloadListener { url, _, _, _, _ ->
                 Log.i(TAG, "download kept out of the app: ${pathOf(url)}")
                 events.saveUi.saveFailed(if (binary) "这个下载无法在 App 里保存。"
@@ -168,7 +146,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         script = null
     }
 
-    /** The bridge and its listener exist for exactly one origin, the active host's. */
     private fun restrictTo(origin: String) {
         if (listenerOrigin == origin) return
         if (listenerOrigin != null) {
@@ -182,8 +159,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 Bridge.Message.Hello -> {
                     saves.reset()
                     pageProxy = replyProxy; backTaken = false
-                    // A second document for the same navigation is the page's own (location.reload after an update, the boot
-                    // guard's 「重新加载」): a navigation of its own, so the loading screen covers it too.
+                    // A second document for the same navigation is the page's own reload: a navigation of its own.
                     if (docGen == gen) { gen++; events.pageNavigation(gen) }
                     docGen = gen; docSeq++
                     navLog("document", null, "gen=$gen")
@@ -217,7 +193,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         listenerOrigin = origin
     }
 
-    /** After the caller logged it in; history starts over. */
     fun load(host: Host) {
         hostId = host.id
         activeOrigin = host.origin
@@ -239,7 +214,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         view.loadUrl(Origins.appUrl(origin))
     }
 
-    /** A reading taken while another document took over (a reload committing meanwhile) is dropped. */
     fun readBoot(result: (Int, PageLoad.Marker) -> Unit) {
         if (docGen != gen) return
         val g = gen
@@ -250,10 +224,9 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         }
     }
 
-    /** After a network change a tunnel on the old path would hang until the WebView gives up. */
+    // After a network change a tunnel on the old path would hang until the WebView gives up.
     fun stopLoading() { navLog("stop", view.url); view.stopLoading() }
 
-    /** Only right after a touch on the page (the tap on 「粘贴」), else null. */
     private fun readClipboard(): org.json.JSONObject? {
         if (!ClipboardGate.allowed(SystemClock.uptimeMillis(), lastTouchUp)) { Log.i(TAG, "clipboard read refused: no touch just before"); return null }
         val clip = (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
@@ -262,27 +235,21 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         return ClipboardGate.value(text)
     }
 
-    /** The host was removed or revoked. */
     fun unload() {
         hostId = null; activeOrigin = null; activeCa = null; verdicts.clear(); pageProxy = null; backTaken = false; gen++
         view.loadUrl("about:blank")
         view.clearHistory()
     }
 
-    /** WebView forgets every chain it was told to accept, not only this host's. */
+    // WebView forgets every chain it was told to accept, not only this host's.
     fun forgetTrust(id: String) {
         if (hostId == id) activeCa = null
         verdicts.clear()
         view.clearSslPreferences()
     }
 
-    /** Dropped while no document has a bridge. */
     fun post(message: String) { pageProxy?.postMessage(message) }
 
-    /**
-     * The page's onBack answers within 300 ms whether it closed something. No answer, no listener, or false: the shell
-     * goes on.
-     */
     suspend fun askBack(): Boolean {
         val proxy = pageProxy ?: return false
         if (!backTaken) return false
@@ -295,14 +262,12 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         return handled
     }
 
-    /** A page whose #root is empty 400 ms after resuming is reloaded, at most every 30 s. */
     fun checkBlankOnResume() {
         val origin = activeOrigin ?: return
         val now = SystemClock.elapsedRealtime()
         if (now - lastBlankCheck < 30_000) return
         lastBlankCheck = now
-        // A renderer just thawed can answer "empty" for a moment; only a page that is still empty 1.5 s later, with no text at
-        // all, is reloaded.
+        // A renderer just thawed can answer "empty" for a moment.
         val probe = "(function(){var r=document.getElementById('root');return (r?r.childElementCount:0)+':'+(document.body?document.body.innerText.length:0)+':'+document.readyState})()"
         main.postDelayed({
             if (activeOrigin != origin) return@postDelayed
@@ -342,7 +307,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
 
         override fun onPageFinished(v: WebView, url: String) {
             if (url == "about:blank") return
-            if (clearHistoryAfterLoad) { clearHistoryAfterLoad = false; v.clearHistory() } // after a host switch
+            if (clearHistoryAfterLoad) { clearHistoryAfterLoad = false; v.clearHistory() }
             navLog("finish", url)
             Log.i(TAG, "page finished ${pathOf(url)}")
             if (!mainFrameError) events.pageLoaded()
@@ -364,11 +329,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             events.mainFrameFailed("主机页面打不开（HTTP ${response.statusCode}）。", response.statusCode, false)
         }
 
-        /**
-         * TLS must validate end to end. The one exception is a host paired with its own certificate, only for its own origin (a
-         * WebSocket's wss:// counts as https): the certificate must be the pinned one, valid now. WebView remembers a proceed for
-         * that host and certificate.
-         */
+        // WebView remembers a proceed for that host and certificate. A WebSocket's wss:// counts as https.
         override fun onReceivedSslError(v: WebView, handler: SslErrorHandler, error: SslError) {
             val origin = Origins.origin(httpForm(error.url))
             val pinned = activeCa
@@ -381,14 +342,13 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
                 navLog("ssl-pinned", null, "verdict=$verdict")
                 when {
                     verdict == PinnedCa.Verdict.TRUSTED -> handler.proceed()
-                    !fresh -> handler.cancel() // said once already for this certificate
+                    !fresh -> handler.cancel()
                     verdict == null -> refuse(handler, "暂时无法核对主机的 HTTPS 证书（连不上主机），已拒绝连接。请重试。")
                     else -> refuse(handler, PinnedCa.message(verdict))
                 }
             }
         }
 
-        /** At most 3 answers per page load, only to the local proxy's 407; anything else (a host's own Basic auth) is refused. */
         override fun onReceivedHttpAuthRequest(v: WebView, handler: HttpAuthHandler, host: String, realm: String) {
             val cred = EmbeddedTs.webProxyCredential(host, realm)
             navLog("auth", null, "host=$host realm=$realm answered=${cred != null && proxyAuths < 3}")
@@ -406,7 +366,7 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             create()
             val origin = activeOrigin
             if (crashes.size > 3) { events.renderGoneTooOften(); return true }
-            if (origin != null) { restrictTo(origin); reload() } // a reload, never a replay of a write
+            if (origin != null) { restrictTo(origin); reload() }
             return true
         }
     }
@@ -427,10 +387,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
         events.mainFrameFailed(message, 0, true)
     }
 
-    /**
-     * Answered on the main thread: a known verdict at once (`fresh` false), else after the check. A certificate the SslError did
-     * not carry is read from the server first, never kept (null = none could be read).
-     */
     private fun checkPinned(origin: String, leaf: X509Certificate?, pinned: X509Certificate, done: (PinnedCa.Verdict?, Boolean) -> Unit) {
         val key = leaf?.let(PinnedCa::pin)
         if (key == null) { verifyPinned(origin, null, pinned, main) { v -> done(v, true) }; return }
@@ -447,10 +403,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
     companion object {
         const val TAG = "PF-SHELL"
 
-        /**
-         * Read off the main thread, answered through `main`; null = no certificate to check. Without `leaf` (a WebView before API
-         * 29) the shell reads the chain the server sends with a handshake of its own.
-         */
         fun verifyPinned(origin: String, leaf: X509Certificate?, pinned: X509Certificate, main: Handler, done: (PinnedCa.Verdict?) -> Unit) {
             val u = URI(origin)
             val port = if (u.port < 0) (if (u.scheme == "https") 443 else 80) else u.port
@@ -460,7 +412,6 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             }
         }
 
-        /** A WebSocket's URL in the form of the origin it belongs to (wss → https, ws → http). */
         fun httpForm(url: String?): String? = when {
             url == null -> null
             url.startsWith("wss://", ignoreCase = true) -> "https://" + url.substring(6)
@@ -468,14 +419,13 @@ class WebShell(private val activity: ComponentActivity, private val events: Even
             else -> url
         }
 
-        /** Before API 29 SslCertificate keeps the DER in its saved state under "x509-certificate" (AOSP). */
+        // Before API 29 SslCertificate keeps the DER in its saved state under "x509-certificate" (AOSP).
         fun leafOf(e: SslError): X509Certificate? = try {
             if (Build.VERSION.SDK_INT >= 29) e.certificate.x509Certificate
             else SslCertificate.saveState(e.certificate).getByteArray("x509-certificate")
                 ?.let { CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(it)) as X509Certificate }
         } catch (_: Exception) { null }
 
-        /** Read by PageLoad.Marker.parse. */
         const val BOOT_PROBE = "(function(){var d=document.documentElement,f=window.__pfFatal;return {boot:d.getAttribute('data-pf-boot')," +
             "fatal:d.getAttribute('data-pf-fatal')||(f?f.code:null),message:f?String(f.message):null," +
             "complete:document.readyState==='complete'}})()"
