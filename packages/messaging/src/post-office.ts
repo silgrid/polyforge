@@ -435,8 +435,12 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         for (const line of lines.values()) {
           const box = profile === undefined || line.profile === profile ? butler(line.profile, reader.id) : undefined;
           if (box === 'ended') throw new PfError('CORE-409', '票已结束');
-          // No butler to write to yet: AIHub brings the letter back here once it has the claim too.
-          if (box?.startsWith('butler:')) break;
+          if (box?.startsWith('butler:')) {
+            // No butler to write to yet: AIHub brings the letter back here once it has the claim too. The host's own
+            // AIHub carries no letters.
+            if (!line.builtin) break;
+            throw new PfError('CORE-409', '票刚领到，还在准备，稍后再写。');
+          }
           if (box) return here(box);
         }
       }
