@@ -113,7 +113,7 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 | `toolCallId` | string | 启动它的 `Agent` 调用 |
 | `description` | string | 3–5 词的描述 |
 | `subagentType` | `general-purpose`\|`explore` | |
-| `background` | boolean | 是否后台 agent。protocol 1 的记录没有这个字段（当时只写后台），按 `true` 读 |
+| `background` | boolean | 是否后台 agent |
 | `status` | `running`\|`completed`\|`failed`\|`stopped`\|`interrupted` | |
 | `startedAt` / `endedAt` | number / number\|null | |
 | `sessionFile` | string\|null | 子会话文件（扩展启动子 Pi 后用 RPC `get_state` 取得；`running` entry 一般已带上） |
@@ -300,7 +300,6 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
   | 不是单个路径段 | `Agent: resume must be the id of an agent this session started` |
   | 本会话没有 | `Agent resume: no agent <id> was started in this session.` |
   | 别的会话的 | `Agent resume: agent <id> belongs to another session; …` |
-  | 有目录无记录（v1 前台 agent） | `Agent resume: agent <id> has no record …` |
   | 本进程正在运行 | `Agent resume: agent <id> is still running; steer it with steer_subagent, …` |
   | 本会话另一个活着的 Pi 进程在运行（守护进程 pid+starttime 仍对得上） | `… is still running in another Pi process on this session; …` |
   | `subagent_type` 不同 | `Agent resume: agent <id> ran as <type>; omit subagent_type or pass <type>.` |
@@ -320,7 +319,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 - 立即返回，不等待：等待会一直占着父会话这一轮。后台 agent 还在运行时，正文提示结束时会有通知、不要等也不要轮询。
 - **去重**：模型经本工具拿到某个运行的终态结果后，这次运行的结束通知（§6）不再发送；通知等会话空闲期间拿到的也算
   （唤醒循环每次检查）。未经本工具取结果的，照常通知。
-- 拒绝：`agent_id` 不是路径段、本会话没有、别的会话的、有目录无记录——正文同 §9.1（前缀 `get_subagent_result:`）。
+- 拒绝：`agent_id` 不是路径段、本会话没有、别的会话的——正文同 §9.1（前缀 `get_subagent_result:`）。
 
 ### 9.3 子代理设置（启用、数量、模型）
 

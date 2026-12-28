@@ -99,7 +99,6 @@ export interface SubagentRecord {
   toolCallId: string;
   description: string;
   subagentType: string;
-  /** Absent in version 1 records, which were all background agents. */
   background: boolean;
   status: SubagentStatus;
   startedAt: number;
@@ -798,7 +797,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const status = effectiveStatus(value);
       const summary = value.sessionFile ? summarizeTranscript(value.sessionFile) : undefined;
       const snapshot: ResultSnapshot = {
-        agentId: value.agentId, subagentType: value.subagentType, description: value.description, background: value.background ?? true,
+        agentId: value.agentId, subagentType: value.subagentType, description: value.description, background: value.background,
         status, startedAt: value.startedAt, endedAt: status === 'interrupted' && value.status === 'running' ? null : value.endedAt,
         lastText: status === 'running' ? '' : summary?.lastText ?? '', error: value.error, sessionFile: value.sessionFile,
         live: false, elsewhere: status === 'running',
@@ -828,7 +827,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
         if (value?.agentId !== id || value.sessionId !== sessionId || value.status !== 'running') continue;
         // A live guard belongs to another live Pi process on this session.
         if (sameProcess(value.childPid, value.childStart)) continue;
-        publish({ ...value, background: value.background ?? true, status: 'interrupted', endedAt: now(),
+        publish({ ...value, status: 'interrupted', endedAt: now(),
           error: 'Interrupted: the Pi process that ran this agent exited.' });
       }
     },
