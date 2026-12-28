@@ -1,9 +1,6 @@
-// Playwright smoke for the built site: every page loads offline under the production CSP with no console errors,
-// no failed or blocked requests and no request leaving the origin; light/dark; desktop/mobile without horizontal
-// overflow; the copy button copies the install command. Uses the Playwright that client/ already installs.
-// Network namespace only:
-//   PLAYWRIGHT_BROWSERS_PATH=<…>/playwright unshare -n sh -c 'ip link set lo up && exec "$@"' netns node site/test/smoke.mjs
-// SMOKE_SHOTS=DIR saves screenshots. Exit 0 when every check passes.
+// Playwright smoke of the built site, offline and under the production CSP. Network namespace only:
+//   PLAYWRIGHT_BROWSERS_PATH=<…>/playwright unshare -n sh -c 'ip link set lo up && exec "$@"' netns node apps/site/test/smoke.mjs
+// SMOKE_SHOTS=DIR saves screenshots.
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -17,8 +14,8 @@ import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } fro
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, '..', '..', 'desktop', 'package.json'))('playwright');
 
-// The site block of the VM Caddyfile: SITE_CADDYFILE names it (the release kit's vm/files/Caddyfile.tmpl), else the
-// comparison is skipped.
+// The site block of the download server's Caddyfile. SITE_CADDYFILE names the release kit's vm/files/Caddyfile.tmpl;
+// without it the comparison is skipped.
 export const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 const SITE = 'https://polyforge.silgrid.ai';
@@ -42,8 +39,7 @@ check('CSP equals the Caddyfile site block', () => {
 
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
-// The production shape: the mac envelope names the DMG beside the zip.
-// The rc channel is the primary one; release has none yet.
+// The production shape: the mac envelope names the DMG beside the zip, and release has no client yet.
 const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
 const result = build({ channels: {
@@ -85,7 +81,7 @@ try {
         const requests = [];
         page.on('console', msg => {
           if (msg.type() !== 'error' && msg.type() !== 'warning') return;
-          // The 404 page itself is reported as a failed main resource; that is the expected status.
+          // The 404 page itself is reported as a failed main resource.
           if (expectStatus === 404 && /status of 404/.test(msg.text())) return;
           problems.push(`console ${msg.type()}: ${msg.text()}`);
         });
@@ -106,14 +102,12 @@ try {
         check(`${label}: requests stay on the origin`, () => assert.deepEqual(requests.filter(url => !url.startsWith(origin)), []));
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         check(`${label}: no horizontal overflow`, () => assert.ok(overflow <= 0, `overflow ${overflow}px`));
-        // Light or dark background and text with enough contrast (WCAG relative luminance).
         const colours = await page.evaluate(() => [getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color]);
         check(`${label}: ${scheme} theme applied, body text contrast ≥ 7`, () => {
           const [bg, fg] = colours.map(luminance);
           assert.ok(scheme === 'dark' ? bg < 0.05 : bg > 0.8, `background ${colours[0]}`);
           assert.ok((Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05) >= 7, `contrast ${colours}`);
         });
-        // Owner 12-03: GitHub icon link at the right end of the header on every page, phone included (icon only, theme colour).
         const gh = await page.evaluate(() => {
           const a = document.querySelector('header.bar a.gh');
           if (!a) return null;
@@ -178,8 +172,6 @@ try {
             assert.deepEqual(afterRelease, [true, false]);
             assert.deepEqual(afterKey, [false, true]);
           });
-          // Client downloads only — five cards; Windows is a muted 「即将推出」 card without any link or button; remote
-          // hosts get one hint line under the grid.
           const clients = await page.evaluate(() => {
             const cards = [...document.querySelectorAll('#rc .platforms > article.platform')];
             return { ids: cards.map(c => c.id), soon: cards.filter(c => c.classList.contains('platform-soon')).map(c => {
@@ -203,8 +195,6 @@ try {
             assert.equal(clients.hostSteps, false);
             assert.deepEqual(clients.linux, [`${DL}/channels/rc/linux-client/linux-amd64/latest`]);
           });
-          // Owner 12-05: 「三种用法」 — three mode cards shown whole (no clipped text), side by side on desktop, stacked on a
-          // phone; every 「怎么开始」 page link lands on an element of the page.
           const modes = await page.evaluate(() => [...document.querySelectorAll('#modes .mode')].map(c => {
             const r = c.getBoundingClientRect();
             return { title: c.querySelector('h3').textContent, left: Math.round(r.left), top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth,
@@ -217,7 +207,6 @@ try {
             const cols = new Set(modes.map(m => m.left)).size, rows = new Set(modes.map(m => m.top)).size;
             assert.deepEqual([cols, rows], device === 'mobile' ? [1, 3] : [3, 1]);
           });
-          // SITE6: six feature cards, 「工作流」 first; icon left of the title on one row, centred; 3×2 grid on desktop.
           const feats = await page.evaluate(() => [...document.querySelectorAll('#features .feature')].map(c => {
             const i = c.querySelector('.f-icon').getBoundingClientRect(), h = c.querySelector('h3').getBoundingClientRect(), r = c.getBoundingClientRect();
             return { title: c.querySelector('h3').textContent, left: Math.round(r.left), top: Math.round(r.top), iconLeftOfTitle: i.right <= h.left,
@@ -239,7 +228,6 @@ try {
             assert.equal(ip.note, '主机低于 0.3.0-dev.27：扫网址码并输入主机密钥');
             assert.equal(ip.host, '需 0.3.0-dev.26 或更新');
           });
-          // Secondary download facts live in native <details>「详细信息」: closed by default, opened from the keyboard.
           const shaShown = () => page.evaluate(sha => [...document.querySelectorAll('code')].some(e => e.textContent === sha && e.checkVisibility()), mac.sha256);
           const summaries = await page.evaluate(() => [...document.querySelectorAll('#rc details.more > summary')].map(e => e.textContent));
           const shaBefore = await shaShown();
@@ -255,7 +243,6 @@ try {
             assert.ok(open && shaAfter, 'Enter on the summary opens it and shows the sha256');
             assert.ok(closed, 'Space closes it again');
           });
-          // SITE4: with every 「详细信息」 open, the steps and key/value lists fit the width, and the sha256 copy button copies it.
           await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
           const openOverflow = await page.evaluate(() => ({ page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             cells: [...document.querySelectorAll('.facts dd, .steps li')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent.slice(0, 40)) }));

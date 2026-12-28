@@ -1,5 +1,4 @@
-/* Polyforge site — layout first, then colours and the hero window mock (end of file). System fonts only; no external
-   requests (CSP default-src 'self'). */
+/* System fonts only and no external requests: the CSP is default-src 'self'. */
 :root {
   color-scheme: light dark;
   --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
@@ -27,7 +26,6 @@ p { margin: 0 0 0.9rem; }
 .skip:focus { top: 0.6rem; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 1.25rem; }
 
-/* top bar */
 .bar { position: sticky; top: 0; z-index: 5; background: var(--bar-bg); border-bottom: 1px solid var(--line); -webkit-backdrop-filter: saturate(1.6) blur(14px); backdrop-filter: saturate(1.6) blur(14px); }
 .bar-inner { display: flex; align-items: center; justify-content: space-between; height: 3.75rem; gap: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; font-weight: 700; color: var(--fg); font-size: 1.05rem; letter-spacing: -0.01em; }
@@ -40,7 +38,6 @@ p { margin: 0 0 0.9rem; }
 .bar nav a.gh { display: inline-flex; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; padding: 0; margin-left: 0.3rem; color: var(--fg); }
 .bar nav a.gh svg { display: block; width: 1.25rem; height: 1.25rem; }
 
-/* buttons */
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.62rem 1.1rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
   color: var(--fg); background: var(--btn-bg); font: inherit; font-weight: 600; font-size: 0.95rem; line-height: 1.4; cursor: pointer; text-align: center; overflow-wrap: anywhere; }
 .button:hover { text-decoration: none; border-color: var(--muted); }
@@ -49,13 +46,12 @@ p { margin: 0 0 0.9rem; }
 .button.big { padding: 0.8rem 1.35rem; font-size: 1rem; }
 .button .i { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
-/* hero */
 .hero { padding: 4.5rem 0 2.5rem; position: relative; overflow: hidden; }
 .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 3.5rem; align-items: center; }
 .eyebrow { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0.22rem 0.8rem; margin-bottom: 1.4rem; background: var(--card); }
 .dot { width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
 h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-height: 1.12; margin-bottom: 1.3rem; }
-/* headline 「一个人、一个团队，<br>或一支云端智能体军团」: the 10-character second line fits the hero column */
+/* The headline's 10-character second line has to fit the hero column. */
 .hero h1 { font-size: clamp(2rem, 4.4vw, 3.1rem); }
 .lead { font-size: 1.12rem; color: var(--muted); max-width: 38rem; margin-bottom: 1.8rem; }
 .lead strong { color: var(--fg); font-weight: 600; }
@@ -63,7 +59,6 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-heig
 .hero-meta { font-size: 0.85rem; color: var(--muted); margin: 0.8rem 0 0; }
 .hero-visual { margin: 0; min-width: 0; }
 
-/* command line with copy button */
 .cmd { display: flex; align-items: center; gap: 0.6rem; background: var(--code); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 0.4rem 0.4rem 0.4rem 0.9rem; max-width: 36rem; }
 .cmd code { flex: 1; min-width: 0; background: none; padding: 0.3rem 0; font-size: 0.85rem; white-space: nowrap; overflow-x: auto; overflow-wrap: normal; scrollbar-width: none; user-select: all; -webkit-user-select: all; }
 .cmd code::-webkit-scrollbar { display: none; }
@@ -72,14 +67,12 @@ h1 { font-size: clamp(2.1rem, 5.2vw, 3.6rem); letter-spacing: -0.03em; line-heig
 .copy { flex: none; font: inherit; font-size: 0.82rem; font-weight: 600; border: 1px solid var(--line-strong); background: var(--btn-bg); color: var(--fg); border-radius: 6px; padding: 0.32rem 0.8rem; cursor: pointer; }
 .copy:hover { border-color: var(--muted); }
 
-/* sections */
 .section { padding: 5.5rem 0; }
 .section.alt { background: var(--bg-alt); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .kicker { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.06em; color: var(--accent-text); margin-bottom: 0.7rem; }
 h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bottom: 1rem; }
 .section-lead { color: var(--muted); font-size: 1.05rem; max-width: 46rem; margin-bottom: 2.5rem; }
 
-/* workflow diagram */
 .workflow { margin: 0 0 2.5rem; padding: 1.75rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
 .wf { width: 100%; height: auto; font-family: var(--font); }
 .wf-tall { display: none; max-width: 24rem; margin: 0 auto; }
@@ -113,7 +106,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .how-points li { color: var(--muted); font-size: 0.95rem; padding-left: 1rem; border-left: 2px solid var(--accent); }
 .how-points strong { display: block; color: var(--fg); font-size: 1.02rem; margin-bottom: 0.25rem; }
 
-/* progress board */
 .split { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 3.5rem; align-items: center; }
 .split .section-lead { margin-bottom: 1.5rem; }
 .ticks { list-style: none; padding: 0; margin: 0; }
@@ -142,8 +134,7 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .pill.queue { background: var(--bg-alt); color: var(--muted); border: 1px solid var(--line); }
 .pill.done { background: var(--ok-soft); color: var(--ok-text); }
 
-/* three ways to use it: icon and title in one row like the feature cards, one sentence, 「怎么开始」 links;
-   each card spans three rows of a subgrid so the titles, sentences and link blocks line up across a row of cards */
+/* Each card spans three rows of a subgrid, so that titles, sentences and link blocks line up across a row of cards. */
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .mode { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; min-width: 0; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.6rem; }
 .mode h3 { font-size: 1.12rem; margin: 0; }
@@ -154,16 +145,13 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .mode-start li { margin: 0.2rem 0; font-weight: 600; font-size: 0.95rem; }
 .mode-start a::after { content: " →"; content: " →" / ""; }
 
-/* pillars */
 .features { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
 .feature { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.6rem; }
-/* SITE6: icon left, title right, vertically centred, one row */
 .f-head { display: flex; align-items: center; gap: 0.85rem; margin-bottom: 0.8rem; }
 .f-icon { width: 2.4rem; height: 2.4rem; padding: 0.45rem; border-radius: 10px; background: var(--accent-soft); fill: none; stroke: var(--accent-text); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .feature h3 { font-size: 1.12rem; margin: 0; }
 .feature p { color: var(--muted); font-size: 0.95rem; margin: 0; }
 
-/* downloads */
 .ch-switch { display: inline-flex; gap: 0.25rem; padding: 0.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 1.5rem; }
 .ch-tab span { display: inline-flex; align-items: baseline; gap: 0.4rem; padding: 0.45rem 1.1rem; border-radius: 7px; cursor: pointer; color: var(--muted); font-weight: 600; }
 .ch-tab small { font-family: var(--mono); font-size: 0.75rem; font-weight: 400; }
@@ -203,7 +191,7 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .note { font-size: 0.82rem !important; color: var(--muted); margin: 0.45rem 0 0; }
 .d-head { font-weight: 700; font-size: 0.85rem !important; margin: 0 0 0.25rem; }
 .d-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.9rem 2.5rem; }
-/* key/value facts: label column + value; long values (URLs, sha256) wrap anywhere */
+/* Long values (URLs, sha256) wrap anywhere. */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 0.9rem; margin: 0.8rem 0 0; padding-top: 0.7rem; border-top: 1px dashed var(--line); font-size: 0.82rem; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
@@ -211,7 +199,7 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .facts .note { display: block; margin: 0.1rem 0 0; }
 .facts dd:has(> .copy) { display: flex; align-items: flex-start; gap: 0.5rem; }
 .facts .copy { font-size: 0.75rem; padding: 0.1rem 0.5rem; }
-/* client not built yet (Windows, Linux desktop): muted card, label 「即将推出」 inside the heading, no download */
+/* A client not built yet: no download. */
 .platform-soon { background: transparent; border: 1px dashed var(--line-strong); padding-top: 1.1rem; padding-bottom: 1.1rem; }
 .platform-soon .p-head { margin-bottom: 0; align-items: center; }
 .platform-soon .p-icon { background: transparent; stroke: var(--muted); border-style: dashed; }
@@ -226,7 +214,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .verify-note p { margin: 0; font-size: 0.92rem; color: var(--muted); }
 .verify-note strong { color: var(--fg); }
 
-/* footer */
 .foot { border-top: 1px solid var(--line); padding: 2rem 0 2.5rem; color: var(--muted); font-size: 0.86rem; }
 .foot-inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.8rem 1.5rem; }
 .foot p { margin: 0; }
@@ -284,11 +271,8 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .platform .button.primary { width: 100%; }
 .hero-cmd + .hero-meta { margin-top: 0.7rem; }
 
-/* Colours: calm neutral, one accent blue = the app icon's blue #2856d8 (apps/brand/icon-master.svg; build.test.mjs pins
-   it). The accent tokens are the earlier palette (accent #2b5ce6) moved onto the icon in OKLCH: every token takes the
-   icon's hue 264.8°, its chroma × 0.953 (icon / old accent); the light solid tokens (accent, hover, text, link, focus)
-   also take the icon's lightness step −0.024, so the old accent lands exactly on the icon; light tints (soft, line) and
-   all dark tokens keep their lightness. Text and button pairs stay ≥ 4.5:1 (WCAG AA). */
+/* The accent is the app icon's blue #2856d8 (apps/brand/icon-master.svg; build.test.mjs pins it). Every accent token
+keeps the icon's OKLCH hue 264.8°; text and button pairs stay at a contrast of 4.5:1 or more (WCAG AA). */
 :root {
   --bg: #ffffff;
   --bg-alt: #f7f8fa;
@@ -350,7 +334,6 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .hero::before { content: ""; position: absolute; inset: -30% -10% auto 40%; height: 120%; background: radial-gradient(closest-side, var(--accent-soft), transparent 70%); z-index: -1; opacity: 0.9; }
 .hero { isolation: isolate; }
 
-/* app window mock */
 .window { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); overflow: hidden; font-size: 0.85rem; }
 .win-bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.85rem; border-bottom: 1px solid var(--line); background: var(--bg-alt); }
 .win-bar i { width: 0.68rem; height: 0.68rem; border-radius: 50%; background: var(--line-strong); }

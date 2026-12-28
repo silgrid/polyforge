@@ -1,14 +1,9 @@
-// Every platform's app icon, generated from the two masters beside this file (owner 2026-12-04):
-//   icon-master.svg – the icon: a blue rounded square, a long white stem, a ring against it (read as 「P」) carrying three
-//                     white dots, the top one with a blue centre;
-//   icon-small.svg  – the same stem and ring without the dots, for any bitmap of 32 px or less.
-// The drawing is never changed. Where a platform masks the icon or keeps a safe area, a variant only drops the rounded
-// corners the platform draws itself, or scales the whole master uniformly about its centre and adds a margin; the
-// parameters are the constants below. Rasterised with the Chromium @playwright/test already installs; PNGs are encoded
-// here (node:zlib), the icns is assembled here: no other tool.
+// Every platform's app icon, from the two masters beside this file (icon-small.svg: no dots, for small bitmaps).
+// The drawing is never changed: where a platform masks the icon or keeps a safe area, a variant only drops the rounded
+// corners the platform draws itself, or scales the whole master about its centre and adds a margin.
 //
 // Usage, from the repository root:  env -u NODE_ENV node apps/brand/generate.mjs
-// Rewrites every output listed in OUTPUTS (and the launcher's inline mark); commit the result.
+// Rewrites every output in OUTPUTS and the launcher's inline mark; commit the result.
 import { chromium } from '@playwright/test';
 import { crc32, deflateSync } from 'node:zlib';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const apps = join(here, '..');
-const SMALL_MAX = 32;            // bitmaps this size or smaller use icon-small.svg
+const SMALL_MAX = 32;
 const MAC_BODY = 824 / 1024;     // macOS icon grid: the rounded square 824 px of 1024, centred (a 100 px margin)
 const MASKABLE_SCALE = 0.9;      // PWA maskable: the drawing scaled to keep inside the 40 % safe circle
 const MASKABLE_SAFE = 0.4;
@@ -25,9 +20,6 @@ const ANDROID_VIEWPORT = 72;     // adaptive icon: the master's square is the 72
 const ANDROID_LAYER = 108;
 const ANDROID_SAFE = 33;         // its safe zone: a circle of 66 dp diameter
 
-// ---- the masters --------------------------------------------------------------------------------------------------
-
-/** A master: its text, viewBox size, background rect and the glyph elements drawn over it. */
 function readMaster(name) {
   const text = readFileSync(join(here, name), 'utf8').trim();
   const open = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 (\d+(?:\.\d+)?) \1">/.exec(text);
@@ -98,12 +90,10 @@ function pathPoints(d) {
   return points;
 }
 
-// The safe areas hold, as drawn (checked here, not assumed).
+// The drawing has to fit the safe areas.
 const masterReach = reach(master) / master.size;
 if (masterReach * MASKABLE_SCALE > MASKABLE_SAFE) throw new Error(`maskable: the drawing reaches ${masterReach * MASKABLE_SCALE} > ${MASKABLE_SAFE}`);
 if (masterReach * ANDROID_VIEWPORT > ANDROID_SAFE) throw new Error(`adaptive icon: the drawing reaches ${masterReach * ANDROID_VIEWPORT} dp > ${ANDROID_SAFE}`);
-
-// ---- Android vector drawables -------------------------------------------------------------------------------------
 
 const argb = colour => {
   const hex = { '#fff': 'FFFFFF' }[colour] ?? /^#([0-9a-f]{6})$/i.exec(colour)?.[1];
@@ -210,18 +200,16 @@ const adaptiveColour = `<?xml version="1.0" encoding="utf-8"?>
 </resources>
 `;
 
-// ---- outputs ------------------------------------------------------------------------------------------------------
-
 const pick = size => (size <= SMALL_MAX ? small : master);
 /** [path under apps/, kind, …]: png (svg, size, opaque), icns (entries), text. */
 const OUTPUTS = [
-  // Mac app (electron-builder mac.icon): the macOS grid.
+  // Mac app (electron-builder mac.icon).
   ['desktop/assets/icon.icns', 'icns', [
     ['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
   ]],
-  // Linux desktop (electron-builder linux.icon, a set by size): the master as drawn.
+  // Linux desktop (electron-builder linux.icon, a set by size).
   ...[16, 24, 32, 48, 64, 128, 256, 512].map(size => [`desktop/assets/linux/${size}x${size}.png`, 'png', pick(size).text, size, false]),
-  // Host page as an installed web app (pwa-manifest.mjs).
+  // The host page as an installed web app (pwa-manifest.mjs).
   ['desktop/src/renderer/pwa/icon-192.png', 'png', master.text, 192, false],
   ['desktop/src/renderer/pwa/icon-512.png', 'png', master.text, 512, false],
   ['desktop/src/renderer/pwa/icon-maskable-512.png', 'png', scaled(master, MASKABLE_SCALE), 512, true],
@@ -239,9 +227,6 @@ const OUTPUTS = [
 // The Mac launcher's mark (34 px, inline: the launcher's CSP loads no image), between its two marker comments.
 const LAUNCHER = 'desktop/src/launcher/index.html';
 
-// ---- rasterising and encoding -------------------------------------------------------------------------------------
-
-/** RGBA pixels of SVG drawn at SIZE × SIZE by Chromium. */
 async function rasterise(page, text, size) {
   const sized = text.replace('<svg ', `<svg width="${size}" height="${size}" `);
   const base64 = await page.evaluate(async ({ sized, size }) => {
@@ -310,7 +295,6 @@ function encodePng(size, rgba, opaque) {
     chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-/** An icns of PNG entries ([type, png]). */
 function encodeIcns(entries) {
   const parts = entries.map(([type, png]) => {
     const head = Buffer.alloc(8);
@@ -323,8 +307,6 @@ function encodeIcns(entries) {
   head.writeUInt32BE(8 + parts.reduce((total, part) => total + part.length, 0), 4);
   return Buffer.concat([head, ...parts]);
 }
-
-// ---- run ----------------------------------------------------------------------------------------------------------
 
 const browser = await chromium.launch();
 try {
