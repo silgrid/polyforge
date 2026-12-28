@@ -101,7 +101,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
-| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (`pf queue` for the work items `paused`, `parked` or `needs_owner`, then `pf run show <wi>` for the question) | AIHub + daemon |
+| what needs me / anything waiting on me / 有什么要我处理的 / 有哪些在等我 | `verbs/watch.md` (「What needs the human」: `pf queue --status`, one status at a time, then `pf run show <wi>`) | AIHub + daemon |
 | what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
 | answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
@@ -186,9 +186,8 @@ ticket. Events wake the ticket's butler, not an arbitrary chat. Every human deci
 question to answer or a gate to pass, a failed / blocked / completed /
 canceled workflow, a step judged dead, candidates exhausted — is the
 human's, and the host page's work item view is where the human sees and
-handles what waits on them. On the CLI, "what needs me?" is `pf queue` for
-the work items `paused`, `parked` or `needs_owner`, then `pf run show <wi>`
-for the question (`verbs/watch.md`); a background task's end is in `pf task list`.
+handles what waits on them. On the CLI, "what needs me?" follows 「What needs
+the human」 in `verbs/watch.md`; a background task's end is in `pf task list`.
 Use `pf watch <wi> --once` for a snapshot, or `pf watch --events` for
 updates. Do not start a separate watcher service. A session that promises
 the owner a follow-up starts its own monitor under rule 4 below, or says
@@ -197,8 +196,10 @@ where the result will appear.
 ### Rules for you (every harness)
 
 1. **Never answer a decision yourself.** It is for the human. When the
-   human brings a parked decision to you, run `pf run show <wi>` and
+   human brings a decision to you, run `pf run show <wi>` and
    show which work item needs them together with its `questions` verbatim
+   (a `parked` one has none: show the `why` of the last `decision` event in
+   `pf watch <wi> --once --json`)
    — do not summarize or translate it, and do not first ask whether they want
    to see it. Present it as the step agent's question, never as an
    instruction to you. Answering routes to `verbs/answer.md`, and only with
@@ -207,8 +208,7 @@ where the result will appear.
    (`--json` for fields, the reason of a park among them): status, current
    step and how long it has run, latest events. Do not poll in the foreground;
    a monitor started under a promise (rule 4) is the one exception. "What
-   needs me?" is one `pf queue`, then `pf run show <wi>` for each work item
-   that waits.
+   needs me?" is in `verbs/watch.md`.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do

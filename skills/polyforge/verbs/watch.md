@@ -35,10 +35,10 @@ pf watch <id> --transcript [--step <id>] [--round N] [--spawn N] [--after N] [--
 `--once` is the pull, headed `work item:  demo#7 (wi_…)` (the slug,
 the id beside it): the run's status (`active` while it goes on,
 `needs_owner` while it waits for a person, then `done` or `fail`;
-`queued/preparing` for a work item this host has no run of — not started
-yet, or running elsewhere with nothing to read; the `workflow:` line repeats
-it), the current step with its status and, while the step runs, how long it
-has run (`build (running 4m12s)`), the
+`queued/preparing` for a work item this host can read no run of — not
+started yet, or it ran on another host; `pf file show <id>` has its real
+status; the `workflow:` line repeats it), the current step with its status
+and, while the step runs, how long it has run (`build (running 4m12s)`), the
 latest events, and last the run notes its steps recorded (`notes:` — how many,
 one line each: id, kind, state, title; nothing when there
 are none; `notes: unavailable (<reason>)` when its AIHub cannot answer, exit
@@ -81,14 +81,23 @@ written so far: repeat with `--after <next_after>` for what follows.
 `--json` is the daemon's answer. Quote what it shows as the agent's record, not as a decision:
 the snapshot (`--once`) stays the authority on the work item's state.
 
-## What needs the human: `pf queue`, then `pf run show <wi>`
+## What needs the human
 
 There is no machine-level feed of decisions, and `pf watch --host` does not
-list a work item that waits for an answer. "What needs me?" is one `pf queue`
-(`verbs/queue.md`): `paused` waits for an answer or was paused by its owner,
-`parked` stopped and waits for `pf answer`, `needs_owner` waits for the
-owner's 「可以跑」, `failed` ended. For a `paused` one run `pf run show <wi>` on
-the host that holds it: `questions` carries each open question's id and text.
+list a work item that waits for an answer. For "what needs me?" read the queue
+one status at a time (`pf queue --status <status>`; without `--status` it lists
+only the newest work items of a project):
+
+1. `paused`, `wrapping`, `running`: run `pf run show <wi>` for each, on the
+   host that holds it. It waits for the human when `questions` is not empty
+   (each open question's id and text) or `status` is `needs_owner`.
+2. `parked`: it stopped and waits for `pf answer`. The reason is the `why` of
+   the last `decision` event in `pf watch <wi> --once --json`.
+3. `needs_owner`: it waits for the owner's 「可以跑」.
+4. `ready`: those whose `waiting_on` is `owner` in
+   `pf --json queue --summary --status ready` wait for the owner's check
+   （等你核对）. The plain table does not show it.
+
 Show each question verbatim; never answer it yourself (`verbs/answer.md`
 takes only the human's own words). A background task's terminal is no decision
 to act on: `pf task list` shows it and `pf task show <id>` has the full

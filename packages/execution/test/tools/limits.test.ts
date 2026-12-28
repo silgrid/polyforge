@@ -27,6 +27,20 @@ test('show bounds the whole response and preserves the decision cursor', async t
   await assert.rejects(w.tools.call(w.owner, '/run/evidence', { wi: '../no' }));
 });
 
+test('show gives up the evidence before an open question', async t => {
+  const question = 'q'.repeat(600);
+  const w = world(t, header, { questions: async () => [question] });
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+  for (let i = 0; i < 10; i++) {
+    const lease = await w.tools.call(w.worker, '/step/run', { phase: 'begin', argv: ['true'], label: `check-${i}-${'l'.repeat(400)}` }) as { id: string };
+    await w.tools.call(w.worker, '/step/run', { phase: 'end', id: lease.id, exit: 0 });
+  }
+  const show = await w.tools.call(w.owner, '/run/show', { wi: w.wi });
+  assert.ok(JSON.stringify(show).length <= 4000);
+  assert.deepEqual(show.questions, [question]);
+});
+
 test('step services inherit the project and dispatch; the granted writes are narrowed in the hub layer', async t => {
   const w = world(t, header, { stepServices: { async call(scope, verb) { return verb.startsWith('hub.') ? scope.step : scope.project; } } });
   await w.start();
