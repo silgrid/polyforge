@@ -1,0 +1,79 @@
+import type { LocalCardFacts } from '@polyforge/contract';
+import type { cli } from '@polyforge/contract/host';
+import { startsOf, type Run } from '../index.ts';
+import { localRunFacts, ownerPaused } from './card-facts.ts';
+import type { Link } from './connect.ts';
+import type { ticketMembers } from './members.ts';
+import type { ticketProgress } from './progress.ts';
+
+const active = (run: Run) => run.status === 'active';
+
+export function ticketViews({ c, station, guard, claims, manual, starts, projects }: Link,
+  { quotaWait }: ReturnType<typeof ticketMembers>, { pausedFingerprints, finishFailures }: ReturnType<typeof ticketProgress>) {
+  const { profile: hub } = c;
+  const { sessions, slots, mailbox } = station;
+  const held = () => guard.list().filter(active);
+  function activityRows() {
+    return guard.list().filter(run => active(run) || (run.awaiting === 'owner' && claims.sessionID(run.wi))).map(run => {
+      const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
+      const model = session?.requested?.model;
+      const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
+        change.kind === 'step.started' && change.session === run.session)?.at;
+      return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
+        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
+    });
+  }
+  function statusJobs(): cli.StatusJob[] {
+    // A butler waiting on a reply retains its session, not an execution job.
+    const jobs = activityRows().flatMap(job => {
+      const run = guard.get(job.wi);
+      if (job.state === 'paused' && !ownerPaused(guard, run)) return [];
+      const id = run.session;
+      const progress = id && sessions.progress(id);
+      const slug = typeof run.lane.slug === 'string' ? run.lane.slug : undefined;
+      return [{ work_item_id: job.wi, ...(slug && { slug }), status: job.state, candidate: job.model,
+        session_fingerprint: job.state === 'paused' ? pausedFingerprints.get(job.wi) : undefined,
+        ...(progress && { step_age_sec: progress.ageSec, last_work_ago_sec: progress.lastWorkAgoSec }) }];
+    });
+    return [...jobs,
+      ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
+  }
+  async function cardFacts(): Promise<LocalCardFacts> {
+    const mapped = c.plan().projects();
+    const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
+    const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
+    return {
+      runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
+        claimed: claims.sessionID(run.wi) !== undefined,
+        projectMapped: mapped.includes(run.lane.project),
+        gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
+        quota: quotaWait(run),
+        butler: projects.rowFor(run.lane.project, run.wi)?.view(),
+        ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
+      })),
+      manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
+      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
+      questions,
+      queues: mapped.map(project => {
+        const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
+        return { project, auto: row?.autoStart ?? false, ...(closed && { closed }), ...row?.driver.queue() };
+      }),
+    };
+  }
+  /** The tickets this host is to run and has not opened, less those a person holds by hand. */
+  function pendingStarts() {
+    const manually = new Set(manual.list().map(row => row.work_item_id));
+    return starts.list().filter(row => !manually.has(row.wi));
+  }
+  function submittedJobs(): cli.SubmittedJob[] {
+    return pendingStarts().flatMap(row => row.at !== undefined && row.slug !== undefined
+      ? [{ work_item_id: row.wi, slug: row.slug, project: row.project, submitted_at: row.at, waiting_for_slot: row.waiting }] : []);
+  }
+  function pending() {
+    const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
+    // Only count submitted work still ready here, not tickets taken by another station.
+    for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
+    return ids.size;
+  }
+  return { held, activityRows, statusJobs, cardFacts, submittedJobs, pending };
+}

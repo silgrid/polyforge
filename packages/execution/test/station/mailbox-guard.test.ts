@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createMailbox } from '@polyforge/messaging';
 import { Guard, Slots, type Members } from '../../src/guard/index.ts';
-import { memberMailboxPort } from '../../src/station/connect.ts';
+import { memberMailboxPort } from '../../src/station/members.ts';
 
 const scope = { hub: 'red', project: 'demo' };
 const lane = { project: 'demo', header: { lane: 'alpha-lane', steps: [
