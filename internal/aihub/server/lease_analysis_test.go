@@ -41,7 +41,7 @@ func TestLeaseAnalysisRoundOverHTTP(t *testing.T) {
 	pubR, privR := machineKey(t)
 	e.registerSigned(t, keyR, "m-r", pubR, privR)
 
-	wi := createExecWIOverHTTP(t, e, "analysis round") // queued, nobody's session
+	wi := createExecWIOverHTTP(t, e, "analysis round") // ready, nobody's session
 
 	// no session needed; the key is the ticket's id, not the body's
 	code, g, raw := leasePost(t, e, analysisKindPath+"/acquire", e.key, "m-a", privA, 0,

@@ -1,8 +1,8 @@
 package server
 
-// The frozen project carries one wrapped work item and one queued one seeded through
-// SQL: a project with a queued ticket cannot be deactivated, but the claim and
-// verdict doors need a live target to refuse.
+// The frozen project carries one done work item and one ready one seeded through SQL: a
+// project with an open ticket cannot be deactivated, but the claim and verdict doors
+// need a live target to refuse.
 
 import (
 	"encoding/json"
@@ -14,7 +14,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w30FrozenEnv answers the env, the queued work item's id, the wrapped one's and the
+// w30FrozenEnv answers the env, the ready work item's id, the done one's and the
 // memory's.
 func w30FrozenEnv(t *testing.T) (*srvEnv, string, string, string) {
 	t.Helper()

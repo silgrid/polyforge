@@ -19,16 +19,11 @@ const (
 	inboxLongPoll         = 25 * time.Second
 )
 
-// long-ok: three bounds that must add up to one quota
-//
 // A relayed query costs its holder one signed inbox wake and one signed answer, at
 // most progressQueryDeadline after its admission, so counting admissions over
 // TTL + deadline bounds both lanes' entries by relayHolderQuota. The inbox lane has
-// one entry per answered poll:
-//
-// 416 queries (relayHolderQuota) + 25 idle polls (one per 25 s)
-//   - 71 letters (inboxMailQuota) = 512 = machinesign.ReplayQuota
-//
+// one entry per answered poll: 416 queries (relayHolderQuota), 25 idle polls (one per
+// 25 s) and 71 letters (inboxMailQuota) make 512, machinesign.ReplayQuota.
 // relayMemberQuota is above the ≈303 queries one resident `pf watch` (2 s poll)
 // sends per window for one remote work item, and leaves 96 for every other member.
 const (

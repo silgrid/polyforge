@@ -192,7 +192,7 @@ const (
 	PriorityLow    = "low"
 )
 
-// StepParamsKey is the reserved attrs key of a queued work item's step params:
+// StepParamsKey is the reserved attrs key of a not yet claimed work item's step params:
 // {"<step-id>": {"<param>": {"value": …, "at": <write time>}}}. The daemon's
 // machine-signed attrs route is the one writer (a create cannot plant it);
 // the claim merges them into the capsule and clears the key only once that

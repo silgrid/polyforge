@@ -1974,8 +1974,8 @@ func (s *Server) requireProjectMaintainer(idn *identity, projectID, what string)
 	return nil
 }
 
-// hDeactivateProject deletes nothing. A queued, running, paused or blocked work item
-// answers CORE-409 naming every blocker: the caller settles the work first.
+// hDeactivateProject deletes nothing. It is refused, naming them, while the project has
+// work items that are not terminal: the caller settles the work first.
 func (s *Server) hDeactivateProject(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	projectID, err := s.projectIDOf(r.PathValue("id"))
 	if err != nil {

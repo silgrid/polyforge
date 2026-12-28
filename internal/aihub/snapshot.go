@@ -563,8 +563,8 @@ func fileDigest(path string) (int64, string, error) {
 }
 
 // replicateTree: skip(rel) leaves an entry out (rel is slash-separated). A hard
-// link across file systems falls back to a copy; a file type other than regular,
-// directory or symlink refuses.
+// link across file systems falls back to a copy, and a copy keeps its mode (a key file
+// stays 0600). A file type other than regular, directory or symlink refuses.
 func replicateTree(src, dst string, skip func(rel string) bool) (linked, copied int, err error) {
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
