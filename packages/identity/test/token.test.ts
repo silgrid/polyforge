@@ -1,7 +1,3 @@
-// token (plan-arch §3): the per-dispatch token registry. The 7 cases cover
-// mint/resolve/revokeDispatch: the route scope belongs to the
-// station's guard; what stays here is the identity — a malformed, unknown or revoked token resolves to null,
-// never to a face.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

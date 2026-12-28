@@ -25,19 +25,18 @@ const secretPattern = /^[A-Za-z0-9_-]{43}$/;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 /**
- * What the phone app says it is, or 'web' for a phone browser the pairing page signed in; the settings page labels the
- * row by it. All share every rule and limit here; only 'web' gets no credential and a sliding 30-day session.
+ * 'web' is a phone browser the pairing page signed in, the others what the phone app says it is. All share every rule
+ * and limit here; only 'web' gets no credential and a sliding 30-day session.
  */
 const platforms = ['android', 'ios', 'web'] as const;
 type Platform = typeof platforms[number];
 const isPlatform = (value: unknown): value is Platform => platforms.includes(value as Platform);
-/** A browser device's session: 30 days, renewed to 30 days when the page opens a day or more later (Auth.extend). */
+/** Renewed when the page opens a day or more later (Auth.extend). */
 export const webLifetime = 30 * 24 * 60 * 60 * 1000;
 
 type Device = { id: string; name: string; platform: Platform; createdAt: number; lastSeenAt: number; origin: string; credential: string };
 type Ticket = { expiresAt: number; origin: string; creator: string };
 
-/** A device name the owner reads in the list: one line of 1–64 characters. */
 function deviceName(value: unknown): string | undefined {
   if (typeof value !== 'string') return;
   const name = value.trim();
@@ -75,9 +74,9 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
 
 export function createDevices({ state, password, auth, primary, ownCertPem, revoked }: {
   state: string; password: string; auth: Auth;
-  /** The primary origin (PF_STATION_ORIGIN) every ticket names, whatever address its page was opened on. */
+  /** The primary origin every ticket names, whatever address its page was opened on. */
   primary: URL;
-  /** Reads the host's own certificate (<state>/host/tls/server.crt) fresh each call; absent when the host has none. */
+  /** Reads the host's own certificate fresh each call; absent when the host has none. */
   ownCertPem?: () => string | undefined;
   /** Ends what a removed device still holds open: its event streams, terminals and Claude logins. */
   revoked: () => void;
@@ -182,7 +181,7 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return { ok: true };
   }
 
-  /** The host's own certificate of a self-signed https station: its pin (base64url of the DER's SHA-256) and fingerprint256, read fresh each call; unreadable → undefined. */
+  /** `pin`: base64url of the DER's SHA-256. Read fresh each call; undefined when unreadable. */
   function ownCert(): { pem: string; pin: string; fingerprint256: string } | undefined {
     if (!ownCertPem) return undefined;
     try {
@@ -193,7 +192,7 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     } catch { return undefined; }
   }
 
-  /** The same certificate ca() answers with, or why it cannot be served; ca.crt hands this body to Safari's profile installer. */
+  /** ca.crt hands this body to Safari's profile installer. */
   function caPem(): string {
     if (!ownCertPem) throw refuse(404, '这台主机没有它自己签发的 HTTPS 证书。', 'no-host-ca');
     const own = ownCert();
@@ -201,13 +200,13 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return own.pem;
   }
 
-  /** GET /api/devices/ca: the host's own certificate, for the phone app to check against the QR code's pin before it pairs. */
+  /** The phone app checks it against the QR code's pin before it pairs. */
   function ca(): { ca: string; fingerprint: string } {
     const pem = caPem();
     return { ca: pem, fingerprint: new X509Certificate(pem).fingerprint256 };
   }
 
-  /** POST /api/devices/pairing's answer: the QR code's url (its pin when the host's own certificate backs it) and expiry. */
+  /** The url carries the pin when the host's own certificate backs it. */
   function pair(principal: Principal, input: { body: Body; token: string }, signal: AbortSignal): {
     url: string; origin: string; expiresAt: number; expiresIn: number; cleartext: boolean; caFingerprint?: string; caMissing?: true;
   } {
@@ -218,9 +217,8 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
     const secret = randomBytes(32).toString('base64url');
     const expiresAt = now + ticketMs;
-    // The primary origin, never the address this page happened to be opened on: every ticket names the one address the
-    // phone is told to reach. An https one outside the tailnet is the host's own certificate's: its pin rides along in
-    // the code; when it cannot be read the answer says so, so the app knows the code carries no pin.
+    // The primary origin, never the address this page happened to be opened on. An https one outside the tailnet has
+    // the host's own certificate: its pin rides along in the code, and when it cannot be read the answer says so.
     const ownCa = primary.protocol === 'https:' && !tailnetHost(primary.hostname);
     const own = ownCa ? ownCert() : undefined;
     tickets.set(sha256(secret).toString('hex'), { expiresAt, origin: primary.origin, creator: sha256(input.token).toString('hex') });
@@ -242,7 +240,6 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
     return { ok: true };
   }
 
-  /** GET /api/web-auth names the device of a device session. */
   function sessionDevice(token: string | undefined): { id: string; name: string } | undefined {
     const id = token === undefined ? undefined : auth.device(token);
     const device = id === undefined ? undefined : devices.get(id);
@@ -250,8 +247,8 @@ export function createDevices({ state, password, auth, primary, ownCertPem, revo
   }
 
   /**
-   * GET /api/web-auth of a browser device's session renews it (webLifetime, sliding; Auth.extend rewrites at most
-   * daily), and that renewal is the device's 最近登录 (a browser never makes a device login).
+   * A browser device's page opening renews its session (Auth.extend rewrites at most daily), and that renewal is the
+   * device's 最近登录: a browser never makes a device login.
    */
   function refresh(token: string | undefined): number | undefined {
     const id = token === undefined ? undefined : auth.device(token);
