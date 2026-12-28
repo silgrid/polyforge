@@ -14,6 +14,7 @@ import { HubProjects, ProjectPage } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
+import { SettingsSlack } from './SettingsSlack.tsx';
 import { Pathlike, RowForm } from '../kit/settings/rows.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, builtinAddress, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
@@ -144,6 +145,8 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
     <TabPanel id="connection" key={`connection:${profile}`}>
       <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'}
         onReached={() => void projects.loadList()} />
+      {writable && tab === 'connection' && <SettingsSlack key={revision} profile={profile}
+        admin={Boolean(props.usersAccess?.data?.cells.find(item => item.profile === profile)?.me?.admin)} />}
     </TabPanel>
     <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} revision={revision} />}</TabPanel>
     <TabPanel id="advanced" key={`advanced:${profile}`}>

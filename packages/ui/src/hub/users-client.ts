@@ -1,7 +1,7 @@
 import { hostJson } from '../kit/host-login.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
 import { displayNameIssue, errorText, userEmailRequired, validUserEmail } from '@polyforge/contract';
-import type { AihubUser, IssuedKey, UserCreate, UsersAccess, UsersCell } from '@polyforge/contract';
+import type { AihubUser, IssuedKey, SlackState, UserCreate, UsersAccess, UsersCell } from '@polyforge/contract';
 import type { UsersAccessRead } from '../kit/settings/types.ts';
 
 const api = '/api/settings/users';
@@ -36,6 +36,14 @@ export async function listMachines(profile: string, signal: AbortSignal) {
 
 export const revokeKey = (profile: string, id: string) => post({ profile, action: 'revoke', id });
 export const setPrimary = (profile: string, machine: string) => post({ profile, action: 'primary', machine });
+
+export async function readSlack(profile: string, signal: AbortSignal): Promise<SlackState> {
+  return await hostJson(`${api}/list?${new URLSearchParams({ profile, view: 'slack' })}`, { signal }) as SlackState;
+}
+export const connectSlack = (profile: string, tokens: { botToken: string; appToken: string }) => post({ profile, action: 'slack-connect', ...tokens });
+export const disconnectSlack = (profile: string) => post({ profile, action: 'slack-disconnect' });
+export const slackCode = async (profile: string) => (await post({ profile, action: 'slack-code' })).code as string;
+export const unbindSlack = (profile: string) => post({ profile, action: 'slack-unbind' });
 
 export async function createUser(input: UserCreate): Promise<AihubUser> {
   return (await post({ action: 'create', ...input })).user as AihubUser;

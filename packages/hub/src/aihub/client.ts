@@ -622,6 +622,22 @@ export class AihubClient {
     return this.#call('GET', '/api/v1/memories/' + p(id) + '?format=content', undefined);
   }
 
+  slackStatus(): Promise<api.SlackStatus> {
+    return this.#typed(api.SlackStatus, 'GET', '/api/v1/slack');
+  }
+  connectSlack(req: api.SlackTokens): Promise<Buffer | null> {
+    return this.#raw('PUT', '/api/v1/slack', new GoTypedBody(api.SlackTokens, req));
+  }
+  disconnectSlack(): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/slack');
+  }
+  slackCode(): Promise<api.SlackCode> {
+    return this.#typed(api.SlackCode, 'POST', '/api/v1/slack/bind');
+  }
+  unbindSlack(): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/slack/bind');
+  }
+
   createUser(req: api.UserCreateRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/users', new GoTypedBody(api.UserCreateRequest, req));
   }

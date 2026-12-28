@@ -21,6 +21,8 @@ const usersText = {
   busy: '此 AIHub 正有一项用户操作进行中，请稍后再试。',
   missing: '用户不存在，请刷新后重试。',
   invalid: '用户信息不符合 AIHub 的要求。',
+  slackNotAdmin: '只有 AIHub 管理员能接上或断开 Slack。',
+  slackUnread: '无法读取 Slack 的状态。',
 } as const;
 
 type Verify = () => void;
@@ -36,7 +38,7 @@ function failure(result: PfRefusal, write: boolean, denied: string = usersText.n
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
     const text = result.code === 'AUTH-403' ? denied : result.code === 'CORE-404' ? usersText.missing
-      : result.code === 'CORE-400' ? usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
+      : result.code === 'CORE-400' ? result.extra?.reason === 'SLACK_TOKEN' ? result.detail : usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
     return rejected(result, text, { write, extra });
   }
   return rejected(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
@@ -56,6 +58,15 @@ function writeInput(value: unknown): UserWrite {
     if (Object.keys(input).length !== 3 || typeof id !== 'string' || !line(id)) throw refusedInput('标识无效。');
     return input.action === 'primary' ? { action: 'primary', profile: input.profile, machine: id }
       : { action: 'revoke', profile: input.profile, id };
+  }
+  if (input.action === 'slack-connect') {
+    const { botToken, appToken } = input;
+    if (Object.keys(input).length !== 4 || typeof botToken !== 'string' || typeof appToken !== 'string') throw refusedInput('请填写两个 Token。');
+    return { action: 'slack-connect', profile: input.profile, botToken, appToken };
+  }
+  if (input.action === 'slack-disconnect' || input.action === 'slack-code' || input.action === 'slack-unbind') {
+    if (Object.keys(input).length !== 2) throw refusedInput('请求字段无效。');
+    return { action: input.action, profile: input.profile };
   }
   if (input.action !== 'create') throw refusedInput('不支持的用户操作。');
   const { displayName, email, kind, role } = input;
@@ -130,12 +141,29 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       machines: own.map(({ id, stale, operator_id, last_heartbeat_at }) => ({ id, stale, operator_id, last_heartbeat_at })) };
   }
 
+  async function slack(profile: string, verify: Verify): Promise<Data> {
+    const result = await settled(pf.hub('slack', { profile, cwd }, ctx => ctx.hub.slackStatus(), { timeoutMs: readTimeoutMs }));
+    verify();
+    if (result instanceof PfRefusal) throw rejected(result, usersText.slackUnread, { write: false, extra: { detail: result.reason() } });
+    return { ...result };
+  }
+
   async function write(input: UserWrite, verify: Verify): Promise<Data> {
     if (writing.has(input.profile)) throw problem(409, usersText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
     try {
       verify();
       const at = { profile: input.profile, cwd };
+      if (input.action === 'slack-connect' || input.action === 'slack-disconnect' || input.action === 'slack-code' || input.action === 'slack-unbind') {
+        const result = await settled(pf.hub(input.action, at, async ({ hub }): Promise<Data> => {
+          if (input.action === 'slack-code') return { ...await hub.slackCode() };
+          if (input.action === 'slack-connect') await hub.connectSlack({ bot_token: input.botToken, app_token: input.appToken });
+          else await (input.action === 'slack-unbind' ? hub.unbindSlack() : hub.disconnectSlack());
+          return {};
+        }, { timeoutMs: writeTimeoutMs }));
+        if (result instanceof PfRefusal) throw failure(result, true, usersText.slackNotAdmin);
+        return { ok: true, ...result };
+      }
       if (input.action === 'primary' || input.action === 'revoke') {
         const options = { timeoutMs: writeTimeoutMs };
         const result = await settled(input.action === 'primary'
@@ -167,6 +195,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       if (input.view == null) return users(profile, input.verify);
       if (input.view === 'keys') return keys(profile, input.verify);
       if (input.view === 'machines') return machines(profile, input.verify);
+      if (input.view === 'slack') return slack(profile, input.verify);
       throw problem(400, '查询参数无效。');
     },
     write: (_p: Principal, input: Change, _signal: AbortSignal) => write(writeInput(input.body), input.verify),

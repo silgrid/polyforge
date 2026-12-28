@@ -59,6 +59,19 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       hub.primary = 'laptop';
       return ok({ primary_machine_id: hub.primary });
     }
+    if (req.path === '/api/v1/slack') {
+      if (req.method === 'GET') return ok({ connected: false, online: false, ...hub.slack, bound: hub.bound === true });
+      if (!admin) return refuse('AUTH-403', 'admin role required');
+      return faulted(req.profile, 'slack', () => {
+        hub.slack = req.method === 'PUT' ? { connected: true, workspace: 'GMI', online: true } : undefined;
+        return ok({ ok: true });
+      });
+    }
+    if (req.path === '/api/v1/slack/bind') {
+      if (req.method === 'POST') return ok({ code: '482913' });
+      hub.bound = false;
+      return ok({ ok: true });
+    }
     if (req.method === 'GET' && req.path === '/api/v1/me') {
       return faulted(req.profile, 'whoami', () => ok({ id: me.id, primary_machine_id: hub.primary, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
     }

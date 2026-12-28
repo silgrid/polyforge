@@ -229,6 +229,7 @@ function createProjectsHub(options = {}, created) {
     if (pathname === '/api/settings/users/list' && method === 'GET') {
       if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
       if (searchParams.get('view') === 'machines') return send(response, machines);
+      if (searchParams.get('view') === 'slack') return send(response, { connected: false, online: false, bound: false, ...cell.slack });
       if (!admin) return send(response, notAdmin, 403);
       if (searchParams.get('view') === 'keys') return send(response, { keys: issued });
       return send(response, { users: users.map(userRow), total: users.length });
@@ -241,11 +242,24 @@ function createProjectsHub(options = {}, created) {
       machines.primary_machine_id = input.machine;
       return send(response, { ok: true });
     }
+    if (input.action === 'slack-code') return send(response, { ok: true, code: '482913' });
+    if (input.action === 'slack-unbind') {
+      cell.slack.bound = false;
+      return send(response, { ok: true });
+    }
     if (!admin) return refuse(response, 403, notAdmin.error, notAdmin);
     if (failure) {
       const { status, ...body } = failure;
       failure = undefined;
       return refuse(response, status, body.error, body);
+    }
+    if (input.action === 'slack-connect') {
+      cell.slack = { ...cell.slack, connected: true, workspace: 'GMI', online: true, reason: undefined };
+      return send(response, { ok: true });
+    }
+    if (input.action === 'slack-disconnect') {
+      delete cell.slack;
+      return send(response, { ok: true });
     }
     if (input.action === 'revoke') {
       const key = issued.find(row => row.id === input.id);
@@ -294,6 +308,7 @@ function createProjectsHub(options = {}, created) {
 
   function mutate(input) {
     if (input.fail) failure = input.fail;
+    if (input.slack) Object.assign(cells.find(cell => cell.profile === input.profile), { slack: input.slack });
     const project = cells.find(cell => cell.profile === input.profile)?.projects.find(item => item.name === input.project);
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);

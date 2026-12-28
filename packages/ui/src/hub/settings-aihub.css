@@ -4,3 +4,4 @@
 .pf-settings-path { overflow-wrap: anywhere; }
 .pf-users-key { overflow-wrap: anywhere; user-select: all; }
 .pf-settings .pf-aihub-trouble { margin: 0 0 12px; }
+.pf-settings .pf-set-card + .pf-aihub-slack { margin-top: 20px; }
