@@ -1,5 +1,5 @@
 import { configFile } from '@polyforge/settings';
-// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, apps/station/src/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
+// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-model.ts, packages/session/src/subagent-settings.ts, apps/station/src/faces/settings.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

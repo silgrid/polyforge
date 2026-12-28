@@ -1,4 +1,4 @@
-// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/host/src/harnesses.ts, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts
+// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/faces/settings.ts, packages/host/src/harnesses.ts, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

@@ -1,4 +1,4 @@
-// carries: packages/host/src/harnesses.ts apps/station/src/station.ts packages/session/src/adapters/*.ts
+// carries: packages/host/src/harnesses.ts apps/station/src/faces/settings.ts packages/session/src/adapters/*.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';

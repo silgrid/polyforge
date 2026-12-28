@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/faces/sessions.ts
 // Run as root and as a user without privileges: `setpriv --reuid=65534 --regid=65534 --clear-groups
 // --inh-caps=+dac_read_search --ambient-caps=+dac_read_search node --test <this file>` (the capability only lets it
 // read this checkout; write checks stay those of the user).

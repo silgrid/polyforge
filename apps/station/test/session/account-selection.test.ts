@@ -1,4 +1,4 @@
-// carries: apps/station/src/station.ts packages/session/src/harness/account/*.ts
+// carries: apps/station/src/station.ts apps/station/src/faces/harness-accounts.ts packages/session/src/harness/account/*.ts
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';

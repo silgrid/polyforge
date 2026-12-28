@@ -1,4 +1,4 @@
-// carries: packages/session/src/claude-background.ts packages/session/src/host.ts apps/station/src/station.ts packages/session/src/tool-projection.ts
+// carries: packages/session/src/claude-background.ts packages/session/src/host.ts apps/station/src/faces/sessions.ts packages/session/src/tool-projection.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';

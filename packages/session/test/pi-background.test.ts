@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-background.ts
+// carries: packages/session/src/pi-background.ts packages/session/src/pi-extensions/common.ts
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

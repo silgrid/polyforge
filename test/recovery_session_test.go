@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/*, packages/execution/src/tools/*, packages/execution/src/station/connect.ts
+// carries: packages/execution/src/guard/*, packages/execution/src/tools/*, packages/execution/src/station/connect.ts, packages/execution/src/station/recover.ts
 
 package test
 

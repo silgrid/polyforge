@@ -1,4 +1,4 @@
-// carries: apps/station/src/station.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
+// carries: apps/station/src/station.ts apps/station/src/maintenance.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
 // A hold that stays set after an error or a cancel puts off every host update until the service restarts.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

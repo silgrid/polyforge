@@ -1,4 +1,4 @@
-// carries: packages/session/src/harness/account/*.ts apps/station/src/station.ts
+// carries: packages/session/src/harness/account/*.ts apps/station/src/station.ts apps/station/src/faces/harness-accounts.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';

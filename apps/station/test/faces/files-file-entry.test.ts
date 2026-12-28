@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/faces/sessions.ts packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
