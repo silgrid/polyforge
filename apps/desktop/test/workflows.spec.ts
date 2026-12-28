@@ -408,7 +408,6 @@ test('search, in-place detail without a model chain, built-in without delete, if
   await expect(steps).not.toContainText('主机默认：');
   await expect(steps).not.toContainText('项目覆盖：');
   await expect(steps).toContainText('file:report.md');
-  // The five short columns stay on one line.
   for (const cell of await steps.locator('tbody tr').first().locator('td.wf-step-short').all()) {
     expect(await cell.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
   }
@@ -524,7 +523,6 @@ test('分析 opens with the latest analysis\'s own choices — all projects, its
   };
   // Every workspace's projects, each once, in the workspaces' order.
   await expect(dialog.getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['polyforge', 'sandbox', 'web']);
-  // Run over all readable projects, the last 30 days, v2: the choices say so, as the result line does.
   await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
   await choices(true, '30', 'v2');
   await page.screenshot({ path: info.outputPath('analysis-choices-1440.png') });
@@ -1186,7 +1184,6 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   await dialog.getByRole('button', { name: '重存' }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => bodies.filter(item => item.path === `/api/lanes/copies/${copy.id}/save`).length).toBe(2);
-  // A new copy is discarded after confirmation.
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
   dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('副本和它的会话会一起移除');

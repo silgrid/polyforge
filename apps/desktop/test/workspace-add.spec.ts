@@ -31,7 +31,7 @@ async function openAdd(page: Page, workspaces?: Record<string, unknown>, extra?:
 async function start(page: Page, workspaces?: Record<string, unknown>, extra?: Record<string, unknown>) {
   await reset(page, workspaces, extra); await signIn(page);
 }
-/** Holds the page's next `method` request to `pathname` until `release`; with `refusal` it answers 409 with that text. */
+/** Held until `release`; with `refusal` the request is answered 409 with that text. */
 async function holdNext(page: Page, method: string, pathname: string, refusal?: string) {
   const gate = Promise.withResolvers<void>(), seen = Promise.withResolvers<void>(); let used = false;
   await page.route(url => url.pathname === pathname, async route => {

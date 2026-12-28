@@ -1,7 +1,6 @@
 // carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/useTicketButler.ts, packages/ui/src/execution/RunView.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RetryButton.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/LivePanels.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
-// The owner answers a ticket in its own butler conversation: a question's buttons and the composer send one formal
-// answer each and nothing to the session; a ticket that waits for nobody gets ordinary messages. A ticket that did not
-// start, or whose butler is down, says why with a 「重试」.
+// An answer to a question is one formal answer and sends nothing to the session; a ticket that waits for nobody gets
+// ordinary messages.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, expectFinger } from './finger-target.ts';

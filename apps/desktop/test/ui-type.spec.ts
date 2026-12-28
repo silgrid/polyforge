@@ -1,10 +1,8 @@
 // carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/screen-density.ts, packages/ui/src/kit/shell-preferences.ts, apps/desktop/src/renderer/**/*.css, apps/desktop/src/renderer/fonts/**
-// The interface type on a 普通屏 (small medium-weight text blurs on a 2K screen at 1x). Every visible text
-// outside the conversation's, in the shell, its side panels, its pages and every 设置 page, is read twice on one page:
-// at device scale 2 (a 高清屏: the design) and 1 (a 普通屏), with 界面字号 at the design's 12 on both. On the 普通屏 a
-// text of 13px or less drawn at 500–650 takes 400, a title (--pf-ui-bold) keeps 500, larger text keeps its weight, and no
-// text is under 11px. No text is over 500 on either: the two weights are the same there, so the 高清屏's reading is taken
-// with the titles set to 700 to tell them apart. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
+// Small medium-weight text blurs on a 普通屏 (a 2K screen at 1x). So there a text of 13 px or less drawn at 500–650 takes
+// 400, a title (--pf-ui-bold) keeps 500, larger text keeps its weight, and no text is under 11 px. Every text outside
+// the conversation is read twice on one page, at device scale 2 and 1, with 界面字号 at the design's 12. No text is over
+// 500 on either, so the 高清屏's reading is taken with the titles set to 700 to tell the two weights apart.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -104,8 +102,8 @@ test('on a 普通屏 small interface text takes the regular weight, its titles 5
   expect(problems).toEqual([]);
 });
 
-// Fonts as pi-web's: the system's UI font first for the interface and the conversation, and code in the
-// bundled Noto Sans Mono, which the page loads from its own assets (it works offline, in the app and in a browser).
+// Code is in the bundled Noto Sans Mono, which the page loads from its own assets: it has to work offline, in the app
+// and in a browser.
 test('the interface and the conversation use the system font first, code the bundled Noto Sans Mono from the page', async ({ page, request }) => {
   const fonts: string[] = [];
   page.on('requestfinished', done => { if (/\.woff2(\?|$)/.test(done.url())) fonts.push(new URL(done.url()).pathname); });
@@ -123,8 +121,7 @@ test('the interface and the conversation use the system font first, code the bun
   for (const path of fonts) expect(path).toMatch(/^\/assets\/noto-sans-mono-latin[\w-]*\.woff2$/);
 });
 
-// Form controls' fixed heights follow 界面字号 too (style.css): on a 普通屏 at its default 13 px the npm registry select is
-// as tall as 「初始化」 beside it, both the design's 30px × 13/12.
+// Form controls' fixed heights follow 界面字号 too (style.css): the design's 30 px × 13/12.
 test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are one height, 30px scaled', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: {} } })).ok()).toBe(true);
   await signIn(page);

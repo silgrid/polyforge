@@ -4,9 +4,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { runningList } from './running-popover.ts';
 
-// SA4: a Pi sub-agent started with `isolation: "worktree"` — its worktree (branch, path, state, what it holds) in the
-// detail drawer and on its card, and 「移除 worktree」 once it ended and kept one. The fixture plays the host's
-// `…/background/<agentId>/worktree` (fixture.mjs).
+// A Pi sub-agent started with `isolation: "worktree"`. The fixture plays the host's `…/background/<agentId>/worktree`
+// (fixture.mjs).
 const key = (n: number) => `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
 const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 详情' });
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
@@ -49,7 +48,7 @@ test('the drawer of an isolated sub-agent shows its worktree; once it ended and 
   await expect(panel.locator('dd')).toHaveText([branch, path, '子 Agent 正在其中工作', '无改动']);
   await expect(panel.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
 
-  // It ends with changes: the host keeps the worktree; the drawer reads it again.
+  // It ends with changes, so the host keeps the worktree; the drawer reads it again.
   await seed(request, { task: { ...task, status: 'completed', steerable: undefined, worktree: { path, branch, state: 'kept' } },
     worktree: { agentId, path, branch, base, state: 'kept', changes } });
   await expect(panel.locator('dd')).toHaveText([branch, path, '已保留（有改动）', '2 个文件 +12 −3，未跟踪文件 1 个，分支上 1 个提交']);
@@ -95,8 +94,7 @@ test('a background isolated Agent card shows the worktree when opened; a removal
   await expect(panel.getByRole('button', { name: '移除 worktree' })).toBeVisible();
 });
 
-// Owner 12-02: deleting a session whose sub-agents kept worktrees lists them (branch and path) in the confirmation and
-// offers 「同时移除这 N 个子代理工作树」, unchecked; checked, the delete asks the host to remove them first.
+// The offer is unchecked; checked, the delete asks the host to remove the worktrees first.
 test('deleting a session lists its kept worktrees and removes them only when asked', async ({ page, request }) => {
   const second = { agentId: '8b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e', path: '/workspace/.polyforge-worktrees/app-8b2c3d4e', branch: 'polyforge/agent-8b2c3d4e' };
   const seedKept = async (refusal?: string) => {
@@ -132,7 +130,7 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   confirm = await openDelete();
   await confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' }).check();
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
-  // The refusal stays in the dialog (dev.30 CU8 (c)): its choice is still there to change, and the key works again.
+  // The refusal stays in the dialog: its choice is still there to change, and the key works again.
   await expect(confirm.getByRole('alert')).toContainText(`会话未删除：没有移除 worktree：${refusal}`);
   await expect(confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' })).toBeChecked();
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeEnabled();
@@ -141,7 +139,6 @@ test('deleting a session lists its kept worktrees and removes them only when ask
   await confirm.getByRole('button', { name: '取消', exact: true }).click();
   await expect(rail.getByRole('button', { name: 'Pi 历史 Pi', exact: true })).toBeVisible();
 
-  // Checked: both go with the session.
   await seedKept();
   confirm = await openDelete();
   await confirm.getByRole('checkbox', { name: '同时移除这 2 个子代理工作树' }).check();

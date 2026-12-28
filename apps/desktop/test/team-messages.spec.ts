@@ -17,7 +17,8 @@ const groupsEndpoint = '/api/team-groups';
 const imagesEndpoint = '/api/team-message-images';
 const zhouId = 'team/zhou #1';
 const owner = 'target-me';
-// The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public too.
+// The App's sessions run in /fixture/work: that workspace maps two Cells. A test may add `other`, which maps public
+// too.
 const home = '/fixture/work';
 const other = '/fixture/other';
 const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
@@ -109,7 +110,7 @@ function round(id: string, from: AgentParty, to: AgentParty, state: AgentRound['
   const rows = letters.map(([writer, text, time], n) => ({ id: `${id}-${n + 1}`, from: writer, text, at: time }));
   return { id, title: rows[0]!.text.split('\n')[0]!, from, to, state, lastId: rows.at(-1)!.id, lastAt: rows.at(-1)!.at, letters: rows, ...extra };
 }
-/** The four groups of the design's sample page, Pi 历史 and Claude 历史 being sessions of this host. */
+/** The four groups of agents' rounds, Pi 历史 and Claude 历史 being sessions of this host. */
 function sampleRounds(): Round[] {
   const main = named('Pi 历史', 'seed-pi'), docs = named('Claude 历史', 'seed-claude'), zhang = theirs('张三', '登录改造'), li = theirs('李四', '环境');
   const day = (n: number, time = '10:00') => new Date(Date.parse(at(time)) - n * 86_400_000).toISOString();
@@ -410,14 +411,13 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
   await expect(thread(page).getByRole('listitem').locator('.team-messages-meta strong')).toHaveText(['周遥']);
   await expect(reply(page, '首期评审组')).toBeVisible();
-  // Only its creator deletes a group.
   await expect(thread(page).getByRole('button', { name: '删群', exact: true })).toHaveCount(0);
   await expect(toggle(page).getByTitle('1 条未读', { exact: true })).toHaveCount(0);
 
   await openRow(page, '何澄');
   // New unread messages arrive upstream: the count shown is the workstation's, not a local estimate.
   index.find(item => item.id === zhouId)!.unread = 3;
-  // An icon: its tooltip says 「刷新」, the whole its accessible name (UI-COPY R2).
+  // The tooltip says 「刷新」, the accessible name the whole.
   await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toHaveAttribute('title', '刷新');
   await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
@@ -555,7 +555,7 @@ test('late history and send results stay with their conversation and connection'
   await reply(page, '陈嘉').fill('旧连接在途消息');
   await thread(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(posts).toHaveLength(2);
-  // Signing out is on Settings → 主机 (the station menu lists workstations only).
+  // Signing out is on Settings → 主机; the station menu lists workstations only.
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '此主机');
@@ -612,7 +612,7 @@ test('unavailable and empty responses show distinct states', async ({ page }) =>
 
 const groupList = (page: Page) => panel(page).getByRole('region', { name: '群聊', exact: true });
 
-// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+// The design's values go through ./screens.ts: a 普通屏 shows them at 13/12.
 test.describe(`on a ${screens[0].name}`, () => {
   const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
@@ -622,8 +622,8 @@ test.describe(`on a ${screens[0].name}`, () => {
     await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '建群' });
     const create = dialog.getByRole('button', { name: '建群', exact: true });
-    // Mounted inside the 13px side panel, the dialog keeps ui/Dialog's look: 14px base, a 14px title and the 12px band
-    // padding, not the panel's 13px text or its --shell-tabs-height head.
+    // Mounted inside the 13 px side panel, the dialog keeps ui/Dialog's look: 14 px base, a 14 px title and the 12 px
+    // band padding, not the panel's 13 px text or its --shell-tabs-height head.
     await expect(dialog).toHaveCSS('font-size', fontSize(screen, 14));
     const head = dialog.locator('.desktop-dialog-head');
     await expect(head.getByRole('heading', { name: '建群', exact: true })).toHaveCSS('font-size', fontSize(screen, 14));
@@ -766,7 +766,7 @@ test('two workspaces on one AIHub list it once, without a workspace name; one ap
   await reply(page, '周遥').fill('多一个工作空间前的草稿');
   // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
   workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }, { profile: 'third', projects: ['x'] }] });
-  // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
+  // The list rereads by a wheel pulled past its top.
   const list = page.getByLabel('会话列表', { exact: true });
   await list.evaluate(el => { el.scrollTop = 0; });
   await list.hover();
@@ -906,8 +906,8 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
   expect(posts()).toEqual([]);
 });
 
-// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; on a
-// phone (390, 360 px) and in the narrowest and the widest panel too, nothing running past the panel.
+// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; nothing runs past the
+// panel at a phone's width or in the narrowest and the widest panel.
 for (const [name, width, panelWidth] of [['desktop', 1440], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
   ['390', 390], ['360', 360]] as const) {
   test(`the head is one row and stays put when the tab changes (${name})`, async ({ page }, testInfo) => {
@@ -1055,7 +1055,7 @@ test.describe('on a phone', () => {
   });
 });
 
-/** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
+/** As the browser reports it. */
 async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   await page.evaluate(value => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value });
@@ -1064,7 +1064,7 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   }, state);
 }
 
-// CU10: a hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
+// A hidden page polls nothing; shown again, it reads at once instead of waiting for the next 15 s.
 test('a hidden page does not read the inbox; shown again, it reads at once', async ({ page }) => {
   await page.clock.install();
   await page.reload();
@@ -1239,15 +1239,14 @@ test('group members: an AIHub too old to take one out says so, and the list stay
   await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveCount(3);
 });
 
-// ---- 「@AI」 --------------------------------------------------------------------
+// 「@AI」
 
-/** The host tells the page that a draft changed. */
 async function changed(page: Page, change: () => void) {
   change();
   replies.sort((a, b) => b.changedAt.localeCompare(a.changedAt));
   expect((await page.request.post(`${origin}/__fixture/publish`, { data: { topic: 'drafts', kind: 'draft.changed' } })).ok()).toBe(true);
 }
-/** A session hands its text in (`pf msg draft`). */
+/** A session hands its text in with `pf msg draft`. */
 const writes = (page: Page, text: string, draft = replies[0]!) =>
   changed(page, () => { Object.assign(draft, { state: 'written', text, changedAt: new Date().toISOString() }); });
 async function openChat(page: Page, name = '周遥') {
@@ -1859,7 +1858,6 @@ for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
       range.selectNodeContents(item);
       return [item.textContent, new Set([...range.getClientRects()].map(line => Math.round(line.top))).size];
     }))).toEqual([['联系人', 1], ['单聊', 1], ['项目', 1], ['群聊', 1], ['建群', 1]]);
-    // The panel's two pages under Agent stay as they are.
     await agentTab(page).click();
     expect((await agentList(page).boundingBox())!.width).toBeGreaterThan(width - 4);
   });
@@ -1922,7 +1920,7 @@ async function openAgent(page: Page, sample = sampleRounds()) {
   await expect(agentList(page).getByRole('heading').first()).toBeVisible();
 }
 const texts = (target: ReturnType<Page['locator']>) => target.evaluateAll(nodes => nodes.map(node => node.textContent));
-/** A session's message box; the pane it opens in is the page's only one. */
+/** The pane the session opens in is the page's only one. */
 const messageBox = (page: Page) => selectedPane(page).getByRole('textbox', { name: '消息', exact: true });
 
 test('agent index: the four groups in order with their counts, who wrote whom and how each stands, the latest first', async ({ page }) => {
@@ -2049,7 +2047,7 @@ test('agent index: a deleted session is named, its letters go along to a new ses
   await expect(messageBox(page)).toBeFocused();
 });
 
-/** Gives the open round to a session of this host. */
+/** To a session of this host. */
 async function giveTo(page: Page, name: RegExp, button = '选会话处理') {
   const pressed = openRound(page).getByRole('button', { name: button, exact: true }), chooser = page.getByRole('dialog', { name: '用哪个会话处理？', exact: true });
   await pressed.click();
@@ -2210,7 +2208,6 @@ test('agent index: the open round follows what happens to it while its groups ar
   await refresh();
   await expect(parties).toHaveText('张三的「登录改造」 → Pi 历史办完了');
   await expect(openRound(page).getByRole('button', { name: '还没完', exact: true })).toBeVisible();
-  // Marked here it says so too.
   await roundRow(page, '先做第 1、3 块').click();
   await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
   await expect(parties).toHaveText('Pi 历史 → #640 的票管家办完了');
@@ -2465,7 +2462,7 @@ for (const kind of ['chat', 'letter'] as const) {
   });
 }
 
-/** Opens a chat, or a round of letters, of these texts; its bubbles. */
+/** Opens a chat, or a round of letters, of these texts; returns its bubbles. */
 async function openTexts(page: Page, kind: 'chat' | 'letter', texts: string[]) {
   threads.set(zhouId, texts.map((text, n) => message(`text-${n}`, text, `09:${10 + n}`)));
   rounds = [round('msg-texts', named('Pi 历史', 'seed-pi'), butler640, 'answered', texts.map((text, n) => [butler640, text, at(`09:${10 + n}`)]))];
@@ -2657,7 +2654,10 @@ const waitingNames = (page: Page) => waiting(page).locator('.attachment-list-nam
 /** What the picker says: why no image can be added, that one is read, or what went wrong. */
 const pickerNote = (page: Page) => thread(page).locator('.team-messages-picker-note');
 type File = { name: string; bytes: Buffer; type?: string };
-/** Ctrl+V with files on the clipboard, and words beside them if `text` says so; whether the box is left to paste the words. */
+/**
+ * Ctrl+V with files on the clipboard, and words beside them if `text` says so. Returns whether the box is left to paste
+ * the words.
+ */
 const paste = (box: Locator, file: File, text?: string) => box.evaluate((element, { name, type, base64, text }) => {
   const clipboardData = new DataTransfer();
   clipboardData.items.add(new File([Uint8Array.from(atob(base64), char => char.charCodeAt(0))], name, { type }));

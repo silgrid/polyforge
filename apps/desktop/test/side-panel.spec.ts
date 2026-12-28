@@ -28,7 +28,7 @@ test.beforeEach(async ({ page, request }) => {
 
 test('the session tab bar and every side panel header share one 32px height', async ({ page }) => {
   await signIn(page);
-  // The toolbar row is 42px (dev.23: 44 → 42, app-shell.css --shell-toolbar-height).
+  // 42 px is app-shell.css --shell-toolbar-height.
   expect(await height(page, '.shell-topbar')).toBe(42);
   expect(await height(page, '.pane-tabbar')).toBe(32);
   for (const which of ['jobs', 'files', 'messages', 'shell'] as const) {

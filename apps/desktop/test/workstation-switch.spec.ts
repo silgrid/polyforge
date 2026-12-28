@@ -35,7 +35,7 @@ async function fakeApp(page: Page, fake: Fake) {
     win.__fakeResults = {};
     const result = (name: string, fallback: unknown) => (win.__fakeResults as Record<string, unknown>)[name] ?? fallback;
     const record = (name: string, ...args: unknown[]) => { calls.push([name, ...args]); };
-    // The add dialog's 测试 and 添加 carry an `attempt` (abandoned when it closes): recorded on its own, the input without it.
+    // 测试 and 添加 carry an `attempt`, abandoned when the dialog closes: recorded on its own, the input without it.
     const withAttempt = (name: string, input: unknown) => {
       const { attempt, ...rest } = (input ?? {}) as { attempt?: unknown };
       record(name, rest);
@@ -71,7 +71,7 @@ async function fakeApp(page: Page, fake: Fake) {
   }, { rows: fake.rows, key: generatedKey });
 }
 
-/** The page's host login already in the context, as the Mac app leaves it before it shows a host. */
+/** The page's host login is already in the context, as the Mac app leaves it before it shows a host. */
 async function openSignedIn(page: Page, fake?: Fake) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   if (fake) await fakeApp(page, fake);
@@ -85,7 +85,6 @@ async function openHostSettings(page: Page, name = '此主机') {
   await goToSettings(page, name);
 }
 
-/** 「管理…」 (⋯) at the end of a host's row in the top bar's menu: 设置 shows that host. */
 async function manageHost(page: Page, name: string) {
   if (await settings(page).count()) await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await summary(page).click();
@@ -99,7 +98,6 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await openSignedIn(page, { rows: [localRow(), office, lab] });
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 本机');
   await summary(page).click();
-  // Each row ends in 「管理…」 (⋯): that host's page in 设置.
   await expect(options(page).getByRole('button')).toHaveText([/^本机这台设备/, '', /^办公室 Linuxhttps:\/\/office\.example\.com:8443$/, '',
     /^实验室http:\/\/lab\.example\.com:30141离线$/, '', '添加远程主机']);
   await expect(options(page).getByRole('button', { name: /^管理 / })).toHaveText(['', '', '']);
@@ -110,7 +108,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('host-menu-dark.png') });
   await page.emulateMedia({ colorScheme: 'light' });
-  // Esc closes it and leaves focus on the summary; the keyboard reopens it and picks a host.
+  // The keyboard reopens it and picks a host.
   await page.keyboard.press('Escape');
   await expect(options(page)).toBeHidden();
   await expect(summary(page)).toBeFocused();
@@ -132,8 +130,7 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(summary(page)).toBeFocused();
   await expect(settings(page)).toHaveCount(0);
 
-  // A refused key opens that host's page in 设置 › 主机 › 此主机 (there is no page of saved hosts) with the caret in
-  // its key field, which keeps the saved key until replaced.
+  // A refused key opens that host's page with the caret in its key field, which keeps the saved key until replaced.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
@@ -182,7 +179,7 @@ for (const [localPhase, mark, button, action] of [['absent', '未安装', '安�
     await page.screenshot({ path: info.outputPath(`local-${localPhase}-page.png`) });
     await detail.getByRole('button', { name: button, exact: true }).click();
     await expect.poll(() => named(page, 'localAction')).toEqual([[action]]);
-    // Back on this page once the host runs: the pushed list turns the button into 「打开主机」, which opens it.
+    // Once the host runs, the pushed list turns the button into 「打开主机」.
     await page.evaluate(rows => (window as unknown as { __setRows(rows: unknown): void }).__setRows(rows),
       [{ ...local, status: 'online', localPhase: 'running' }, remote]);
     await expect(detail.getByRole('heading', { name: /^本机/, level: 2 })).toHaveText('本机在线');
@@ -330,7 +327,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await detail.getByRole('button', { name: '打开主机' }).click();
   await expect.poll(() => named(page, 'open')).toEqual([[lab.id]]);
 
-  // The name: a taken one is refused in red and saves nothing; Esc puts the saved name back; Enter saves.
+  // A taken name is refused in red and saves nothing.
   const name = detail.getByLabel('名称', { exact: true });
   await expect(name).toHaveValue('实验室');
   await name.fill('办公室 Linux');
@@ -345,7 +342,8 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect.poll(() => named(page, 'update')).toEqual([[lab.id, { name: '实验室 B' }]]);
   await expect(name).toHaveValue('实验室 B');
 
-  // The address and key are one group: plain HTTP is warned about, a taken address is refused, × or focus leaving drops the change.
+  // The address and key are one group: plain HTTP is warned about, a taken address is refused, × or focus leaving drops
+  // the change.
   const link = detail.getByRole('group', { name: '地址与主机密钥' });
   const address = link.getByLabel('地址', { exact: true });
   const key = link.getByLabel('主机密钥', { exact: true });
@@ -402,7 +400,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await key.press('Escape');
   await expect(key).toHaveValue('');
   await setResults(page, {});
-  // 「从这台 Mac 移除」 sits alone in the page's 危险操作, a small secondary button, and asks first (K3).
+  // A small secondary button alone in the page's 危险操作; it asks first.
   const danger = detail.getByRole('region', { name: '危险操作' });
   await expect(danger.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveAttribute('data-kind', 'secondary');
   await danger.getByRole('button', { name: '从这台 Mac 移除', exact: true }).click();
@@ -412,7 +410,6 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(toastBox(page)).toHaveText('已移除 实验室。');
   expect(await named(page, 'remove')).toEqual([[lab.id]]);
-  // Removed, the page is 此主机 again.
   await expect(detail.getByRole('heading', { name: /^实验室/, level: 2 })).toHaveCount(0);
   await expectSettingsPage(page, '此主机');
   // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
@@ -476,7 +473,7 @@ test('without the bridge a browser keeps its own host and password sign-in @host
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出此浏览器' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);
-  // A browser saves no host record (the host's own page and its login cookie): nothing to remove, 「退出此浏览器」 instead.
+  // A browser saves no host record, only the host's login cookie: nothing to remove, 「退出此浏览器」 instead.
   await expect(settings(page).getByRole('button', { name: /移除/ })).toHaveCount(0);
 });
 
@@ -502,7 +499,7 @@ test('the Mac app menu\'s 「设置…」 (⌘,) opens 设置 on the page shown 
   await expect(settings(page)).toHaveCount(0);
   await page.evaluate(() => (window as unknown as { chooseSettings(): void }).chooseSettings());
   await expect(settings(page)).toBeVisible();
-  // On the page shown last (S17): 对外访问, then closed and chosen again.
+  // On the page shown last: 对外访问, then closed and chosen again.
   await goToSettings(page, '对外访问');
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);
@@ -510,8 +507,7 @@ test('the Mac app menu\'s 「设置…」 (⌘,) opens 设置 on the page shown 
   await expectSettingsPage(page, '对外访问');
 });
 
-// A saved host named by its tailnet address: the button and every row show its first label, the rows' address without
-// the tailnet suffix, as on a phone.
+// A saved host's tailnet address shows only its first label in the button and every row, as on a phone.
 test('a host saved under a tailnet name shows its short name in the button and the list, never the tailnet suffix', async ({ page }) => {
   const tailnetHost: Row = { id: 'r-1234123412341234', local: false, name: 'devbox.tail0000.ts.net',
     origin: 'https://devbox.tail0000.ts.net:8443', current: false, status: 'online' };
