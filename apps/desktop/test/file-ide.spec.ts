@@ -4,29 +4,26 @@
 // panel grows to 60% of the viewport while the conversations keep 340px. The page's 「在文件浏览器里打开」 entry
 // (open-in-files.ts) opens a file, unfolds the tree to it and marks a line. Real file
 // routes over real files (packages/files/src/files.ts); screenshots go to PF_FILEIDE_SHOTS when it is set.
-import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles } from '@polyforge/files';
-import { download as transfer } from '../../station/src/faces/files.ts';
-import { pageFailure } from '../../station/src/faces/http.ts';
-import { HttpError } from '../../station/src/http.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '@polyforge/ui/kit/browser';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { fileHost } from './file-host-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILEIDE_SHOTS;
-const cookie = 'pi_web_session=fixture.token';
-let server: Server;
-let origin: string;
-let root: string;
-let work: string;
+/** The page with the probe that puts the 「在文件浏览器里打开」 entry on the window. */
+const host = fileHost({ async assets(info) {
+  const assets = join(info.project.outputDir, 'file-ide-fixture', 'assets');
+  const probe = resolve('test/open-in-files-probe.tsx');
+  await build({ configFile: false, root: resolve('src/renderer'), base: './', logLevel: 'warn', build: { outDir: assets, emptyOutDir: true },
+    plugins: [react(), { name: 'open-in-files-probe', enforce: 'pre',
+      resolveId: (id, importer) => id === '@polyforge/ui/kit/browser' && importer?.endsWith('/App.tsx') ? probe : undefined }] });
+  return assets;
+} });
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
 const tree = (page: Page) => explorer(page).getByRole('navigation', { name: '项目文件树', exact: true });
@@ -41,11 +38,6 @@ const width = async (page: Page, selector: string) => (await page.locator(select
 const openInFiles = (page: Page, request: OpenInFilesRequest) => page.evaluate(value =>
   (window as unknown as { __openInFiles: (request: OpenInFilesRequest) => Promise<OpenInFilesResult> }).__openInFiles(value), request);
 
-function json(response: ServerResponse, body: unknown, status = 200) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(body));
-}
-
 async function shoot(page: Page, name: string) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
@@ -53,16 +45,10 @@ async function shoot(page: Page, name: string) {
 }
 
 /** A dragged right panel width saved on the host before the page loads (client-state `rightSidebarWidth`). */
-async function savedPanelWidth(page: Page, width: number) {
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { clientState: { rightSidebarWidth: width } } })).ok()).toBe(true);
-}
+const savedPanelWidth = (page: Page, width: number) => host.reset(page, { clientState: { rightSidebarWidth: width } });
 
-async function signIn(page: Page, { phone = false } = {}) {
-  await page.goto(origin);
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+async function openPanel(page: Page, { phone = false } = {}) {
+  await signIn(page, host);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-pi');
@@ -82,74 +68,20 @@ async function widestPanel(page: Page) {
 const code = Array.from({ length: 120 }, (_, index) => `export const value${index + 1} = ${index + 1};`).join('\n');
 
 test.use({ viewport: { width: 1440, height: 900 } });
-test.beforeAll(async ({}, info) => {
-  test.setTimeout(180_000);
-  const assets = join(info.project.outputDir, 'file-ide-fixture', 'assets');
-  const probe = resolve('test/open-in-files-probe.tsx');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', logLevel: 'warn', build: { outDir: assets, emptyOutDir: true },
-    plugins: [react(), { name: 'open-in-files-probe', enforce: 'pre',
-      resolveId: (id, importer) => id === '@polyforge/ui/kit/browser' && importer?.endsWith('/App.tsx') ? probe : undefined }] });
-  server = createFixture({ assets });
-  const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  server.removeListener('request', fallback);
-  server.on('request', async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', origin);
-    const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download)$/.exec(url.pathname);
-    try {
-      if (files) {
-        // As station.ts: no-store on every answer (a cached one-byte read would skip the host).
-        res.setHeader('cache-control', 'no-store');
-        const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
-        verify();
-        if (files[1] === 'file-download') {
-          await transfer({ req, res, url, verify, principal: { kind: 'user' } }, root, work);
-        } else {
-          json(res, await readSessionFiles(root, work, url.search, files[1] as 'files' | 'file-preview' | 'file-image'));
-        }
-        return;
-      }
-      fallback.call(server, req, res);
-    } catch (error) {
-      if (res.headersSent) { res.destroy(); return; }
-      const { status, value } = pageFailure(error);
-      json(res, value, status);
-    }
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `http://127.0.0.1:${address.port}`;
-});
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
-
 test.beforeEach(async ({ page }) => {
-  root = mkdtempSync(join(tmpdir(), 'pf-file-ide-'));
-  work = join(root, 'work');
-  mkdirSync(join(work, 'src', 'app'), { recursive: true });
-  mkdirSync(join(work, 'docs'), { recursive: true });
-  writeFileSync(join(work, 'src', 'app', 'main.ts'), `${code}\n`);
-  writeFileSync(join(work, 'src', 'app', 'util.ts'), 'export const util = 1;\n');
-  writeFileSync(join(work, 'docs', 'guide.md'), '# 指南\n\n第一段。\n\n## 第二节\n\n第二段。\n');
-  writeFileSync(join(work, 'notes.txt'), Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n'));
+  host.put('src/app/main.ts', `${code}\n`);
+  host.put('src/app/util.ts', 'export const util = 1;\n');
+  host.put('docs/guide.md', '# 指南\n\n第一段。\n\n## 第二节\n\n第二段。\n');
+  host.put('notes.txt', Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 行笔记`).join('\n'));
   // Read-only text (FILEEDIT: mixed line breaks are not edited), shown and marked as plain text.
-  writeFileSync(join(work, 'mixed.log'), `第 1 行日志\r\n${Array.from({ length: 79 }, (_, index) => `第 ${index + 2} 行日志`).join('\n')}`);
-  writeFileSync(join(work, 'README.md'), '# 说明\n');
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  host.put('mixed.log', `第 1 行日志\r\n${Array.from({ length: 79 }, (_, index) => `第 ${index + 2} 行日志`).join('\n')}`);
+  host.put('README.md', '# 说明\n');
+  await host.reset(page);
 });
-
-test.afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 test('the files panel opens in two columns at 1280 without a drag (owner 12-04)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await signIn(page);
+  await openPanel(page);
   // The default right panel: 36% of the viewport, at least 560px, within its maximum (file-ide-layout.test.ts has the other widths).
   expect(await width(page, '.shell-panel-slot')).toBe(560);
   expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
@@ -163,7 +95,7 @@ test('the files panel opens in two columns at 1280 without a drag (owner 12-04)'
 
 test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });
-  await signIn(page);
+  await openPanel(page);
   // 1024 − 184 − 5 − 340 = 495: below the split's 520px.
   expect(await width(page, '.shell-panel-slot')).toBe(495);
   await expect(tab(page, 'work')).toBeVisible();
@@ -171,16 +103,8 @@ test('at 1024 the default panel is one column, as a dragged narrow width is', as
   await shoot(page, 'after-1024-default');
 });
 
-test('a saved panel width comes before the default: 389px at 1440 stays one column', async ({ page }) => {
-  await savedPanelWidth(page, 389);
-  await signIn(page);
-  expect(await width(page, '.shell-panel-slot')).toBe(389);
-  await expect(tab(page, 'work')).toBeVisible();
-  await expect(treeHandle(page)).toHaveCount(0);
-});
-
 test('a wide panel shows the tree beside the open file; a tree click opens its tab and marks its row', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   await widestPanel(page);
   // 60% of 1440, the center keeping more than 340px.
   expect(await width(page, '.shell-panel-slot')).toBe(864);
@@ -218,7 +142,7 @@ test('a wide panel shows the tree beside the open file; a tree click opens its t
 });
 
 test('the divider drags the tree within its bounds; the tree hides and comes back; both outlive a reload', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   await widestPanel(page);
   const section = '.file-ide-tree';
   // 30% of the 864px panel.
@@ -246,7 +170,7 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
   expect(await width(page, '.file-ide-main')).toBeGreaterThanOrEqual(860);
   await shoot(page, 'after-1440-tree-hidden');
   await expect.poll(async () => {
-    const { state } = await (await page.request.get(`${origin}/api/client-state`)).json();
+    const { state } = await (await page.request.get(`${host.origin}/api/client-state`)).json();
     return [state.fileTreeWidth, state.fileTreeHidden];
   }).toEqual([176, true]);
 
@@ -261,7 +185,9 @@ test('the divider drags the tree within its bounds; the tree hides and comes bac
 
 test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 without squeezing the center', async ({ page }) => {
   await savedPanelWidth(page, 389);
-  await signIn(page);
+  await openPanel(page);
+  // The saved width comes before the default.
+  expect(await width(page, '.shell-panel-slot')).toBe(389);
   // One column at a dragged 389px: opening a file shows it instead of the tree.
   await row(page, 'README.md').click();
   await expect(tab(page, 'README.md')).toHaveAttribute('aria-selected', 'true');
@@ -291,7 +217,7 @@ test('a narrow panel keeps one column; the widest panel splits at 1280 and 2560 
 });
 
 test('the entry opens a file, unfolds the tree to it, shows its tab and marks the line', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   await widestPanel(page);
   await filesTool(page).click();
   await expect(explorer(page)).toBeHidden();
@@ -346,7 +272,7 @@ test('the entry opens a file, unfolds the tree to it, shows its tab and marks th
 
 test('in one column the entry shows the file tab; the tree is already unfolded to it', async ({ page }) => {
   await savedPanelWidth(page, 389);
-  await signIn(page);
+  await openPanel(page);
   expect(await openInFiles(page, { sessionId: 'seed-pi', path: 'src/app/main.ts', line: 100 })).toEqual({ ok: true, kind: 'file', path: 'src/app/main.ts' });
   await expect(tab(page, 'main.ts')).toHaveAttribute('aria-selected', 'true');
   await expect(tab(page, 'main.ts')).toBeFocused();
@@ -359,7 +285,7 @@ test('in one column the entry shows the file tab; the tree is already unfolded t
 
 test('the entry selects the pane that shows the session: the files panel follows the selected pane', async ({ page }) => {
   await savedPanelWidth(page, 389);
-  await signIn(page);
+  await openPanel(page);
   const selected = page.locator('.conversation-pane[data-selected="true"]');
   await selected.locator('summary[aria-label="窗格布局"]').click();
   await selected.getByRole('button', { name: '左右分屏', exact: true }).click();
@@ -374,7 +300,7 @@ test('the entry selects the pane that shows the session: the files panel follows
 });
 
 test('a collapsed wide panel reopens beside the tree as it was', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   await widestPanel(page);
   await row(page, 'README.md').click();
   await filesTool(page).click();
@@ -392,7 +318,7 @@ test.describe('phone 390', () => {
   // A phone's files page (M-FILES, mobile-files.spec.ts): no tabs, one level at a time.
   test('a phone keeps one column, one level at a time; the entry opens the panel on the file', async ({ page }) => {
     const heading = (name: string) => explorer(page).getByRole('heading', { name, level: 2, exact: true });
-    await signIn(page, { phone: true });
+    await openPanel(page, { phone: true });
     await expect(heading('work')).toBeVisible();
     await expect(tabs(page)).toHaveCount(0);
     await expect(treeHandle(page)).toHaveCount(0);

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/settings-health.css, apps/desktop/src/renderer/settings/nav.tsx (its injections)
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 // 设置 › 主机 › 健康检查 on a phone, once per phone width: the page sits in 主机's list after 此主机, opens a level deeper
 // under ←, and 开始检查 (in the head) lists 需要处理 and 提醒, each with a page to go to (no blocks, no 原文, no command
@@ -24,11 +25,7 @@ const report = { checks: [
 
 async function openSettings(page: Page) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '设置', exact: true }).click();
 }

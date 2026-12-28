@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { button as finger, expectFinger, missed } from './finger-target.ts';
+import { signIn } from './page-fixture.ts';
 import { settingsPage } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
@@ -15,18 +16,6 @@ const topJobs = (page: Page) => page.getByRole('group', { name: '工作区工具
 const jobsPanel = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 const tool = (page: Page, name: string) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name, exact: true });
 const project = (page: Page, dir: string) => rail(page).getByTitle(dir, { exact: true });
-
-/**
- * Signs in the way a host's page does: only the host password. `restored` expects the panes saved by an earlier visit
- * instead of the empty first pane. A reload needs no sign-in: the browser login resumes.
- */
-async function signIn(page: Page, restored = false) {
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  if (restored) await expect(page.getByRole('heading', { name: '连接主机' })).toHaveCount(0);
-  else await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 async function split(page: Page) {
   await selected(page).locator('summary[aria-label="窗格布局"]').click();
@@ -47,9 +36,8 @@ async function trace(page: Page) {
 }
 
 test.use({ viewport: { width: 1440, height: 980 } });
-test.beforeEach(async ({ page, request }) => {
+test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack' } })).ok()).toBe(true);
-  await page.goto('/');
 });
 
 test('work-item navigation opens a full-width central page and the toolbar controls the running panel independently', async ({ page }) => {
@@ -491,8 +479,7 @@ test('the UI font size scales the interface text but not the conversation, and e
     const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 980 }, deviceScaleFactor });
     try {
       const next = await context.newPage();
-      await next.goto('/');
-      await signIn(next, true);
+      await signIn(next, { ready: false });
       await expect.poll(() => type(title(next))).toBe(expected);
       await expect.poll(() => type(body(next))).toBe('14px 400');
     } finally {
@@ -535,7 +522,7 @@ test('a fresh browser profile gets the preferences, panels and panes back from t
     const shell = next.locator('.app-shell');
     const root = next.locator('html');
     await expect(root).toHaveAttribute('data-theme', 'light');
-    await signIn(next, true);
+    await signIn(next, { ready: false });
     await expect(root).toHaveAttribute('data-theme', 'dark');
     await expect(shell).not.toHaveAttribute('data-theme');
     await expect(shell).toHaveAttribute('data-compact', 'true');
@@ -1247,6 +1234,7 @@ test('已注销的工作空间 sits at the foot of the session list and folds as
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
+  await page.goto('/');
   // Not connected: the name alone, no version, nothing to open.
   await expect(brand).toHaveText('Polyforge');
   await expect(brand.locator('small, button, summary, a, [tabindex]')).toHaveCount(0);
@@ -1286,6 +1274,7 @@ test('the brand shows the app icon beside the name, centred on it, signed out an
   await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
   await expectBrandMark(brand);
   await signIn(page);
   await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
@@ -1301,7 +1290,6 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('the sidebar takes the design\'s type: 550 links, regular session rows, 12px/700 section titles, a plain count and 11px time lines', async ({ page, request }) => {
     expect((await request.post('/__fixture/reset', { data: { sessions: [{ id: 'general-1', name: '根目录闲聊', cwd: '/fixture' }] } })).ok()).toBe(true);
-    await page.goto('/');
     await signIn(page);
     const type = (locator: Locator) => locator.evaluate(node => {
       const style = getComputedStyle(node);
@@ -1339,7 +1327,6 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
 // 700 px, mobile-shell.ts onPhone): the session tab bar, the theme menu and the drawer's workspace ⋯ stay.
 test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the theme menu and the workspace ⋯', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
   await signIn(page);
   await expect(page.locator('.app-shell')).not.toHaveAttribute('data-phone');
   await expect(page.getByRole('button', { name: /^主题：/ })).toBeVisible();

@@ -5,6 +5,7 @@
 // composer's model and permission read beside the history, not after it.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, Route } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { permissionView } from './permission-views.ts';
 
 const rows = Array.from({ length: 60 }, (_, n) => n % 2
@@ -44,11 +45,7 @@ async function gate(page: Page) {
 async function connect(page: Page, request: APIRequestContext) {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const history = await gate(page);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   return history;
 }
 

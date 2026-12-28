@@ -5,6 +5,7 @@
 // when its tab is opened again. The mark stays inside the bar and the tab keeps its 140 px.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 
 /** A directory for the marks' screenshots (review only). */
 const shots = process.env.TAB_ACTIVITY_SHOTS;
@@ -45,11 +46,7 @@ test('on a phone a session tab shows a spinner while it runs, amber while it wai
   test.setTimeout(90_000);
   await page.clock.install();
   await fixture(request, 'reset', {});
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await open(page, 'Pi 历史');
   await expect(mark(page, 'Pi 历史')).toHaveCount(0);
 

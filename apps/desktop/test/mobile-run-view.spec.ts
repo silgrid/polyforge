@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { expectFinger, iconButton } from './finger-target.ts';
+import { signIn } from './page-fixture.ts';
 import { cardOf, openPane, routeHistory, shot, stepCell, stepFlyout, wake, world } from './run-world.ts';
 
 const catalogs = {
@@ -20,10 +21,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
     settings: { cells: [], harnessCatalogs: catalogs }, butler: true,
   } })).ok()).toBe(true);
   await routeHistory(page, 'ticket-butler-473', [{ role: 'user', text: wake('step.stalled', { step: 'review' }) }, { role: 'assistant', text: '票管家正在推进。' }]);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await expect(tool(page)).toBeVisible({ timeout: 15_000 });
   const row = { id: 'wi_run473', slug: 'polyforge#473', project: 'polyforge', profile: 'default', status: 'running', goal: '车道改到本地', bundle_name: 'develop', updatedAt: new Date().toISOString() };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')

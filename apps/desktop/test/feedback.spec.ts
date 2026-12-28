@@ -1,21 +1,14 @@
 // carries: packages/ui/src/host/feedback/*, packages/ui/src/kit/ui/ErrorDetail.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/host/src/feedback.ts
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, readFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Server } from 'node:https';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
+import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { pickSettings, settingsTab } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
 import type { FeedbackOps } from '@polyforge/host/station';
-import { HttpError, pfHttpError } from '../../station/src/http.ts';
+import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
 
 // 反馈 against the real route (packages/host/src/feedback.ts) over a scripted pf feedback: the dialog shows every item
 // the draft carries, each untickable and removable, chat and code unticked, and says the issue is public; what goes into
@@ -23,9 +16,6 @@ import { createFixture, fixtureAssets } from './fixture.mjs';
 // A rest too long for the link goes to the clipboard. 「我的反馈」 in the dialog links to the user's GitHub issues. The
 // entries: 反馈问题 at the rail's foot, an error card's 「反馈这个问题」, the session page's 「反馈」 (which asks first and
 // can have the session summarize its Polyforge problem into the dialog), a ticket page's 反馈, and a phone.
-let server: Server;
-let origin: string;
-
 type Previewed = { wi: string; step: string; include: string[]; errorCode: string };
 const issueNew = 'https://github.com/silgrid/polyforge/issues/new';
 const world = {
@@ -53,19 +43,13 @@ const ops: FeedbackOps = {
 
 const { scope } = stubScope([{ workspace: '/fixture/work', profile: 'default', project: 'Polyforge' }]);
 const route = signedIn(feedbackPages('/fixture', scope, ops));
-
-function json(response: ServerResponse, body: unknown, status = 200) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(body));
-}
-
-async function signIn(page: Page) {
-  await page.goto(origin);
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
+const host = tlsFixture(async (request, response, { url, origin, verify }) => {
+  // A settings read that fails, for an error card to report.
+  if (url.pathname === '/api/settings/harness-instructions') return json(response, { error: 'DAEMON-410 the station engine is not running' }, 503);
+  if (!url.pathname.startsWith('/api/feedback/')) return false;
+  verify();
+  if (!await route(request, response, url, { token: 'fixture', verify, origin: new URL(origin) })) json(response, { error: 'Not found.' }, 404);
+});
 
 const footButton = (page: Page) => page.locator('.shell-rail-footer').getByRole('button', { name: '反馈问题', exact: true });
 const myIssues = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
@@ -87,7 +71,7 @@ const reportPrompt = `请只根据这次对话里已有的内容，总结遇到�
 - 没有这样的问题，就只回这一句：没有发现 Polyforge 的问题`;
 
 async function openSession(page: Page, archived = false) {
-  await signIn(page);
+  await signIn(page, { origin: host.origin, ready: false });
   if (archived) await page.getByRole('button', { name: /^已归档/ }).click();
   await page.getByRole('button', { name: /Pi 历史/ }).first().click();
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
@@ -95,7 +79,7 @@ async function openSession(page: Page, archived = false) {
 
 async function freshSession(page: Page, reset: Record<string, unknown> = {}) {
   await page.context().clearCookies();
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: reset })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/__fixture/reset`, { data: reset })).ok()).toBe(true);
   await openSession(page, Array.isArray(reset.archived) && reset.archived.includes('seed-pi'));
 }
 
@@ -112,7 +96,7 @@ async function askSummary(page: Page) {
 
 /** The prompts the fixture workstation received. */
 async function promptsSent(page: Page) {
-  const trace = await (await page.request.get(`${origin}/__fixture/trace`)).json() as { type?: string }[];
+  const trace = await (await page.request.get(`${host.origin}/__fixture/trace`)).json() as { type?: string }[];
   return trace.filter(entry => entry.type === 'prompt');
 }
 
@@ -127,51 +111,10 @@ async function sessionMessages(page: Page) {
 }
 
 test.use({ viewport: { width: 1280, height: 860 }, ignoreHTTPSErrors: true });
-test.beforeAll(async ({}, info) => {
-  const work = join(info.project.outputDir, `feedback-fixture-${info.workerIndex}`);
-  mkdirSync(work, { recursive: true });
-  const key = join(work, 'key.pem');
-  const cert = join(work, 'cert.pem');
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  server = createFixture({ assets: fixtureAssets(), tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  server.removeListener('request', fallback);
-  server.on('request', async (request, response) => {
-    const url = new URL(request.url ?? '/', origin);
-    // A settings read that fails, for an error card to report.
-    if (url.pathname === '/api/settings/harness-instructions') return json(response, { error: 'DAEMON-410 the station engine is not running' }, 503);
-    if (!url.pathname.startsWith('/api/feedback/')) return fallback.call(server, request, response);
-    const verify = () => {
-      if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
-    };
-    try {
-      verify();
-      if (!await route(request, response, url, { token: 'fixture', verify, origin: new URL(origin) })) json(response, { error: 'Not found.' }, 404);
-    } catch (error) {
-      json(response, { error: error instanceof Error ? error.message : 'Fixture failed.', ...(error instanceof HttpError ? error.extra : {}) },
-        error instanceof HttpError ? error.status : 500);
-    }
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `https://127.0.0.1:${address.port}`;
-});
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
-
 test.beforeEach(async ({ page }) => {
   Object.assign(world, { previews: [], sent: [], rest: '', issueRefusal: undefined });
   await page.context().route('https://github.com/**', route => route.fulfill({ contentType: 'text/html', body: '<title>GitHub</title>' }));
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
 /** Presses 「到 GitHub 提交」 and answers the GitHub page it opened. */
@@ -186,9 +129,9 @@ async function submitToGitHub(page: Page) {
 test('反馈问题 at the rail\'s foot: every item shows and can be unticked or removed; code is left out until ticked; the kept ones open on GitHub', async ({ page }) => {
   test.setTimeout(60_000);
   // Without a host there is nothing to gather from.
-  await page.goto(origin);
+  await page.goto(host.origin);
   await expect(footButton(page)).toBeDisabled();
-  await signIn(page);
+  await signIn(page, host);
   await footButton(page).click();
 
   const dialog = feedback(page);
@@ -227,9 +170,9 @@ test('反馈问题 at the rail\'s foot: every item shows and can be unticked or 
 
 test('a body too long for the link: the rest goes to the clipboard and the dialog says to paste it', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: host.origin });
   world.rest = 'the rest of the report\n';
-  await signIn(page);
+  await signIn(page, host);
   await footButton(page).click();
   const dialog = feedback(page);
   await expect(item(page, '系统与容器引擎')).toBeVisible();
@@ -241,7 +184,7 @@ test('a body too long for the link: the rest goes to the clipboard and the dialo
 
 test('a secret-shaped item is refused with its place named; an error card offers 「反馈这个问题」 with its words and code', async ({ page }) => {
   test.setTimeout(60_000);
-  await signIn(page);
+  await signIn(page, host);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await pickSettings(page, 'Harness', 'Pi');
   await settingsTab(page, 'AGENTS.md').click();
@@ -327,9 +270,9 @@ test('总结 sends the fixed question beside the draft and fills the dialog with
     return sent ? rawText(sent) : '';
   }).toBe(reportPrompt);
   // An earlier reply of the turn is replaced by its last one.
-  expect((await page.request.post(`${origin}/__fixture/emit`, { data: { id: 'seed-pi', event: { type: 'message_end',
+  expect((await page.request.post(`${host.origin}/__fixture/emit`, { data: { id: 'seed-pi', event: { type: 'message_end',
     message: { role: 'assistant', content: [{ type: 'text', text: '先回一句' }] } } } })).ok()).toBe(true);
-  expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
+  expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi',
     reply: { role: 'assistant', content: [{ type: 'text', text: '总结正文' }] } } })).ok()).toBe(true);
   await expect(dialog.getByText('正在总结…', { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel('发生了什么')).toHaveValue('总结正文');
@@ -349,7 +292,7 @@ test('a summary overwrites no words, and none found leaves the box empty', async
   await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
   await dialog.getByLabel('发生了什么').fill('我先写的问题');
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
+  expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi',
     reply: { role: 'assistant', content: [{ type: 'text', text: '自动总结' }] } } })).ok()).toBe(true);
   await expect(dialog.getByText('正在总结…', { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel('发生了什么')).toHaveValue('我先写的问题');
@@ -361,7 +304,7 @@ test('a summary overwrites no words, and none found leaves the box empty', async
     dialog = await askSummary(page);
     await expect(dialog.getByText('正在总结…', { exact: true })).toBeVisible();
     await expect(page.locator('.session-state')).toHaveText('运行中');
-    expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
+    expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi',
       reply: { role: 'assistant', content: [{ type: 'text', text: wording }] } } })).ok()).toBe(true);
     await expect(dialog.getByText('没有找到问题，可以自己写', { exact: true })).toBeVisible();
     await expect(dialog.getByLabel('发生了什么')).toHaveValue('');
@@ -386,7 +329,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   const running = async () => {
     await expect(page.locator('.session-state')).toHaveText('运行中');
   };
-  const emit = (event: unknown) => page.request.post(`${origin}/__fixture/emit`, { data: { id: 'seed-pi', event } });
+  const emit = (event: unknown) => page.request.post(`${host.origin}/__fixture/emit`, { data: { id: 'seed-pi', event } });
   const reply = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
   // 1. The host refuses the prompt; the failed box can still be written in and submitted.
@@ -403,7 +346,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   dialog = await askSummary(page);
   await running();
   expect((await emit({ type: 'message_end', message: reply('答到一半') })).ok()).toBe(true);
-  expect((await page.request.post(`${origin}/api/agent/seed-pi`, { data: { type: 'abort' } })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/api/agent/seed-pi`, { data: { type: 'abort' } })).ok()).toBe(true);
   await failed(dialog);
   await close(dialog);
 
@@ -413,7 +356,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await running();
   expect((await emit({ type: 'message_end', message: reply('先回一句') })).ok()).toBe(true);
   expect((await emit({ type: 'prompt_error', errorMessage: '模型挂了' })).ok()).toBe(true);
-  expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi', reply: reply('仍不算数') } })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi', reply: reply('仍不算数') } })).ok()).toBe(true);
   await failed(dialog);
   await close(dialog);
 
@@ -421,7 +364,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   await freshSession(page);
   dialog = await askSummary(page);
   await running();
-  expect((await page.request.post(`${origin}/__fixture/release`, { data: { id: 'seed-pi',
+  expect((await page.request.post(`${host.origin}/__fixture/release`, { data: { id: 'seed-pi',
     reply: { role: 'assistant', content: [{ type: 'thinking', thinking: '只有想法' }] } } })).ok()).toBe(true);
   await failed(dialog);
   await close(dialog);
@@ -431,7 +374,7 @@ test('a summary that does not come leaves the box to the user', async ({ page })
   dialog = await askSummary(page);
   await running();
   expect((await emit({ type: 'message_end', message: reply('答到一半') })).ok()).toBe(true);
-  expect((await page.request.post(`${origin}/__fixture/drop`, { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  expect((await page.request.post(`${host.origin}/__fixture/drop`, { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await failed(dialog);
   await close(dialog);
 });
@@ -501,7 +444,7 @@ test('a phone has 反馈问题 at its drawer\'s foot and the same dialog, within
   test.setTimeout(60_000);
   const { context, page } = await phonePage(browser);
   try {
-    await signIn(page);
+    await signIn(page, host);
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await footButton(page).click();
     const dialog = feedback(page);

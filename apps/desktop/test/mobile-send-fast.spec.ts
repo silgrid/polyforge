@@ -5,6 +5,7 @@
 // 撤销 in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
+import { signIn } from './page-fixture.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -43,11 +44,7 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
     const body = sent.postDataJSON() as { type?: string; message?: string; streamingBehavior?: string } | null;
     if (body?.type === 'prompt' && body.message === '手机上插的话') prompts.push(body.streamingBehavior ? 'steer' : 'prompt');
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ });
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await session.click();
@@ -91,11 +88,7 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
 
 test('on a phone a sent message the history holds before the stream does shows once, after the answer before it @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { lagEcho: true } })).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ });
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await session.click();
@@ -123,11 +116,7 @@ test('on a phone a sent message the history holds before the stream does shows o
 
 test('on a phone the send queue stays in view above the composer, rows inside the screen, the composer still reachable', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   const session = page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ });
   if (!(await session.isVisible())) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await session.click();

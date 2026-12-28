@@ -10,14 +10,12 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
+import { signIn } from './page-fixture.ts';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
-
-declare global {
-  interface Window { __pfBack?: () => boolean }
-}
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
@@ -51,13 +49,9 @@ async function level(page: Page, title: string, path: string | undefined, backNa
 
 test.describe('in the page, a phone browser', () => {
   /** Signs in to the fixture host, its state reset to `data` (test/fixture.mjs reset). */
-  async function signIn(page: Page, data: Record<string, unknown> = {}) {
+  async function signInWith(page: Page, data: Record<string, unknown> = {}) {
     expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
-    await page.goto('/');
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await signIn(page);
   }
 
   async function open(page: Page) {
@@ -68,7 +62,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('设置 opens on the whole screen at its list of pages; a page shows under ← with its path; ← and Esc go back up', async ({ page }) => {
     test.setTimeout(90_000);
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     const { width, height } = page.viewportSize()!;
     expect(await box(settings(page))).toEqual({ x: 0, y: 0, width, height });
@@ -122,7 +116,7 @@ test.describe('in the page, a phone browser', () => {
   });
 
   test('a built-in AIHub on a phone still shows 自动运行 and its mappings, without 主主机, and an unknown index state uses the connection state', async ({ page }) => {
-    await signIn(page, {
+    await signInWith(page, {
       settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
         limit: 0, effectiveLimit: 8, workspaces: [] }], canAddCells: true, canWriteCells: true },
       projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
@@ -143,7 +137,7 @@ test.describe('in the page, a phone browser', () => {
 
   test('a row keeps a switch on its label\'s line; fields, drop-downs, sliders and segments sit in the row; a finger hits every control over 44px', async ({ page }) => {
     test.setTimeout(90_000);
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, '终端');
     const content = settings(page).locator('.pf-settings-content');
@@ -187,14 +181,14 @@ test.describe('in the page, a phone browser', () => {
     page.on('request', request => {
       if (new URL(request.url()).pathname === '/api/settings/projects' && request.method() === 'GET') reads.push(request.method());
     });
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await expect(settings(page)).toBeVisible();
     expect(reads).toEqual([]);
   });
 
   test('外观 has no 紧凑列表 on a phone, nor the 布局 section it would leave alone @phone-390-only', async ({ page }) => {
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, '外观');
     await expect(settings(page).getByRole('region', { name: '字号', exact: true })).toBeVisible();
@@ -207,7 +201,7 @@ test.describe('in the page, a phone browser', () => {
     // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
     // projects otherwise.
     await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: { accounts: [{ id: 'default', state: 'signed-out' }] } }));
-    await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
+    await signInWith(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
     await open(page);
     const names = await nav(page).getByRole('button').evaluateAll(rows => rows.map(row => row.ariaLabel ?? row.textContent ?? ''));
@@ -245,7 +239,7 @@ test.describe('in the page, a phone browser', () => {
         builtins: [{ name: 'general-purpose', description: 'General-purpose agent' }],
         tools: { pi: ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls'], claude: ['Read', 'Write', 'Edit', 'Bash', 'Grep', 'Glob'] },
         thinking: ['off', 'low', 'high'] } } }));
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, 'Harness');
     await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
@@ -273,7 +267,7 @@ test.describe('in the page, a phone browser', () => {
       reads.push(route.request().method());
       return route.fulfill({ json: { claude: { version: 'missing', rows: [] }, pi: { version: 'v1', rows: [{ name: 'HTTPS_PROXY' }] } } });
     });
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, 'Harness');
     await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
@@ -295,7 +289,7 @@ test.describe('in the page, a phone browser', () => {
       const side = { file: '~/.claude/AGENTS.md', exists: true, content: 'synthetic rules', version: 'v1' };
       return route.fulfill({ json: { claude: side, pi: { ...side, file: '~/.pi/agent/AGENTS.md' } } });
     });
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, 'Harness');
     await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Claude Code', exact: true }).click();
@@ -318,7 +312,7 @@ test.describe('in the page, a phone browser', () => {
       default: { name: 'Owner Name', email: 'owner@example.com' },
       rules: [{ id: 'r1', remote: 'github.com/acme', email: 'owner@acme.example', patterns: ['https://github.com/acme/**'] }],
       manual: [{ path: '~/.gitconfig-work', conditions: ['gitdir:~/work/'], email: 'owner@work.example' }] } }));
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, 'Git 与 GitHub');
     await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
@@ -339,7 +333,7 @@ test.describe('in the page, a phone browser', () => {
     await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: true, devices: [
       { id: '0011223344556677', name: 'Pixel 7', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: false },
     ] } }));
-    await signIn(page);
+    await signInWith(page);
     await open(page);
     await go(page, '对外访问');
     await level(page, '对外访问', '设置 › 主机', '返回设置列表');
@@ -391,19 +385,8 @@ test.describe('opened at a place, the phone app', () => {
   });
 
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-        platform: 'android', version: '0.1.0-test',
-        onBack(listener: () => boolean) {
-          window.__pfBack = listener;
-          return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-        },
-      }) });
-    });
+    await fakeAndroidApp(page);
   });
-
-  /** One press of the app's back button; true when the page handled it. */
-  const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 
   async function openAt(page: Page, place: Record<string, unknown>, reset: Record<string, unknown> = {}) {
     expect((await page.request.post(`${origin}/__fixture/reset`, { data: reset })).ok()).toBe(true);
@@ -417,10 +400,10 @@ test.describe('opened at a place, the phone app', () => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'terminal' });
     await level(page, '终端', '设置 › 界面', '返回设置列表');
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await level(page, '设置', undefined, '关闭设置');
     await expect(nav(page).getByRole('button', { name: '终端', exact: true })).toBeFocused();
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(settings(page)).toHaveCount(0);
     await expect(page.getByRole('status')).toHaveText('设置已关闭');
   });
@@ -439,7 +422,7 @@ test.describe('opened at a place, the phone app', () => {
     await remove.getByRole('button', { name: '取消', exact: true }).click();
     await expect(remove).toHaveCount(0);
 
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await go(page, '此主机');
     await level(page, '此主机', '设置 › 主机', '返回设置列表');
     await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toHaveCount(0);
@@ -465,12 +448,12 @@ test.describe('opened at a place, the phone app', () => {
       await fitsWidth(page);
       expect(await missed(content)).toEqual([]);
       if (deeper) {
-        expect(await back(page)).toBe(true);
+        expect(await pressBack(page)).toBe(true);
         await level(page, 'Harness', '设置', '返回设置列表');
       }
-      expect(await back(page)).toBe(true);
+      expect(await pressBack(page)).toBe(true);
       await level(page, '设置', undefined, '关闭设置');
-      expect(await back(page)).toBe(true);
+      expect(await pressBack(page)).toBe(true);
       await expect(settings(page)).toHaveCount(0);
     });
   }
@@ -490,10 +473,10 @@ test.describe('opened at a place, the phone app', () => {
     await expect(settings(page).getByText('主机的 pf 引擎没有运行。')).toHaveCount(0);
     await openAt(page, { page: 'preferences' });
     await level(page, '使用偏好', '设置 › 界面', '返回设置列表');
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await level(page, '设置', undefined, '关闭设置');
     await expect(nav(page).getByRole('button', { name: '使用偏好', exact: true })).toHaveCount(0);
-    expect(await back(page)).toBe(true);
+    expect(await pressBack(page)).toBe(true);
     await expect(settings(page)).toHaveCount(0);
     await openAt(page, {});
     await level(page, '设置', undefined, '关闭设置');

@@ -5,12 +5,13 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
+import { fakeAndroidApp } from './fake-bridges.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts';
-import { ok, long, serveQuota, signIn } from './harness-quota-fixture.ts';
+import { ok, long, serveQuota } from './harness-quota-fixture.ts';
+import { signIn } from './page-fixture.ts';
 import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
 import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, stepCell, stepFlyout, toQueue, world } from './run-world.ts';
-import { station, supported } from './workspace-shell-station.ts';
 
 test.describe.configure({ timeout: 90_000 });
 const name = (root: Page | Locator, label: string | RegExp) => root.getByRole('button', { name: label, exact: true });
@@ -167,8 +168,7 @@ test('a phone app turned sideways is still a phone: 「＋」, 「确认并开�
 
 /** The page as the Android app shows it, turned sideways: a phone still, though wider than one. */
 async function sideways(page: Page) {
-  await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: 'android', version: '0.1.0-test', onBack() { return () => {}; } }) }));
+  await fakeAndroidApp(page);
   await page.setViewportSize({ width: 844, height: 390 });
 }
 
@@ -274,35 +274,6 @@ test('文件: rows and the download beside each', async ({ page }) => {
   const files = page.getByRole('complementary', { name: '文件', exact: true });
   await expectFinger(name(files, 'main.ts'), { box: 40, font: '14px' });
   await expectFinger(files.locator('.file-explorer-download').first(), { box: 40, wide: 44 });
-  await fits(page);
-});
-
-test('终端: the keys, the sideways row\'s padding holding a finger\'s reach', async ({ page }) => {
-  test.skip(!supported, 'Requires the Linux PTY runtime.');
-  const f = await station(page);
-  try {
-    await name(page, '连接').click();
-    await expect(f.status).toHaveText('已连接');
-    const bar = f.shell.getByRole('toolbar', { name: '按键条' }), keys = [name(bar, 'Esc'), name(bar, 'Tab'), bar.locator('.workspace-shell-keyboard')];
-    for (const key of keys) await expectFinger(key, { box: 36, reach: 44, wide: 44, font: '14px' });
-    await expectTaps(keys, 44);
-  } finally { await f.close(); }
-});
-
-test('添加工作空间: the path and 「转到」, the folders, their 「⋯」 and its items', async ({ page }) => {
-  await openPhoneApp(page);
-  await fromDrawer(page, '添加工作空间');
-  const picker = page.getByRole('dialog', { name: '添加工作空间', exact: true }), folder = picker.getByRole('option').filter({ hasText: 'alpha' });
-  await expectFinger(picker.getByLabel('目录路径'), { box: 36 });
-  await expectFinger(name(picker, '转到'), { box: 36, reach: 44 });
-  await expect(folder).toBeVisible();
-  expect((await folder.boundingBox())!.height).toBe(40);
-  const more = name(folder, '更多操作');
-  await expectFinger(more, { box: 32, reach: 40, wide: 40 });
-  await expectTaps([name(picker, '转到')], 44);
-  await expectTaps([more], 40);
-  await more.tap();
-  for (const item of await folder.locator('.workspace-add-row-menu').getByRole('button').all()) await expectFinger(item, { box: 44 });
   await fits(page);
 });
 

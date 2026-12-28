@@ -2,7 +2,8 @@
 import { expect, test } from '@playwright/test';
 import { button, expectFinger, iconButton } from './finger-target.ts';
 import type { HarnessQuota, QuotaMeter } from '@polyforge/contract';
-import { at, expectFits, long, meter, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
+import { at, expectFits, long, meter, ok, serveQuota } from './harness-quota-fixture.ts';
+import { signIn } from './page-fixture.ts';
 import { settingsDialog, settingsNav } from './settings-nav.ts';
 
 // The account and its quota on a phone, whose width the project sets.

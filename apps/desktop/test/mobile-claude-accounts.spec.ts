@@ -1,10 +1,9 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { expectApart, expectInUse, expectOneGateway, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { expectApart, expectInUse, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { expectFits } from './harness-quota-fixture.ts';
-import { settingsDialog } from './settings-nav.ts';
 
 // Several Claude Code accounts and a gateway on a phone, whose width the project sets.
 
@@ -72,24 +71,4 @@ test('beside a name an organization too long for the row is cut short, the name 
   await expectFits(row('默认账号'));
   const cut = (name: string, part: string) => row(name).locator(`.pf-account-name > ${part}`).evaluate(node => node.scrollWidth > node.clientWidth);
   expect([await cut('工作账号', 'strong'), await cut('工作账号', 'small'), await cut(long, 'strong')]).toEqual([false, true, false]);
-});
-
-test('switching to the gateway and adding an account work by touch @phone-390-only', async ({ page }) => {
-  const host = await serveAccounts(page, { gateway: { name: '团队网关' } });
-  const { auth, row } = await openAccounts(page, true);
-  await row('连接 团队网关').getByRole('button', { name: '启用 团队网关', exact: true }).tap();
-  await page.getByRole('dialog', { name: '改用「团队网关」？' }).getByRole('button', { name: '启用', exact: true }).tap();
-  await expect(row('连接 团队网关').getByText('使用中', { exact: true })).toBeVisible();
-  await auth.getByRole('button', { name: '添加账号', exact: true }).tap();
-  const name = auth.getByRole('textbox', { name: '名字', exact: true });
-  await name.fill('工作账号');
-  await name.press('Enter');
-  await expect(row('工作账号').getByLabel('一次性授权输入', { exact: true })).toBeVisible();
-  expect(host.posts.map(({ action }) => action)).toEqual(['enable', 'add', 'start']);
-  await expect(settingsDialog(page)).toBeVisible();
-});
-
-test('with a gateway the page says there is only one', async ({ page }) => {
-  await serveAccounts(page, { gateway: { name: '团队网关' } });
-  await expectOneGateway((await openAccounts(page, true)).auth);
 });

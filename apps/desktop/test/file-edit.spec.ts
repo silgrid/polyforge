@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
 const view = (page: Page) => explorer(page).locator('.file-view');
@@ -63,58 +64,12 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
-    await page.goto('/');
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await signIn(page);
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
     await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
     if (split) await widestPanel(page);
     if (split) await expect(explorer(page)).toHaveAttribute('data-layout', 'split');
     else await expect(explorer(page)).not.toHaveAttribute('data-layout');
-  });
-
-  test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
-    await open(page, 'app.ts');
-    const input = editor(page, 'app.ts');
-    const before = files['app.ts'].text;
-    await expect(input).toHaveValue(before);
-    await expect(layer(page)).toHaveAttribute('data-highlighted', 'true');
-    await expect(layer(page).locator('.token.keyword').first()).toHaveText('export');
-    await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
-    await expect(saveButton(page)).toBeDisabled();
-    // The textarea lies on the highlighted text in the same metrics, as large as the text: it never scrolls itself.
-    const metrics = (selector: string) => view(page).locator(selector).evaluate(element => {
-      const style = getComputedStyle(element);
-      return [style.fontFamily, style.fontSize, style.lineHeight, style.paddingTop, style.paddingLeft, style.whiteSpace, style.tabSize];
-    });
-    expect(await metrics('.file-editor-input')).toEqual(await metrics('.file-editor-layer'));
-    expect(await input.evaluate(element => [element.scrollHeight <= element.clientHeight, element.scrollWidth <= element.clientWidth]))
-      .toEqual([true, true]);
-    expect(await input.evaluate(element => getComputedStyle(element).color)).toBe('rgba(0, 0, 0, 0)');
-
-    await input.focus();
-    await page.keyboard.press('Control+End');
-    await page.keyboard.type('export const more = 1;');
-    const after = `${before}export const more = 1;`;
-    await expect(input).toHaveValue(after);
-    await expect(unsaved(page)).toBeVisible();
-    // The highlighted layer follows each keystroke.
-    expect(await layer(page).textContent()).toBe(`${after}\n`);
-    await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
-    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-unsaved.png`), animations: 'disabled' });
-    await page.keyboard.press('Control+s');
-    await expect(unsaved(page)).toHaveCount(0);
-    await expect(view(page).getByText('已保存', { exact: true })).toBeVisible();
-    expect(saves).toEqual([{ path: 'app.ts', text: after, match: `"${version(before)}"`, status: 200 }]);
-    expect(files['app.ts'].text).toBe(after);
-    await expect(saveButton(page)).toBeDisabled();
-    await expect(input).toBeFocused();
-
-    await explorer(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
-    await open(page, 'app.ts');
-    await expect(editor(page, 'app.ts')).toHaveValue(after);
-    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-saved.png`), animations: 'disabled' });
   });
 
   test('the file view scrolls to keep the caret in sight, down and sideways, never under the line numbers', async ({ page }) => {
@@ -152,6 +107,52 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
 
+  // What an edit, its save and its draft do does not depend on the layout: one column only.
+  if (split) return;
+
+  test('a code file opens as a highlighted editor; Ctrl+S saves against the version read; reopened it has the new text', async ({ page }, info) => {
+    await open(page, 'app.ts');
+    const input = editor(page, 'app.ts');
+    const before = files['app.ts'].text;
+    await expect(input).toHaveValue(before);
+    await expect(layer(page)).toHaveAttribute('data-highlighted', 'true');
+    await expect(layer(page).locator('.token.keyword').first()).toHaveText('export');
+    await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
+    await expect(saveButton(page)).toBeDisabled();
+    // The textarea lies on the highlighted text in the same metrics, as large as the text: it never scrolls itself.
+    const metrics = (selector: string) => view(page).locator(selector).evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.fontFamily, style.fontSize, style.lineHeight, style.paddingTop, style.paddingLeft, style.whiteSpace, style.tabSize];
+    });
+    expect(await metrics('.file-editor-input')).toEqual(await metrics('.file-editor-layer'));
+    expect(await input.evaluate(element => [element.scrollHeight <= element.clientHeight, element.scrollWidth <= element.clientWidth]))
+      .toEqual([true, true]);
+    expect(await input.evaluate(element => getComputedStyle(element).color)).toBe('rgba(0, 0, 0, 0)');
+
+    await input.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('export const more = 1;');
+    const after = `${before}export const more = 1;`;
+    await expect(input).toHaveValue(after);
+    await expect(unsaved(page)).toBeVisible();
+    // The highlighted layer follows each keystroke.
+    expect(await layer(page).textContent()).toBe(`${after}\n`);
+    await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
+    await page.screenshot({ path: info.outputPath('fileedit-1280-unsaved.png'), animations: 'disabled' });
+    await page.keyboard.press('Control+s');
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(view(page).getByText('已保存', { exact: true })).toBeVisible();
+    expect(saves).toEqual([{ path: 'app.ts', text: after, match: `"${version(before)}"`, status: 200 }]);
+    expect(files['app.ts'].text).toBe(after);
+    await expect(saveButton(page)).toBeDisabled();
+    await expect(input).toBeFocused();
+
+    await explorer(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
+    await open(page, 'app.ts');
+    await expect(editor(page, 'app.ts')).toHaveValue(after);
+    await page.screenshot({ path: info.outputPath('fileedit-1280-saved.png'), animations: 'disabled' });
+  });
+
   test('an unsaved edit stays while its tab is away; leaving the page asks first, and not once saved', async ({ page }) => {
     await open(page, 'a.txt');
     await editor(page, 'a.txt').focus();
@@ -179,9 +180,6 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await expect.poll(() => page.isClosed()).toBe(true);
     expect(asked).toEqual(['beforeunload']);
   });
-
-  // Saving, conflicts and indentation do not depend on the layout: one column only.
-  if (split) return;
 
   test('Tab and Shift+Tab indent, Enter keeps the indentation, undo is the browser\'s, Esc then Tab leaves', async ({ page }) => {
     await open(page, 'app.ts');

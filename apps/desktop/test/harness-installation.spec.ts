@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/useHarnessSetup.ts, packages/ui/src/kit/transport.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/contract/src/wire/client/contract.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, pickSettings, settingsPage } from './settings-nav.ts';
 import { screens } from './screens.ts';
 
@@ -12,8 +13,8 @@ const harnessButton = (page: Page, name: string) => page.getByRole('dialog', { n
 const installation = (page: Page, harness: 'pi' | 'claude') => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true })
   .and(page.locator(`[data-harness="${harness}"]`)).getByRole('region', { name: '安装状态', exact: true });
 
-/** The browser login, as on a host's page: only the host password. */
-async function signIn(page: Page) {
+/** Signs in again on the page a sign-out left, without loading it again. */
+async function signInAgain(page: Page) {
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -189,7 +190,6 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
   } } });
-  await page.goto('/');
   await signIn(page);
   await openHarnessSettings(page);
   const pi = installation(page, 'pi');
@@ -223,7 +223,6 @@ test.describe(`on a ${screens[0].name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
-    await page.goto('/');
     await signIn(page);
     await openHarnessSettings(page);
     const pi = installation(page, 'pi');
@@ -344,7 +343,6 @@ test.describe(`on a ${screens[0].name}`, () => {
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('shows the npm registry left of 「初始化」 when the harness is not installed, held while it installs', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
-    await page.goto('/');
     await signIn(page);
     await openHarnessSettings(page);
     const pi = installation(page, 'pi');
@@ -366,7 +364,6 @@ test('keeps session creation available when an update fails and the old version 
   await page.request.post('/__fixture/reset', { data: { empty: true, harnesses: {
     pi: { state: 'ready', version: '1.0.0' },
   } } });
-  await page.goto('/');
   await signIn(page);
   await openHarnessSettings(page);
   const pi = installation(page, 'pi');
@@ -391,7 +388,6 @@ test('keeps session creation available when an update fails and the old version 
 
 test('a pending read from the previous connection cannot change the new session entry', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { harnesses: { pi: 'installing' } } });
-  await page.goto('/');
   await signIn(page);
   await openNewSession(page);
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
@@ -416,7 +412,7 @@ test('a pending read from the previous connection cannot change the new session 
       if (++reads > 1) await releaseFresh.promise;
       await route.continue();
     });
-    await signIn(page);
+    await signInAgain(page);
     // Until the new connection's read is in, no session can be opened.
     await expect(page.locator('.pane-tab-add')).toBeDisabled();
     releaseFresh.resolve();
@@ -435,7 +431,6 @@ test('a pending read from the previous connection cannot change the new session 
 for (const event of ['disconnect', 'expired'] as const) {
   test(`stops polling an already running installation on ${event}`, async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: 'installing' } } });
-    await page.goto('/');
     await signIn(page);
     await openNewSession(page);
     await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
@@ -482,7 +477,6 @@ test('an update keeps the installed harness usable: the title says 更新中…,
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
   } } });
   const posts = await claudeLoginRoutes(page);
-  await page.goto('/');
   await signIn(page);
   await openHarnessSettings(page);
   const detail = harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
@@ -511,7 +505,6 @@ test('a Claude Code login in progress survives a look at Pi: back on Claude Code
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
   } } });
   const posts = await claudeLoginRoutes(page);
-  await page.goto('/');
   await signIn(page);
   await openHarnessSettings(page);
   await harnessButton(page, 'Claude Code').click();
@@ -530,7 +523,6 @@ test('a Claude Code login in progress survives a look at Pi: back on Claude Code
 
 test('「已复制」 stays with the failure it copied: the other harness\'s failure shows without it', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
-  await page.goto('/');
   await signIn(page);
   await openHarnessSettings(page);
   const pi = installation(page, 'pi');

@@ -1,6 +1,5 @@
-// The image zoom specs' pictures and moves (image-zoom.spec.ts, mobile-image-zoom.spec.ts, diagram-zoom.spec.ts,
-// mobile-diagram-zoom.spec.ts): a real PNG of any size, tiled so a zoom or a pan shows, the session with a reply that
-// shows images, the zoomed image's box, and how sharp an edge in it is on the screen.
+// The image zoom specs' pictures and moves (image-zoom.spec.ts, mobile-image-zoom.spec.ts, diagram-zoom.spec.ts):
+// a real PNG of any size, tiled so a zoom or a pan shows, the session with a reply that shows images, the zoomed image's box, and how sharp an edge in it is on the screen.
 import { crc32, deflateSync } from 'node:zlib';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';

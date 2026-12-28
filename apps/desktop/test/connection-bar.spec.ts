@@ -4,6 +4,8 @@
 // The session area says nothing of the network.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 import { emit, open } from './session-quiet.ts';
 
 const shots = process.env.CONN_BAR_SHOTS;
@@ -28,8 +30,9 @@ test.beforeEach(async ({ page, request }) => {
   });
 });
 
-async function runningSession(page: Page, url = '/') {
-  await page.goto(url);
+async function runningSession(page: Page, origin = '') {
+  // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
+  await page.goto(`${origin}/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -106,7 +109,7 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
 });
 
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
-  await runningSession(page, `http://${remoteName}:${port}/`);
+  await runningSession(page, `http://${remoteName}:${port}`);
   // The browser's own offline / online events, also where it has no network to lose (the suite's network namespace
   // has only loopback: navigator.onLine is false from the start and setOffline fires neither event).
   const system = (type: 'offline' | 'online') => page.evaluate(name => { window.dispatchEvent(new Event(name)); }, type);
@@ -126,31 +129,24 @@ test('the system going offline shows the bar; coming back online reconnects with
 
 test('a remote Mac host\'s down bar offers 检查, opening the check window with the firewall hint', async ({ page, request }) => {
   type Fixture = Window & { __reported?: boolean[]; __checkCalls?: unknown[] };
-  await page.addInitScript(() => {
-    const noop = () => {};
-    const w = window as Fixture;
-    w.__reported = [];
-    w.__checkCalls = [];
-    const row = { id: 'r-box', local: false, name: 'box', origin: location.origin, current: true, status: 'online' };
+  await fakeMacApp(page, undefined, ({ rows }) => {
+    const reported: boolean[] = [], checks: unknown[] = [];
+    Object.assign(window, { __reported: reported, __checkCalls: checks });
+    Object.assign(rows[0]!, { id: 'r-box', name: 'box' });
     const status = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
       supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
       services: { station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' },
         aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' } },
       ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
       logs: { supervisor: 'supervisor tail', station: 'station tail', aihub: 'aihub tail' } };
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      version: '0.3.0-test',
-      workstations: { list: async () => [row], refresh: async () => [row], onChange: noop, generateKey: noop, test: noop, add: noop,
-        open: noop, update: noop, remove: noop, signInAgain: noop, abort: noop,
-        reportConnection: (down: boolean) => w.__reported!.push(down) },
+    return {
+      version: '0.3.0-test', workstations: { reportConnection: (down: boolean) => { reported.push(down); } },
       nativeRemote: { available: async () => true, action: async () => ({ ok: true }), update: async () => ({ ok: true }),
-        check: async (_id: string, input: unknown) => { w.__checkCalls!.push(input); return { ok: true, status }; } },
-    }) });
+        check: async (_id: string, input: unknown) => { checks.push(input); return { ok: true, status }; } },
+    };
   });
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();

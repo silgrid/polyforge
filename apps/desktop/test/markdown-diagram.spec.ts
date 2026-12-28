@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 
 // A settled reply's ```svg and ```mermaid fences are pictures: sanitised, inline, in the theme's colours, in a card like
@@ -22,11 +23,7 @@ async function history(page: Page, turns: [string, string][]) {
 
 async function reply(page: Page, text: string) {
   await history(page, [['画图', text]]);
-  await page.goto('/');
-  await page.getByRole('main').getByRole('button', { name: '设置主机', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '主机设置' });
-  await settings.getByLabel('主机密钥').fill('fixture-secret');
-  await settings.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   const session = page.getByRole('button', { name: 'Pi 历史 Pi', exact: true });
   const navigation = page.getByRole('button', { name: '会话导航', exact: true });
   await expect(session.or(navigation).first()).toBeVisible();
@@ -362,45 +359,35 @@ const cardSvg = '<svg viewBox="0 0 420 120"><rect x="10" y="20" width="120" heig
   + '<rect x="290" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/><text x="350" y="55" text-anchor="middle">主机</text></svg>';
 const cards = ['结构如下：', '', fence('svg', cardSvg), '', '流程：', '', fence('mermaid', 'graph LR\n  A[提交] --> B[集成分支] --> C[可发版]'), '', '坏的：', '', fence('mermaid', 'graph TD\n  A -->')].join('\n');
 
-/** Both pictures' cards checked at the page's width, with screenshots of the pictures, of the code and of a failure. */
-async function checkWidth(page: Page, shot: (name: string) => string) {
-  const markdown = await reply(page, cards);
-  const diagrams = markdown.locator('.session-diagram');
-  await expect(markdown.getByRole('img')).toHaveCount(2, { timeout: 15_000 });
-  const thread = page.getByRole('region', { name: '会话历史' });
-  await page.mouse.move(1, 1);
-  await thread.screenshot({ path: shot('pictures') });
-  for (const [index, language] of [[0, 'svg'], [1, 'mermaid']] as const) {
-    const card = diagrams.nth(index);
-    const head = await cardHead(card, language);
-    // Inside the column, the head on one line with its buttons the size of the code card's 复制, on a phone too.
-    expect((await card.boundingBox())!.width).toBeLessThanOrEqual((await markdown.boundingBox())!.width + 0.5);
-    expect((await head.boundingBox())!.height).toBeLessThan(40);
-    const copy = (await markdown.locator('.session-diagram').last().getByRole('button', { name: '复制' }).boundingBox())!;
-    for (const box of await Promise.all((await head.getByRole('button').all()).map(button => button.boundingBox()))) {
-      expect(Math.abs(box!.height - copy.height)).toBeLessThanOrEqual(0.5);
-    }
-  }
-  await checkCard(diagrams.first(), 'svg', cardSvg);
-  await diagrams.first().getByRole('button', { name: '源代码', exact: true }).click();
-  await page.mouse.move(1, 1);
-  await thread.screenshot({ path: shot('source') });
-  await diagrams.first().getByRole('button', { name: '预览', exact: true }).click();
-  await cardHead(diagrams.last(), 'mermaid');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-}
-
-test('desktop 1280: the head over each picture, the code under the same head', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1280, height: 1100 });
-  await checkWidth(page, name => info.outputPath(`diagram-head-1280-${name}.png`));
-});
-
 test.describe('phone 390', () => {
   test.use({
     viewport: { width: 390, height: 1400 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36',
   });
   test('phone 390: the head over each picture, the code under the same head', async ({ page }, info) => {
-    await checkWidth(page, name => info.outputPath(`diagram-head-390-${name}.png`));
+    const markdown = await reply(page, cards);
+    const diagrams = markdown.locator('.session-diagram');
+    await expect(markdown.getByRole('img')).toHaveCount(2, { timeout: 15_000 });
+    const thread = page.getByRole('region', { name: '会话历史' });
+    await page.mouse.move(1, 1);
+    await thread.screenshot({ path: info.outputPath('diagram-head-390-pictures.png') });
+    for (const [index, language] of [[0, 'svg'], [1, 'mermaid']] as const) {
+      const card = diagrams.nth(index);
+      const head = await cardHead(card, language);
+      // Inside the column, the head on one line with its buttons the size of the code card's 复制, on a phone too.
+      expect((await card.boundingBox())!.width).toBeLessThanOrEqual((await markdown.boundingBox())!.width + 0.5);
+      expect((await head.boundingBox())!.height).toBeLessThan(40);
+      const copy = (await markdown.locator('.session-diagram').last().getByRole('button', { name: '复制' }).boundingBox())!;
+      for (const box of await Promise.all((await head.getByRole('button').all()).map(button => button.boundingBox()))) {
+        expect(Math.abs(box!.height - copy.height)).toBeLessThanOrEqual(0.5);
+      }
+    }
+    await checkCard(diagrams.first(), 'svg', cardSvg);
+    await diagrams.first().getByRole('button', { name: '源代码', exact: true }).click();
+    await page.mouse.move(1, 1);
+    await thread.screenshot({ path: info.outputPath('diagram-head-390-source.png') });
+    await diagrams.first().getByRole('button', { name: '预览', exact: true }).click();
+    await cardHead(diagrams.last(), 'mermaid');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
   });
 });

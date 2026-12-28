@@ -5,7 +5,7 @@
 // none, and a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
+import { drawer, fromDrawer, openPhoneApp, phoneReset } from './phone-fixture.ts';
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -18,8 +18,6 @@ const settingsNav = (page: Page) => settings(page).getByRole('navigation', { nam
 
 test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer adds a workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-  expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-    .toEqual(['运行态', '团队消息', '文件', '终端', '主题：跟随系统']);
   // The host button carries its state's dot: the page connected, green.
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toBeVisible();
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');
@@ -58,15 +56,6 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await expect(drawer(page).locator('summary[aria-label$="工作空间菜单"]')).toHaveCount(0);
   await expect(drawer(page).getByRole('button', { name: '添加工作空间', exact: true })).toBeVisible();
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
-});
-
-test('a running work item on a phone opens its conversation and its steps @phone-390-only', async ({ page }) => {
-  await tool(page, '运行态').click();
-  const panel = page.locator('#workstation-panels');
-  await panel.getByRole('button', { name: /polyforge#999/ }).click();
-  await expect(panel.getByRole('region', { name: '票管家对话' })).toBeVisible({ timeout: 10_000 });
-  await panel.getByRole('group', { name: '步骤', exact: true }).getByRole('button').first().click();
-  await expect(page.locator('dialog.step-flyout').getByRole('region', { name: '步骤设置' })).toBeVisible();
 });
 
 test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {

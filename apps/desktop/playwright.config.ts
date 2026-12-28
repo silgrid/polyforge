@@ -55,7 +55,7 @@ function domain(file: string) {
   return 'kit';
 }
 const specs = readdirSync(resolve(__dirname, 'test'), { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.spec.ts')).sort();
-const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal'];
+const phoneOnceSpecs = ['mobile-back-at-start'];
 const phoneOnce = new RegExp(`(?:mobile-(?:${phoneOnceSpecs.map(name => name.slice('mobile-'.length)).join('|')})\\.spec\\.ts|@phone-390-only)`);
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const phone = (width: number) => ({

@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/desktop-surfaces.css, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/ui/window-chrome.ts, packages/ui/src/kit/ui/theme.ts, apps/desktop/src/renderer/main.tsx, apps/desktop/src/renderer/style.css, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/client-state.ts, apps/desktop/src/shared/client-app-bridge.ts, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/SessionRows.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
 import { themeButton } from './theme-mist-fixture.ts';
 import { centre, regionAt } from './app-region.ts';
 
@@ -35,14 +36,6 @@ async function desktopBridge(page: Page, windowChrome?: Record<string, unknown>)
   }, windowChrome);
 }
 const themeSources = (page: Page) => page.evaluate(() => (window as unknown as { themeSources: string[] }).themeSources);
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);

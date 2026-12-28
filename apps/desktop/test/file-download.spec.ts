@@ -8,40 +8,22 @@
 // station.ts answers every request. Without it a browser keeps the read's answer fresh for a tenth of the file's age
 // (heuristic freshness from last-modified) and a refusal after a first download would go unsaid.
 import { createHash, randomBytes } from 'node:crypto';
-import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readSessionFiles } from '@polyforge/files';
-import { download as transfer } from '../../station/src/faces/files.ts';
-import { pageFailure } from '../../station/src/faces/http.ts';
-import { HttpError } from '../../station/src/http.ts';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
+import { fileHost } from './file-host-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_DLFILE_SHOTS;
-const cookie = 'pi_web_session=fixture.token';
 const packageName = 'pf-v02-export-迁移数据包 (1).tar.gz';
-let server: Server;
-let origin: string;
-/** The host's workspace and the fixture sessions' working directory in it, real directories for the real routes. */
-let root: string;
-let work: string;
+const host = fileHost();
 let packageBytes: Buffer;
-const downloads: string[] = [];
 
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
 const row = (page: Page, name: string) => explorer(page).getByRole('button', { name, exact: true });
 const downloadButton = (page: Page, name: string) => explorer(page).getByRole('button', { name: `下载 ${name}`, exact: true });
-
-function json(response: ServerResponse, body: unknown, status = 200) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(body));
-}
 
 async function shoot(page: Page, name: string) {
   if (!shots) return;
@@ -49,12 +31,8 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}.png`) });
 }
 
-async function signIn(page: Page, phone = false) {
-  await page.goto(origin);
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+async function openPanel(page: Page, phone = false) {
+  await signIn(page, host);
   if (phone) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
@@ -69,70 +47,19 @@ async function downloaded(page: Page, click: () => Promise<void>) {
 }
 
 test.use({ viewport: { width: 1440, height: 980 } });
-test.beforeAll(async () => {
-  // The renderer the runner's web server built (fixtureAssets): no build of its own, which parallel runs of this file
-  // (--repeat-each) would empty under each other.
-  server = createFixture({ assets: fixtureAssets() });
-  const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
-  server.removeListener('request', fallback);
-  server.on('request', async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', origin);
-    const files = /^\/api\/sessions\/seed-pi\/(files|file-preview|file-image|file-download)$/.exec(url.pathname);
-    try {
-      if (files) {
-        // As station.ts: no-store on every answer, behind the host login; the sessions' directory is `work`.
-        res.setHeader('cache-control', 'no-store');
-        const verify = () => { if (!(req.headers.cookie ?? '').includes(cookie)) throw new HttpError(401, '主机登录已失效，请重新登录。', { accepted: false }); };
-        verify();
-        if (files[1] === 'file-download') {
-          downloads.push(url.searchParams.get('path') ?? '');
-          await transfer({ req, res, url, verify, principal: { kind: 'user' } }, root, work);
-        } else {
-          json(res, await readSessionFiles(root, work, url.search, files[1] as 'files' | 'file-preview' | 'file-image'));
-        }
-        return;
-      }
-      fallback.call(server, req, res);
-    } catch (error) {
-      if (res.headersSent) { res.destroy(); return; }
-      const { status, value } = pageFailure(error);
-      json(res, value, status);
-    }
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `http://127.0.0.1:${address.port}`;
-});
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
-
 test.beforeEach(async ({ page }) => {
-  root = mkdtempSync(join(tmpdir(), 'pf-file-download-'));
-  work = join(root, 'work');
-  mkdirSync(join(work, '迁移'), { recursive: true });
   packageBytes = randomBytes(6 * 1024 * 1024 + 123);
-  writeFileSync(join(work, '迁移', packageName), packageBytes);
+  host.put(`迁移/${packageName}`, packageBytes);
   const anHourAgo = new Date(Date.now() - 3_600_000);
-  utimesSync(join(work, '迁移', packageName), anHourAgo, anHourAgo);
-  writeFileSync(join(work, 'README.md'), '# 说明\n\n迁移包在 迁移/ 目录。\n');
-  writeFileSync(join(work, 'notes.txt'), 'notes');
-  downloads.length = 0;
+  utimesSync(join(host.work, '迁移', packageName), anHourAgo, anHourAgo);
+  host.put('README.md', '# 说明\n\n迁移包在 迁移/ 目录。\n');
+  host.put('notes.txt', 'notes');
   // One column (the tree a tab): a right panel dragged to 389px, below the 520px split the default opens with.
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  await host.reset(page, { clientState: { rightSidebarWidth: 389 } });
 });
-
-test.afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 test('a file row and the open file download the file as it is on the host; a refusal says why', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   // The row's button shows under the pointer (and on keyboard focus); folders have none.
   await row(page, '迁移').click();
   await row(page, packageName).hover();
@@ -153,7 +80,7 @@ test('a file row and the open file download the file as it is on the host; a ref
 
   // Gone from the host after the listing: no download starts, the panel says why.
   await explorer(page).getByRole('tab', { name: 'work' }).click();
-  rmSync(join(work, 'notes.txt'));
+  rmSync(join(host.work, 'notes.txt'));
   let started = false;
   page.on('download', () => { started = true; });
   await row(page, 'notes.txt').hover();
@@ -165,11 +92,11 @@ test('a file row and the open file download the file as it is on the host; a ref
   await alert.getByRole('button', { name: '关闭提示', exact: true }).click();
   await expect(alert).toHaveCount(0);
   // Each 「下载」 asked the host twice, its one-byte read and the download itself, none answered by the browser's cache.
-  expect(downloads).toEqual([`迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, 'notes.txt']);
+  expect(host.downloads).toEqual([`迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, `迁移/${packageName}`, 'notes.txt']);
 });
 
 test('a file gone from the host after it was downloaded once: the next 「下载」 says why, as the first would have', async ({ page }) => {
-  await signIn(page);
+  await openPanel(page);
   await row(page, '迁移').click();
   await row(page, packageName).hover();
   const fromRow = await downloaded(page, () => downloadButton(page, packageName).click());
@@ -177,7 +104,7 @@ test('a file gone from the host after it was downloaded once: the next 「下载
   await row(page, packageName).click();
   const view = explorer(page).locator('.file-view');
   await expect(view).toContainText('二进制文件');
-  rmSync(join(work, '迁移', packageName));
+  rmSync(join(host.work, '迁移', packageName));
   let started = false;
   page.on('download', () => { started = true; });
   await view.getByRole('button', { name: '下载', exact: true }).click();
@@ -197,7 +124,7 @@ test('with a phone app that saves files the row hands the app the host route; it
   });
   let started = false;
   page.on('download', () => { started = true; });
-  await signIn(page);
+  await openPanel(page);
   await row(page, '迁移').click();
   await row(page, packageName).hover();
   await downloadButton(page, packageName).click();
@@ -221,7 +148,7 @@ test.describe('phone 390', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('a phone taps the row button without hovering and gets the same bytes', async ({ page }) => {
-    await signIn(page, true);
+    await openPanel(page, true);
     await row(page, '迁移').tap();
     const button = downloadButton(page, packageName);
     await expect(button).toBeVisible();

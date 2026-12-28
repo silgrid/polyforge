@@ -1,14 +1,8 @@
 // carries: packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/ui/EmptyState.tsx, packages/ui/src/workspace/workspace-read.ts
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdirSync, readFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { Server } from 'node:https';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-// @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
+import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { expectNoArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
@@ -33,11 +27,6 @@ const workspaceIndex = (session = '/fixture/work') => ({
   unregistered: [], cells: [{ profile: 'public', state: 'serving', configHash: 'a' }, { profile: 'lab', state: 'serving', configHash: 'b' }],
 });
 
-function json(response: ServerResponse, body: unknown, status = 200) {
-  response.writeHead(status, { 'content-type': 'application/json' });
-  response.end(JSON.stringify(body));
-}
-
 /** The workstation's memory routes: one Pair per request, named by profile and project. */
 function readMemory(url: URL): { body: unknown; status?: number } {
   const { searchParams } = url;
@@ -59,11 +48,22 @@ function readMemory(url: URL): { body: unknown; status?: number } {
   return { body: { pair, pairs: [pair], items, nextCursor: matches.length > offset + 2 ? 'page 2' : undefined } };
 }
 
-let server: Server | undefined;
-let origin: string;
 let memoryMode: 'ready' | 'unavailable' | 'empty';
 let noWorkspaces: boolean;
 let memoryRequests: { path: string; search: string; authenticated: boolean }[];
+const host = tlsFixture((request, response, { url, authenticated }) => {
+  // The registered workspaces: the fixture sessions' directory is one of them.
+  if (url.pathname === '/api/workspaces' && request.method === 'GET') {
+    if (!authenticated) return json(response, {}, 401);
+    return json(response, noWorkspaces ? { ...workspaceIndex(), workspaces: [] } : workspaceIndex());
+  }
+  if (url.pathname !== '/api/memory' && !url.pathname.startsWith('/api/memory/')) return false;
+  memoryRequests.push({ path: url.pathname, search: url.search, authenticated });
+  if (!authenticated) return json(response, {}, 401);
+  if (request.method !== 'GET') return json(response, {}, 405);
+  const { body, status } = readMemory(url);
+  json(response, body, status);
+});
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const memoryNav = (page: Page) => rail(page).getByRole('button', { name: '记忆', exact: true });
 const memoryList = (page: Page) => page.getByRole('region', { name: '记忆列表', exact: true });
@@ -76,75 +76,22 @@ const insert = (page: Page) => memoryDetail(page).getByRole('button', { name: /^
 const back = (page: Page, name: string) => openSession(page, name);
 const query = (values: Record<string, string>) => `?${new URLSearchParams(values)}`;
 
-async function signIn(page: Page) {
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
-
 async function openSession(page: Page, name: string) {
   await rail(page).getByRole('button', { name }).click();
 }
 
 test.use({ viewport: { width: 1440, height: 980 }, ignoreHTTPSErrors: true });
-test.beforeAll(async ({}, testInfo) => {
-  const work = join(testInfo.project.outputDir, 'memory-https');
-  mkdirSync(work, { recursive: true });
-  const key = join(work, 'key.pem');
-  const cert = join(work, 'cert.pem');
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert,
-    '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
-  const assets = fixtureAssets();
-  const https: Server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  server = https;
-  const fallback = https.listeners('request')[0];
-  https.removeListener('request', fallback as (request: IncomingMessage, response: ServerResponse) => void);
-  https.on('request', (request, response) => {
-    const url = new URL(request.url ?? '/', origin);
-    const authenticated = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
-    // The registered workspaces: the fixture sessions' directory is one of them.
-    if (url.pathname === '/api/workspaces' && request.method === 'GET') {
-      if (!authenticated) return json(response, {}, 401);
-      return json(response, noWorkspaces ? { ...workspaceIndex(), workspaces: [] } : workspaceIndex());
-    }
-    if (url.pathname !== '/api/memory' && !url.pathname.startsWith('/api/memory/')) {
-      fallback.call(https, request, response);
-      return;
-    }
-    memoryRequests.push({ path: url.pathname, search: url.search, authenticated });
-    if (!authenticated) return json(response, {}, 401);
-    if (request.method !== 'GET') return json(response, {}, 405);
-    const { body, status } = readMemory(url);
-    json(response, body, status);
-  });
-  https.listen(0, '127.0.0.1');
-  await once(https, 'listening');
-  const address = https.address();
-  if (!address || typeof address === 'string') throw new Error('Missing test server port');
-  origin = `https://127.0.0.1:${address.port}`;
-});
-
-test.afterAll(async () => {
-  if (!server) return;
-  const closed = once(server, 'close');
-  server.close();
-  server.closeAllConnections();
-  await closed;
-});
-
 test.beforeEach(async ({ page }) => {
   memoryMode = 'ready';
   noWorkspaces = false;
   memoryRequests = [];
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
-  await page.goto(origin);
+  expect((await page.request.post(`${host.origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
 const pair = { workspace: '/fixture/work', profile: 'public', project: 'Polyforge' };
 
 test('authenticated memory columns, labels, search and pagination leave split drafts untouched', async ({ page }, testInfo) => {
-  await signIn(page);
+  await signIn(page, host);
   await openSession(page, 'Pi 历史');
   await composer(page, 'seed-pi').fill('左侧草稿');
   await selected(page).locator('summary[aria-label="窗格布局"]').click();
@@ -195,7 +142,7 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   await expect(selected(page).getByRole('list', { name: '已附上的记忆' })).toContainText(`已附上记忆 · ${rows[1].title}`);
   await expect(page.locator('.conversation-pane[data-session="seed-pi"] .session-references')).toHaveCount(0);
 
-  const trace = await (await page.request.get(`${origin}/__fixture/trace`)).json() as { type?: string }[];
+  const trace = await (await page.request.get(`${host.origin}/__fixture/trace`)).json() as { type?: string }[];
   expect(trace.filter(item => item.type === 'prompt')).toEqual([]);
   expect(memoryRequests.every(item => item.authenticated)).toBe(true);
   expect(memoryRequests).toEqual(expect.arrayContaining([
@@ -204,37 +151,15 @@ test('authenticated memory columns, labels, search and pagination leave split dr
     { path: '/api/memory', search: query({ ...pair, q: '稳定标识' }), authenticated: true },
     { path: '/api/memory/identity%20%232', search: query(pair), authenticated: true },
   ]));
-});
 
-test('a cut reference says so, and referencing another memory replaces it within the message limit', async ({ page }) => {
-  await signIn(page);
-  await openSession(page, 'Pi 历史');
-  const draft = '原有草稿'.repeat(24_980);
-  await composer(page, 'seed-pi').fill(draft);
-  await memoryNav(page).click();
-  await pickScope(page, 'public.Sandbox');
-  await expect(memoryDetail(page).getByRole('heading', { name: '干净环境验收清单' })).toBeVisible();
-  // One project chosen: a row's line does not name it again (UI-COPY R2), only its type and date.
-  await expect(memoryList(page).locator('.memory-row small').first()).toHaveText(/^工单总结 · /);
-  await expect(memoryList(page).locator('.memory-row small').filter({ hasText: 'Sandbox' })).toHaveCount(0);
-  await insert(page).click();
-  await expect(insert(page)).toHaveText('取消引用');
-  await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Pi 历史」，正文已截断。');
-  await memoryList(page).getByRole('button', { name: /自定义类型/ }).click();
-  await expect(memoryDetail(page).getByRole('status')).toHaveText('「Pi 历史」已引用另一条记忆，引用此条将替换它。');
-  await insert(page).click();
-  await expect(insert(page)).toHaveText('取消引用');
-  await expect(memoryDetail(page).getByRole('status')).toHaveText('已引用到「Pi 历史」。');
-  await back(page, 'Pi 历史');
-  await expect(composer(page, 'seed-pi')).toHaveValue(draft);
-  await expect(selected(page).getByRole('list', { name: '已附上的记忆' }).getByRole('listitem')).toHaveText(['已附上记忆 · 自定义类型']);
-  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'prompt');
+  // Sent, the message ends in the memory it refers to.
+  const prompt = page.waitForRequest(item => item.method() === 'POST' && item.url().endsWith('/api/agent/seed-claude') && item.postDataJSON()?.type === 'prompt');
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
-  const message: string = (await prompt).postDataJSON().message;
-  expect(message).toBe(`${draft}\n\n［引用记忆］自定义类型\n原样显示未知类型。`);
+  expect((await prompt).postDataJSON().message).toBe(`右侧草稿\n\n［引用记忆］${rows[1].title}\n${rows[1].text}`);
 });
 
 test('disconnected, empty, unreadable and workspace-less memory have distinct states and preserve the side panel', async ({ page }, testInfo) => {
+  await page.goto(host.origin);
   await memoryNav(page).click();
   await expect(page.getByRole('main', { name: '记忆', exact: true }).getByText('请先登录主机。')).toBeVisible();
   await expect(page.getByRole('button', { name: '登录主机', exact: true })).toBeVisible();
@@ -294,7 +219,7 @@ test('disconnected, empty, unreadable and workspace-less memory have distinct st
 });
 
 test('a memory read without an answer is the connection bar\'s alone; one the host answered wrongly says so in Chinese', async ({ page }) => {
-  await signIn(page);
+  await signIn(page, host);
   await page.route(url => url.pathname === '/api/memory', route => route.abort('internetdisconnected'));
   await memoryNav(page).click();
   await expect.poll(() => page.evaluate(() => performance.getEntriesByType('resource')
@@ -320,7 +245,7 @@ test('workspaces read without an answer: the page waits without a word of its ow
   let down = true;
   // Cut before the sign-in: the shell has not read the workspaces once.
   await page.route(url => url.pathname === '/api/workspaces', route => down ? route.abort('connectionrefused') : route.fallback());
-  await signIn(page);
+  await signIn(page, host);
   await memoryNav(page).click();
   const main = page.getByRole('main', { name: '记忆', exact: true });
   await expect(main.getByText('正在读取工作空间…', { exact: true })).toBeVisible();

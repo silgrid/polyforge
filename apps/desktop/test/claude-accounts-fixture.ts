@@ -2,7 +2,8 @@
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { AccountAction, AccountEntry, AccountGateway, AccountQuota, HarnessAccounts, HarnessQuota, QuotaInterval, SignInAction } from '@polyforge/contract';
-import { at, label, now, ok, signIn } from './harness-quota-fixture.ts';
+import { at, label, now, ok } from './harness-quota-fixture.ts';
+import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsDialog, settingsNav } from './settings-nav.ts';
 
 type Row = { id: string; name: string; state: AccountEntry['state']; organization?: string };

@@ -1,6 +1,8 @@
 // carries: apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/client-workstations.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
@@ -22,38 +24,23 @@ const setResults = (page: Page, results: Record<string, unknown>) =>
 
 async function openSignedIn(page: Page, rows: Row[]) {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.addInitScript(list => {
-    const win = window as unknown as Record<string, unknown>;
+  await fakeMacApp(page, rows, () => {
     const recorded: unknown[][] = [];
     const results: Record<string, unknown> = {};
-    win.__fakeCalls = recorded;
-    win.__fakeResults = results;
+    Object.assign(window, { __fakeCalls: recorded, __fakeResults: results });
     const record = (name: string, ...args: unknown[]) => { recorded.push([name, ...args]); };
     const next = (name: string, fallback: unknown) => {
       const value = results[name];
       if (Array.isArray(value)) return value.length ? value.shift() : fallback;
       return value ?? fallback;
     };
-    win.polyforgeClient = {
-      setThemeSource() {},
-      workstations: {
-        list: async () => list,
-        refresh: async () => list,
-        onChange: () => () => {},
-        generateKey: async () => 'k',
-        test: async () => ({ ok: true }),
-        add: async () => ({ ok: true, id: 'r-1111111111111111' }),
-        abort: async () => {},
-        open: async (id: string) => { record('open', id); return { ok: true }; },
-        update: async (id: string, change: unknown) => { record('update', id, change); return next('update', { ok: true }); },
-        remove: async () => ({ ok: true }),
-        signInAgain: async () => { record('signInAgain'); return { ok: true }; },
-      },
-    };
-  }, rows);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    return { workstations: {
+      open: async id => { record('open', id); return { ok: true }; },
+      update: async (id, change) => { record('update', id, change); return next('update', { ok: true }); },
+      signInAgain: async () => { record('signInAgain'); return { ok: true }; },
+    } };
+  });
+  await signIn(page);
 }
 
 async function manageHost(page: Page, name: string) {

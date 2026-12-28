@@ -5,7 +5,7 @@ import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import { expect, send, working } from './session-turn-error.ts';
 
 // Nothing in a session's thread makes it slide sideways on a phone: a fold's line longer than the screen ends in an
-// ellipsis, and the at-work line cuts a long tool name. Each test sizes the page itself, at every phone width.
+// ellipsis, and the at-work line cuts a long tool name or description. Each test sizes the page itself, at every phone width.
 const widths = [360, 390, 412];
 
 const text = (value: string) => [{ type: 'text', text: value }];
@@ -58,6 +58,19 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
   await emit(request, 'seed-pi', { type: 'message_update', assistantMessageEvent: { type: 'toolcall_delta', contentIndex: 1, id: 'call-1', toolName, bytes: 8_602 } });
   const line = working(page);
   await expect(line).toContainText(`正在写 ${toolName} 参数`);
+  await expectCut(page, name => info.outputPath(`writing-${name}.png`));
+  // A command's description is cut the same way, its time beside it whole.
+  const description = '把整个安卓应用从干净目录重新打一遍并核对所有签名与渠道包';
+  await emit(request, 'seed-pi', { type: 'tool_execution_start', toolCallId: 'call-1', toolName: 'Bash', toolKey: key(721),
+    args: { command: './build-android.sh --release --all-channels', description }, startedAt: Date.now() - 125_000 });
+  await expect(line).toContainText(`正在运行：${description}`);
+  await expect(line.locator('.session-working-detail')).toContainText('2 分 5 秒');
+  await expectCut(page, name => info.outputPath(`running-${name}.png`));
+});
+
+/** At every phone width the at-work line stays one line in the screen: what it names cut with an ellipsis, its detail whole. */
+async function expectCut(page: Page, shot: (name: string) => string) {
+  const line = working(page);
   for (const width of widths) {
     await page.setViewportSize({ width, height: 800 });
     await expect.poll(() => fit(page, width, '.session-working'), `at ${width}`).toEqual({ sideways: 0, past: 0 });
@@ -68,6 +81,6 @@ test('the at-work line cuts a long tool name and the thread does not slide sidew
     const detail = line.locator('.session-working-detail');
     expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth), `at ${width}`).toBe(true);
     await expect(detail).toBeInViewport();
-    await page.screenshot({ path: info.outputPath(`writing-${width}.png`) });
+    await page.screenshot({ path: shot(String(width)) });
   }
-});
+}

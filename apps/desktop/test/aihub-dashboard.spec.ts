@@ -3,6 +3,7 @@
 // the live view): the page against the browser fixture, its /api/dashboard* routes answered by aihub-dashboard-fixture.ts.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { hide } from './page-requests.ts';
 import { aihubRows, settingsPage as shownPage, settingsTabs } from './settings-nav.ts';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
@@ -501,11 +502,6 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await page.clock.install();
   const requests = await openDashboard(page);
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
-  const hidden = (value: boolean) => page.evaluate(next => {
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => next });
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => next ? 'hidden' : 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, value);
   // A read that answered schedules the next one: wait for it to settle (刷新 is disabled while a read runs).
   const settled = () => expect(dash(page).getByRole('button', { name: '刷新' })).toBeEnabled();
   await settled();
@@ -513,12 +509,12 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await page.clock.fastForward('00:11');
   await expect.poll(() => overviewReads(requests).length).toBe(before + 1);
   await settled();
-  await hidden(true);
+  await hide(page, true);
   const quiet = requests.length;
   await page.clock.fastForward('02:00');
   await page.waitForTimeout(200);
   expect(requests.length).toBe(quiet);
-  await hidden(false);
+  await hide(page, false);
   await expect.poll(() => overviewReads(requests).length).toBe(before + 2);
   await settled();
   await page.clock.fastForward('00:11');

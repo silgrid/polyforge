@@ -44,6 +44,17 @@ type Fixture = {
   gatewayRequests: GatewayRequest[];
 };
 
+/** One connection of the settings page's, as it lies in Pi's models.json. */
+async function savedConnection(piDir: string, name: string, models: { id: string; [field: string]: unknown }[]) {
+  const provider = 'polyforge-11111111-1111-4111-8111-111111111111';
+  const address = 'https://gateway.example.invalid/v1';
+  const modelsPath = join(piDir, 'models.json');
+  await mkdir(piDir, { recursive: true, mode: 0o700 });
+  await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions', apiKey: 'fixture-pi-browser-secret',
+    models, polyforgeConnection: { name, address, modelIds: models.map(({ id }) => id) } } } }), { mode: 0o600 });
+  return { provider, modelsPath };
+}
+
 /** Serves the fixture page against the real connection writer, the real Pi auth.json projection and a fake gateway. */
 async function withFixture(run: (fx: Fixture) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'pf-browser-connections-'));
@@ -455,14 +466,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
 
 test('a managed model restores Pi\'s default thinking levels', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
-    const provider = 'polyforge-11111111-1111-4111-8111-111111111111';
-    const address = 'https://gateway.example.invalid/v1';
-    const modelsPath = join(piDir, 'models.json');
-    await mkdir(piDir, { recursive: true, mode: 0o700 });
-    await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
-      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'deep-chat', reasoning: true, thinkingLevelMap: { off: null, xhigh: 'xhigh' } }],
-      polyforgeConnection: { name: '团队网关', address, modelIds: ['deep-chat'] } } } }), { mode: 0o600 });
-    const dialog = settingsDialog(page);
+    const { provider, modelsPath } = await savedConnection(piDir, '团队网关', [{ id: 'deep-chat', reasoning: true, thinkingLevelMap: { off: null, xhigh: 'xhigh' } }]);
     const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
     const row = modelRow(group, 'deep-chat');
     const levels = row.getByRole('group', { name: '思考档位' });
@@ -493,14 +497,7 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
 // A saved connection can be deleted, after a confirmation: the host takes it out of Pi's models.json.
 test('a saved connection is deleted after a confirmation, and leaves Pi\'s models.json', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
-    const provider = 'polyforge-22222222-2222-4222-8222-222222222222';
-    const address = 'https://gateway.example.invalid/v1';
-    const modelsPath = join(piDir, 'models.json');
-    await mkdir(piDir, { recursive: true, mode: 0o700 });
-    await writeFile(modelsPath, JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
-      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
-      polyforgeConnection: { name: '旧网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
-    const dialog = settingsDialog(page);
+    const { provider, modelsPath } = await savedConnection(piDir, '旧网关', [{ id: 'team-chat' }]);
     const card = page.getByRole('region', { name: '连接 旧网关', exact: true });
     await page.goto(origin);
     await card.getByRole('button', { name: '删除连接 旧网关', exact: true }).click();
@@ -519,12 +516,7 @@ test('a saved connection is deleted after a confirmation, and leaves Pi\'s model
 
 test('a connection delete closed while it runs and refused after its card left says why in a toast (owner 12-03)', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
-    const provider = 'polyforge-33333333-3333-4333-8333-333333333333';
-    const address = 'https://gateway.example.invalid/v1';
-    await mkdir(piDir, { recursive: true, mode: 0o700 });
-    await writeFile(join(piDir, 'models.json'), JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
-      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
-      polyforgeConnection: { name: '在用网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
+    await savedConnection(piDir, '在用网关', [{ id: 'team-chat' }]);
     // The host refuses the delete (a model in use), after the test lets it answer.
     const gate = Promise.withResolvers<void>();
     await page.route(url => url.pathname === route, async request => {
@@ -551,12 +543,7 @@ test('a connection delete closed while it runs and refused after its card left s
 
 test('a delete the host refuses while its confirmation is open: the reason stays in it, with the way to where the model is used', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
-    const provider = 'polyforge-44444444-4444-4444-8444-444444444444';
-    const address = 'https://gateway.example.invalid/v1';
-    await mkdir(piDir, { recursive: true, mode: 0o700 });
-    await writeFile(join(piDir, 'models.json'), JSON.stringify({ providers: { [provider]: { baseUrl: address, api: 'openai-completions',
-      apiKey: 'fixture-pi-browser-secret', models: [{ id: 'team-chat' }],
-      polyforgeConnection: { name: '在用网关', address, modelIds: ['team-chat'] } } } }), { mode: 0o600 });
+    await savedConnection(piDir, '在用网关', [{ id: 'team-chat' }]);
     // The host's sentence for a model the host default chain still names (model-connections.ts refuseReferencedModel).
     const refusal = '模型「team-chat」仍被引用：主机默认回退链、Workflow develop · 步骤 review。请先改用其他模型。';
     await page.route(url => url.pathname === route, async request => {

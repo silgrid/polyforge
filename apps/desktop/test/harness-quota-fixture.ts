@@ -36,14 +36,6 @@ export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', 
   return host;
 }
 
-export async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
-
 /** A window's row or a balance's, by its label: the text of its parts. */
 export const meter = (account: Locator, label: string) => account.getByRole('group', { name: label, exact: true });
 

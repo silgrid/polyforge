@@ -5,6 +5,9 @@
 // switch, remembered for the host, and the note when the window reaches back before the host started.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+import { hide, recorder } from './page-requests.ts';
+import type { PageRequest } from './page-requests.ts';
 
 test.describe.configure({ timeout: 60_000 });
 /** A directory for the card's screenshots (review only). */
@@ -14,28 +17,11 @@ test.use({ viewport: { width: 1440, height: 900 } });
 const panel = (page: Page) => page.getByRole('complementary', { name: '调试', exact: true });
 const card = (page: Page) => panel(page).getByRole('region', { name: '主机资源', exact: true });
 const tile = (page: Page, name: string) => card(page).getByRole('region', { name, exact: true });
-const resourceReads = (seen: string[]) => seen.filter(path => path === '/api/workstation/resources');
+const resourceReads = (seen: PageRequest[]) => seen.filter(({ path }) => path === '/api/workstation/resources');
 
 async function signedIn(page: Page, resources: string, more: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { resources, ...more } })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
-
-function recorder(page: Page) {
-  const seen: string[] = [];
-  const listener = (request: Request) => { seen.push(new URL(request.url()).pathname); };
-  page.on('request', listener);
-  return { seen, stop: () => page.off('request', listener) };
-}
-
-async function hide(page: Page, hidden: boolean) {
-  await page.evaluate(value => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value ? 'hidden' : 'visible' });
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, hidden);
+  await signIn(page);
 }
 
 test('a Linux host in a browser: its own limits, curves after two reads, each disk once', async ({ page }) => {

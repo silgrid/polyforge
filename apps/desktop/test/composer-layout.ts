@@ -50,6 +50,7 @@ export async function openComposerSession(page: Page, request: APIRequestContext
     if (body?.type !== 'get_harness_options') return route.continue();
     return route.fulfill({ json: { requested: { model, effort: 'high' }, runtime: {}, locked: false, ...(body.catalog ? { catalog } : {}) } });
   });
+  // The form: only the browser knows this name (--host-resolver-rules), a request from the test does not.
   await page.goto(`${origin}/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');

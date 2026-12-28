@@ -1,6 +1,8 @@
 // carries: packages/ui/src/kit/host-login.ts, apps/desktop/src/renderer/browser-transport.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/execution/RunPane.tsx, packages/ui/src/workitem/WorkItemParts.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 
 // The pages that fetch on their own (work items, memory and the scope picker, settings) meet a lost login the way the
@@ -16,14 +18,6 @@ const refusedAtLogin = { error: '主机登录已失效，请重新登录。', ac
 type Trace = { method: string; pathname: string; type?: string; action?: string; answer?: unknown }[];
 const trace = async (request: APIRequestContext): Promise<Trace> => await (await request.get('/__fixture/trace')).json();
 const logins = async (request: APIRequestContext) => (await trace(request)).filter(entry => entry.pathname === '/api/web-auth' && entry.method === 'POST');
-
-async function signIn(page: Page) {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-}
 
 async function enterKey(page: Page) {
   await expect(prompt(page)).toBeVisible();
@@ -192,18 +186,8 @@ test('a sign-in after the connection expired keeps the draft; 「退出此浏览
 
 /** The Mac app's host bridge, faked: it signs the page's host in by itself, and here refuses with `message` (login-renewal.spec.ts). */
 async function macAppRefusing(page: Page, message: string) {
-  await page.addInitScript(refusal => {
-    const row = { id: 'r-0123456789abcdef', local: false, name: '办公室 Linux', origin: location.origin, current: true, status: 'online' };
-    (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
-      list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
-      test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
-      update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
-      signInAgain: async () => ({ ok: false, message: refusal }),
-    } };
-  }, message);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await fakeMacApp(page, undefined, (_app, message) => ({ workstations: { signInAgain: async () => ({ ok: false, message }) } }), message);
+  await signIn(page);
 }
 
 test('work items: a lost login the Mac app could not renew shows the app\'s reason, not a fixed text', async ({ page }) => {

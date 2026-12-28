@@ -3,6 +3,7 @@
 // at the Mac's own.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fakeMacApp } from './fake-bridges.ts';
 import { candidate, fakeHostUpdate, followUpdate, interrupted, offer, openHostPage, progress, summary, unfold, updating } from './host-update-fixture.ts';
 
 const slow = { timeout: 20_000 };
@@ -103,19 +104,14 @@ test('an update that goes back while the page follows it says so and does not re
 });
 
 /** The Mac app's bridge: its host list and the update calls an older host's page makes to it. */
-async function macApp(page: Page, local: boolean) {
-  await page.addInitScript(local => {
-    const calls: string[] = [];
-    const rows = [{ id: local ? 'local' : 'r-0123456789abcdef', local, name: '主机', origin: location.origin, current: true, status: 'online' }];
-    const none = async () => ({ ok: true });
-    Object.assign(window, { __updateCalls: calls, polyforgeClient: {
-      workstations: { list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: none, test: none,
-        add: none, open: none, update: none, remove: none, signInAgain: none },
-      nativeRemote: { available: async () => true, action: none, check: none, onCheckProgress: () => () => {},
-        update: async (action: string) => { calls.push(action); return { ok: true, prepared: null, progress: null }; } },
-    } });
-  }, local);
-}
+const macApp = (page: Page, local: boolean) => fakeMacApp(page, undefined, ({ rows }, local) => {
+  const calls: string[] = [];
+  Object.assign(window, { __updateCalls: calls });
+  if (local) Object.assign(rows[0]!, { id: 'local', local });
+  const none = async () => ({ ok: true });
+  return { nativeRemote: { available: async () => true, action: none, check: none, onCheckProgress: () => () => {},
+    update: async (action: string) => { calls.push(action); return { ok: true, prepared: null, progress: null }; } } };
+}, local);
 
 for (const [name, local] of [['a remote host\'s card asks the host', false], ['the Mac\'s own host is asked for its update too', true]] as const) {
   test(`in the Mac app ${name}`, async ({ page }) => {

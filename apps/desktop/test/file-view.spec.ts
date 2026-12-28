@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { file, image, listing, preview, routeFiles } from './file-explorer-fixture.ts';
+import { signIn } from './page-fixture.ts';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" onload="window.__svgRan = 1">' +
@@ -47,10 +48,7 @@ test.beforeEach(async ({ page, request }) => {
     if (endpoint === 'file-preview' && path === 'down.txt') return { status: 503, json: { error: 'Session file reads require Linux procfs.' } };
     if (endpoint === 'file-preview' && path in samples) return preview(path, samples[path]);
   });
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
 });

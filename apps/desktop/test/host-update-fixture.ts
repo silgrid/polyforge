@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { HostUpdateCandidate, HostUpdateProgress } from '@polyforge/contract';
+import { signIn } from './page-fixture.ts';
 
 export type FakeHostUpdate = {
   candidate: HostUpdateCandidate | null;
@@ -42,9 +43,7 @@ export async function fakeHostUpdate(page: Page, state: Partial<FakeHostUpdate> 
 /** Signs the browser in and opens the host page. */
 export async function openHostPage(page: Page, reset: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible({ timeout: 30_000 });
+  await signIn(page);
 }
 
 export const offer = (page: Page) => page.getByRole('region', { name: '主机有新版本' });

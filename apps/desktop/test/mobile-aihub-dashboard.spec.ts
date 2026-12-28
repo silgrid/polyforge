@@ -8,10 +8,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashState } from './aihub-dashboard-fixture.ts';
-
-declare global {
-  interface Window { __pfBack?: () => boolean }
-}
+import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 
 const dash = (page: Page) => page.getByRole('main', { name: 'AIHub', exact: true });
 const tabs = (page: Page) => dash(page).getByRole('navigation', { name: 'AIHub 子页' });
@@ -23,21 +20,7 @@ const settingsCell = (id: string) => ({ id, name: id, state: 'serving', server: 
   workspaces: [] });
 const reset = { settings: { cells: [settingsCell('default')], canAddCells: true, canWriteCells: true },
   workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } };
-/** One press of the app's back button; true when the page handled it. */
-const back = (page: Page) => page.evaluate(() => window.__pfBack!());
 const box = async (locator: Locator) => (await locator.boundingBox())!;
-
-async function fakeBridge(page: Page) {
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
-      platform: 'android', version: '0.1.0-test',
-      onBack(listener: () => boolean) {
-        window.__pfBack = listener;
-        return () => { if (window.__pfBack === listener) window.__pfBack = undefined; };
-      },
-    }) });
-  });
-}
 
 /** Nothing reaches past the window's right edge: not the document, not the page's own scroller. */
 async function noOverflow(page: Page) {
@@ -65,7 +48,7 @@ async function openFromDrawer(page: Page, state: DashState = dashState()) {
 }
 
 async function openInApp(page: Page, state?: DashState) {
-  await fakeBridge(page);
+  await fakeAndroidApp(page);
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await openFromDrawer(page, state);
@@ -124,7 +107,7 @@ async function phoneLayout(page: Page, info: TestInfo) {
   await expect(tabs(page)).toBeHidden();
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath(`aihub-phone-detail-${width}.png`), fullPage: true });
-  expect(await back(page)).toBe(true);
+  expect(await pressBack(page)).toBe(true);
   await expect(cards(page).first()).toBeVisible();
   await expect(detail).toHaveCount(0);
   // 「←」 does the same.
@@ -184,7 +167,7 @@ test('in the app 「⋯」 refreshes, says who reads, and 「管理 AIHub 连接
   await settingsAt(page, 'AIHub default', '设置 › AIHub › 连接');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true })).toBeVisible();
   // At that AIHub a level deeper: back to 连接's list, 设置's list, then out to the AIHub page as it was left.
-  for (let n = 0; n < 3; n++) expect(await back(page)).toBe(true);
+  for (let n = 0; n < 3; n++) expect(await pressBack(page)).toBe(true);
   await expect(settings(page)).toHaveCount(0);
   await expect(tabs(page).getByRole('button', { name: '我的工单', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(menu).toBeHidden();
@@ -222,7 +205,7 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
 // own, never written; a computer's saved choice does not move a phone off 运行态势 or 只看我的.
 test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
-  await fakeBridge(page);
+  await fakeAndroidApp(page);
   expect((await page.request.post('/__fixture/reset', { data: { ...reset, clientState: { dashboardTab: 'pools', dashboardLens: 'ops' } } })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   const lenses: string[] = [];

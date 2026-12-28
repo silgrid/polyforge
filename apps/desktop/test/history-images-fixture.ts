@@ -1,4 +1,4 @@
-// The history images specs' session (history-images.spec.ts, mobile-history-images.spec.ts): Pi 历史 as a host keeps
+// The session of history-images.spec.ts: Pi 历史 as a host keeps
 // it with pictures — a prompt whose image is kept, a read whose result holds a picture, a row an older host wrote with
 // only the marker, and one left out over the limit. The bytes live in the fixture host (fixture.mjs historyImages).
 import { createHash } from 'node:crypto';

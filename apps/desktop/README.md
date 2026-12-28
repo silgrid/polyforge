@@ -99,7 +99,7 @@ Mac 本机主机的页面也一样：在 Mac 应用、手机和浏览器里，�
 
 桥上的 `update`（`src/preload/host-page-bridge.ts`）固定答「没有」，不问主进程：旧版主机的页面会调用它，没有这个函数页面打不开。删除条件：在真 Mac 上确认页面更新可用，而且没有早于 polyforge#716 的 Mac 主机（包括「回到上一版本」会退回的那一版）。到时和菜单栏的「更新本机主机到 X」一起删。
 
-隔离夹具：`env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`（只在环回地址服务单页，不启动主机和桌面桥）。整页的用例是 `test/host-update-page.spec.ts`、`test/mobile-host-update.spec.ts` 和 `test/host-update-card-place.spec.ts`，三个接口由 `test/host-update-fixture.ts` 代答；别的用例里 `test/fixture.mjs` 的两个 GET 答 `null`。
+隔离夹具：`env -u NODE_ENV npm run test:browser -w polyforge-client -- test/native-host-update-card.spec.ts`（只在环回地址服务单页，不启动主机和桌面桥）。整页的用例是 `test/host-update-page.spec.ts`、`test/mobile-host-update.spec.ts` 和 `test/host-update-card-place.spec.ts`，三个接口由 `test/host-update-fixture.ts` 代答；别的用例里 `test/fixture.mjs` 的两个 GET 答 `null`。
 
 ### Playwright 并行
 
@@ -142,7 +142,7 @@ Mac 本机主机的页面也一样：在 Mac 应用、手机和浏览器里，�
 
 - 失败时还会：在 `window` 上派发 `pf-fatal` 事件（`detail` 与 `window.__pfFatal` 相同）；输出一行 `console.error('[pf-fatal] <代码>: <信息>')`，WebView 的控制台日志和 trace 中都能看到；隐藏 `#root`，显示「Polyforge 页面无法启动」页面，列出信息和错误代码，并提供「重新加载」按钮。这个页面不依赖页面自身的样式表。
 - 只有第一次失败生效：后续的失败不会改写代码，也不会再显示一次错误页面。`ready` 只设置一次，不会被取消。首屏渲染之后，单个功能的异常或拒绝不算启动失败（只有 `render` 例外）。
-- 正常启动不会设置 `data-pf-fatal`（`test/boot-fatal.spec.ts`、`test/mobile-boot.spec.ts`）。每种失败路径都有对应测试：脚本加载失败、样式表加载失败、启动时抛出异常、启动时未处理的拒绝、首个失败生效、渲染出错（用 Vite 开发服务器加载真实的 `index.html` 和 `main.tsx`，并把 `App.tsx` 换成会抛错的组件）。
+- 正常启动不会设置 `data-pf-fatal`（`test/boot-fatal.spec.ts`、`test/mobile-back-at-start.spec.ts`）。每种失败路径都有对应测试：脚本加载失败、样式表加载失败、启动时抛出异常、启动时未处理的拒绝、首个失败生效、渲染出错（用 Vite 开发服务器加载真实的 `index.html` 和 `main.tsx`，并把 `App.tsx` 换成会抛错的组件）。
 - 实现：`src/renderer/boot-guard.js` 是普通脚本（非 module），由 `scripts/vite-boot-guard.mjs` 放在页面 CSP 的 meta 之后、所有资源之前，构建产物为 `assets/boot-guard-<hash>.js`，因此凡是能提供 `assets/` 的服务器（主机、fixture、冒烟）都能直接提供它；`src/renderer/boot-status.tsx` 在首屏提交后报告 ready，并在错误边界中报告 `render`。Electron 的启动页（`src/launcher/`）不设置这个标记。
 - 测试端读取：`test/boot-marker.mjs`（`readBoot`、`waitForBoot`、`expectBooted`），`workstation-e2e.mjs` 调用了 `expectBooted`。
 

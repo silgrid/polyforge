@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { fakeAndroidApp } from './fake-bridges.ts';
+import { signIn } from './page-fixture.ts';
 
 test.describe.configure({ timeout: 45_000 });
 
@@ -8,27 +10,22 @@ for (const profile of ['android', '主屏幕 App', 'browser'] as const) {
     const height = profile === '主屏幕 App' ? 844 : profile === 'android' ? 873 : 800;
     const safe = profile === 'android' ? 24 : profile === '主屏幕 App' ? 34 : 0;
     await page.setViewportSize({ width, height });
-    if (profile === 'android') await page.addInitScript(inset => {
-      Object.assign(window, { polyforgeClient: { platform: 'android',
-        onBottomInset(listener: (px: number) => void) {
-          listener(inset);
-          return () => {};
-        },
-        onKeyboard(listener: (px: number) => void) {
-          Object.assign(window, { testKeyboard: listener });
-          return () => {};
-        },
-      } });
-    }, safe);
+    if (profile === 'android') await fakeAndroidApp(page, (_app, inset) => ({
+      onBottomInset(listener: (px: number) => void) {
+        listener(inset);
+        return () => {};
+      },
+      onKeyboard(listener: (px: number) => void) {
+        Object.assign(window, { testKeyboard: listener });
+        return () => {};
+      },
+    }), safe);
     if (profile === '主屏幕 App') {
       const cdp = await page.context().newCDPSession(page);
       await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: safe, bottomMax: safe } });
     }
     expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-    await page.goto('/');
-    await page.getByRole('button', { name: '设置主机', exact: true }).click();
-    await page.getByLabel('主机密钥').fill('fixture-secret');
-    await page.getByRole('button', { name: '连接', exact: true }).click();
+    await signIn(page);
     await page.getByRole('button', { name: '会话导航', exact: true }).click();
     await page.getByRole('complementary', { name: '会话导航' }).getByTitle('Pi 历史', { exact: true }).click();
     const bar = page.locator('.session-composer-bar');

@@ -5,7 +5,10 @@
 // quiet page (and no 「连接状态 正常」 row under it), notices the page's stream missing on the host, copies a JSON without
 // titles or stream ids, survives a host without the route, and closes with Escape from inside it, focus back on the icon.
 import { expect, test } from '@playwright/test';
-import type { Page, Request } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { signIn } from './page-fixture.ts';
+import { hide, recorder } from './page-requests.ts';
+import type { PageRequest } from './page-requests.ts';
 
 test.describe.configure({ timeout: 60_000 });
 /** A directory for the panel's screenshots (review only). */
@@ -22,11 +25,7 @@ async function reset(page: Page, options: Record<string, unknown> = {}) {
 
 /** Signed in, with session `name` open (idle: not watched). */
 async function opened(page: Page, name = 'Pi 历史') {
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await signIn(page);
   await page.getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
   await expect(page.getByLabel('消息', { exact: true })).toBeVisible();
 }
@@ -40,25 +39,7 @@ async function watching(page: Page, name = 'Pi 历史') {
   await expect(page.getByText(/实时事件已连接/)).toBeAttached();
 }
 
-/** The page's own requests to the host from now on. */
-function recorder(page: Page) {
-  const seen: { method: string; path: string }[] = [];
-  const listener = (request: Request) => {
-    const url = new URL(request.url());
-    if (url.pathname.startsWith('/api/')) seen.push({ method: request.method(), path: url.pathname });
-  };
-  page.on('request', listener);
-  return { seen, stop: () => page.off('request', listener) };
-}
-const debugReads = (seen: { method: string; path: string }[]) => seen.filter(item => item.path === '/api/workstation/debug');
-
-async function hide(page: Page, hidden: boolean) {
-  await page.evaluate(value => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value ? 'hidden' : 'visible' });
-    Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
-    document.dispatchEvent(new Event('visibilitychange'));
-  }, hidden);
-}
+const debugReads = (seen: PageRequest[]) => seen.filter(item => item.path === '/api/workstation/debug');
 
 test('opening only reads: GET /api/workstation/debug every 2 s, no write but the panel choice, no lease; the layout stays; closed, nothing', async ({ page }) => {
   // The real page heartbeat must advance with the debug reads.
