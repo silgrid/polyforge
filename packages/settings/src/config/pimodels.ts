@@ -1,8 +1,5 @@
-// pimodels.ts — the pi models a Cell's step agent can run. The ids come from
-// <harnessRoot>/step-agent/models.json (`<provider>/<id>`, and the bare id
-// when exactly one provider declares it): the same file `pf override
-// --models` checks a pi candidate against (station jobs/overrides.ts, Go
-// piModelsAcceptable).
+// A pi model's id is `<provider>/<id>`, or the bare id when exactly one provider declares it. `pf override --models`
+// checks a pi candidate against the same file.
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,7 +13,7 @@ const ModelsDoc = go.struct<ModelsDocT>('', () => [
   go.field('providers', go.map(go.struct('', () => [go.field('models', go.slice(go.struct('', () => [go.field('id', go.string)])))]))),
 ]);
 
-/** The pi model ids <harnessRoot>/step-agent/models.json declares; null when the file is missing or does not parse. */
+/** Null when the file is missing or does not parse. */
 export async function readPiModels(harnessRoot: string): Promise<Set<string> | null> {
   let raw: string;
   try {

@@ -1,9 +1,3 @@
-// repos.test.ts — the "workspace repo clones" row and its read-only git
-// probe layer (ports internal/polyforge/cli/
-// doctor_repos_test.go test for test, same names). Real git repos built
-// inside the test's own temp dirs; the doctor runs in-process against a
-// fake station whose /aihub relay serves the project and work-item faces.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -110,7 +104,7 @@ test('TestRepoUnitsUnscannableCarriesReason', T, async () => {
   const units = await workspaceRepoUnits(env, ws);
   const bu = unit(units, '.repo/bad');
   assert.notEqual(bu.checked, '', '.git dir only: the probe must not fake clean');
-  // the probe's reason is Go's wording: git [<args>]: <git's stderr>
+  // the reason's wording: git [<args>]: <git's stderr>
   assert.match(bu.checked, /^git \[(status --porcelain|worktree list --porcelain)\]: /);
   const gu = unit(units, '.repo/good');
   assert.ok(gu.checked === '' && !gu.dirty && !gu.unpushed, JSON.stringify(gu));
@@ -130,15 +124,12 @@ test('TestRepoUnitsGoneWorktreeCarriesReason', T, async () => {
   assert.notEqual(wu.checked, '', 'gone worktree: the probe must carry a reason');
 });
 
-// ---- the doctor row --------------------------------------------------------
-
-/** Go reposAihub: the project face (assignment facts) and the work-item face (coverage). */
 function reposHub(opts: { known?: Record<string, string[]>; items?: Record<string, string>; projFail?: Set<string>; slugged?: Set<string>; unreachable?: boolean } = {}): HubHandler {
   const known = opts.known ?? { e2e: ['pi-web'] };
   const items = opts.items ?? {};
   return ({ path }) => {
     if (opts.unreachable) {
-      // the Cell's AIHub does not answer: the station's typed 503 (Go cellFront's ErrorHandler)
+      // what the station answers when the Cell's AIHub is unreachable
       return { status: 503, body: `{"code":"DAEMON-503","detail":"Cell \\"default\\": its AIHub is unreachable: dial tcp 127.0.0.1:59997: connect: connection refused"}` };
     }
     let m = /^\/api\/v1\/work-items\/(.+)$/.exec(path);
@@ -167,7 +158,7 @@ function reposHub(opts: { known?: Record<string, string[]>; items?: Record<strin
   };
 }
 
-/** Go reposDoctor: `pf --json doctor` over a config mapping ws to e2e; the station answers no /status (its rows skip) unless live. */
+/** The station answers no /status (its rows skip) unless live. */
 async function reposDoctor(hub: HubHandler, ws: string, live = false): Promise<{ code: number; doc: DoctorDoc }> {
   const st = await fakeStation(t, { hub, status: live ? () => statusDoc('m-w') : undefined });
   const m = machine(t, st.socket, []);
@@ -189,7 +180,6 @@ test('TestRepoClonesDirtyReleaseWarns', T, async () => {
   const { doc } = await reposDoctor(reposHub(), ws);
   const detail = reposRow(doc, 'warn');
   for (const tok of ['pf file create', 'polyforge/', 'discard', '--project e2e --repo pi-web']) assert.ok(detail.includes(tok), `remediation token ${tok}: ${detail}`);
-  // byte-level: the one unit's sentence exactly as Go words it
   assert.equal(
     detail,
     `1 .repo clone unit(s) with uncovered change(s): ${join(ws, '.repo', 'pi-web')}: branch release/v0.0.27 with uncommitted change(s) (modified, staged or untracked); file a WI first (\`pf file create --project e2e --repo pi-web\`, then carry the dirty work on its \`polyforge/<project>-<seq>\` delivery branch, or discard it — nothing is moved or committed; the remediation is each unit's`,
@@ -257,8 +247,6 @@ test('TestRepoClonesLinkedWorktreeScanned', T, async () => {
 });
 
 test('TestRepoClonesWarnOnlyNotInHarness', T, async () => {
-  // a warn leaves ok true and the exit code 0 (the --harness half of the Go
-  // test is not applicable: --harness is cut, cut-list §9.1 K-1)
   const ws = t.dir();
   reposDirty(reposClone(t, ws, 'cl-exit', 'release/v0.0.27'));
   const { code, doc } = await reposDoctor(reposHub(), ws, true);

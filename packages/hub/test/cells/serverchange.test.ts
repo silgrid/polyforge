@@ -1,9 +1,3 @@
-// serverchange: a named Cell moves to another address of its AIHub in place. The new address must answer
-// GET /api/v1/me for the Cell's effective key with the Hub user identity.json records; then the change drains like a
-// key rotation (new admissions refused) and, once the Cell is idle, identity.json is rewritten and the Host restarts
-// the Cell. Another AIHub, another user or an unreachable address is refused and nothing changes. The addresses are
-// two key hubs on 127.0.0.1 sharing one key-to-user table (one AIHub reached two ways) or not (another AIHub).
-
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { recordingHub, deadHubURL as closedPort } from '../../../../test/ts/hub.mts';
@@ -28,7 +22,6 @@ import { setBusy } from './helpers-a.ts';
 
 const T = { timeout: 20_000 };
 
-/** A key hub: GET /api/v1/me answers {id} and the heartbeat operator_id for a known key; anything else AUTH-401. */
 async function meHub(t: TestContext, users: Record<string, string>): Promise<string> {
   const { url } = await recordingHub(t, req => {
     const user = users[(req.headers.authorization ?? '').replace(/^Bearer /, '')];
@@ -47,11 +40,9 @@ async function meHub(t: TestContext, users: Record<string, string>): Promise<str
 interface AlphaHub extends TestHubContext {
   /** the address alpha serves */
   url: string;
-  /** points alpha's file at server (the reload reads it) */
   fileOn(server: string, apiKey?: string): void;
 }
 
-/** Named Cell alpha on a fresh hub (k-old → usr_1), identity recorded, machine key loaded. */
 async function alphaHub(t: TestContext, profile = 'alpha'): Promise<AlphaHub> {
   const url = await meHub(t, { 'k-old': 'usr_1', 'k-new': 'usr_1' });
   const dataDir = tempDir(t);
@@ -152,12 +143,12 @@ test('prepare registers a verified address on disk only; a start resumes it only
 
   const dataDir = a.core.dataDir;
   const input = (server: string) => ({ profile: 'alpha', dataDir, server, apiKey: 'k-old', flagAPIKey: '', seed: 'm-alpha', explicit: false });
-  // the file written, the reload never came (a kill -9): the Cell starts on its recorded address and drains again
+  // as after a kill -9: the file written, the reload never came
   const resumed = await assembleHubIdentity(input(b));
   assert.equal(resumed.server, a.url);
   assert.equal(resumed.pendingServer, b);
   assert.equal((await readEffective(dataDir))?.pendingServer, b, 'the resumed change must stay registered');
-  // the identity already moved (the switch's first write landed): the leftover goes
+  // the identity already moved: the leftover goes
   await writeIdentity(dataDir, { server: b, user: 'usr_1' });
   const switched = await assembleHubIdentity(input(b));
   assert.equal(switched.server, b);

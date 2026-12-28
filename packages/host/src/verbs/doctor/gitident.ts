@@ -1,10 +1,6 @@
-// gitident.ts — `pf doctor`'s "git identity" row. Host-level, warn-only. It warns when
-// ~/.gitconfig names no default user.name/user.email (the capsule's own commits, whose remote is the AIHub, take
-// it), when a git older than 2.36 meets includeIf "hasconfig:remote.*.url:…" rules it ignores, and when a clone
-// under any Cell's mapped workspace (.repo/<name>, each directory once) resolves no committer identity from its
-// remote (`git var GIT_COMMITTER_IDENT`, as a commit would). The probes run git the way the engine's capsule commit
-// does — the invocation's HOME, system config read — with every inherited GIT_* stripped and the hardening
-// flags pinned (a clone's config starts no program). The settings page 「设置 › 主机 › Git 与 GitHub」 writes the rules.
+// The "git identity" row; warns only. It asks each clone who a commit would be by, running git as the capsule commit
+// does: the invocation's HOME, system config read, every inherited GIT_* stripped, and the hardening flags pinned so a
+// clone's config starts no program.
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,10 +14,9 @@ import { gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';
 import { capRows, type Row } from './report.ts';
 import { seams } from './seams.ts';
 
-/** Where the owner sets the identity. */
 export const gitIdentityPage = '设置 › 主机 › Git 与 GitHub';
 
-/** The probes' environment: the invocation's minus every GIT_* and LC_ALL, no prompt, LC_ALL=C. */
+/** Every inherited GIT_* and LC_ALL dropped. */
 function identityEnv(r: DoctorRun): string[] {
   const out = environ(r.env).filter((kv) => !kv.startsWith('GIT_') && !kv.startsWith('LC_ALL='));
   out.push('GIT_TERMINAL_PROMPT=0', 'LC_ALL=C', ...seams.identityEnv);
@@ -32,12 +27,12 @@ function git(r: DoctorRun, dir: string, ...args: string[]): Promise<ProcResult> 
   return runProc('git', [...hardening, ...args], { dir, env: identityEnv(r), timeoutMs: gitTimeoutMs, selfPath: r.env.PATH ?? '' });
 }
 
-/** The last non-empty line of a git's stderr, else its error text. */
+/** The last non-empty stderr line, else the error text. */
 function said(p: ProcResult): string {
   return p.stderr.trim().split('\n').filter((l) => l.trim() !== '').at(-1)?.trim() || p.err;
 }
 
-/** The existing mapped workspace directories of every Cell (r.dirs), else this run's present ones. */
+/** Of every Cell (r.dirs), else this run's. */
 function workspaceDirs(r: DoctorRun): string[] {
   const dirs = r.dirs !== null ? [...r.dirs.keys()] : r.present.map((ws) => resolvePath(ws));
   return dirs.filter((d) => {
@@ -49,7 +44,7 @@ function workspaceDirs(r: DoctorRun): string[] {
   });
 }
 
-/** The clones directly under ws/.repo/ (none without a readable .repo/). */
+/** None without a readable .repo/. */
 function clones(ws: string): string[] {
   try {
     return readDir(join(ws, '.repo')).map((e) => join(ws, '.repo', e.name)).filter(isRepoClone);

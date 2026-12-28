@@ -30,7 +30,6 @@ export function mappedWorkspaces(m: Plan | null): WorkspaceProjects[] {
   return m.workspaces().map((ws) => ({ path: ws, projects: m.projectsOf(ws) ?? [] }));
 }
 
-/** IndexOf: one Cell's rows of the workspace index. */
 export function indexOf(profile: string, m: Plan | null): IndexEntry[] {
   if (m === null) return [];
   return m.workspaces().map((ws) => ({ profile, workspace: ws, projects: m.projectsOf(ws) ?? [] }));
@@ -42,14 +41,14 @@ export interface IndexEntry {
   projects: string[];
 }
 
-/** One Cell whose mapped workspace is a cwd or one of its ancestors. */
+/** Its mapped workspace is the cwd or one of its ancestors. */
 export interface CwdCandidate {
   profile: string;
   workspace: string;
   projects: string[];
 }
 
-/** The resolver's refusal when a cwd is a workspace of several Cells and the project hint picks none. */
+/** The cwd is a workspace of several Cells and the project hint picks none. */
 export class AmbiguousCwdError extends Error {
   readonly cwd: string;
   readonly project: string;
@@ -70,7 +69,7 @@ function projectList(ps: readonly string[]): string {
   return 'project(s) ' + ps.join(', ');
 }
 
-/** Every Cell whose mapped workspace is cwd or an ancestor (both symlink-resolved), sorted by profile. */
+/** Both paths symlink-resolved; sorted by profile. */
 export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandidate[] {
   if (cwd === '') return [];
   const c = resolvePath(cwd);
@@ -98,9 +97,8 @@ export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandid
 }
 
 /**
- * MatchCwd: the one Cell an invocation run in cwd resolves to (null: no
- * candidate, the resolver falls through to default); several candidates are
- * told apart by the project hint, else AmbiguousCwdError.
+ * Null: no candidate, and the resolver falls through to the default Cell. The project hint tells several candidates
+ * apart, else AmbiguousCwdError.
  */
 export function matchCwd(index: readonly IndexEntry[], cwd: string, project: string): string | null {
   const cands = candidates(index, cwd);
@@ -128,7 +126,7 @@ function isUnder(p: string, root: string): boolean {
   return p !== root && p.startsWith(root === '/' ? '/' : root + '/');
 }
 
-/** NormalizeServer: scheme://host:port, lowercase, default port explicit (throws the refusal). */
+/** scheme://host:port, lowercase, the default port explicit. */
 export function normalizeServer(raw: string): string {
   const s = trimSpace(raw);
   if (s === '') throw new Error('server is empty');
@@ -146,20 +144,18 @@ export function normalizeServer(raw: string): string {
   return `${scheme}://${host.replaceAll('İ', 'i').toLowerCase()}:${match[3] || (scheme === 'https' ? '443' : '80')}`;
 }
 
-/** One mapped workspace path and the projects the Cell maps there. */
 export interface WorkspaceProjects {
   path: string;
   projects: string[];
 }
 
-/** One Cell's identity-domain facts the conflict rules compare. */
 export interface Party {
   profile: string;
   server: string;
   workspaces: WorkspaceProjects[];
 }
 
-/** A workspace path's physical absolute spelling (symlinks resolved when it exists, cleaned otherwise). */
+/** Symlinks resolved when it exists, only cleaned otherwise. */
 export function resolvePath(p: string): string {
   const a = resolve(p);
   try {
@@ -169,14 +165,14 @@ export function resolvePath(p: string): string {
   }
 }
 
-/** One of a and b (physical paths) is the other's strict ancestor; equal paths are not nested. */
+/** On physical paths; equal paths are not nested. */
 export function nested(a: string, b: string): boolean {
   if (a === b) return false;
   const trim = (x: string) => (x.endsWith('/') ? x.slice(0, -1) : x);
   return a.startsWith(trim(b) + '/') || b.startsWith(trim(a) + '/');
 }
 
-/** One workspace conflict between two Cells' mappings (physical paths). */
+/** The paths are physical. */
 export interface Clash {
   path: string;
   other: string;
@@ -184,8 +180,8 @@ export interface Clash {
 }
 
 /**
- * Conflicts: profile → reason for every invalid named Cell (the default is
- * the baseline, never invalidated); independent of the order of named.
+ * Profile → reason, for every invalid named Cell. The default is the baseline and never invalidated; the order of
+ * `named` does not matter.
  */
 export function conflicts(def: Party | null, named: readonly Party[]): Map<string, string> {
   const out = new Map<string, string>();
@@ -234,7 +230,7 @@ export function conflicts(def: Party | null, named: readonly Party[]): Map<strin
   return out;
 }
 
-/** Clashes rendered as reasons: one per pair of workspaces, a shared directory's projects joined. */
+/** One per pair of workspaces, a shared directory's projects joined. */
 export function clashReasons(cs: readonly Clash[]): string[] {
   const out: string[] = [];
   const at = new Map<string, number>();

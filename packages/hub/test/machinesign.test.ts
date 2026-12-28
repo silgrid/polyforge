@@ -1,8 +1,5 @@
-// machinesign: Go signs, TS signs the same (conformance/tables/machinesign-vectors.json,
-// written by conformance/go/machinesignvec); TS signs, Go checks
-// (conformance/tables/machinesign-ts-vectors.json, written by
-// scripts/gen-b3-vectors.ts and verified by the same Go package). Verifying
-// is AIHub's (Go) alone.
+// machinesign-vectors.json is written by conformance/go/machinesignvec, machinesign-ts-vectors.json by
+// scripts/gen-b3-vectors.ts and verified by the same Go package.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,14 +1,9 @@
-// cellconfig.ts — one Cell's assembled configuration (Go daemon.Config) and its assembly from the launch and the
-// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig).
-// The identity half of cellConfig (daemon id, identity domain, effective connection) is the identity assembly's
-// assembleCellIdentity.
-
 import { join } from 'node:path';
 import { defaultMaxConcurrentJobs, DefaultProfile, durationMs, resolveHost, type RuntimeConfig, type Plan } from '@polyforge/settings';
 import { validateHub } from '../config/connection.ts';
 import { assembleHubIdentity } from '../cells/index.ts';
 
-/** Go SupervisionConfig: the launch's supervision bounds (0 = the documented default). */
+/** 0 = the documented default. */
 export interface SupervisionConfig {
   silenceWindowMs: number;
   toolWindowMs: number;
@@ -18,7 +13,6 @@ export interface SupervisionConfig {
   revalidateEveryMs: number;
 }
 
-/** Go daemon.Config: one Cell's assembled configuration. */
 export interface HubConfig {
   profile: string;
   displayName: string;
@@ -41,7 +35,6 @@ export interface HubConfig {
   /** the retired POLYFORGE_* variables set to a differing value (GET /status env_warnings) */
   envWarnings: string[];
   supervision: SupervisionConfig;
-  /** the Cell's file */
   configPath: string;
   /** the file-only baseline the Cell started from */
   startupFile: RuntimeConfig;
@@ -51,22 +44,20 @@ export interface HubConfig {
   /** an AIHub address change the Cell resumes draining (normalized; absent = none) */
   pendingServer?: string;
   fileAPIKey: string;
-  /** cells/<profile> under the Host data dir */
   dataDir: string;
-  /** the Host data dir the import files and layout live under */
+  /** the import files and the layout live under it */
   hostDataDir: string;
-  /** "" = the Cell dir (filled by the runtime) */
+  /** "" = the Cell's dir, filled by the runtime */
   harnessRoot: string;
   gitRemoteBase: string;
   machineID: string;
-  /** why the Cell's execution plane is closed ("" = open) */
+  /** "" = open */
   executionDisabled: string;
 }
 
-/** Go cellBuildInput: what one Cell's Config is assembled from. */
 export interface HubBuildInput {
   profile: string;
-  /** the Cell's file config (the Host file for default) */
+  /** the Host file for default */
   file: RuntimeConfig;
   hostRoot: string;
   configPath: string;
@@ -93,11 +84,10 @@ export function flagPinned(set: ReadonlySet<string>): Set<string> {
   return out;
 }
 
-/** The Host-wide part every Cell's Config starts from (Go Main's `base`). */
 export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingServer' | 'fileAPIKey' |
   'dataDir' | 'hostDataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
 
-/** Go cellConfig: one Cell's Config from the Host base and its file (throws the refusal; the identity half is E5's). */
+/** Throws the refusal. */
 export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubConfig> {
   const { hub, mapping } = validateHub(inp.file, inp.profile);
   const named = inp.profile !== DefaultProfile;

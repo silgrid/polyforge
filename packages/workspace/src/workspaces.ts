@@ -67,8 +67,8 @@ function workspace(path: string, section: WorkspaceSection): Workspace {
   return { path, name: section.name, bindings: bindings(section.project), ...(section.disabled && { disabled: true }) };
 }
 
-// The binding dialog can release projects in other directories. Its version covers those too;
-// each changed section still needs its own CAS under the writer lock.
+// The binding dialog can release projects in other directories, so its version covers those too; each changed section
+// still needs its own CAS under the writer lock.
 function bindingHash(hub: string, versions: string[]) {
   return createHash('sha256').update(JSON.stringify([hub, versions])).digest('hex');
 }

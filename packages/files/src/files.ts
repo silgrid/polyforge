@@ -12,7 +12,7 @@ import { matchWorkspace } from '@polyforge/contract';
 const maxEntries = 200;
 const maxScannedEntries = 1_000;
 const maxPreviewBytes = 256 * 1024;
-/** The editor's cap: a file it edits came whole in one preview, and a save writes at most as much. */
+/** A file the editor edits came whole in one preview, and a save writes at most as much. */
 export const maxEditBytes = maxPreviewBytes;
 const maxImageBytes = 5 * 1024 * 1024;
 const maxPathBytes = 4_096;
@@ -26,7 +26,7 @@ const imageTypes = new Map<string, Mime>([
 type Route = 'files' | 'file-preview' | 'file-image';
 type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 
-/** The query's one `path` value, decoded once; malformed escapes and UTF-8 and a second `path` are refused. */
+/** The query's one `path`, decoded once; malformed escapes and UTF-8 and a second `path` are refused. */
 function queryPath(query: string): string {
   let value: string | undefined;
   try {
@@ -42,7 +42,7 @@ function queryPath(query: string): string {
   return value ?? '';
 }
 
-/** Whether `path` is a relative path the file routes take: within their lengths and depth, no empty, `.` or `..` name. */
+/** Within the routes' length and depth, no empty, `.` or `..` name. */
 export function relativeNames(path: string): boolean {
   const segments = path.split('/');
   return Buffer.byteLength(path) <= maxPathBytes && segments.length <= maxPathDepth && segments.every(validDirectoryName);
@@ -97,8 +97,8 @@ async function readBytes(file: FileHandle, length: number): Promise<Buffer> {
 }
 
 /**
- * The panel's text: UTF-8 without control characters other than tab, LF and CR, or undefined. With `cut` (bytes cut at
- * a cap) a final partial code point is omitted without inserting U+FFFD.
+ * Undefined unless it is UTF-8 without control characters other than tab, LF and CR. With `cut` (bytes cut at a cap) a
+ * final partial code point is omitted without inserting U+FFFD.
  */
 function textOf(bytes: Buffer, cut = false): string | undefined {
   let text: string;
@@ -108,9 +108,8 @@ function textOf(bytes: Buffer, cut = false): string | undefined {
 }
 
 /**
- * Whether writeSessionText can put a new file in this one's place as it is: it has one name (a rename would leave
- * another name on the old text), this process may write it and its directory, and the new file can take its owner
- * and group (root, or a user who owns it and is in its group).
+ * Whether a new file can take this one's place as it is: it has one name (a rename would leave another name on the old
+ * text), this process may write it and its directory, and the new file can take its owner and group.
  */
 async function replaceable(path: string, stats: Stats): Promise<boolean> {
   if (stats.nlink !== 1) return false;
@@ -142,7 +141,7 @@ async function readFile(location: string, path: string, image: boolean, readOnly
   const text = textOf(bytes.subarray(0, maxPreviewBytes), truncated);
   if (text === undefined) throw failure(415, 'Preview requires UTF-8 text.', { size });
   if (truncated) return { path, text, truncated, size };
-  // The whole file is in hand: the editor saves against this version (writeSessionText).
+  // The whole file is in hand: the editor saves against this version.
   return { path, text, truncated, size, version: textVersion(bytes),
     writable: !readOnly && await replaceable(location, stats) };
 }
@@ -177,13 +176,13 @@ export async function readSessionFiles(workspace: string, cwd: string, query: st
     : listDirectory(directory, path, segments.length));
 }
 
-/** The search's caps: matches listed, entries read, and (a workspace search's) the time it ends by (`Date.now()`). */
+/** `scanned`: entries read; `deadline`: a workspace search ends by it (`Date.now()`). */
 export type SearchLimits = { matches: number; scanned: number; deadline?: number };
 const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
-/** Folders the search does not enter: a repository's object store and installed packages. */
+/** A repository's object store and installed packages. */
 const unsearched = new Set(['.git', 'node_modules']);
 
-/** Folders the index leaves out at a workspace's root: its tickets' copies of the code, and temporary output. */
+/** Left out of the index at a workspace's root: its tickets' copies of the code, and temporary output. */
 const unlisted = new Set(['capsules', 'scratch']);
 
 /** A failure that leaves one folder or file out of a walk (it went away, or cannot be opened); any other is thrown. */
@@ -212,15 +211,14 @@ async function folderEntries(root: string, segments: string[], count: () => bool
   return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
 
-/** The index's caps: files listed and entries read. */
+/** `scanned`: entries read. */
 export type IndexLimits = { files: number; scanned: number };
 const indexLimits: IndexLimits = { files: 5000, scanned: 200_000 };
 
 /**
- * What git lists below `location` when it lies in a repository — the tracked files and the untracked ones no ignore rule
- * covers (`git ls-files --cached --others --exclude-standard`, as pi-web's file index) — as paths relative to it: the
- * files, every folder above one, and the folders git lists whole (an untracked repository inside, `dir/`). Undefined
- * outside a repository or when git cannot answer. Only a filter: the walk still skips symlinks.
+ * What git lists below `location`, as paths relative to it: tracked files and untracked ones no ignore rule covers
+ * (`files`), every folder above one, and the folders git lists whole (an untracked repository inside, `dir/`).
+ * Undefined outside a repository or when git cannot answer. Only a filter: the walk still skips symlinks.
  */
 function gitListing(location: string): Promise<{ files: Set<string>; folders: Set<string>; whole: Set<string> } | undefined> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
@@ -241,12 +239,9 @@ function gitListing(location: string): Promise<{ files: Set<string>; folders: Se
 }
 
 /**
- * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
- * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
- * names in order, so shallower files come first; folders never entered through a symlink, .git and
- * node_modules left out, and at the workspace's root `unlisted` too. In a git repository only what git lists
- * (gitListing): what .gitignore ignores is left out, and a folder holding none of git's files is not entered. At most
- * `limits.files` paths and `limits.scanned` entries read; `truncated` says a cap cut the list short.
+ * GET /api/sessions/<id>/file-index: the paths of the regular files below the session's directory, for the composer's
+ * 「@」 menu. Breadth-first, each folder's names in order, so shallower files come first. Symlinks, .git and node_modules
+ * are left out, and in a git repository whatever git does not list. `truncated`: a cap cut the list short.
  */
 export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
   if (query) throw failure(400, 'The file index does not accept query parameters.');
@@ -283,12 +278,11 @@ export async function indexSessionFiles(workspace: string, cwd: string, query: s
 }
 
 /**
- * GET /api/sessions/<id>/file-search?path=: the regular files below the session's working directory whose path is
- * `path` or ends with `/` + `path` — a reply's file link whose path is not where it says. Breadth-first, each folder's
- * names in order, so shallower places come first. A one-name `path` matches files of that name; a longer one is looked
- * up below each folder named like its first segment as soon as the walk lists that folder, so a repository's path is
- * found however deep the repository lies. At most `limits.matches` results and `limits.scanned` entries read (a lookup
- * counts as one); `truncated` says a cap cut the list short. Unreadable folders, symlinks, .git and node_modules are skipped.
+ * GET /api/sessions/<id>/file-search?path=: the files below the session's directory whose path is `path` or ends with
+ * `/` + `path`, for a reply's file link whose path is not where it says. Breadth-first, so shallower places come first.
+ * A path of several names is looked up below each folder named like its first one as soon as the walk lists that
+ * folder: a repository's path is found however deep the repository lies. A lookup counts as one entry read;
+ * `truncated`: a cap cut the list short. Unreadable folders, symlinks, .git and node_modules are skipped.
  */
 export async function searchSessionFiles(workspace: string, cwd: string, query: string, limits = searchLimits) {
   const path = requestPath(query, true);
@@ -337,31 +331,28 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
   });
 }
 
-/** A registered workspace as the file routes read it: its place id (workspacePlaceId), name and folder. */
+/** `id`: its workspacePlaceId. */
 export type WorkspacePlace = { id: string; name: string; path: string };
-/** A file found in a registered workspace: the workspace's place id, name and folder, and the path below that folder. */
+/** `workspace`: the place id; `path`: below the workspace's folder `root`. */
 export type WorkspaceMatch = { workspace: string; name: string; root: string; path: string };
 
 /**
- * The file routes' id for a registered workspace's folder (FILELINK2): the files panel reads another workspace than
- * the session's directory through /api/sessions/<place id>/… (station.ts filePlace). Stable for the folder, and never
- * a session's id (those are UUIDs).
+ * The files panel reads another workspace than the session's directory through /api/sessions/<place id>/…. Stable for
+ * the folder, and never a session's id (those are UUIDs).
  */
 export function workspacePlaceId(path: string): string {
   return `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
 }
 
-/** The whole workspace search's time (searchWorkspaces); each workspace keeps the session search's caps. */
+/** For all workspaces together; each keeps the session search's caps. */
 const workspaceSearchMs = 5_000;
 
 /**
- * GET /api/sessions/<id>/workspace-search?path=: where a reply's file link lies among the host's registered workspaces
- * once the session's own places missed it (FILELINK2, client file-link.ts resolveFileLink). An absolute `path` names
- * the workspace whose folder holds it, the innermost one, without reading the disk: the files panel's open checks the
- * file as the file routes do. A relative one is looked up by suffix as searchSessionFiles does, in each workspace in
- * turn but `skip` (the session's directory, searched already): the workspaces share the match cap and the time
- * (`ms`), each has the scan cap, and `truncated` says a cap cut the list short. A workspace the file routes cannot
- * read (gone, replaced by a symlink, outside the host root) is left out.
+ * GET /api/sessions/<id>/workspace-search?path=: where a reply's file link lies among the host's registered workspaces,
+ * once the session's own places missed it. An absolute `path` names the innermost workspace that holds it, without
+ * reading the disk: the files panel's open checks the file. A relative one is looked up by suffix in each workspace but
+ * `skip` (the session's directory, searched already): they share the match cap and the time (`ms`), each has the scan
+ * cap. A workspace the file routes cannot read is left out.
  */
 export async function searchWorkspaces(workspace: string | ((cwd: string) => string), places: readonly WorkspacePlace[], query: string, skip?: string,
   limits: SearchLimits = searchLimits, ms = workspaceSearchMs) {
@@ -465,11 +456,10 @@ function changedSince(): PfError {
 }
 
 /**
- * The files panel's 「保存」: replaces one existing regular file under the session's working directory, found as the
- * previews find theirs, with `text`. The file must be what the editor had whole — UTF-8 text within maxEditBytes — and,
- * unless `match` is `*`, still have the version it read (412 otherwise; checked again just before the swap). The new
- * text goes to a new file beside it (mode, owner and group copied, synced) that is renamed over it, so a reader sees
- * the old text or the new, never a part; a file the host cannot replace as it is answers 403 (replaceable).
+ * The files panel's 「保存」 of one existing regular file. The file must be what the editor had whole and, unless `match`
+ * is `*`, still have the version it read (412 otherwise; checked again just before the swap). The text goes to a new
+ * synced file beside it (mode, owner and group copied) that is renamed over it, so a reader sees the old text or the
+ * new, never a part.
  */
 async function writeSessionText(workspace: string, cwd: string, query: string, match: string, text: Buffer, verify: () => void) {
   const path = requestPath(query, true);
@@ -521,7 +511,7 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
 const entryTaken = (name: string) => failure(409, `已有同名的文件或文件夹：${name}`);
 const entryKinds = new Set(['file', 'directory']);
 
-/** The kind of `leaf` in `directory` as the tree lists it, never through a symlink; a symlink or a special file is 404. */
+/** Never through a symlink; a symlink or a special file is 404. */
 async function entryKind(directory: string, leaf: string): Promise<'file' | 'directory'> {
   const stats = await lstat(join(directory, leaf));
   if (stats.isDirectory()) return 'directory';
@@ -575,10 +565,9 @@ function parseEntryRequest(op: EntryRequest['op'], query: string, body: Record<s
 }
 
 /**
- * The file tree's row menu: creates, renames or deletes one entry under the session's working directory, found as the
- * previews find theirs (inSessionDirectory). A name already taken is never replaced: a new entry is created
- * exclusively, and a rename never covers what holds the new name — a file links to it and drops the old name, a
- * folder renames over an empty claim of its own, the one place an empty folder left there meanwhile can still go.
+ * A name already taken is never replaced: a new entry is created exclusively, a file is renamed by linking the new name
+ * and dropping the old one, and a folder renames over an empty claim of its own, the one place an empty folder left
+ * there meanwhile can still go.
  */
 async function changeSessionEntry(workspace: string, cwd: string, request: EntryRequest, verify: () => void) {
   const target = request.op === 'create' ? request.parent : request.path;
@@ -607,8 +596,8 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
     }
     if (request.name === leaf) return { status: 200, body: { path: request.path, kind } };
     if (kind === 'directory') {
-      // A folder's name cannot be taken by a link, and Node has no no-replace rename: the claim-and-rename stays, so
-      // an empty folder someone puts at the name in that window is still replaced.
+      // A folder's name cannot be taken by a link, and Node has no no-replace rename: an empty folder someone puts at
+      // the name after the claim is still replaced.
       try {
         await mkdir(at(request.name), 0o700);
       } catch (error) {
@@ -627,8 +616,7 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
         throw error;
       }
     } else {
-      // A rename would cover whatever sits at the new name; the link fails on a held name instead, so only this
-      // file's own names are ever at stake.
+      // A rename would cover whatever sits at the new name; the link fails on a held name.
       try {
         await link(at(leaf!), at(request.name));
       } catch (error) {

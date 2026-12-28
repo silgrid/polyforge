@@ -1,29 +1,28 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** The event stream's host-wide frame after an OOM kill (README「Event stream」); `limitMiB` is null without a limit. */
+/** `limitMiB` is null without a limit. */
 export type HostMemoryFrame = { type: 'host-memory'; oomKills: number; limitMiB: number | null };
 
-/** Where the cgroup files live: under Docker's default private cgroup namespace on cgroup v2, the container's own. */
+/** In a container this is its own cgroup: Docker's default is a private cgroup namespace on cgroup v2. */
 export const hostCgroup = '/sys/fs/cgroup';
 export const hostMemoryIntervalMs = 10_000;
 
-/** The `oom_kill` count of a cgroup v2 `memory.events` text; undefined when it has none. */
+/** Undefined when it has none. */
 export function oomKillCount(text: string): number | undefined {
   const count = /^oom_kill (\d+)$/m.exec(text)?.[1];
   return count === undefined ? undefined : Number(count);
 }
 
-/** `memory.max` in whole MiB; null for `max` or anything unreadable. */
+/** Null for `max` or anything unreadable. */
 export function memoryLimitMiB(text: string): number | null {
   const bytes = /^(\d+)\n?$/.exec(text)?.[1];
   return bytes === undefined ? null : Math.floor(Number(bytes) / 1024 / 1024);
 }
 
 /**
- * The cgroup v2 path of this service, from its `0::<path>` line of `/proc/self/cgroup` — `'/'` the root itself (a
- * container under Docker's private namespace). Undefined without a `0::` line: cgroup v1, or no /proc at all (macOS)
- * — the environment reads as clearly unsupported, never as zero kills.
+ * From the `0::<path>` line of `/proc/self/cgroup`; '/' is the root itself (a container's private namespace). Undefined
+ * on cgroup v1 or macOS: unsupported, never read as zero kills.
  */
 export function selfCgroupPath(text: string): string | undefined {
   const row = text.split('\n').find(line => line.startsWith('0::'));
@@ -33,11 +32,8 @@ export function selfCgroupPath(text: string): string | undefined {
 const read = (path: string) => readFile(path, 'utf8').catch(() => undefined);
 
 /**
- * Watches this service's own cgroup for OOM kills: the first read is the baseline, and each later read that finds the
- * `oom_kill` count grown calls `notify` once with the new count. The cgroup it watches is the one `/proc/self/cgroup`
- * names under `cgroup` — the service itself, both in a container and behind systemd — not the host's root cgroup,
- * which a native service shares with everything else. Where that path cannot be read (cgroup v1, macOS), or its
- * `memory.events` has no `oom_kill`, it reads nothing more and never notifies. `ready` tells whether it watches.
+ * Notifies once each time the `oom_kill` count grew since the first read. It watches the service's own cgroup, because
+ * a native service shares the root cgroup with everything else. `ready` tells whether it can watch at all.
  */
 export function watchHostMemory(notify: (frame: HostMemoryFrame) => void,
   { cgroup = hostCgroup, proc = '/proc', intervalMs = hostMemoryIntervalMs }: { cgroup?: string; proc?: string; intervalMs?: number } = {}) {
@@ -45,7 +41,7 @@ export function watchHostMemory(notify: (frame: HostMemoryFrame) => void,
   let timer: NodeJS.Timeout | undefined;
   let stopped = false;
   let checking = Promise.resolve();
-  // The service's own cgroup path, resolved before the first count and kept: the reads never overlap it changing.
+  // Resolved once and kept.
   let self: string | undefined;
 
   const locate = async () => self ??= selfCgroupPath(await read(join(proc, 'self', 'cgroup')) ?? '');
@@ -72,7 +68,7 @@ export function watchHostMemory(notify: (frame: HostMemoryFrame) => void,
     return true;
   });
 
-  /** One read now; reads never overlap, so one growth notifies once. */
+  /** Reads never overlap, so one growth notifies once. */
   function check(): Promise<void> {
     checking = checking.then(once, once);
     return checking;

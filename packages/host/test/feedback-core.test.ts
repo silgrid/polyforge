@@ -1,6 +1,3 @@
-// feedback.test.ts — the reviewed draft as a GitHub issue: its title and body, the secret scan, and the prefilled
-// new-issue link with a body cut to the link's budget, the cut-off rest handed back whole.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fb from '../src/feedback/index.ts';

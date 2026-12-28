@@ -3,8 +3,7 @@ import { object as record } from '@polyforge/contract';
 
 const maxBytes = 4 * 1024 * 1024;
 
-// Queries only the native Pi catalog and startup state. This probe does not
-// load project extensions, create a session, send a prompt or test providers.
+// Loads no project extensions, creates no session, sends no prompt and tests no provider.
 export function readPi(cwd: string, piBin: string | undefined) {
   if (!piBin) return Promise.resolve(undefined);
   return new Promise<{ models: unknown; state: unknown } | undefined>(resolveResult => {

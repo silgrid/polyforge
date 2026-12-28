@@ -1,17 +1,14 @@
-// disk.ts — the "disk watermark" row of `pf doctor` (Go: internal/polyforge/cli/doctor_disk.go). For every mapped
-// workspace that exists: the filesystem holding it — used, total and df's
-// used percentage. A filesystem several workspaces share is reported once.
-// Used above 70% warns; the row never fails. An unreadable filesystem is
-// named and warns: never a faked green. Read-only.
+// The "disk watermark" row. A filesystem several workspaces share is reported once. It warns, never fails; an
+// unreadable filesystem warns too, so it never looks healthy.
 
 import { statfsSync, statSync } from 'node:fs';
 import { failureDetail, pathError } from './gofs.ts';
 import { capRows, fmtSize, type DoctorCheck } from './report.ts';
 
-/** the used share of a filesystem above which the row warns */
+/** in percent */
 export const diskWatermarkPct = 70;
 
-/** One filesystem's usage in bytes; dev identifies it. */
+/** In bytes; `dev` identifies it. */
 export interface DiskFS {
   dev: bigint;
   total: bigint;
@@ -19,7 +16,7 @@ export interface DiskFS {
   avail: bigint;
 }
 
-/** Go statfsDisk: the filesystem holding path; an Error names why it cannot be read. */
+/** An Error names why it cannot be read. */
 export function statfsDisk(path: string): DiskFS | Error {
   let st;
   try {
@@ -38,17 +35,16 @@ export function statfsDisk(path: string): DiskFS | Error {
   return { dev: info.dev, total, used: total - free, avail: st.bavail * st.bsize };
 }
 
-/** The filesystem probe (a test seam: the tests put a filesystem on either side of the watermark). */
+/** A seam: the tests put a filesystem on either side of the watermark. */
 export const diskSeams = { diskStat: statfsDisk as (path: string) => DiskFS | Error };
 
-/** df's used percentage: used over what a user can fill (used + available), rounded up. */
+/** As df counts it: of what a user can fill (used + available), rounded up. */
 export function usedPct(d: DiskFS): number {
   const room = d.used + d.avail;
   if (room === 0n) return 0;
   return Number((d.used * 100n + room - 1n) / room);
 }
 
-/** Go diskCheck: the row over the existing mapped workspaces. */
 export function diskCheck(wss: readonly string[]): DoctorCheck {
   const c: DoctorCheck = { name: 'disk watermark', status: 'pass', detail: '' };
   if (wss.length === 0) {

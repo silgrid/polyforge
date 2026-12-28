@@ -1,14 +1,6 @@
-// repos.ts — `pf doctor`'s "workspace repo clones" row and its read-only
-// git probe layer (Go: internal/polyforge/cli/
-// doctor_repos.go). Every directory directly under a mapped workspace's
-// .repo/ carrying a .git is a scan unit (phase one), and so is each of its
-// linked worktrees (`git worktree list --porcelain`, phase two). Per unit:
-// the branch (detached = ""), dirty (`git status --porcelain`), unpushed
-// (HEAD on no remote-tracking ref; an unborn HEAD is never unpushed). A
-// dirty or unpushed unit is covered only by an in-flight work item named by
-// its polyforge/<project>-<seq> delivery branch; anything else warns with
-// one remediation sentence, and a unit whose cover cannot be read is a skip
-// note — never a faked green. Warn-only; never writes, never fetches.
+// The "workspace repo clones" row over the clones in .repo/ and their linked worktrees. Uncommitted or unpushed work is
+// covered only by an in-flight work item named by its polyforge/<project>-<seq> delivery branch; anything else warns. A
+// unit whose cover cannot be read is a skip note, never counted healthy. Never writes, never fetches.
 
 import { wistatus } from '../../../../contract/index.ts';
 import { join, normalize } from 'node:path';
@@ -20,21 +12,21 @@ import { proxyClient, type DoctorRun, type Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 import { capRows, type Row } from './report.ts';
 
-/** One scanned git repo: a clone directly under .repo/ or a worktree linked to one. */
+/** A clone directly under .repo/, or a worktree linked to one. */
 export interface RepoUnit {
-  /** the unit's own directory, cleaned and absolute */
+  /** cleaned and absolute */
   dir: string;
-  /** the basename of the .repo clone the unit hangs off */
+  /** the .repo clone it belongs to */
   cloneName: string;
-  /** the checked-out branch; "" = detached HEAD */
+  /** "" = detached HEAD */
   branch: string;
   dirty: boolean;
   unpushed: boolean;
-  /** "" = facts read; else the exact reason the probe failed */
+  /** "" = facts read; else why the probe failed */
   checked: string;
 }
 
-/** Go workspaceRepoUnits: the scan units of one workspace's .repo/ (none when there is no .repo/). */
+/** None when there is no .repo/. */
 export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit[]> {
   const repoDir = join(ws, '.repo');
   let entries;
@@ -54,7 +46,7 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
     await probeRepoUnit(env, u);
     units.push(u);
   }
-  // phase two: each clone's linked worktrees; a phase-one unit keeps its own face
+  // a worktree that is itself a clone under .repo/ is already listed
   const phaseOne = units.length;
   for (let i = 0; i < phaseOne; i++) {
     const u = units[i]!;
@@ -76,7 +68,6 @@ export async function workspaceRepoUnits(env: Env, ws: string): Promise<RepoUnit
   return units;
 }
 
-/** Go cloneWorktreeDirs: every `worktree <path>` row of `git worktree list --porcelain`, cleaned. */
 async function cloneWorktreeDirs(env: Env, dir: string): Promise<string[]> {
   const out = await probeGit(env, dir, 'worktree', 'list', '--porcelain');
   const dirs: string[] = [];
@@ -84,7 +75,7 @@ async function cloneWorktreeDirs(env: Env, dir: string): Promise<string[]> {
   return dirs;
 }
 
-/** Go probeRepoUnit: one unit's local facts, or its exact failure reason. */
+/** Sets the failure reason instead of throwing. */
 async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   let status: string;
   try {
@@ -97,7 +88,6 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   try {
     u.branch = (await probeGit(env, u.dir, 'symbolic-ref', '--short', 'HEAD')).trim();
   } catch {
-    // detached HEAD: no branch
   }
   try {
     await probeGit(env, u.dir, 'rev-parse', '-q', 'HEAD');
@@ -114,16 +104,15 @@ async function probeRepoUnit(env: Env, u: RepoUnit): Promise<void> {
   u.unpushed = contained.trim() === '';
 }
 
-/** The WI states that cover a delivery-branch unit: every unfinished one. */
 const inFlightWI: readonly string[] = wistatus.Statuses.filter((s) => !wistatus.isTerminal(s));
 
-/** One unit's verdict: "" none, "warn" an uncoverage with its remediation, "skip" a cover that went unread. */
+/** "skip": the cover went unread. */
 interface CloneEntry {
   kind: '' | 'warn' | 'skip';
   note: string;
 }
 
-/** Go repoDeliveryBranchFace: polyforge/<project>-<seq>. */
+/** polyforge/<project>-<seq>. */
 export function repoDeliveryBranchFace(branch: string): { proj: string; seq: string } | null {
   if (!branch.startsWith('polyforge/')) return null;
   const rest = branch.slice('polyforge/'.length);
@@ -135,10 +124,10 @@ export function repoDeliveryBranchFace(branch: string): { proj: string; seq: str
   return { proj, seq };
 }
 
-/** The clone→project-repo assignment face, read (once) only when a warning fires. */
+/** Which projects register a clone as their repo; read once, and only when a warning fires. */
 export class RepoRegistry {
   #read = false;
-  /** the first unanswerable read (null = every read answered) */
+  /** the first read that failed (null = every read answered) */
   answer: Error | null = null;
   #all: Map<string, string[]> | null = null;
   readonly client: AihubClient;
@@ -148,7 +137,7 @@ export class RepoRegistry {
     this.projects = projects;
   }
 
-  /** the registering projects of name (config order) */
+  /** in config order */
   async assigned(name: string): Promise<string[]> {
     if (!this.#read) {
       this.#read = true;
@@ -179,7 +168,6 @@ export class RepoRegistry {
   }
 }
 
-/** Go cloneRemediation: the remediation sentence with the assignment facts as read. */
 async function cloneRemediation(name: string, reg: RepoRegistry): Promise<string> {
   let rem = 'file a WI first (`pf file create';
   const ps = await reg.assigned(name);
@@ -191,7 +179,6 @@ async function cloneRemediation(name: string, reg: RepoRegistry): Promise<string
   return rem;
 }
 
-/** Go cloneUnitVerdict: one scanned unit's verdict. */
 async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegistry): Promise<CloneEntry> {
   if (u.checked !== '') return { kind: 'skip', note: u.dir + ': git facts not checked: ' + u.checked + ' (skipped without a faked green)' };
   if (!u.dirty && !u.unpushed) return { kind: '', note: '' };
@@ -224,7 +211,7 @@ async function cloneUnitVerdict(u: RepoUnit, aihub: AihubClient, reg: RepoRegist
   return { kind: 'warn', note: `${u.dir}: branch ${branch} with ${facts.join(' and ')}; ${await cloneRemediation(u.cloneName, reg)}` };
 }
 
-/** Go repoClonesCheck: every present mapped workspace's .repo/ units aggregated into one row (pass|skip|warn, never fail). */
+/** pass, skip or warn, never fail. */
 export async function repoClonesCheck(r: DoctorRun): Promise<Row> {
   const aihub = proxyClient(r);
   const reg = new RepoRegistry(aihub, r.cfg.mapping.projects());

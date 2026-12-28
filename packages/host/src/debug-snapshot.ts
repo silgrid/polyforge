@@ -1,13 +1,8 @@
 import { type Principal } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
-// The host page's 调试 panel (README「调试快照」; shape in @polyforge/contract debug.ts):
-// GET /api/workstation/debug[?stream=<the page's stream id>] answers what this host holds in memory now — its event
-// streams, terminals, session hosts and what holds off maintenance — as states, counts and times. Built in one
-// synchronous pass from read-only readers, field by field: no I/O, no pf, no supervisor, no session host made, no adapter
-// asked and of a runtime only its in-memory options(), and nothing
-// it reads changes (README lists each guarantee and debug-snapshot.test.ts checks them). A reader that throws leaves its
-// part empty and the rest is answered; nothing is logged (a panel reads every 2 s). Reach: the host login only — a step
-// or task agent's process has none.
+// The page's 调试 panel. The snapshot must not change what it reads: one synchronous pass, no I/O, no pf, no session host
+// made, no adapter asked (README「调试快照」 lists each guarantee). A reader that throws leaves its part empty; nothing is
+// logged, because a panel reads every 2 s. Only the host login reaches it, which no step or task agent has.
 import { debugSessionRowsMax, debugSnapshotVersion } from '@polyforge/contract';
 import type { DebugStreams, DebugHolds, DebugSessionRow, DebugSnapshot } from '@polyforge/contract';
 
@@ -15,16 +10,15 @@ type DebugLimits = Pick<DebugStreams, 'max' | 'heartbeatMs' | 'maxQueuedBytes'> 
 type StreamsDebug = Omit<DebugStreams, keyof DebugLimits> & { watched: string[] };
 const streamId = /^[a-f0-9-]{36}$/;
 
-/** What the snapshot reads, each synchronously and without changing what it reads (station.ts wires them). */
+/** Each is read synchronously and changes nothing. */
 export type DebugSources = {
   startedAt: number;
-  /** A maintenance lease held or being taken, read without dropping an expired lease. */
+  /** Read without dropping an expired lease. */
   maintenance(): boolean;
-  /** Each host-wide hold's current value (station.ts hostHolds). */
   holds(): DebugHolds;
   streams(token: string, self: string | undefined): StreamsDebug;
   terminals(): { running: number; detached: number };
-  /** The session hosts already made (used since the service started); never one made for this. */
+  /** The session hosts already made; never one made for this. */
   sessions(): Iterable<DebugSessionRow>;
 };
 
@@ -35,8 +29,8 @@ function attempt<T>(read: () => T, fallback: T): T {
 const busyRow = (row: DebugSessionRow) => row.turn !== 'idle' || row.awaitingInput > 0;
 
 /**
- * The snapshot for `token`'s page whose stream is `self`. Rows: the sessions `self` watches first, then those running or
- * asking, then by their last event, newest first; at most debugSessionRowsMax, the others counted.
+ * `self` is the page's own stream. Rows: the sessions it watches first, then those running or asking, then by their
+ * last event, newest first; at most debugSessionRowsMax, the others counted.
  */
 export function debugSnapshot(sources: DebugSources, token: string, self: string | undefined, limits: DebugLimits): DebugSnapshot {
   const streams = attempt(() => sources.streams(token, self), { total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] });
@@ -62,7 +56,7 @@ export function debugSnapshot(sources: DebugSources, token: string, self: string
   };
 }
 
-/** The holds again, field by field; a reader that threw reads as nothing held. */
+/** A reader that threw reads as nothing held. */
 function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   const oldest = holds?.writes.oldest;
   return {
@@ -72,7 +66,7 @@ function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   };
 }
 
-/** A row again, field by field: what a host's debug() gains later never rides along. */
+/** Field by field: what a host's debug() gains later never comes along. */
 function debugRow(row: DebugSessionRow): DebugSessionRow {
   const { busy, journal, lastEvent, lastExit } = row;
   return {

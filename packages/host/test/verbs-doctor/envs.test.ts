@@ -1,5 +1,3 @@
-// envs.test.ts — the doctor's "environment declarations" row over mapped workspaces' .repo clones.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -19,7 +17,7 @@ function decl(run: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ format: 'pf-env/1', kind: 'personal', deploy: { run, timeout_minutes: 5 }, vars: [], credentials: [], ...extra });
 }
 
-/** ws/.repo/<name> with a .git and the given files under .polyforge/envs/. */
+/** The files go under .polyforge/envs/. */
 function clone(ws: string, name: string, envs: Record<string, string>): void {
   const dir = join(ws, '.repo', name);
   mkdirSync(join(dir, '.git'), { recursive: true });

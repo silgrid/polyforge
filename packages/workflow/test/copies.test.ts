@@ -121,12 +121,10 @@ test('save publishes a version, unchanged content adds none, and version labels 
   assert.equal(listed?.id, copy.id);
   const meta = JSON.parse(await readFile(join(local, `_drafts/${copy.id}.json`), 'utf8'));
   assert.deepEqual([meta.kind, meta.baseHash, meta.lastSavedName], ['new', first.hash, 'fresh']);
-  // Same content: no new version, metadata still refreshed.
   const second = await lanes.saveCopy(copy.id);
   assert.equal(second.hash, first.hash);
   const unchanged = JSON.parse(await readFile(manifestPath, 'utf8')).lanes.fresh;
   assert.equal(unchanged.versions.length, 1);
-  // Changed content: a second version label on the same UTC day.
   await lanes.writeCopy(copy.id, { ifHash: second.hash, path: 'steps/work.md', content: 'changed\n' });
   const third = await lanes.saveCopy(copy.id);
   const changed = JSON.parse(await readFile(manifestPath, 'utf8')).lanes.fresh;
@@ -159,7 +157,6 @@ test('save edit rename migrates the manifest key once, swaps directories, and cl
   assert.equal((await lanes.list()).filter(row => row.name === 'custom' || row.name === 'renamed').map(row => row.name).join(','), 'renamed');
   const meta = JSON.parse(await readFile(join(local, `_drafts/${edit.id}.json`), 'utf8'));
   assert.deepEqual([meta.baseHash, meta.lastSavedName], [saved.hash, 'renamed']);
-  // Rerun is idempotent and removes a stale old directory named by lastSavedName.
   await mkdir(join(local, 'stale-old'), { recursive: true });
   await writeFile(join(local, 'stale-old/LANE.md'), laneFiles('stale-old')['LANE.md']!);
   await writeFile(join(local, `_drafts/${edit.id}.json`), JSON.stringify({ ...meta, lastSavedName: 'stale-old' }));
@@ -185,7 +182,6 @@ test('clone copies a lane under a new identity; save validates the snapshot and 
   assert.equal(doc.lanes['alpha-copy'].id, clone.id);
   assert.equal(doc.lanes.alpha, undefined);
   assert.equal((await lanes.read('alpha')).builtin, true);
-  // Broken header or missing briefs keep the copy intact.
   const broken = await lanes.openCopy({ kind: 'new', name: 'broken-save', summary: 's' });
   await assert.rejects(lanes.saveCopy(broken.id), isCode('lane-invalid'));
   assert.equal((await lanes.readCopy(broken.id)).files['LANE.md'], broken.files['LANE.md']);
@@ -193,7 +189,6 @@ test('clone copies a lane under a new identity; save validates the snapshot and 
   const missing = await lanes.openCopy({ kind: 'new', name: 'missing-brief', summary: 's' });
   await lanes.writeCopy(missing.id, { path: 'LANE.md', content: validNewCopyFiles('missing-brief')['LANE.md']! });
   await assert.rejects(lanes.saveCopy(missing.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-invalid' && /缺少 steps\/work\.md/.test(err.message));
-  // Another copy with the same header name conflicts without overwriting either copy.
   const other = await lanes.openCopy({ kind: 'new', name: 'other-name', summary: 's' });
   const files = validNewCopyFiles('broken-save');
   await lanes.writeCopy(other.id, { path: 'LANE.md', content: files['LANE.md']! });
@@ -385,7 +380,6 @@ test('delete closes the session, archives, removes old lastSavedName directories
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   const saved = await lanes.saveCopy(edit.id);
   const pin = saved.pin;
-  // Simulate a leftover old directory named by metadata lastSavedName.
   for (const [path, body] of Object.entries(laneFiles('old-left'))) {
     await mkdir(join(local, 'old-left', path, '..'), { recursive: true });
     await writeFile(join(local, 'old-left', path), body);
@@ -411,7 +405,6 @@ test('delete closes the session, archives, removes old lastSavedName directories
   assert.deepEqual(port.calls, [`close:${edit.id}`, `archive:${edit.id}`]);
   const restored = await lanes.snapshot('custom', join(local, 'restored'), pin);
   assert.equal(restored.pin.hash, pin.hash);
-  // A pending-save lane (entry + copy, no published directory) can be deleted directly.
   const pendingId = 'wf_eeeeeeeeeeeeeeee';
   const pendingFiles = laneFiles('pending-del');
   const pendingHash = contentHash(pendingFiles);
@@ -562,7 +555,7 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   assert.equal(read.versionLabel, shortHash(read.hash));
   const files = { ...shared, 'LANE.md': shared['LANE.md']!.replace('lane: shared-check', 'lane: draft-name') };
   assert.equal(read.hash, contentHash(files));
-  // A draft without LANE.md fails validation rather than using the directory id as a name.
+  // It is not named by its directory's id instead.
   await rm(join(dir, 'LANE.md'));
   await assert.rejects(readLaneDirectory(dir), /LANE\.md/);
   // The shared brief is read from the custom root when the draft does not carry its own copy.

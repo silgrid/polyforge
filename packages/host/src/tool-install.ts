@@ -5,11 +5,8 @@ import { open } from 'node:fs/promises';
 import { StepFailure, readCapped, messageOf, parseProcStat, redactedTail, urlCredentials, type Mask, spawnGrouped } from '@polyforge/kernel';
 export { redactedTail, urlCredentials, type Mask };
 
-// What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
-// pf doctor in host-health.ts): a failure with its page sentence
-// and 「复制详情」 detail, the network reason of a failed request, a bounded https GET and a download with a stall timer,
-// short and long child processes (a long one in its own process group, its pid recorded so the next station can kill
-// a leftover), and the redacted tail of a tool's output.
+// Shared by the host's on-demand tool installs and its long checks. A long command runs in its own process group with
+// its pid recorded, so the next station can kill a leftover.
 
 export function fail(reason: string, message: string, detail?: string): never {
   throw new StepFailure(reason, message, detail);
@@ -18,14 +15,14 @@ export function fail(reason: string, message: string, detail?: string): never {
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 
-/** This machine as a gh release asset names it (Linux or an Apple silicon Mac), or undefined where none is installed. */
+/** As a gh release asset names it; undefined where none is installed. */
 export function releaseTarget(platform: string, arch: string): string | undefined {
   if (platform === 'darwin') return arch === 'arm64' ? 'macOS_arm64' : undefined;
   if (platform !== 'linux') return;
   return arch === 'x64' ? 'linux_amd64' : arch === 'arm64' ? 'linux_arm64' : undefined;
 }
 
-/** Where a download comes from, as its failures name it. */
+/** As a download's failures name it. */
 export type Origin = {
   /** The host the network reason names (`github.com`). */
   host: string;
@@ -37,7 +34,7 @@ export type Origin = {
   stallHint?: boolean;
 };
 
-/** Why a request to `origin` failed, in a sentence the page can show. */
+/** One sentence for the page. */
 export function networkReason(what: string, error: unknown, timeoutMs: number, host: string): string {
   const failure = error as { name?: string; code?: string; cause?: { code?: string; message?: string } };
   if (failure?.name === 'TimeoutError') return `${what}超过 ${seconds(timeoutMs)}没有完成，已中止。请检查主机到 ${host} 的网络后重试。`;
@@ -51,10 +48,9 @@ export function networkReason(what: string, error: unknown, timeoutMs: number, h
   return `${what}失败：${said}${code ? `（${code}）` : ''}。请检查主机网络或代理后重试。`;
 }
 
-/** The proxy and CA variables a tool child takes over from the station's environment. */
 export const proxyKeys = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
   'SSL_CERT_FILE', 'SSL_CERT_DIR'];
-/** `env` plus each of `keys` that `base` sets (non-empty). */
+/** Adds each of `keys` that `base` sets to a non-empty value. */
 export function passEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv, keys: readonly string[]): NodeJS.ProcessEnv {
   for (const key of keys) if (base[key]) env[key] = base[key];
   return env;
@@ -62,7 +58,7 @@ export function passEnv(env: NodeJS.ProcessEnv, base: NodeJS.ProcessEnv, keys: r
 
 const notHttps = (response: Response, url: string) => !response.ok || !response.body || new URL(response.url || url).protocol !== 'https:';
 
-/** GET `url` (https, redirects followed) whole, at most `limit` bytes; failures are `download-failed`. */
+/** https only, redirects followed, at most `limit` bytes. Failures are `download-failed`. */
 export async function fetchBytes(request: typeof fetch, url: string, origin: Origin, what: string, limit: number, timeoutMs: number,
   signal: AbortSignal): Promise<Buffer> {
   let response: Response;
@@ -87,20 +83,20 @@ export async function fetchBytes(request: typeof fetch, url: string, origin: Ori
 
 export type DownloadOptions = {
   origin: Origin;
-  /** What the file is (`gh`, `Tailscale`): 「下载 <name>」, 「<name> 的安装包」. */
+  /** Such as `gh`: 「下载 <name>」, 「<name> 的安装包」. */
   name: string;
-  /** At most this many bytes, by the announced length and by what arrives. */
+  /** Checked against the announced length and against what arrives. */
   limit: number;
   /** The whole download, and the longest wait for the next byte. */
   downloadMs: number;
   stallMs: number;
   signal: AbortSignal;
-  /** node:crypto hash names, digested over the file. */
+  /** node:crypto hash names. */
   hashes: readonly string[];
   progress: (received: number, total?: number) => void;
 };
 
-/** Downloads `url` (https, redirects followed) to the new file `file` (0600); its digests by hash name and its length. */
+/** https only, redirects followed; `file` is new, mode 0600. Digests are by hash name. */
 export async function download(request: typeof fetch, url: string, file: string,
   { origin, name, limit, downloadMs, stallMs, signal, hashes, progress }: DownloadOptions): Promise<{ digests: Record<string, Buffer>; size: number }> {
   const stall = new AbortController();
@@ -149,8 +145,8 @@ export async function download(request: typeof fetch, url: string, file: string,
 }
 
 /**
- * A station that died without closing left the long command `pidFile` records (`{pid, start}`): kills its process
- * group (or it alone) when the pid still is that process, removes the file, and answers the pid it killed.
+ * For a station that died without closing: kills the process group `pidFile` records when the pid still is that process
+ * (same start time), and removes the file. Answers the pid it killed.
  */
 export function reapRecorded(pidFile: string): number | undefined {
   let saved: Record<string, unknown> | undefined;
@@ -167,31 +163,27 @@ export function reapRecorded(pidFile: string): number | undefined {
   return pid;
 }
 
-/** A long command's end: as Ran, plus its signal, stdout and stderr interleaved (`output`), and an output overflow. */
+/** `output` is stdout and stderr interleaved. */
 export type Long = { code: number | null; signal?: string | null; error?: string; stdout: string; output: string; timedOut: boolean; overflow: boolean };
 
 export type LongOptions = {
   env: NodeJS.ProcessEnv;
   /**
-   * Cancels the command: SIGTERM to its group, SIGKILL two seconds later, whether or not its first process still runs; a second
-   * after that it does not wait for its output to close.
+   * SIGTERM to the group, SIGKILL two seconds later whether or not its first process still runs; a second after that it
+   * stops waiting for the output to close.
    */
   signal: AbortSignal;
   timeoutMs: number;
-  /** Output beyond this many characters stops the command. */
+  /** In characters; more stops the command. */
   maxOutput: number;
   /** Where its pid and start time are kept while it runs, and the log line when they cannot be. */
   pidFile: string;
   pidFileError: string;
   onOutput: (stdout: string, output: string) => void;
-  /** The directory it runs in (`/` when not given). */
   cwd?: string;
 };
 
-/**
- * Runs `file` in its own process group (cwd `/` unless given, no stdin), its pid recorded in `pidFile`, until it exits; stopped on
- * `signal`, after `timeoutMs` and when its output exceeds `maxOutput`.
- */
+/** In its own process group, without stdin. */
 export async function runLong(file: string, args: string[], { env, signal, timeoutMs, maxOutput, pidFile, pidFileError, onOutput,
   cwd = '/' }: LongOptions): Promise<Long> {
   signal.throwIfAborted();

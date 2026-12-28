@@ -1,18 +1,15 @@
-// capabilities.ts — the capabilities this host has, per mapped workspace: each repository clone of the workspace
-// (`.repo/<name>/`) may declare capabilities in `.polyforge/capabilities.json` (pf-capabilities/1, ids with a check
-// command); the host runs each check in its clone (under /bin/sh, its own process group, 30 s at most, only an
-// allowlist of the station's environment) and has the capability when it exits 0. The answers are kept 10 minutes and
-// read again in the background, so the pull wave never waits on a check; until a workspace's first round finished,
-// `have` is null and a work item needing capabilities is not claimed here.
+// A repository declares capabilities in `.polyforge/capabilities.json`, each with a check command; the host has one
+// when its check exits 0 in the clone. Checks run in the background, so a claim never waits on one: until a workspace's
+// first round finished, `have` is null and a work item needing capabilities is not claimed here.
 
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText, spawnGrouped } from '@polyforge/kernel';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '../../../contract/index.ts';
 
-/** The variables a capability or deploy check inherits from the station (no AIHub key, no step or task token). */
+/** What a check inherits from the station: no AIHub key, no step or task token. */
 export const CheckEnvAllowlist: readonly string[] = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'TZ'];
-/** The bytes of a check's stdout read; more ends the check. */
+/** More stdout than this ends the check. */
 export const MaxCheckOutputBytes = 1 << 20;
 
 export const CapabilitiesEveryMs = 600_000;
@@ -43,7 +40,7 @@ export class HostCapabilities {
     this.#now = now;
   }
 
-  /** facts: what the workspace declares and what this host has (null: not checked yet); a stale entry is refreshed in the background. */
+  /** A stale entry is refreshed in the background. */
   facts(ws: string): CapabilityFacts {
     let e = this.#byWs.get(ws);
     if (e === undefined) {
@@ -54,14 +51,13 @@ export class HostCapabilities {
     return { declared: e.declared, have: e.have };
   }
 
-  /** all: the capabilities this host has in any workspace (the heartbeat's). */
   all(): string[] {
     const out = new Set<string>();
     for (const e of this.#byWs.values()) for (const c of e.have ?? []) out.add(c);
     return [...out].sort();
   }
 
-  /** refresh: one round over the workspace's declarations and checks (a round under way is awaited, not doubled). */
+  /** A round under way is awaited, not doubled. */
   refresh(ws: string): Promise<void> {
     const e = this.#byWs.get(ws) ?? { at: 0, declared: new Set<string>(), have: null, running: null };
     this.#byWs.set(ws, e);
@@ -119,7 +115,7 @@ export class HostCapabilities {
   }
 }
 
-/** The check's answer: its exit code (null: killed by its timeout), its stdout and the tail of its stderr. */
+/** code null: killed by its timeout. */
 interface CheckAnswer {
   code: number | null;
   stdout: string;
@@ -127,8 +123,7 @@ interface CheckAnswer {
   overflow: boolean;
 }
 
-/** runCheck: the command under /bin/sh in its own process group, killed whole past the timeout; a member that
- * outlives the shell does not outlive the run. */
+/** Runs in its own process group: a member that outlives the shell does not outlive the run. */
 export function runCheck(cmd: string, cwd: string, env: Record<string, string>, timeoutMs: number): Promise<CheckAnswer> {
   const run = spawnGrouped('/bin/sh', ['-c', cmd], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], timeoutMs, reap: true });
   const out: Buffer[] = [];
@@ -152,24 +147,20 @@ export function runCheck(cmd: string, cwd: string, env: Record<string, string>, 
     : { code: run.timedOut ? null : end.code, stdout: Buffer.concat(out).toString('utf8'), stderr, overflow });
 }
 
-/** What a claim judgement reads. */
 export interface ClaimFacts {
-  /** why AIHub would refuse this host's claim now (the ready row's held_by asked for this machine; '' = nothing holds it) */
+  /** the ready row's held_by, asked for this machine ('' = nothing holds it) */
   heldBy: string;
-  /** the capabilities the work item needs */
   required: readonly string[];
-  /** the capability ids the project's repositories declare, and those this host's checks found (null: not judged yet) */
+  /** have null: not judged yet */
   declared: ReadonlySet<string>;
   have: ReadonlySet<string> | null;
 }
 
-/** The judgement: claim now, or wait/skip with why. */
 export interface ClaimJudgement {
   claim: boolean;
   reason: string;
 }
 
-/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims). */
 export function claimJudgement(f: ClaimFacts): ClaimJudgement {
   if (f.heldBy !== '') return { claim: false, reason: f.heldBy };
   for (const c of f.required) {

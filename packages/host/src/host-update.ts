@@ -20,8 +20,8 @@ function thisPlatform(): HostRelease['platform'] {
 export type HostUpdate = ReturnType<typeof createHostUpdate>;
 
 /**
- * A host's update of itself, from its own page: a click downloads the newest version of the host's channel
- * and starts that version's `hostop upgrade`, which outlives this station. Nothing is fetched before a click.
+ * Started by a click on the host's own page; nothing is fetched before it. The new version's `hostop upgrade` outlives
+ * this station.
  */
 export function createHostUpdate({ installRoot, state, version: current, platform = thisPlatform(), request = fetch, channel = channelOf }: {
   installRoot: string; state: string; version: string; platform?: HostRelease['platform']; request?: typeof fetch; channel?: (name: ChannelName) => Channel;
@@ -29,7 +29,7 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
   const [os, arch] = platform.split('/');
   const channels = channelsFrom(isDevVersion(current) ? 'dev' : current.includes('-') ? 'rc' : 'release').map(channel);
   const stop = new AbortController();
-  /** The last click, until hostop writes its first event. */
+  /** Kept until hostop writes its first event. */
   let click: { op: HostUpdateProgress['op']; reason?: string; download?: HostUpdateProgress['download'] } | undefined;
   let starting: Promise<void> | undefined;
 
@@ -42,7 +42,10 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
   }
   const eventsOf = (id: string) => parseHostOpEvents(text('ops', `${id}.jsonl`));
 
-  /** The channel's version when this host can take it: newer, and not the very package its last operation rolled back; a cancelled operation is not a rollback. */
+  /**
+   * Only a newer one, and never the very package the last operation rolled back; a cancelled operation is not a
+   * rollback.
+   */
   async function newest(): Promise<HostRelease & { channel: ChannelName } | undefined> {
     const found = await newestOnChannels(webFetch((url, init) => request(url, { ...init, signal: AbortSignal.any([init.signal!, stop.signal]) })),
       channels, `bundle/${os}-${arch}/manifest.json`, 'native-host', () => true);
@@ -81,7 +84,7 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
         'upgrade', '--op', update.op.id, '--to', release.version, '--client', 'page'],
       { cwd: '/', env: { HOME: homedir(), PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' }, stdio: 'ignore', detached: true });
       child.unref();
-      // Shown only while hostop has written nothing of its own (progress): it ended before it began the operation.
+      // Shown only while hostop has written nothing of its own: it ended before it began the operation.
       child.once('exit', code => { if (code) update.reason = `更新程序没有启动成功（退出码 ${code}），请再点一次。`; });
       await once(child, 'spawn');
       update.download = undefined;
@@ -101,7 +104,7 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
   }
 
   return {
-    /** The version a click would take; null also while the channel cannot be read. */
+    /** Null also while the channel cannot be read. */
     async candidate(): Promise<HostUpdateCandidate | null> {
       const release = await newest().catch(() => undefined);
       return release ? { version: release.version, channel: release.channel } : null;
@@ -109,7 +112,6 @@ export function createHostUpdate({ installRoot, state, version: current, platfor
     progress,
     /** Answers once the update has its operation id; a click while one runs joins it. */
     start(): Promise<void> { return starting ??= begin().finally(() => { starting = undefined; }); },
-    /** Ends the download under way: the station's exit waits for nothing here. */
     close() { stop.abort(); },
   };
 }

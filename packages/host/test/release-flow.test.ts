@@ -1,5 +1,3 @@
-// The release gate's reads over a fake AIHub: what it reads for a version ticket and how it judges it.
-
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubError } from '@polyforge/hub';
@@ -16,7 +14,6 @@ function wi(over: Partial<WI>): WI {
   };
 }
 
-/** An in-memory hub: work items by id and the list filters the gate uses. */
 class FakeHub implements ReleaseHub {
   items = new Map<string, WI>();
   add(...ws: WI[]): void {

@@ -10,12 +10,12 @@ export type AgentIndexPorts = {
   mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
   drafts: Pick<Drafts, 'list' | 'messages'>;
-  /** A session whose history is on this host, and what it is called. */
+  /** Undefined for a session whose history is not on this host. */
   session(id: string): { name?: string } | undefined;
-  /** A ticket this host works on, as `<project>#<seq>`. */
+  /** As `<project>#<seq>`, for a ticket this host works on. */
   ticket(wi: string): string | undefined;
 };
-/** How many rounds of each group are asked for. */
+/** Per group. */
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
@@ -23,8 +23,8 @@ const you: AgentParty = { mine: true };
 const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
 /**
- * What the owner's agents dealt with: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at
- * the AIHubs, in one list. `own` false leaves out what is only on this host.
+ * In one list: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at the AIHubs. `own`
+ * false leaves out what is only on this host.
  */
 export function createAgentIndex({ mailbox, office, drafts, session, ticket }: AgentIndexPorts) {
   /** Of a round nobody took yet: from the other side to the owner, naming the session that was to read. */
@@ -35,8 +35,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
     const known = slug || (wi && ticket(wi));
     return { agent: 'butler', ...(wi && { wi }), ...(known && { workItem: known }) };
   };
-
-  // ---- this host's mailboxes -----------------------------------------------------
 
   function partyHere({ address, name, wi }: Pick<RoundParty, 'address' | 'name' | 'wi'>): AgentParty {
     if (address === OwnerLocalAddress) return you;
@@ -53,8 +51,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
   const drafting = ({ session: id, sessionName }: MessageDraft) => partyHere({ address: `session:${id}`, name: sessionName });
   const draftHere = (draft: MessageDraft): AgentRound => ({ id: draft.id, draft: true, title: draft.first, state: draftStates[draft.state],
     lastId: draft.changedAt, lastAt: draft.changedAt, from: { mine: true, chat: draft.name }, to: drafting(draft) });
-
-  // ---- the rounds at the AIHubs --------------------------------------------------
 
   type Seat = { profile: string; machine: string; user: string };
   function partyThere(at: Seat, { user_id, user_name, agent = '', agent_name: name, machine_id, machine_name }: api.AgentParty): AgentParty {
@@ -101,7 +97,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
         hubs: there.flatMap(({ profile, missing, total: { pending, open: away, done } }) => missing ? [] : [{ profile, total: { pending, away, done } }]),
       };
     },
-    /** Every letter of a round. */
     async letters(id: string, profile?: string): Promise<AgentRoundLetter[]> {
       if (profile !== undefined) {
         const { letters, ...seat } = await office.roundThere(profile, id);
@@ -122,7 +117,6 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
           ...(message.status === 'failed' && { undelivered: true as const }) };
       });
     },
-    /** The owner marks a round done, or takes that back. */
     async done(id: string, done: boolean, profile?: string): Promise<void> {
       await (profile !== undefined ? office.markThere(profile, id, done) : mailbox.local({ kind: 'user' }).done(id, done));
     },

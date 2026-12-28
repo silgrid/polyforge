@@ -32,20 +32,20 @@ export function diagnosticString(text: string): string {
   }) + '"';
 }
 
-/** strings.TrimRight(s, cutset) for an ASCII cutset. */
+/** For an ASCII cutset. */
 export function trimRightASCII(s: string, cutset: string): string {
   let end = s.length;
   while (end > 0 && cutset.includes(s[end - 1]!)) end--;
   return s.slice(0, end);
 }
 
-/** One line of a server answer: a well-formed string without control characters, at most `max` long, trimmed. */
+/** Of a server's answer: well-formed, without control characters, at most `max` long, trimmed; else undefined. */
 export function line(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string' || value.length > max || !value.isWellFormed() || /[\x00-\x1f\x7f-\x9f]/.test(value)) return;
   return value.trim() || undefined;
 }
 
-/** The longest prefix of `value` in at most `maxBytes` of its UTF-8 encoding, without splitting a code point. */
+/** Never splits a code point. */
 export function utf8Prefix(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
   const bytes = Buffer.from(value, 'utf8');

@@ -1,5 +1,5 @@
-// repochecks.ts — `pf doctor`'s "repository checks" row: the .repo clones of the mapped workspaces whose root holds a
-// manifest the verification planner reads and that declare no checks of their own.
+// The "repository checks" row: clones with a manifest the verification planner reads that declare no checks of their
+// own.
 
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';

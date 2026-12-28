@@ -1,15 +1,6 @@
-// proc.ts — the doctor's child processes (Go:
-// internal/polyforge/taskrepo/taskrepo.go Command/Env/lookPath — the one
-// hardened way polyforge starts git, which doctor_repos.go probeGit and
-// capsulegc.go runGit use — and doctor_host_requires.go runBounded).
-//
-// A mapped .repo clone or a capsule's task repo is untrusted: no git the
-// doctor runs starts a program the repository's config names (fsmonitor,
-// hooks, ssh command and external diff are pinned on the command line),
-// the system config is ignored, every inherited GIT_* is stripped, no
-// prompt, LC_ALL=C, and each read is bounded. Go's exec errors are spelled
-// as Go spells them ("exit status 1", "signal: killed", `exec: "git":
-// executable file not found in $PATH`), since the rows quote them.
+// The doctor's child processes. A clone or task repo is untrusted: the git run on it starts no program its config names
+// (fsmonitor, hooks, ssh command, external diff), ignores the system config and every inherited GIT_*, never prompts
+// and is bounded. The rows quote error texts, so these are spelled as Go's exec spells them ("exit status 1").
 
 import { execFile } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -17,38 +8,37 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { envObject, environ, lookPathSync, spawnGrouped, startErrorText, type GroupedRun } from '@polyforge/kernel';
 
-/** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */
+/** Every program a repository's config can name is pinned to none, or to git's own default ssh. */
 export const hardening = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', '-c', 'core.sshCommand=ssh', '-c', 'diff.external='];
 
-/** taskrepo.Env: base minus every GIT_* and LC_ALL, plus GIT_CONFIG_NOSYSTEM=1, GIT_TERMINAL_PROMPT=0, LC_ALL=C. */
+/** Every inherited GIT_* and LC_ALL dropped. */
 export function gitEnv(base: readonly string[]): string[] {
   const out = base.filter((kv) => !kv.startsWith('GIT_') && !kv.startsWith('LC_ALL='));
   out.push('GIT_CONFIG_NOSYSTEM=1', 'GIT_TERMINAL_PROMPT=0', 'LC_ALL=C');
   return out;
 }
 
-/** taskrepo.lookPath: the first executable regular file named name in an absolute directory of the env's last PATH=, else name. */
+/** In an absolute directory of the env's last PATH=; `name` itself when none has it. */
 function gitLookPath(name: string, env: readonly string[]): string {
   let path = '';
   for (const kv of env) if (kv.startsWith('PATH=')) path = kv.slice(5);
   return lookPathSync(name, path) ?? name;
 }
 
-/** One finished child: stdout, stderr and Go's error text ("" = exit status 0). */
 export interface ProcResult {
   stdout: string;
   stderr: string;
-  /** "" = success; else Go's (*exec.ExitError|start error).Error() */
+  /** "" = success; else the exit or start error, in Go's words */
   err: string;
-  /** the exit status (-1 when killed by a signal or never started) */
+  /** -1 when killed by a signal or never started */
   exitCode: number;
   /** the deadline killed it */
   timedOut: boolean;
-  /** the process ran and did not exit 0 (Go: errors.As(err, *exec.ExitError)) */
+  /** it ran and did not exit 0 */
   exited: boolean;
 }
 
-/** Go's exec start error: a missing working directory reads as chdir's, else startErrorText. */
+/** A missing working directory reads as chdir's failure. */
 function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string {
   if (e.code === 'ENOENT' && dir !== '') {
     try {
@@ -60,11 +50,7 @@ function startError(prog: string, dir: string, e: NodeJS.ErrnoException): string
   return startErrorText(prog, e);
 }
 
-/**
- * Runs prog (resolved on the doctor's own PATH, as Go's exec.Command does)
- * in dir with env, stdin closed, bounded by timeoutMs (SIGKILL at the
- * deadline, as exec.CommandContext). Never rejects.
- */
+/** prog is looked up on the doctor's own PATH, not env's. SIGKILL at the deadline. Never rejects. */
 export function runProc(prog: string, args: readonly string[], opts: { dir: string; env: readonly string[]; timeoutMs: number; selfPath: string }): Promise<ProcResult> {
   const resolved = prog.includes('/') ? prog : lookPathSync(prog, opts.selfPath);
   if (resolved === null) {
@@ -92,14 +78,10 @@ export function runProc(prog: string, args: readonly string[], opts: { dir: stri
   });
 }
 
-/** The doctor's git reads are bounded by this (Go: repoClonesGitTimeout, gcGitTimeout). */
+/** Bounds each git read. */
 export const gitTimeoutMs = 10_000;
 
-/**
- * Go probeGit / capsulegc.runGit: one read-only hardened git command in dir
- * (--no-optional-locks, --literal-pathspecs, 10 s bound); its stdout, or an
- * error "git [args]: <stderr, else git [args]: <exec error>>".
- */
+/** Read-only and hardened. Its stdout, or an error "git [args]: <stderr, else the exec error>". */
 export async function probeGit(env: Readonly<Record<string, string | undefined>>, dir: string, ...args: string[]): Promise<string> {
   const genv = gitEnv(environ(env));
   const git = gitLookPath('git', genv);
@@ -111,7 +93,7 @@ export async function probeGit(env: Readonly<Record<string, string | undefined>>
   throw new Error(prefix + msg);
 }
 
-/** One bounded run's outcome: the output (stdout, and stderr — the same text when merged) and Go's error text. */
+/** out and errOut are the same text when merged. */
 export interface BoundedResult {
   out: string;
   errOut: string;
@@ -123,10 +105,8 @@ export interface BoundedResult {
 }
 
 /**
- * Go runBounded: argv run from dir under env, stdin closed, in its own
- * process group killed whole (SIGKILL) at the deadline. merged: stdout and
- * stderr are one buffer (Go passes the same bytes.Buffer twice) — both
- * streams go through one file, so their order is the child's.
+ * In its own process group, killed whole at the deadline. merged: both streams go through one file, so their order is
+ * the child's.
  */
 export function runBounded(argv: readonly string[], opts: { dir: string; env: readonly string[]; timeoutMs: number; selfPath: string; merged: boolean }): Promise<BoundedResult> {
   const prog = argv[0]!;

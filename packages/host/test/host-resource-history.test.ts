@@ -1,6 +1,4 @@
 // carries: packages/host/src/host-resource-history.ts packages/host/src/host-resources.ts packages/contract/src/resources.ts
-// The 主机资源 card's history (README「主机资源」): the host samples its counters every 5 s into memory, keeps the last
-// hour at that step and 24 hours of 1-minute averages, never more, and answers a window of them.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +11,7 @@ import type { HostCounters } from '../src/host-resources.ts';
 const start = 1_765_000_000_000; // on a minute boundary
 const hour = 3_600_000;
 
-/** Samples every 5 s from `start` for `ms`: one core and 1000 B/s received on average, every other sample busy. */
+/** One core and 1000 B/s on average, every other sample busy. */
 function feed(history: ReturnType<typeof createResourceHistory>, ms: number, from = start) {
   let usage = 0;
   let rx = 0;
@@ -38,7 +36,7 @@ test('the last hour at 5 s, older ones as 1-minute averages; each window cut at 
   assert.ok(five.points.every(point => point.rxPerSec === 1000 && point.txPerSec === 0 && point.readPerSec === null));
   assert.equal(history.window('15m', now).points.length, 180);
   assert.equal(history.window('1h', now).points.length, hostFineSamples);
-  // 6 hours: the hour before the last as 60 averages (busy and idle samples average to one core), then the last hour.
+  // the hour before the last as 60 averages, then the last hour at 5 s
   const six = history.window('6h', now).points;
   const minutes = six.filter(point => point.seconds === 60);
   assert.equal(minutes.length, 60);
@@ -60,7 +58,6 @@ test('24 hours and more: the buffers stay at their bounds, the window at 24 hour
   assert.ok(day.length <= hostFineSamples + hostMinuteSamples);
   assert.ok(day[0].at > now - 24 * hour);
   assert.ok(day[0].at <= now - 23 * hour, 'about 24 hours back');
-  // Another day changes nothing about the size.
   feed(history, 24 * hour, now + 5_000);
   assert.deepEqual(history.size(), { fine: hostFineSamples, minutes: hostMinuteSamples });
 });
@@ -86,7 +83,7 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   let usage = 0;
   await writeFile(join(root, 'cgroup', 'io.stat'), '8:0 rbytes=10 wbytes=20\n');
   await writeFile(join(root, 'proc', 'net', 'dev'), 'h\nh\n  eth0: 100 1 0 0 0 0 0 0 200 2 0 0 0 0 0 0\n');
-  // Replaced whole by rename: a sample never reads a half-written file.
+  // Replaced by rename: a sample never reads a half-written file.
   const write = async () => {
     await writeFile(join(root, 'cpu.stat.next'), `usage_usec ${usage}\n`);
     await rename(join(root, 'cpu.stat.next'), join(root, 'cgroup', 'cpu.stat'));
@@ -101,7 +98,7 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
     const before = sampler.history.size().fine;
     usage += 2_500_000;
     await write();
-    // Wait for the next sample to record this counter before the following update.
+    // The next sample must record this counter before the following update.
     for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) await new Promise(resolve => setTimeout(resolve, 1));
   }
   sampler.stop();

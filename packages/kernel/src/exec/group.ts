@@ -1,16 +1,12 @@
-// The one way a child that must not be left behind is started: in its own process group (spawned detached), so the
-// whole group can be ended at once — by its deadline, a cancel or an output limit. The hub's capability checks, the
-// doctor's bounded runs and the host's long installs and checks all start their children here.
-//
-// Node built-ins only, so every package (hub included) can import it.
+// A child that must not be left behind is started here, in its own process group (spawned detached), so the whole group
+// can be ended at once. Node built-ins only, so every package (hub included) can import it.
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess, StdioOptions } from 'node:child_process';
 
 /**
- * Signals the child's process group (its own: spawned detached), else the child alone, while `open`: by default while
- * the child runs. Nothing after (its pid may be reused); a group outlives its leader only while a member is alive,
- * which keeps the id.
+ * Signals the child's process group, else the child alone, while `open`: by default while the child runs. Nothing
+ * after, for its pid may be reused; a group outlives its leader only while a member is alive, which keeps the id.
  */
 export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = child.exitCode === null && child.signalCode === null): void {
   if (!child.pid || !open) return;
@@ -21,9 +17,9 @@ export function signalGroup(child: ChildProcess, signal: NodeJS.Signals, open = 
 }
 
 /**
- * A stop for the process group of `child` (spawned detached): SIGTERM, SIGKILL `killMs` later, and a second after
- * that its stdout and stderr are closed. Signals go until close, not only the child's exit: what it left running in
- * the group may still hold the output open. Calling it again repeats SIGTERM and keeps the first deadline.
+ * SIGTERM, SIGKILL `killMs` later, and a second after that its stdout and stderr are closed. Signals go until close,
+ * not only the child's exit: what it left running in the group may still hold the output open. Calling it again repeats
+ * SIGTERM and keeps the first deadline.
  */
 export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
   let closed = false;
@@ -47,30 +43,27 @@ export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
   };
 }
 
-/** The end of a grouped child: its exit status and ending signal, or its start error. */
+/** `error`: it did not start. */
 export type GroupEnd = { code: number | null; signal?: string | null; error?: Error };
 
-/** One run of a child in its own process group. */
 export interface GroupedRun {
   child: ChildProcess;
-  /** The run's deadline passed: the group was signalled. */
+  /** The group was signalled. */
   readonly timedOut: boolean;
-  /** Ends the whole group now — an output limit, a cancel — as the deadline does. */
+  /** For an output limit or a cancel, as the deadline does. */
   stop: () => void;
-  /** The child's end; never rejects. */
+  /** Never rejects. */
   ended: Promise<GroupEnd>;
 }
 
-/** Kills the child's process group whole, ignoring one already gone. */
 function killGroup(child: ChildProcess): void {
   if (child.pid === undefined) return;
   try { process.kill(-child.pid, 'SIGKILL'); } catch { /* the group already ended */ }
 }
 
 /**
- * Runs `file` in its own process group (spawned detached, `stdio` the caller's) until it ends: the deadline — and
- * `stop` — ends the whole group, SIGKILL at once, or `killMs` giving SIGTERM first and SIGKILL that much later.
- * `reap` kills the group a last time at the end, so a member that outlived the leader does not outlive the run.
+ * The deadline and `stop` end the whole group: SIGKILL at once, or with `killMs` SIGTERM first and SIGKILL that much
+ * later. `reap` kills the group a last time at the end, so a member that outlived the leader does not outlive the run.
  */
 export function spawnGrouped(file: string, args: readonly string[], opts: {
   cwd?: string;

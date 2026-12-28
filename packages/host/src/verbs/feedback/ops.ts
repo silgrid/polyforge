@@ -1,9 +1,6 @@
-// verbs/feedback ops — gather a draft, turn a reviewed one into a prefilled GitHub issue link, or file it with the
-// host's gh. The workstation service may call preview and issue in process, as it does the other verbs' ops.
-//
-// Reach: `pf feedback` is refused inside a workflow step and a task agent (its help group is data, which the kernel's
-// step and task guards refuse before any work) and to the butler. Only submit sends anything, and only once the user
-// agreed to the draft they saw: that is the polyforge-feedback skill's to keep, no program can tell.
+// `pf feedback` is refused inside a workflow step, inside a task agent and to the butler. Only submit sends anything,
+// and only once the user agreed to the draft they saw: the polyforge-feedback skill must keep to that, no program can
+// tell.
 
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -23,8 +20,6 @@ type PreviewSource = {
 export const IncludeValues = ['chat', 'code'] as const;
 
 type Env = Readonly<Record<string, string | undefined>>;
-
-// ---- preview -----------------------------------------------------------------------------------------------------
 
 export interface PreviewInput {
   wi: string;
@@ -51,7 +46,6 @@ function oneLine(v: unknown, max = 300): string {
   return flat.length > max ? flat.slice(0, max) + '…' : flat;
 }
 
-/** The work item's state and steps as lines. */
 function workItemText(s: protocol.WatchSnapshot): string {
   const ex = s.execution;
   const lines = [
@@ -69,7 +63,7 @@ function workItemText(s: protocol.WatchSnapshot): string {
   return lines.join('\n');
 }
 
-/** The draft the user reviews: every item kept; chat and code only when asked for. */
+/** Every item is kept; chat and code are gathered only when asked for. */
 export async function preview(ctx: PreviewSource | null, cfgEngine: string, input: PreviewInput, env: Env, cwd: string, ctxErr: Error | null, version: string): Promise<fb.Draft> {
   for (const v of input.include) {
     if (!(IncludeValues as readonly string[]).includes(v)) throw new Error(`feedback preview: --include ${JSON.stringify(v)}: chat or code`);
@@ -85,7 +79,7 @@ export async function preview(ctx: PreviewSource | null, cfgEngine: string, inpu
       const st = JSON.parse((await ctx.station(socket.getStatus, { signal: AbortSignal.timeout(5_000) })).toString('utf8')) as { version?: string };
       if (st.version) versions.station = st.version;
     } catch {
-      // the station's version is optional context
+      // the station's version is optional
     }
   }
 
@@ -151,13 +145,10 @@ export async function preview(ctx: PreviewSource | null, cfgEngine: string, inpu
   return d;
 }
 
-// ---- issue -------------------------------------------------------------------------------------------------------
-
 export interface IssueResult {
   title: string;
-  /** the prefilled new-issue link */
   url: string;
-  /** the body's part the link could not carry ("" when none): the user pastes it into the issue */
+  /** the part of the body the link could not carry ("" when none): the user pastes it into the issue */
   rest: string;
 }
 
@@ -167,7 +158,7 @@ export interface SubmitResult extends IssueResult {
   reason?: string;
 }
 
-/** The reviewed draft's issue, once its shape and the secret scan pass (a hit refuses CORE-422 naming the item). */
+/** A secret-scan hit refuses CORE-422 naming the item. */
 function checked(draft: fb.Draft): fb.Issue {
   let is: fb.Issue;
   try {
@@ -182,13 +173,13 @@ function checked(draft: fb.Draft): fb.Issue {
   return is;
 }
 
-/** Checks the reviewed draft and answers the prefilled new-issue link. Nothing is stored or sent. */
+/** Nothing is stored or sent. */
 export function issue(draft: fb.Draft): IssueResult {
   const is = checked(draft);
   return { title: is.title, ...fb.issueURL(is) };
 }
 
-/** Checks the reviewed draft and files it with the host's gh; when gh cannot, answers issue's link and why. */
+/** When gh cannot file it, answers issue's link and why. */
 export async function submit(draft: fb.Draft, env: Env): Promise<SubmitResult> {
   const is = checked(draft);
   const home = env.HOME || os.homedir();

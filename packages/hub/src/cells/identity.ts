@@ -1,7 +1,3 @@
-// identity.ts — a Cell's identity domain at assembly and at run time. Go: main.go cellConfig
-// (:455-511, the machine id, the identity check and the effective connection — the rest of cellConfig is E6's
-// assembly) and lifecycle.go recordIdentity.
-
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DefaultProfile, normalizeServer } from '@polyforge/settings';
@@ -9,16 +5,15 @@ import type { HubCore } from './core.ts';
 import { adoptFileKey } from './drain.ts';
 import { IdentityFile, defaultMachineID, identityMismatch, readEffective, readIdentity, removeEffective, resolveDaemonID, writeEffective, writeIdentity } from './files.ts';
 
-/** The identity half of a Cell's assembly (Go cellBuildInput + the cellConfig fields it reads). */
 export interface HubIdentityInput {
   profile: string;
-  /** the Cell's state dir (cells/<profile>) */
+  /** cells/<profile> */
   dataDir: string;
-  /** the server the Cell will use (the file's, or the default Cell's --server flag) */
+  /** the file's, or the default Cell's --server flag */
   server: string;
-  /** the file's api_key, or the default Cell's --api-key flag when flagAPIKey is set */
+  /** the file's, or the default Cell's --api-key flag when flagAPIKey is set */
   apiKey: string;
-  /** the default Cell's explicit --api-key launch flag ("" = none; a named Cell never has one) */
+  /** "" = none; a named Cell never has one */
   flagAPIKey: string;
   /** The persisted machine ID takes precedence over this seed. */
   seed: string;
@@ -26,9 +21,8 @@ export interface HubIdentityInput {
   explicit: boolean;
 }
 
-/** What the identity half decides (Go cfg.MachineID, APIKey, FileAPIKey). */
 export interface HubIdentityResult {
-  /** the server the Cell starts on: the input's, or the recorded one while an address change drains */
+  /** the input's, or the recorded one while an address change drains */
   server: string;
   /** the AIHub address change (normalized) the Cell resumes draining ("" = none) */
   pendingServer: string;
@@ -38,10 +32,8 @@ export interface HubIdentityResult {
 }
 
 /**
- * Go cellConfig :470-511: mkdir the state dir, resolve the daemon id, refuse another identity domain (identityMismatch,
- * thrown as an Error with Go's text), then the effective connection: the persisted record wins over the file (a
- * differing file key becomes fileAPIKey for adoptFileKey); a file without api_key deletes the record; a first start
- * persists the file's key.
+ * Refuses another identity domain. The persisted connection wins over the file: a differing file key becomes
+ * fileAPIKey, which adoptFileKey checks later. A file without api_key deletes the record.
  */
 export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubIdentityResult> {
   const { profile, dataDir, flagAPIKey, seed, explicit } = input;
@@ -49,7 +41,7 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
   const machineID = await resolveDaemonID(dataDir, seed, explicit, defaultMachineID);
   const { server, pendingServer } = await resumeServerChange(dataDir, input.server);
-  // identity is stable at every assembly: another server than the recorded one is another identity domain
+  // another server than the recorded one is another identity domain
   const why = await identityMismatch(profile, dataDir, server);
   if (why !== '') throw new Error(why);
   let apiKey = input.apiKey;
@@ -80,9 +72,8 @@ export async function assembleHubIdentity(input: HubIdentityInput): Promise<HubI
 }
 
 /**
- * A registered AIHub address change at assembly: the file already on it while identity.json is not → the Cell starts
- * on the recorded address and drains again; identity.json on it (switched) or the file not on it (never written) →
- * the leftover registration is cleared and the file is judged as usual.
+ * The file already on the new address while identity.json is not: the Cell starts on the recorded one and drains again.
+ * Otherwise the leftover registration is cleared and the file is judged as usual.
  */
 async function resumeServerChange(dataDir: string, fileServer: string): Promise<{ server: string; pendingServer: string }> {
   const rec = await readEffective(dataDir);
@@ -104,7 +95,7 @@ async function resumeServerChange(dataDir: string, fileServer: string): Promise<
   return { server: fileServer, pendingServer: '' };
 }
 
-/** Go recordIdentity: records the server (and the Hub user once known); answers a user mismatch ("" = consistent). */
+/** Records the user once known; answers a user mismatch ("" = consistent). */
 export async function recordIdentity(core: HubCore, user: string): Promise<string> {
   let server: string;
   try {
@@ -122,14 +113,13 @@ export async function recordIdentity(core: HubCore, user: string): Promise<strin
   try {
     await writeIdentity(core.dataDir, cur);
   } catch {
-    // Go ignores the write error: the next beat records it
+    // a failed write is ignored: the next beat records it
   }
   return '';
 }
 
-/** Go cells.go:342-343 / lifecycle.go:335-336: after a Cell reached its serving point. */
 export async function hubStarted(core: HubCore): Promise<void> {
   await recordIdentity(core, '');
-  // Go `go d.adoptFileKey()`: the check runs on its own (one bounded heartbeat); its outcome is logged
+  // the check is one bounded heartbeat: the start does not wait for it
   void adoptFileKey(core).catch((err: unknown) => core.ports.log(`daemon: Cell ${core.profile}: adopt the file api_key: ${(err as Error).message}`));
 }

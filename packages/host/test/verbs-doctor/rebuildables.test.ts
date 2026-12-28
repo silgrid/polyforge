@@ -1,11 +1,3 @@
-// rebuildables.test.ts — the "rebuildable artifacts" row, --prune-
-// rebuildables and the capsulegc layer, plus the adopt-store, W145 and
-// per-Cell retention cases of the capsule rows (ports
-// ports internal/polyforge/capsulegc/capsulegc_test.go and
-// internal/polyforge/cli/doctor_rebuildables_test.go,
-// doctor_adopt_store_test.go, w145_prune_unmerged_repro_test.go,
-// w20_doctor_retention_test.go, same names).
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -27,7 +19,7 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const env = process.env;
 
-/** Go gcGit / rgcGit: a fixture git command with its own HOME, no system config. */
+/** Its own HOME, no system config. */
 function g(dir: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_GLOBAL: '/dev/null' }, stdio: ['ignore', 'pipe', 'pipe'] });
 }
@@ -36,8 +28,6 @@ function write(p: string, n: number) {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, 'a'.repeat(n));
 }
-
-// ---- capsulegc ---------------------------------------------------------------------------
 
 test('TestParseGCDeclaration', T, () => {
   const ok: [string, string[]][] = [
@@ -55,7 +45,7 @@ test('TestParseGCDeclaration', T, () => {
   assert.throws(() => parseDeclaration('rebuild_dir=build\nkeep_dir=secrets\n'), { message: 'capsule-gc declaration line 2 (keep_dir=secrets): not a rebuild_dir line' });
 });
 
-/** Go newGCClone: a clone of a fresh repo whose one commit carries conf as the declaration ("" = none). */
+/** conf is the committed declaration ("" = none). */
 function gcClone(conf: string): string {
   const src = t.dir();
   g(src, '-c', 'init.defaultBranch=main', 'init', '-q');
@@ -89,7 +79,6 @@ test('TestReadGCDeclarationFromCommittedRef', T, async () => {
   await assert.rejects(readCommitted(env, t.dir(), ''), /git \[symbolic-ref/);
 });
 
-/** Go newGCProbeRepo: a clone whose commit carries gitignore and a tracked README.md. */
 function probeRepo(gitignore: string): string {
   const clone = gcClone('');
   writeFileSync(join(clone, '.gitignore'), gitignore);
@@ -151,9 +140,7 @@ test('TestGCDeclaredDirRemove', T, async () => {
   lstatSync(join(outside, 'keep.txt'));
 });
 
-// ---- the rebuildable artifacts row ------------------------------------------------------------
-
-/** Go rgcSrc: a repo carrying .gitignore (cache/), README.md and the declaration conf ("" = none). */
+/** conf is the declaration ("" = none). */
 function rgcSrc(conf: string): string {
   const src = t.dir();
   g(src, '-c', 'init.defaultBranch=main', 'init', '-q');
@@ -184,7 +171,7 @@ function rgcCapsule(f: Fixture, name: string, wi: string, src: string, repo: str
 }
 const rebuildables = async (f: Fixture, ...args: string[]) => find((await doctorJSON(f.env, ...args)).doc, 'rebuildable artifacts');
 
-/** Go rgcTreeSnapshot: every path under root with its kind (a file's size and sha256). */
+/** Each path with its kind; a file's size and sha256. */
 function snapshot(root: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of walk(root)) {
@@ -291,8 +278,6 @@ test('TestDoctorRebuildablesProtectsTheLive', T, async (tt) => {
   });
 });
 
-// ---- the adopt store, W145, the per-Cell retention ------------------------------------------------
-
 test('TestDoctorPrunesTheAdoptStoreOfACanceledTicket', T, async () => {
   const f = await fixture(t, true);
   const adopt = join(f.env.POLYFORGE_DATA_DIR!, 'cells', 'default', 'adopt');
@@ -338,7 +323,7 @@ test('TestW145PruneKeepsSetAsideCapsuleWithUnmergedCommits', T, async () => {
   assert.ok(row.detail.includes(`${capsuleDir} (demo: commits on no remote-tracking ref)`), row.detail);
 });
 
-/** Go w20RetentionFixture: two Cells (default, alpha), one station whose /aihub answers per Cell. */
+/** One station whose /aihub answers per Cell. */
 async function w20Retention() {
   const root = t.dir('c8-w20r-');
   const cfgDir = join(root, 'xdg', 'polyforge');

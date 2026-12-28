@@ -13,33 +13,33 @@ export type Config = {
   native?: {
     local: URL;
     localPreview: URL;
-    /** The station's own TLS pair under <state>/host/tls: present when the native release answers https. */
+    /** The station's own pair under <state>/host/tls: present when the native release answers https. */
     tls?: { cert: string; key: string };
     installRoot: string;
     release: { version: string; minClient: string };
   };
-  /** PF_STATION_ORIGIN, the primary origin (origins.ts). */
+  /** PF_STATION_ORIGIN, the primary origin. */
   origin: URL;
   /**
-   * PF_STATION_PREVIEW_ORIGIN: the primary's preview origin (origins.ts), its scheme and host name on another port, which
-   * the installer or the Mac app publishes to the same ingress. Unset: the primary has none, and the page opens no 网页 tab.
+   * PF_STATION_PREVIEW_ORIGIN: the primary's scheme and host name on another port, which the installer or the Mac app
+   * publishes to the same ingress. Unset: the page opens no 网页 tab.
    */
   previewOrigin?: URL;
   web?: string;
-  /** The Bundle's pf (`<release>/bin/pf`, PF_STATION_PF): which installed Bundle this station is (settings-service.ts). */
+  /** The Bundle's own pf (`<release>/bin/pf`): it tells which installed Bundle this station is. */
   pf: string;
   /**
-   * The station's pf: every pf call of the service, in this process against its engine (assemble.ts; src.ts sets it).
-   * Without one (an embedding that runs no engine) every call answers that the engine is not running.
+   * Every pf call of the service, in this process against its engine. Without one (an embedding that runs no engine)
+   * every call answers that the engine is not running.
    */
   pfCalls?: Pf;
-  /** While the engine does not run, the sentence the pages show (engine-state.ts engineDownText); src.ts sets it. */
+  /** While the engine does not run, the sentence the pages show. */
   engineDown?: () => string | undefined;
-  /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
+  /** The Bundle's polyforge skill, which the station links into the harnesses' user-level skill directories. */
   skill?: string;
-  /** The engine's --workflows-dir as launched (production.ts sets it): in a Bundle the built-in workflows and butler handbooks. */
+  /** In a Bundle, the built-in workflows and butler handbooks. */
   factoryWorkflows?: string;
-  /** The host's custom workflows, edit copies and changed handbooks, in the engine's data dir (production.ts sets it). */
+  /** The host's custom workflows, edit copies and changed handbooks, in the engine's data dir. */
   customWorkflows?: string;
 };
 
@@ -55,8 +55,8 @@ function directory(path: string): string {
 }
 
 /**
- * The native station's own TLS pair under <state>/host/tls: which of the two files exist and where they live. Settings
- * imports no host package, so the caller (the station's entry) probes the files itself and passes the answer here.
+ * How many of the pair's two files exist, and their paths. Settings imports no host package, so the station's entry
+ * probes them and passes the answer here.
  */
 export type HostTlsProbe = (state: string) => { cert: string; key: string; found: 0 | 1 | 2 };
 
@@ -66,7 +66,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   if (!releaseRoot && !validKey(legacyPassword)) throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
   const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
   const tls = releaseRoot && hostTls ? hostTls(statePath) : undefined;
-  // One file of the pair is a broken setup, not a mode to guess; the boot fails naming what to fix.
+  // One file of the pair is a broken setup, not a mode to guess.
   if (tls?.found === 1) throw new Error('host/tls must hold both server.crt and server.key.');
   const https = tls?.found === 2;
   const host = releaseRoot ? (https ? '0.0.0.0' : '127.0.0.1') : env.PF_STATION_HOST ?? '127.0.0.1';
@@ -80,7 +80,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   let origin: URL;
   try {
     origin = new URL(rawOrigin);
-    // Plain HTTP is allowed on any host name: a remote workstation may be reached without TLS (the owner's call).
+    // Plain HTTP is allowed on any host name: a remote workstation may be reached without TLS.
     if (!/^https?:\/\/[^/?#\\\s]+\/?$/.test(rawOrigin) || origin.username || origin.password) throw new Error();
   } catch {
     throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
@@ -141,8 +141,8 @@ function readRelease(root: string): { version: string; minClient: string } {
 }
 
 /**
- * The preview origin differs from `origin` by its port alone: the host login's cookie is host-only and ignores the port,
- * so it reaches the preview origin, and another host name would not get it.
+ * It differs from `origin` by its port alone: the host login's cookie is host-only and ignores the port, so it reaches
+ * the preview origin; another host name would not get it.
  */
 function readPreviewOrigin(raw: string, origin: URL): URL {
   const url = URL.parse(raw);

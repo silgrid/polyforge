@@ -51,7 +51,7 @@ export function piCandidate(candidate: string): { model: string; thinking?: stri
   return { model: read.model, ...(read.effort ? { thinking: read.effort } : {}) };
 }
 
-/** How a model reads in the page: its name and its connection, never a managed connection's internal key. */
+/** A managed connection's internal key is never shown. */
 function modelLabel(model: string, catalog: Catalog | null): { found: boolean; label: string } {
   const slash = model.indexOf('/');
   const provider = slash > 0 ? model.slice(0, slash) : undefined;
@@ -63,8 +63,8 @@ function modelLabel(model: string, catalog: Catalog | null): { found: boolean; l
 }
 
 /**
- * What `choice` means now: the parent's model, the host default chain's first usable Pi model (`chain`: that row's
- * candidates, undefined when pf cannot be read), or the fallback with why.
+ * `chain`: the candidates of the host's default chain, whose first usable Pi model counts; undefined when pf cannot be
+ * read.
  */
 export function resolvePiModel(choice: PiModelChoice, chain: readonly string[] | undefined, catalog: Catalog | null): Effective {
   if (choice === 'parent') return { kind: 'parent' };

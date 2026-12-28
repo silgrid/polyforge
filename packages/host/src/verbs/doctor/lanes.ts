@@ -1,9 +1,4 @@
-// lanes.ts — the two lane rows of `pf doctor`: the host's one lane set (the
-// host package's built-in lanes and the custom ones) loads under the workflow
-// contract (workflow lanes), and there is a lane to run work items on (lanes
-// available). The lane reads themselves are the workflow package's — this
-// package cannot see it (arch.tsv), so the reads come in through the
-// doctor's ports, wired by the CLI.
+// This package cannot see the workflow package (arch.tsv), so the lane reads come in through the doctor's ports.
 
 import { LANE_FORMAT } from '@polyforge/contract';
 import { cli as wire, wistatus } from '@polyforge/contract/host';

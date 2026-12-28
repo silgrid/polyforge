@@ -1,5 +1,3 @@
-// The host-op process identity and state lock, as the runtime that owns the state directory uses them (moved here from
-// apps/hostop/state/platform.ts): the owner a state record names, and the flock that serializes every claim and patch.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
 import { parseProcStat } from '@polyforge/kernel';
@@ -12,7 +10,7 @@ const darwinRead = (file: string, args: string[]) =>
   execFileSync(file, args, { encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' }, stdio: ['ignore', 'pipe', 'ignore'] });
 
 function bootId(): string {
-  // Lowercased so both platforms share the client's boot-id format.
+  // Lowercased, so both platforms share the client's boot-id format.
   const id = darwin ? darwinRead('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid']).trim().toLowerCase() :
     readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
   if (!id) throw new Error('Missing host boot identity');
@@ -51,7 +49,7 @@ function darwinPidStart(pid: number): string | undefined {
   return state.startsWith('Z') ? undefined : String(seconds);
 }
 
-/** The owner identity of any live pid; undefined when its start time cannot be read. */
+/** Undefined when its start time cannot be read. */
 export function processOwner(pid: number): HostOpOwner | undefined {
   let pidStart: string | undefined;
   try { pidStart = livePidStart(pid); } catch { return undefined; }
@@ -69,12 +67,12 @@ export function isHostOpOwnerAlive(owner: HostOpOwner): boolean {
   return owner.bootId === bootId() && owner.pidStart === livePidStart(owner.pid);
 }
 
-/** The exit status of a `lockCommand` that does not wait, when another process holds the lock. */
+/** The exit status of a non-waiting `lockCommand` when another process holds the lock. */
 export const lockHeldExit = 75;
 
 /**
- * The command that takes an exclusive flock on the descriptor it inherits as 3, which keeps the lock until it is closed;
- * macOS has no flock(1), its perl does. `wait` false: a held lock is not waited for (`lockHeldExit`).
+ * Takes an exclusive flock on inherited descriptor 3, which keeps it until it is closed. macOS has no flock(1); its
+ * perl does it.
  */
 export function lockCommand(mac = darwin, wait = true): [file: string, args: string[]] {
   if (!mac) return ['/usr/bin/flock', [...wait ? [] : ['-n', '-E', String(lockHeldExit)], '-x', '3']];
@@ -87,7 +85,7 @@ export function lockCommand(mac = darwin, wait = true): [file: string, args: str
 export function withHostOpLock<T>(path: string, turn: () => T): T {
   const fd = openSync(path, 'a', 0o600);
   try {
-    // The lock belongs to the inherited open-file description; this fd holds it after the command exits.
+    // The lock belongs to the inherited open-file description: this fd holds it after the command exits.
     const [file, args] = lockCommand();
     const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
     if (result.error) throw result.error;

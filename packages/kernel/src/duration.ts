@@ -24,7 +24,7 @@ export function durationNanos(input: string): bigint | null {
   return input.startsWith('-') ? -total : total === limit ? null : total;
 }
 
-/** The text of a signed 64-bit nanosecond duration: h/m parts and the first unit that fits, its fraction trimmed. */
+/** Signed 64-bit nanoseconds; h/m parts and the first unit that fits, its fraction trimmed. */
 export function durationText(value: bigint): string {
   const ns = BigInt.asIntN(64, value);
   if (ns === 0n) return '0s';

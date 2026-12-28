@@ -1,13 +1,5 @@
-// ops.ts — the business of the messaging verbs (placement P32: from hub's
-// verbs/admin/ops.ts; Go: internal/polyforge/cli/verbs_msg.go). Each op is
-// `(ctx: OpContext, input) => Promise<result>` (C0 interface.md §1.1): the CLI
-// parses argv into the input and renders the result, the station (F1) calls
-// the same op with its own OpContext. A server body is answered raw (RawJSON;
-// --json hands it through byte for byte); a check the Go CLI makes beyond argv
-// shape (ack's newest-sequence read) lives here, so a direct call cannot skip
-// it.
-//
-// cut-list D2: msg analyze and msg prompt are not ported.
+// The CLI and the station call the same ops, so a check beyond argv's shape (ack's read of the newest sequence) lives
+// here and neither can skip it. A server body is answered raw: --json hands it through byte for byte.
 
 import { api } from '@polyforge/contract/host';
 import { decodeStruct, type OpContext, type Raw } from '@polyforge/hub';
@@ -15,24 +7,19 @@ import { decodeStruct, type OpContext, type Raw } from '@polyforge/hub';
 type RawJSON = Buffer;
 type Op<I, R> = (ctx: OpContext, input: I) => Promise<R>;
 
-// ---- msg -----------------------------------------------------------------------
-
 export const msgSend: Op<api.SendMessage, Raw> = (ctx, m) => ctx.hub.sendMessage(m);
 export const msgConversations: Op<void, Raw> = (ctx) => ctx.hub.listConversations();
 export const msgMembers: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.getConversation(i.conversation);
 export const msgShow: Op<{ id: string }, Raw> = (ctx, i) => ctx.hub.getMessage(i.id);
 
-/** One conversation's history page. */
 export const msgMessages: Op<{ conversation: string; after?: number | bigint; before?: number | bigint; limit?: number | bigint }, Raw> = (ctx, i) =>
   ctx.hub.listMessages(i.conversation, i.after ?? 0, i.before ?? 0, i.limit ?? 0, { signal: ctx.signal });
 
 const MaxInt64 = (1n << 63n) - 1n;
 
 /**
- * Advances the caller's read cursor. Without seq it reads the newest
- * sequence first (one message below MaxInt64) and refuses an empty
- * conversation; an explicit seq — 0 or negative included — is forwarded
- * unchanged, the server staying the one bound enforcer (CORE-400).
+ * Without seq it reads the newest sequence first (one message below MaxInt64) and refuses an empty conversation. An
+ * explicit seq, 0 or negative included, is forwarded unchanged: the server checks the bounds.
  */
 export const msgAck: Op<{ conversation: string; seq?: number | bigint }, { payload: RawJSON; seq: number | bigint }> = async (ctx, i) => {
   let seq = i.seq;
@@ -51,17 +38,13 @@ export const msgGroupRemove: Op<{ conversation: string; user: string }, Raw> = (
 export const msgGroupLeave: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.leaveGroup(i.conversation);
 export const msgGroupDelete: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.deleteGroup(i.conversation);
 
-/** Contact-read bounds: at most this many project reads at once, each bounded, never retried. */
+/** Never retried. */
 export const contactsInFlight = 4;
 export const contactsTimeoutMs = 15_000;
 
 /**
- * `msg contacts` for one Cell (Go readContacts): the union of the member
- * faces of projects (the routed Cell's [workspace.*] mapping, declaration
- * order), one read per project, merged in that order and deduplicated by
- * user id — the first display name wins. A project the caller cannot read
- * (or that fails) adds nothing; no project is an empty answer. Self and
- * machine rows are dropped by aihub, not here.
+ * Merged in the order of `projects` and deduplicated by user id: the first display name wins. A project the caller
+ * cannot read adds nothing. AIHub drops the caller and machine rows, not this.
  */
 export const msgContacts: Op<{ projects: readonly string[] }, api.ProjectMemberContacts> = async (ctx, i) => {
   const answers: (api.ProjectMemberContact[] | null)[] = i.projects.map(() => null);
@@ -73,7 +56,7 @@ export const msgContacts: Op<{ projects: readonly string[] }, api.ProjectMemberC
       try {
         answers[n] = await ctx.hub.projectContacts(i.projects[n]!, { signal: ctx.signal ? AbortSignal.any([ctx.signal, bound]) : bound });
       } catch {
-        // an unreadable project contributes zero
+        // an unreadable project adds nothing
       }
     }
   };
@@ -91,5 +74,4 @@ export const msgContacts: Op<{ projects: readonly string[] }, api.ProjectMemberC
   return { contacts };
 };
 
-/** The OpContext type, for the station's direct callers. */
 export type { OpContext };

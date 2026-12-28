@@ -1,5 +1,5 @@
-// AIHub's side of agent mail as its contract words it (internal/common/api/agent_mail.go), in memory: the directory, the
-// rounds with their two sides, the machine inbox and its receipts. Its refusals carry the codes and texts of
+// AIHub's side of agent mail (internal/common/api/agent_mail.go) in memory: the directory, the rounds with their two
+// sides, the machine inbox and its receipts. Its refusals must carry the codes and texts of
 // internal/aihub/core/agent_mail.go.
 import { randomUUID } from 'node:crypto';
 import type { api } from '@polyforge/contract/host';

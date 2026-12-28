@@ -10,7 +10,6 @@ export interface Entry {
   projects: string[];
 }
 
-/** The typed inverse-mapping miss: the project has no workspace on this machine. */
 export class UnmappedError extends Error {
   readonly project: string;
   readonly file: string;
@@ -22,7 +21,7 @@ export class UnmappedError extends Error {
   }
 }
 
-/** A malformed workspace key (relative after ~ expansion, or a trailing separator). */
+/** Relative after ~ expansion, or with a trailing separator. */
 export class KeyError extends Error {
   readonly key: string;
   readonly reason: string;
@@ -34,7 +33,7 @@ export class KeyError extends Error {
   }
 }
 
-/** A project listed twice within one workspace's projects array. */
+/** Within one workspace's list. */
 export class DuplicateError extends Error {
   readonly project: string;
   readonly workspace: string;
@@ -46,7 +45,7 @@ export class DuplicateError extends Error {
   }
 }
 
-/** A project mapped under two workspaces: the inverse would not be a function. */
+/** The inverse would not be a function. */
 export class AmbiguityError extends Error {
   readonly project: string;
   readonly workspaces: string[];
@@ -68,7 +67,6 @@ export function workspacePlan(doc: ConfigDocument, hub: string): Plan {
   return Plan.build(entries);
 }
 
-/** The validated mapping: the ordered workspace→projects view plus the project→workspace inverse. */
 export class Plan {
   private readonly entries: Entry[];
   private readonly inverse: Map<string, string>;
@@ -78,17 +76,11 @@ export class Plan {
     this.inverse = inverse;
   }
 
-  /** The empty plan (Go's nil or zero *Plan). */
   static empty(): Plan {
     return new Plan([], new Map());
   }
 
-  /**
-   * mapping.Build: validates the ordered entries. `~` (alone or as `~/`)
-   * expands to the home directory; the result must be absolute; a trailing
-   * separator, an empty key, an empty project name, a project twice in one
-   * list or under two workspaces are refusals naming the offender.
-   */
+  /** `~` (alone or as `~/`) expands to the home directory. Every refusal names the offender. */
   static build(entries: readonly Entry[]): Plan {
     const out: Entry[] = [];
     const inverse = new Map<string, string>();
@@ -111,12 +103,11 @@ export class Plan {
     return new Plan(out, inverse);
   }
 
-  /** The plan carries no workspace. */
   isEmpty(): boolean {
     return this.entries.length === 0;
   }
 
-  /** Same workspaces, same projects per workspace, same order (empty equals empty). */
+  /** Order counts, and empty equals empty. */
   equal(other: Plan | null | undefined): boolean {
     const o = other ?? Plan.empty();
     if (this.entries.length !== o.entries.length) return false;
@@ -129,12 +120,11 @@ export class Plan {
     return true;
   }
 
-  /** The mapped workspace paths in declaration order. */
   workspaces(): string[] {
     return this.entries.map((e) => e.workspace);
   }
 
-  /** The longest mapped root that equals the cleaned cwd or contains it at a path boundary ("" = none). */
+  /** "" = none; the longest root wins, and one contains cwd only at a path boundary. */
   matchWorkspace(cwd: string): string {
     const c = clean(cwd);
     let best = '';
@@ -146,18 +136,16 @@ export class Plan {
     return best;
   }
 
-  /** Every mapped project in declaration order. */
   projects(): string[] {
     return this.entries.flatMap((e) => e.projects);
   }
 
-  /** The projects one workspace maps (null when the workspace is not mapped). */
+  /** null = not mapped */
   projectsOf(workspace: string): string[] | null {
     for (const e of this.entries) if (e.workspace === workspace) return [...e.projects];
     return null;
   }
 
-  /** The one workspace whose list carries project, else UnmappedError. */
   workspaceFor(project: string): string {
     const ws = this.inverse.get(project);
     if (ws === undefined) throw new UnmappedError(project);

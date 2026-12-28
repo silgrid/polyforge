@@ -15,7 +15,7 @@ const LANE_ID = /^wf_[0-9a-f]{16}$/;
 const VERSION_HASH = /^sha256:[0-9a-f]{64}$/;
 export const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** Every custom workflow of a host lives in this one directory of the host's data dir. */
+/** One directory for the whole host. */
 export function customWorkflowsDir(hostDataDir: string) {
   return join(hostDataDir, 'custom-workflows');
 }
@@ -219,7 +219,6 @@ async function laneDirNames(dir: string) {
   return entries.filter(e => e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('_')).map(e => e.name).sort();
 }
 
-/** The workflows the host package ships, read where the package has them. */
 export function builtinNames(factory: string) {
   return laneDirNames(factory);
 }

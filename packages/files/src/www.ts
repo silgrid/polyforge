@@ -2,22 +2,17 @@ import { lstat, realpath } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { contains } from './access.ts';
 
-// 静态文件: `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it
-// makes for the browser (reports, prototypes, charts). <workspace> is the registered workspace's folder name. Only the
-// preview origin serves them (origins.ts), so such a page is of another origin than the host page and reaches neither
-// its window nor /api; the host origin redirects there. Read-only: a folder answers its index.html and is never listed,
-// and a path that leaves www/ — a dot segment, an encoded separator, a symlink pointing out, a www/ that is a symlink
-// itself — is 404, as is a dot-name (a .env beside the page stays unseen).
-//
-// Step agents: no. The preview origin's gate admits the host login only (station.ts previewOriginRefusal), which no
-// step holds; a step reads the files on disk anyway. Nothing here reads or names a credential.
+// `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it makes
+// for the browser; <workspace> is the registered workspace's folder name. Only the preview origin serves them, so such
+// a page reaches neither the host page's window nor /api; the host origin redirects there. Read-only: a folder answers
+// its index.html and is never listed. A path that leaves www/ (a dot segment, an encoded separator, a symlink pointing
+// out, a www/ that is a symlink itself) is 404, as is a dot-name: a .env beside the page stays unseen.
 
 export const filesPrefix = '/files/';
 
-/** Whether a request path is a static file address (dot segments resolved by the URL parser before). */
+/** The URL parser has resolved the dot segments before. */
 export const isFilesPath = (path: string) => path === '/files' || path.startsWith(filesPrefix);
 
-/** The type a file of www/ is served as, by its extension. */
 export const contentTypes: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json',
@@ -29,24 +24,24 @@ export const contentTypes: Readonly<Record<string, string>> = {
   '.wav': 'audio/wav', '.ogg': 'audio/ogg',
 };
 
-/** A file's Content-Type by its extension; anything unknown is bytes for the browser to save. */
+/** Anything unknown is bytes for the browser to save. */
 export const contentType = (name: string) => contentTypes[extname(name).toLowerCase()] ?? 'application/octet-stream';
 
 export type WwwOptions = {
-  /** The registered workspaces (workspaces.ts registered); undefined while the registry is damaged. */
+  /** Undefined while the registry is damaged. */
   workspaces: () => readonly { path: string }[] | undefined;
 };
 
 type Found = { kind: 'file'; path: string; size: number } | { kind: 'slash' } | { kind: 'missing' };
 
 export function createWww({ workspaces }: WwwOptions) {
-  /** The registered workspace whose folder is named `name`; none when no single one is. */
+  /** None when several share the name. */
   function workspaceNamed(name: string): string | undefined {
     const hits = (workspaces() ?? []).filter(entry => basename(entry.path) === name);
     return hits.length === 1 ? hits[0].path : undefined;
   }
 
-  /** What a static file path names, checked against the disk (see the module comment). */
+  /** Checked against the disk, by the rules above. */
   async function find(pathname: string): Promise<Found> {
     const missing: Found = { kind: 'missing' };
     const raw = pathname.slice(filesPrefix.length).split('/');

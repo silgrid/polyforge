@@ -8,10 +8,9 @@ import type { DoctorRun } from './ladder.ts';
 import { runBounded } from './proc.ts';
 import { row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
-/** Wall clock bound for each individual probe. */
+/** Per probe. */
 export const hostRequiresSeams = { timeoutMs: 30_000 };
 
-/** Go hostRequiresCheck: the skip judgement and the row's arguments from the station's status. */
 export async function hostRequiresCheck(r: DoctorRun): Promise<Row> {
   if (!r.sockOK) {
     return ['skip', `not run: the daemon is unreachable, so the PATH its steps run under is unknown (${startStation}, then re-run the doctor)`];
@@ -26,7 +25,7 @@ interface HostRequire {
   hint: string;
 }
 
-/** Go hostRequiresRow: probes every host prerequisite the .repo clones of the workspaces declare. */
+/** The prerequisites the .repo clones declare. */
 export async function hostRequiresRow(workspaces: readonly string[], stepPath: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<DoctorCheck> {
   const c: DoctorCheck = { name: 'host prerequisites', status: '', detail: '' };
   const met: string[] = [];
@@ -101,11 +100,7 @@ function hostRequiresOf(conf: string): HostRequire[] {
   return [...tools.values()];
 }
 
-/**
- * Go probeHostRequire: one probe from the clone's root under stepPath — a
- * met probe answers its first non-empty output line and an empty verdict;
- * an unmet one answers the verdict.
- */
+/** The first non-empty output line and the verdict ("" = met). */
 export async function probeHostRequire(clone: string, stepPath: string, probe: string, timeoutMs: number, env: Readonly<Record<string, string | undefined>>): Promise<[string, string]> {
   const r = await runBounded(['bash', '-c', probe], { dir: clone, env: [...environ(env), 'PATH=' + stepPath], timeoutMs, selfPath: env.PATH ?? '', merged: true });
   let line = firstNonEmptyLine(r.out);
@@ -127,7 +122,6 @@ export async function probeHostRequire(clone: string, stepPath: string, probe: s
   return [line, `could not run: ${r.err}`];
 }
 
-/** firstNonEmptyLine: s's first line holding more than blanks. */
 export function firstNonEmptyLine(s: string): string {
   for (const l of s.split('\n')) {
     const t = l.trim();

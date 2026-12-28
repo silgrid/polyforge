@@ -1,6 +1,4 @@
-// gitident.test.ts — the doctor's "git identity" row. Every git is a real git child
-// process whose HOME is a temporary directory and which reads no system config (seams.identityEnv): nothing here
-// reads the machine's own ~/.gitconfig.
+// Every git here runs with a temporary HOME and no system config: nothing reads the machine's own ~/.gitconfig.
 
 import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,7 +33,6 @@ function writeOwner(home: string, gitconfig = ownerSample) {
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
 }
 
-/** A clone directly under ws/.repo/ whose origin is url. */
 function clone(home: string, ws: string, name: string, url: string): string {
   const dir = join(ws, '.repo', name);
   mkdirSync(dir, { recursive: true });
@@ -76,7 +73,7 @@ test('a clone whose remote no rule covers warns once git finds no identity for i
   const lost = clone(home, ws, 'lib', 'https://github.com/other/lib.git');
   const elsewhere = clone(home, other, 'tool', 'git@gitlab.example.com:team/tool.git');
   clone(home, other, 'kit', 'git@github.com:GMISWE/kit.git');
-  // the union of every Cell's mapped directories (r.dirs), each judged once
+  // every Cell's mapped directories, each judged once
   const r = run({ env: { HOME: home, PATH: process.env.PATH ?? '' }, dirs: new Map([[ws, ['p']], [other, ['q']]]) });
   const [status, detail] = await gitIdentityCheck(r);
   assert.equal(status, 'warn');
@@ -84,7 +81,6 @@ test('a clone whose remote no rule covers warns once git finds no identity for i
   assert.ok(detail.includes(`2 repository clone(s) resolve no committer identity from their remote: ${lost}: `), detail);
   assert.ok(detail.includes(`${elsewhere}: `), detail);
   assert.ok(!detail.includes(join(ws, '.repo', 'app')) && !detail.includes('kit'), detail);
-  // with the default identity back, every clone resolves
   writeOwner(home);
   assert.deepEqual(await gitIdentityCheck(r), ['pass', `default identity Owner Name <${noreply}>; 4 repository clone(s) resolve a committer identity`]);
 });

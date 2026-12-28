@@ -1,7 +1,5 @@
-// envs.ts — `pf doctor`'s "environment declarations" row: every `.polyforge/envs/<name>.json` in the working tree of a
-// mapped workspace's .repo/<name> clone, judged by checkEnvDecl (the rule the hand-off gate applies). A
-// refused declaration fails the row, an address-shaped literal warns; the messages never repeat the literal they found.
-// Reads files only: no command runs and nothing is deployed.
+// The "environment declarations" row, by checkEnvDecl, the rule the hand-off gate applies. The messages never repeat
+// the address-shaped literal they found. Reads files only: no command runs.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +14,6 @@ export function envDeclsCheck(r: DoctorRun): Row {
   return row(envDeclsRow(r.present));
 }
 
-/** The row over the .repo clones of workspaces. */
 export function envDeclsRow(workspaces: readonly string[]): DoctorCheck {
   const refused: string[] = [];
   const warned: string[] = [];

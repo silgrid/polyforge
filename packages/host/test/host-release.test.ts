@@ -15,7 +15,7 @@ function fixture(t: TestContext) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const releases = join(root, 'releases');
   mkdirSync(releases);
-  /** A package whose files belong to another account, as a build machine's may. */
+  /** Its files belong to another account, as a build machine's may. */
   function pack(meta: object = {}, page = 'page') {
     const tree = mkdtempSync(join(root, 'tree-')), tar = `${tree}.tar`;
     mkdirSync(join(tree, 'web'));
@@ -26,7 +26,7 @@ function fixture(t: TestContext) {
     const release: HostRelease = { version, platform, sha256: createHash('sha256').update(bytes).digest('hex'), url: 'https://dl.example.test/host.tar' };
     return { bytes, release };
   }
-  /** What is left under releases/: the published versions, then the downloads. */
+  /** The published versions, then the downloads. */
   const left = () => [readdirSync(releases).filter(name => name !== '.dl'), readdirSync(join(releases, '.dl'))];
   return { releases, pack, left };
 }

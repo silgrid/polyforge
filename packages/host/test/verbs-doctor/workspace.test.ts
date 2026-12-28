@@ -14,20 +14,19 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const DAY = 24 * 3600 * 1000;
 
-/** Go doctorWorkspace: a machine mapping ws-polyforge, the station down. */
+/** The station is down. */
 function doctorWorkspace() {
   const m = machine(t, deadSocket(t), ['polyforge']);
   return { m, env: m.env, ws: m.ws.polyforge! };
 }
 
-/** Go touch: a 1-byte file (parents made) with mtime/atime at. */
 function touch(p: string, at: Date) {
   mkdirSync(dirname(p), { recursive: true });
   writeFileSync(p, 'x');
   utimesSync(p, at, at);
 }
 
-/** Go mtimeOnlyScratch: judge batches by mtime alone (a test cannot backdate a ctime). */
+/** By mtime alone: a test cannot backdate a ctime. */
 const mtimeOnly = () => {
   scratchSeams.changeTime = () => ZeroTimeNs;
 };

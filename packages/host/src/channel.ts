@@ -1,17 +1,14 @@
-// The self-hosted distribution channels: release and rc, plus the internal dev channel, one directory each on one
-// origin, all signed with one public key. The host's own update and the Mac app (its new-version prompt, native host
-// bundles and shared AIHubs) read signed envelopes from them:
-//   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
-// The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/contract
-// envelope.ts reads it, with Node's Ed25519 here).
+// The distribution channels: one directory each on one origin, all signed with one key. Their envelopes are
+// {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
+// The signature covers the payload's raw bytes; the payload is read only after it verifies.
 import { createPublicKey, verify } from 'node:crypto';
 import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope } from '@polyforge/contract';
 import type { ChannelName, ChannelPayload } from '@polyforge/contract';
 
 export type Channel = {
-  /** The channel's name in every payload (`channel`). */
+  /** The name in every payload (`channel`). */
   name: string;
-  /** Where the channel's files are: <origin><root>/<series>/… */
+  /** The files are at <origin><root>/<series>/… */
   origin: string;
   root: string;
   /** The home page with install-mac.sh and the download links. */
@@ -21,8 +18,8 @@ export type Channel = {
 };
 
 /**
- * Channel `name` on dl.polyforge.silgrid.ai. Every channel is signed with https://dl.polyforge.silgrid.ai/keys/dev.pem
- * (key id dev-1a312310322d2bf5, SPKI sha256 1a312310…dc1e0); the tools/release kit writes the same key id.
+ * The key is https://dl.polyforge.silgrid.ai/keys/dev.pem (SPKI sha256 1a312310…dc1e0). keyId must equal the one the
+ * tools/release kit writes.
  */
 export function channelOf(name: ChannelName): Channel {
   return {
@@ -36,21 +33,18 @@ export function channelOf(name: ChannelName): Channel {
 }
 
 /**
- * The payload of a signed envelope of `channel`, after its signature verifies with the embedded key: a channel payload
- * of the `kind` (and `version`) expected. Throws an EnvelopeError otherwise.
+ * Throws an EnvelopeError when the signature does not verify, or the payload is of another channel, `kind` or
+ * `version`.
  */
 export function openEnvelope(bytes: Uint8Array, expect: { kind: string; version?: string }, channel: Channel): ChannelPayload {
   return openSignedEnvelope(bytes, { keyId: channel.keyId, channel: channel.name, ...expect },
     (payload, signature) => verify(null, payload, createPublicKey(channel.publicKeyPem), signature));
 }
 
-/** One GET: the status and at most maxEnvelopeBytes + 1 bytes of the body (main/index.ts uses Electron's net). */
+/** At most maxEnvelopeBytes + 1 bytes of the body. */
 export type ChannelFetch = (url: string) => Promise<{ status: number; body: Buffer }>;
 
-/**
- * A ChannelFetch over a WHATWG fetch (Electron's net.fetch: the system proxy applies): no cache, 15 s, and at most
- * maxEnvelopeBytes + 1 bytes of the body read.
- */
+/** For a WHATWG fetch, such as Electron's net.fetch, which applies the system proxy. */
 export function webFetch(fetch: (url: string, init: RequestInit & { cache?: 'no-store' }) => Promise<Response>): ChannelFetch {
   return async url => {
     const response = await fetch(url, { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000) });
@@ -68,10 +62,10 @@ export function webFetch(fetch: (url: string, init: RequestInit & { cache?: 'no-
   };
 }
 
-/** The URL of `path` (e.g. 'mac/manifest.json') on `channel`. */
+/** `path`: such as 'mac/manifest.json'. */
 export const channelUrl = (path: string, channel: Channel) => `${channel.origin}${channel.root}/${path}`;
 
-/** The verified payload of the envelope at `path`; null when the channel has no such file (404). */
+/** Null when the channel has no such file (404). */
 export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: { kind: string; version?: string },
   channel: Channel): Promise<ChannelPayload | null> {
   const { status, body } = await fetch(channelUrl(path, channel));
@@ -81,9 +75,8 @@ export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: {
 }
 
 /**
- * The newest payload `accept` takes among the envelopes at `path` on `channels`, with its channel; the earlier channel
- * wins a tie. A channel without the file (404) or with a payload `accept` refuses is passed over; any other failure,
- * `accept` throwing included, throws. Undefined when none is left.
+ * The newest payload `accept` takes; the earlier channel wins a tie. A channel without the file (404) or with a payload
+ * `accept` refuses is passed over; any other failure throws. Undefined when none is left.
  */
 export async function newestOnChannels(fetch: ChannelFetch, channels: readonly Channel[], path: string, kind: string,
   accept: (payload: ChannelPayload) => boolean): Promise<{ payload: ChannelPayload; channel: Channel } | undefined> {

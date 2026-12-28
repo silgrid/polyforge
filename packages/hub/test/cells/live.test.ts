@@ -1,8 +1,3 @@
-// live.test.ts — the heartbeat's live summary (ARCH-TELEMETRY §2.2, §6 acceptance
-// 4 and 5): negotiated by the receipt's telemetry_version, carried by every
-// beat once negotiated, brought forward by a change of a job's state, step or harness — debounced and never sooner
-// than the debounce after the previous beat — and never holding the liveness beat back. The Cell runs on fake ports
-// (harness.ts) with a short cadence; the projection of the /status rows is pinned in ../engine/live.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { api } from '../../../contract/index.ts';
@@ -13,7 +8,7 @@ import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
 const T = { timeout: 30_000 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** A Cell beating every `every` ms; receipts carry telemetry_version `tv` (undefined = none, an older AIHub). */
+/** tv undefined = an AIHub that takes no live summary. */
 function liveHub(t: Parameters<typeof tempDir>[0], every: number, debounceMs: number, watchEveryMs: number) {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-live' });
   setHeartbeatEvery(tc.core, every);
@@ -60,7 +55,6 @@ test('negotiated: the first beat carries no live, the receipt\'s telemetry_versi
   const gap = c.at[1]! - c.at[0]!;
   assert.ok(gap >= 35, `the early beat waited the debounce after the previous beat (${gap} ms)`);
   assert.ok(gap < 2_000, `the early beat did not wait the 60 s cadence (${gap} ms)`);
-  // nothing changes: no more beats until the cadence
   await sleep(300);
   assert.equal(c.hub.beats.length, 2, 'an unchanged summary sends no early beat');
 });
@@ -111,7 +105,7 @@ test('a harness reported after the running step brings the next heartbeat forwar
 });
 
 test('10 jobs switching all the time: beats stay at least the debounce apart — at most window/debounce + window/cadence + 1', T, async (t) => {
-  // ARCH §6 acceptance 5, scaled: 600 s / 5 s + 10 cadence beats = 130 ⇒ here 1500 ms / 50 ms + 1500/500 + 1
+  // in production: 600 s / 5 s + 10 cadence beats = 130; here 1500 ms / 50 ms + 1500/500 + 1
   const debounce = 50;
   const every = 500;
   const c = liveHub(t, every, debounce, 2);
@@ -174,7 +168,7 @@ test('no early beat cuts a failure backoff short', T, async (t) => {
   await sleep(400);
   clearInterval(churn);
   const fails = c.at.slice(n);
-  // backoff 80, 160, 320 … ms after a 40 ms cadence: at most a handful in 400 ms, each gap ≥ the backoff
+  // backoff 80, 160, 320 … ms after a 40 ms cadence: at most a handful in 400 ms
   assert.ok(fails.length <= 4, `failed beats in 400 ms: ${fails.length}`);
   for (let i = 1; i < fails.length; i++) assert.ok(fails[i]! - fails[i - 1]! >= 70, `gap ${fails[i]! - fails[i - 1]!} ms`);
 });

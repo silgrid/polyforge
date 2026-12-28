@@ -1,13 +1,6 @@
-// commandpath.ts — `pf doctor`'s "daemon command path" row (Go: internal/polyforge/cli/doctor_command_path.go). Every
-// step process runs under the step PATH the station composes; the row
-// shows it as the station reports it (GET /status step_path) and resolves
-// under it `pf` and the engine's tools: git always, go when a mapped
-// workspace's .repo clone is a Go repo for the engine that runs on the host
-// (a clone carrying .polyforge/Dockerfile.verify verifies in its container,
-// whose image provides go). A tool that does not resolve warns; the row
-// never fails and is skipped while the station does not answer.
-// Each tool is also one of the row's items: where it resolves, or why not
-// and the fix the row names for it.
+// The "daemon command path" row: whether `pf` and the engine's tools resolve under the step PATH the station reports.
+// go is needed only for a Go repo the engine runs on the host; a clone with .polyforge/Dockerfile.verify gets go from
+// its image. It warns, never fails, and is skipped while the station does not answer.
 
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,10 +11,9 @@ import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
-/** the file a repo's verification container is built from */
+/** The file a repo's verification container is built from. */
 export const dockerfileVerify = '.polyforge/Dockerfile.verify';
 
-/** Go commandPathCheck: the row body. */
 export function commandPathCheck(r: DoctorRun): Row {
   const host: string[] = [];
   const boxed: string[] = [];
@@ -29,7 +21,7 @@ export function commandPathCheck(r: DoctorRun): Row {
   return row(daemonCommandPathCheck(r.sockOK, r.status.step_path, host, boxed));
 }
 
-/** Go goEngineClones: the .repo clones the engine analyzes as Go (a `stack=go` pin, or no pin and go.mod the one manifest). */
+/** A `stack=go` pin, or no pin and go.mod the only manifest. */
 export function goEngineClones(workspaces: readonly string[]): string[] {
   const out: string[] = [];
   for (const ws of workspaces) {
@@ -50,7 +42,6 @@ export function goEngineClones(workspaces: readonly string[]): string[] {
   return out;
 }
 
-/** Go daemonCommandPathCheck: pf and every engine tool resolve under the step PATH. */
 export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos: readonly string[], boxedGoRepos: readonly string[]): DoctorCheck {
   const c: DoctorCheck = { name: 'daemon command path', status: '', detail: '' };
   if (!daemonUp) {
@@ -96,7 +87,6 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   return c;
 }
 
-/** Go carriesVerifyDockerfile: the clone's working tree carries the Dockerfile. */
 export function carriesVerifyDockerfile(clone: string): boolean {
   try {
     return statSync(join(clone, dockerfileVerify)).isFile();
@@ -105,7 +95,7 @@ export function carriesVerifyDockerfile(clone: string): boolean {
   }
 }
 
-/** Go confStackPin: a verify-scope.conf's first valid `stack=` pin; a missing or unreadable file pins nothing. */
+/** The first valid pin; a missing or unreadable file pins nothing. */
 export function confStackPin(path: string): string {
   let raw: string;
   try {
@@ -126,7 +116,7 @@ export function confStackPin(path: string): string {
   return '';
 }
 
-/** Go manifestStacks: the analyzers a clone's supported manifests select, in the engine's detection order. */
+/** In the engine's detection order. */
 export function manifestStacks(clone: string): string[] {
   const has = (name: string) => {
     try {

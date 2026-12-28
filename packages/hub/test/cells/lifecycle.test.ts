@@ -1,10 +1,3 @@
-// lifecycle: Go daemon/lifecycle_test.go, profiles_test.go and the registry half of
-// cells_test.go reproduced against src/cells/{lifecycle,registry,profiles}.ts. Go's newTestHost runs real Cells behind
-// one UDS; here the Host is the harness's CellRegistry with a scripted lifecycle (E6 owns assembly, Run and the
-// socket), and requests go through E0's Router where the Go test used the socket. Go's GET /status, shutdown and the
-// step env's Cell targets are E6's (not reproduced here). w286_unbound_machine_test.go: only its Cell-face half (the
-// data-plane proxy of an unbound Cell) is reproduced; `pf daemon ensure` and the CLI's local refusals are not the Cell
-// face.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -32,7 +25,6 @@ const T = { timeout: 20_000 };
 const dec = (b: Uint8Array) => Buffer.from(b).toString('utf8');
 const user = (profile = ''): Identity => ({ kind: 'user', profile });
 
-/** Go newTestHost(default m-def, alpha m-alpha): the default Cell and a serving alpha (server http://hub-alpha:1, key k-alpha, mapping ws-alpha → proj). */
 function hostWithAlpha(t: Parameters<typeof testHost>[0]) {
   const h = testHost(t, '[hub.default]\nserver = "http://hub-default:1"\napi_key = "k-default"\n');
   const defWS = join(h.dir, 'ws-default');
@@ -57,7 +49,6 @@ function hostWithAlpha(t: Parameters<typeof testHost>[0]) {
   return { ...h, alpha, alphaPath, ws, defWS };
 }
 
-/** The PfError of a rejection (Go's *api.Error). */
 async function refused(p: Promise<unknown>): Promise<{ code: string; detail: string }> {
   try {
     await p;
@@ -91,16 +82,14 @@ test('a shared file adds, removes and restores only the selected connection', T,
   assert.deepEqual(h.lifecycle.stopped, ['extra: Cell removed']);
 });
 
-// Go lifecycle_test.go:19 TestRemoveKeepsStateAndRestoreChecksIdentity
 test('TestRemoveKeepsStateAndRestoreChecksIdentity: remove stops a Cell and keeps its state dir; default and a busy Cell are refused; a restore over another server needs a new profile', T, async (t) => {
   const h = hostWithAlpha(t);
   const alpha = h.alpha.core;
   await recordIdentity(alpha, 'usr_a');
   const dir = alpha.dataDir;
   assert.deepEqual(await readIdentity(dir), { server: 'http://hub-alpha:1', user: 'usr_a' });
-  const removeProfile = (p: string) => h.reg.lifeLock.run(() => removeLocked(h.reg, p)); // Go Host.removeProfile
+  const removeProfile = (p: string) => h.reg.lifeLock.run(() => removeLocked(h.reg, p));
   assert.equal((await refused(removeProfile('default'))).code, 'DAEMON-400', 'default must not be removable');
-  // a queued submit is held work
   h.alpha.rt.pending = 1;
   h.alpha.rt.queued = 1;
   h.alpha.rt.idle = false;
@@ -125,7 +114,6 @@ test('TestRemoveKeepsStateAndRestoreChecksIdentity: remove stops a Cell and keep
   assert.equal(row?.state, 'removed');
 });
 
-// Go lifecycle_test.go:76 TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed
 test('TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed: a reload of a named file without api_key is refused and reported; restoring the key clears the notice', T, async (t) => {
   const h = hostWithAlpha(t);
   h.writeHub('alpha', 'server = "http://hub-alpha:1"\n');
@@ -140,7 +128,6 @@ test('TestNamedCellFileWithoutAPIKeyIsReportedNotShadowed: a reload of a named f
   assert.equal(profileInfo(h.alpha.core, 'alpha', '').reason, '', 'a restored file clears the notice');
 });
 
-// Go lifecycle_test.go:104 TestVerifyKeyRouteRoutesAndRefuses
 test('TestVerifyKeyRouteRoutesAndRefuses: POST /profiles/{profile}/verify-key — an unknown Cell is DAEMON-404, an empty key DAEMON-400, the key never echoed', T, async (t) => {
   const h = hostWithAlpha(t);
   const router = new Router({ hubs: h.reg });
@@ -158,7 +145,6 @@ test('TestVerifyKeyRouteRoutesAndRefuses: POST /profiles/{profile}/verify-key �
   assert.match(empty.body, /DAEMON-400/);
 });
 
-// Go profiles_test.go:12 TestProfilesRouteAnswersTheEffectiveIndex (the JSON answer; Go's raw socket read is E6's)
 test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default Cell with its effective index, the normalized server and no credential', T, async (t) => {
   const hostToml = '[hub.default]\nserver = "http://Hub.example:8420/"\napi_key = "secret-key-w348"\n';
   const h = testHost(t, hostToml);
@@ -180,8 +166,6 @@ test('TestProfilesRouteAnswersTheEffectiveIndex: GET /profiles names the default
   assert.deepEqual(resp.index, [{ profile: 'default', workspace: ws, projects: ['proj'] }]);
 });
 
-// Go w286_unbound_machine_test.go:79 TestW286UnboundCellServesPlacementVerbs (the Cell-face half: the Host's
-// data-plane proxy on an unbound Cell; the CLI verbs, their local --project refusals and GET /status are not ported here)
 test('TestW286UnboundCellServesPlacementVerbs: an unbound Cell (execution closed) forwards placement calls to its AIHub and relays a refusal as-is', T, async (t) => {
   const h = testHost(t);
   const def = testHubContext({ profile: 'default', dataDir: h.reg.hubDataDir('default'), configPath: h.hostPath, execDisabled: ExecDisabledNoWorkspace });
@@ -200,7 +184,7 @@ test('TestW286UnboundCellServesPlacementVerbs: an unbound Cell (execution closed
   };
   assert.deepEqual(await post('/aihub/api/v1/memories', { project: 'workbench', type: 'fact.note', content: 'w286 unbound cell memory' }), { status: 201, body: '{"id":"mem_1"}' });
   assert.deepEqual(await post('/aihub/api/v1/work-items', { project: 'workbench', goal: 'w286 filed from an unbound Cell' }), { status: 201, body: '{"id":"mem_1"}' });
-  // a project AIHub does not know: AIHub's refusal, as-is, never a local mapping refusal
+  // AIHub's refusal as it is, never a local mapping refusal
   const ghost = await post('/aihub/api/v1/memories', { project: 'w286ghost', type: 'fact.note', content: 'x' });
   assert.deepEqual(ghost, { status: 404, body: '{"code":"PROJECT-404","detail":"project w286ghost not found"}' });
   assert.equal(def.hub.forwards.length, 3, 'every placement call reached the AIHub');

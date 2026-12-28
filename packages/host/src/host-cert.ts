@@ -4,19 +4,18 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } fr
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** 一次 openssl 调用的形状；hostop 传它的 call()，测试传替身。 */
+/** hostop passes its own call(). */
 export type HostCertRun = (file: string, args: readonly string[], timeoutMs?: number) =>
   Promise<{ code: number; stdout: string; stderr: string }>;
 
 export type HostCert = { certPath: string; keyPath: string; pem: string; pin: string; fingerprint256: string };
 
-/** 证书目录：<state>/host/tls，cert/key 两个文件名固定。 */
 export function hostTlsPaths(state: string): { dir: string; cert: string; key: string } {
   const dir = join(state, 'host', 'tls');
   return { dir, cert: join(dir, 'server.crt'), key: join(dir, 'server.key') };
 }
 
-/** 校验并归一一段 PEM（恰一证书，不要求 CA）；解析不了返回 undefined。 */
+/** Exactly one certificate; it need not be a CA. Undefined when it does not parse. */
 export function parseHostCert(text: string): { pem: string; pin: string; fingerprint256: string } | undefined {
   const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
   if (!blocks || blocks.length !== 1) return undefined;
@@ -26,7 +25,7 @@ export function parseHostCert(text: string): { pem: string; pin: string; fingerp
   return { pem, pin: createHash('sha256').update(cert.raw).digest('base64url'), fingerprint256: cert.fingerprint256 };
 }
 
-// The system's openssl only: no binary rides the Bundle, so a missing command is the host's setup to fix.
+// The system's openssl: the Bundle carries none, so a missing command is the host's setup to fix.
 const opensslRun: HostCertRun = (file, args, timeoutMs) => new Promise((resolve, reject) => {
   execFile(file, args, { timeout: timeoutMs ?? 30_000 }, (error, stdout, stderr) => {
     if (error && error.code === 'ENOENT') reject(new Error(`${file} is not installed`));
@@ -35,14 +34,13 @@ const opensslRun: HostCertRun = (file, args, timeoutMs) => new Promise((resolve,
   });
 });
 
-// A SAN entry is an address or a name, never a port; the address the caller holds may still carry one.
+// A SAN entry never holds a port; the caller's address may.
 const hostOf = (address: string) => address.replace(/:\d{1,5}$/, '');
 const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 
 /**
- * 两文件都在且可解析 → 原样返回（「不存在才生成」，重装/修复不重签）。
- * 任一缺失或解析失败 → 用 openssl 重新生成整对（临时文件 + chmod 0600 + rename 到位），
- * SAN 按 options.address 生成；renew 时总是重新生成，签成之前旧的一对不动。openssl 不可用或退出非零 → 抛 Error（调用方映射错误码）。
+ * A pair that is there and parses is kept, so a reinstall or repair does not sign again; `renew` always signs a new
+ * one. The old pair stays until the new one is signed. Throws when openssl is missing or fails.
  */
 export async function ensureHostCert(state: string, options: { address: string; run?: HostCertRun; renew?: boolean }): Promise<HostCert> {
   const { dir, cert: certPath, key: keyPath } = hostTlsPaths(state);
@@ -52,11 +50,11 @@ export async function ensureHostCert(state: string, options: { address: string; 
   const san = `${isIPv4(host) ? `IP:${host}` : `DNS:${host}`},DNS:localhost,IP:127.0.0.1`;
   const run = options.run ?? opensslRun;
   mkdirSync(dir, { recursive: true });
-  // Generate beside the pair so both renames stay on one filesystem.
+  // Beside the pair, so both renames stay on one filesystem.
   const tmp = await mkdtemp(join(dir, '.gen-'));
   try {
     const out = await run('openssl', [
-      // iOS Safari requires a trustable server cert: ≤825-day validity and an EKU, so no 10-year self-sign.
+      // iOS Safari only trusts a server cert valid for at most 825 days and with an EKU.
       'req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '800', '-nodes',
       '-keyout', join(tmp, 'server.key'), '-out', join(tmp, 'server.crt'),
       '-subj', `/CN=${host}`, '-addext', `subjectAltName=${san}`,
@@ -73,7 +71,7 @@ export async function ensureHostCert(state: string, options: { address: string; 
       renameSync(join(tmp, 'server.key'), keyPath);
       renameSync(join(tmp, 'server.crt'), certPath);
     } catch (error) {
-      // A half pair reads as missing, so the next run signs a whole new pair; leave none behind.
+      // A half pair reads as missing: leave none behind.
       rmSync(keyPath, { force: true });
       rmSync(certPath, { force: true });
       throw error;

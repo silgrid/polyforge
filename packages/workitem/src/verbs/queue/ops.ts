@@ -8,48 +8,36 @@ type RawJSON = Buffer;
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
-// ---------------------------------------------------------------------------
-// queue
-// ---------------------------------------------------------------------------
-
-/** queue's input: its flags. */
 export interface QueueInput {
-  /** the project ("" = every project of the routed Cell's mapping, merged — the CLI's mode) */
+  /** "" = every project of the routed Cell's mapping, merged: the CLI's mode */
   project?: string;
-  /**
-   * every project the Cell's AIHub key may read, in one query naming no
-   * project (AIHub narrows it to the key); exclusive with project and ready
-   */
+  /** every project the key may read, in one query naming none (AIHub narrows it); not with project or ready */
   readable?: boolean;
-  /** the ready queue instead of the list */
   ready?: boolean;
-  /** the summary rows (no content, attrs, labels or comments) */
+  /** no content, attrs, labels or comments */
   summary?: boolean;
   status?: string;
-  /** the source filter: human, ai, butler, schedule or schedule:<name> (older rows) */
+  /** human, ai, butler, schedule or schedule:<name> (older rows) */
   source?: string;
-  /** the lane (bundle) filter */
+  /** the lane */
   bundle?: string;
-  /** attr filters, each <path>=<value> (split at the first "=") */
+  /** each <path>=<value>, split at the first "=" */
   attrs?: readonly string[];
-  /** the page size, 1..200; undefined = not given (the server's default cap) */
+  /** 1..200; undefined = the server's default cap */
   limit?: number;
-  /** continue after this cursor (a previous page's next_cursor; needs a project or readable) */
+  /** a previous page's next_cursor; needs a project or readable */
   after?: string;
-  /**
-   * only the caller's own work items (undefined = all): any, reported, assigned or ran —
-   * AIHub's ?mine=, which the answer must echo (MINE_VALUES)
-   */
+  /** only the caller's own (undefined = all), one of MINE_VALUES; the answer must echo it */
   mine?: string;
 }
 
 /**
- * The values of --mine, AIHub's own filter by the key's user: reported (I filed it), assigned (assigned to me; a
- * claim assigns the claiming machine's operator), ran (its session is on a machine I operate), any (one of them).
+ * AIHub's own filter by the key's user: reported (I filed it), assigned (to me; a claim assigns the claiming machine's
+ * operator), ran (its session is on a machine I operate), any (one of them).
  */
 export const MINE_VALUES: readonly string[] = ['any', 'reported', 'assigned', 'ran'];
 
-/** queueFilter: queue's local checks, in Go's order (nothing is sent on a refusal), and the aihub list filter they leave. */
+/** Runs the local checks: nothing is sent on a refusal. */
 export function queueFilter(input: QueueInput): WorkItemFilter {
   const ready = input.ready === true;
   const readable = input.readable === true;
@@ -57,7 +45,7 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
   if (readable && (input.project ?? '') !== '') throw new Error('queue: --readable cannot be combined with --project (it reads every project the key may read)');
   if (readable && ready) throw new Error('queue: --readable cannot be combined with --ready (the ready queue is one project\'s)');
   if (input.limit !== undefined) {
-    // the combination restriction is structural, so it is reported ahead of the value range
+    // a combination is refused before a value's range
     if (ready) throw new Error('queue: --limit cannot be combined with --ready (it caps the default list mode only)');
     if (input.limit < 1 || input.limit > 200) throw new Error('queue: --limit must be 1..200');
   }
@@ -86,12 +74,9 @@ export function queueFilter(input: QueueInput): WorkItemFilter {
 }
 
 /**
- * queueSummaries: the summary list a filter selects. An AIHub that predates
- * GET /work-items/summary answers CORE-404 for it: the verb fails naming
- * that cause, never reading the full list instead (the `queue --summary:`
- * prefix is matched by the workstation; keep it). Version-mismatch
- * transition code: delete the rewrite once the PUBLIC AIHub runs v0.3.0 or
- * later (Go verbs_aihub.go:1284-1293).
+ * An AIHub without GET /work-items/summary answers CORE-404: the verb fails naming that cause and never reads the full
+ * list instead. The workstation matches the `queue --summary:` prefix. Delete the rewrite once the public AIHub runs
+ * v0.3.0.
  */
 async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise<RawJSON | null> {
   try {
@@ -105,17 +90,14 @@ async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise
   }
 }
 
-/**
- * One project's read — or, with project "", the read of every project the key may read: its ready queue, summary page
- * or list page.
- */
+/** project "" reads every project the key may read. */
 async function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
   const f = { ...filter, project };
   if (ready) return hub.readyQueueRaw(project);
   return summary ? queueSummaries(hub, f) : hub.listWorkItemsFilteredRaw(f);
 }
 
-/** The next_cursor of a list answer: undefined when the answer is not an object carrying one (Go: a nil *string). */
+/** Undefined when the answer carries none. */
 export function pageCursor(raw: Uint8Array | null): string | undefined {
   try {
     return answerStrings(parseOrdered(bytes(raw)), ['next_cursor'], 'pageCursor', 'next_cursor').next_cursor;
@@ -125,14 +107,8 @@ export function pageCursor(raw: Uint8Array | null): string | undefined {
 }
 
 /**
- * queue: one project's list page, ready queue or summary page — or, with
- * readable, the list or summary page of every project the key may read,
- * one query naming no project (AIHub narrows it to the key) — the
- * server's body as is (the --json face; marks and the merged modes are the
- * CLI's). With after the answer must carry next_cursor — an AIHub that
- * predates paging answers the first page again, which is refused, never
- * shown as the page after the cursor (the `queue --after:` prefix is
- * matched by the workstation; keep it).
+ * The server's body as is. With after, an answer without next_cursor is refused: an AIHub that cannot page answered the
+ * first page again. The workstation matches the `queue --after:` prefix.
  */
 export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
   const filter = queueFilter(input);

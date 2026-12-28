@@ -1,13 +1,8 @@
-// sessionclaim.ts — the session claims: a work item someone works by hand in a session on this host, taken to
-// running through the same AIHub claim a lane run takes (ready only), held here without a capsule or a driver, and
-// closed by `pf wrap` through wrapping to done. The record keeps the session secret, so its file is 0600, as the
-// runtime's state is; it is written before every hub call whose answer may be lost, and a start finishes what a crash
-// left half done (a claim whose answer was lost is verified; a wrap past wrapping is carried to done).
-//
-// Every operation on one work item is one turn of its own queue; the table is read and written with no await in
-// between.
-//
-// Reach: the user face only (the job routes); a step or task token is refused before any handler (DAEMON-403).
+// Work items a session on this host works by hand: AIHub's normal claim, held here without a capsule or a driver,
+// closed by `pf wrap`. The record holds the session secret, so its file is 0600. It is written before every hub call
+// whose answer may be lost, and a start finishes what a crash left half done.
+// Each work item's operations run one at a time; the table is read and written with no await in between. Only the user
+// face reaches these: a step or task token is refused DAEMON-403.
 
 import { randomBytes, createHash } from 'node:crypto';
 import { readFile, rename } from 'node:fs/promises';
@@ -33,7 +28,7 @@ export interface SessionClaim {
   session_id: string;
   state: string;
   claimed_at: string;
-  /** the status the claim moved to ready: where the ticket goes back to when AIHub never took the claim */
+  /** where the ticket goes back to when AIHub never took the claim */
   was?: string;
 }
 
@@ -50,7 +45,7 @@ export interface SessionClaimsOpts {
   now?(): Date;
 }
 
-/** The hub's own refusal (an answer below 500): nothing was committed. */
+/** An answer below 500: nothing was committed. */
 function refused(err: unknown): boolean {
   const pe = asPfError(err);
   return pe !== null && pe.httpStatus < 500;
@@ -78,7 +73,7 @@ export class SessionClaims {
     return this.#o.now?.() ?? new Date();
   }
 
-  /** One turn of wi's queue: the turns of one work item run one at a time. */
+  /** The turns of one work item run one at a time. */
   #turn<T>(wi: string, f: () => Promise<T>): Promise<T> {
     const prev = this.#turns.get(wi) ?? Promise.resolve();
     const next = prev.catch(() => {}).then(f);
@@ -95,7 +90,7 @@ export class SessionClaims {
     return this.#saving = this.#saving.catch(() => {}).then(() => writeAsync(this.#path, Buffer.from(body), 0o600));
   }
 
-  /** load: the claims the last run left (none without the file; an unreadable one is set aside and said). */
+  /** No file reads as no claims; an unreadable one is set aside and logged. */
   async load(): Promise<void> {
     let raw: string;
     try {
@@ -116,7 +111,9 @@ export class SessionClaims {
     for (const c of doc.claims) if (typeof c.work_item_id === 'string' && typeof c.session_id === 'string') this.#recs.set(c.work_item_id, c);
   }
 
-  /** reconcile: what a crash left half done — a claim whose answer was lost, a wrap past wrapping, a claim ended elsewhere. */
+  /**
+   * Finishes what a crash left half done: a claim whose answer was lost, a wrap past wrapping, a claim ended elsewhere.
+   */
   async reconcile(onGone?: (wi: string) => void): Promise<void> {
     for (const wi of [...this.#recs.keys()]) {
       await this.#turn(wi, async () => {
@@ -159,7 +156,7 @@ export class SessionClaims {
     return this.#recs.has(wi);
   }
 
-  /** taking: a claim is under way or held for wi (the auto-pull skips it). */
+  /** The auto-pull skips it. */
   taking(wi: string): boolean {
     return this.#taking.has(wi) || this.#recs.has(wi);
   }
@@ -175,10 +172,9 @@ export class SessionClaims {
   }
 
   /**
-   * claim: wi taken to running for a session. One with no workflow is named the main session's (sessionLane) first; one
-   * with a workflow keeps its name. A work item still in preparation first moves to ready, as `pf submit`
-   * does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a lane only). A refused claim
-   * puts it back where it was. Answers the claim (already held: the same).
+   * One with no workflow is named the main session's (sessionLane) first. One still in preparation moves to ready, as
+   * `pf submit` does; approve is a maintainer's approval. A refused claim puts it back where it was; one already held
+   * answers the same claim.
    */
   async claim(spelled: string, approve = false): Promise<SessionClaim> {
     const wi = await this.#o.hub.getWorkItem(spelled);
@@ -241,7 +237,7 @@ export class SessionClaims {
     });
   }
 
-  /** The ticket goes from ready back to where it was, unless something moved it meanwhile. Answers why it did not. */
+  /** Unless something moved it meanwhile. Answers why it did not go back. */
   async #goBack(id: string, to: string, why: string): Promise<unknown> {
     try {
       await this.#o.hub.transitionWorkItem(id, { from: wistatus.StatusReady, to, note: `pf submit --session: ${why}` });
@@ -258,7 +254,7 @@ export class SessionClaims {
     return c;
   }
 
-  /** A hub refusal of the session itself: the claim ended elsewhere (force-ended, or a stale record) — dropped. */
+  /** Force-ended, or a stale record: the claim is dropped. */
   async #endedElsewhere(c: SessionClaim, err: unknown): Promise<never> {
     let matches = true;
     try {
@@ -285,7 +281,7 @@ export class SessionClaims {
       throw err;
     }
     crashAt('session.wrapping');
-    // the wrap's marks need the session: made in wrapping, before done ends it
+    // the wrap's marks need the session, which done ends
     try {
       const list = await this.#o.hub.workItemNotes(c.work_item_id);
       for (const note of list.notes ?? []) {
@@ -307,7 +303,7 @@ export class SessionClaims {
     await this.#save();
   }
 
-  /** wrap: the session claim closed — wrapping, the run notes' marks, done. Repeating it after a crash finishes it. */
+  /** Repeating it after a crash finishes it. */
   wrap(wi: string): Promise<SessionClaim> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -324,7 +320,7 @@ export class SessionClaims {
     });
   }
 
-  /** pause: the session kept at the hub, the work item paused by its operator (clean_pause). */
+  /** The session stays held at the hub. */
   pause(wi: string): Promise<SessionClaim> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -342,7 +338,6 @@ export class SessionClaims {
     });
   }
 
-  /** resume: the paused session attached again, the work item running. */
   resume(wi: string): Promise<SessionClaim> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -361,10 +356,7 @@ export class SessionClaims {
     });
   }
 
-  /**
-   * note: a run note of a session claim, through the same AIHub route a step's note takes (the hub checks this
-   * host holds the session). The time is this host's; the note is the session's own (step "session", round 0).
-   */
+  /** By the AIHub route a step's note takes: it checks that this host holds the session. */
   note(wi: string, a: { kind: string; title: string; body: string; evidence: string }): Promise<api.RunNote> {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
@@ -380,7 +372,6 @@ export class SessionClaims {
     });
   }
 
-  /** notes: the session claim's run notes. */
   notes(wi: string): Promise<api.RunNotesList> {
     return this.#turn(wi, async () => this.#o.hub.workItemNotes(this.#need(wi).work_item_id));
   }

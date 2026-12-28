@@ -1,6 +1,4 @@
-// harness.ts — the Cell face tests' fixtures: temp dirs, a CellCore over fake runtime
-// ports, a Cell registry with a scripted lifecycle, and a key-to-user AIHub on 127.0.0.1 (the suites run in a network
-// namespace: tools/netns-run.sh). Go: daemon/helpers_test.go newTestDaemon, drain_test.go keyUserHub.
+// The suites run in a network namespace (tools/netns-run.sh): the AIHub here listens on 127.0.0.1.
 
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { laneReader, recordingHub } from '../../../../test/ts/hub.mts';
@@ -22,7 +20,6 @@ import {
   type HubPorts,
 } from '../../src/cells/index.ts';
 
-/** A temp dir removed when t ends. */
 export function tempDir(t: TestContext, prefix = 'e5-'): string {
   const d = mkdtempSync(join(tmpdir(), prefix));
   t.after(() => rmSync(d, { recursive: true, force: true }));
@@ -34,7 +31,6 @@ export function configOf(text: string, path: string): RuntimeConfig {
   return configFile(path).runtime();
 }
 
-/** A scripted CellHub: heartbeat answers (or throws) per the script; forward records and answers. */
 export class FakeHub implements HubClient {
   key: string;
   identity: { machineID: string } | null = null;
@@ -45,7 +41,7 @@ export class FakeHub implements HubClient {
     machine_id: 'm-test',
     operator_id: 'usr_1',
   });
-  /** GET /api/v1/me with this client's key (a candidate address's verification): resolves (the key works) or rejects as the AIHub refused */
+  /** rejects as the AIHub refused */
   meAnswer: (key: string) => Promise<unknown> = async () => ({});
   forwardAnswer: (method: string, pathQuery: string, body: Uint8Array | null) => Promise<{ status: number; contentType: string; body: Buffer }> = async () => ({
     status: 200,
@@ -74,7 +70,6 @@ export class FakeHub implements HubClient {
   }
 }
 
-/** The mutable runtime state behind fake ports. */
 export interface FakeRuntime {
   jobs: HubJob[];
   queued: number;
@@ -95,18 +90,17 @@ export interface FakeRuntime {
   mappingReconciliations: number;
   /** the `<project> <lane>` keys laneExclusive answers true for */
   exclusive?: Set<string>;
-  /** the live summary's jobs and slots the ports answer (FLEET); liveFail makes liveJobs reject */
+  /** liveFail makes liveJobs reject */
   liveJobs: api.MachineLiveJob[];
   liveSlots: api.MachineLiveSlots;
   liveFail: Error | null;
   liveReads: number;
-  /** the other Cells' addresses serverHolder answers (normalized address → profile; absent: none) */
+  /** normalized address → profile */
   serverHolders?: Map<string, string>;
   /** the causes the Cell asked the Host to restart it for */
   reinstalls?: string[];
 }
 
-/** CellPorts over a FakeRuntime and a FakeHub; newHub answers hubs[key] ?? a FakeHub on that key. */
 export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newHub?: (server: string, key: string, timeoutMs?: number) => HubClient): HubPorts {
   return {
     hub,
@@ -166,12 +160,10 @@ export function fakePorts(hub: HubClient, live: LiveState, rt: FakeRuntime, newH
   };
 }
 
-/** One test Cell: its core, its fake runtime and hub. */
 export interface TestHubContext {
   core: HubCore;
   rt: FakeRuntime;
   hub: FakeHub;
-  /** the Cell object the registry holds */
   hubRef: Hub;
 }
 
@@ -184,7 +176,7 @@ export interface TestHubOptions {
   fileAPIKey?: string;
   machineID?: string;
   launcher?: string;
-  /** the startup file (default: server + api_key + one workspace) */
+  /** default: server + api_key + one workspace */
   file?: RuntimeConfig;
   workflowsDir?: string;
   flagPinned?: string[];
@@ -194,7 +186,6 @@ export interface TestHubOptions {
   newHub?: (server: string, key: string, timeoutMs?: number) => HubClient;
 }
 
-/** The registry's Cell → CellCore map (E6 keeps its own). */
 export const cores = new WeakMap<Hub, HubCore>();
 export const coreOf = (c: Hub): HubCore => {
   const core = cores.get(c);
@@ -202,7 +193,6 @@ export const coreOf = (c: Hub): HubCore => {
   return core;
 };
 
-/** A CellCore over fake ports (Go newTestDaemon's role for the Cell face). */
 export function testHubContext(o: TestHubOptions): TestHubContext {
   const profile = o.profile ?? 'default';
   const server = o.server ?? 'http://hub.test:8420';
@@ -259,7 +249,6 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
   return { core, rt, hub, hubRef };
 }
 
-/** A scripted lifecycle: assemble builds a testCell from the Cell file; start/stop record. */
 export class ScriptedLifecycle implements HubLifecycle {
   started: string[] = [];
   stopped: string[] = [];
@@ -314,7 +303,7 @@ export function testHost(t: TestContext, hostToml = '[hub.default]\nserver = "ht
   return { dir, conf, data, hostPath, reg, lifecycle, def, writeHub };
 }
 
-/** Go keyUserHub: answers the machine heartbeat with the Hub user each key belongs to; an unknown key is refused 401. */
+/** An unknown key is refused 401. */
 export async function keyUserHub(t: TestContext, users: Record<string, string>, onBeat?: (key: string) => void): Promise<string> {
   const { url } = await recordingHub(t, req => {
     const key = (req.headers.authorization ?? '').replace(/^Bearer /, '');
@@ -328,7 +317,7 @@ export async function keyUserHub(t: TestContext, users: Record<string, string>, 
   return url;
 }
 
-/** newHub over the AIHub client (Go aihubclient.New): the verify-key texts are the client's own. */
+/** The verify-key texts are the client's own. */
 export const realHub = (server: string, key: string): HubClient => httpHub(server, key, { timeoutMs: 5_000 });
 
 export { Plan };

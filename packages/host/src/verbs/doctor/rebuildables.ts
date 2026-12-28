@@ -1,15 +1,8 @@
-// rebuildables.ts — the "rebuildable artifacts" row of `pf doctor`
-// (Go: internal/polyforge/cli/
-// doctor_rebuildables.go). Run once per Cell: it reports —
-// and `--prune-rebuildables` removes — the directories a repository
-// declares (.polyforge/capsule-gc.conf, read from the mapped workspace's
-// .repo/<name> clone's committed default branch) where they sit inside the
-// terminal work items' capsules, without waiting for the 14-day retention.
-// Only a probe-passing directory is ever removed; artifacts/, capsule.json,
-// git state and local commits never move. A capsule in flight, held by a
-// station job, of unreadable state, or a repository whose declaration
-// cannot be proven, is kept and named; the default run deletes nothing and
-// a prune removes nothing while the station is down.
+// The "rebuildable artifacts" row, once per Cell: the declared build directories inside terminal work items' capsules,
+// without waiting for the 14-day retention. `--prune-rebuildables` removes only a directory that passes the probe;
+// artifacts/, capsule.json, git state and local commits never move. A capsule in flight, held by a job or of unreadable
+// state, or a repository whose declaration cannot be proven, is kept and named. With the station down nothing is
+// removed.
 
 import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/contract/host';
@@ -21,14 +14,12 @@ import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
 import { errorText } from '@polyforge/kernel';
 
-/** One removable directory of one prune run. */
 interface GCCandidate {
   clone: string;
   rel: string;
   decl: Declaration;
 }
 
-/** Go rebuildablesCheck: the row. */
 export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<Row> {
   const { dirs, errs } = scanRetainedDirs(dataDir, r.present, (ws, p) => ownsCapsule(r, ws, p));
   const live = liveJobs(r);
@@ -90,7 +81,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
       if (!e.isDir) continue;
       const clone = join(reposDir, e.name);
       if (!isRepoClone(clone)) continue;
-      // Q3=B: the declaration is the mapped workspace's .repo clone's committed default branch
+      // from the committed default branch, so an uncommitted declaration removes nothing
       let decl: Declaration | null;
       try {
         decl = await readCommitted(r.env, repoCloneDir(ws, e.name), '');
@@ -98,7 +89,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
         t.kept.push(clone + ': the declaration could not be read: ' + errorText(err));
         continue;
       }
-      if (decl === null) continue; // declares nothing: the capsule keeps today's behavior (AC3)
+      if (decl === null) continue;
       for (const rel of decl.dirs) {
         let tgt;
         try {
@@ -107,7 +98,7 @@ export async function rebuildablesCheck(r: DoctorRun, dataDir: string): Promise<
           t.kept.push(clone + '/' + rel + ': ' + errorText(err));
           continue;
         }
-        if (tgt === null) continue; // not there: nothing to reclaim
+        if (tgt === null) continue;
         if (tgt.skip !== '') {
           t.kept.push(clone + '/' + rel + ': kept: ' + tgt.skip);
           continue;

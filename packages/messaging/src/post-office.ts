@@ -9,22 +9,19 @@ import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, Local
 import { notStarter } from './mailbox/rounds.ts';
 import { outbox, type Outgoing } from './mailbox/outbox.ts';
 
-/** AIHub: the longest letter, in bytes. */
+/** AIHub's bound. */
 const letterMaxBytes = 16 * 1024;
 /** Activity alone is reported at most this often; whatever teammates see of a session, at once. */
 const activityMs = 10 * 60_000;
 const firstRetryMs = 1_000, lastRetryMs = 60_000;
 const settleMs = 300;
 
-/** What one AIHub connection lends the post office. */
 export type HubLine = {
   client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents' |
     'agentConversations' | 'listMessages'>;
-  /** This host's machine id there. */
   machine: string;
-  /** The machine_face_version of the last heartbeat answer; null before the first one. */
+  /** Null before the first heartbeat answer. */
   version(): number | null;
-  /** The AIHub user this host works for. */
   user(): string;
   /** The host's own AIHub: no other host is on it. */
   builtin: boolean;
@@ -33,11 +30,11 @@ export type PostOfficePorts = {
   state: string;
   mailbox: ReturnType<typeof createMailbox>;
   log(line: string): void;
-  /** The ordinary sessions this connection registers; undefined until its sessions and workspaces are read. */
+  /** Undefined until its sessions and workspaces are read. */
   agents(profile: string): api.AgentRow[] | undefined;
   /**
-   * The mailbox of a ticket's butler on this host; the box its project's butlers share while the ticket is claimed here
-   * and its run is not open yet; `ended` for a finished ticket, undefined for one that is not here.
+   * The box its project's butlers share while the ticket is claimed here and its run is not open yet; `ended` for a
+   * finished ticket, undefined for one that is not here.
    */
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
   now?(): number;
@@ -46,29 +43,29 @@ export type PostOfficePorts = {
 };
 export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
 export type PostResult = Omit<LocalSendResult, 'to' | 'from'> & { from: string; to: string };
-/** What narrows the agents AIHub is asked for: a session's name or `butler`, a ticket by id or slug, a project. */
+/** name: a session's name or `butler`; wi: an id or a slug. */
 export type AgentSearch = { name?: string; wi?: string; project?: string };
-/** One AIHub's part of a listing: its most recently active agents of other hosts, or why it has none to give. */
+/** Its most recently active agents of other hosts, or why it has none to give (`missing`). */
 export type AgentsThere = { profile: string; user: string; agents: api.AgentEntry[]; more: boolean; missing?: string };
-/** One AIHub's part of the owner's rounds: as many of each state as asked for, and how many there are; or why it has none to give. */
+/** As many of each state as asked for, and how many there are; or why it has none to give (`missing`). */
 export type RoundsThere = {
   profile: string; machine: string; user: string; missing?: string;
   rows: Record<RoundFilter, RoundThere[]>; total: Record<RoundFilter, number>;
 };
-/** `writer`: the side that wrote last, asked for where the two sides alone do not tell which of them waits. */
+/** `writer`: asked for only where the two sides alone do not tell which of them waits. */
 export type RoundThere = api.AgentConversation & { writer?: 'from' | 'to' };
-/** The states AIHub pages through each on its own: `open` is every one but the other two. */
+/** AIHub pages through each on its own; `open` is every state but the other two. */
 export type RoundFilter = 'pending' | 'open' | 'done';
 /** How long the page's list waits for an AIHub before it shows the rest without it. */
 const pageAnswerMs = 3_000;
-/** The most rounds or letters AIHub answers at once. */
+/** AIHub's most rows in one answer. */
 const pageRows = 200;
 export type PostOffice = ReturnType<typeof createPostOffice>;
 
 type Writer = { from: string; box: LocalAddress; wi?: string };
 type Line = HubLine & {
   profile: string; box: ReturnType<typeof outbox>;
-  /** What was last registered, less the activity; the activity; and when. */
+  /** `known`: what was last registered, less the activity (`active`); `at`: when. */
   known?: string; active?: string; at: number;
   registering: Promise<void>; sending: Promise<void>;
   /** The senders over their limit, each until when. */
@@ -80,7 +77,7 @@ type Line = HubLine & {
 const oldHub = ({ profile }: Line) => `AIHub「${profile}」版本太旧，要先升级`;
 const tooOld = (line: Line) => new PfError('CORE-409', `${oldHub(line)}，才能给别的主机写信。`);
 const notConnected = (profile: string) => new PfError('CORE-409', `AIHub「${profile}」现在没有连上。`);
-/** AIHub's refusal of a letter in its sender's words, its code and reason kept. */
+/** In the sender's words, AIHub's code and reason kept. */
 function refusalOf(line: Line, error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
   const words = refused.code === 'HTTP-404' ? tooOld(line).detail : refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
@@ -89,7 +86,9 @@ function refusalOf(line: Line, error: unknown, { to, replyTo }: Outgoing): PfErr
   return new PfError(refused.code === 'HTTP-404' ? 'CORE-409' : refused.code, words, refused.extra, { cause: error });
 }
 const unknownMachine = (error: unknown) => error instanceof AihubError && error.code === 'AUTH-401' && machineNotRegistered(error.detail);
-/** Whether AIHub may still take it when asked again: it did not answer, failed, asked to wait, or waits for this machine's heartbeat. */
+/**
+ * Asked again AIHub may still take it: it did not answer, failed, asked to wait, or waits for this machine's heartbeat.
+ */
 function passing(error: unknown): boolean {
   if (error instanceof AihubTransportError || error instanceof AihubDecodeError || unknownMachine(error)) return true;
   const status = error instanceof AihubError ? error.httpStatus : 500;
@@ -97,19 +96,17 @@ function passing(error: unknown): boolean {
 }
 
 /**
- * The host's post office: whoever is here is reached here; everybody else through AIHub, which knows the sessions this
- * host registers. A letter is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so.
+ * Whoever is here is reached here; everybody else through AIHub, which knows the sessions this host registers. A letter
+ * is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so.
  */
 export function createPostOffice({ state, mailbox, log, agents, butler, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
   const lines = new Map<string, Line>();
-  /** The letters whose sender waits for the answer: it gets a refusal as its own, nobody needs to tell it later. */
+  /** Its sender waits for the answer and gets a refusal as its own: nobody needs to tell it later. */
   const awaited = new Map<string, (error: PfError) => void>();
   let changing: NodeJS.Timeout | undefined;
 
   const carries = (line: Line) => !line.builtin && (line.version() ?? 0) >= AgentMailVersion;
   const outdated = (line: Line) => !carries(line) && (line.version() !== null || line.lacks === true);
-
-  // ---- the directory -------------------------------------------------------------
 
   async function registerNow(line: Line) {
     // An AIHub that went back to an older version, or lost its machines, has no sessions either.
@@ -128,9 +125,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     return line.registering;
   }
 
-  // ---- out -----------------------------------------------------------------------
-
-  /** Tells the session or the ticket's present butler that wrote a letter what became of it, once whatever happens. */
+  /** Once, whatever happens. */
   function tellWriter(line: Line, from: string, box: LocalAddress | undefined, notice: { id: string; from: HubAddress; text: string }) {
     const wi = from.startsWith('butler:') ? from.slice('butler:'.length) : undefined;
     const reader = wi ? butler(line.profile, wi) : box;
@@ -144,7 +139,9 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     line.box.failed(id, reason);
     caller?.(refused);
   }
-  /** AIHub takes a letter only from a session it knows. Whatever keeps the registration back is no word on the letter. */
+  /**
+   * AIHub takes a letter only from a session it knows. Whatever keeps the registration back is no word on the letter.
+   */
   async function registered(line: Line) {
     try { await register(line); }
     catch (error) { throw new Error(`registering sessions: ${errorText(error)}`, { cause: error }); }
@@ -214,8 +211,6 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     return { id, state: line.box.get(id)!.state.state === 'sent' ? 'sent' : 'pending', from: `${writer.from}@aihub`, to };
   }
 
-  // ---- who writes, and over which AIHub ------------------------------------------
-
   function writerOf(actor: LocalActor): Writer {
     const { address, source } = mailbox.actor(actor);
     if (source === 'user') throw new PfError('CORE-409', '给别的主机的会话写信，要在会话里写；人之间的聊天用 pf msg send --to <用户>。');
@@ -226,7 +221,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   const speaksFor = (line: Line, writer: Writer) => writer.wi !== undefined ? butler(line.profile, writer.wi) !== undefined
     : agents(line.profile)?.some(row => `agent:${row.id}` === writer.from) === true;
 
-  /** The connections a writer may use: all it belongs to, or the one it names. */
+  /** All the writer belongs to, or the one it names. */
   function linesFor(writer: Writer, named: string | undefined): Line[] {
     const own = [...lines.values()].filter(line => speaksFor(line, writer));
     if (!own.length && [...lines.values()].some(line => !agents(line.profile))) throw new PfError('CORE-409', '主机还在启动，稍后再试。');
@@ -243,7 +238,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (!unsure.length) throw tooOld(usable[0]!);
     return unsure;
   }
-  /** Whether an AIHub has the reader; undefined when it does not say: it did not answer, or a session is asked for, which only a letter finds out. */
+  /** Undefined when it does not say: it did not answer, or a session is asked for, which only a letter finds out. */
   async function finds(line: Line, writer: Writer, to: ParsedAddress): Promise<boolean | undefined> {
     try {
       if (to.kind === 'user') {
@@ -255,7 +250,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
   }
-  /** AIHub's answer to a command, in time; an AIHub that cannot be reached is said so in plain words, the particulars logged. */
+  /** An AIHub that cannot be reached is said so in plain words, the particulars logged. */
   async function answered<T>(line: Line, asked: Promise<T>, waitMs = answerMs): Promise<T> {
     const late = new AbortController();
     try {
@@ -274,14 +269,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       throw new PfError('CORE-409', `连不上 AIHub「${line.profile}」`, undefined, { cause: error });
     } finally { late.abort(); }
   }
-  /** One page of an AIHub's directory; its own search is by part of a word, so a name is matched here. */
+  /** AIHub's own search is by part of a word, so a name is matched here. */
   async function search(line: Line, { name, wi, project }: AgentSearch, rest: Record<string, string>) {
     const { agents, next_cursor: next } = await answered(line, line.client.listAgents({ ...rest,
       ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) }));
     const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
     return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
   }
-  /** One AIHub's part of a listing, or why it has none to give. */
   async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
     if (line.version() !== null && outdated(line)) return { missing: oldHub(line) };
     try { return await ask(); }
@@ -355,8 +349,6 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       throw new PfError('AUTH-403', '票管家只能回写给它的信。');
     }
   }
-
-  // ---- in ------------------------------------------------------------------------
 
   const readerOf = (profile: string, address: string): LocalAddress | undefined => {
     const id = address.slice(address.indexOf(':') + 1);
@@ -446,7 +438,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       await returnUnread(line).catch(error => log(`${profile}: giving unread letters back: ${errorText(error)}`));
       if (line.box.pending().length) await flush(line);
     },
-    /** Sessions came, went or changed: their registrations follow in a moment. */
+    /** Their registrations follow in a moment. */
     sessionsChanged() {
       if (changing) return;
       changing = setTimeout(() => {
@@ -490,7 +482,6 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const { profile: over, peer } = known ?? await fetched(writer, id, profile);
       return post(lineOf(over), writer, peer, text, id);
     },
-    /** Marks a letter's round done, or takes that back. */
     async done(actor: LocalActor, id: string, done = true, profile?: string): Promise<void> {
       const { address } = mailbox.actor(actor), known = trace(id, address);
       if (!known && (mailbox.letter(id, address) || !id.startsWith('msg_'))) return mailbox.local(actor).done(id, done);
@@ -505,7 +496,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         throw error;
       }
     },
-    /** How a letter that went over AIHub stands; undefined for one that did not. */
+    /** Undefined for a letter that did not go over AIHub. */
     status(actor: LocalActor, id: string): Omit<LocalMessageStatus, 'to'> & { to: string } | undefined {
       const { address } = mailbox.actor(actor);
       for (const { box } of lines.values()) {
@@ -516,7 +507,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };
       }
     },
-    /** The machine_face_version a connection's AIHub last named; null before that. */
+    /** The machine_face_version its AIHub last named; null before that. */
     version: (profile: string): number | null => lines.get(profile)?.version() ?? null,
     /** The agents of any host that go by a name, each with the AIHub that has it; refused where the writer could not write to them. */
     async find(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<{ profile: string; address: HubAddress }[]> {
@@ -546,12 +537,12 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           }) };
       }));
     },
-    /** Every letter of a round at an AIHub, the first one first. */
+    /** The first one first. */
     async roundThere(profile: string, conversation: string): Promise<{ machine: string; user: string; letters: api.Message[] }> {
       const line = lineOf(profile);
       return { machine: line.machine, user: line.user(), letters: await answered(line, lettersOf(line, conversation)) };
     },
-    /** The owner's own word that a round is done, or not after all. */
+    /** On the owner's own word, not an agent's. */
     async markThere(profile: string, conversation: string, done: boolean): Promise<void> {
       const line = lineOf(profile);
       await answered(line, line.client.setRoundDone(conversation, done));

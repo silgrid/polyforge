@@ -1,10 +1,3 @@
-// The atomicfile port against
-// internal/common/atomicfile/atomicfile_test.go, test for test — for the
-// synchronous write and for writeAsync, the same sequence on fs/promises
-// the station's async writers (capsule) use — plus the TS-only cases of
-// the parts Go leaves untested (the hooks, the temp name, ErrDirSync,
-// readMode). Fresh temp dirs only.
-
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -19,7 +12,7 @@ function tempDir(t: TestContext): string {
   return d;
 }
 
-/** writeAsync is the same sequence on fs/promises: both run the same cases. */
+/** Both run the same cases. */
 type Put = typeof writeHooked | typeof writeAsync;
 
 async function replaces(t: TestContext, put: Put): Promise<void> {
@@ -57,9 +50,7 @@ test('TestWriteFailureLeavesNoTemp (writeAsync): a failed rename removes the tem
 test('TestWriteConcurrentNoCollision: 64 concurrent writers (8 worker threads × 8), no torn content, no leftover', async (t) => {
   const p = path.join(tempDir(t), 'state.json');
   const mod = new URL('../src/atomicfile/index.ts', import.meta.url).href;
-  // Go runs 64 goroutines; node:fs's sync calls block their thread, so the
-  // concurrency here is between threads: 8 workers released together,
-  // each writing 8 times.
+  // node:fs's sync calls block their thread, so the concurrency here is between threads, released together.
   const gate = new Int32Array(new SharedArrayBuffer(4));
   const code = `
     const { workerData, parentPort } = require('node:worker_threads');
@@ -100,8 +91,6 @@ test('TestWriteConcurrentNoCollision (writeAsync): 64 concurrent writers, no tor
   assert.ok(got.startsWith('writer-') && got.length === 'writer-00'.length, `torn content ${JSON.stringify(got)}`);
   assert.deepEqual(fs.readdirSync(path.dirname(p)), ['state.json'], 'leftover temp files');
 });
-
-// --- TS-only: the parts Go's tests leave to the callers ---
 
 async function hooked(t: TestContext, put: Put): Promise<void> {
   const dir = tempDir(t);

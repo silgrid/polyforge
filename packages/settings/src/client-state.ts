@@ -3,9 +3,8 @@ import { object as record } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 
-// The /app/ page keeps its UI state (theme, layout, panel widths …) here instead of in browser
-// storage, so a desktop window with a memory-only profile gets it back after a restart.
-// The service stores opaque JSON values per key; the page decides what each key means.
+// The /app/ page keeps its UI state here, not in browser storage, so a desktop window with a memory-only profile gets
+// it back after a restart. The page decides what each key means.
 const fileName = 'client-state.json';
 export const maxClientStateRequestBytes = 128 * 1024;
 const maxFileBytes = 256 * 1024;
@@ -21,7 +20,7 @@ function shallowEnough(value: unknown, depth: number): boolean {
   return depth < maxDepth && Object.values(value).every(item => shallowEnough(item, depth + 1));
 }
 
-/** Why a stored or submitted value is refused, if it is. `null` is the delete marker, never a value. */
+/** `null` is the delete marker, never a value. */
 function refusal(value: unknown): PfError | undefined {
   if (value === null || !shallowEnough(value, 0)) return new PfError('HTTP-400', '界面状态的值无效。');
   if (Buffer.byteLength(JSON.stringify(value)) > maxValueBytes) return new PfError('HTTP-413', '界面状态的单个值过大。');
@@ -30,8 +29,8 @@ function refusal(value: unknown): PfError | undefined {
 type Data = Record<string, unknown>;
 type Stored = { values: Data; damaged: boolean };
 
-// A file that is not valid as a whole is still read entry by entry, and `damaged` asks the
-// next write to move it aside instead of overwriting it (see `write`).
+// A file that is not valid as a whole is still read entry by entry; `damaged` asks the next write to move it aside
+// instead of overwriting it.
 function load(path: string): Stored {
   const file = readSmallFile(path, maxFileBytes);
   if (file.kind === 'missing') return { values: {}, damaged: false };
@@ -61,9 +60,8 @@ export function createClientState(state: string) {
       return { state: load(path).values };
     },
     /**
-     * Merges `patch` key by key: a value replaces that key, `null` removes it, and every other
-     * key keeps what another window saved. Read, merge and rename run without yielding, so
-     * concurrent requests to this one service instance cannot interleave.
+     * A value replaces its key, `null` removes it, and every other key keeps what another window saved. Read, merge and
+     * rename run without yielding, so concurrent requests cannot interleave.
      */
     write(patch: Data): Data {
       const entries = Object.entries(patch);
