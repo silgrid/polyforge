@@ -2,15 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer035>/upgrade.sql, deploy/sql/<sqlVer035>/probe.sql, deploy/sql/<sqlVer035>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/upgrade_v035_test.go
 
-// upgrade_v035_test.go — the schedules'
-// kind rows and the idempotent create's keys window SQL (deploy/sql,
-// sqlVer035) on a POPULATED database at the
-// schema before it. Pinned: the probe's run-once answers; that the upgrade
-// is purely additive; that its shape is the Core DDL's; that the rollback
-// takes every schedule out of the registry and leaves every lane; the
-// rollback→upgrade round trip; and that a binary carrying the version that
-// opened the store first leaves the window nothing to apply.
-
 import (
 	"database/sql"
 	"strings"
@@ -58,8 +49,6 @@ func v035Schema(t *testing.T, db *sql.DB) string {
 	return strings.Join(out, "\n")
 }
 
-// v035Registry seeds a lane and a schedule (each with a version and an
-// install) and answers the registry's names.
 func v035Registry(t *testing.T, db *sql.DB) {
 	t.Helper()
 	var user, project string

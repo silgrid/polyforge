@@ -1,12 +1,5 @@
 package core
 
-// w403_wrap_attrs_test.go (A2/AC4): the wrapped session-end
-// may carry attrs — the develop lane's hand-off to the integration lane
-// (`integration: {state: landed, …}`) — merged key by key into the work
-// item's attrs in the same fenced transaction; every other attr stays.
-// Any other verdict carrying attrs, and the Core-owned parked_seal key,
-// are refused.
-
 import (
 	"strings"
 	"testing"
@@ -14,8 +7,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// landedHandoff is the develop lane's hand-off record as the wrap carries
-// it (one repo, merged at mc0…).
+// landedHandoff is the develop lane's record for the integration lane, as the
+// wrap carries it.
 func landedHandoff(pr string) map[string]any {
 	head, merge := strings.Repeat("a", 40), strings.Repeat("c", 40)
 	return map[string]any{"state": "landed",

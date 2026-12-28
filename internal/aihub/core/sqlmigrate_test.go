@@ -2,21 +2,6 @@ package core
 
 // carries: internal/aihub/core/sqlmigrate.go, deploy/sql/embed.go, deploy/sql/*/probe.sql, deploy/sql/*/upgrade.sql, internal/aihub/core/sqlmigrate_test.go
 
-// sqlmigrate_test.go:
-// the Go executor of deploy/sql, the in-process twin of deploy.sh's
-// python runner.
-//
-//   - the contract: EVERY embedded deploy/sql version passes the Go
-//     executor on a database at the schema before it — the populated
-//     preW149DDL fixture, each earlier version applied by the executor
-//     itself — its probe answering 0 afterwards, and a second pass over
-//     the migrated store applies nothing (run-once);
-//   - a store the Core DDL creates answers 0 to every probe (the store
-//     `pf aihub init` creates carries every version — what it records);
-//   - one version is one transaction: a failing script, a script that
-//     leaves its probe nonzero, and an expected_deltas mismatch each
-//     commit nothing; a matching declaration commits.
-
 import (
 	"errors"
 	"io/fs"
@@ -30,7 +15,6 @@ import (
 	deploysql "github.com/silgrid/polyforge/deploy/sql"
 )
 
-// embeddedSQLVersion reads one version's files out of the embedded tree.
 func embeddedSQLVersion(t *testing.T, name string) SQLVersion {
 	t.Helper()
 	v, err := LoadSQLVersion(deploysql.FS, name)
@@ -40,9 +24,8 @@ func embeddedSQLVersion(t *testing.T, name string) SQLVersion {
 	return v
 }
 
-// lineRank answers a release version's key in the order the directories
-// were historically applied: the retired v2.x line first, then v0.2 and
-// later (the kept old directories; deploy.sh itself orders plain SemVer).
+// lineRank orders the release versions as they were applied: the retired v2.x
+// line first, then v0.2 and later. deploy.sh itself orders plain SemVer.
 func lineRank(t *testing.T, v string) [3]int {
 	t.Helper()
 	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
@@ -63,7 +46,6 @@ func lineRank(t *testing.T, v string) [3]int {
 	return k
 }
 
-// embeddedSQLNames answers every embedded version, ascending by line rank.
 func embeddedSQLNames(t *testing.T) []string {
 	t.Helper()
 	entries, err := fs.ReadDir(deploysql.FS, ".")
@@ -90,8 +72,6 @@ func embeddedSQLNames(t *testing.T) []string {
 
 func TestDeploySQLGoExecutorContract(t *testing.T) {
 	names := embeddedSQLNames(t)
-	// the embedded tree is the repo's deploy/sql, in the order the
-	// per-version upgrade tests (sqlVers) apply it
 	if strings.Join(names, " ") != strings.Join(sqlVers, " ") {
 		t.Fatalf("embedded deploy/sql versions = %v, want the repo's %v in that order", names, sqlVers)
 	}
@@ -118,13 +98,11 @@ func TestDeploySQLGoExecutorContract(t *testing.T) {
 			t.Fatalf("deploy/sql/%s: the probe answers %d (%v) after the executor applied it, want 0", name, n, err)
 		}
 	}
-	// run-once: a second pass over the migrated store applies nothing
 	for _, name := range names {
 		if applied, err := MigrateVersion(dataDir, embeddedSQLVersion(t, name)); err != nil || applied {
 			t.Fatalf("deploy/sql/%s on the migrated store: applied=%v err=%v, want a probe-0 skip", name, applied, err)
 		}
 	}
-	// the current code opens the migrated store
 	db, err := Open(dataDir)
 	if err != nil {
 		t.Fatalf("the current Core must open the store the executor migrated: %v", err)
@@ -148,8 +126,6 @@ func TestFreshStoreProbesAnswerZero(t *testing.T) {
 }
 
 func TestMigrateVersionOneTransaction(t *testing.T) {
-	// a synthetic version on a fresh store: users gains a column; the
-	// probe answers 1 until it exists
 	const probe = `SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='t_note') = 1 THEN 0 ELSE 1 END;`
 	fresh := func(t *testing.T) string {
 		t.Helper()
@@ -272,8 +248,8 @@ func TestMigrateVersionOneTransaction(t *testing.T) {
 	})
 
 	t.Run("a commit that errs leaves the version's presence unknown", func(t *testing.T) {
-		// a script that commits itself: the executor's own commit errs
-		// while the change is durable
+		// a script that commits itself: the executor's own commit errs while the
+		// change is durable
 		dir := fresh(t)
 		_, err := MigrateVersion(dir, SQLVersion{Name: "v0.9.1", Probe: probe,
 			Upgrade: "ALTER TABLE users ADD COLUMN t_note TEXT;\nCOMMIT;\n"})

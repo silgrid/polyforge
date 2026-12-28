@@ -2,24 +2,12 @@ package core
 
 // carries: deploy/sql/<sqlVer031>/upgrade.sql, deploy/sql/<sqlVer031>/probe.sql, deploy/sql/<sqlVer031>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/workflows.go, internal/aihub/core/workitem.go, internal/aihub/core/upgrade_v031_test.go
 
-// upgrade_v031_test.go — the AIHub
-// workflow registry window SQL (deploy/sql, sqlVer031) on a POPULATED
-// pre-window-shaped
-// database: every earlier deploy/sql version applied to the preW149DDL
-// fixture. Pinned: the probe's run-once answers; that the upgrade is
-// purely additive (every work item row survives, lane_pin NULL); and the
-// rollback→upgrade round trip. A current binary does not run on a
-// store without this version: the next window rebuilds work_items over
-// lane_pin,
-// and the start gate refuses a store that window has not reached.
-
 import (
 	"database/sql"
 	"strings"
 	"testing"
 )
 
-// v031Probe answers probe.sql's final statement: 0 = applied.
 func v031Probe(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer031, "probe.sql"))
@@ -30,8 +18,6 @@ func v031Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v031Fixture answers a populated pre-window-shaped database (data dir plus a
-// raw handle, foreign_keys OFF — the deploy runner's connection).
 func v031Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -44,7 +30,6 @@ func v031Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v031Rows answers every work item row's id and bundle as text.
 func v031Rows(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT id || '|' || COALESCE(bundle_name,'') || '|' || updated_at FROM work_items ORDER BY id`)
@@ -63,8 +48,6 @@ func v031Rows(t *testing.T, db *sql.DB) []string {
 	return out
 }
 
-// v031Schema answers the registry's table and index statements and the
-// lane_pin column's declared type, whitespace collapsed.
 func v031Schema(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
@@ -121,8 +104,6 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	if err := raw.QueryRow(`SELECT COUNT(*) FROM work_items WHERE lane_pin IS NOT NULL`).Scan(&pinned); err != nil || pinned != 0 {
 		t.Fatalf("an existing row gained a lane_pin (%d, %v)", pinned, err)
 	}
-	// the upgraded shape is the Core DDL's: the same table and index
-	// statements as a store Open creates (whitespace aside)
 	fresh, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

@@ -1,10 +1,8 @@
 package memory
 
-// modulemap.go: the doc.module-map convention. A module map is a
-// revisioned shared document: one memory per revision, titled
-// "<repo>/<module> rev<N>", tagged with the repo and the module, and
-// carrying a "baseline @<commit> <YYYY-MM-DD>" line in its body. Create
-// refuses an entry that misses any of these (checkModuleMap).
+// The doc.module-map convention: one memory per revision, titled
+// "<repo>/<module> rev<N>", tagged with the repo and the module, with a
+// "baseline @<commit> <YYYY-MM-DD>" line in its body.
 
 import (
 	"regexp"
@@ -16,7 +14,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// moduleMapType is the one type the convention applies to.
 const moduleMapType = "doc.module-map"
 
 var (
@@ -24,13 +21,11 @@ var (
 	baselineRe    = regexp.MustCompile(`^baseline @[0-9a-f]{7,40} [0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 )
 
-// moduleKey is a module map's identity: the title's repo and module.
 type moduleKey struct{ repo, module string }
 
-// parseModuleTitle reads "<repo>/<module> rev<N>" (surrounding space
-// trimmed; the key cut at the first "/"; both segments non-empty and
-// free of whitespace; N a decimal >= 1). ok is false for any other
-// title: no key is ever guessed.
+// parseModuleTitle reads "<repo>/<module> rev<N>": the key is cut at the first
+// "/", both segments are non-empty without white space, N >= 1. No key is ever
+// guessed for another title.
 func parseModuleTitle(title string) (key moduleKey, rev int, ok bool) {
 	m := moduleTitleRe.FindStringSubmatch(strings.TrimSpace(title))
 	if m == nil {
@@ -51,8 +46,6 @@ func segmentOK(s string) bool {
 	return s != "" && !strings.ContainsFunc(s, unicode.IsSpace)
 }
 
-// hasBaselineLine reports whether some body line reads
-// "baseline @<commit> <YYYY-MM-DD>" (position free; the date by shape).
 func hasBaselineLine(body string) bool {
 	for line := range strings.Lines(body) {
 		if baselineRe.MatchString(strings.TrimSpace(line)) {
@@ -62,9 +55,8 @@ func hasBaselineLine(body string) bool {
 	return false
 }
 
-// checkModuleMap enforces the convention for doc.module-map (every other
-// type passes untouched) and names every missing piece in one MEM-400.
-// body is the document body Create stores (client frontmatter dropped).
+// checkModuleMap names every missing piece in one refusal. body is the document
+// body Create stores, client frontmatter dropped.
 func checkModuleMap(typ string, title *string, tags []string, body string) error {
 	if typ != moduleMapType {
 		return nil
@@ -99,17 +91,11 @@ func checkModuleMap(typ string, title *string, tags []string, body string) error
 	return errf(api.ErrMemBadInput, "", "doc.module-map convention: %s", strings.Join(missing, "; "))
 }
 
-// rankRevisions sets every candidate's anchor and revRank (sortScored's
-// leading keys). A doc.module-map row whose title parses has a module
-// key (from the row's title column, never the body); among the
-// candidates sharing a key, the one with the latest updated_at (ties:
-// id ascending) is the current revision, and every revision of the key
-// takes the current one's score as its anchor and its own place by
-// updated_at descending as its revRank. So a key's revisions sit
-// together where its current revision ranks, newest first, whatever
-// their bm25; every other candidate keeps anchor = score, revRank 0.
-// The values are fixed per candidate over the whole set, so the order
-// is a total preorder and identical on every page cut from it.
+// rankRevisions sets every candidate's anchor and revRank. Of the module maps
+// sharing a key, the latest updated_at is the current revision; each of them
+// takes the current one's score as its anchor and its own place by age as its
+// revRank, so a key's revisions sit together, newest first, whatever their bm25.
+// The values are fixed over the whole set, so every page is cut from one order.
 func rankRevisions(all []scoredCand) {
 	groups := map[moduleKey][]int{}
 	for i := range all {

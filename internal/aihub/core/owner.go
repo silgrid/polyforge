@@ -1,13 +1,5 @@
 package core
 
-// owner.go — the git-face credential check of the v1.5 session model.
-// The v1 generation/attempt machinery (owner_generations, intent-gated
-// claims, minted push credentials, /end-generation) is deleted; the
-// only survivor is CheckSessionCredential, which validates a push's
-// Basic pair against the WI's LIVE session (fencing-on-use, contract
-// §1.6): hex(sha256(password)) == work_items.session_hash AND
-// status==running. Claim/attach/force-end/end live in session.go.
-
 import (
 	"database/sql"
 	"errors"
@@ -16,17 +8,13 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// OwnerManager owns the git-face credential check.
 type OwnerManager struct{ db *DB }
 
 func NewOwnerManager(db *DB) *OwnerManager { return &OwnerManager{db: db} }
 
-// CheckSessionCredential validates a git-face Basic pair: username must be
-// the work-item id, the password is the session secret — validated as
-// hex(sha256(password)) == work_items.session_hash AND status == running
-// (M3: pushes are refused while paused).
-// A WI with no live session answers GIT-401: only a session claim can
-// make a push valid.
+// CheckSessionCredential validates a push's Basic pair: username must be the
+// work item id and the password the secret of its LIVE session. Only a session
+// claim can make a push valid, and pushes are refused while paused.
 func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) error {
 	if wiID == "" || username != wiID || secret == "" {
 		return Fail(api.ErrGitUnauthorized, "BAD_CREDENTIAL", "credential rejected")
@@ -44,9 +32,8 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 	if !hash.Valid || hash.String == "" {
 		return Fail(api.ErrGitUnauthorized, "NO_SESSION", "credential rejected: no live session")
 	}
-	// Fencing-on-use: a mismatch names the CURRENT holder's public
-	// fingerprint so a superseded daemon can self-diagnose from the
-	// rejection alone.
+	// The mismatch names the CURRENT holder's public fingerprint, so a
+	// superseded daemon can diagnose itself from the refusal alone.
 	if api.SessionHashHex(secret) != hash.String {
 		return Fail(api.ErrGitUnauthorized, "BAD_CREDENTIAL",
 			"credential rejected: the work item is held by session %s", fp.String)
@@ -58,14 +45,11 @@ func (m *OwnerManager) CheckSessionCredential(wiID, username, secret string) err
 	return nil
 }
 
-// waitEdgesSQL is the ONE "runs after" relation every waiting judgment
-// reads: the claim gate (unfinishedBlockers), the ready
-// queue, waiting_for (waitingForBatch) and cycle detection (reachesTx).
-// A row is (blocked_id, blocker_id, via): a `blocks` dependency edge
-// (via "") or a child of a bundle-bound parent (via "child" — the parent
-// waits for its children to merge; an unbound parent runs nothing and
-// closes by a hand `pf wrap`, so it gains no edge). Consumers apply the
-// release predicate: only a DONE blocker releases.
+// waitEdgesSQL is the ONE "runs after" relation every waiting judgment reads.
+// A row is (blocked_id, blocker_id, via): a `blocks` dependency edge (via "")
+// or a child of a bundle-bound parent (via "child"). An unbound parent runs
+// nothing, so it gains no edge. Consumers apply the release predicate: only a
+// DONE blocker releases.
 const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS blocker_id, '' AS via
 	FROM wi_dependencies d WHERE d.kind='blocks'
 	UNION ALL
@@ -73,15 +57,11 @@ const waitEdgesSQL = `SELECT d.blocked_wi_id AS blocked_id, d.blocking_wi_id AS 
 	JOIN work_items par ON par.id = c.parent_id
 	WHERE par.bundle_name IS NOT NULL AND par.bundle_name <> ''`
 
-// unfinishedBlockers is the shared query (owner must not depend on the
-// WIManager instance; both reach the same single-writer connection, and
-// the queryRower surface lets the session claim recheck it inside its own
-// transaction snapshot).
+// unfinishedBlockers takes a queryRower so the session claim can recheck inside
+// its own transaction.
 //
-// Only a DONE blocker releases its dependent. A failed
-// or canceled blocker keeps the dependent waiting — "B runs after A
-// succeeded" — until a human removes the edge (`pf file dep rm`) or, for
-// a child, detaches it from the parent.
+// A failed or canceled blocker keeps the dependent waiting ("B runs after A
+// succeeded") until a person removes the edge or detaches the child.
 func unfinishedBlockers(q queryRower, wiID string) (bool, error) {
 	var n int
 	err := q.QueryRow(`SELECT COUNT(*) FROM (`+waitEdgesSQL+`) e

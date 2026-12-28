@@ -2,16 +2,8 @@ package core_test
 
 // carries: internal/aihub/core/store.go, internal/aihub/memory/store.go, internal/aihub/memory/browse.go, deploy/sql/<W107SQLVer>/upgrade.sql, internal/aihub/core/upgrade_v023_store_test.go
 
-// upgrade_v023_store_test.go — the leg
-// the hand-copied SELECT could not carry. The CURRENT code — the real
-// memory.Store over core.Open — must FAIL on the un-migrated pre-window
-// shape (no startup column migration is the contract; the window SQL is
-// mandatory before the new server starts) and succeed on the migrated
-// one, where the backfilled step row reads back through the store with
-// its writer, the details parsed from its idempotency key and the
-// owner's display name. This file is the EXTERNAL core_test package
-// because the memory store imports core — the internal test package
-// cannot import it back; the fixture helpers come through export_test.go.
+// An external test package because the memory store imports core; the fixture
+// helpers come through export_test.go.
 
 import (
 	"encoding/json"
@@ -30,9 +22,6 @@ func TestMemoryWriterUpgradeStore(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	store := memory.NewStore(db, t.TempDir())
 
-	// The un-migrated pre-window shape: the store's reads name the writer
-	// columns and its write inserts them, so every memory path fails —
-	// the migration is mandatory, never auto-run.
 	if _, err := store.Get("mem_w107_step"); err == nil {
 		t.Fatal("Get succeeded on an un-migrated v0.2.2-shape database; the v0.2.3 SQL is mandatory before the new server starts")
 	}
@@ -47,9 +36,6 @@ func TestMemoryWriterUpgradeStore(t *testing.T) {
 		t.Fatal("Create succeeded on an un-migrated v0.2.2-shape database")
 	}
 
-	// The upgrade, on the same database: the same calls work, and the
-	// backfilled step row reads back through the store with its writer,
-	// its key-parsed details and the owner's display name joined live.
 	core.ApplySQLText(t, raw, core.LoadSQLFileOf(t, core.W107SQLVer, "upgrade.sql"))
 	entry, err := store.Get("mem_w107_step")
 	if err != nil {
@@ -72,8 +58,6 @@ func TestMemoryWriterUpgradeStore(t *testing.T) {
 		t.Fatalf("browse writer_kind=step = %d item(s), want the one backfilled step row with its display name", len(items))
 	}
 
-	// A fresh step write on the migrated shape stores and reads back
-	// through the store.
 	details := json.RawMessage(`{"work_item":"wi_107","step":"review","attempt":1}`)
 	created, err := store.Create(memory.CreateRequest{
 		Project: "legacy", Type: "fact.note", Visibility: "project",

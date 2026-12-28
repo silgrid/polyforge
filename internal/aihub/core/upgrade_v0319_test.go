@@ -2,12 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0319>/upgrade.sql, deploy/sql/<sqlVer0319>/probe.sql, deploy/sql/<sqlVer0319>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/messaging_images.go, internal/aihub/core/upgrade_v0319_test.go
 
-// upgrade_v0319_test.go — the chat images window SQL (deploy/sql,
-// sqlVer0319) on a populated database of the schema before it: every row
-// survives both ways, the upgraded shape is the Core DDL's, the rollback
-// takes the image rows alone and leaves a store the older schema's code
-// reads, and a binary that opened the store first leaves the window nothing.
-
 import (
 	"bytes"
 	"database/sql"
@@ -26,7 +20,6 @@ func v0319Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v0319Table answers message_images' definition, "" when there is none.
 func v0319Table(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	var stmt string
@@ -81,8 +74,6 @@ func TestV0319ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	}
 }
 
-// The Go executor (pf aihub migrate's) applies the version once, and a group
-// of the older store then takes an image, whose row goes with its message.
 func TestV0319GoExecutorThenAnImageInAnOldGroup(t *testing.T) {
 	dataDir, raw := v0319Fixture(t)
 	if err := raw.Close(); err != nil {

@@ -2,14 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer032>/upgrade.sql, deploy/sql/<sqlVer032>/probe.sql, deploy/sql/<sqlVer032>/rollback.sql, internal/aihub/core/store.go, internal/common/api/contentfacts.go
 
-// upgrade_v032_test.go — the work-item
-// main states window SQL (deploy/sql, sqlVer032) on a populated
-// pre-window-shaped database: every old status,
-// the unconfirmed-analysis split checked against v032Unconfirmed on a
-// corpus of section shapes, the parked seal's move, the source column,
-// the new dependency kinds, updated_at untouched, both executors, the
-// rollback back to the exact rows and a second upgrade to the same ones.
-
 import (
 	"database/sql"
 	"encoding/json"
@@ -22,9 +14,7 @@ import (
 	"testing"
 )
 
-// v032MarkerCorpus is the unconfirmed-marker split's corpus: section
-// headings, marker spellings and placements the SQL must judge as
-// v032Unconfirmed does.
+// v032MarkerCorpus: the SQL must judge every entry as v032Unconfirmed does.
 var v032MarkerCorpus = []string{
 	"## 分析\n<!-- pf:auto-analysis t1 unconfirmed -->\ntext",
 	"## 分析\n\n<!-- pf:auto-analysis t1 unconfirmed -->",
@@ -53,10 +43,6 @@ var v032MarkerCorpus = []string{
 	"",
 }
 
-// v032Fixture answers a populated pre-window-shaped database: the old
-// old rows (queued, bound) plus one row of every old status, the
-// marker corpus as queued rows (bound and unbound), dependencies of the
-// three old kinds and a parked seal.
 func v032Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -107,7 +93,6 @@ func v032Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v032Probe answers probe.sql's final statement.
 func v032Probe(t *testing.T, db *sql.DB) int {
 	t.Helper()
 	stmts := upgradeStatements(loadSQLFileOf(t, sqlVer032, "probe.sql"))
@@ -118,10 +103,8 @@ func v032Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v032Row is one work item row, every column but source as text.
 type v032Row map[string]any
 
-// v032Rows answers every work item row by id.
 func v032Rows(t *testing.T, db *sql.DB) map[string]v032Row {
 	t.Helper()
 	rows, err := db.Query(`SELECT * FROM work_items`)
@@ -152,7 +135,6 @@ func v032Rows(t *testing.T, db *sql.DB) map[string]v032Row {
 	return out
 }
 
-// v032Deps answers every dependency row as "blocking|blocked|kind".
 func v032Deps(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT blocking_wi_id || '|' || blocked_wi_id || '|' || kind FROM wi_dependencies ORDER BY 1`)
@@ -185,8 +167,8 @@ var (
 	v032Marker          = regexp.MustCompile(`^<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->`)
 )
 
-// v032Unconfirmed is the rule the shipped SQL was written to: content's
-// first analysis section carries an unconfirmed marker line.
+// v032Unconfirmed is the rule the shipped SQL was written to: content's first
+// analysis section carries an unconfirmed marker line.
 func v032Unconfirmed(content string) bool {
 	inAnalysis := false
 	for _, line := range strings.Split(content, "\n") {
@@ -203,7 +185,6 @@ func v032Unconfirmed(content string) bool {
 	return false
 }
 
-// v032Want answers the status and waiting_on the upgrade gives an old row.
 func v032Want(r v032Row) (string, any) {
 	status, _ := r["status"].(string)
 	content, _ := r["content"].(string)
@@ -228,7 +209,6 @@ func v032Want(r v032Row) (string, any) {
 	return status, r["waiting_on"]
 }
 
-// v032CheckUpgraded asserts the upgraded rows against the old ones.
 func v032CheckUpgraded(t *testing.T, db *sql.DB, before map[string]v032Row, beforeDeps []string) {
 	t.Helper()
 	after := v032Rows(t, db)
@@ -294,8 +274,7 @@ func TestV032UpgradeRollbackRoundTrip(t *testing.T) {
 	v032CheckUpgraded(t, raw, before, beforeDeps)
 	upgraded := v032Rows(t, raw)
 
-	// a new-kind edge, then the rollback: the exact old rows back, the
-	// new-kind edge gone
+	// The rollback drops the new-kind edge.
 	if _, err := raw.Exec(`INSERT INTO wi_dependencies(blocking_wi_id,blocked_wi_id,kind,created_at)
 		VALUES('wi_v32_wrapped','wi_v32_failed','fixes','2026-12-03T00:00:00Z')`); err != nil {
 		t.Fatalf("a fixes edge after the upgrade: %v", err)
@@ -312,8 +291,8 @@ func TestV032UpgradeRollbackRoundTrip(t *testing.T) {
 				continue
 			}
 			if c == "waiting_on" && id == "wi_v32_ownerwait" {
-				// the documented loss: a needs_owner row's owner wait is
-				// cleared, as the upgrade cannot tell it from its own
+				// The documented loss: the rollback cannot tell this owner wait
+				// from the upgrade's own.
 				if got[c] != nil {
 					t.Errorf("%s.waiting_on after the rollback %v, want cleared", id, got[c])
 				}
@@ -334,15 +313,12 @@ func TestV032UpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal("probe after the rollback answers applied")
 	}
 
-	// the second upgrade gives the first one's rows
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer032, "upgrade.sql"))
 	if again := v032Rows(t, raw); !reflect.DeepEqual(again, upgraded) {
 		t.Fatal("the second upgrade differs from the first")
 	}
 }
 
-// The Go executor (pf aihub migrate's) applies the version as one
-// transaction to the same result and skips it once applied.
 func TestV032GoExecutor(t *testing.T) {
 	dataDir, raw := v032Fixture(t)
 	before, beforeDeps := v032Rows(t, raw), v032Deps(t, raw)
@@ -367,7 +343,6 @@ func TestV032GoExecutor(t *testing.T) {
 	v032CheckUpgraded(t, db, before, beforeDeps)
 }
 
-// A rebuilt table that breaks a foreign key fails the whole transaction.
 func TestV032ForeignKeyCheckFailsTheWindow(t *testing.T) {
 	_, raw := v032Fixture(t)
 	if _, err := raw.Exec(`INSERT INTO wi_dependencies(blocking_wi_id,blocked_wi_id,kind,created_at)

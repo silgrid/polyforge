@@ -1,21 +1,19 @@
 package memory
 
-// title.go: the row title. A memory written without a title gets one
-// derived from its body at create time, so recall listings carry a
-// readable label for every entry. The stored document's frontmatter keeps
-// the title as requested; a derived title lives on the row only.
+// The row title. A memory written without one gets a title derived from its body,
+// so recall listings label every entry. A derived title lives on the row only:
+// the stored document's frontmatter keeps the title as requested.
 
 import (
 	"strings"
 	"unicode/utf8"
 )
 
-// titleMaxRunes bounds a derived title, the trailing "…" included.
+// titleMaxRunes includes the trailing "…".
 const titleMaxRunes = 80
 
-// rowTitle answers the title a memories row carries for a document: the
-// explicit title when it has non-space content (kept verbatim), else the
-// title derived from the body (nil when the body has no usable line).
+// rowTitle answers the explicit title, verbatim, when it has non-space content,
+// else the derived one (nil when the body has no usable line).
 func rowTitle(explicit *string, body string) *string {
 	if explicit != nil && strings.TrimSpace(*explicit) != "" {
 		return explicit
@@ -23,12 +21,8 @@ func rowTitle(explicit *string, body string) *string {
 	return deriveTitle(body)
 }
 
-// deriveTitle answers the body's first non-empty line with its leading
-// markdown markers (heading #, quote >, list - * +, task box, numbered
-// 1. / 1)) stripped, trimmed and cut on a rune boundary to titleMaxRunes
-// ("…" appended when cut). Code-fence delimiters and thematic breaks /
-// setext underlines carry no text and are skipped. nil when no line
-// survives.
+// deriveTitle answers the body's first line with text, its markdown markers
+// stripped, cut to titleMaxRunes.
 func deriveTitle(body string) *string {
 	for _, line := range strings.Split(body, "\n") {
 		t := stripLineMarkers(line)
@@ -44,8 +38,7 @@ func deriveTitle(body string) *string {
 	return nil
 }
 
-// stripLineMarkers trims a line and removes its leading block markers
-// until none is left ("> - # x" → "x").
+// stripLineMarkers removes a line's leading block markers ("> - # x" → "x").
 func stripLineMarkers(line string) string {
 	t := strings.TrimSpace(line)
 	for {
@@ -82,8 +75,7 @@ func stripLineMarkers(line string) string {
 	}
 }
 
-// isRuleLine reports a line made only of one of - * _ = (three or more,
-// spaces allowed): a thematic break or setext underline.
+// isRuleLine reports a thematic break or setext underline.
 func isRuleLine(t string) bool {
 	s := strings.ReplaceAll(t, " ", "")
 	if len(s) < 3 {

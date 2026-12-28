@@ -2,13 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer0316>/upgrade.sql, deploy/sql/<sqlVer0316>/probe.sql, deploy/sql/<sqlVer0316>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/upgrade_v0316_test.go
 
-// upgrade_v0316_test.go — the run notes
-// without a person's conclusion window SQL (deploy/sql, sqlVer0316) on a
-// POPULATED database at the schema
-// before it: the probe's run-once answers, every concluded note handled and
-// backed up, the rebuilt table's shape being the Core DDL's, and the
-// rollback giving every note its state and conclusion back.
-
 import (
 	"database/sql"
 	"strings"
@@ -27,7 +20,7 @@ func v0316Fixture(t *testing.T) *sql.DB {
 	return raw
 }
 
-// v0316Notes answers every note as "id state reason by at basis followup ms wi", in id order; the
+// v0316Notes answers every note as "id state reason by at basis followup ms wi"; the
 // conclusion columns read empty once they are gone.
 func v0316Notes(t *testing.T, db *sql.DB) string {
 	t.Helper()

@@ -2,17 +2,11 @@ package memory
 
 // carries: internal/aihub/memory/store.go, internal/aihub/memory/browse.go, internal/aihub/memory/w107_filter_test.go, docs/design/polyforge-vnext/06-memory-search.md
 
-// w107_filter_test.go: the writer_kind filter also narrows the any-term
-// mode, and no filter keeps every entry, the writerless one included. The
-// keyword and browse filters and the refused value are
-// server/w107_writer_test.go's.
-
 import (
 	"testing"
 )
 
-// w107SeedWriters seeds one memory per writer class plus one without a
-// writer, all sharing one findable token, and answers their ids.
+// w107SeedWriters seeds one memory per writer class and one without a writer.
 func w107SeedWriters(t *testing.T, e *env) (step, session, none string) {
 	t.Helper()
 	mk := func(kind, details string) string {

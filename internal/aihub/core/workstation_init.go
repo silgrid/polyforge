@@ -1,31 +1,9 @@
 package core
 
-// workstation_init.go: the combined
-// identity transaction behind `pf aihub init`. The four facts a boot
-// needs — the daily user, its API key, the local project and the
-// maintainer membership — are one all-or-nothing transaction, because
-// the individual AdminManager methods each commit on their own and an
-// interruption between them would leave a half-initialized hub (a user
-// without a key, a project without its member).
-//
-// The retry semantics: the user is found by
-// its fixed business identity (the email), never duplicated; the key
-// carries a fixed name, and a retry revokes the same-named unrevoked
-// keys before issuing a fresh one — the plaintext only exists once, at
-// issuance, so a retry that lost it simply reissues.
-//
-// The role and the
-// project are the caller's — the subcommand's defaults (the retired dist
-// workstation's) are a writer and the `workstation` project, the host's
-// built-in hub passes an admin and no project at all. The name keeps the
-// retired workstation's history; the in-process `pf first-boot` caller
-// is gone.
-//
-// UserID pins the user's id (the built-in hub's
-// delete builds a new empty store for the same administrator, whom the
-// daemon's Cell is bound to): a created user gets it, a user found by the
-// email with another id — or the id held by another email — is refused
-// aihub-identity-mismatch before anything is written.
+// The identity transaction behind `pf aihub init`. The user, its API key, the
+// local project and the maintainer membership are one transaction because the
+// AdminManager methods each commit on their own: an interruption between them
+// would leave a half-initialized hub.
 
 import (
 	"database/sql"
@@ -36,50 +14,35 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// WorkstationInitRequest is the identity transaction's input. The only
-// callers are the local init entry (internal/aihub) and the tests; every
-// field is a fixed value of the caller's boot (the flags `pf aihub init`
-// is run with).
 type WorkstationInitRequest struct {
-	// Email is the daily user's fixed identity: the find-or-create key.
-	Email string
-	// DisplayName is the created user's display name.
+	// Email is the user's fixed identity: the find-or-create key.
+	Email       string
 	DisplayName string
-	// Role is the created user's role: admin or writer. A user found by
-	// its email keeps the role it has.
+	// Role is admin or writer. A user found by its email keeps its role.
 	Role string
-	// ProjectName is the local project's name (CreateProject's rules);
-	// empty means no project and no membership.
+	// ProjectName empty means no project and no membership.
 	ProjectName string
-	// KeyName is the API key's fixed name: the revoke-and-reissue target.
-	KeyName string
-	// UserID, when set, is the id the user must have (created with it,
-	// or found with it); empty creates a fresh usr_ id.
+	KeyName     string
+	// UserID, when set, is the id the user must have, or the call is refused:
+	// deleting the built-in hub's data makes a new store for the same
+	// administrator, to whose id the host stays bound. Empty makes a fresh id.
 	UserID string
 }
 
-// WorkstationInitResult is what one transaction established.
 type WorkstationInitResult struct {
-	// UserID is the daily user's id (found or created).
-	UserID string
-	// UserCreated says the user was created by this call (false: found).
+	UserID      string
 	UserCreated bool
-	// ProjectID is the project's id (found or created); empty when the
-	// request named no project.
-	ProjectID string
-	// ProjectCreated says the project was created by this call.
+	// ProjectID is empty when the request named no project.
+	ProjectID      string
 	ProjectCreated bool
-	// KeyID is the freshly issued key's id.
-	KeyID string
-	// PlainKey is the issued key's plaintext — it exists exactly here,
-	// once, at issuance; the caller folds it into the machine's config
-	// and never logs or persists it anywhere else.
+	KeyID          string
+	// PlainKey exists only here, once: the caller writes it into the machine's
+	// config and never logs or stores it anywhere else.
 	PlainKey string
 }
 
-// EnsureRole sets an existing user's role found by email. A user absent
-// by that email changes nothing (found=false, err=nil). It never creates
-// users, projects, memberships or keys and issues/revokes no key.
+// EnsureRole sets an existing user's role and creates nothing; an email no user
+// has answers false.
 func (m *AdminManager) EnsureRole(email, role string) (bool, error) {
 	if strings.TrimSpace(email) == "" {
 		return false, Fail(api.ErrCoreBadInput, "", "email required")
@@ -104,17 +67,9 @@ func (m *AdminManager) EnsureRole(email, role string) (bool, error) {
 	return true, nil
 }
 
-// WorkstationInit runs the combined identity transaction:
-// the daily user (found by its fixed email, created as a human of the
-// requested role when absent), the local project when one is named
-// (found by name, created when absent) with the maintainer membership,
-// and one fresh same-named API key — all inside ONE transaction, so an
-// interruption at any point leaves none of them (or, on a retry, the
-// user and project it already wrote, found again — never duplicated).
-//
-// The retry discipline is the ticket's settled Q2: the key's plaintext
-// exists only at issuance, so a retry that lost it revokes the
-// same-named unrevoked keys of the user and issues a fresh one.
+// WorkstationInit finds the user by email and the project by name, so a retry
+// never duplicates them. The key's plaintext exists only at issuance, so a
+// retry that lost it revokes the same-named keys and issues a fresh one.
 func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*WorkstationInitResult, error) {
 	if strings.TrimSpace(req.DisplayName) == "" {
 		return nil, Fail(api.ErrCoreBadInput, "", "display_name required")
@@ -138,10 +93,6 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 	}
 	defer tx.Rollback()
 
-	// the daily user: found by the fixed email, created when absent —
-	// the same INSERT shape CreateUser uses (kind human, the requested
-	// role: the dist workstation's 普通用户 is a writer, the host's
-	// built-in hub's owner an admin).
 	res := &WorkstationInitResult{}
 	if err := tx.QueryRow(`SELECT id FROM users WHERE email=?1`, req.Email).Scan(&res.UserID); err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -169,10 +120,8 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 		return nil, fmt.Errorf("aihub-identity-mismatch: %s is the user %s, not %s — nothing was written", req.Email, res.UserID, req.UserID)
 	}
 
-	// the local project, when one is named: found by name, created when
-	// absent. A same-named project inserted concurrently is adopted by
-	// the re-read below (the unique violation is the CREATE-side race,
-	// never a duplicate).
+	// A same-named project inserted concurrently is adopted by the re-read
+	// below.
 	if req.ProjectName != "" {
 		if err := tx.QueryRow(`SELECT id FROM projects WHERE name=?1`, req.ProjectName).Scan(&res.ProjectID); err != nil {
 			if !errors.Is(err, sql.ErrNoRows) {
@@ -196,14 +145,11 @@ func (m *AdminManager) WorkstationInit(req WorkstationInitRequest) (*Workstation
 			}
 		}
 
-		// the maintainer membership (upsert: a retry keeps exactly one row).
 		if err := upsertMember(tx, res.ProjectID, res.UserID, "maintainer"); err != nil {
 			return nil, err
 		}
 	}
 
-	// the key: revoke the same-named unrevoked keys of the user, then
-	// issue a fresh one (Q2). The plaintext is returned in memory only.
 	if _, err := tx.Exec(`UPDATE api_keys SET revoked_at=?1 WHERE user_id=?2 AND name=?3 AND revoked_at IS NULL`,
 		Now(), res.UserID, req.KeyName); err != nil {
 		return nil, err

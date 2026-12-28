@@ -1,8 +1,5 @@
 package core
 
-// followups_fp_test.go: the follow-up fingerprint's steps, in their order,
-// on the ledger procedure's own examples.
-
 import "testing"
 
 func TestFollowupFingerprint(t *testing.T) {

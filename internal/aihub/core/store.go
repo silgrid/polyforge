@@ -1,11 +1,6 @@
-// Package core is the v1 AIHub persistent layer: SQLite store (single
-// writer, WAL), work-item state machine, claim/generation arbitration with
-// attempt-scoped push credentials, the ready queue and the admin face.
-//
-// Current behavior: docs/design/polyforge-vnext/reference.md §2–§5 (the v1
-// and v0 records it was built from are under docs/design/polyforge-vnext/archive/). The v0
-// revision chain (capsule_revisions / capsule_heads / SYNC-*) is deleted:
-// git IS the revision chain; aihub serves one bare repo per WI.
+// Package core is the AIHub persistent layer: a SQLite store with a single
+// writer (WAL), the work items and their sessions, the ready queue, messaging
+// and administration.
 package core
 
 import (
@@ -20,20 +15,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// DB is the Core database handle. All writes go through one connection
-// (single writer); reads are concurrent under WAL.
+// DB is the Core database handle; all access goes through one connection.
 type DB struct {
 	*sql.DB
 }
 
-// DDL is the Core schema. First boot installs it as-is; Open runs no
-// column migrations (existing databases already carry every column) —
-// an index added later is created on the next Open (IF NOT EXISTS). The
-// one exception is memories.content, added by the memory store's
-// startup content migration (memory/migrate.go), not by Open. Seq is
-// numbered per project: UNIQUE(project_id, seq). Ownership lives ON the
-// work_items row itself (the session model — session_hash/
-// session_fingerprint/clean_pause).
+// DDL is the Core schema. Open installs it as it is and migrates no column: a
+// new column needs a deploy/sql version (memories.content alone is added by
+// memory/migrate.go), while a new index is created by the next Open.
 const DDL = `
 CREATE TABLE IF NOT EXISTS users (
   id           TEXT PRIMARY KEY,
@@ -628,8 +617,8 @@ CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, se
 CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
 `
 
-// mailIndexes are the indexes on columns deploy/sql/v0.3.18 adds: an older
-// store opens without them, and that window creates them.
+// mailIndexes are on columns deploy/sql/v0.3.18 adds: an older store opens
+// without them, and that migration creates them.
 const mailIndexes = `
 CREATE INDEX IF NOT EXISTS idx_conversations_created_by ON conversations(created_by);
 CREATE INDEX IF NOT EXISTS idx_conversations_to_user ON conversations(to_user);
@@ -638,8 +627,6 @@ CREATE INDEX IF NOT EXISTS idx_messages_mail_pending ON messages(seq)
   WHERE from_agent IS NOT NULL AND delivered_at IS NULL AND bounced_at IS NULL;
 `
 
-// Open opens (creating if needed) the Core database at
-// <data_dir>/aihub.db and installs the schema.
 func Open(dataDir string) (*DB, error) {
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("core: create data dir: %w", err)
@@ -650,8 +637,8 @@ func Open(dataDir string) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("core: open: %w", err)
 	}
-	// Single writer: one connection serializes every write; WAL still
-	// serves concurrent external readers on the same file.
+	// One connection serializes every write; WAL still serves concurrent
+	// external readers of the same file.
 	sqlDB.SetMaxOpenConns(1)
 	if _, err := sqlDB.Exec(DDL); err != nil {
 		sqlDB.Close()
@@ -669,10 +656,9 @@ func Open(dataDir string) (*DB, error) {
 	return &DB{DB: sqlDB}, nil
 }
 
-// Now returns the canonical RFC3339 UTC timestamp for all Core columns.
+// Now is the timestamp format of every Core column.
 func Now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
 
-// NewID returns prefix + 12 random alphanumeric characters.
 func NewID(prefix string) (string, error) {
 	var b [12]byte
 	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -686,7 +672,6 @@ func NewID(prefix string) (string, error) {
 	return prefix + string(out), nil
 }
 
-// NewSecret returns n cryptographically random bytes, hex encoded.
 func NewSecret(n int) (string, error) {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {

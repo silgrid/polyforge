@@ -1,10 +1,7 @@
 package core
 
-// messaging_group.go: named group conversations. The creator creates one
-// with its first members, only the creator adds and removes others, any
-// member may leave, and the creator alone deletes it (its messages and
-// member rows with it). Only members write; nobody else, an admin included,
-// reads a group, and a member reads it from its joining on.
+// Named group conversations: nobody but the members, an admin included, reads
+// or writes one.
 
 import (
 	"database/sql"
@@ -15,8 +12,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/secretpat"
 )
 
-// groupInvitees answers the distinct listed user ids other than the
-// caller, in first-listed order, refusing a blank id (CORE-400).
+// groupInvitees answers the distinct listed user ids other than the caller.
 func groupInvitees(callerID string, ids []string) ([]string, error) {
 	seen := map[string]bool{callerID: true}
 	out := []string{}
@@ -32,9 +28,8 @@ func groupInvitees(callerID string, ids []string) ([]string, error) {
 	return out, nil
 }
 
-// groupCreatorTx refuses, inside tx, what memberTx refuses, a direct
-// conversation (CORE-400: a pair's two members and history are fixed)
-// and a member other than the group's creator (AUTH-403).
+// groupCreatorTx refuses all but the group's creator while it is a member; a
+// direct conversation too, as a pair's members and history are fixed.
 func groupCreatorTx(tx *sql.Tx, convID, callerID, action string) error {
 	if err := memberTx(tx, convID, callerID, action); err != nil {
 		return err
@@ -53,9 +48,8 @@ func groupCreatorTx(tx *sql.Tx, convID, callerID, action string) error {
 	return nil
 }
 
-// joinGroupTx adds users to a group with both cursors at the group's
-// newest message: what a new member sees starts after it (joinedAtSQL),
-// with nothing unread.
+// joinGroupTx starts both cursors at the group's newest message: what a new
+// member sees starts after it (joinedAtSQL), with nothing unread.
 func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 	var last int64
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM messages WHERE conversation_id=?1`, convID).Scan(&last); err != nil {
@@ -70,12 +64,8 @@ func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 	return nil
 }
 
-// CreateGroup creates one named group conversation whose members are the
-// caller (its creator) and the listed human users, and answers its row.
-// The name is one trimmed line (blank or a control character: CORE-400;
-// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422). A group needs
-// another member (CORE-400) and holds at most GroupMembersMax (CORE-413); a
-// non-human invitee is CORE-404. Nothing is written on a refusal.
+// CreateGroup creates a group of the caller, its creator, and the listed human
+// users.
 func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
 	if strings.TrimSpace(callerID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "caller required")
@@ -129,14 +119,8 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 	return m.conversationRow(callerID, id)
 }
 
-// AddGroupMembers adds human users to a group and answers its row. Only
-// the group's creator, while still a member, adds: an unknown
-// conversation is CORE-404, a non-member (an admin included) AUTH-403, a
-// direct conversation CORE-400, another member AUTH-403, and only then a
-// listed id that is no human user CORE-404. A listed user already in the
-// group is skipped; a new member sees the messages after its joining
-// (joinGroupTx); the group stays within GroupMembersMax
-// (CORE-413). Nothing is written on a refusal.
+// AddGroupMembers: only the group's creator adds, checked before the listed ids.
+// A listed user already in the group is skipped.
 func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
 	if len(req.Members) == 0 {
 		return nil, Fail(api.ErrCoreBadInput, "", "members is required")
@@ -183,10 +167,8 @@ func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembe
 	return m.conversationRow(callerID, convID)
 }
 
-// RemoveGroupMember takes one member out of a group, as LeaveGroup does for
-// the caller itself; the group's messages stay. Only the group's creator,
-// while still a member, removes: the refusals are AddGroupMembers', and a
-// user who is not in the group is CORE-404.
+// RemoveGroupMember: only the group's creator removes; the member's messages
+// stay.
 func (m *AdminManager) RemoveGroupMember(callerID, convID, userID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -208,12 +190,8 @@ func (m *AdminManager) RemoveGroupMember(callerID, convID, userID string) error 
 	return tx.Commit()
 }
 
-// LeaveGroup removes the caller from a group: its member row (and with it
-// its cursors) goes, so it reads and writes the group no more; the
-// group's messages stay. An unknown conversation is CORE-404, a
-// non-member (an admin included) AUTH-403, a direct conversation
-// CORE-400 (a pair's history cannot be left). The creator may leave too;
-// the group then takes no new members and is deleted by nobody.
+// LeaveGroup removes the caller from a group; its messages stay. The creator
+// may leave too; the group then takes no new members and nobody deletes it.
 func (m *AdminManager) LeaveGroup(callerID, convID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -237,13 +215,8 @@ func (m *AdminManager) LeaveGroup(callerID, convID string) error {
 	return tx.Commit()
 }
 
-// DeleteGroup deletes one group conversation for good — its messages, its
-// member rows (cursors with them), then its row — in one transaction. Only
-// its creator, while still a member, deletes: an unknown conversation is
-// CORE-404, a non-member (an admin included) AUTH-403, a direct
-// conversation CORE-400 (a pair's history is never deleted), another
-// member AUTH-403. Nothing is written on a refusal. The files of its images
-// go once that is committed.
+// DeleteGroup deletes one group conversation for good; only its creator may.
+// The files of its images go once that is committed.
 func (m *AdminManager) DeleteGroup(callerID, convID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -257,9 +230,8 @@ func (m *AdminManager) DeleteGroup(callerID, convID string) error {
 	if err != nil {
 		return err
 	}
-	// One statement takes every message, its image rows with it: a reply_to
-	// never leaves its conversation (Send checks it), so no reference
-	// outlives the delete.
+	// One statement takes every message: a reply_to never leaves its
+	// conversation (Send checks it), so no reference outlives the delete.
 	for _, q := range []string{
 		`DELETE FROM messages WHERE conversation_id=?1`,
 		`DELETE FROM conversation_members WHERE conversation_id=?1`,

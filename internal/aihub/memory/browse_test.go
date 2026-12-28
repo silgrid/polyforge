@@ -2,11 +2,6 @@
 
 package memory
 
-// browse_test.go: the store's browse mode — the past-end cursor, the
-// type/tag/visibility/project filters, the empty-readable-set
-// short-circuit, the total and the order of tied timestamps. Sort orders,
-// page walks and refused cursors are server/memory_browse_test.go's.
-
 import (
 	"strings"
 	"testing"
@@ -14,7 +9,6 @@ import (
 	"github.com/silgrid/polyforge/internal/aihub/core"
 )
 
-// browseAll is the permissive visibility predicate (an unscoped admin).
 func browseAll(*Entry) bool { return true }
 
 func (e *env) browseEntry(t *testing.T, typ, title, content string, tags []string, visibility string) *Entry {
@@ -29,9 +23,7 @@ func (e *env) browseEntry(t *testing.T, typ, title, content string, tags []strin
 	return entry
 }
 
-// A cursor pointing past the last entry (everything after it was redacted)
-// answers an empty page with no cursor. Malformed and wrong-sort cursors are
-// server/memory_browse_test.go's.
+// The cursor points past the last entry: everything after it was redacted.
 func TestBrowseCursorEdgeCases(t *testing.T) {
 	e := newEnv(t)
 	ids := make([]string, 5)
@@ -69,7 +61,6 @@ func TestBrowseFiltersTypeTagsVisibilityAndProjects(t *testing.T) {
 		t.Fatalf("foreign project: %v", err)
 	}
 
-	// type prefix + every-tag AND + the readable-set narrowing.
 	items, _, err := e.store.Browse([]string{alphaID(t, e)}, "", "", "experience.*", "", []string{"a", "b"}, 20, browseAll)
 	if err != nil {
 		t.Fatalf("browse: %v", err)
@@ -78,8 +69,8 @@ func TestBrowseFiltersTypeTagsVisibilityAndProjects(t *testing.T) {
 		t.Fatalf("type+tags browse = %v, want %s and %s (the private one keeps its visibility tier for the predicate)",
 			entryIDs(items), kept.ID, private.ID)
 	}
-	// The visibility predicate (the server layer's memVisible) drops the
-	// private entry for a non-owner non-admin caller.
+	// As the server's memVisible does for a caller who is neither owner nor
+	// admin.
 	visible := func(en *Entry) bool { return en.Visibility != "private" }
 	items, _, err = e.store.Browse([]string{alphaID(t, e)}, "", "", "experience.*", "", []string{"a", "b"}, 20, visible)
 	if err != nil {
@@ -88,12 +79,9 @@ func TestBrowseFiltersTypeTagsVisibilityAndProjects(t *testing.T) {
 	if len(items) != 1 || items[0].ID != kept.ID {
 		t.Fatalf("visibility browse = %v, want %s only", entryIDs(items), kept.ID)
 	}
-	// An exact type match and the * wildcard.
 	if items, _, _ = e.store.Browse(nil, "", "", "*", "", nil, 20, browseAll); len(items) != 5 {
 		t.Fatalf("type=* browse = %d items, want every type (the foreign entry included: nil projects = all)", len(items))
 	}
-	// An unreadable project narrows to nothing: the empty readable set
-	// answers an empty page without a candidate query.
 	items, next, err := e.store.Browse([]string{}, "", "", "", "", nil, 20, browseAll)
 	if err != nil || len(items) != 0 || next != "" {
 		t.Fatalf("empty readable set = %d items cursor %q err %v, want an empty page", len(items), next, err)
@@ -113,8 +101,6 @@ func containsIDs(items []Entry, want ...string) bool {
 	return true
 }
 
-// seedBeta creates project beta and answers its id (foreign-project
-// candidates).
 func seedBeta(t *testing.T, e *env) string {
 	t.Helper()
 	p, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.user)
@@ -133,10 +119,6 @@ func alphaID(t *testing.T, e *env) string {
 	return id
 }
 
-// TestBrowseTotalCountsTheVisibleWalk: the total is the
-// size of the whole walk under the same narrowing as the page — not the
-// page length — and an entry the visibility predicate hides is never
-// counted (no leak through a count).
 func TestBrowseTotalCountsTheVisibleWalk(t *testing.T) {
 	e := newEnv(t)
 	beta := seedBeta(t, e)
@@ -176,13 +158,8 @@ func TestBrowseTotalCountsTheVisibleWalk(t *testing.T) {
 	}
 }
 
-// TestBrowseTiedTimestampsKeepCreationOrder: entries
-// whose sort key is identical — the same instant, the shape a slow
-// machine produces when several creates land in one millisecond — list
-// in a deterministic order, the most recently created first, under both
-// sorts and across a keyset walk whose page boundaries fall inside the
-// tie. Ten tied entries make a pass by luck (ids are random) a
-// one-in-10! event.
+// Several creates of a slow machine can share one instant. With random ids, ten
+// tied entries would pass by luck once in 10!.
 func TestBrowseTiedTimestampsKeepCreationOrder(t *testing.T) {
 	e := newEnv(t)
 	const tied = "2026-11-08T00:00:00.123456789Z"

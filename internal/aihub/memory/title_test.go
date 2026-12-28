@@ -1,8 +1,5 @@
 package memory
 
-// title_test.go: the derived row title — the derivation itself and
-// create filling a blank title while keeping an explicit one.
-
 import (
 	"strings"
 	"testing"

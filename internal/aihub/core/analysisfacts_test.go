@@ -1,10 +1,5 @@
 package core
 
-// analysisfacts_test.go: the two analysis facts (components, foundational)
-// are written by the machine holding the ticket's analysis lease only.
-// Every other attrs write path refuses either key; the ready queue's items
-// view carries them.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -44,7 +39,6 @@ func TestAnalysisFactsKeysRefusedOutsideTheirRoute(t *testing.T) {
 		raw, _ := json.Marshal(value)
 		_, err = env.WIs.WriteAttr(id, attrsReq(key, string(raw), nil), env.UserID, "m1")
 		leaseWantErr(t, err, api.ErrCoreBadInput, ReasonAnalysisFactsReserved)
-		// deleting one is a write of it too
 		_, err = env.WIs.WriteAttr(id, attrsReq(key, "null", nil), env.UserID, "m1")
 		leaseWantErr(t, err, api.ErrCoreBadInput, ReasonAnalysisFactsReserved)
 
@@ -68,18 +62,15 @@ func TestAnalysisFactsOnlyFromTheAnalysisLeaseHolder(t *testing.T) {
 	id := mustCreateExecWI(t, env, "analysed", nil, "")
 	req := factsReq(true, "app:ui", "app:core", "app:ui")
 
-	// no round at all
 	_, err := env.WIs.WriteAnalysisFacts(id, req, env.UserID, "m1")
 	leaseWantErr(t, err, api.ErrCoreConflict, ReasonAnalysisLeaseNotHeld)
 
-	// another machine holds the round
 	if _, err := lm.Acquire(analysisReq("r-m2", "m2", id)); err != nil {
 		t.Fatal(err)
 	}
 	_, err = env.WIs.WriteAnalysisFacts(id, req, env.UserID, "m1")
 	leaseWantErr(t, err, api.ErrCoreConflict, ReasonAnalysisLeaseNotHeld)
 
-	// the holder writes; the list is deduplicated and sorted
 	wi, err := env.WIs.WriteAnalysisFacts(id, req, env.UserID, "m2")
 	if err != nil {
 		t.Fatalf("the holder's write: %v", err)
@@ -101,12 +92,10 @@ func TestAnalysisFactsOnlyFromTheAnalysisLeaseHolder(t *testing.T) {
 		t.Fatalf("no analysis_facts_written event: %+v", events)
 	}
 
-	// the round expired: its machine writes no more
 	clk.Advance(301 * time.Second)
 	_, err = env.WIs.WriteAnalysisFacts(id, factsReq(false), env.UserID, "m2")
 	leaseWantErr(t, err, api.ErrCoreConflict, ReasonAnalysisLeaseNotHeld)
 
-	// a lease on another ticket counts for that ticket only
 	other := mustCreateExecWI(t, env, "other", nil, "")
 	if _, err := lm.Acquire(analysisReq("r-other", "m3", other)); err != nil {
 		t.Fatal(err)
@@ -142,7 +131,6 @@ func TestAnalysisFactsBodyShape(t *testing.T) {
 			leaseWantErr(t, err, api.ErrCoreBadInput, "")
 		}
 	}
-	// 32 distinct after deduplication is within the cap; an empty list is a fact too
 	dup := append(append([]string{}, many[:MaxAnalysisComponents]...), many[0])
 	if _, err := env.WIs.WriteAnalysisFacts(id, factsReq(false, dup...), env.UserID, "m1"); err != nil {
 		t.Fatalf("32 distinct: %v", err)

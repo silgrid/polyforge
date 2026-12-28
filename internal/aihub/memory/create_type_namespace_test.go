@@ -1,29 +1,10 @@
 package memory
 
-// Repro test for the memory type taxonomy drift.
-//
-// A credentialed caller outside step mode (the operator's chat agent via
-// `pf remember`) could store entries with invented
-// top-level types such as `polyforge-learnings` and `code-learnings`;
-// steps are confined to experience.wrap by
-// stepmem.Check. aihub Create accepted them because it validated only that
-// the type is non-empty (store.go Create: `if req.Type == ""`); there was
-// no single type authority.
-//
-// Intended behavior (the fix's contract, encoded here so verification can
-// run it mechanically): Create validates the type's namespace — the kind
-// before the first dot must be one of experience|fact|doc|rule|methodology
-// — and rejects anything else loudly, naming the valid kinds. Valid dotted
-// types keep being accepted.
-
 import (
 	"strings"
 	"testing"
 )
 
-// TestCreateRejectsInventedTypeNamespace: the exact drifted types observed
-// in production must be refused by Create with MEM-400, the rejection
-// naming the rejected type and the valid kinds.
 func TestCreateRejectsInventedTypeNamespace(t *testing.T) {
 	e := newEnv(t)
 
@@ -55,8 +36,6 @@ func TestCreateRejectsInventedTypeNamespace(t *testing.T) {
 	}
 }
 
-// TestCreateAcceptsValidTypeNamespaces: every valid kind namespace, dotted
-// as kind.name, must keep being accepted and stored verbatim.
 func TestCreateAcceptsValidTypeNamespaces(t *testing.T) {
 	e := newEnv(t)
 

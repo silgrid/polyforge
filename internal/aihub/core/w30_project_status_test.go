@@ -1,14 +1,5 @@
 package core
 
-// w30_project_status_test.go — project deactivation
-// core: AdminManager.DeactivateProject / RestoreProject. The refusal
-// (CORE-409 NON_TERMINAL_WORK_ITEMS listing EVERY blocking slug, the
-// same rule the hard delete keeps), the state machine (deactivate →
-// deactivated, restore → active, the idempotence conflicts
-// ALREADY_DEACTIVATED / NOT_DEACTIVATED), and the no-data-loss contract:
-// no work item, no project row and no membership is deleted or rewritten
-// at any step (AC3, AC5).
-
 import (
 	"encoding/json"
 	"errors"
@@ -19,8 +10,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// w30StatusEnv is one deactivation fixture: the admin user, project
-// alpha (the keeper sibling of every fixture's) and the target "w30".
 func w30StatusEnv(t *testing.T) *testEnv {
 	t.Helper()
 	env := newEnv(t)
@@ -30,8 +19,6 @@ func w30StatusEnv(t *testing.T) *testEnv {
 	return env
 }
 
-// w30Reason decodes a typed error's extra into its reason and, when
-// present, its work_items list.
 func w30Reason(t *testing.T, err error) (string, []string) {
 	t.Helper()
 	var ae *api.Error
@@ -50,9 +37,8 @@ func w30Reason(t *testing.T, err error) (string, []string) {
 	return extra.Reason, extra.WorkItems
 }
 
-// w30Terminal drives one bundled execution ticket of project w30
-// through the real doors to the given TERMINAL status (claim, then
-// session-end with that verdict).
+// w30Terminal drives a ticket of project w30 to a TERMINAL status through the
+// real doors.
 func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	t.Helper()
 	id := execWI(t, env, "w30", goal)
@@ -69,11 +55,6 @@ func w30Terminal(t *testing.T, env *testEnv, goal, status string) {
 	}
 }
 
-// TestProjectDeactivateNonTerminal: queued, running, paused and
-// blocked work items — bundled and bundle-less alike — each block the
-// deactivation with CORE-409 listing EVERY offending slug (detail and
-// the typed extra's work_items), and nothing is deleted or rewritten:
-// every work item row stays, the project stays active.
 func TestProjectDeactivateNonTerminal(t *testing.T) {
 	env := w30StatusEnv(t)
 	execWI(t, env, "w30", "queued bundled ticket")
@@ -124,12 +105,6 @@ func TestProjectDeactivateNonTerminal(t *testing.T) {
 	}
 }
 
-// TestProjectDeactivateRestore: with every work item terminal the
-// deactivation succeeds and deletes NOTHING (AC3's second half); the
-// state machine answers deactivated, the repeated deactivation and the
-// restore of an active project are typed conflicts, restore returns to
-// active, and the deactivate → restore → deactivate → restore round
-// trip keeps the data intact throughout (AC5).
 func TestProjectDeactivateRestore(t *testing.T) {
 	env := w30StatusEnv(t)
 	w30Terminal(t, env, "wrapped ticket", api.StatusDone)
@@ -161,7 +136,6 @@ func TestProjectDeactivateRestore(t *testing.T) {
 		t.Fatalf("GetProject after deactivate: status %q (%v), want deactivated", got.Status, err)
 	}
 
-	// The idempotence conflicts, typed on both doors.
 	_, err = env.Admin.DeactivateProject("w30")
 	if !IsCode(err, api.ErrCoreConflict) {
 		t.Fatalf("re-deactivate: %v, want CORE-409", err)
@@ -184,7 +158,6 @@ func TestProjectDeactivateRestore(t *testing.T) {
 	if p.Status != api.ProjectStatusActive {
 		t.Fatalf("restore w30 answered status %q, want active", p.Status)
 	}
-	// The full round trip once more, data intact at every step.
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
 		t.Fatalf("re-deactivate after restore: %v", err)
 	}

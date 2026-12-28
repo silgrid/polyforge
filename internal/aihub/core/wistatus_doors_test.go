@@ -2,14 +2,6 @@ package core
 
 // carries: internal/aihub/core/wistatus.go, internal/aihub/core/workitem.go, internal/aihub/core/session.go, internal/aihub/core/attrs.go, internal/aihub/core/queue.go, internal/aihub/core/owner.go
 
-// wistatus_doors_test.go — each door's own rules on top of the table
-// (wistatus_test.go): the preparation door's compare-and-set and
-// waiting_on, the session end's wrapping and done, the operator pause
-// that never wraps up, force-end from wrapping, resume-parked's two
-// exits, the cancel and wrap sets, the create's status and source, the
-// create-time relations, the new dependency kinds that hold nothing back,
-// the current step mark and the list's status and source filters.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -69,7 +61,6 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusReady); wi.WaitingOn != nil {
 		t.Fatalf("leaving needs_owner clears the owner wait: %v", *wi.WaitingOn)
 	}
-	// a dependency wait the owner set stays across a move
 	if _, err := env.WIs.Patch(id, map[string]json.RawMessage{"waiting_on": json.RawMessage(`"dependency:x#1"`)}, env.UserID); err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +70,6 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusDraft); wi.WaitingOn == nil || *wi.WaitingOn != "dependency:x#1" {
 		t.Fatalf("a dependency wait must survive: %v", wi.WaitingOn)
 	}
-	// the PATCH field moves the status in the content write's transaction
 	wi, err := env.WIs.Patch(id, map[string]json.RawMessage{
 		"content":    json.RawMessage(`"## 分析\nx"`),
 		"transition": json.RawMessage(`{"from":"draft","to":"needs_owner"}`),
@@ -95,8 +85,7 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusNeedsOwner); *wi.Content == "lost" {
 		t.Fatal("a refused move wrote the content")
 	}
-	// one confirm binds the lane, writes the body and leaves needs_owner in
-	// one transaction (the unbound ticket above is needs_owner)
+	// the unbound ticket above is needs_owner
 	wi, err = env.WIs.Patch(id, map[string]json.RawMessage{
 		"bundle_name": json.RawMessage(`"develop"`),
 		"content":     json.RawMessage(`"## 分析\nconfirmed"`),
@@ -105,7 +94,6 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if err != nil || wi.Status != api.StatusReady || wi.BundleName == nil || *wi.BundleName != "develop" || *wi.Content != "## 分析\nconfirmed" {
 		t.Fatalf("bind, write and move in one PATCH: %v %+v", err, wi)
 	}
-	// a stale move takes the binding and the body down with it
 	_, err = env.WIs.Patch(id, map[string]json.RawMessage{
 		"bundle_name": json.RawMessage(`"epic"`),
 		"content":     json.RawMessage(`"lost"`),
@@ -115,7 +103,6 @@ func TestTransitionDoorCompareAndSetAndWaitingOn(t *testing.T) {
 	if wi := mustStatus(t, env, id, api.StatusReady); *wi.BundleName != "develop" || *wi.Content == "lost" {
 		t.Fatalf("a refused move bound or wrote: %+v", wi)
 	}
-	// a held work item takes no preparation move
 	run := mustCreateExecWI(t, env, "held", nil, "")
 	m := NewSessionManager(env.DB)
 	mustSessionClaim(t, m, env, run, strings.Repeat("a1", 16))
@@ -220,7 +207,6 @@ func TestForceEndFromWrappingAndTheStepMark(t *testing.T) {
 	if p["from"] != api.StatusWrapping || p["to"] != api.StatusReady {
 		t.Fatalf("session_superseded %v", p)
 	}
-	// a session end clears the mark too
 	secret2 := strings.Repeat("d4", 16)
 	mustSessionClaim(t, m, env, id, secret2)
 	if err := mark("m1", good); err != nil {
@@ -238,9 +224,6 @@ func TestForceEndFromWrappingAndTheStepMark(t *testing.T) {
 	}
 }
 
-// The step history is replayed from the attrs_written events alone: each
-// mark carries the step it starts and, optionally, how the one before it
-// ended; the event copies the mark's value (and no other key's).
 func TestStepMarkCarriesTheLastStepAndItsEventTheValue(t *testing.T) {
 	env, m := sessionEnv(t)
 	secret := strings.Repeat("d5", 16)
@@ -403,7 +386,7 @@ func TestCreateStatusAndSource(t *testing.T) {
 	if err != nil || wi.Status != api.StatusReady || wi.Source != api.SourceButler {
 		t.Fatalf("the butler filing ready: %v %+v", err, wi)
 	}
-	// schedules are gone: a create naming one is refused, an older row keeps it
+	// an older row may still carry a schedule source
 	for _, bad := range []string{"robot", "schedule:", "schedule:integrate", "schedule:Bad", "AI", "Butler"} {
 		if _, err := create("", bad, nil); !IsCode(err, api.ErrCoreBadInput) {
 			t.Fatalf("source %q: %v", bad, err)
@@ -457,8 +440,6 @@ func TestCreateRelationsAndKindsThatHoldNothingBack(t *testing.T) {
 	if kinds[culprit] != api.KindFixes || kinds[original] != api.KindFollowsUp || len(deps.BlockedBy) != 2 {
 		t.Fatalf("relations written %+v", deps.BlockedBy)
 	}
-	// neither kind holds the new work item back: no waiting_for, in the
-	// ready queue, claimable
 	if fix.WaitingFor != nil {
 		t.Fatalf("waiting_for %v", fix.WaitingFor)
 	}
@@ -474,18 +455,14 @@ func TestCreateRelationsAndKindsThatHoldNothingBack(t *testing.T) {
 		t.Fatal("a fixes/follows_up edge took the work item out of the ready queue")
 	}
 	mustSessionClaim(t, m, env, fix.ID, strings.Repeat("a7", 16))
-	// a blocks relation does hold it back, like after
 	waiter, err := fileWI(env, CreateRequest{Project: "alpha", Goal: "waits", Reporter: env.UserID,
 		BundleName: strPtrTest("develop"), Relations: []Relation{{Kind: api.KindBlocks, From: culprit}}})
 	if err != nil || len(waiter.WaitingFor) != 1 {
 		t.Fatalf("a blocks relation: %v %+v", err, waiter)
 	}
-	// AddDependency takes the new kinds, any status on the other side, no
-	// cycle check
 	if err := env.WIs.AddDependency(fix.ID, culprit, api.KindFollowsUp); err != nil {
 		t.Fatalf("a follows_up edge back: %v", err)
 	}
-	// refusals: a bad kind, another project, an unknown work item
 	if _, err := env.WIs.Create(CreateRequest{Project: "alpha", Goal: "g", Reporter: env.UserID,
 		Relations: []Relation{{Kind: "causes", From: culprit}}}); !IsCode(err, api.ErrCoreBadInput) {
 		t.Fatalf("a bad relation kind: %v", err)

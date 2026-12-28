@@ -1,13 +1,5 @@
 package core
 
-// §4.6 repo-inventory tests: the inventory freezes at create into
-// work_items.repo_inventory as project repo NAMES only; every refusal is
-// typed and persists nothing (a url, a subdir, a base, an unknown key, a
-// name outside the project, a duplicate); the claim resolves the URLs
-// from the project at claim time and serves only the declared repos
-// (re-claim included); a WI without an inventory keeps getting every
-// project repo.
-
 import (
 	"encoding/json"
 	"strings"
@@ -16,7 +8,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// names is a create-body inventory of name-only entries.
 func names(ns ...string) RepoInventoryInput {
 	in := RepoInventoryInput{}
 	for _, n := range ns {
@@ -25,7 +16,6 @@ func names(ns ...string) RepoInventoryInput {
 	return in
 }
 
-// entry is one raw create-body inventory entry.
 func entry(t *testing.T, kv map[string]any) map[string]json.RawMessage {
 	t.Helper()
 	out := map[string]json.RawMessage{}
@@ -39,7 +29,6 @@ func entry(t *testing.T, kv map[string]any) map[string]json.RawMessage {
 	return out
 }
 
-// invCreate is an execution-ticket create request on project bravo.
 func invCreate(env *testEnv, in RepoInventoryInput) CreateRequest {
 	return CreateRequest{
 		Project: "bravo", Goal: "repo-backed wi", Reporter: env.UserID,
@@ -47,7 +36,6 @@ func invCreate(env *testEnv, in RepoInventoryInput) CreateRequest {
 	}
 }
 
-// reposProject creates project bravo with three repos.
 func reposProject(t *testing.T, env *testEnv) {
 	t.Helper()
 	if _, err := env.Admin.CreateProject(CreateProjectRequest{
@@ -62,7 +50,6 @@ func reposProject(t *testing.T, env *testEnv) {
 	}
 }
 
-// wantTypedRefusal asserts the typed envelope and that nothing persisted.
 func wantTypedRefusal(t *testing.T, env *testEnv, err error, code, reason, nameSub string) {
 	t.Helper()
 	if err == nil {
@@ -86,8 +73,6 @@ func wantTypedRefusal(t *testing.T, env *testEnv, err error, code, reason, nameS
 	}
 }
 
-// TestWIRepoInventoryRefusals: everything but a unique project repo
-// name is refused, typed, with nothing persisted.
 func TestWIRepoInventoryRefusals(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
@@ -97,7 +82,7 @@ func TestWIRepoInventoryRefusals(t *testing.T) {
 		reason string
 		sub    string
 	}{
-		// a client url is never cloned — not even the project's own one
+		// never cloned, not even the project's own url
 		{"url", RepoInventoryInput{entry(t, map[string]any{"name": "app", "url": "file:///etc"})}, "INVENTORY_URL_NOT_ALLOWED", "app"},
 		{"url-same-as-project", RepoInventoryInput{entry(t, map[string]any{"name": "app", "url": "file:///srv/app.git"})}, "INVENTORY_URL_NOT_ALLOWED", "app"},
 		{"subdir", RepoInventoryInput{entry(t, map[string]any{"name": "app", "subdir": "x"})}, "INVENTORY_SUBDIR_UNSUPPORTED", "app"},
@@ -137,7 +122,6 @@ func TestWIRepoInventoryWellFormedCreatePersistsAndServes(t *testing.T) {
 	if !strings.Contains(string(raw), `"repo_inventory":`+stored) {
 		t.Fatalf("view JSON must carry the frozen inventory, got %s", raw)
 	}
-	// A WI without an inventory stores NULL and omits the key.
 	plain := mustCreateWI(t, env, "no inventory", nil, "")
 	var col *string
 	if err := env.DB.QueryRow(`SELECT repo_inventory FROM work_items WHERE id=?1`, plain).Scan(&col); err != nil || col != nil {
@@ -152,10 +136,6 @@ func TestWIRepoInventoryWellFormedCreatePersistsAndServes(t *testing.T) {
 	}
 }
 
-// TestClaimServesDeclaredInventoryOnly: the claim answers exactly the
-// declared repos with the project's CURRENT url — on the first claim and
-// on the re-claim after a blocked→resume — while a WI without an
-// inventory gets every project repo.
 func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
@@ -182,7 +162,6 @@ func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 	if _, err := env.WIs.ResumeParked(wi.ID, env.UserID, api.ResumeParkedRequest{To: api.StatusReady}); err != nil {
 		t.Fatalf("resume: %v", err)
 	}
-	// the project moves lib: the re-claim follows the project record
 	if _, err := env.DB.Exec(`UPDATE projects SET repos=?1 WHERE name='bravo'`,
 		`[{"name":"lib","url":"file:///srv/lib-moved.git"},{"name":"app","url":"file:///srv/app.git"}]`); err != nil {
 		t.Fatal(err)
@@ -207,8 +186,6 @@ func TestClaimServesDeclaredInventoryOnly(t *testing.T) {
 	}
 }
 
-// TestClaimRefusesInventoryRepoGone: a declared repo the project no
-// longer has refuses the claim typed, and the WI stays queued.
 func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)
@@ -229,10 +206,6 @@ func TestClaimRefusesInventoryRepoGone(t *testing.T) {
 	}
 }
 
-// TestReadyQueueSkipsInventoryRepoGone: a queued WI whose inventory
-// names a repo the project does not have leaves the executable segment
-// (its claim would only be refused INVENTORY_REPO_GONE) and comes back
-// when the repo is restored; a WI without an inventory is unaffected.
 func TestReadyQueueSkipsInventoryRepoGone(t *testing.T) {
 	env := newEnv(t)
 	reposProject(t, env)

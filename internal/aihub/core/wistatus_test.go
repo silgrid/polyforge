@@ -38,8 +38,6 @@ func loadWIStatusTable(t *testing.T) wiStatusTable {
 	return tab
 }
 
-// The api's statuses, their order and the held and terminal sets are the
-// table's.
 func TestWIStatusValuesMatchTheTable(t *testing.T) {
 	tab := loadWIStatusTable(t)
 	if len(tab.Statuses) != len(api.Statuses) {
@@ -66,8 +64,6 @@ func TestWIStatusValuesMatchTheTable(t *testing.T) {
 	}
 }
 
-// Every pair of statuses (and every create) under every door: legal
-// exactly when the table lists it for that door, else ILLEGAL_TRANSITION.
 func TestWIStatusTransitionsMatchTheTable(t *testing.T) {
 	tab := loadWIStatusTable(t)
 	want := map[statusPair]string{}

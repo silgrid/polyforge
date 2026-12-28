@@ -1,14 +1,7 @@
 package core
 
-// w30_create_gate_test.go — the
-// create door's deactivation gate must hold INSIDE WIManager.Create's own
-// transaction, not only in the server handler's pre-check. A deactivation
-// transaction that commits between the handler's check and the create
-// transaction would otherwise leave a queued work item in a deactivated
-// project — unreachable by claim and by cancel, stranded until the project
-// is restored — breaking the invariant a deactivated project holds
-// terminal work items only. The repo's own convention for such invariants
-// is the in-transaction check (OPEN_ON_BUNDLE checks the same way).
+// The server handler checks too, but a deactivation can commit between that
+// check and the create's transaction.
 
 import (
 	"encoding/json"
@@ -18,10 +11,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestCreateRefusesDeactivatedProject: WIManager.Create itself refuses a
-// deactivated project from inside its transaction, with the same typed
-// PROJECT_DEACTIVATED answer the server face gives — no queued row is ever
-// inserted, and the check needs no server handler to hold.
 func TestCreateRefusesDeactivatedProject(t *testing.T) {
 	env := w30StatusEnv(t)
 	if _, err := env.Admin.DeactivateProject("w30"); err != nil {
@@ -49,8 +38,6 @@ func TestCreateRefusesDeactivatedProject(t *testing.T) {
 			t.Fatal("the refused create left a work item behind")
 		}
 	}
-	// The sibling project stays untouched: the gate answers the addressed
-	// project alone.
 	if id, err := env.WIs.Create(CreateRequest{
 		Project: "alpha", Goal: "w30 create gate sibling", Reporter: env.UserID,
 	}); err != nil || id == nil || id.ID == "" {

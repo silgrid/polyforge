@@ -1,12 +1,5 @@
 package memory
 
-// freshness_test.go: freshness-weighted search ordering under a pinned
-// clock — the fresher of two equal matches first (both match modes and
-// the short-token scan), the non-decaying kinds (rule.*, doc.design,
-// doc.decision), a much better old match staying ahead of a weak fresh
-// one, the weight's edge cases (unparseable / future updated_at) and
-// ftsPage's page matching a full sort of every match.
-
 import (
 	"fmt"
 	"math"
@@ -20,10 +13,8 @@ import (
 
 var freshNow = time.Date(2026, 10, 16, 12, 0, 0, 0, time.UTC)
 
-// pinClock fixes the search clock.
 func pinClock(e *env) { e.store.now = func() time.Time { return freshNow } }
 
-// age sets an entry's updated_at to days before freshNow.
 func age(t *testing.T, e *env, id string, days int) {
 	t.Helper()
 	ts := freshNow.Add(-time.Duration(days) * 24 * time.Hour).Format(time.RFC3339Nano)
@@ -45,8 +36,7 @@ func TestSearchFresherWinsEqualMatch(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
 	const body = "quokka retry ladder 重试 lesson"
-	// The stale one is created last so insertion order cannot explain
-	// the answer.
+	// The stale one is created last so insertion order cannot explain the answer.
 	fresh := e.create(t, body)
 	stale := e.create(t, body)
 	age(t, e, fresh.ID, 2)
@@ -115,8 +105,8 @@ func TestSearchMuchBetterOldMatchBeatsWeakFresh(t *testing.T) {
 func TestSearchFresherWinsNearTie(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
-	// Filler keeps the term rare: bm25's idf clamps to ~0 for a term in
-	// most of the corpus, which would make every match a tie.
+	// Filler keeps the term rare: bm25's idf clamps to ~0 for a term in most of
+	// the corpus, which would make every match a tie.
 	for i := 0; i < 6; i++ {
 		e.create(t, "unrelated filler about other topics")
 	}
@@ -205,9 +195,6 @@ func TestFreshnessWeight(t *testing.T) {
 	}
 }
 
-// TestSearchUnparseableAndFutureUpdatedAt: through the search, an
-// unparseable updated_at ranks as fully stale and a future one as fresh
-// (never above a fresh entry's weight).
 func TestSearchUnparseableAndFutureUpdatedAt(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)
@@ -226,23 +213,20 @@ func TestSearchUnparseableAndFutureUpdatedAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// future and now tie at w = 1 (updated_at DESC puts future first);
-	// the year-old entry keeps a little weight; garbage has none.
+	// future and now tie at w = 1, and updated_at DESC puts future first.
 	want := []string{future.ID, now.ID, old.ID, bad.ID}
 	if got := entryIDs(hits); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order %v, want %v", got, want)
 	}
 }
 
-// refCand is one brute-force reference candidate.
 type refCand struct {
 	id      string
 	score   float64
 	updated time.Time
 }
 
-// refSort is the documented order, written independently of
-// sortScored: score ascending, then updated_at DESC as instants, then id.
+// refSort is the documented order, written independently of sortScored.
 func refSort(c []refCand) {
 	sort.Slice(c, func(i, j int) bool {
 		a, b := c[i], c[j]
@@ -256,8 +240,7 @@ func refSort(c []refCand) {
 	})
 }
 
-// refOrder ranks every active match of the given projects (nil = all)
-// by brute force: every rank read, every score computed, one full sort.
+// refOrder ranks every active match of projects (nil = all) by brute force.
 func refOrder(t *testing.T, db *core.DB, match string, projects []string, now time.Time, keep func(id string) bool) []refCand {
 	t.Helper()
 	clause, pargs := sqlProjectSet(projects, 2)
@@ -287,10 +270,6 @@ func refOrder(t *testing.T, db *core.DB, match string, projects []string, now ti
 	return ref
 }
 
-// TestFTSPageExactOrder: ftsPage's page equals a full
-// sort of every match by the documented score, on every page — with a
-// project filter, inactive rows still carrying an FTS row, exact score
-// ties and mixed whole-second / fractional timestamps.
 func TestFTSPageExactOrder(t *testing.T) {
 	s, anyMatch := benchCorpus(t, 400)
 	now := time.Now().UTC()
@@ -317,10 +296,9 @@ func TestFTSPageExactOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Exact score ties: identical bodies of a non-decaying type, so
-	// score is equal and only updated_at / id order them — including two
-	// stamps in the same second, whole vs fractional (string order would
-	// put the whole-second one first; as instants it is older).
+	// Identical bodies of a non-decaying type: only updated_at and id order
+	// them. Two stamps share a second, whole and fractional: as strings the
+	// whole one sorts first, as instants it is older.
 	tieStamps := []string{"2026-01-01T00:00:05Z", "2026-01-01T00:00:05.123Z", "2026-01-01T00:00:05.123Z", "2025-06-01T00:00:00Z"}
 	for i, ts := range tieStamps {
 		id := fmt.Sprintf("mem_tie%02d", i)
@@ -353,8 +331,7 @@ func TestFTSPageExactOrder(t *testing.T) {
 				}
 			}
 		}
-		// The tie group, as instants: the two fractional stamps (id
-		// order between them) ahead of the whole second, then the older.
+		// As instants: the two fractional stamps, the whole second, the older one.
 		got, err := s.ftsPage(match, []string{alpha}, now, 1000, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -373,9 +350,6 @@ func TestFTSPageExactOrder(t *testing.T) {
 	}
 }
 
-// TestSearchModeExactOrder: the full search path (collect, entry loads,
-// type / tag / project filters, limit) answers the brute-force order in
-// both match modes, over real entries with redacted ones among them.
 func TestSearchModeExactOrder(t *testing.T) {
 	e := newEnv(t)
 	pinClock(e)

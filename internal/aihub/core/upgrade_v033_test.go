@@ -2,15 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer033>/upgrade.sql, deploy/sql/<sqlVer033>/probe.sql, deploy/sql/<sqlVer033>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/alerts.go, internal/aihub/core/upgrade_v033_test.go
 
-// upgrade_v033_test.go — the alert records
-// and settings window SQL (deploy/sql, sqlVer033) on a POPULATED database
-// at the schema
-// before it. Pinned: the probe's run-once answers; that the upgrade is
-// purely additive (every work item row survives); that its shape is the
-// Core DDL's; the rollback→upgrade round trip; and that a binary carrying
-// the version that opened the store first (its DDL creates the tables)
-// leaves the window nothing to apply.
-
 import (
 	"database/sql"
 	"strings"
@@ -27,7 +18,6 @@ func v033Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v033Fixture answers a populated database at the schema before the window.
 func v033Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -40,8 +30,6 @@ func v033Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v033Schema answers the alert tables' and index's statements, whitespace
-// collapsed.
 func v033Schema(t *testing.T, db *sql.DB) string {
 	t.Helper()
 	rows, err := db.Query(`SELECT name, sql FROM sqlite_master

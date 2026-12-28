@@ -1,17 +1,10 @@
 package core
 
-// Regression tests for the audit item B1:
-// a revoked API key records the revocation time in revoked_at.
-
 import (
 	"testing"
 	"time"
 )
 
-// B1: RevokeAPIKey must write the revocation TIME into revoked_at.
-// Before the fix RevokeAPIKey bound keyID to BOTH placeholders of
-// `UPDATE api_keys SET revoked_at=? WHERE id=?1`, so revoked_at held
-// the key id instead of a timestamp.
 func TestReproB1RevokedAtIsTimestamp(t *testing.T) {
 	env := newEnv(t)
 
@@ -20,7 +13,6 @@ func TestReproB1RevokedAtIsTimestamp(t *testing.T) {
 		t.Fatalf("create key: %v", err)
 	}
 
-	// Precondition: revocation succeeds at the API level.
 	if err := env.Admin.RevokeAPIKey(issued.Token.ID); err != nil {
 		t.Fatalf("revoke: %v", err)
 	}

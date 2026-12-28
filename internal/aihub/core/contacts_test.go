@@ -7,10 +7,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestListProjectMemberContactsScope: the member face returns exactly the
-// project's human members other than the caller, ordered by display name,
-// as id + display name; machine members, the caller and non-members never
-// appear, and an empty display name is kept for the client's placeholder.
 func TestListProjectMemberContactsScope(t *testing.T) {
 	env := newEnv(t)
 	zed, err := env.Admin.CreateUser("Zed", "zed@example.com", "writer", "human")
@@ -37,7 +33,6 @@ func TestListProjectMemberContactsScope(t *testing.T) {
 			t.Fatalf("add %s: %v", id, err)
 		}
 	}
-	// UserIDB ("second") is not a member of alpha and must not appear.
 
 	got, err := env.Admin.ListProjectMemberContacts(env.Project, env.UserID, false)
 	if err != nil {
@@ -52,7 +47,6 @@ func TestListProjectMemberContactsScope(t *testing.T) {
 		t.Fatalf("contacts = %+v, want %+v", got, want)
 	}
 
-	// A global admin that is not a member sees every human member.
 	got, err = env.Admin.ListProjectMemberContacts(env.Project, env.UserIDB, false)
 	if err != nil {
 		t.Fatal(err)
@@ -66,8 +60,6 @@ func TestListProjectMemberContactsScope(t *testing.T) {
 		}
 	}
 
-	// The explicit include-caller read keeps the caller's own row; the
-	// machine member is still absent.
 	got, err = env.Admin.ListProjectMemberContacts(env.Project, env.UserID, true)
 	if err != nil {
 		t.Fatal(err)
@@ -87,8 +79,6 @@ func TestListProjectMemberContactsScope(t *testing.T) {
 	}
 }
 
-// TestListProjectMemberContactsEmpty: a project whose only member is the
-// caller answers an empty, non-nil list.
 func TestListProjectMemberContactsEmpty(t *testing.T) {
 	env := newEnv(t)
 	if err := env.Admin.AddMember(env.Project, env.UserID, "writer"); err != nil {

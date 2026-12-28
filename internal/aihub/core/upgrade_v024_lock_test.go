@@ -2,28 +2,15 @@ package core
 
 // carries: deploy/sql/<w174SQLVer>/upgrade.sql, deploy/sql/<w174SQLVer>/probe.sql, deploy/sql/<w174SQLVer>/rollback.sql, internal/aihub/core/upgrade_v024_lock_test.go, docs/upgrade.md
 
-// upgrade_v024_lock_test.go: the window's second half — the
-// generic lease base's lock schema. The window SQL
-// must cover five shapes: a new database (already applied), a pre-window
-// database (flat split keys, no lock tables), a database that already
-// ran the window's first half
-// (split migrated, no lock tables — the probe must
-// answer apply, the case the first half's probe missed), a repeated run
-// (idempotent), and the rollback (lock tables gone, split restored, a
-// retry applies again). The probe is the run-once guard, so every shape
-// is judged by its FINAL statement's scalar.
-
 import (
 	"database/sql"
 	"reflect"
 	"testing"
 )
 
-// w247LeaseTables are the window's lock tables (the probe counts them).
+// w247LeaseTables are counted by the probe.
 var w247LeaseTables = []string{"leases", "lease_waiters", "repo_aliases"}
 
-// w247DropLeaseTables removes the lock tables: the pre-window shape a
-// database written before this change carries.
 func w247DropLeaseTables(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, table := range w247LeaseTables {
@@ -33,7 +20,6 @@ func w247DropLeaseTables(t *testing.T, db *sql.DB) {
 	}
 }
 
-// w247RequireTables asserts every lock table exists.
 func w247RequireTables(t *testing.T, db *sql.DB) {
 	t.Helper()
 	for _, table := range w247LeaseTables {
@@ -56,8 +42,6 @@ func TestLeaseMigrationV024(t *testing.T) {
 		env, raw, _ := w174Fixture(t)
 		id := w174Age(t, env, raw, "old split", `{"split.origin":"O1","split.unit":"ui","team":"x"}`)
 		w247DropLeaseTables(t, raw)
-		// The probe counts both halves: one row still carries a flat split
-		// key and the three lock tables are missing.
 		if v := w174ProbeValue(t, raw); v != 4 {
 			t.Fatalf("probe on the v0.2.3 shape = %d, want 4 (1 flat row + 3 missing tables)", v)
 		}
@@ -75,8 +59,6 @@ func TestLeaseMigrationV024(t *testing.T) {
 		if got := w174JSON(t, raw, id); !reflect.DeepEqual(got, want) {
 			t.Fatalf("split migration = %v, want %v", got, want)
 		}
-		// The lock schema is one holder per (kind, key): the primary key
-		// refuses a second row.
 		insert := `INSERT INTO leases(kind,key,request_id,machine_id,work_item,operator_id,token_hash,acquired_at_ns,expires_at_ns)
 			VALUES ('landing',?1,?2,'m','alpha#1','u','h',0,1)`
 		if _, err := raw.Exec(insert, "k", "r1"); err != nil {
@@ -93,9 +75,8 @@ func TestLeaseMigrationV024(t *testing.T) {
 		if err := w174ApplyTx(t, raw, loadSQLFileOf(t, w174SQLVer, "upgrade.sql")); err != nil {
 			t.Fatalf("old v0.2.4 upgrade: %v", err)
 		}
-		// The window's first half ran the split migration and never created
-		// the lock
-		// schema: the state that half's probe answered 0 on.
+		// A store that ran an earlier form of this version, the split migration
+		// without the lock schema: the probe must still answer apply.
 		w247DropLeaseTables(t, raw)
 		pre := w174Attrs(t, raw, id)
 		if v := w174ProbeValue(t, raw); v != 3 {
@@ -156,7 +137,6 @@ func TestLeaseMigrationV024(t *testing.T) {
 		if v := w174ProbeValue(t, raw); v != 4 {
 			t.Fatalf("probe after the rollback = %d, want 4 (the pre-window shape is back)", v)
 		}
-		// A retry applies the whole window again.
 		if err := w174ApplyTx(t, raw, loadSQLFileOf(t, w174SQLVer, "upgrade.sql")); err != nil {
 			t.Fatalf("upgrade after the rollback: %v", err)
 		}

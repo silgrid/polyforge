@@ -2,14 +2,6 @@ package core
 
 // carries: deploy/sql/<sqlVer034>/upgrade.sql, deploy/sql/<sqlVer034>/probe.sql, deploy/sql/<sqlVer034>/rollback.sql, internal/aihub/core/store.go, internal/aihub/core/notes.go, internal/aihub/core/upgrade_v034_test.go
 
-// upgrade_v034_test.go — the run notes window SQL (deploy/sql, sqlVer034)
-// on a POPULATED database at the schema
-// before it. Pinned: the probe's run-once answers; that the upgrade is
-// purely additive (every work item row survives); that its shape is the
-// Core DDL's; the rollback→upgrade round trip; and that a binary carrying
-// the version that opened the store first (its DDL creates the tables)
-// leaves the window nothing to apply.
-
 import (
 	"database/sql"
 	"strings"
@@ -26,7 +18,6 @@ func v034Probe(t *testing.T, db *sql.DB) int {
 	return v
 }
 
-// v034Fixture answers a populated database at the schema before the window.
 func v034Fixture(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	dataDir, raw := oldSchemaDB(t, true)
@@ -60,8 +51,7 @@ func TestV034ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fresh.Close()
-	// the later notes window rebuilds the table; the Core DDL is the shape
-	// after both
+	// v0.3.16 rebuilds the table; the Core DDL is the shape after both.
 	applySQLText(t, raw, loadSQLFileOf(t, sqlVer0316, "upgrade.sql"))
 	got, want := v0316Shape(t, raw), v0316Shape(t, fresh.DB)
 	if got != want || strings.Count(want, "\n") != 1 {

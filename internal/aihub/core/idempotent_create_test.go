@@ -2,12 +2,6 @@ package core
 
 // carries: internal/aihub/core/workitem.go, internal/aihub/core/store.go
 
-// idempotent_create_test.go: a create carrying an idempotency key files
-// its work item once per project. Creates racing with one key file one
-// work item and answer it to all of them; the same key in another project
-// is another work item; a create without a key is unaffected; a malformed
-// key is refused before anything is written.
-
 import (
 	"strings"
 	"sync"
@@ -26,7 +20,6 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	}
 	before := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 
-	// 16 racing creates with one key: one files, every one answers that work item
 	const n = 16
 	ids := make([]string, n)
 	created := make([]bool, n)
@@ -63,7 +56,6 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 		t.Fatalf("%d creates said filed, %d rows added; want exactly one", filed, countOf(t, env, `SELECT COUNT(*) FROM work_items`)-before)
 	}
 
-	// the key is the project's; no key is no idempotency
 	other, c, err := env.WIs.CreateIdempotent(req("beta", "butler:sweep:b1"))
 	if err != nil || !c || other.ID == ids[0] {
 		t.Fatalf("the same key in another project files its own: %v %v", c, err)
@@ -74,7 +66,6 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 		t.Fatal("creates without a key must file one work item each")
 	}
 
-	// a malformed key writes nothing
 	n0 := countOf(t, env, `SELECT COUNT(*) FROM work_items`)
 	for _, bad := range []string{strings.Repeat("k", MaxIdempotencyKeyBytes+1), "two\nlines"} {
 		if _, _, err := env.WIs.CreateIdempotent(req("alpha", bad)); !IsCode(err, api.ErrCoreBadInput) {
@@ -86,11 +77,8 @@ func TestIdempotentCreateFilesOnce(t *testing.T) {
 	}
 }
 
-// TestOpenMaxCountsAfterTheReplay: the butler's create with open_max replays
-// its key whatever the count (a rerun on another host or after a crash
-// finds its work item); a new key is refused OPEN_LIMIT at the bound and
-// writes nothing; a finished work item does not count; only the
-// butler's create takes the bound.
+// A rerun on another host or after a crash finds its work item, whatever the
+// count.
 func TestOpenMaxCountsAfterTheReplay(t *testing.T) {
 	env := newEnv(t)
 	req := func(key string) CreateRequest {

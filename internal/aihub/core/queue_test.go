@@ -1,15 +1,10 @@
 package core
 
-// queue_test.go — the ready queue's segment membership: only bound,
-// queued, unblocked, non-waiting tickets execute; registration tickets
-// and epics appear in no segment.
-
 import (
 	"encoding/json"
 	"testing"
 )
 
-// queueIDs is the id list of one wire-level queue segment.
 func queueIDs(t *testing.T, q *ReadyQueue, key string) []string {
 	t.Helper()
 	raw, err := json.Marshal(q)
@@ -32,7 +27,6 @@ func queueIDs(t *testing.T, q *ReadyQueue, key string) []string {
 	for _, e := range entries {
 		id, _ := e["id"].(string)
 		ids = append(ids, id)
-		// every entry carries the WI fields the CLI renders.
 		for _, k := range []string{"id", "slug", "status", "goal", "priority", "bundle_name"} {
 			if _, ok := e[k]; !ok {
 				t.Fatalf("segment %q entry lacks the field %q: %v", key, k, e)
@@ -51,10 +45,6 @@ func hasQueuedID(ids []string, id string) bool {
 	return false
 }
 
-// TestReadyQueueSegments: the executable segment holds exactly the
-// bound, queued, unblocked, non-waiting tickets; registration tickets and
-// epics appear in no segment; the wire top level is exactly
-// project/items/running/paused.
 func TestReadyQueueSegments(t *testing.T) {
 	env := newEnv(t)
 	mk := func(goal string, bundle, parent *string) string {
@@ -125,11 +115,9 @@ func TestReadyQueueSegments(t *testing.T) {
 		}
 	}
 
-	// unbind: X→NULL removes the ticket from the executable segment.
 	if _, err := env.WIs.Patch(v, map[string]json.RawMessage{"bundle_name": json.RawMessage("null")}, env.UserID); err != nil {
 		t.Fatalf("unbind %s in R2 window: %v", v, err)
 	}
-	// clearing waiting_on puts that ticket back, and only that one.
 	if _, err := env.WIs.Patch(w, map[string]json.RawMessage{"waiting_on": json.RawMessage("null")}, env.UserID); err != nil {
 		t.Fatalf("clear waiting_on: %v", err)
 	}
@@ -145,10 +133,8 @@ func TestReadyQueueSegments(t *testing.T) {
 	}
 }
 
-// TestReadyQueueEmptyBundleIsRegistration: a row carrying
-// an empty-string bundle_name is a registration ticket like NULL — the claim gate
-// refuses it NOT_CLAIMABLE, so the executable segment must not list it
-// (else every auto-pull wave offers an unclaimable head).
+// The claim refuses an empty-string bundle_name like NULL, so listing it would
+// offer every auto-pull wave an unclaimable head.
 func TestReadyQueueEmptyBundleIsRegistration(t *testing.T) {
 	env := newEnv(t)
 	id := mustCreateExecWI(t, env, "legacy empty bundle", nil, "")

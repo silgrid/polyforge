@@ -1,23 +1,13 @@
 package core
 
-// sqlmigrate.go: the Go
-// executor of one deploy/sql/<version>/ directory, the in-process twin of
-// .polyforge/deploy.sh's python runner (PYRUNSQL / PYPROBE / the
-// expected_deltas check). The same files, the same semantics:
-//
-//   - the connection runs with foreign_keys OFF (python sqlite3's
-//     default, which a table rebuild's DROP needs) and never runs the
-//     Core DDL — Open is not used: the store is migrated as it is;
-//   - probe.sql's final statement answers one integer: 0 = applied (the
-//     version is skipped), a positive one = apply, anything else refuses;
-//   - upgrade.sql runs as ONE transaction (BEGIN IMMEDIATE): a failure
-//     rolls the whole script back, nothing of it applied;
-//   - after the script the probe must answer 0 — checked inside the same
-//     transaction, so a script that does not reach its own applied-check
-//     commits nothing;
-//   - a declared expected_deltas is checked inside the transaction too:
-//     each declared table's row-count change must equal the declared
-//     signed delta exactly, else nothing commits.
+// The Go executor of one deploy/sql/<version>/ directory. It must keep the
+// semantics of .polyforge/deploy.sh's runner:
+//   - foreign_keys OFF, which a table rebuild's DROP needs, and no Core DDL;
+//   - probe.sql's last statement answers one integer: 0 = applied, positive =
+//     apply, anything else refuses;
+//   - upgrade.sql is ONE transaction (BEGIN IMMEDIATE), inside which the probe
+//     must then answer 0 and each table's row count must have changed by
+//     exactly its expected_deltas entry, else nothing commits.
 
 import (
 	"database/sql"
@@ -31,22 +21,15 @@ import (
 	"strings"
 )
 
-// SQLVersion is one deploy/sql/<version>/ directory's executable files.
 type SQLVersion struct {
-	// Name is the directory name, the version (vX.Y.Z).
-	Name string
-	// Probe is probe.sql: the structural applied-check.
-	Probe string
-	// Upgrade is upgrade.sql: the schema change, one transaction.
+	// Name is the version (vX.Y.Z).
+	Name    string
+	Probe   string
 	Upgrade string
-	// ExpectedDeltas is the optional expected_deltas declaration ("" when
-	// the version declares none).
+	// ExpectedDeltas is "" when the version declares none.
 	ExpectedDeltas string
 }
 
-// LoadSQLVersion reads one version's files out of fsys (the embedded
-// deploy/sql tree): probe.sql and upgrade.sql are required,
-// expected_deltas optional.
 func LoadSQLVersion(fsys fs.FS, name string) (SQLVersion, error) {
 	v := SQLVersion{Name: name}
 	for _, f := range []struct {
@@ -66,13 +49,11 @@ func LoadSQLVersion(fsys fs.FS, name string) (SQLVersion, error) {
 	return v, nil
 }
 
-// expectedDeltaRe is one declaration line after comments and blanks are
-// stripped — deploy.sh's expected_deltas_sum grammar.
+// expectedDeltaRe must stay deploy.sh's expected_deltas_sum grammar.
 var expectedDeltaRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)[ \t]*:[ \t]*([+-]?[0-9]+)$`)
 
-// ParseExpectedDeltas parses an expected_deltas declaration: one
-// `table: signed-delta` per line, blank lines and # comments ignored, a
-// table named twice summed. A malformed line is an error naming it.
+// ParseExpectedDeltas ignores blank lines and # comments and sums a table named
+// twice.
 func ParseExpectedDeltas(text string) (map[string]int64, error) {
 	out := map[string]int64{}
 	for i, raw := range strings.Split(text, "\n") {
@@ -97,10 +78,8 @@ func ParseExpectedDeltas(text string) (map[string]int64, error) {
 	return out, nil
 }
 
-// OpenMigration opens the store's database the way the deploy runner
-// does: foreign_keys OFF, BEGIN IMMEDIATE transactions, one connection,
-// no Core DDL. The database must already exist — a migration never
-// creates a store.
+// OpenMigration opens an existing store as the deploy runner does: a migration
+// never creates one.
 func OpenMigration(dataDir string) (*sql.DB, error) {
 	path := filepath.Join(dataDir, "aihub.db")
 	if _, err := os.Stat(path); err != nil {
@@ -114,14 +93,12 @@ func OpenMigration(dataDir string) (*sql.DB, error) {
 	return db, nil
 }
 
-// sqlQueryer is the probe's and the counts' reader (a *sql.Tx or *sql.DB).
 type sqlQueryer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// ProbeSQLVersion answers the version's probe: 0 = applied, a positive
-// count = apply. Any other answer — no row, NULL, a non-integer, a
-// negative number — is an error, as deploy.sh refuses it.
+// ProbeSQLVersion errs on any answer but a non-negative integer, as deploy.sh
+// refuses it.
 func ProbeSQLVersion(q sqlQueryer, v SQLVersion) (int64, error) {
 	var val any
 	if err := q.QueryRow(v.Probe).Scan(&val); err != nil {
@@ -134,22 +111,18 @@ func ProbeSQLVersion(q sqlQueryer, v SQLVersion) (int64, error) {
 	return n, nil
 }
 
-// What a failed MigrateVersion proved about the version (errors.Is): a
-// failure after the probe answered a positive count and before the commit
-// wraps ErrVersionAbsent — the transaction rolled back, the store does not
-// carry the version; a failed commit wraps ErrCommitUnknown — SQLite does
-// not promise a failed COMMIT left nothing durable (and a script that
-// commits itself makes it err with its change in place), so only a later
-// probe can tell.
-// An error wrapping neither came before the probe answered: nothing of
-// this run touched the store, the version is where it was.
+// What a failed MigrateVersion proved (errors.Is). ErrVersionAbsent: the
+// transaction rolled back, the store does not carry the version.
+// ErrCommitUnknown: SQLite does not promise that a failed COMMIT left nothing
+// durable, and a script that commits itself makes it err with its change in
+// place, so only a later probe can tell. An error wrapping neither came before
+// the probe answered: nothing touched the store.
 var (
 	ErrVersionAbsent = errors.New("the version is absent from the store")
 	ErrCommitUnknown = errors.New("the commit's outcome is unknown")
 )
 
-// outcomeError is a MigrateVersion failure with what it proved: its text
-// is the cause's alone.
+// outcomeError's text is the cause's alone.
 type outcomeError struct {
 	cause, outcome error
 }
@@ -157,10 +130,8 @@ type outcomeError struct {
 func (e *outcomeError) Error() string   { return e.cause.Error() }
 func (e *outcomeError) Unwrap() []error { return []error{e.cause, e.outcome} }
 
-// MigrateVersion applies one version to the store at dataDir and answers
-// whether its upgrade.sql ran (false: the probe already answered 0, the
-// version is present). An error commits nothing of the version unless it
-// wraps ErrCommitUnknown.
+// MigrateVersion answers whether upgrade.sql ran (false: the version is
+// present). An error commits nothing unless it wraps ErrCommitUnknown.
 func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 	deltas, err := ParseExpectedDeltas(v.ExpectedDeltas)
 	if err != nil {
@@ -183,8 +154,8 @@ func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 	if n == 0 {
 		return false, nil
 	}
-	// the probe found the version absent: a failure from here to the
-	// commit rolls back and leaves it absent
+	// The probe found the version absent: a failure from here to the commit
+	// rolls back and leaves it absent.
 	defer func() {
 		if err != nil && !errors.Is(err, ErrCommitUnknown) {
 			err = &outcomeError{cause: err, outcome: ErrVersionAbsent}
@@ -217,9 +188,7 @@ func MigrateVersion(dataDir string, v SQLVersion) (applied bool, err error) {
 	return true, nil
 }
 
-// tableCounts answers the row count of every declared table; a declared
-// table that does not exist is an error (deploy.sh: "declared but absent
-// before" / "GONE after").
+// tableCounts errs on a declared table that does not exist, as deploy.sh does.
 func tableCounts(q sqlQueryer, deltas map[string]int64) (map[string]int64, error) {
 	out := map[string]int64{}
 	for table := range deltas {
@@ -231,7 +200,7 @@ func tableCounts(q sqlQueryer, deltas map[string]int64) (map[string]int64, error
 			return nil, fmt.Errorf("declared table %s does not exist", table)
 		}
 		var n int64
-		// the name is regex-validated ([A-Za-z_][A-Za-z0-9_]*)
+		// expectedDeltaRe allows only identifier characters in the name.
 		if err := q.QueryRow(`SELECT COUNT(*) FROM "` + table + `"`).Scan(&n); err != nil {
 			return nil, err
 		}

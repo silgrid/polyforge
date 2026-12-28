@@ -1,16 +1,8 @@
 package core
 
-// messaging.go: user-to-user conversations with append-only history (no
-// message is edited or removed, only an image of one; a direct
-// conversation is permanent, a group lives until its creator deletes it)
-// and per-member read cursors.
-// This file is the write path of the chat: one direct 1:1 conversation per
-// sorted user pair, created by the pair's first message, and a member's
-// send to a conversation it is in. Text is bounded, secret-shaped content
-// is refused BEFORE any conversation or message write, and the anti-flood
-// cap is per sender per process. The groups are messaging_group.go, the
-// reads and the read cursor messaging_read.go, a message's images
-// messaging_images.go.
+// User-to-user conversations: append-only history (only an image of a message
+// can be removed) and per-member read cursors. A direct conversation is
+// permanent.
 
 import (
 	"database/sql"
@@ -31,11 +23,9 @@ const (
 	aboutWIMaxBytes = 200
 )
 
-// Send stores one message after the secret scan, address/bound checks and
-// the flood cap; it answers the stored row. The address is exactly one of
-// req.To (the pair's direct conversation, created by its first message)
-// and req.ConversationID (a conversation the sender is a member of). The
-// images' files are written before the transaction that names them; a send
+// Send stores one message. The address is exactly one of req.To (the pair's
+// direct conversation, created by its first message) and req.ConversationID.
+// The images' files are written before the transaction that names them; a send
 // refused or failed after that takes them away again.
 func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
 	if strings.TrimSpace(senderID) == "" {
@@ -68,7 +58,6 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 		return nil, err
 	}
 	if !byID {
-		// The recipient must be a human user (machines are not addresses).
 		if err := requireHumans(m.db, []string{req.To}, "to"); err != nil {
 			return nil, err
 		}
@@ -92,8 +81,7 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 	}
 	defer tx.Rollback()
 	// The address resolves inside the transaction, so a send racing the
-	// group's deletion (CORE-404) or the sender's leaving (AUTH-403) is
-	// refused, never stored.
+	// group's deletion or the sender's leaving is refused, never stored.
 	var convID string
 	if byID {
 		convID = req.ConversationID
@@ -148,7 +136,6 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 		AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now, AIDrafted: req.AIDrafted, Images: images}, nil
 }
 
-// allowSend applies the rolling per-sender cap.
 func (m *AdminManager) allowSend(senderID string, now time.Time) bool {
 	m.floodMu.Lock()
 	defer m.floodMu.Unlock()
@@ -164,8 +151,7 @@ func (m *AdminManager) allowSend(senderID string, now time.Time) bool {
 		}
 	}
 	if len(kept) >= sendCap {
-		// Keep the rolling window intact: the refused request does not
-		// reset it, so the cap stays a true 60 per sender per 60 s.
+		// A refused request does not reset the rolling window.
 		m.flood[senderID] = kept
 		return false
 	}
@@ -203,15 +189,14 @@ func findOrCreateDirectTx(tx *sql.Tx, a, b string) (string, error) {
 	return id, nil
 }
 
-// rowQuerier is the one read requireHumans needs: the database outside a
-// transaction, the transaction inside one (the single writer connection
-// must never be asked for a second statement while a transaction holds it).
+// rowQuerier is the database outside a transaction and the transaction inside
+// one: a second statement on the single connection would never return.
 type rowQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-// requireHumans refuses (CORE-404) any id that names no existing human
-// user: machines and unknown ids are never message addresses or members.
+// requireHumans refuses any id that names no existing human user: machines are
+// never message addresses or members.
 func requireHumans(q rowQuerier, ids []string, field string) error {
 	for _, id := range ids {
 		var kind string
@@ -226,9 +211,8 @@ func requireHumans(q rowQuerier, ids []string, field string) error {
 	return nil
 }
 
-// memberTx refuses, inside tx, an unknown conversation (CORE-404) and a
-// caller who is not one of its members (AUTH-403, admins included: an
-// admin writes only its own conversations).
+// memberTx refuses a caller who is not a member, admins included: an admin
+// writes only its own conversations.
 func memberTx(tx *sql.Tx, convID, callerID, action string) error {
 	var n int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM conversations WHERE id=?1`, convID).Scan(&n); err != nil {

@@ -40,8 +40,8 @@ func mmCount(t *testing.T, e *env) int {
 
 func TestModuleMapConformingAccepted(t *testing.T) {
 	e := newEnv(t)
-	// No supersedes anywhere, baseline not on the first line, client
-	// frontmatter dropped before the check.
+	// The baseline is not on the first line; client frontmatter is dropped before
+	// the check.
 	for _, c := range []struct{ title, body string }{
 		{"demo/widget rev1", mmBody},
 		{"  demo/widget rev01  ", "---\nfoo: bar\n---\nbaseline @abcdef1234567 2026-11-02\n"},
@@ -199,7 +199,6 @@ func TestParseModuleTitle(t *testing.T) {
 	}
 }
 
-// Other types keep today's validation exactly.
 func TestModuleMapOtherTypesUnchanged(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.store.Create(CreateRequest{
