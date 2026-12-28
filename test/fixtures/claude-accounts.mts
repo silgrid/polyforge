@@ -7,7 +7,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountAction, HarnessAccounts } from '@polyforge/contract';
 import { claudeSignInEnv } from '@polyforge/contract/host';
-import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
+import { accountProviders, createHarnessAccounts } from '@polyforge/session/host';
 import { later } from './teardown.ts';
 
 export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 'session' | 'step' | 'task' | 'probe'; signIn: string; pid: number;

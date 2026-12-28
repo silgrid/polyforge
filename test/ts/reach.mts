@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { socketOperation } from '@polyforge/contract';
-import { formatLane } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow/host';
 import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
 import { createBus } from '@polyforge/events';

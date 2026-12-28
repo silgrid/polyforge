@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createBus } from '@polyforge/events';
 import { Guard, Slots, pullRequests, runTools } from '@polyforge/execution';
 import { toolCommand } from '@polyforge/pf/verbs/run';
-import { workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { isRepoClone, repoCloneDir } from '@polyforge/workspace';
 import butler, { command, serve } from '../lib/butler.mjs';
 import { createRepo } from '../lib/repo.mjs';

@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { ConfigConflict, dataDir, defaultConfigPath, readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import type { ConfigFile, ProjectBinding, WorkspaceSection } from '@polyforge/settings';
-import { createClientState } from '@polyforge/settings/service';
+import { createClientState } from '@polyforge/settings/host';
 import { matchWorkspace, object as record } from '@polyforge/contract';
 import type { Binding, BindingConflict, CellRef, DefaultHubIdentity, HubState, InitResult, Principal, Workspace, WorkspaceBrowse, WorkspaceBrowseEntry, WorkspaceDirectoryVerdict, WorkspaceFolder, WorkspaceIndex, WorkspaceProtectedReason } from '@polyforge/contract';
 import { failure as problem, PfError, readDirectoryEntries } from '@polyforge/kernel';
