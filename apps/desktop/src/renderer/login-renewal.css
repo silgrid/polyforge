@@ -1,7 +1,7 @@
 .login-renewal-notice {
   position: fixed;
   z-index: 40;
-  inset: calc(var(--shell-toolbar-height, 44px) + 8px) auto auto 50%;
+  inset: calc(env(safe-area-inset-top, 0px) + var(--shell-toolbar-height, 44px) + 8px) auto auto 50%;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -19,4 +19,4 @@
   overflow-wrap: anywhere;
 }
 /* Under the connection bar while both show. */
-body:has(.connection-bar) .login-renewal-notice { margin-block-start: 44px; }
+body:has(.connection-bar) .login-renewal-notice { margin-block-start: 48px; }
