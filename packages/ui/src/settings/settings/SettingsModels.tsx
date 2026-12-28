@@ -92,9 +92,9 @@ export function installationState(setup: SettingsViewProps['harnessSetup'], harn
 }
 
 /**
- * Where a refusal says a model is still used (S10): the host's sentences name 「默认值」 when a new session's default is
- * the model, and 「主机默认回退链」 among the references (station/src/model-connections.ts refuseDefaultModel,
- * refuseReferencedModel; settings-service.ts modelReferencesFrom). A lane step that uses it has no settings page.
+ * Must match the host's sentences: 「默认值」 when a new session's default is the model, 「主机默认回退链」 among the
+ * references (station/src/model-connections.ts refuseDefaultModel, refuseReferencedModel; settings-service.ts
+ * modelReferencesFrom). A lane step that uses it has no settings page.
  */
 function referenceJumps(message: string) {
   return { defaults: message.includes('「默认值」'), chain: /仍被引用：.*主机默认回退链/.test(message) };
@@ -193,6 +193,8 @@ type HarnessTab = typeof harnessTabs[number]['id'];
 export function SettingsModels({ props, active, harness: initial, place, accountPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
   accountPanel: (harness: Harness, onAuthenticated: () => void, shown: boolean, revision: number,
+    connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode) => ReactNode;
+  harness?: Harness;
   place?: SettingsTarget;
   onOpenDefaultChain?: () => void;
 }) {

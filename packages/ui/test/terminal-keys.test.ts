@@ -22,7 +22,6 @@ test('a sticky Ctrl makes the next character a control character, as a held Ctrl
     ['\x03', '\x03', '\x04', '\x0c', '\x15', '\x1a', '\x01']);
   assert.deepEqual([' ', '@', '2', '[', '3', '\\', '|', ']', '^', '~', '_', '/', '-', '?', '8'].map(key => keyBytes(key, ctrl, false)),
     ['\0', '\0', '\0', '\x1b', '\x1b', '\x1c', '\x1c', '\x1d', '\x1e', '\x1e', '\x1f', '\x1f', '\x1f', '\x7f', '\x7f']);
-  // A character without a control code goes as it is.
   assert.deepEqual(['1', '.', '中'].map(key => keyBytes(key, ctrl, false)), ['1', '.', '中']);
   assert.equal(keyBytes('Backspace', ctrl, false), '\b');
   assert.equal(keyBytes('Tab', ctrl, false), '\t');
@@ -47,7 +46,6 @@ test('a key the bar does not take over is left to xterm', () => {
 test('typed text with a sticky modifier: only its first character takes it', () => {
   assert.deepEqual(withFirstKey('c', ctrl), { bytes: '\x03', key: 'c' });
   assert.deepEqual(withFirstKey('ls', alt), { bytes: '\x1bls', key: 'l' });
-  // A character outside the BMP is one key.
   assert.deepEqual(withFirstKey('🙂x', alt), { bytes: '\x1b🙂x', key: '🙂' });
 });
 

@@ -14,7 +14,7 @@ import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
 /*
- * The host's /api/settings/harness-env (station/src/harness-env.ts). GET → { claude: side, pi: side }, side { version, rows,
+ * The host's /api/settings/harness-env (packages/settings/src/harness-env.ts). GET → { claude: side, pi: side }, side { version, rows,
  * error? }; POST { action: 'set' | 'delete', harness, name, value?, version } → the read after it, { action: 'reveal',
  * harness, name } → { value }. A row without a value looks like a secret (secretLikeName): 「显示」 reads it once and leaving
  * the tab masks it again. A row the gateway owns, or a Claude sign-in the owner wrote by hand, has no button; a name

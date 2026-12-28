@@ -187,9 +187,7 @@ test('a woken step runs beside the current one and counts no round', () => {
   assert.deepEqual(look(building, { review: stopped }).words('review'), ['pending', '等下一块', 'w1', working.model]);
   assert.deepEqual(look(building, { verify: working }).words('verify'), ['running', '处理来信', 'w1', working.model]);
 
-  // The step the ledger has open is the ledger's alone.
   assert.deepEqual(look(reviewing, { review: working }).words('review'), ['running', undefined, undefined, undefined]);
-  // A step done goes back to done after its letter, with its own round's session and model.
   assert.deepEqual(look(reviewing, { build: working }).words('build'), ['running', '处理来信', 'w1', working.model]);
   assert.equal(look(reviewing, { build: working }).view.defaultStep, 'review');
   const done = look(reviewing, { build: stopped });
@@ -201,12 +199,10 @@ test('a woken step runs beside the current one and counts no round', () => {
   assert.deepEqual(look([...synced, ['10:33:00', { kind: 'tool.started', tool: 'sync' }], ['10:34:00', { kind: 'tool.done', tool: 'sync' }]], { sync: stopped }).words('sync'),
     ['done', undefined, undefined, undefined]);
 
-  // Sent back, it waits for its second round until a letter wakes it.
   const back: [string, Change][] = [...reviewing, ['10:31:00', end('w1')], ['10:32:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }], ['10:33:00', start('s2', 'build')]];
   assert.deepEqual([undefined, working, stopped].map(review => look(back, review ? { review } : {}).words('review').slice(0, 2)),
     [['pending', '等第 2 轮'], ['running', '在审单元'], ['pending', '等下一块']]);
 
-  // A ticket that stopped has nobody at work and nothing to wait for.
   const parked: [string, Change][] = [...building, ['10:01:00', end('s1')], ['10:01:00', { kind: 'decision', action: 'park', why: '停' }]];
   for (const review of [working, stopped]) assert.deepEqual(look(parked, { review }).words('review').slice(0, 2), ['pending', undefined]);
 });
@@ -224,10 +220,8 @@ test('a step waiting for its allowance counts only its work', () => {
   }
   // Going on, its clock runs again and leaves the whole wait out.
   assert.deepEqual(look('20:06:00', { build: { heldMs: 581 * 60_000 } }, '20:02:00'), ['running', undefined, undefined, 25]);
-  // Another member's wait is not this step's.
   assert.deepEqual(look('10:30:00', { butler: { until, heldMs: 0 } }, '10:30:00'), ['running', undefined, undefined, 30]);
 
-  // A step a letter woke says so too, beside the round it did before.
   const woken = viewOf([['10:00:00', start('s1', 'build')], ['10:20:00', end('s1')], ['10:20:00', start('s2', 'review')]], '11:00:00',
     { woken: { build: { session: 's1', live: true } }, quota: { build: { until, heldMs: 60_000 } } }).steps[0]!;
   assert.deepEqual([woken.state, stepWord(woken), woken.quotaUntil, woken.durationMs], ['running', '等额度', until, 20 * 60_000]);
@@ -268,7 +262,6 @@ test('a ticket that left the landing queue has its sync and what follows ahead o
   // Verified once before: the sync that waits is not one the ticket skipped.
   assert.deepEqual(words(start('s1', 'build'), end('s1'), syncing, synced('ff'), start('s2', 'verify'), end('s2'), next('sync'), syncing, synced('waiting'), next('build')),
     [['done', undefined], ['pending', '等第 3 轮'], ['pending', '等第 2 轮']]);
-  // Stopped, it gave its place up too.
   assert.deepEqual(words(...queued, { kind: 'decision', action: 'park', why: '停票' }, { kind: 'run.resumed' })[1], ['pending', '等第 2 轮']);
 });
 

@@ -41,13 +41,12 @@ function MachinesList({ profile }: { profile: string }) {
   </>}</>;
 }
 
-/** A phone's 「主主机」, folded and read once opened. */
+/** Read once opened. */
 export function HubManagement({ profile }: { profile: string }) {
   const [open, setOpen] = useState(false);
   return <Advanced title="主主机" open={open} onOpenChange={setOpen}>{open && <MachinesList key={profile} profile={profile} />}</Advanced>;
 }
 
-/** A desktop's 「主主机」 row: the AIHub's machines to choose from. */
 export function PrimaryMachine({ profile }: { profile: string }) {
   const { data, reload, error } = useList(profile, listMachines);
   return <SettingRow label="主主机" error={error}>

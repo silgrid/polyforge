@@ -16,7 +16,7 @@ import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
 /*
- * The host's /api/settings/subagents (station/src/subagent-settings.ts). GET → { issue?, harnesses: { pi?, claude? }, types };
+ * The host's /api/settings/subagents (packages/session/src/subagent-settings.ts). GET → { issue?, harnesses: { pi?, claude? }, types };
  * POST { harness, field, value: string } → the same snapshot plus `saved`. A host without the service answers 404. Claude
  * Code's limit is Claude's own 20 when empty; its model 'parent' and 'default' are strict: Claude ignores the call's and the
  * definition's model. A Claude subagent never starts subagents (the host always passes

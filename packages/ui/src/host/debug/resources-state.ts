@@ -1,7 +1,4 @@
-// The 调试 panel's 主机资源 card, its pure part (client README「调试面板」): the host's answer to
-// GET /api/workstation/resources read field by field, the host's history for the chosen window, the rates two reads
-// make after it, and the words. No DOM, no clock of its own: the card (HostResources.tsx) passes what it read. Times and
-// rates are on the host's clock (its `now`).
+// The 主机资源 card's pure part: no DOM, no clock of its own. Times and rates are on the host's clock (its `now`).
 import { hostDisksMax, hostFineSamples, hostMinuteSamples, hostResourcesVersion, hostResourceWindowMs, hostResourceWindows } from '@polyforge/contract';
 import type {
   HostCpu, HostDisk, HostIo, HostLimitSource, HostMemory, HostNetwork, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow,
@@ -9,14 +6,11 @@ import type {
 import { epochMs, isCount, isRecord } from '@polyforge/contract';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 
-/** Owner 12-06: one read every 5 s while the panel shows on a desktop and the page is visible. */
 export const resourcesPollMs = 5_000;
 export const resourcesPollTimeoutMs = 4_000;
-/** The most points a series holds: what the host keeps (its 24-hour answer) and a margin for the reads after it. */
+/** What the host keeps (its 24-hour answer) and a margin for the reads after it. */
 export const seriesPointsMax = hostFineSamples + hostMinuteSamples + 60;
 export const defaultWindow: HostResourceWindow = '5m';
-
-// ---- The host's answer ----
 
 const countOrNull = (value: unknown): value is number | null => value === null || isCount(value);
 const source = (value: unknown): value is HostLimitSource | null => value === null || value === 'cgroup' || value === 'kernel';
@@ -79,7 +73,7 @@ function history(value: unknown): HostResourceHistory | null | undefined {
   return { span: value.span, since: value.since, points: points as HostResourcePoint[] };
 }
 
-/** The host's answer as the read it should be, rebuilt field by field; null for anything else. */
+/** Rebuilt field by field; null for anything else. */
 export function parseHostResources(value: unknown): HostResources | null {
   if (!isRecord(value) || value.version !== hostResourcesVersion || !epochMs(value.now)) return null;
   const parts = { cpu: cpu(value.cpu), memory: memory(value.memory), network: network(value.network), io: io(value.io), history: history(value.history) };
@@ -90,17 +84,11 @@ export function parseHostResources(value: unknown): HostResources | null {
     disks: disks as HostDisk[], ...(parts.history && { history: parts.history }) };
 }
 
-// ---- The rates ----
-
-/** One point of the curves, the host's history's or two reads' (shared HostResourcePoint). */
 export type ResourcePoint = HostResourcePoint;
 
 export type ReadFailure = 'login' | 'missing' | 'http' | 'network' | 'invalid';
 
-/**
- * What the card's reads learnt: the last good one, the curves' points (oldest first), the newest failure, and the window
- * whose history the points start from with the host's `since` (null before a history arrived).
- */
+/** `points` oldest first; `window`: the one whose history they start from, with the host's `since` (null before a history arrived). */
 export type ResourceSeries = { last: HostResources | null; points: ResourcePoint[]; failure: ReadFailure | null;
   window: HostResourceWindow | null; since: number | null };
 
@@ -114,24 +102,19 @@ function rate(now: number | null | undefined, before: number | null | undefined,
 /** Reads further apart than this (a hidden page, a lost connection): a break in the curves, not one averaged point. */
 export const resourcesGapSeconds = 2.5 * resourcesPollMs / 1000;
 
-/** The points within the window that ends at `now` (the series' own window, else the default one). */
 function kept(points: ResourcePoint[], window: HostResourceWindow | null, now: number): ResourcePoint[] {
   const from = now - hostResourceWindowMs[window ?? defaultWindow];
   const start = points.findIndex(item => item.at > from);
   return (start < 0 ? [] : points.slice(start)).slice(-seriesPointsMax);
 }
 
-/** A read that carries a window's history: its points replace the curves. */
 export function addHistory(series: ResourceSeries, read: HostResources & { history: HostResourceHistory }): ResourceSeries {
   const { span: window, since, points } = read.history;
   const { history: _history, ...plain } = read;
   return { last: plain, points: kept(points, window, read.now), failure: null, window, since };
 }
 
-/**
- * A new read: a point against the last read (none for the first, nor when the host's clock did not move on, nor across a
- * gap longer than resourcesGapSeconds: the time between is a break in the curves, not one point averaged over it).
- */
+/** No point for the first read, nor when the host's clock did not move on, nor across a gap longer than resourcesGapSeconds. */
 export function addReading(series: ResourceSeries, read: HostResources): ResourceSeries {
   const last = series.last;
   const seconds = last ? (read.now - last.now) / 1000 : 0;
@@ -148,14 +131,14 @@ export function addReading(series: ResourceSeries, read: HostResources): Resourc
   return { ...series, last: read, points: kept([...series.points, point], series.window, read.now), failure: null };
 }
 
-/** Whether two neighbouring points join: no more time between them than half again the longer one's span. */
+/** No more time between them than half again the longer one's span. */
 function joined(before: ResourcePoint, after: ResourcePoint): boolean {
   return after.at - after.seconds * 1000 - before.at <= 1.5 * Math.max(before.seconds, after.seconds) * 1000;
 }
 
 /**
- * One curve's SVG path over time: a line through the known values, broken at each null and where time is missing
- * between two points; a value with no neighbour gets a short stroke (round caps make it a dot), so a lone point shows.
+ * Broken at each null and where time is missing between two points; a value with no neighbour gets a short stroke (round
+ * caps make it a dot), so a lone point shows.
  */
 export function linePath(points: readonly ResourcePoint[], key: keyof Omit<ResourcePoint, 'at' | 'seconds'>, x: (at: number) => number,
   level: (value: number) => number): string {
@@ -173,13 +156,11 @@ export function linePath(points: readonly ResourcePoint[], key: keyof Omit<Resou
   return path;
 }
 
-/** A failed read keeps the curves; a 404 (a host from before this read) says so. */
+/** The curves stay; a 404 is a host without this read. */
 export function readFailed(series: ResourceSeries, status: number | null, kind: 'network' | 'invalid' | 'http'): ResourceSeries {
   const failure: ReadFailure = kind !== 'http' ? kind : status === 401 ? 'login' : status === 404 ? 'missing' : 'http';
   return { ...series, failure };
 }
-
-// ---- The words ----
 
 export const resourcesCopy = {
   title: '主机资源',
@@ -198,21 +179,19 @@ export const resourcesCopy = {
   receive: '接收', send: '发送', read: '读取', write: '写入',
 } as const;
 
-/** A time on the axis: hours and minutes, with the day when it is not `today`'s. */
 export function formatClock(ms: number, today: number): string {
   const date = new Date(ms);
   const clock = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   return date.toDateString() === new Date(today).toDateString() ? clock : `${date.getMonth() + 1}月${date.getDate()}日 ${clock}`;
 }
 
-/** The note when the window reaches back before the host service started: the curves begin there, earlier is empty. */
 export function sinceNote(series: ResourceSeries, window: HostResourceWindow): string | undefined {
   const now = series.last?.now;
   if (series.since === null || now === undefined || series.since <= now - hostResourceWindowMs[window]) return;
   return `自主机启动起记录（${formatClock(series.since, now)}），更早的部分留空`;
 }
 
-/** What a limit is: the host's own, or (no limit) the whole machine's. */
+/** `kernel`: no limit of its own, so the whole machine's. */
 export function limitNote(limitSource: HostLimitSource | null): string | undefined {
   return limitSource === 'kernel' ? '未设上限，按整台服务器' : undefined;
 }

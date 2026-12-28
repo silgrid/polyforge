@@ -1,8 +1,7 @@
-/* 设置 › AIHub (a phone's AIHub › 连接): the built-in AIHub's row, log and empty state (SettingsAihub.tsx). */
 .pf-aihub-row .pf-settings-badge { flex: none; }
 .pf-aihub-empty { display: grid; gap: 10px; padding: 24px 0; }
 .pf-aihub-empty .desktop-empty { min-height: 220px; }
 .pf-settings-path { overflow-wrap: anywhere; }
-/* A new key (SettingsUsers.tsx) is taken whole by one click. */
+/* A new key is taken whole by one click. */
 .pf-users-key { overflow-wrap: anywhere; user-select: all; }
 .pf-settings .pf-aihub-trouble { margin: 0 0 12px; }

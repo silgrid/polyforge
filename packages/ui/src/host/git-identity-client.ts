@@ -1,7 +1,5 @@
-// The page's side of /api/settings/git-identity (packages/host/src/git-identity.ts): this host's default git
-// identity, the per-remote rules the page manages and the includes written by hand. The Bundle ships only the service
-// directory, so these shapes are kept in step with git-identity.ts by hand and by desktop/test/git-identity.spec.ts,
-// which runs the page against the real route.
+// The page's side of /api/settings/git-identity. The shapes are kept in step with packages/host/src/git-identity.ts by hand
+// and by desktop/test/git-identity.spec.ts, which runs the page against the real route.
 import { hostJson } from '../kit/host-login.ts';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
@@ -36,7 +34,7 @@ export function changeGitIdentity(action: GitIdentityAction): Promise<GitIdentit
   return request(action);
 }
 
-/** An include's condition for the page: a hasconfig remote pattern as the pattern, `''` as 「总是」, others as written. */
+/** `''` is 「总是」, a hasconfig remote pattern the pattern, others as written. */
 export function conditionText(condition: string): string {
   if (condition === '') return '总是';
   const remote = /^hasconfig:remote\.\*\.url:(.*)$/.exec(condition);

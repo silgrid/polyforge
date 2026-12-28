@@ -1,9 +1,4 @@
 // carries: packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts
-// 健康检查's rows from doctor's report and the check's own reads: a Chinese title, one of 2 blocks (主机, 工作空间 —
-// every row's block pinned against the health registry), one sentence and the action a row offers; a
-// row's parts (doctor's items) each with its own fix — a hint's command to copy, else the hint in the sentence; the
-// checks of one title on one connection in one row; the blocks in order; the phone's list; the route's reader; no banned
-// word anywhere.
 import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
@@ -26,7 +21,6 @@ const doctor = {
   ],
   harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } },
 } as const;
-/** Go and Rust a project asks for, golangci-lint, protoc, buf, gcc. */
 const prerequisites = { name: 'host prerequisites', status: 'fail', detail: 'unmet under the step PATH: …', cell: 'default', items: [
   { subject: 'ieops-datachain (/workspace/gmi-ws)', name: 'go', status: 'fail', detail: 'probe `go env GOVERSION` exited 127',
     hint: 'install Go matching go.mod (currently 1.26.11)' },
@@ -105,7 +99,7 @@ test('doctor rows: a title and class of their own, the default connection unname
   assert.deepEqual([future.title, future.group, future.summary], ['a future row', 'host', '正常']);
 });
 
-/** Every row the page can show, its block — 主机 what the host itself has (scratch and the disk too), 工作空间 what each workspace or its repositories hold — and the checks it holds. */
+/** 主机: what the host itself has (scratch and the disk too); 工作空间: what each workspace or its repositories hold. */
 const blocks: [id: string, block: 'host' | 'workspace', checks?: string[]][] = [
   ['doctor:pf build:', 'host', ['pf build']], ['doctor:config:', 'host', ['config']], ['doctor:daemon command path:', 'host', ['daemon command path']],
   ['doctor:git identity:', 'host', ['git identity']], ['doctor:server reach:', 'host', ['server reach', 'auth']],
@@ -155,27 +149,22 @@ test('checks of one title on one connection are one row', () => {
   };
   const connections = { kind: 'open', label: '打开连接', page: 'cells' };
   const workspaces = { kind: 'open', label: '打开工作空间', page: 'workspaces' };
-  // Which one is wrong says its own sentence, with the row's button; the raw text names each check.
   const auth = only(check('server reach', 'pass'), check('auth', 'fail'));
   assert.deepEqual([auth.title, auth.status, auth.summary, auth.action, auth.detail],
     ['连得上 AIHub', 'fail', 'AIHub 不接受这个连接的密钥。', connections, 'server reach：server reach says\nauth：auth says']);
   const reach = only(check('server reach', 'fail'), check('auth', 'skip'));
   assert.deepEqual([reach.status, reach.summary, reach.action], ['fail', '连不上 AIHub，见原文。', connections]);
-  // The heaviest status; every sentence of what is wrong.
   const dirs = only(check('workspace mapping', 'warn'), check('workspace dirs', 'fail'), check('aihub projects', 'fail'));
   assert.deepEqual([dirs.title, dirs.status, dirs.summary, dirs.action], ['工作空间目录', 'fail',
     '有连接还没有映射工作空间：它只读数据，不执行工单。有映射的工作空间目录不存在。有映射的项目在 AIHub 上读不到。', workspaces]);
   assert.deepEqual(only(check('workspace mapping', 'pass'), check('workspace dirs', 'fail')).action, workspaces);
   const lanes = only(check('workflow lanes', 'pass'), check('lanes available', 'warn'));
   assert.deepEqual([lanes.title, lanes.status, lanes.summary], ['工作流', 'warn', '这台主机没有可用的工作流：在「工作流」页新建一条。']);
-  // One 正常 and one 未检查 is 正常.
   const half = only(check('workspace mapping', 'pass'), check('aihub projects', 'skip'));
   assert.deepEqual([half.status, half.summary, half.action], ['pass', '正常', undefined]);
-  // One row a connection, whatever the connections' names.
   const names = new Map([['a', '团队'], ['b', '团队']]);
   const two = healthRows({ connections: names, doctor: { checks: [check('server reach', 'pass', 'a'), check('auth', 'pass', 'a'), check('server reach', 'pass', 'b'), check('auth', 'fail', 'b')] } });
   assert.deepEqual(two.map(row => [row.id, row.status]), [['doctor:server reach:b', 'fail'], ['doctor:server reach:a', 'pass']]);
-  // 服务: the units' sentence, or the engine's when it does not answer; a Mac has the engine alone.
   const unit = { active: 'active', enabled: null } as const;
   const services = { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false };
   const engine = (status: Status, withUnits = true) => healthRows({ doctor: { checks: [check('daemon socket', status)] }, ...(withUnits ? { services } : {}) });
@@ -222,7 +211,6 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
   assert.equal(row.parts![4]!.summary, 'kv 要求的 buf 没装好。提示：see https://buf.build/docs/installation');
   assert.equal(row.parts![2]!.summary, 'ieops-datachain 要求的 golangci-lint 没装好。');
   assert.equal(row.parts![5]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
-  // A missing tool opens the host section containing command_path.
   const path = byId(healthRows({ doctor: { checks: [{ name: 'daemon command path', status: 'warn', detail: 'the PATH …', cell: 'default', items: [
     { name: 'pf', status: 'pass', detail: '/opt/pf/bin/pf' },
     { name: 'go', status: 'warn', detail: 'does not resolve: ~/.local/bin has `go`',

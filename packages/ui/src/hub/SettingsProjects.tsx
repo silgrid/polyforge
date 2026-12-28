@@ -20,9 +20,8 @@ import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// 设置 › AIHub: an AIHub's projects I can see (its 项目 tab) and a project's own page. AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
-// and shows a refusal in the host's words. Every change is made in place (inline.tsx, rows.tsx); removing a member or a repo asks
-// first. A key the AIHub refused offers 「更换密钥 ›」, straight to that AIHub's key field on 连接 (S13).
+// AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock) and shows a
+// refusal in the host's words.
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
 const roleOptions = (['maintainer', 'writer', 'viewer'] as const).map(value => ({ value, label: roleText[value] }));
@@ -35,10 +34,7 @@ const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: 
 const aborted = (failure: unknown) => failure instanceof DOMException && failure.name === 'AbortError';
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
-/**
- * A read's issue in one line, pf's words under 「详情」; an AIHub that refused the host's key (AUTH-401) offers to change
- * it, on 连接 at that AIHub's key field.
- */
+/** AUTH-401: the AIHub refused the host's key. */
 function Issue({ issue, profile, navigate }: { issue: { error: string; code?: string; detail?: string }; profile: string; navigate: Navigate }) {
   return <div className="pf-projects-issue">
     <ErrorDetail role="status" detail={issue.detail}>{issue.error}</ErrorDetail>
@@ -46,7 +42,6 @@ function Issue({ issue, profile, navigate }: { issue: { error: string; code?: st
   </div>;
 }
 
-/** Every AIHub's projects I can see (GET /api/settings/projects). */
 export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean) => Promise<void> };
 
 export function useProjectList(connected: boolean): ProjectList {
@@ -75,10 +70,9 @@ export function useProjectList(connected: boolean): ProjectList {
   return { list, loadList };
 }
 
-/** One project's page: the settings shell shows it once the list has it, or while the list is on its way. */
+/** Shown once the list has the project, or while the list is on its way. */
 export function ProjectPage({ props, projects, profile, target, navigate, revision, onRefresh }: {
   props: SettingsViewProps; projects: ProjectList; profile: string;
-  /** The project (`project`), and the place on it 设置 opened at. */
   target: SettingsTarget; navigate: Navigate;
   /** Counts the page's 「刷新」: the project is read again on each. */
   revision: number; onRefresh: () => void;
@@ -128,7 +122,7 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
     onWrite={onWrite} navigate={navigate} target={target} props={props} revision={revision} />;
 }
 
-/** The workspace of this host a project is in, to change; one that is off, or not registered, is listed only while the project is in it. */
+/** A workspace that is off, or not registered, is listed only while the project is in it. */
 function PlaceSelect({ props, profile, project, onMove }: { props: SettingsViewProps; profile: string; project: string; onMove: MoveProject }) {
   const index = props.workspaces;
   const at = placeOf(index, profile, project) ?? '';
@@ -139,7 +133,7 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsViewP
     onChange={index && props.onBindWorkspace && !placeProblem(index, profile) ? to => onMove(profile, project, to) : undefined} />;
 }
 
-/** An AIHub's 项目 tab: its projects, each with its workspace; the ones in none fold behind 「其余 N 个」. */
+/** The projects in no workspace fold behind 「其余 N 个」. */
 export function HubProjects({ props, projects, profile, connected, navigate, onSelect }: {
   props: SettingsViewProps; projects: ProjectList; profile: string; connected: boolean; navigate: Navigate; onSelect: (name: string) => void;
 }) {
@@ -199,7 +193,6 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
 
 const scopes = { host: ['仅此主机', '别的主机各设各的'], shared: ['项目共用', '改了对所有成员和主机生效'] } as const;
 
-/** The part of a project's tab that is this host's own, or that every member and host shares. */
 function ScopeGroup({ scope, readOnly, children }: { scope: keyof typeof scopes; readOnly?: boolean; children: ReactNode }) {
   const id = useId();
   const [title, note] = scopes[scope];
@@ -283,10 +276,7 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
   </ObjectPage>;
 }
 
-/**
- * 仓库: the project's task-repo inventory (AIHub projects.repos), cloned into each claimed work item as repos/<name>. A
- * manager changes it; a list pf would not write back as it is (reposBlock) and a non-manager read it only.
- */
+/** AIHub's projects.repos. A list pf would not write back as it is (reposBlock) and a non-manager read it only. */
 function RepoSection({ data, onWrite }: {
   data: ProjectDetail; onWrite: (input: ProjectWrite) => Promise<void>;
 }) {
@@ -294,7 +284,6 @@ function RepoSection({ data, onWrite }: {
   const [open, setOpen] = useState<number>();
   const editable = project.canManage && !reposBlock;
   const target = { profile: data.profile, project: project.name };
-  // A host refusal about one field (a name the project has) shows under that field of the group.
   async function write(input: ProjectWrite) {
     try { await onWrite(input); } catch (failure) {
       throw failure instanceof HostError && typeof failure.body.field === 'string' && failure.body.field
@@ -303,7 +292,7 @@ function RepoSection({ data, onWrite }: {
   }
   return <SettingsSection title="仓库">
     {repos.length > 0 && <ScrollList><ul className="pf-set-list" aria-label="仓库列表">
-      {/* Two repos of one name (AIHub checks nothing): the host tells them apart by the address shown, the key by the index. */}
+      {/* AIHub allows two repos of one name: the host tells them apart by the address shown, the key by the index. */}
       {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}
         repo={repo} editable={editable} open={open === index} onToggle={() => setOpen(open === index ? undefined : index)}
         onEdit={url => write({ action: 'repo-edit', ...target, name: repo.name, was: repo.url, url })}
@@ -323,7 +312,6 @@ function RepoSection({ data, onWrite }: {
   </SettingsSection>;
 }
 
-/** A repo: its name opens its address and description to change; 「×」 asks first. */
 function RepoRow({ repo, editable, open, onToggle, onEdit, onDescribe, onRemove }: {
   repo: ProjectRepoRow; editable: boolean; open: boolean; onToggle: () => void;
   onEdit: (url: string) => Promise<void>; onDescribe: (description: string) => Promise<void>; onRemove: () => Promise<void>;
@@ -370,7 +358,7 @@ function MemberRow({ member, canManage, shared, last, onRole, onRemove }: {
   </li>;
 }
 
-/** The 「添加成员」 picker: people found by display name, the id beside a name two people share; members are greyed. */
+/** The id stands beside a name two people share. */
 function UserPicker({ profile, members }: { profile: string; members: readonly ProjectMemberRow[] }) {
   const { draft, set, saving } = useInlineGroup<{ query: string; user: string; role: string }>();
   const [found, setFound] = useState<{ query: string; users: ProjectUser[]; total: number }>();

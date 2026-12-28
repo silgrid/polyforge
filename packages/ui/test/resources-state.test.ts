@@ -5,10 +5,6 @@ import {
   addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, sinceNote,
 } from '../src/host/debug/resources-state.ts';
 
-// The 主机资源 card's pure part (packages/ui/src/host/debug/resources-state.ts; client README「调试面板」): the host's
-// answer read field by field, rates from two reads on the host's clock, the window's history and the points the window
-// keeps, a counter that went back is a gap, and the words for a limit, the time axis and the browser's command.
-
 const now = 1_764_900_000_000;
 const read = (change: Partial<HostResources> = {}): HostResources => ({
   version: 1, now,
@@ -42,10 +38,8 @@ test('two reads make a point per second on the host clock; a counter that went b
   series = addReading(series, read({ now: now + 5_000, cpu: { ...read().cpu, usageUsec: 17_500_000 },
     network: { rxBytes: 6000, txBytes: 2000, interfaces: ['eth0'] }, io: { readBytes: 50_000, writeBytes: 10_000 } }));
   assert.deepEqual(series.points, [{ at: now + 5_000, seconds: 5, cpuCores: 1.5, rxPerSec: 1000, txPerSec: 0, readPerSec: 10_000, writePerSec: 2_000 }]);
-  // The host restarted its container: the counters start again.
   series = addReading(series, read({ now: now + 10_000, cpu: { ...read().cpu, usageUsec: 5 }, network: null }));
   assert.deepEqual(series.points.at(-1), { at: now + 10_000, seconds: 5, cpuCores: null, rxPerSec: null, txPerSec: null, readPerSec: null, writePerSec: null });
-  // The same host time again adds no point.
   assert.equal(addReading(series, series.last!).points.length, 2);
   // Without a history yet the default window: 5 minutes of points.
   for (let index = 3; index < 80; index++) series = addReading(series, read({ now: now + index * 5_000 }));
@@ -75,7 +69,6 @@ test('a long gap (a hidden page, a lost connection) is a break in the curves, no
   assert.deepEqual(series.points.at(-1)?.cpuCores, 1);
   series = addReading(series, read({ now: now + 37_000, cpu: { ...read().cpu, usageUsec: 47_000_000 } }));
   assert.equal(series.points.length, 2);
-  // The next read after the gap is a point again, not joined to the one before.
   series = addReading(series, read({ now: now + 42_000, cpu: { ...read().cpu, usageUsec: 52_000_000 } }));
   assert.equal(series.points.at(-1)?.cpuCores, 1);
   assert.equal(linePath(series.points, 'cpuCores', at => (at - now) / 1000, value => value).match(/M/g)?.length, 2);
@@ -91,9 +84,7 @@ test('a curve over time: a null or missing time breaks the line, minutes join th
     'M5.0 99.0L10.0 98.0M20.0 97.0h0.01');
   assert.equal(linePath([point(5_000, 5, 5)], 'cpuCores', x, level), 'M5.0 95.0h0.01');
   assert.equal(linePath([point(5_000, 5, null)], 'cpuCores', x, level), '');
-  // 30 s missing between two 5 s points: broken.
   assert.equal(linePath([point(5_000, 5, 1), point(40_000, 5, 1)], 'cpuCores', x, level), 'M5.0 99.0h0.01M40.0 99.0h0.01');
-  // A minute's average, then the 5 s points that start within its span: one line.
   assert.equal(linePath([point(60_000, 60, 1), point(120_000, 60, 1), point(150_000, 5, 1)], 'cpuCores', x, level),
     'M60.0 99.0L120.0 99.0L150.0 99.0');
 });

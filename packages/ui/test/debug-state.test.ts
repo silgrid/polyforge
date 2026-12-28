@@ -8,10 +8,6 @@ import {
 import type { DebugInput, DebugIssue, DebugWiring, ServerReading } from '../src/host/debug/debug-state.ts';
 import type { PageDebug } from '@polyforge/ui/kit/browser';
 
-// The 调试 panel's judgments (packages/ui/src/host/debug/debug-state.ts; client README「调试面板」): each issue by its trigger, and
-// quiet just short of it; errors before warnings; the verdict's order; the host's times on the host's clock; the
-// cross-checks only about what the page had before the request left; the copy carries ids, never titles.
-
 const now = 1_764_900_000_000;
 const streamId = '0f8c2a4e-1b3d-4c5e-8f6a-7b8c9d0e1f2a';
 const sent = now - 600;
@@ -64,7 +60,6 @@ const quiet = (change: Partial<DebugInput> = {}): DebugInput => ({
   page: page(), env: { shell: 'browser', protocol: 'http/1.1', scheme: 'http', loopback: true },
   connection: { down: false, since: 0, sources: [], pending: 0 }, server: server(), wiring, ...change,
 });
-/** The page's wiring as the desktop passes it (connection-bar-state.ts, shared/page-stream.ts). */
 const wiring: DebugWiring = { http1Connections: 6, linkDownAfterMs: 2_000, hostHeartbeatMs: 2_000, idleTimeoutMs: 6_000,
   protocolOf: () => 'http/1.1' };
 const names = (id: string) => ({ s1: '修复登录', s2: '写文档' } as Record<string, string>)[id] ?? id.slice(0, 8);
@@ -156,7 +151,6 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
     value.workstation = { ...value.workstation!, streamDown: true, hasStream: true, reopenAttempt: 3, reopenDueAt: now - 1 };
   });
   assert.match(issue(quiet({ page: attempting }), 'stream-retrying')!.text, /正在第 3 次重连/);
-  // A stream that ended without channels: not opened, no issue.
   const none = page(value => { value.stream = { ...value.stream!, ended: true }; value.workstation = { ...value.workstation!, hasStream: false, watches: [] }; });
   assert.deepEqual(ids(quiet({ page: none, server: server({ sentStream: null }) })), []);
   assert.equal(streamState(none), 'none');
@@ -164,7 +158,6 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
   assert.equal(streamState(attempting), 'connecting');
   assert.equal(streamState(page()), 'connected');
 
-  // Two heartbeats missed: before the watchdog's three end the stream.
   const silent = issue(quiet({ page: page(value => { value.stream!.lastFrameAt = now - 4_000; }) }), 'stream-silent');
   assert.equal(silent?.tone, 'warning');
   assert.equal(silent!.text, '事件流 4 秒没有收到数据（主机每 2 秒发一次心跳，6 秒无数据页面就会重连）');
@@ -176,11 +169,9 @@ test('requests stuck, the link down, the stream retrying or silent: each by its 
 test("the cross-checks judge only what the page had before the request left", { timeout: 5_000 }, () => {
   const noSelf = snapshot(value => { value.streams.mine[0].self = false; });
   assert.equal(issue(quiet({ server: server({}, noSelf) }), 'no-server-stream')?.tone, 'warning');
-  // Opened after the request left (sent = received − round trip): not judged.
   assert.equal(issue(quiet({ server: server({}, noSelf), page: page(value => { value.stream!.openedAt = sent; }) }), 'no-server-stream'), undefined);
   assert.equal(issue(quiet({ server: server({}, noSelf), page: page(value => { value.stream!.openedAt = sent - 1; }) }), 'no-server-stream')?.id,
     'no-server-stream');
-  // The page's stream is another one now.
   assert.equal(issue(quiet({ server: server({}, noSelf), page: page(value => { value.stream!.id = 'aaaaaaaa-1b3d-4c5e-8f6a-7b8c9d0e1f2a'; }) }),
     'no-server-stream'), undefined);
 
@@ -190,7 +181,6 @@ test("the cross-checks judge only what the page had before the request left", { 
     'no-server-watch'), undefined);
   assert.equal(issue(quiet({ server: server({}, snapshot(value => { value.sessions.rows = []; value.sessions.omitted = 60; })) }), 'no-server-watch'),
     undefined, 'a row past the cut is not judged');
-  // One cause, one issue: no stream on the host says it already.
   const neither = snapshot(value => { value.streams.mine[0].self = false; value.sessions.rows = [row('s1', { watchers: 0 })]; });
   assert.deepEqual(ids(quiet({ server: server({}, neither) })), ['no-server-stream']);
 });

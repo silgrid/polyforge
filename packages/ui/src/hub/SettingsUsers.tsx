@@ -16,17 +16,15 @@ import { connectionLost } from '../kit/host-login.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// 设置 › AIHub › 用户: an AIHub admin lists the AIHub's users, adds one, issues a user an AIHub key, shown once, and revokes one. AIHub decides every permission; a refusal shows in the host's words.
+// AIHub decides every permission; a refusal shows in the host's words.
 
 const kindText: Record<UserKind, string> = { human: '人', machine: '机器' };
 const roleText: Record<UserRole, string> = { writer: '可写', admin: '管理员' };
 const kindOptions = (['human', 'machine'] as const).map(value => ({ value, label: kindText[value] }));
 const roleOptions = (['writer', 'admin'] as const).map(value => ({ value, label: roleText[value] }));
 
-/** The AIHubs whose key is an admin's: the ones this page manages. */
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin && !cell.builtin && !(props.cells?.some(item => item.id === cell.profile && item.identity === 'builtin'))) ?? [];
 
-/** The 用户 tab of an AIHub whose key is an admin's; `revision` counts the page's 「刷新」. */
 export function SettingsUsers({ props, profile, revision }: { props: SettingsViewProps; profile: string; revision: number }) {
   const cell = adminCells(props).find(item => item.profile === profile);
   return cell && <UserList key={cell.profile} cell={cell} revision={revision} />;
@@ -92,12 +90,10 @@ function NewUserFields() {
   </>;
 }
 
-/** A user: 「发密钥」 mints a key and shows it once under the row, until it is put away; the name opens the user's keys. */
 function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
   cell: UsersCell; user: AihubUser; me: boolean;
   /** Another user has this name: the row says the id. */
   shared: boolean; open: boolean; onToggle: () => void;
-  /** The user's keys changed. */
   onKeys: () => void;
 }) {
   const action = useSettingsAction();
@@ -143,7 +139,7 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
   </>;
 }
 
-/** The new key, shown this once: 「复制」 and 「我已保存」, which drops it from the page for good. */
+/** 「我已保存」 drops the key from the page for good. */
 function NewKey({ user, issued, onDone }: { user: AihubUser; issued: IssuedKey; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean>();
   return <Under label={`${user.displayName} 的新密钥`}>

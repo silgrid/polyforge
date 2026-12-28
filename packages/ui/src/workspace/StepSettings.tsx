@@ -7,24 +7,22 @@ import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import './step-settings.css';
 
-/** A work item's dispatch settings, read and written through the workstation: ui/workitem's dispatchClient is one. */
+/** ui/workitem's dispatchClient is one. */
 export type StepClient = {
   key: string;
   view(signal: AbortSignal): Promise<JobDispatchView>;
   save(step: string, change: JobDispatchChange): Promise<JobDispatchResult>;
 };
 
-/** The dispatch settings read once by the app layer: the view, its skip list and the reload a save calls. */
 export type StepSettingsRead = {
   view?: JobDispatchView;
   loading: boolean;
   error?: string;
-  /** The step ids the dispatch settings mark skipped, in step order: ui/execution's step statuses take it. */
   skipped: readonly string[];
   reload: () => void;
 };
 
-/** Reads one work item's dispatch settings for the app layer, once: StepSettings shows the view; the step statuses take the skip list. */
+/** Read once by the app layer: StepSettings shows the view, the step statuses take the skip list. */
 export function useStepSettingsRead(client: StepClient, active = true): StepSettingsRead {
   const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>();
   const [again, setAgain] = useState(0);
@@ -53,16 +51,14 @@ export function useStepSettingsRead(client: StepClient, active = true): StepSett
     }, [shown, reload]);
 }
 
-/** The connected-model catalogs a dispatch editor offers, with the host's read catalogs to name the models. */
 export type StepModels = {
   catalogs?: SettingsHarnessCatalogs;
   loading: boolean;
   error?: string;
-  /** Re-reads the catalogs. */
   reload: () => void;
 };
 
-/** Where a step's next-dispatch chain comes from, as pf names it (config compose), in the page's words. */
+/** The sources as pf names them (config compose). */
 export function sourceLabel(source: string | undefined): string | undefined {
   if (source === 'step override') return '这张票单独设的';
   if (source === 'host.default_models') return '来自主机默认链';
@@ -75,14 +71,9 @@ function errorLine(error: unknown): string {
   return writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error);
 }
 
-/** What can be read of a step but not changed on a phone's 工单 page. */
 const readOnlyReason = '手机上的工单页只能看，要改请到「运行态」里点开这一步';
 
-/**
- * 「下一轮 <模型>」: a button that says what the step's next dispatch takes, and beside it the panel that changes it —
- * the candidate chain (the first, then each fallback) and the skip switch, each with where it comes from.
- * A change is saved at once with `pf override` and takes effect from the step's next dispatch.
- */
+/** A change is saved at once with `pf override` and takes effect from the step's next dispatch. */
 function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
   save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
@@ -209,16 +200,15 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
   </div>;
 }
 
-/** 「步骤设置」: the chosen step's next dispatch, read and written with `pf override`, behind one button. */
 export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true }: {
   client: StepClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
-  /** Shown without changing them: the 工单 page on a phone. */
+  /** The 工单 page on a phone. */
   readOnly: boolean;
-  /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
+  /** ui/workitem's stepLabel, injected: ui-workspace cannot depend on ui-workitem. */
   stepLabel: (name: string) => string;
-  /** Tool steps have no model choices: the button reads 不用模型 and the panel has only the skip switch. */
+  /** Tool steps have no model choices, only the skip switch. */
   sessionStep?: boolean;
 }) {
   const row = read.view?.steps.find(item => item.id === step);
