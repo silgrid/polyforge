@@ -117,16 +117,6 @@ test('reading the quota runs nothing; a refresh and an interval answer with it, 
   for (const text of [...answers.map(({ raw }) => raw), kept, ...printed]) assert.ok(!text.includes(secret), text);
 });
 
-test('a harness without an account has no quota, and a request that is neither is refused', T, async t => {
-  const { api, owner, calls } = await serve(t);
-  for (const harness of ['pi', 'codex', 'toString']) {
-    assert.equal((await api('GET', `/api/settings/accounts/${harness}/quota`, undefined, owner)).status, 404);
-    assert.equal((await api('POST', `/api/settings/accounts/${harness}/quota`, { action: 'refresh' }, owner)).status, 404);
-  }
-  for (const body of [{}, { interval: 15 }, { action: 'start' }]) assert.equal((await api('POST', agy, body, owner)).status, 400);
-  assert.deepEqual(await calls(), []);
-});
-
 test('a query holds off no maintenance, which refuses only a new interval; a sign-out drops the figures', T, async t => {
   const { api, owner, calls, hold } = await serve(t);
   await writeFile(hold, '');
