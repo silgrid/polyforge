@@ -100,8 +100,6 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
   const listCells = () => registry(true).catch(() => undefined);
   const pfVersion = () => ready(() => pf.local('version', { cwd }, async () => record(JSON.parse(versionJSON())), { timeoutMs: readTimeoutMs }));
 
-  // The moved business (placement P7): the host writes live in the settings package, the Cell lifecycle in the hub
-  // package. Each takes this process's pf: a profile's configuration reload and the engine POSTs (reload.ts).
   const writes = hostWrites(file, (profile: string) => reload(pf, cwd, profile));
   const cellWrites = cellSettings({ file, connections, registry: listCells,
     post: (target: string, body: Record<string, string>, signal?: AbortSignal, secret?: string) => post(pf, cwd, '', target, body, signal, secret),
@@ -168,7 +166,6 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       canWriteCells: !!cells && !!config, canAddCells: !issues.cellAdd, ...piSettings(catalog, piResult?.state), harnessCatalogs, piAuthorizations };
   }
 
-  /** A hub section's locked write, with the reload that confirms it. */
   async function editSection(input: Data) {
     const { kind, cas, id } = input;
     const patch = record(input.patch);
@@ -213,7 +210,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
       } catch (error) {
         if (error instanceof PfRefusal) throw new HttpError(pfStatus(error), error.detail,
           { ...(input.kind !== 'cell-rotate-key' && { source: 'pf' }), ...(error.code && { code: error.code }) });
-        // The moved business refuses with PfError; the page's answer keeps its status, detail and extra envelope.
+        // The settings and hub packages refuse with PfError; the page's answer keeps its status, detail and extra.
         if (error instanceof PfError) {
           let extra: Data | undefined;
           if (error.extra) { try { extra = record(JSON.parse(error.extra.text)); } catch { extra = undefined; } }

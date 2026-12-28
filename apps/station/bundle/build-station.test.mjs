@@ -1,6 +1,4 @@
 // carries: apps/station/bundle/build-station.mjs, tools/third-party.mjs
-// The station as one esbuild bundle (A1 H1, CONTRACT 附录 D): the files a module finds beside itself keep their places,
-// import.meta.main stays an entry's, the version is bin/pf's, and anything the bundle could not serve fails the build.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -37,13 +35,11 @@ test('a service module\'s import.meta.url names its station/ place, import.meta.
   assert.deepEqual(answer, { asset: pathToFileURL(join(out, 'assets/worker.py')).href, nested: false, main: true, version: 'v0.3.0-dev.29', commit: 'abc123' });
 });
 
-// The station's /status reports the build version — @polyforge/host's version module, the one pf's kernel/version.ts
-// re-exports: the build stamps that module, a workspace package, with bin/pf's own version and commit, as bin/pf's build
-// stamps it.
+// The version is stamped into @polyforge/host's version module, which pf's kernel/version.ts re-exports, so both report
+// the same.
 test('the stamp reaches the version module the station\'s /status reads', { timeout: 60_000 }, async t => {
   const kernel = fileURLToPath(new URL('../../pf/src/kernel/version.ts', import.meta.url));
   const status = readFileSync(fileURLToPath(new URL('../src/engine/status.ts', import.meta.url)), 'utf8');
-  // status.ts takes `version` (and other names) from that module: whatever else it imports, the stamped binding is read
   assert.match(status, /^import \{[^}]*\bversion\b[^}]*\} from '@polyforge\/host';$/m);
   const root = await tree(t, { 'svc/main.ts': `import { versionJSON } from ${JSON.stringify(kernel)};\nconsole.log(versionJSON());\n` });
   const out = join(root, 'out');
@@ -72,16 +68,14 @@ test('the real station builds: station.mjs loads under node with nothing but nod
   const sizes = await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123' });
   assert.deepEqual(Object.keys(sizes).sort(), Object.keys(STATION_ENTRIES).sort());
   execFileSync(process.execPath, ['--check', join(out, 'station.mjs')]);
-  // the bundled npm yaml's license notice (ISC: in all copies) opens each file, its LICENSE verbatim
   const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
   const { version } = JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8'));
   const head = `/*! Third-party code in this file: yaml@${version} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`;
   for (const file of Object.keys(STATION_ENTRIES)) assert.ok(readFileSync(join(out, file), 'utf8').startsWith(head), `${file} opens with npm yaml's license notice`);
 });
 
-// A Bundle is rebuilt and compared byte for byte (the release's bundle-check), so the station's bytes must not depend on
-// where the build runs or where the checkout lives: esbuild's module comments name each source relative to the
-// repository root, never to the working directory (they named the release run directory before).
+// The release's bundle-check rebuilds a Bundle and compares it byte for byte, so the station's bytes must not depend on
+// where the build runs.
 test('the real station is the same bytes from any working directory and names no build path', { timeout: 180_000 }, async t => {
   const tmp = await mkdtemp(join(tmpdir(), 'pf-station-build-cwd-'));
   t.after(() => rm(tmp, { recursive: true, force: true }));

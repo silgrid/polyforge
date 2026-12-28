@@ -4,11 +4,8 @@ import { jsonOf, PfRefusal, type Pf } from '@polyforge/contract/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
 import type { PageBindings, PageCall } from './page.ts';
 
-// 主机页「工作流」的车道分析: the page asks the station of the project's AIHub (its Cell) to analyze a lane, then reads
-// the record back until it settles. The station counts and checks everything; this module only routes.
-//
-// Reach: host page routes behind the host login cookie (verify()); a step agent never reaches them — the station's
-// /lane-analysis rows refuse step and task tokens too.
+// Only for the host login: a step agent never reaches these pages, and the station's /lane-analysis rows refuse step
+// and task tokens too.
 
 const lanePattern = /^[a-z][a-z0-9-]{0,39}$/;
 const idPattern = /^la_[0-9a-f]{16}$/;
@@ -19,7 +16,7 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
   const badRequest = (message: string) => new HttpError(400, message);
   const notFound = (message: string) => new HttpError(404, message, { code: 'not-found' });
 
-  /** The workspace that maps the project (or any, for a record read by its id) on the AIHub the request names. */
+  /** Any workspace of the AIHub for a record read by its id. */
   async function placeOf(profile: unknown, project?: unknown): Promise<{ ws: string; profile: string }> {
     if (typeof profile !== 'string') throw badRequest('须指定 AIHub。');
     const pairs = await scope.pairs();

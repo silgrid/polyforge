@@ -16,13 +16,10 @@ const types: Record<string, string> = {
   '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg',
 };
 
-// Compression (WEBPERF): a phone on a link of tens of KB/s waited minutes for the page's 1.8 MB. A text file
-// goes out compressed as the browser accepts (brotli, else gzip), with Vary: Accept-Encoding; formats compressed
-// already (png, woff2, …) and files under 1 KiB go out as they are. The Bundle ships no .br/.gz files (package.mjs
-// webAsset), so each file is compressed here once and kept in memory, keyed by its identity on disk: gzip before its
-// first answer (tens of milliseconds for the main script), brotli at its best quality in the background, one file at
-// a time (about 2 s for the main script: it holds one libuv thread, which the station's file I/O shares) — gzip goes
-// out until brotli is ready. Every answer has a validator: the sha256 of its bytes, one per form.
+// A phone on a link of tens of KB/s waited minutes for the page's 1.8 MB uncompressed. The Bundle ships no .br/.gz
+// files, so each file is compressed here once and kept in memory by its identity on disk: gzip before its first answer
+// (tens of ms for the main script), brotli at its best quality in the background, one file at a time, because its 2 s
+// hold a libuv thread the station's file I/O shares.
 const compressible = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg', '.ico', '.wasm', '.txt', '.map']);
 const minCompressed = 1024;
 const maxHeld = 32 * 1024 * 1024; // a larger file streams as it is, without a validator
@@ -98,7 +95,7 @@ async function reply(req: IncomingMessage, res: ServerResponse, source: Source, 
   }
   const candidate = compressible.has(source.ext) && source.size >= minCompressed;
   const packed = await pack(source.key, source.read, candidate);
-  // A range request gets the whole file as it is, as it always has: nothing the page loads asks for a range.
+  // A range request gets the whole file: nothing the page loads asks for a range.
   const accept = req.headers.range === undefined ? req.headers['accept-encoding'] : undefined;
   const coding = packed.br && accepts(accept, 'br') ? 'br' : packed.gzip && accepts(accept, 'gzip') ? 'gzip' : undefined;
   const body = coding && packed[coding];
@@ -139,9 +136,8 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   try { parts = url.pathname.slice('/app/'.length).split('/').map(decodeURIComponent); }
   catch { throw new HttpError(400, 'Invalid app path.'); }
   if (parts.some(part => part.startsWith('.') || /[/\\\0]/.test(part))) throw new HttpError(404, 'Not found.');
-  // /app/sw.js: the installable web app's service worker (app-worker.ts), generated for the index.html served now. Its
-  // default scope is /app/; like index.html it is revalidated every time (no-cache + ETag), so a new Bundle's worker is
-  // seen at once.
+  // The service worker is generated for the index.html served now and revalidated every time like it, so a new Bundle's
+  // worker is seen at once.
   if (parts.length === 1 && parts[0] === 'sw.js') {
     const index = await file(root, join(root, 'index.html'));
     if (!index) throw new HttpError(404, 'Not found.');
@@ -154,9 +150,8 @@ export async function serveApp(req: IncomingMessage, res: ServerResponse, root: 
   const found = (parts.some(Boolean) ? await file(root, join(root, ...parts)) : undefined) ??
     (!ext && parts[0] !== 'assets' ? await file(root, join(root, 'index.html')) : undefined);
   if (!found) throw new HttpError(404, 'Not found.');
-  // The build names every file under assets/ by its content hash: a name never changes its bytes, so the browser keeps
-  // it. index.html, which names the current ones, is revalidated every time: its ETag is its content's hash, so a new
-  // Bundle's page is taken at once and an unchanged one costs a 304.
+  // A name under assets/ holds a content hash, so its bytes never change and the browser keeps it. index.html is
+  // revalidated every time by its content's ETag, so a new Bundle's page is taken at once.
   await reply(req, res, { key: found.key, ext: extname(found.path), size: found.size, read: () => readFile(found.path),
     stream: () => createReadStream(found.path) }, parts[0] === 'assets' ? 'public, max-age=31536000, immutable' : 'no-cache');
 }

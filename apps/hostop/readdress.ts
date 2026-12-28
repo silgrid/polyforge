@@ -1,19 +1,16 @@
 import type { HostOpRun } from './state.ts';
 import { OpError, type HostPlatform, type Outcome } from './operations.ts';
 
-/** The platform face a readdress needs: rewrite the external address, restart the station, wait for its page. */
 export interface ReaddressPlatform extends Pick<HostPlatform, 'now' | 'sleep' | 'pageReady'> {
-  /** Rewrites host.json and station.env to the address, optionally signing a fresh certificate pair for it. */
   readdressApply(address: string, rotateCert: boolean): Promise<void>;
-  /** Restarts the station through hold on the host's supervised services. */
   readdressRestart(): Promise<void>;
 }
 
 const reason = (error: unknown) => error instanceof OpError ? error.message : 'hostop-io';
 
-/** One operation, three steps and the terminal: rewrite the origins (and optionally the certificate), restart the
- * station and wait for its page. The station's brief restart interrupts the engine like a crash restart does; there is
- * no pause and no commit step — after `readdress-ready` the work is done and `--resume` reruns the recorded step. */
+/**
+ * The station's brief restart interrupts the engine like a crash restart does, so there is no pause and no commit step.
+ */
 export async function runReaddressOp(run: HostOpRun, p: ReaddressPlatform,
   opts: { address: string; rotateCert?: boolean; readyMs?: number }): Promise<Outcome> {
   const initial = run.read();

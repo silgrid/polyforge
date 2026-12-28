@@ -173,7 +173,6 @@ test('delete data removes the state directory last for either account', asRoot, 
     assert.equal(existsSync(f.install), false);
     assert.equal(existsSync(f.state), false);
     assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
-    // Only the host's own state directory goes; the account's pf directories stay byte for byte.
     assert.equal(readFileSync(join(f.accountShare, 'cells/default/identity.json'), 'utf8'), 'foreign pf');
     assert.equal(readFileSync(join(f.accountConfig, 'config.toml'), 'utf8'), 'foreign pf');
   }

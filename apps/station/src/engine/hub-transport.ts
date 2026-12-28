@@ -29,8 +29,7 @@ export const httpTransport: HubTransport = {
     return new Promise<HubAnswer>((resolve, reject) => {
       req.on('error', reject);
       req.on('response', (res: IncomingMessage) => {
-        // the raw answer is collected whole and handed to the hub client's own decoder: the gzip
-        // handling, the empty-gzip-is-no-body rule and the 32 MiB cut live in one place
+        // The raw answer goes to the hub client's own decoder, the one place for gzip and the 32 MiB cut.
         const headers = res.headersDistinct as Record<string, string[]>;
         const chunks: Buffer[] = [];
         let size = 0;

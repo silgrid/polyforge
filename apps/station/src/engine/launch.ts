@@ -1,8 +1,8 @@
-// Accept Go flag syntax, including signed duration strings.
+// The flags follow Go's flag syntax, signed duration strings included.
 
 import { durationNanos } from '@polyforge/kernel';
 
-/** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
+/** Durations are in ms; 0 = the documented default. */
 export interface EngineLaunch {
   /** --config: the Host file (default env POLYFORGE_CONFIG_DIR, else ~/.config/polyforge/config.toml) */
   config: string;
@@ -30,13 +30,12 @@ export interface EngineLaunch {
   operatorAgentDir: string;
   /** --git-remote-base (test/dev; default <server>/git) */
   gitRemoteBase: string;
-  /** --launcher (claude|pi-web|non-interactive) */
+  /** --launcher */
   launcher: string;
   /** --max-concurrent-jobs (host.max_jobs; 0 = the host's resource default) */
   maxConcurrentJobs: number;
   /** --recall-topk (test/dev; 0 = default 10) */
   recallTopK: number;
-  /** --silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace, --revalidate-every */
   silenceWindowMs: number;
   toolWindowMs: number;
   stepTimeoutMs: number;
@@ -45,16 +44,15 @@ export interface EngineLaunch {
   revalidateEveryMs: number;
   /** --heartbeat-every (default 60 s; 0 disables) */
   heartbeatEveryMs: number;
-  /** the flag names given on the command line (Go fs.Visit: flagWasSet, flagPinned, applyDaemonTable) */
+  /** The flag names given on the command line. */
   set: ReadonlySet<string>;
 }
 
-/** A command line the vocabulary does not accept (Go flag.ContinueOnError: exit 2, the message on stderr). */
+/** A command line the vocabulary does not accept: exit 2, the message on stderr. */
 export class EngineUsageError extends Error {
   override readonly name = 'EngineUsageError';
 }
 
-/** The default launch (no flag given). */
 export function defaultLaunch(): EngineLaunch {
   return {
     config: '', socket: '', server: '', apiKey: '', machineId: '', displayName: '', dataDir: '', workflowsDir: '', piBin: '',
@@ -71,7 +69,6 @@ type Kind = 'string' | 'int' | 'duration';
 type StrKey = { [K in keyof EngineLaunch]: EngineLaunch[K] extends string ? K : never }[keyof EngineLaunch];
 type NumKey = { [K in keyof EngineLaunch]: EngineLaunch[K] extends number ? K : never }[keyof EngineLaunch];
 
-/** Go DefineDaemonFlags: flag name → (kind, launch field). */
 const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey }> = new Map([
   ['config', { kind: 'string', key: 'config' }],
   ['socket', { kind: 'string', key: 'socket' }],
@@ -98,7 +95,7 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey }> = new Map
   ['heartbeat-every', { kind: 'duration', key: 'heartbeatEveryMs' }],
 ]);
 
-/** Go strconv.ParseInt(s, 0, 64) as a number: null on an error or beyond the safe integers. */
+/** Takes the 0x, 0o, 0b and leading-0 prefixes; null on an error or beyond the safe integers. */
 function parseInt0(s: string): number | null {
   const raw = s.replace(/^(\+|-)?0([0-7]+)$/, '$10o$2');
   if (!/^[+-]?(?:0[oO][0-7]+|0[xX][0-9a-fA-F]+|0[bB][01]+|0|[1-9]\d*)$/.test(raw)) return null;
@@ -106,20 +103,18 @@ function parseInt0(s: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-/** Go time.ParseDuration in ms, or null. */
 function parseDurationMs(s: string): number | null {
   const ns = durationNanos(s);
   return ns === null ? null : Number(ns) / 1e6;
 }
 
-/** Parses the engine argv (the flags only; no subcommand). Throws EngineUsageError on an unknown flag, a bad value or a positional argument. */
 export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
   const out = defaultLaunch() as Mutable<EngineLaunch>;
   const set = new Set<string>();
   const args = [...argv];
   while (args.length > 0) {
     const a = args[0]!;
-    if (a.length < 2 || a[0] !== '-') break; // Go: a non-flag (or a lone "-") ends the flags
+    if (a.length < 2 || a[0] !== '-') break; // a non-flag (or a lone "-") ends the flags
     let numMinuses = 1;
     if (a[1] === '-') {
       numMinuses = 2;

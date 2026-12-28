@@ -34,9 +34,10 @@ export function originOf(address: string): { origin: string; preview: string } {
   };
 }
 
-/** A remote install's address rule: the address an install names is the host's origin from now on, a changed one
- * included; only a host that already has one may omit it. The Mac app's own host keeps its loopback origin, so it
- * is exempt. */
+/**
+ * A remote install must name its address unless the host already has one; the Mac app's own host keeps its loopback
+ * origin.
+ */
 export function installAddressIssue(kind: string, app: boolean, old: Record<string, unknown>, address: string | undefined):
   'hostop-address-required' | 'hostop-address-invalid' | undefined {
   if (kind !== 'install' || app) return;
@@ -47,8 +48,7 @@ export function installAddressIssue(kind: string, app: boolean, old: Record<stri
 
 const isIPv4 = (host: string) => /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host);
 
-/** True when the pair on disk already names the address's host: an install that repeats its host keeps the pair,
- * one that changed the address re-signs. A pair that does not parse names nothing. */
+/** True when the pair on disk already names the address's host. A pair that does not parse names nothing. */
 function certCoversAddress(certPath: string, keyPath: string, address: string): boolean {
   if (!regular(certPath) || !regular(keyPath)) return false;
   try {
@@ -59,8 +59,10 @@ function certCoversAddress(certPath: string, keyPath: string, address: string): 
   } catch { return false; }
 }
 
-/** An install's address is the origin from now on, and the certificate pair follows it: kept when it already names
- * the address's host, re-signed whole when it was cut for another one. Throws when openssl is missing or fails. */
+/**
+ * Keeps a pair that already names the address's host, so clients' pins stay valid; re-signs it otherwise. Throws when
+ * openssl is missing or fails.
+ */
 export async function installHostCert(state: string, address: string, run: HostCertRun): Promise<void> {
   const { cert, key } = hostTlsPaths(state);
   if (!certCoversAddress(cert, key, address)) {
@@ -133,8 +135,8 @@ async function publishFile(path: string, write: (tmp: string) => void, exclusive
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// The wrapper pins the host's own engine data and config directories (the state dir's engine and config), so `pf` in a
-// terminal on the host reaches the host's engine, never the account's own pf under ~/.local/share/polyforge.
+// Pins the host's own engine data and config directories, so `pf` in a terminal reaches the host's engine, never the
+// account's own pf under ~/.local/share/polyforge.
 export const pfWrapper = (install: string, state: string) =>
   `#!/bin/sh\nPOLYFORGE_DATA_DIR='${state}/engine'\nPOLYFORGE_CONFIG_DIR='${state}/config'\nexport POLYFORGE_DATA_DIR POLYFORGE_CONFIG_DIR\nexec ${install}/current/bin/pf "$@"\n`;
 interface Probe { status: number; length: number; body: unknown }
@@ -166,15 +168,14 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
   const tls = hostTlsPaths(state);
-  // The station serves https once its certificate pair exists; the probes follow it, not the mode the files suggest.
+  // The station serves https once its certificate pair exists; the probes follow it.
   const stationSecure = () => regular(tls.cert) && regular(tls.key);
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const services: SupervisedServices = app ?? createSupervisedServices(account, { install, state, entry });
   const legacyUnitsPresent = async () => (await call('/bin/sh', ['-c', 'test -e "$1" || test -e "$2"', 'hostop-legacy-units',
     join(legacyUnitDir, legacyUnits[0]), join(legacyUnitDir, legacyUnits[1])])).code === 0;
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  // The host's own pf calls reach the host's own engine: the flags name the state directory's config and socket,
-  // where the station serves — the account's home has nothing of the host's, and the calls run without its env.
+  // The calls run without the host's env, so the flags name the state directory's config and socket.
   // `pf aihub …` is handed to the AIHub binary by execve before any CLI dispatch, so no CLI flag may precede it.
   const pfFlags = ['--config', join(state, 'config', 'config.toml'), '--socket', join(state, 'engine', 'daemon.sock')];
   const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'),
@@ -213,7 +214,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     const aside = asidePath(purpose);
     const args = ['--from', snapshotPath(name), '--aside', aside];
     check(await hub(version, 'restore', args), 'aihub-restore-failed');
-    // Go can finish a pending rename before consulting --aside; that alone may be the manual restore.
+    // The restore command can finish a pending rename before consulting --aside; that alone may be the manual restore.
     if (!node(aside)) check(await hub(version, 'restore', args), 'aihub-restore-failed');
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };
@@ -362,7 +363,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         s.shutting_down === false && Array.isArray(s.jobs) && Array.isArray(s.cells);
     },
     async hubReady() { const r = await localProbe(hostConfig().aihubPort, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
-    // Readdress: rewrite the external address (optionally a fresh certificate pair) and restart the station on it.
     async readdressApply(given: string, rotateCert: boolean) {
       if (!addressShape.test(given)) denied('hostop-address-invalid');
       if (!app && await legacyUnitsPresent()) denied('hostop-legacy-units-present');

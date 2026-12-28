@@ -8,7 +8,7 @@ import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts
 import { localAction, localFilter, localList, localSelf, localUserContext, type LocalServices } from '../local.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-/** One page of an AIHub's agent directory, most recently active first, without the agents of the machine `notMachine`. */
+/** Most recently active first, without the agents of the machine `notMachine`. */
 export type AgentSearch = { q?: string; after?: string; limit: number; notMachine: string };
 type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
@@ -17,7 +17,6 @@ export type LocalPagePorts = {
   drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
   workspaceOf(cwd: string): string | undefined;
-  /** The connected AIHubs and this host's machine on each. */
   hubs(): ReadonlyMap<string, { machine: string }>;
   /** A ticket this host works on, as `<project>#<seq>`. */
   ticketSlug(profile: string, wi: string): string | undefined;
@@ -25,14 +24,13 @@ export type LocalPagePorts = {
   who(at: HubAt): Promise<{ owner?: string }>;
   searchAgents(at: HubAt, search: AgentSearch): Promise<api.AgentsList | PfRefusal>;
 };
-/** How many of the AIHub's agents one answer has. */
 const agentsLimit = 8;
 /** The most rounds of one group a page asks for. */
 const maxRounds = 1000;
 
 /**
- * Local directory pages for a signed-in host user. Of these a device reads the two session lists, as that user does, and
- * the rounds over AIHub, as it does the team's messages, but no round of this host's own. No other principal reaches them.
+ * For a signed-in host user. Of these a device reads the two session lists, as that user does, and the rounds over
+ * AIHub, but no round of this host's own. No other principal reaches them.
  */
 export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
   type Run = (ctx: ReturnType<typeof localUserContext>) => Promise<unknown> | unknown;
@@ -53,8 +51,8 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     json(call.res, 200, await run(call.params.id!, profile));
   }
   /**
-   * The other hosts' agents, from the AIHubs the asking session's workspace is bound to, one after the other. A page comes
-   * from one AIHub, and its cursor is `<AIHub>:<that AIHub's own cursor>`.
+   * The AIHubs the asking session's workspace is bound to, one after the other: a page comes from one, and its cursor
+   * is `<AIHub>:<that AIHub's own cursor>`.
    */
   async function aihubAgents(call: PageCall): Promise<AihubAgents> {
     const query = call.url.searchParams;

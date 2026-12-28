@@ -199,7 +199,7 @@ export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, 
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
     ...teamPages(pf, scope, team), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
-    // the managed include files live in the host's own config directory, never the account's ~/.config/polyforge
+    // The managed include files live in the host's own config directory, never the account's ~/.config/polyforge.
     ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github), ...updatePages(update),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
     'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),
