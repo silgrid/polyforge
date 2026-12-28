@@ -6,9 +6,9 @@ import { call } from '@polyforge/ui/kit/browser';
 import { FeedbackContext, installMobileShell } from '@polyforge/ui/kit/browser';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { StepFlyoutFixture } from './step-flyout-fixture.tsx';
-import { WorkflowEditor } from '../src/renderer/workflow-editor.tsx';
+import { WorkflowEditor } from '@polyforge/ui/workflow/page';
+import { registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
 import '../src/renderer/style.css';
-import '../src/renderer/workflow-view.css';
 
 // SessionPanel as the workflow editor embeds its chat: inside the page's own <main>, in a fixed-height cell, without the
 // 「工作空间 · 主机」 line and with the composer state kept by the panel.
@@ -39,7 +39,7 @@ function Fixture() {
     connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs />} /> : null;
   if (editorMode) return <main className="work-workspace wf-page" aria-label="工作流编辑" style={{ height: '100dvh', overflow: 'hidden' }}>
     <div className="work-content wf-content wf-content-editor">
-      {connection && <WorkflowEditor title="编辑工作流" copyId={copyId} harness="pi"
+      {connection && <WorkflowEditor title="编辑工作流" copyId={copyId} harness="pi" registerUnsaved={registerRefreshParticipant}
         ensureSession={request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request })}
         renderSession={session => <SessionPanel transport={transport} connection={connection} sessionId={session.id} session={session}
           label={sessionLabel} {...callbacks} />} />}

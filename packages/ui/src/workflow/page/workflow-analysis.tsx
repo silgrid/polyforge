@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText, type LaneClient } from '@polyforge/contract';
-import { versionKeyLabel, type VersionRecord } from '@polyforge/ui/workflow';
+import { versionKeyLabel, type VersionRecord } from '../index.ts';
 import { connectionLost, formatDuration } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';

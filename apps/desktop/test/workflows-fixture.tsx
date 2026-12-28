@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
-import type { ComposerState } from '@polyforge/ui/session/pane';
-import { WorkflowPage } from '../src/renderer/pages/WorkflowPage.tsx';
-import type { WorkflowSessionRequest } from '../src/renderer/workflow-editor.tsx';
-import { prepareRefresh } from '../src/renderer/refresh-check.ts';
+import { WorkflowPage, type WorkflowSessionRequest } from '@polyforge/ui/workflow/page';
+import { pageLanes } from '../src/renderer/lanes.ts';
+import { prepareRefresh, registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FixturePageState, useFixtureWorkspaces } from './fixture-workspaces.ts';
 import '../src/renderer/style.css';
@@ -40,25 +39,25 @@ function Fixture() {
   const [composers, setComposers] = useState<Record<string, string>>({});
   const [sessionShare, setSessionShare] = useState<number>();
   const workspaces = useFixtureWorkspaces(!query.get('blocked'));
-  function updateComposer(sessionId: string, update: (current: ComposerState) => ComposerState) {
-    const previous = { draft: drafts.current[sessionId] ?? '', attachments: [], references: [] };
-    const next = update(previous);
-    drafts.current = { ...drafts.current, [sessionId]: next.draft };
-    composerUpdates.push({ sessionId, draft: next.draft });
+  function addToDraft(sessionId: string, text: string) {
+    const current = drafts.current[sessionId] ?? '';
+    const draft = current.trim() ? `${current}\n\n${text}` : text;
+    drafts.current = { ...drafts.current, [sessionId]: draft };
+    composerUpdates.push({ sessionId, draft });
     setComposers(drafts.current);
   }
   return <div className="app-shell" data-theme={query.get('theme') ?? 'light'} style={{ '--shell-rail-width': '224px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
-      <WorkflowPage workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
+      <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={workspaces} blocked={query.get('blocked') ?? undefined}
         onOpenProjectSettings={target => { (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject = target; }}
         ensureSession={async request => {
           ensureCalls.push(request);
           return { id: 'wf-session-1', title: '', cwd: `/data/custom-workflows/_drafts/${request.id}`,
             harness: request.harness, archived: false, workspace: null, general: false, kind: 'workflow' };
         }}
-        updateComposer={updateComposer} sessionShare={sessionShare} onSessionShare={setSessionShare}
+        addToDraft={addToDraft} sessionShare={sessionShare} onSessionShare={setSessionShare}
         renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />} />
     </div></div></div>
     <ToastHost />

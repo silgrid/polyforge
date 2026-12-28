@@ -12,7 +12,7 @@ Electron 安装包提供窗口和启动页：启动页列出本机（Mac 原生�
 
 在「设置 → AIHub」选中一个连接（内置 AIHub 除外），展开「主主机」查看当前主机、将其它主机设为主主机；内置 AIHub 不显示「主主机」和「用户」。在「项目」里选项目管理成员和角色。在「用户」里展开「API 密钥」，按标识、用户和项目核对，点「吊销」再「确认吊销」。此处不显示密钥正文。用户页仍要求管理员身份，操作以所选 AIHub 的权限为准。
 
-`App` 从「工作流」打开 `pages/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。「运行态」读取守卫台账和步骤会话，通过 `ownerInbox.list` 读取未读消息、用 `ownerInbox.ack` 提交答复。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
+`App` 从「工作流」打开 `packages/ui/src/workflow/page/WorkflowPage.tsx`，用 `laneClient` 读写主机的这一份工作流。「运行态」读取守卫台账和步骤会话，通过 `ownerInbox.list` 读取未读消息、用 `ownerInbox.ack` 提交答复。页面只调用已登录的 HTTP 操作，不直接连接主机套接字。
 
 ### 界面样式
 

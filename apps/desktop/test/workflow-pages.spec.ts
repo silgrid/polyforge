@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/pages/WorkflowPage.tsx, apps/desktop/src/renderer/workflow-*.tsx, apps/desktop/src/renderer/lane-analysis-client.ts, apps/desktop/src/renderer/workflow-analysis.tsx, apps/desktop/src/renderer/workflow-view.css, packages/ui/src/workflow/**, packages/ui/src/execution/**
+// carries: packages/ui/src/workflow/page/WorkflowPage.tsx, packages/ui/src/workflow/page/workflow-*.tsx, packages/ui/src/workflow/page/lane-analysis-client.ts, packages/ui/src/workflow/page/workflow-analysis.tsx, packages/ui/src/workflow/page/workflow-view.css, packages/ui/src/workflow/**, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -46,9 +46,11 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
       root: dir, hostRoot: null, cells: [], unregistered: [], workspaces: [],
     } }));
     await page.goto(origin); await page.addScriptTag({ content: script(`
-      import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
+      import { WorkflowPage } from '@polyforge/ui/workflow/page';
+      import { pageLanes } from './src/renderer/lanes.ts';
+      import { registerRefreshParticipant } from './src/renderer/refresh-check.ts';
       import { FixturePageState, useFixtureWorkspaces } from './test/fixture-workspaces.ts';
-      const Page = () => <WorkflowPage workspaces={useFixtureWorkspaces()} />;
+      const Page = () => <WorkflowPage lanes={pageLanes} registerUnsaved={registerRefreshParticipant} workspaces={useFixtureWorkspaces()} />;
       root.render(<FixturePageState><Page /></FixturePageState>);
     `) }); const nav = page.getByRole('navigation', { name: '工作流列表' });
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();

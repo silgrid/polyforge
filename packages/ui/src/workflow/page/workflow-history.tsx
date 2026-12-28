@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead, type LaneVersionContentView, type LaneVersionView } from '@polyforge/contract';
-import { briefFiles, diffContent, laneBody, latestVersionRows, runText, shortHash, versionText, type ContentDiff } from '@polyforge/ui/workflow';
+import { briefFiles, diffContent, laneBody, latestVersionRows, runText, shortHash, versionText, type ContentDiff } from '../index.ts';
 import { failedText } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
