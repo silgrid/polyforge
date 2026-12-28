@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # prune-vm: `prune` on the VM and the mirror. The VM may list only what the mirror lists (less when an earlier attempt pruned it
-# already), and the mirror's list must not touch the retained set stage.mjs computes independently. Each confirms its own list's
-# sha256. Afterwards every path of the mirror's list answers 404 and every live pointer 200.
+# already). The mirror's list must not touch the retained set stage.mjs computes independently, and the VM must retain the same
+# versions. Each confirms its own list's sha256. Afterwards every path of the mirror's list answers 404 and every live pointer 200.
 set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -24,7 +24,7 @@ extra=$(jq -c --slurpfile m "$CW/mirror-prune-dry.json" '.delete - $m[0].delete'
 [[ $extra == '[]' ]] || die "VM 要删镜像目录清单里没有的文件：$extra"
 overlap=$(jq -n --slurpfile d "$CW/mirror-prune-dry.json" --slurpfile k "$CW/retain.json" '[$d[0].delete[] | select(. as $x | $k[0].keep | index($x))]')
 [[ $overlap == '[]' ]] || die "删除清单碰到保留集合：$overlap"
-[[ $(jq -S .retained "$CW/mirror-prune-dry.json") == "$(jq -S .retained "$CW/retain.json")" ]] || die 'pf-channel 与 stage.mjs 算出的保留版本不同'
+[[ $(jq -S .retained "$CW/vm-prune-dry.json") == "$(jq -S .retained "$CW/retain.json")" ]] || die 'VM 与 stage.mjs 算出的保留版本不同'
 sha=$(jq -r .sha256 "$CW/mirror-prune-dry.json")
 count=$(jq '.delete | length' "$CW/mirror-prune-dry.json")
 jq -r '.retained | to_entries[] | "保留 \(.key): \(.value | join(" "))"' "$CW/retain.json"
