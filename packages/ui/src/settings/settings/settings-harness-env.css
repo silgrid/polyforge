@@ -17,12 +17,16 @@
 }
 
 /* A long name keeps its line: the value field is short, and its buttons stay beside it. */
-.pf-settings .pf-settings-env-row .pf-set-row-control:not(:has(> .pf-inline-error)) {
+.pf-settings .pf-settings-env-row .pf-set-row-control {
   flex: none;
   flex-wrap: nowrap;
 }
 
-.pf-settings .pf-settings-env-row .pf-set-row-control .pf-inline-input {
+.pf-settings .pf-settings-env-row .pf-set-row-control:has(.pf-inline-error) {
+  align-items: flex-start;
+}
+
+.pf-settings .pf-settings-env-row .pf-set-row-control > .pf-inline {
   width: 140px;
 }
 

@@ -589,7 +589,7 @@ func withKind(body map[string]any, kind string) map[string]any {
 	return out
 }
 
-// pfStepIn is pfStep with stdin (a `-` argument's content); it answers the
+// pfStepIn runs `pf step` with stdin (a `-` argument's content); it answers the
 // command's exit code.
 func (d *driveEnv) pfStepIn(what, stdin string, args ...string) int {
 	cmd := exec.Command(harnessPf(), append([]string{"step"}, args...)...)

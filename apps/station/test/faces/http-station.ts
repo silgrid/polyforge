@@ -45,7 +45,6 @@ export const jsonApi = (port: number, host?: string, secure = false) => async (m
   try { parsed = JSON.parse(reply.text); } catch { /* a page, a script or nothing */ }
   return { ...reply, body: parsed, cookies: reply.headers['set-cookie'] ?? [] };
 };
-export type JsonReply = Awaited<ReturnType<ReturnType<typeof jsonApi>>>;
 
 /** The cookie a login set, as a browser sends it back. */
 export const cookieOf = (reply: { headers: IncomingHttpHeaders }) => String(reply.headers['set-cookie']).split(';', 1)[0];

@@ -163,6 +163,7 @@ test('GET /profiles lists every Cell, valid or not, and the serving Cells\' work
       ['second', 'serving', true],
     ],
   );
+  assert.equal(body.profiles[1].reason, 'load failure: bad file');
   assert.deepEqual(body.index, [{ profile: 'second', workspace: '/ws/b', projects: ['q', 'r'] }]);
 });
 

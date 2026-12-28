@@ -247,14 +247,27 @@ test('a long name stays on one line, its value and its buttons beside it', async
   const rows = section(page).locator('[data-env]');
   await expect(rows).toHaveCount(4);
   const shape = () => rows.evaluateAll(all => all.map(row => {
-    const middle = (node: Element) => { const box = node.getBoundingClientRect(); return Math.round(box.top + box.height / 2); };
+    const top = (node: Element) => node.getBoundingClientRect().top;
+    const middle = (node: Element) => top(node) + node.getBoundingClientRect().height / 2;
     const [code, input] = [row.querySelector('code')!, row.querySelector('input')!];
+    const buttons = [...row.querySelectorAll('button')].filter(button => !button.closest('.pf-inline'));
     const range = document.createRange();
     range.selectNodeContents(code);
-    return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, left: Math.round(input.getBoundingClientRect().left) - Math.round(row.getBoundingClientRect().left),
-      level: [...row.querySelectorAll('button')].every(button => Math.abs(middle(button) - middle(input)) <= 1) };
+    return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, left: Math.round(input.getBoundingClientRect().left),
+      level: buttons.length > 0 && buttons.every(button => Math.abs(middle(button) - middle(input)) <= 2) };
   }));
-  const [traffic, subagents, search, secret] = await shape();
-  expect([traffic, subagents, search, secret].map(row => [row!.lines, row!.level])).toEqual([[1, true], [1, true], [1, true], [1, true]]);
-  expect(new Set([traffic!.left, subagents!.left, search!.left]).size).toBe(1);
+  const inline = [1, 1, 1, 1].map(lines => ({ lines, level: true }));
+  const lined = async () => (await shape()).map(({ lines, level }) => ({ lines, level }));
+  const before = await shape();
+  expect(await lined()).toEqual(inline);
+  // The three plain rows start their fields at one place; the secret's makes room for 显示.
+  expect(new Set(before.slice(0, 3).map(row => row.left)).size).toBe(1);
+  // Typing and a refused save move nothing: the reason goes under the field.
+  const field = section(page).getByLabel('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', { exact: true });
+  await field.fill('2');
+  expect(await shape()).toEqual(before);
+  fixture.state.refuse = "EACCES: permission denied, open '/root/.claude/settings.json'";
+  await field.press('Enter');
+  await expect(section(page).getByText(/EACCES/)).toBeVisible();
+  expect(await shape()).toEqual(before);
 });
