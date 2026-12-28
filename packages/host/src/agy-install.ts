@@ -14,10 +14,9 @@ function fail(message: string, detail?: string): never {
   throw new StepFailure('agy-install', message, detail);
 }
 
-// The host's controlled install for the Antigravity CLI: a package manifest selects the release for this platform and
-// architecture, its SHA512 is checked, the tarball is unpacked and its command answers the selected version before
-// the managed directory and ~/.local/bin/agy switch atomically. A failure leaves the previous installation in place.
-// The command is agy; antigravity is the harness id this installer serves.
+// The command is agy; antigravity is the harness id this installer serves. The new version is unpacked and answers its
+// version before the managed directory and ~/.local/bin/agy switch, so a failure leaves the previous installation in
+// place.
 export const agyCommandName = 'agy';
 export const agyManagedLink = '../share/pf-antigravity/current/agy';
 const scratchPrefix = '.pf-agy-';
@@ -25,7 +24,7 @@ const maxManifestBytes = 1024 * 1024;
 const maxTarballBytes = 512 * 1024 * 1024;
 const managedRootName = 'pf-antigravity';
 
-/** A release manifest: the official flat per-platform shape or the controlled package-keyed shape. */
+/** The official flat per-platform shape, or the controlled package-keyed one. */
 export type AgyManifest = {
   version: string;
   url?: string;
@@ -53,18 +52,18 @@ const platformKeys: Readonly<Record<string, Readonly<Record<string, string>>>> =
   linux: { x64: 'linux-x64', arm64: 'linux-arm64' },
   darwin: { x64: 'darwin-x64', arm64: 'darwin-arm64' },
 };
-/** The manifest key of this platform and architecture, or undefined where the controller publishes none. */
+/** Undefined where the controller publishes none. */
 export function agyPackageKey(platform: string, arch: string): string | undefined {
   return platformKeys[platform]?.[arch];
 }
 
-/** Official public per-platform manifest file names (different from the internal package keys above). */
+/** The official names differ from the package keys above. */
 const officialManifestFiles: Readonly<Record<string, string>> = {
   'linux-x64': 'linux_amd64', 'darwin-arm64': 'darwin_arm64',
 };
 const officialManifestBase = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app';
 
-/** The official manifest URL for this host platform/arch, or undefined where none is published. */
+/** Undefined where none is published. */
 export function agyManifestUrl(platform: NodeJS.Platform, arch: string, base = officialManifestBase): string | undefined {
   const key = agyPackageKey(platform, arch);
   const file = key ? officialManifestFiles[key] : undefined;
@@ -104,7 +103,6 @@ const reportedVersion = (stdout: string): string | undefined => {
   return found;
 };
 
-/** Installs the controlled Antigravity package and returns the port createHarnesses injects. */
 export function createAgyInstaller(options: AgyInstallerOptions): AgyInstaller {
   const {
     workspace, registeredWorkspaces, request = fetch, manifestUrl, platform = process.platform,

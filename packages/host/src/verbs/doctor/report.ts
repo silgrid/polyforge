@@ -1,9 +1,8 @@
 import type { cli } from '@polyforge/contract/host';
 
 /**
- * One part of a row a reader may act on alone: a tool the row probed or resolved. subject names where it was judged
- * (a repo and its workspace; absent = the row's own scope), status is pass | fail | warn, detail the part's own
- * words (what it answered, or why not), hint the fix the row names for it.
+ * One part of a row a reader may act on alone. subject: the repo and its workspace (absent = the row's own scope);
+ * status: pass | fail | warn; hint: the fix.
  */
 export interface DoctorCheckItem {
   subject?: string;
@@ -13,7 +12,7 @@ export interface DoctorCheckItem {
   hint?: string;
 }
 
-/** One check row: status is pass | fail | skip | warn; cell names the Cell a Cell-level row examined ("" / absent = a Host-level row); items its parts (absent = none). */
+/** status: pass | fail | skip | warn; cell: the Cell a Cell-level row examined ("" or absent = a Host-level row). */
 export interface DoctorCheck {
   name: string;
   status: string;
@@ -22,43 +21,40 @@ export interface DoctorCheck {
   items?: DoctorCheckItem[];
 }
 
-/** One Cell's entry of the --json `cells` object (doctor_harnesses.go doctorCellHarnesses). */
+/** An entry of the --json `cells` object. */
 export interface DoctorCellHarnesses {
   harnesses?: Record<string, cli.HarnessStatus> | null;
   execution_disabled?: string;
   probe_error?: string;
 }
 
-/** The --json document (verbs_doctor.go doctorReport; its unexported sections never marshal). */
+/** The --json document. */
 export interface DoctorReport {
   ok: boolean;
   checks: DoctorCheck[] | null;
   cells?: Record<string, DoctorCellHarnesses> | null;
 }
 
-/** One named Cell's block of the human output: its header facts and its Cell-level rows. */
+/** One named Cell's block of the human output. */
 export interface DoctorSection {
   profile: string;
   path: string;
   checks: DoctorCheck[];
 }
 
-/** A row's verdict: [status, detail], and its items when it has any. */
 export type Row = [status: string, detail: string, items?: DoctorCheckItem[]];
 
-/** The station remedy every row that once named `pf daemon ensure` names instead (the daemon verb is cut). */
 export const startStation = 'start the station (open the Polyforge app and connect to this host)';
 
-/** docRowCap bounds the rows one check's detail lists. */
 export const docRowCap = 20;
 
-/** Go capRows: the first docRowCap rows, then "… N more". */
+/** Ends with "… N more" when cut. */
 export function capRows(rows: readonly string[]): string[] {
   if (rows.length > docRowCap) return [...rows.slice(0, docRowCap), `… ${rows.length - docRowCap} more`];
   return [...rows];
 }
 
-/** Go fmtSize: a byte count in binary units ("512 B", "1.5 KiB"). */
+/** In binary units ("512 B", "1.5 KiB"). */
 export function fmtSize(n: number | bigint): string {
   const v = BigInt(n);
   const unit = 1024n;
@@ -69,19 +65,17 @@ export function fmtSize(n: number | bigint): string {
     div *= unit;
     exp++;
   }
-  // %.1f of v/div: exact (div is a power of two), rounded half to even as Go's strconv does
+  // one decimal of v/div, exact because div is a power of two, rounded half to even as Go does
   let tenths = (v * 10n) / div;
   const rem = (v * 10n) % div;
   if (rem * 2n > div || (rem * 2n === div && tenths % 2n === 1n)) tenths++;
   return `${tenths / 10n}.${tenths % 10n} ${'KMGTPE'[exp]}iB`;
 }
 
-/** Go passOrFail. */
 export function passOrFail(ok: boolean): string {
   return ok ? 'pass' : 'fail';
 }
 
-/** A check value's row (Go doctorCheck.row), its items along. */
 export function row(c: DoctorCheck): Row {
   return c.items && c.items.length > 0 ? [c.status, c.detail, c.items] : [c.status, c.detail];
 }

@@ -34,8 +34,7 @@ async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<G
     get busy() { return service.busy; }, close: service.close,
   };
   t.after(async () => { await github.close(); await rm(root, { recursive: true, force: true }); });
-  // the fake gh polls for these files and reads them at once (deny, approve): written aside and renamed into place, so
-  // it never sees one that exists but is still empty
+  // the fake gh polls for these files: renamed into place, so it never reads one that exists but is still empty
   const ctl = async (name: string, value = '') => {
     const aside = join(home, `.fake-gh-${name}.tmp`);
     await writeFile(aside, value);
@@ -137,7 +136,6 @@ test('installs gh from the official release after checking its checksum', async 
     'https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_checksums.txt',
     'https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz',
   ]);
-  // Ready means there is nothing to install.
   const again = await github.act({ action: 'install' }, verify);
   assert.equal(again.job?.id, done.job?.id);
 });
@@ -206,7 +204,6 @@ test('logs in with the device code, then sets up git and reports the account', a
   const pid = Number(await readFile(join(home, '.fake-gh', 'login.pid'), 'utf8'));
   assert.ok(alive(pid));
   assert.ok(existsSync(join(state, 'github-login.json')));
-  // A second start is the same attempt.
   assert.equal((await github.act({ action: 'login' }, verify)).job?.id, started.job?.id);
   await ctl('approve', 'octocat');
   const done = await until(() => github.status(), ended);
@@ -295,7 +292,6 @@ test('a station that died during a login has its gh killed at the next start', a
   await github.act({ action: 'login' }, verify);
   const pid = Number(await readFile(join(home, '.fake-gh', 'login.pid'), 'utf8'));
   assert.ok(alive(pid));
-  // The next station process reads the record the first one left and ends that gh.
   const next = make();
   t.after(() => next.close());
   for (let attempt = 0; attempt < 100 && alive(pid); attempt++) await delay(20);

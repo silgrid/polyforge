@@ -1,10 +1,3 @@
-// gitdirs.test.ts — the "capsule retention" row and --prune-capsules
-// (ports internal/polyforge/cli/
-// doctor_gitdirs_test.go, same names): what is reclaimable, retired,
-// retained or unknown, what a prune slims or deletes, that the station down
-// prunes nothing, that the aihub reads stay bounded and only prune
-// candidates are walked, and that a scene carrying unmerged work is kept.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -45,7 +38,7 @@ test('TestDoctorGitDirsAihubReadsAreBounded', T, async () => {
   const f = await fixtureOf(t, true);
   f.unlisted.add('wi_active');
   const { detail } = await retention(f);
-  // one list per reading row (retention, rebuildables) and per id only what the lists did not name
+  // one list per reading row (retention, rebuildables), and per id only what the lists did not name
   assert.deepEqual(workItemReads(f.seen), { lists: 2, ids: ['wi_active', 'wi_active', 'wi_ghost'] });
   for (const w of ['reclaimable 1 (', 'retired 2 (', 'retained 4, ', 'unknown 1 — ']) assert.ok(detail.includes(w), w);
 });
@@ -172,7 +165,7 @@ test('a tag outside every branch does not keep a done capsule', T, async () => {
 test('failed and canceled tickets lose their repositories after 14 days', T, async () => {
   const f = await fixtureOf(t, true);
   const upstream = reposClone(t, f.ws, 'demo', 'main');
-  /** A whole capsule of wi, its clone pushed, 30 days old. */
+  /** Its clone is pushed and 30 days old. */
   const capsule = (name: string, wi: string, change = (_: string) => {}) => {
     const dir = liveCapsule(f, name, wi, true), repo = join(dir, 'repos', 'demo');
     rmSync(repo, { recursive: true });

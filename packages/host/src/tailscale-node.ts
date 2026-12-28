@@ -1,11 +1,9 @@
-// The host's own userspace Tailscale node: the shared node logic (startup arguments, login, Serve and the
-// status/health parsing) as pure functions over an injected CLI call. The local host's app, which owns the
-// services, is the consumer; the CLI call carries the socket, so no host state lives here.
+// The host's own userspace Tailscale node, over an injected CLI call that already carries the socket: no host state
+// lives here.
 
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** userspace tailscaled 的全部启动参数（含 --tun/--statedir/--socket/--port/--no-logs-no-support）。 */
 export function tailscaledArgs(state: string): string[] {
   return ['--tun=userspace-networking', `--statedir=${join(state, 'tailscale')}`, `--socket=${tailscaleSocket(state)}`,
     '--port=0', '--no-logs-no-support'];
@@ -19,7 +17,7 @@ export function tailscaleCliPath(installRoot: string): string {
   return join(installRoot, 'current', 'tailscale', 'tailscale');
 }
 
-/** 一次 tailscale CLI 调用（调用方已带 --socket）；测试注入替身。 */
+/** The caller has added --socket. */
 export type TailscaleCli = (args: readonly string[], timeoutMs?: number) =>
   Promise<{ code: number; stdout: string; stderr: string }>;
 
@@ -27,7 +25,7 @@ const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
-/** `status --json` 的解析：BackendState 缺了答不出就是 undefined；其余字段缺省为空。 */
+/** Undefined when BackendState is missing; the other fields default to empty. */
 export function parseTailscaleStatus(stdout: string):
   { backendState: string; authURL: string; dnsName: string; certDomains: readonly string[] } | undefined {
   const info = object(parse(stdout));
@@ -55,10 +53,10 @@ export class TailscaleOpError extends Error {
 
 const regular = (path: string) => { try { return lstatSync(path).isFile(); } catch { return false; } };
 
-/** 登录到 Running：authkey 路径（读后删由调用方）或 AuthURL 轮询（note 回调收 "auth-url=<url>"）。 */
+/** By authkey, or by polling the login link: `note` receives "auth-url=<url>". */
 export async function tailscaleLogin(cli: TailscaleCli, opts: {
   hostname?: string; authKeyFile?: string; note: (detail: string) => void;
-  now(): number; sleep(ms: number): Promise<void>; timeoutMs?: number;   // 缺省 600_000
+  now(): number; sleep(ms: number): Promise<void>; timeoutMs?: number;   // timeoutMs defaults to 600_000
 }): Promise<void> {
   const hostname = opts.hostname ? ['--hostname', opts.hostname] : [];
   const keyFile = opts.authKeyFile;
@@ -81,7 +79,10 @@ export async function tailscaleLogin(cli: TailscaleCli, opts: {
   }
 }
 
-/** Running 且 DNSName 是 *.ts.net 且 CertDomains 含它 → 归一化名（去尾点）；否则 undefined。 */
+/**
+ * Only when the node runs, its name is under *.ts.net and it has that certificate; without the trailing dot, else
+ * undefined.
+ */
 export async function tailscaleDnsName(cli: TailscaleCli): Promise<string | undefined> {
   const status = await cli(['status', '--json']);
   const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
@@ -91,7 +92,7 @@ export async function tailscaleDnsName(cli: TailscaleCli): Promise<string | unde
   return info.certDomains.includes(dns) ? dns : undefined;
 }
 
-/** 检查并补齐 443→port、8443→port+1 的 Serve 映射（冲突/未开证书按 TailscaleOpError 码拒绝）。 */
+/** Serves 443 on port and 8443 on port + 1. A conflict or missing certificates throw a TailscaleOpError. */
 export async function applyTailscaleServe(cli: TailscaleCli, opts: { port: number; dns: string }): Promise<void> {
   const { dns, port } = opts;
   const status = await cli(['serve', 'status', '--json']);
@@ -118,7 +119,7 @@ export type TailscaleHealth = 'unavailable' | 'signed-out' | 'not-running' | 'no
 
 const normalizeDns = (value: string) => value.toLowerCase().replace(/\.$/, '');
 
-/** 健康探测：'missing' 不复活 —— CLI 不在或答不上来都只是不可读（unavailable）。 */
+/** A CLI that is missing or does not answer is only 'unavailable'. */
 export async function tailscaleHealth(cli: TailscaleCli, opts: { port: number }): Promise<TailscaleHealth> {
   const status = await cli(['status', '--json', '--peers=false']);
   const info = !status.code ? parseTailscaleStatus(status.stdout) : undefined;
@@ -130,7 +131,7 @@ export async function tailscaleHealth(cli: TailscaleCli, opts: { port: number })
   if (!info.certDomains.some(value => normalizeDns(value) === dns)) return 'no-certificate';
   const serve = await cli(['serve', 'status', '--json']);
   if (serve.code) return 'serve-unavailable';
-  // Serve answers the literal null while nothing is set: that is configured-but-empty, not unreadable.
+  // Serve answers the literal null while nothing is set: configured but empty, not unreadable.
   if (serve.stdout.trim() === 'null') return 'serve-not-ready';
   const parsed = parse(serve.stdout);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return 'serve-unavailable';

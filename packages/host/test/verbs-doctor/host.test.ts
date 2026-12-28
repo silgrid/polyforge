@@ -1,10 +1,3 @@
-// host.test.ts — the doctor's probe rows (ports
-// internal/polyforge/cli/doctor_devnull_test.go, doctor_disk_test.go,
-// doctor_audit_tools_test.go, doctor_light_fallbacks_test.go,
-// doctor_host_requires_test.go, w386_doctor_command_path_test.go and
-// w473_python_test.go, same names). TestDaemonPythonKey tests the config
-// key, not the doctor: handled by settings.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -112,7 +105,6 @@ test('TestDoctorAuditToolsRow', T, async () => {
   assert.deepEqual([none.code, none.doc.ok], [all.code, all.doc.ok]);
 });
 
-/** Go writeVerifyRun. */
 function writeVerifyRun(ws: string, capsule: string, n: string, body: string) {
   const p = join(ws, 'capsules', capsule, 'runtime-state', 'verify', n, 'result.json');
   mkdirSync(join(p, '..'), { recursive: true });
@@ -184,7 +176,7 @@ test('host prerequisites use declarations in order, keeping the first valid prob
   assert.deepEqual(c.items?.map(i => [i.name, i.detail, i.hint]), [['first', 'ok', 'a|b'], ['last', 'ready', 'hint']]);
 });
 
-/** Go hostReqClone: ws/.repo/<name>, a committed repo carrying conf as its .polyforge/verify-scope.conf ("" = none). */
+/** conf is its .polyforge/verify-scope.conf ("" = none). */
 function hostReqClone(ws: string, name: string, conf: string) {
   const dir = join(ws, '.repo', name);
   mkdirSync(join(dir, '.polyforge'), { recursive: true });
@@ -295,7 +287,6 @@ test('TestDoctorHostRequiresOwnConf', T, async () => {
   for (const w of ['`self`', ...decls.map((h) => h.name), ...unmet.map((h) => h.hint)]) assert.ok(c.detail.includes(w), w);
 });
 
-/** Go w386ToolDir / w386Workspace. */
 function toolDir(...tools: string[]): string {
   const dir = t.dir();
   for (const tool of tools) writeFileSync(join(dir, tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -361,7 +352,6 @@ test('the ladder preserves check items and attaches workspace notes only once', 
   const items = [{ name: 'x', status: 'fail' }];
   assert.deepEqual(checkOf('host prerequisites', 'default', ['fail', 'd', items]), { name: 'host prerequisites', status: 'fail', detail: 'd', cell: 'default', items });
   assert.deepEqual(checkOf('pf build', undefined, ['pass', 'd']), { name: 'pf build', status: 'pass', detail: 'd' });
-  // A workspace another Cell judges first: the row's note is added, its items stay.
   const ws = t.dir();
   const once = onceRow(() => ['fail', 'd', items]);
   assert.deepEqual(await once(run({ present: [ws, '/elsewhere'], firstCell: new Map([[ws, 'default'], ['/elsewhere', 'other']]) })),

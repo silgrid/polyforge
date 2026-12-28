@@ -1,7 +1,5 @@
 // carries: packages/host/src/tailscale-node.ts
-// The host's own userspace node as pure functions over an injected CLI: the startup arguments, the login's two paths
-// (an auth key file, or login-link polling that notes each new URL once), the ts.net name, Serve's check-and-fill and
-// the health probe's seven states. Every call is answered by a stand-in; no test touches a real tailnet.
+// Every call is answered by a stand-in; no test touches a real tailnet.
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,7 +17,6 @@ const running = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDom
 const needsLogin = { BackendState: 'NeedsLogin', AuthURL: authUrl };
 const fail = { code: 1, stdout: '', stderr: 'stand-in failure' };
 
-/** A stand-in CLI: every call goes through `answer`, and the caller can inspect what was asked. */
 function standIn(answer: (args: readonly string[]) => { code: number; stdout: string; stderr: string }) {
   const calls: string[][] = [], timeouts: (number | undefined)[] = [];
   const cli: TailscaleCli = async (args, timeout) => { calls.push([...args]); timeouts.push(timeout); return answer(args); };
@@ -41,7 +38,6 @@ test('status parsing needs a backend state and fills the rest from what is there
     { backendState: 'Running', authURL: '', dnsName: `${dns}.`, certDomains: [dns] });
   assert.deepEqual(parseTailscaleStatus(JSON.stringify(needsLogin)),
     { backendState: 'NeedsLogin', authURL: authUrl, dnsName: '', certDomains: [] });
-  // A CertDomains that is not a list of strings reads as none.
   const malformed = parseTailscaleStatus(JSON.stringify({ BackendState: 'Running', CertDomains: 'x' }));
   assert.deepEqual(malformed?.certDomains, []);
   assert.equal(parseTailscaleStatus('not json'), undefined);
@@ -70,7 +66,7 @@ test('the login link is noted once per new URL and polling ends at Running', asy
   const { cli, calls } = standIn(args => args[0] === 'up' ? ok('') : ++polls < 3 ? jsonOk(needsLogin) : jsonOk(running));
   const notes: string[] = [];
   let time = 0;
-  // A key file that is not there any more takes the link path, like a resumed install.
+  // a key file that is gone takes the link path, like a resumed install
   await tailscaleLogin(cli, { hostname: 'build01', authKeyFile: '/nonexistent/auth.key',
     note: detail => notes.push(detail), now: () => time, sleep: async ms => { time += ms; } });
   assert.deepEqual(calls[0], ['up', '--hostname', 'build01', '--timeout=2s']);

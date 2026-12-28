@@ -11,8 +11,8 @@ import { messageOf, runFile } from '@polyforge/kernel';
 import { statfsDisk } from './verbs/doctor/disk.ts';
 import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
-// Run doctor's synchronous filesystem walks off the page server.
-// Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.
+// doctor's filesystem walks are synchronous, so it runs in a child process. Only the signed-in host page reaches this
+// route; step agents lack the login cookie.
 
 const pidFileName = 'host-health.pid';
 
@@ -22,34 +22,32 @@ const defaultTimeouts: HealthTimeouts = { doctorMs: 3 * 60_000, originMs: 5_000 
 export type DoctorItem = { subject?: string; name: string; status: 'pass' | 'fail' | 'warn'; detail?: string; hint?: string };
 export type DoctorRow = { name: string; status: 'pass' | 'fail' | 'warn' | 'skip'; detail: string; cell?: string; items?: DoctorItem[] };
 export type DoctorHarness = { found: boolean; version?: string; min_version?: string; version_error?: string };
-/** The checks that have ended so far; the harnesses come with the last line. */
+/** The harnesses come with the last line. */
 export type HealthReport = { checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };
 export type OriginId = 'npm' | 'github';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
 export type DiskHold = 'state' | 'install' | 'workspace';
-/** One filesystem and which of the host's directories it holds: its state, its installation, its workspaces. */
 export type HealthDisk = { holds: DiskHold[]; totalBytes: number; usedBytes: number; availableBytes: number };
 export type HealthRunView = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   doctor?: HealthReport; origins?: HealthOrigin[]; disks: HealthDisk[];
   native?: true; services?: NativeServices; tailscale?: TailscaleHealth;
-  /** The host's own certificate's remaining days (<state>/host/tls/server.crt), read fresh each check; absent when it cannot be read. */
+  /** Read fresh each check; absent when it cannot be read. */
   certExpiry?: number;
-  /** The station process's umask, four octal digits ("0022"). */
+  /** Four octal digits ("0022"). */
   umask?: string;
-  /** A Mac without the Xcode command line tools, where /usr/bin/git is a stub that fails; absent otherwise. */
+  /** There /usr/bin/git is a stub that fails; absent otherwise. */
   xcodeToolsMissing?: true;
-  /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
+  /** harnesses.ts nodeView: PATH's node and npm, and what the installed harnesses ask for. */
   harnessNode?: unknown;
-  /** The bundled skills this station did not link (session-skills.ts SkillProblem); absent when every link is in place. */
+  /** The SkillProblems of session-skills.ts; absent when every link is in place. */
   skills?: unknown[];
   error?: string; detail?: string;
 };
 
 type Run = Omit<HealthRunView, 'elapsedMs'> & { started: number; ended?: number; abort: AbortController; done: Promise<void> };
 
-/** What `pf doctor --page` has printed so far, no field of the host's own output re-checked: a line a check, then the
- * line with `cells`, whose harnesses move to the top level. Throws on a line that is not JSON. */
+/** A line per check, then the line with `cells`. Throws on a line that is not JSON. */
 function pageReportOf(stdout: string): { report: HealthReport; ended: boolean } | undefined {
   const lines = stdout.split('\n').slice(0, -1).map(line => JSON.parse(line) as DoctorRow | { cells: unknown });
   const last = lines.at(-1);
@@ -63,37 +61,36 @@ function pageReportOf(stdout: string): { report: HealthReport; ended: boolean } 
 }
 
 export type HostHealthOptions = {
-  /** The station's state directory: the running doctor's pid file and the npm registry. */
+  /** Holds the running doctor's pid file and the npm registry. */
   state: string;
-  /** The Bundle's pf (config.pf). */
+  /** The Bundle's pf. */
   pf: string;
   /** The station pf's environment (assemble.ts pfEnv). */
   env: NodeJS.ProcessEnv;
   nativeLinux?: NativeLinuxHealthOptions;
-  /** The Mac host's own node: probed (and reported) only while host.json's switch is on. */
+  /** Probed only while host.json's switch is on. */
   nativeTailscale?: NativeTailscaleOptions;
-  /** The host's own certificate's remaining days (station.ts reads validTo); a host with none or an unreadable one reports nothing. */
+  /** In days; undefined when the host has none or it cannot be read. */
   certExpiry?: () => number | undefined;
   request?: typeof fetch;
   origins: () => Promise<{ id: OriginId; url: string }[]>;
   /** The workspaces' directories. */
   roots: () => readonly string[];
   umask?: () => string | undefined;
-  /** Asks a Mac where its command line tools are: the exit code, null when it did not run. */
+  /** The exit code; null when it did not run. */
   xcodeSelect?: () => Promise<number | null>;
-  /** The harnesses' Node (station.ts: harnesses.nodeView). */
   harnessNode?: () => Promise<unknown>;
-  /** What the start's skill links left out (station.ts: skillProblems). */
+  /** What the start's skill links left out. */
   skills?: () => Promise<unknown[]>;
   timeouts?: Partial<HealthTimeouts>;
 };
 
-/** This process's umask from /proc/self/status (process.umask() without an argument is deprecated); undefined when unread. */
+/** process.umask() without an argument is deprecated. */
 export function processUmask(): string | undefined {
   try { return /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]; } catch { return undefined; }
 }
 
-/** `xcode-select -p`: it exits 2 when no command line tools are installed. */
+/** It exits 2 when no command line tools are installed. */
 const askXcodeSelect = async () => (await runFile('/usr/bin/xcode-select', ['-p'], { timeoutMs: 10_000, env: {} })).code;
 
 export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, roots, umask = processUmask, xcodeSelect = askXcodeSelect, harnessNode, skills, timeouts: overrides = {} }: HostHealthOptions) {
@@ -191,7 +188,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
     })();
     const tailscale = (async () => {
       if (!nativeTailscale) return;
-      // The switch off is the row's own answer: absent, not a state.
+      // With the switch off the row is absent, not a state.
       const found = await nativeTailscaleHealth(nativeTailscale, signal).catch(error => { console.warn(`[health] 读不到内置 Tailscale 节点：${messageOf(error)}`); });
       if (!signal.aborted && found !== undefined) current.tailscale = found;
     })();
@@ -209,7 +206,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       const code = await xcodeSelect();
       if (!signal.aborted && code) current.xcodeToolsMissing = true;
     })();
-    // All end before the check does: a doctor that fails still leaves the origins' answers.
+    // A doctor that fails still leaves the origins' answers.
     current.done = Promise.allSettled([doctor(current, signal), probes, node, native, tailscale, links, tools]).then(([checked, probed, , nativeResult, nodeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';

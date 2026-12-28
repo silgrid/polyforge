@@ -1,8 +1,3 @@
-// capsulefix.ts — the capsule-retention fixtures the retention and
-// rebuildables tests share (Go:
-// doctor_gitdirs_test.go newGitDirsFixture/liveCapsule/assertExist/
-// assertSlimmed/workItemReads, doctor_workspace_test.go touch).
-
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -10,7 +5,7 @@ import { deadSocket, doctorJSON, fakeStation, find, machine, type Seen, type Tem
 
 export const OLD = new Date(Date.now() - 30 * 24 * 3600 * 1000);
 
-/** Every path under root (root included), deepest first. */
+/** Deepest first; root included. */
 export function walk(root: string): string[] {
   const out: string[] = [];
   const rec = (p: string) => {
@@ -39,7 +34,6 @@ export function touch(p: string, at = OLD) {
   utimesSync(p, at, at);
 }
 
-/** Go newGitDirsFixture. */
 export async function fixture(t: Temps, daemonUp: boolean) {
   const states: Record<string, string> = {
     wi_done: 'done', wi_fresh: 'failed', wi_active: 'running', wi_job: 'canceled', wi_queued: 'ready', wi_blocked: 'parked', wi_paused: 'paused', wi_gone: 'canceled',
@@ -103,7 +97,7 @@ export const assertSlimmed = (dir: string) => {
 };
 export const retention = async (f: Fixture, ...args: string[]) => find((await doctorJSON(f.env, ...args)).doc, 'capsule retention');
 
-/** Go liveCapsule: a live capsule of wi (full: every top-level entry a capsule carries). */
+/** full: with every top-level entry a capsule carries. */
 export function liveCapsule(f: Fixture, name: string, wi: string, full: boolean): string {
   const dir = join(dirname(f.retiredCap), name);
   touch(join(dir, 'artifacts', 'plan.md'));
@@ -114,7 +108,6 @@ export function liveCapsule(f: Fixture, name: string, wi: string, full: boolean)
   return dir;
 }
 
-/** Go workItemReads: the list reads and the per-id reads the hub saw. */
 export function workItemReads(seen: Seen[]): { lists: number; ids: string[] } {
   let lists = 0;
   const ids: string[] = [];

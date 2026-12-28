@@ -1,10 +1,4 @@
-// helpers.ts — the doctor tests' fixtures (Go:
-// internal/polyforge/cli helpers_test.go runPf/newFakeDaemon/cellFront/
-// newFakeAihub and verbs_doctor_test.go doctorStatus/doctorFind/
-// doctorServerConfig/liveDaemonSocket). The doctor runs in-process (the
-// kernel's run with process.env swapped for the run, as Go's runPf swaps
-// its env); a fake station answers GET /status (per X-PF-Profile) and
-// relays /aihub/<path> to a fake hub handler, on a real unix socket.
+// The doctor runs in-process with process.env swapped for the run, against a fake station on a real unix socket.
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { HubHandler } from '../../../../conformance/doctor-station.mts';
@@ -15,7 +9,6 @@ import { runPf } from '../../../../conformance/doctor-runner.mts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 export { runPf };
 
-/** Temp directories removed by cleanup(). */
 export class Temps {
   #dirs: string[] = [];
   #servers: { close(done: () => void): void }[] = [];
@@ -35,14 +28,12 @@ export class Temps {
   }
 }
 
-/** The --json report as tests read it (Go doctorDoc). */
 export interface DoctorDoc {
   ok: boolean;
   checks: { name: string; status: string; detail: string; cell?: string }[];
   cells?: Record<string, { harnesses?: Record<string, unknown>; execution_disabled?: string; probe_error?: string }>;
 }
 
-/** Go doctorStatus: `pf --json doctor …`, the decoded report. */
 export async function doctorJSON(env: Record<string, string>, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string; doc: DoctorDoc }> {
   const r = await runPf(['--json', 'doctor', ...args], env);
   let doc: DoctorDoc;
@@ -54,14 +45,13 @@ export async function doctorJSON(env: Record<string, string>, ...args: string[])
   return { ...r, doc };
 }
 
-/** Go doctorFind: the check with the given name (first; cell narrows to one Cell's row). */
+/** The first with that name; `cell` narrows to one Cell's row. */
 export function find(doc: DoctorDoc, name: string, cell?: string): { status: string; detail: string } {
   const c = doc.checks.find((x) => x.name === name && (cell === undefined || (x.cell ?? '') === cell));
   if (!c) throw new Error(`no check named ${JSON.stringify(name)}${cell !== undefined ? ' for Cell ' + cell : ''} in ${JSON.stringify(doc.checks.map((x) => x.name))}`);
   return { status: c.status, detail: c.detail };
 }
 
-/** Go's fake daemon status document (liveDaemonSocketLanes): machine id, the step PATH (with a pf), the lane set. */
 export function statusDoc(machineID: string, opts: { workflowsDir?: string; stepPath?: string; jobs?: string[]; extra?: Record<string, unknown> } = {}): string {
   return JSON.stringify({
     machine_id: machineID,
@@ -78,7 +68,7 @@ export function statusDoc(machineID: string, opts: { workflowsDir?: string; step
   });
 }
 
-/** Go aiSever's hub: per-project GET /api/v1/projects/<name>/ready-queue (known → 200, else 404), `{}` for the rest. */
+/** A known project answers 200, another 404; `{}` for every other route. */
 export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHandler {
   return ({ path }) => {
     if (status !== 0) return { status, body };
@@ -92,7 +82,6 @@ export function readyQueueHub(known: Set<string>, status = 0, body = ''): HubHan
   };
 }
 
-/** Each machine has a private home and configuration directory. */
 export interface Machine {
   env: Record<string, string>;
   root: string;
@@ -147,17 +136,14 @@ export function writeLane(root: string, name: string, front: string): string {
   return dir;
 }
 
-/** The settings this machine keeps for the default AIHub's project polyforge; returns their file. */
+/** Returns their file. */
 export function settle(m: Machine, settings: object | string): string {
   return writeProjectSettings(m.cfgPath, 'default', 'polyforge', settings);
 }
 
-/** A dead socket path (nothing listens). */
 export function deadSocket(t: Temps): string {
   return join(t.dir('c8-dead-'), 'dead.sock');
 }
 
-/** Where a fake host with these built-in lanes keeps its custom ones. */
 export const customLanes = (root: string) => join(root, '_custom');
-/** The lane directories as the station's GET /status names them. */
 export const laneDirs = (root: string) => ({ workflows_dir: root, custom_workflows_dir: customLanes(root) });

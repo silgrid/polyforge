@@ -1,15 +1,6 @@
-// Layout checks use @polyforge/workspace for each existing mapped workspace, never
-// fail and never write — except --prune-scratch:
-//
-//   - "workspace layout": root and .polyforge/ entries outside the
-//     convention with their suggested destination, a notes file whose
-//     managed block lacks the layout section or carries an outdated one,
-//     and a CLAUDE.md beside AGENTS.md with a duplicate managed block.
-//   - "workspace scratch": every scratch/ entry outside the categories and
-//     every batch past its retention, by full path, no cap, and what
-//     scratch/keep takes; --prune-scratch, which the host runs once a day
-//     (daily-cleaning.ts), removes only the stale batches, so one two days
-//     past its retention is a warning.
+// The "workspace layout" and "workspace scratch" rows. They warn, never fail, and never write, except --prune-scratch:
+// the host runs it once a day (daily-cleaning.ts) and it removes only the stale batches, so a batch still there two
+// days past its retention is a warning.
 
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
@@ -22,7 +13,6 @@ import { errorText } from '@polyforge/kernel';
 
 const trimNL = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
 
-/** Go workspaceLayoutCheck: warns about entries outside the convention. */
 export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
   const c: DoctorCheck = { name: 'workspace layout', status: '', detail: '' };
   const rows: string[] = [];
@@ -87,13 +77,12 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
   return c;
 }
 
-/** The one wording of the categories' retentions. */
+/** Shown in every row that names the retentions. */
 export const scratchRetention = 'raw/ 3 days, tasks/ 14 days, sessions/ 14 days';
 
 /** A batch this long past its retention has outlived a daily cleaning. */
 const leftBehindNs = 2n * 24n * 3_600_000_000_000n;
 
-/** The bytes of the files under the directory `keep`. */
 function keepBytes(keep: string): number {
   let bytes = 0;
   walkDir(keep, (path, entry) => {
@@ -102,7 +91,7 @@ function keepBytes(keep: string): number {
   return bytes;
 }
 
-/** Go scratchCheck: reports — or, with prune, removes — every mapped workspace's stale scratch batches, and reports every stray. */
+/** With prune it removes the stale batches, never a stray. */
 export function scratchCheck(wss: readonly string[], now: Date, prune: boolean): DoctorCheck {
   const c: DoctorCheck = { name: 'workspace scratch', status: 'pass', detail: '' };
   const stale: string[] = [];

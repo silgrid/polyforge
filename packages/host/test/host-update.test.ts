@@ -25,7 +25,6 @@ async function until(what: string, met: () => boolean) {
   for (const end = Date.now() + 20_000; !met(); await delay(10)) assert.ok(Date.now() < end, `timed out: ${what}`);
 }
 
-/** An installed host at `current`, the channels it reads, and the records hostop writes. */
 function fixture(t: TestContext, current = v1, platform = thisHost) {
   const root = mkdtempSync(join(tmpdir(), 'pf-host-update-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -35,7 +34,7 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
   const { channel: rc, envelope } = testChannel();
   const channel = (name: ChannelName) => ({ ...rc, name, root: `/channels/${name}` });
   const files = new Map<string, Buffer>(), asked: string[] = [];
-  /** A package whose `node` only notes how it was started and exits with `code`, in place of running hostop. */
+  /** Its `node` only notes how it was started and exits with `code`, in place of running hostop. */
   function pack(version: string, page = '', packed: string = platform, code = 0) {
     const tree = mkdtempSync(join(root, 'tree-'));
     mkdirSync(join(tree, 'runtime/bin'), { recursive: true });
@@ -77,7 +76,6 @@ function fixture(t: TestContext, current = v1, platform = thisHost) {
     update, publish, line, asked, installRoot, pack,
     downloads: () => asked.filter(url => url.endsWith('.tar')).length,
     launches: () => existsSync(launched) ? readFileSync(launched, 'utf8').trimEnd().split('\n') : [],
-    /** hostop claims an operation, then writes its events, then archives its record. */
     claim(id: string, { kind = 'upgrade', to = v2, sha256 = 'a'.repeat(64), owner = currentOwner() }:
       { kind?: HostOpKind; to?: string; sha256?: string; owner?: HostOpOwner } = {}) {
       writeFileSync(active, JSON.stringify({ v: 1, id, kind, to, source: { type: 'channel', sha256 }, ...owner, phase: 'running', attempt: 1 }));
@@ -144,7 +142,6 @@ test('a click is never answered with the previous update', T, async t => {
   assert.equal(status, 'running');
   assert.notEqual(op.id, 'op_previous');
   assert.equal(op.to, v2);
-  // hostop is started, detached, from the new version and has written nothing yet.
   await until('hostop started', () => f.launches().length > 0);
   const release = join(f.installRoot, 'releases', v2);
   assert.deepEqual(f.launches(), [`/ ${release}/hostop/hostop.mjs upgrade --op ${op.id} --to ${v2} --client page`]);
@@ -237,7 +234,7 @@ test('an update whose process is gone is interrupted', T, async t => {
   assert.deepEqual([status, reason, mark, events.at(-1)?.step], ['failed', interrupted, true, 'migrate']);
   await assert.rejects(f.update.start(), { httpStatus: 409, detail: interrupted });
   assert.equal(f.downloads(), 0);
-  // Killed between its last event and the archive: the update is over all the same.
+  // killed between its last event and the archive: the update is over all the same
   f.event('op_1', 'commit', 'committed');
   assert.equal(f.update.progress()!.status, 'committed');
 });
@@ -266,7 +263,7 @@ test('a late click after a rollback starts nothing', T, async t => {
   await assert.rejects(f.update.start(), none);
   assert.equal(f.update.progress()?.op.id, 'op_1');
   assert.equal(f.downloads(), 0);
-  // Another device's click, after the update brought the channel's version here.
+  // another device's click, after the update brought the channel's version here
   const g = fixture(t, v2);
   g.publish('dev', v2);
   finished(g, 'op_2', 'committed');

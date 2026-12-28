@@ -1,20 +1,8 @@
-// capsulegc.ts — the rebuildable-build-products layer behind `pf doctor`'s
-// "rebuildable artifacts" row (Go:
-// internal/polyforge/capsulegc/capsulegc.go). A repository
-// declares at its root the directories holding only rebuildable build
-// products (`rebuild_dir=<dir>` lines in .polyforge/capsule-gc.conf); this
-// layer parses the declaration, reads it from a committed ref, probes a
-// task-repo clone's declared directory for what a removal may safely take
-// (all-ignored content, no nested repository, no symlinked component) and
-// removes it anchored to the clone. It names no project, component or path
-// of its own.
-//
-// Remove: Go anchors the removal in an os.Root at the clone; Node has no
-// openat-rooted RemoveAll, so the removal re-walks every component of the
-// declared directory from the clone's root (a symlink or non-directory
-// refuses) immediately before an rm that never follows a symlink — the
-// same refusal, with the check-then-act window Go's os.Root closes
-// (a difference from Go).
+// A repository declares the directories that hold only rebuildable build products; `pf doctor` may remove those from
+// capsules. A removal takes only a directory whose content is all git-ignored, with no nested repository and no symlink
+// on its path.
+// Node cannot remove relative to an open directory, so remove() checks every path component again right before an rm
+// that never follows a symlink.
 
 import { lstatSync, rmSync } from 'node:fs';
 import { posix } from 'node:path';
@@ -23,10 +11,9 @@ import { missing, pathError, walkDir } from './gofs.ts';
 import type { Env } from './ladder.ts';
 import { probeGit } from './proc.ts';
 
-/** the declaration's repository-root-relative path */
+/** relative to the repository's root */
 export const ConfPath = '.polyforge/capsule-gc.conf';
 
-/** path.Clean (POSIX, as Go's path package). */
 function pathClean(p: string): string {
   if (p === '') return '.';
   let c = posix.normalize(p);
@@ -35,9 +22,8 @@ function pathClean(p: string): string {
 }
 
 /**
- * Go ParseDeclaration: one `rebuild_dir=<repo-root-relative directory>`
- * per line, `#` comments and blank lines ignored; one unknown key or unsafe
- * entry rejects the whole declaration; empty enables nothing.
+ * One `rebuild_dir=<directory>` per line, relative to the repository's root; `#` comments and blank lines are ignored.
+ * One unknown key or unsafe entry rejects the whole declaration.
  */
 export function parseDeclaration(raw: string): string[] {
   const dirs: string[] = [];
@@ -63,28 +49,23 @@ export function parseDeclaration(raw: string): string[] {
   return dirs;
 }
 
-/** One repository's committed declaration. */
 export interface Declaration {
-  /** the repo-root-relative directories, in the file's order */
+  /** relative to the repository's root, in the file's order */
   dirs: string[];
   /** the ref the bytes were read at */
   ref: string;
-  /** the commit the ref resolved to when read */
+  /** the commit the ref resolved to */
   sha: string;
 }
 
-/** Go DefaultBranch: refs/remotes/origin/HEAD, no network, no fetch. */
+/** As recorded locally: no network. */
 export async function defaultBranch(env: Env, root: string): Promise<string> {
   const ref = (await probeGit(env, root, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD')).trim();
   if (ref === '') throw new Error('git symbolic-ref --short refs/remotes/origin/HEAD: no default branch recorded');
   return ref;
 }
 
-/**
- * Go ReadCommitted: the declaration committed at ref ("" = the default
- * branch); a repository without the file there answers null; one that does
- * not parse throws — never a silent partial.
- */
+/** ref "" = the default branch. Null when the repository has no such file; one that does not parse throws. */
 export async function readCommitted(env: Env, root: string, ref: string): Promise<Declaration | null> {
   if (ref === '') ref = await defaultBranch(env, root);
   const sha = await probeGit(env, root, 'rev-parse', ref);
@@ -95,23 +76,18 @@ export async function readCommitted(env: Env, root: string, ref: string): Promis
   return { dirs: parseDeclaration(raw), ref, sha: sha.trim() };
 }
 
-/** One declared directory of one task-repo clone: what a removal may do with it. */
 export interface Target {
   rel: string;
-  /** the regular files under it, logical bytes */
+  /** of the regular files under it, logical bytes */
   size: number;
-  /** "" = a removal may take it; else the exact reason it may not */
+  /** "" = a removal may take it; else why not */
   skip: string;
 }
 
-/** The walk's sentinel: a nested repository under a declared directory. */
+/** A nested repository under a declared directory. */
 class GCMetadataError extends Error {}
 
-/**
- * Go Probe: null when the declared directory is not there; a Target with a
- * reason when a removal may not take it; with its size when it may. A probe
- * that could not be made throws.
- */
+/** Null when the declared directory is not there. A probe that could not be made throws. */
 export async function probe(env: Env, root: string, rel: string): Promise<Target | null> {
   let cur = root;
   for (const c of rel.split('/')) {
@@ -149,7 +125,7 @@ export async function probe(env: Env, root: string, rel: string): Promise<Target
   return { rel, size, skip: '' };
 }
 
-/** Go Remove: removes one declared directory of the clone at root, anchored to the clone (see the header). */
+/** Refuses any path that leaves the clone or crosses a symlink. */
 export function remove(root: string, rel: string): void {
   try {
     if (!lstatSync(root).isDirectory()) throw new Error(`openat ${root}: not a directory`);
@@ -157,7 +133,6 @@ export function remove(root: string, rel: string): void {
     if (e instanceof Error && !('code' in e)) throw e;
     throw pathError('openat', root, e);
   }
-  // os.Root refuses a name that leaves the root: an absolute path or a ".." component
   if (rel.startsWith('/') || rel.split('/').includes('..')) throw new Error(`openat ${rel}: path escapes from parent`);
   let cur = root;
   for (const c of rel.split('/')) {
@@ -166,7 +141,7 @@ export function remove(root: string, rel: string): void {
     try {
       st = lstatSync(cur);
     } catch (e) {
-      if (missing(e)) return; // RemoveAll of a missing path is no error
+      if (missing(e)) return;
       throw pathError('lstat', cur, e);
     }
     if (st.isSymbolicLink() && cur !== join(root, rel)) throw new Error(`openat ${rel}: path escapes from parent`);

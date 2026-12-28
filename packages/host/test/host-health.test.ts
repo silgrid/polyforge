@@ -1,9 +1,4 @@
 // carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts
-// 设置 › 主机 › 健康检查: a check runs the Bundle's `pf doctor --page` (a fake pf here) with the environment the station's pf
-// gets, keeps each check it prints as it prints it (its items too, and after a cancel or a time-out), reads the disks
-// of the host's directories, reports the station's umask (what terminals, sessions and steps inherit) and probes the
-// download origins once; a doctor without a report, with exit 2 or past its time fails with the page's sentence; one
-// check at a time.
 import { PfError } from '@polyforge/kernel';
 import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, statfsSync, writeFileSync } from 'node:fs';
@@ -30,11 +25,10 @@ const report = {
   cells: { default: { harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } } },
 };
 
-/** What `pf doctor --page` prints: a line a check, then the line with the cells. */
 const pageLines = ({ checks, cells }: { checks: unknown[]; cells: unknown }) =>
   [...checks, { cells }].map(line => `${JSON.stringify(line)}\n`).join('');
 
-/** A fake pf in `dir`: `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
+/** `mode` picks what it does; it keeps its argv and environment names in `dir/seen`. */
 function fakePf(dir: string) {
   const pf = join(dir, 'pf');
   writeFileSync(join(dir, 'report'), pageLines(report));
@@ -83,7 +77,6 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     act: (body: Record<string, unknown>, verify: () => void) => service.change(user, { body, verify }, signal),
     get busy() { return service.busy; },
   };
-  /** Starts a check and answers it once it has ended. */
   const checked = async () => {
     await health.act({ action: 'run' }, verify);
     return until(() => health.view(), ended);
@@ -118,7 +111,7 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
   assert.equal(started.run?.state, 'running');
   const run = await until(() => health.view(), ended);
   assert.equal(run.state, 'done', JSON.stringify(run));
-  // doctor's exit 1 (a failing row) is a report like any other; the harnesses are its cells' facts as they came.
+  // doctor's exit 1 (a failing row) is a report like any other
   assert.deepEqual(run.doctor, { checks: report.checks,
     harnesses: { pi: { bin: 'pi', found: true, version: '0.70.0' }, claude: { bin: 'claude', found: false } } });
   const [argv, ...names] = fake.seen().trim().split('\n');
@@ -126,9 +119,8 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
   for (const name of names) {
     assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name), name);
   }
-  // The umask is this process's own, as /proc/self/status gives it.
   assert.equal(run.umask, /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]);
-  // Any HTTP answer counts as reachable; a host that does not resolve says so as the installs do.
+  // any HTTP answer counts as reachable
   assert.deepEqual(run.origins, [
     { id: 'npm', host: 'registry.npmmirror.com', ok: true },
     { id: 'github', host: 'github.com', ok: false,
@@ -137,7 +129,7 @@ test('a check runs pf doctor --page with the station pf\'s environment, keeps th
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.match(run.startedAt, /^\d{4}-\d\d-\d\dT/);
   assert.equal(typeof run.elapsedMs, 'number');
-  // The next check replaces it; the origins are probed again only then.
+  // the origins are probed again only by the next check
   const again = await health.act({ action: 'run' }, verify);
   assert.notEqual(again.run?.id, run.id);
   await until(() => health.view(), ended);
@@ -167,7 +159,7 @@ test('a check keeps the rows\' items', unix, async t => {
   fake.mode('report');
   await health.act({ action: 'run' }, verify);
   const run = await until(() => health.view(), ended);
-  // The report is the Bundle's own: its rows and their items are kept as they came, not re-checked.
+  // the Bundle's own rows and items are kept as they came, not checked again
   assert.deepEqual(run.doctor?.checks, [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
     { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }]);
 });
@@ -203,7 +195,7 @@ test('native health judges the supervisor and services from supervisor.json live
   assert.equal('tailscale' in first, false);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.deepEqual(calls, []);
-  // A dead supervisor leaves its services judged by their own pid and start time.
+  // without a supervisor its services are judged by their own pid and start time
   writeRecord(stale, owner.pidStart, owner.pidStart);
   assert.deepEqual((await checked()).services, {
     supervisor: { active: 'inactive', enabled: null }, aihub: { active: 'active', enabled: null },
@@ -225,7 +217,7 @@ test('the Mac host\'s own node: probed over its socket and page port, no row whi
   const installRoot = '/fixture-install';
   const cli = `${installRoot}/current/tailscale/tailscale`;
   const calls: [string, string[]][] = [];
-  // No host.json yet: the node is on by default and the page port is the Mac host's own.
+  // without host.json the node is on and the page port is the Mac host's own
   let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: [dns] };
   let serve: unknown = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
     [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${30143 + i}` } } }])) };
@@ -291,7 +283,6 @@ test('a Mac without the Xcode command line tools says so; one with them and Linu
   on('darwin');
   assert.equal(await shown(2), true);
   assert.equal(await shown(0), undefined);
-  // It did not run: nothing is known.
   assert.equal(await shown(null), undefined);
 });
 

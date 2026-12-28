@@ -1,19 +1,18 @@
-// The 主机资源 curves' history (README「主机资源」): the host service samples its counters every 5 s while it runs and keeps
-// the rates in memory only — the last hour at 5 s, 24 hours as 1-minute averages, both bounded — so a panel opened now
-// draws the window it asks for. Nothing is written: a restarted service starts again from nothing (`since`).
+// The 主机资源 curves: the host samples while it runs, so a panel opened now draws its whole window. In memory only: a
+// restarted service starts again from nothing (`since`).
 import { hostFineSamples, hostMinuteMs, hostMinuteSamples, hostResourceWindowMs, hostSampleMs } from '@polyforge/contract';
 import type { HostResourceHistory, HostResourcePoint, HostResourceWindow } from '@polyforge/contract';
 import { readHostCounters } from './host-resources.ts';
 import type { HostCounters, ResourceRoots } from './host-resources.ts';
 
-/** Samples further apart than this (a stalled or suspended host): a break in the curves, not one averaged point. */
+/** A stalled or suspended host: a break in the curves, not one averaged point. */
 const gapMs = 2.5 * hostSampleMs;
 type Rate = Exclude<keyof HostResourcePoint, 'at' | 'seconds'>;
 const rates: Rate[] = ['cpuCores', 'rxPerSec', 'txPerSec', 'readPerSec', 'writePerSec'];
 const counterOf: Record<Rate, Exclude<keyof HostCounters, 'at'>> = {
   cpuCores: 'usageUsec', rxPerSec: 'rxBytes', txPerSec: 'txBytes', readPerSec: 'readBytes', writePerSec: 'writeBytes',
 };
-// Cores to a thousandth and whole bytes: a 24-hour answer stays a few hundred KB.
+// Keeps a 24-hour answer at a few hundred KB.
 const rounded = (rate: Rate, value: number) => rate === 'cpuCores' ? Math.round(value * 1000) / 1000 : Math.round(value);
 
 export type ResourceHistory = ReturnType<typeof createResourceHistory>;
@@ -41,7 +40,7 @@ export function createResourceHistory(since: number) {
   }
 
   return {
-    /** One sample: a point against the one before (none for the first, after a gap, or when the clock went back). */
+    /** No point for the first sample, after a gap, or when the clock went back. */
     add(counters: HostCounters): void {
       const before = last;
       last = counters;
@@ -60,7 +59,7 @@ export function createResourceHistory(since: number) {
       minute ??= { end, points: [] };
       minute.points.push(point);
     },
-    /** The window ending at `now`: the minutes before the oldest 5 s point, then the 5 s points. */
+    /** The minutes before the oldest 5 s point, then the 5 s points. */
     window(window: HostResourceWindow, now: number): HostResourceHistory {
       const from = now - hostResourceWindowMs[window];
       const fineFrom = fine.length ? fine[0].at - fine[0].seconds * 1000 : Infinity;
@@ -71,10 +70,7 @@ export function createResourceHistory(since: number) {
   };
 }
 
-/**
- * Samples every `intervalMs` from now until stop(); a read still running skips that tick. The timer is unref'd, so it
- * never keeps a process alive; stop() is the station's close.
- */
+/** A read still running skips that tick. */
 export function startResourceSampler(roots?: ResourceRoots, { intervalMs = hostSampleMs, now = Date.now }: { intervalMs?: number; now?: () => number } = {}) {
   const history = createResourceHistory(now());
   let reading = false;

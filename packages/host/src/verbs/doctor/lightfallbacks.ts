@@ -1,9 +1,5 @@
-// lightfallbacks.ts — `pf doctor`'s "light verification fallbacks" row
-// (Go: internal/polyforge/cli/
-// doctor_light_fallbacks.go). It reads, never writes, the latest verify run
-// of every live capsule of the mapped workspaces and, when a light request
-// ran full, counts those capsules and names the fallback reasons by
-// category. Always pass (skip with no mapped workspace directory).
+// The "light verification fallbacks" row: which live capsules' latest light verification ran full, and why. Always
+// passes.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,7 +8,6 @@ import { capsuleProject } from './gitdirs.ts';
 import { ownsCapsule, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
 
-/** Go lightFallbacksCheck: the row body. */
 export function lightFallbacksCheck(r: DoctorRun): Row {
   if (r.present.length === 0) return ['skip', 'no mapped workspace directory exists'];
   const note = lightFallbackNote(r.present, (ws, project) => ownsCapsule(r, ws, project));
@@ -20,7 +15,7 @@ export function lightFallbacksCheck(r: DoctorRun): Row {
   return ['pass', "no live capsule's latest light verification ran full"];
 }
 
-/** Go lightFallbackKind: one tier.reasons entry's reason category; unknown text is `other`. */
+/** Unknown text is `other`. */
 export function lightFallbackKind(reason: string): string {
   let s = reason;
   if (s.startsWith('repos/')) {
@@ -41,7 +36,6 @@ export function lightFallbackKind(reason: string): string {
   return 'other';
 }
 
-/** strconv.Atoi's accepted text. */
 function atoi(s: string): number | null {
   if (!/^[+-]?[0-9]+$/.test(s)) return null;
   const n = Number(s);
@@ -49,10 +43,8 @@ function atoi(s: string): number | null {
 }
 
 /**
- * Go lightFallbackNote: the latest verify run (runtime-state/verify/<n>/
- * result.json, the highest numeric <n>) of every live capsule — a
- * `.quarantined.` one is a set-aside scene — counted when its light request
- * ran full ("" when none did). owns null counts every capsule.
+ * "" when none did. Only a capsule's latest run counts; a `.quarantined.` one is a set-aside scene. owns null counts
+ * every capsule.
  */
 export function lightFallbackNote(wss: readonly string[], owns: ((ws: string, project: string) => boolean) | null): string {
   let capsules = 0;
@@ -77,7 +69,6 @@ export function lightFallbackNote(wss: readonly string[], owns: ((ws: string, pr
           if (n !== null && rr.isDir && n > latest) latest = n;
         }
       } catch {
-        // no runs
       }
       if (latest < 0) continue;
       let raw: string;

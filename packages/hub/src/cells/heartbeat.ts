@@ -1,7 +1,7 @@
 // The first beat goes at once; failures are only logged, with a bounded backoff. Once a receipt carries
 // telemetry_version ≥ 1 every beat carries the live summary, and a change of its key brings the next beat forward,
 // never sooner than debounceMs after the previous one: at most 600/5 + 10 = 130 beats per 600 s, where AIHub's machine
-// replay lane allows 512. No early beat cuts a failure backoff short, except when AIHub no longer knows the machine
+// replay lane allows 512. No early beat cuts a failure backoff short, except when AIHub does not know the machine
 // (requestReRegister).
 
 import { setTimeout as sleep } from 'node:timers/promises';

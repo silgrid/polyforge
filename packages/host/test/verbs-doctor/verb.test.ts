@@ -1,11 +1,3 @@
-// verb.test.ts — `pf doctor`'s report shape, exit codes, each check's
-// distinct failure and the not-faked-green contract (ports internal/polyforge/cli/verbs_doctor_test.go, same names).
-//
-// Not applicable (the rows are cut, the cut-list): TestRetiredEnvCheck,
-// TestDaemonEnvCheck, TestDaemonEnvCheckPiModelsRefs (D7: retired env /
-// daemon env), TestPrerequisitesCheck, TestDoctorPrerequisitesRow
-// (doctor_layout.go, plan-arch's bare-metal rows).
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -24,20 +16,18 @@ afterEach(async () => {
 const T = { timeout: 60_000 };
 const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 
-/** A live station (GET /status, the given lane set) relaying /aihub to a ready-queue hub. */
 async function live(known: string[], opts: { workflowsDir?: string; stepPath?: string; hubStatus?: number; hubBody?: string } = {}) {
   const hub = readyQueueHub(new Set(known), opts.hubStatus, opts.hubBody);
   return fakeStation(t, { status: () => statusDoc('m-d', { workflowsDir: opts.workflowsDir, stepPath: opts.stepPath }), hub });
 }
 
-/** A step PATH with a pf in front, as the station puts its own pf's directory there; this host's PATH may have none. */
+/** As the station puts its own pf's directory there; this host's PATH may have none. */
 function stepPathWithPf(): string {
   const bin = t.dir();
   writeFileSync(join(bin, 'pf'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   return `${bin}:${process.env.PATH ?? ''}`;
 }
 
-/** Host facts the healthy machine needs regardless of this host (Go ran them on the host). */
 function hostFacts() {
   seams.lookPath = () => (name) => '/usr/bin/' + name;
 }
@@ -57,18 +47,17 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   }
   assert.equal(r.code, 0, r.stderr);
   assert.equal(r.doc.ok, true);
-  // the --json document's field order is Go's struct order: ok, checks[name,status,detail,cell?], cells
+  // the document's field order: ok, checks[name,status,detail,cell?], cells
   assert.match(r.stdout, /^\{"ok":true,"checks":\[\{"name":"config","status":"pass","detail":"loaded from [^"]*","cell":"default"\},\{"name":"workspace mapping",/);
   assert.match(r.stdout, /\{"name":"pf build","status":"pass","detail":"dev"\}/); // a Host-level row carries no cell
   assert.ok(r.stdout.endsWith('],"cells":{"default":{}}}\n'), r.stdout.slice(-80));
-  // human mode: every row prints, then the verdict, exit 0
   const h = await runPf(['doctor'], m.env);
   assert.equal(h.code, 0, h.stderr);
   assert.ok(h.stdout.includes('pass   workspace mapping  1 workspace(s) mapping 1 project(s)\n'), h.stdout);
   assert.ok(h.stdout.endsWith('\nok: true\n'));
 });
 
-/** The checks the health page shows: the ones the registry gives a title. */
+/** The registry gives these a title. */
 const titled = (healthChecks.doctor as readonly HealthCheck[]).filter(c => c.title).map(c => c.name);
 const linesOf = (stdout: string) => stdout.trimEnd().split('\n');
 const namesOf = (lines: string[]) => lines.map(line => (JSON.parse(line) as { name: string }).name);
@@ -96,7 +85,6 @@ test('--page prints each check the page shows as it ends', T, async () => {
   const lines = linesOf(page.stdout);
   assert.deepEqual(namesOf(linesOf(atFirstStatus!)), ['config']);
   assert.deepEqual(namesOf(linesOf(atProjects!)), titled.slice(0, titled.indexOf('aihub projects')));
-  // The same rows as --json gives them, Cell by Cell, then the cells.
   const whole = await doctorJSON(m.env);
   assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 26);
   assert.deepEqual(lines.slice(0, -1).map(line => JSON.parse(line) as unknown), whole.doc.checks.filter(c => titled.includes(c.name)));
@@ -165,7 +153,7 @@ test('TestDoctorMappingChecksFailDistinctly', T, async (tt) => {
 
 test('TestDoctorConnectivityFailsDistinctly', T, async (tt) => {
   await tt.test('server unreachable', async () => {
-    // the station answers, its Cell's AIHub does not: the station's typed 503
+    // what the station answers when its Cell's AIHub is unreachable
     const st = await fakeStation(t, {
       status: () => statusDoc('m-d'),
       hub: () => ({ status: 503, body: '{"code":"DAEMON-503","detail":"Cell \\"default\\": its AIHub is unreachable: dial tcp 127.0.0.1:1: connect: connection refused"}' }),
@@ -252,7 +240,6 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   assert.equal(y.status, 'fail');
   assert.ok(y.detail.includes('unknown hub for ghost'), y.detail);
 
-  // a station reporting no workflows dir
   const old = await fakeStation(t, { status: () => statusDoc('m-old'), hub: readyQueueHub(new Set(['polyforge'])) });
   const m2 = machine(t, old.socket, ['polyforge']);
   settle(m2, { workflows: { autopilot: { step: { fix } } } });

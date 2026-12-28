@@ -1,7 +1,3 @@
-// lanes: the `workflow lanes` and `lanes available` doctor rows judge the host's one lane set — the built-in lanes of
-// its package and its custom ones. pf reads no lane from AIHub and none from a workspace, so a queued work item on a
-// lane of neither is a WFC-123 row.
-
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';

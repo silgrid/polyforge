@@ -31,7 +31,7 @@ const inactiveUnit: UnitHealth = { active: 'inactive', enabled: null };
 type SupervisorRecord = HostOpOwner & { services: Record<string, { pid: number; pidStart: string }> };
 const validPid = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/** The supervisor record's own identity and its service records; malformed or unreadable files read as absent. */
+/** A malformed or unreadable file reads as absent. */
 function readSupervisor(state: string): SupervisorRecord | undefined {
   let raw: unknown;
   try { raw = JSON.parse(readFileSync(join(state, 'host', 'supervisor.json'), 'utf8')); } catch { return undefined; }
@@ -78,12 +78,13 @@ export async function nativeLinuxHealth(state: string, _port: number, _installRo
 
 export type NativeLinuxHealthOptions = { port: number; installRoot: string; command?: Command };
 
-/** The Mac host's own node probe: where its state directory and the release's CLI live (a test injects `command`).
- * The page port comes from host.json. */
+/** The page port comes from host.json. */
 export type NativeTailscaleOptions = { state: string; installRoot: string; command?: Command };
 
-/** The Mac host's own node (the app-supervised tailscaled): its CLI rides the release, its socket separates it from any
- * system Tailscale. The switch off (host.json `tailscaleEnabled === false`) means the node stays down: no row at all. */
+/**
+ * Its own socket separates it from any system Tailscale. With the switch off (host.json `tailscaleEnabled === false`)
+ * there is no row at all.
+ */
 export async function nativeTailscaleHealth(options: NativeTailscaleOptions, signal: AbortSignal): Promise<TailscaleHealth | undefined> {
   const run = options.command ?? command;
   let host: { port?: unknown; tailscaleEnabled?: unknown } = {};
