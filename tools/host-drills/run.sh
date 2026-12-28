@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# long-ok: this block is the help.
 # Before a dev release: updates what the dev channel serves now to the packages in DIR, on a remote Linux host and on a Mac, and
 # puts back an AIHub snapshot. The old packages come from this machine's mirror of the channel, each at its own version, as a
 # release ships only what changed. Usage: run.sh DIR [linux|mac|restore]...   (default all three, side by side)

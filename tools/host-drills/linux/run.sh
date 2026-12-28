@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# long-ok: this block is the help.
 # A remote Linux host updates itself: ten throwaway containers side by side, as root and as an ordinary user, each installed at the
 # old version over SSH. From the old page's card (three containers: two devices, a broken version, the disk; a bad network, a killed
 # operation; busy steps, a forced update) and from the desktop app's host management, old and new. About 5 minutes.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# long-ok: this block is the help.
 # precheck.sh: the kit's own checks against this checkout before the freeze, so one gone stale against the product fails here
 # and not in the release run. Every check runs whatever the others did; the report is WORK/report.txt. Also run by the local gate's G8.
 #   1  verify-mac.py --static on the client build; a build older than ROOT/desktop/src fails as stale (npm run build first)

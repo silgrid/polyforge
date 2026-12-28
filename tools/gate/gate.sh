@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# long-ok: this block is the help.
 # The local gate, the repository's one full verification, on the checkout it lives in (HEAD, clean). README.md: what each
 # group runs. A full run writes one signed record, GATE_RECORDS/<commit>.txt and .result.
 # Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
