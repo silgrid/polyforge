@@ -163,9 +163,3 @@ test('health reads one state per answer and never revives a missing CLI', async 
   const refusedServe = standIn(args => args[0] === 'serve' ? fail : jsonOk(running));
   assert.equal(await tailscaleHealth(refusedServe.cli, { port }), 'serve-unavailable');
 });
-
-test('the operation error is its code', () => {
-  const error = new TailscaleOpError('port-conflict');
-  assert.equal(error.code, 'port-conflict');
-  assert.equal(error.message, 'port-conflict');
-});

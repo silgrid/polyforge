@@ -66,12 +66,17 @@ function chtimes(p: string, atNs: bigint): void {
 
 test('TestInitFreshWorkspace: scratch/ and its categories, AGENTS.md with the convention, idempotent, no CLAUDE.md', (t) => {
   const ws = tempDir(t);
+  const umask = process.umask(0);
+  t.after(() => process.umask(umask));
   let res = init(ws);
   assert.equal(res.scratch, 'created');
   assert.equal(res.notes_file, 'created');
   assert.ok(fs.statSync(path.join(ws, ScratchDir)).isDirectory(), 'scratch/ not created');
   for (const cat of [ScratchRawDir, ScratchTasksDir, ScratchSessionsDir, ScratchKeepDir]) {
     assert.ok(fs.statSync(path.join(ws, ScratchDir, cat)).isDirectory(), `scratch/${cat} not created`);
+  }
+  for (const [name, mode] of [[ScratchDir, 0o755], [path.join(ScratchDir, ScratchRawDir), 0o755], [WwwDir, 0o755], [AgentsNotes, 0o644]] as const) {
+    assert.equal(fs.statSync(path.join(ws, name)).mode & 0o777, mode, name);
   }
   const text = readFile(path.join(ws, AgentsNotes));
   for (const want of [ManagedOpen, ManagedClose, LayoutOpen, LayoutClose, 'doc.design', 'doc.review', 'doc.decision', 'doc.audit',
@@ -102,6 +107,11 @@ test('TestInitKeepsHumanPartAndManagedListing: inserted into the managed listing
   writeFile(path.join(ws, ClaudeNotes), old);
   assert.equal(init(ws).notes_file, 'updated');
   assert.equal(readFile(path.join(ws, ClaudeNotes)), want);
+  // another version's opening marker opens the block all the same
+  const versioned = (text: string) => text.replace(ManagedOpen, '<!-- polyforge:managed:version="0.9" -->');
+  writeFile(path.join(ws, ClaudeNotes), versioned(orig));
+  assert.equal(init(ws).notes_file, 'inserted');
+  assert.equal(readFile(path.join(ws, ClaudeNotes)), versioned(want));
 });
 
 // --- refreshNotes ---
@@ -142,24 +152,6 @@ test('TestInitWithoutManagedBlockPrependsOne: a block-less notes file gets a man
   const text = readFile(path.join(ws, ClaudeNotes));
   assert.ok(text.startsWith(ManagedOpen + '\n' + layoutBlock() + ManagedClose + '\n\n'), text);
   assert.ok(text.endsWith('# Human notes\n'), text);
-});
-
-// --- TestInitRefusesBrokenMarkersAndScratchFile ---
-
-test('TestInitRefusesBrokenMarkersAndScratchFile: an unclosed section, a scratch file, a category file — refused, nothing written or moved', (t) => {
-  const ws = tempDir(t);
-  const broken = 'x\n' + ManagedOpen + '\n' + LayoutOpen + '\nno end\n' + ManagedClose + '\n';
-  writeFile(path.join(ws, ClaudeNotes), broken);
-  assert.throws(() => init(ws), Error, 'init accepted an unclosed layout section');
-  assert.equal(readFile(path.join(ws, ClaudeNotes)), broken, 'a refused init wrote CLAUDE.md');
-  const ws2 = tempDir(t);
-  writeFile(path.join(ws2, ScratchDir), 'a file');
-  assert.throws(() => init(ws2), Error, 'init accepted a scratch file in place of scratch/');
-  const ws3 = tempDir(t);
-  fs.mkdirSync(path.join(ws3, ScratchDir), { mode: 0o755 });
-  writeFile(path.join(ws3, ScratchDir, ScratchTasksDir), 'a file');
-  assert.throws(() => init(ws3), (err: Error) => err.message.includes(ScratchTasksDir));
-  assert.ok(fs.statSync(path.join(ws3, ScratchDir, ScratchTasksDir)).isFile(), 'init moved the file away');
 });
 
 // --- TestStrayEntries ---
@@ -415,14 +407,6 @@ test('TestScratchCategorySymlinks: a symlinked scratch refused; symlinked catego
 
 // --- TestInitMarkerEdgeCases ---
 
-test('TestInitMarkerEdgeCases/two layout sections refused', (t) => {
-  const ws = tempDir(t);
-  const body = ManagedOpen + '\n' + layoutBlock() + layoutBlock() + ManagedClose + '\n';
-  writeFile(path.join(ws, ClaudeNotes), body);
-  assert.throws(() => init(ws), (err: Error) => err.message.includes('2'));
-  assert.equal(readFile(path.join(ws, ClaudeNotes)), body, 'a refused init wrote CLAUDE.md');
-});
-
 test('TestInitMarkerEdgeCases/marker quoted in the human part is ignored', (t) => {
   const ws = tempDir(t);
   const human = '\n## notes\n\nthe section starts at `' + LayoutOpen + '` and ends at `' + LayoutClose + '`\n';
@@ -642,22 +626,20 @@ test('TS: the layout block names scratch runs <yyyy-mm-dd-hhmmss>-<id>, in UTC',
 
 test('TS: the refusal texts are layout.go\'s, byte for byte', (t) => {
   const ws = tempDir(t);
-  writeFile(path.join(ws, ClaudeNotes), ManagedOpen + '\nno end\n');
-  assert.throws(() => init(ws), {
-    message: `${ws}/CLAUDE.md: the polyforge-managed block has no closing <!-- /polyforge:managed --> — fix the file by hand, then re-run`,
-  });
-  writeFile(path.join(ws, ClaudeNotes), ManagedOpen + '\n' + LayoutClose + '\n' + ManagedClose + '\n');
-  assert.throws(() => init(ws), {
-    message: `${ws}/CLAUDE.md: a stray <!-- /polyforge:layout --> sits in the polyforge-managed block — fix the file by hand, then re-run`,
-  });
-  writeFile(path.join(ws, ClaudeNotes), ManagedOpen + '\n' + layoutBlock() + layoutBlock() + layoutBlock() + ManagedClose + '\n');
-  assert.throws(() => init(ws), {
-    message: `${ws}/CLAUDE.md: the polyforge-managed block carries 3 <!-- polyforge:layout --> sections — keep one, then re-run`,
-  });
-  writeFile(path.join(ws, ClaudeNotes), ManagedOpen + '\n' + LayoutOpen + '\n' + ManagedClose + '\n');
-  assert.throws(() => layoutSectionText(path.join(ws, ClaudeNotes)), {
-    message: '<!-- polyforge:layout --> has no closing <!-- /polyforge:layout --> inside the polyforge-managed block — fix the file by hand, then re-run',
-  });
+  const file = path.join(ws, ClaudeNotes);
+  const unclosed = '<!-- polyforge:layout --> has no closing <!-- /polyforge:layout --> inside the polyforge-managed block — fix the file by hand, then re-run';
+  for (const [inside, close, why] of [
+    ['no end\n', '', 'the polyforge-managed block has no closing <!-- /polyforge:managed --> — fix the file by hand, then re-run'],
+    [LayoutClose + '\n', ManagedClose + '\n', 'a stray <!-- /polyforge:layout --> sits in the polyforge-managed block — fix the file by hand, then re-run'],
+    [layoutBlock() + layoutBlock(), ManagedClose + '\n', 'the polyforge-managed block carries 2 <!-- polyforge:layout --> sections — keep one, then re-run'],
+    [LayoutOpen + '\nno end\n', ManagedClose + '\n', unclosed],
+  ] as const) {
+    const body = 'x\n' + ManagedOpen + '\n' + inside + close;
+    writeFile(file, body);
+    assert.throws(() => init(ws), { message: `${ws}/CLAUDE.md: ${why}` });
+    assert.equal(readFile(file), body, 'a refused init wrote CLAUDE.md');
+  }
+  assert.throws(() => layoutSectionText(file), { message: unclosed });
   const dup = tempDir(t);
   writeFile(path.join(dup, AgentsNotes), 'x\n');
   writeFile(path.join(dup, ClaudeNotes), ManagedOpen + '\n');
@@ -674,10 +656,18 @@ test('TS: the refusal texts are layout.go\'s, byte for byte', (t) => {
   assert.throws(() => init(scratchFile), {
     message: `${scratchFile}/scratch exists and is not a plain directory (a symlink or a file)`,
   });
+  const category = tempDir(t);
+  fs.mkdirSync(path.join(category, ScratchDir));
+  writeFile(path.join(category, ScratchDir, ScratchTasksDir), 'a file');
+  assert.throws(() => init(category), { message: `${category}/scratch/tasks exists and is not a plain directory (a symlink or a file)` });
+  assert.equal(readFile(path.join(category, ScratchDir, ScratchTasksDir)), 'a file', 'init moved the file away');
   assert.throws(() => init(path.join(scratchFile, 'missing')), {
     message: `stat ${scratchFile}/missing: no such file or directory`,
   });
-  assert.throws(() => init(path.join(scratchFile, ScratchDir)), { message: `${scratchFile}/scratch is not a directory` });
+  const notDir = path.join(scratchFile, ScratchDir);
+  assert.throws(() => init(notDir), { message: `${notDir} is not a directory` });
+  assert.throws(() => scratch(notDir, nowSec(), false), { message: `lstat ${notDir}/scratch: not a directory` });
+  assert.throws(() => notes(notDir), { message: `lstat ${notDir}/AGENTS.md: not a directory` });
   const link = tempDir(t);
   fs.symlinkSync(tempDir(t), path.join(link, ScratchDir));
   assert.throws(() => scratch(link, nowSec(), false), {

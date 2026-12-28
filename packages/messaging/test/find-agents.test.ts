@@ -64,13 +64,14 @@ test('a ticket narrows a name to one, and so do a project and a workspace', () =
 
 test('a reclaimed ticket keeps its addresses, and its id still finds one member', () => {
   const { dir, executions } = world();
-  const before = addresses(dir.list(user, { wi: 'wi_1' }));
-  assert.deepEqual(before, [at(butler1), at(build1), at(review1)]);
+  const rows = () => dir.list(user, { wi: 'wi_1' }).map(row => [row.address, row.dispatch?.session, row.dispatch?.round]);
+  const none = (n: number) => [at(n), undefined, undefined];
+  assert.deepEqual(rows(), [none(butler1), none(build1), [at(review1), id(stepSession), 1]]);
   executions[0] = { ...executions[0]!, round: 2, session: id(laterSession) };
-  assert.deepEqual(addresses(dir.list(user, { wi: 'wi_1' })), before);
-  const again = dir.resolve(session, { member: 'review', wi: 'wi_1' });
-  assert.equal(found(again), at(review1));
-  assert.equal(again.kind === 'unique' && again.member.dispatch?.session, id(laterSession));
+  assert.deepEqual(rows(), [none(butler1), none(build1), [at(review1), id(laterSession), 2]]);
+  assert.equal(found(dir.resolve(session, { member: 'review', wi: 'wi_1' })), at(review1));
+  executions[0] = { ...executions[0]!, step: 'build', round: 4 };
+  assert.deepEqual(rows(), [none(butler1), [at(build1), id(laterSession), 4], none(review1)], 'the session moves to the step that runs');
 });
 
 test('a step reaches only its own ticket, and still answers whoever writes to it', async t => {

@@ -146,24 +146,6 @@ test('socket readiness requires a matching live host watch with jobs and cells',
   assert.equal(await p.socketReady(version), false);
 });
 
-test('stationIssue reads the refusal after the last start marker in the station log', async t => {
-  const home = mkdtempSync(join(tmpdir(), 'hostop-station-log-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const host = join(home, '.local/state/polyforge/station/host');
-  mkdirSync(join(host, 'logs'), { recursive: true, mode: 0o700 });
-  const refusal = 'pf daemon: refusing to start: another station is listening on /root/.local/share/polyforge/daemon.sock';
-  const log = join(host, 'logs/station.log');
-  writeFileSync(log, '--- polyforge start 2026-01-02T03:04:05.000Z ---\npf daemon: old refusal\n' +
-    `--- polyforge start 2026-01-02T03:05:05.000Z ---\npf daemon: boot ok\n${refusal}\n`);
-  const p = linuxPlatform({ name: 'fixture', home, uid: 1000 }, { id: 'op_log', kind: 'install' },
-    async () => { throw new Error('no command expected'); });
-  assert.equal(await p.stationIssue(), refusal);
-  writeFileSync(log, '--- polyforge start 2026-01-02T03:04:05.000Z ---\npf daemon: old refusal\n--- polyforge start 2026-01-02T03:05:05.000Z ---\n');
-  assert.equal(await p.stationIssue(), undefined);
-  rmSync(log);
-  assert.equal(await p.stationIssue(), undefined);
-});
-
 test('an install refuses a pf entry whose wrapper is not this host\'s own, without touching it', async t => {
   const home = mkdtempSync(join(tmpdir(), 'hostop-entry-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));

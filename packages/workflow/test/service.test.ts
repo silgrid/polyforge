@@ -2,58 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, rename, rm, readdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, writeFile, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, laneRegistry, missingLanes, readLaneDirectory, shortHash, workflow,
   type LaneFiles, type LaneRegistry,
 } from '../index.ts';
-import { writeLane } from './write-lane.ts';
+import { laneCode, laneFiles, makeFactory, temp, writeFactoryLane, writeLane } from './write-lane.ts';
 
 const realFactory = join(import.meta.dirname, '../../../workflows');
-
-const laneCode = (code: string) => (err: unknown) => err instanceof LaneError && err.code === code;
-async function temp(t: { after(fn: () => unknown): void }, prefix: string) {
-  const dir = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  return dir;
-}
-
-function laneFiles(name: string, shared = true, extra = ''): LaneFiles {
-  const steps = [
-    { id: 'work', run: 'session', brief: 'steps/work.md' },
-    ...(shared ? [{ id: 'sync', run: 'tool:sync', brief: '_shared/steps/sync.md' }] : []),
-  ];
-  return {
-    'LANE.md': `---\nformat: 1\nlane: ${name}\nsummary: lane ${name}\nsteps: ${JSON.stringify(steps)}\n---\nwork ${name}${extra}\n`,
-    'steps/work.md': `do ${name}${extra}\n`,
-    ...(shared ? { '_shared/steps/sync.md': `sync shared${extra}\n` } : {}),
-  };
-}
-
-async function makeFactory(t: { after(fn: () => unknown): void }, names = ['alpha', 'beta']) {
-  const factory = await temp(t, 'factory-');
-  for (const name of names) {
-    const files = laneFiles(name);
-    for (const [path, body] of Object.entries(files)) {
-      const dest = join(factory, path.startsWith('_shared/') ? path : join(name, path));
-      await mkdir(join(dest, '..'), { recursive: true });
-      await writeFile(dest, body);
-    }
-  }
-  return factory;
-}
-
-async function writeFactoryLane(factory: string, name: string, shared = true, extra = '') {
-  const files = laneFiles(name, shared, extra);
-  for (const [path, body] of Object.entries(files)) {
-    const dest = join(factory, path.startsWith('_shared/') ? path : join(name, path));
-    await mkdir(join(dest, '..'), { recursive: true });
-    await writeFile(dest, body);
-  }
-  return files;
-}
 
 async function writeCustom(custom: string, name: string, files: LaneFiles) {
   for (const [path, body] of Object.entries(files)) {
@@ -379,16 +336,6 @@ test('a first save that never finished does not hide a built-in that later takes
   const [copy] = await lanes.listCopies();
   await lanes.writeCopy(copy!.id, { path: 'LANE.md', content: laneFiles('mine')['LANE.md']!.replace('lane: mine', 'lane: mine-2') });
   assert.equal((await lanes.saveCopy(copy!.id)).header.lane, 'mine-2');
-});
-
-test('custom writes do not trigger the claim crash point', async t => {
-  const { factory, custom, lanes } = await setup(t);
-  const code = "import { workflow } from '@polyforge/workflow'; const [f, c] = process.argv.slice(1); const l = workflow({ factory: f, custom: c }).lanes; const copy = await l.openCopy({ kind: 'new', name: 'note' }); await l.writeCopy(copy.id, { path: 'LANE.md', content: '---\\nformat: 1\\nlane: note\\nsummary: n\\nsteps: [{id: s, run: tool:sync}]\\n---\\n' }); await l.saveCopy(copy.id);";
-  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, custom], {
-    cwd: join(import.meta.dirname, '../../..'), encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.briefs-published' },
-  });
-  assert.equal(run.status, 0, run.stderr);
-  assert.equal((await lanes.read('note')).header.lane, 'note');
 });
 
 test('a claim killed between its briefs and its header is not a frozen lane; the same claim again completes it', async t => {

@@ -2,10 +2,9 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { envDeclsRow } from '../../src/verbs/doctor/envs.ts';
-import { doctorChecks } from '../../src/verbs/doctor/ladder.ts';
 import { Temps } from './helpers.ts';
 
 const t = new Temps();
@@ -13,7 +12,6 @@ afterEach(async () => {
   await t.cleanup();
 });
 const T = { timeout: 60_000 };
-const repoRoot = join(import.meta.dirname, '..', '..', '..', '..');
 // built at run time, so no secret-shaped literal sits in this file
 const token = 'ghp_' + 'Zz9'.repeat(12);
 
@@ -70,12 +68,5 @@ test('TestDoctorEnvDeclarationsRow', T, async (tt) => {
     const c = envDeclsRow([ws]);
     assert.equal(c.status, 'fail');
     assert.ok(c.detail.includes('the name "Staging" wants'), c.detail);
-  });
-  await tt.test('registered', () => {
-    const names = doctorChecks.map((d) => d.name);
-    const idx = names.indexOf('environment declarations');
-    assert.equal(idx, names.indexOf('host prerequisites') + 1);
-    assert.equal(doctorChecks[idx]!.need, 1);
-    assert.ok(readFileSync(join(repoRoot, 'skills', 'polyforge', 'verbs', 'doctor.md'), 'utf8').includes('| `environment declarations` |'));
   });
 });

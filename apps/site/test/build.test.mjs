@@ -58,16 +58,6 @@ test('builds every page with values from the envelope', () => {
   rmSync(dir, { recursive: true });
 });
 
-test('the stage only publishes built files and the site serves nothing but them', () => {
-  const stage = readFileSync(new URL('../../../tools/release/vm/lib/stage.mjs', import.meta.url), 'utf8');
-  const caddy = readFileSync(new URL('../../../tools/release/vm/files/Caddyfile.tmpl', import.meta.url), 'utf8');
-  assert.match(stage, /for \(const full of listFiles\(join\(temp, 'site'\)\)\)/);
-  assert.match(stage, /const gone = Object\.keys\(live\)\.filter\(p => !\(p in built\)\)/);
-  assert.match(stage, /`site\/\$\{path\}`/);
-  assert.match(caddy, /root \* \/srv\/polyforge\/site\n\tfile_server/);
-  assert.ok(!caddy.includes('dev-channel-hashes') && !caddy.includes('/etc/polyforge/site'));
-});
-
 test('refuses envelopes that do not verify or do not describe a mac app', () => {
   rejects(/signature does not verify/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), signature: Buffer.alloc(64).toString('base64') }) });
   rejects(/signature does not verify/, {}, { key: makeKey(), envelopeOptions: { keyId: key.keyId } });

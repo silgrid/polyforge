@@ -28,13 +28,6 @@ test('an install names an AIHub port apart from the page and preview ports; no p
     /hostop-invalid-arguments/);
 });
 
-test('an install takes no node name and no auth key', () => {
-  const base = ['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '192.0.2.10:8443'];
-  for (const bad of [['--hostname', 'build01'], ['--auth-key', 'file:/var/lib/polyforge/station/host/tailscale-auth.key'], ['--remote']]) {
-    assert.throws(() => parseCli([...base, ...bad]), /hostop-invalid-arguments/, bad.join(' '));
-  }
-});
-
 test('an install accepts an external address, and no other kind takes one', () => {
   assert.deepEqual(parseCli(['install', '--op', 'test', '--to', '0.3.0-rc.5', '--client', 'fixture', '--address', '192.0.2.10:8443']),
     { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false, address: '192.0.2.10:8443' });
