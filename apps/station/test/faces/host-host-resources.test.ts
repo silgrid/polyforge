@@ -36,7 +36,6 @@ test('only the host login reads it, with GET and no query, from its own origin',
   t.after(() => station.close());
   const get = (path: string, cookie = '', headers: Record<string, string> = {}) =>
     fetch(origin + path, { headers: { ...(cookie && { cookie }), ...headers } });
-  // A step agent holds no host login: 401, like any request without one.
   assert.equal((await get('/api/workstation/resources')).status, 401);
   const login = await fetch(`${origin}/api/web-auth`, { method: 'POST', headers: { 'content-type': 'application/json', origin },
     body: JSON.stringify({ password }) });
@@ -46,7 +45,6 @@ test('only the host login reads it, with GET and no query, from its own origin',
   for (const query of ['?x=1', '?stream=1', '?', '?window=2h', '?window=', '?window=5m&x=1', '?window=5m&window=1h']) {
     assert.equal((await get(`/api/workstation/resources${query}`, cookie)).status, query === '?' ? 200 : 400, query);
   }
-  // A window adds the sampler's history (from the service's start); without one the answer has none.
   assert.equal('history' in (await (await get('/api/workstation/resources', cookie)).json() as HostResources), false);
   for (const window of ['5m', '10m', '15m', '1h', '6h', '24h']) {
     const answer = await get(`/api/workstation/resources?window=${window}`, cookie);

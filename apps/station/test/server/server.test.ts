@@ -1,7 +1,4 @@
-// server: the station's socket face — one station
-// per socket, born 0600, a kill -9's stale socket cleaned at the next start; the wire as a raw node:net client sees
-// it (Content-Length, chunked and close-delimited answers, a half-closed client's slow answer); the token guard over
-// the real socket. Run it in a network namespace (tools/netns-run.sh); every socket lives in a fresh temp dir.
+// Run it in a network namespace (tools/netns-run.sh).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
@@ -45,12 +42,11 @@ function router(): Router {
 interface Raw {
   status: number;
   headers: Record<string, string>;
-  /** how the body was delimited */
   framing: 'content-length' | 'chunked' | 'close';
   body: string;
 }
 
-/** A raw exchange: write the request (half-close after it when asked), read to EOF, decode the framing. */
+/** Writes the request (half-close after it when asked), reads to EOF and decodes the framing. */
 function exchange(sock: string, request: string, opts: { halfClose?: boolean } = {}): Promise<Raw> {
   return new Promise((resolve, reject) => {
     const c = connect(sock);
@@ -121,7 +117,7 @@ test('the socket is born 0600 and close removes it', T, async () => {
       const st = await stat(s.socket);
       assert.ok(st.isSocket());
       assert.equal(st.mode & 0o777, 0o600);
-      // the parent is made before the umask narrows (Go MkdirAll 0755), and the umask is the process's own again after
+      // The parent is made before the umask narrows, and the umask is the process's own again after.
       const before = (await stat(join(dir, 'before'))).mode & 0o777;
       assert.equal((await stat(join(dir, 'nested'))).mode & 0o777, 0o755 & (before | 0o111));
       await writeFile(join(dir, 'after'), '', { mode: 0o666 });
@@ -154,7 +150,7 @@ test('a kill -9 leaves a stale socket; the next start removes it and serves', T,
       child.stdout!.on('data', (d: Buffer) => (d.toString().includes('ready') ? resolve() : undefined));
       child.once('exit', (code) => reject(new Error(`fixture exited ${code}`)));
     });
-    // the fixture's router serves no row: its 404 proves it serves the socket
+    // The fixture's router serves no row: its 404 proves it serves the socket.
     assert.equal((await exchange(sock, req('GET', '/status'))).status, 404);
     const gone = new Promise((r) => child.once('exit', r));
     child.kill('SIGKILL');
@@ -203,7 +199,6 @@ async function caller(sock: string, request: string, sees = '') {
   return child;
 }
 
-/** One route whose handler waits for `answer`, and what its request's signal did. */
 async function waitingStation(t: { after(fn: () => Promise<void>): void }, hold = false, path = '/ops/exclusive') {
   const { dir, sock } = await tempSocket();
   const r = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
@@ -297,9 +292,8 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
     const taskH = { Authorization: 'Bearer ' + tokens.mint(task) };
     const forged = { Authorization: 'Bearer pfst_' + 'A'.repeat(43) };
     const send = (m: string, p: string, h: Record<string, string> = {}) => exchange(s.socket, req(m, p, h, m === 'POST' ? '{}' : ''));
-    // user face
     assert.deepEqual(JSON.parse((await send('POST', '/jobs/wi_a/claim', { 'X-PF-Profile': 'alpha' })).body), { route: 'cell POST /jobs/{wi}/claim', who: 'user:alpha', cell: 'alpha' });
-    // step: every GET, POST /step/call; its Cell is the token's, X-PF-Profile ignored
+    // A step's Cell is the token's, X-PF-Profile ignored.
     assert.deepEqual(JSON.parse((await send('GET', '/jobs/wi_a/watch', { ...stepH, 'X-PF-Profile': 'alpha' })).body), { route: 'cell GET /jobs/{wi}/watch', who: 'step:wi_a', cell: 'default' });
     assert.equal((await send('GET', '/status', stepH)).status, 200);
     assert.equal((await send('POST', '/step/call', stepH)).status, 200);
@@ -312,16 +306,14 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
     assert.match(JSON.parse((await send('POST', '/jobs/wi_a/answer', stepH)).body).detail, /^answer refused: .* \(polyforge#122\)$/);
     assert.equal((await send('GET', '/aihub/api/v1/memories', stepH)).status, 403);
     assert.equal((await send('GET', '/profiles', stepH)).status, 403);
-    // task: reads, /task/memories/*
     assert.equal((await send('GET', '/task/memories/search?q=x', taskH)).status, 200);
     assert.equal((await send('POST', '/step/call', taskH)).status, 403);
     assert.equal((await send('POST', '/task/cancel/t1', taskH)).status, 403);
-    // a forged token never falls back to the user face, not even for a read
+    // A forged token never falls back to the user face, not even for a read.
     const f = await send('GET', '/status', forged);
     assert.equal(f.status, 403);
     assert.equal(JSON.parse(f.body).code, 'DAEMON-403');
     assert.equal((await send('GET', '/jobs/wi_a/watch', { Authorization: '' })).status, 403);
-    // the dispatch ends: its token is dead at once
     tokens.revokeDispatch('wi_a', 's1', 1);
     const after = await send('GET', '/jobs/wi_a/watch', stepH);
     assert.equal(after.status, 403);

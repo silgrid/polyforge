@@ -48,12 +48,10 @@ hub = "default"
   assert.deepEqual(last(), { uri: '/api/v1/memories', key: 'Bearer alpha-key', body: stamped('alpha', 'm-alpha') });
   await send('', '/api/v1/memories', note);
   assert.deepEqual(last().body, stamped('default', 'm-def'), 'the stamp follows the routing');
-  // Neither a query nor an escaped path dodges the stamp; both are forwarded as sent.
   for (const uri of ['/api/v1/memories?foo=1', '/api/v1/m%65mories']) {
     await send('alpha', uri, forged);
     assert.deepEqual(last(), { uri, key: 'Bearer alpha-key', body: stamped('alpha', 'm-alpha') });
   }
-  // Nothing else is stamped.
   await send('alpha', '/api/v1/work-items', { project: 'proj', bundle_name: 'develop', goal: 'g' });
   assert.deepEqual(last().body, { project: 'proj', bundle_name: 'develop', goal: 'g', source: 'ai' });
   await send('alpha', '/api/v1/memories/mem_x/redact', { writer_kind: 'step' });

@@ -1,4 +1,4 @@
-// Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
+// Run it in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -42,7 +42,6 @@ const butler = (project: string, wi = ''): Identity => ({ kind: 'butler', claims
 
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
 
-/** Project p's settings on the host whose world is in `dir`. */
 const settle = (dir: string, settings: object | string, hub = 'default', project = 'p') => writeProjectSettings(join(dir, 'conf', 'config.toml'), hub, project, settings);
 
 interface World {
@@ -300,7 +299,7 @@ test('ready through the proxy without a project checks every mapped project of t
   assert.deepEqual([...refreshed.values()], [1, 1]);
 });
 
-/** An AIHub with ready tickets that this host may claim; `claim` answers the claim door. */
+/** `claim` answers the claim door. */
 async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[]) {
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
@@ -343,7 +342,6 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[]) {
   });
   return { ...state, state, url: hub.url };
 }
-/** The capsules' own remote repositories, which AIHub serves. */
 function remotes(dir: string, tickets: Record<string, unknown>) {
   for (const wi of Object.keys(tickets)) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(dir, 'remote', `${wi}.git`)]);
 }
@@ -604,7 +602,6 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
   assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
 });
 
-/** What the ticket butlers are told, by a session that takes every turn. */
 function butlerPrompts(t: Parameters<typeof recordingHub>[0], { services: { sessions } }: World) {
   const prompts: string[] = [];
   t.mock.method(sessions, 'start', async () => {
@@ -615,13 +612,14 @@ function butlerPrompts(t: Parameters<typeof recordingHub>[0], { services: { sess
   t.mock.method(sessions, 'turn', async (_owner: unknown, { text }: { text: string }) => { prompts.push(text); });
   return prompts;
 }
-/** The first prompt has the words, and no later one repeats them. */
 async function toldOnce(t: Parameters<typeof recordingHub>[0], prompts: string[], ...words: string[]) {
   await t.waitFor(() => assert.ok(prompts.length), { timeout: 10_000 });
   await delay(200);
   for (const said of words) assert.deepEqual(prompts.map(text => text.split(said).length - 1), prompts.map((_, i) => i ? 0 : 1), said);
 }
-/** A ticket that ran here, stopped with its claim released and is open to be claimed again. The butlers' wake window is cut to nothing. */
+/**
+ * The ticket is stopped, its claim released, and open to be claimed again. The butlers' wake window is cut to nothing.
+ */
 async function released(t: Parameters<typeof recordingHub>[0]) {
   const real = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 1_000 ? 0 : ms, ...rest)) as typeof setTimeout);
@@ -671,7 +669,6 @@ test('a host that stops once the words are kept, before the submission: the old 
   const { w, c, opened } = await ticketWorld(t, first.hub, { kept: first.w.dir });
   const prompts = butlerPrompts(t, w);
   await t.waitFor(() => assert.ok(c.projects.rowFor('p', 'wi_stop')), { timeout: 20_000 });
-  // Somebody opens the stopped ticket's conversation.
   await c.projects.rowFor('p', 'wi_stop')!.attach();
   await delay(200);
   assert.deepEqual([prompts, c.guard.get('wi_stop').status], [[], 'needs_owner']);
@@ -781,7 +778,6 @@ test('with auto_run a held ticket nobody submitted and one behind a predecessor 
   settle(w.dir, { butler: { auto_run: true } });
   await c.projects.reconcile();
   assert.equal((await card('wi_held')).status, 'queued');
-  // A ticket AIHub took back or gave to another host since the last read of the queue is not in this host's line.
   for (const status of ['draft', 'canceled', 'running']) {
     hub.tickets.wi_held.status = status;
     assert.notEqual((await card('wi_held'))?.status, 'queued', status);

@@ -1,7 +1,5 @@
 // carries: apps/station/src/assemble.ts apps/station/src/http.ts apps/pf/src/kernel/context.ts apps/pf/src/transport/index.ts apps/station/src/settings/settings-service.ts
-// The station's pf in its own process (assemble.ts): the service-wide slots and time limit, pf's refusals as one
-// PfRefusal, the engine that does not run, the route statuses of a refusal (U4), the read failures 「复制详情」 shows —
-// and every station request in process, never over a socket, even where the pf library hands the work to a copy of
+// Every station request stays in process, never over a socket, even where the pf library hands the work to a copy of
 // the invocation routed to one Cell (forCell), as a read of a directory several Cells map does.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -70,7 +68,6 @@ test('a queued call leaves the queue when its signal aborts: it never runs, and 
   setTimeout(() => gone.abort(), 100);
   await assert.rejects(dropped, { name: 'AbortError' });
   assert.ok(performance.now() - started < 800, 'the aborted call left the queue at once, not when a slot freed');
-  // Aborted before it asked: it is not queued at all.
   await assert.rejects(pf.local('task show', { cwd: root }, async () => { ran.push('late'); }, { signal: AbortSignal.abort() }), { name: 'AbortError' });
   await kept;
   await Promise.all(busy);
@@ -100,7 +97,6 @@ test('the queue holds at most pfQueueLimit calls: one more is refused busy at on
   free();
   await Promise.all([...busy, ...queued]);
   assert.deepEqual(ran, Array.from({ length: limit }, (_, i) => i));
-  // the queue drained: calls are taken again
   assert.equal(await pf.local('version', { cwd: root }, async () => 'again'), 'again');
 });
 
@@ -135,20 +131,17 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
     skip: false, unskip: false, param: '', clearParam: '', by: '' })));
   assert.deepEqual([local.code, local.declined], ['', true]);
   assert.match(local.detail, /nope:x/);
-  // a server-class failure: declined false, a write's outcome unknown
+  // A server-class failure leaves a write's outcome unknown.
   s.hub('GET', '/api/v1/me', refuse('CORE-503', 'the store is down'));
   const down = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.deepEqual([down.code, down.declined], ['CORE-503', false]);
-  // a parked work item whose door the Hub will not open: the context line names it, nothing was recorded
   s.route('POST', '/jobs/{wi}/answer', ok({ status: 'parked', park: 'parked', kind: 'reply', at: '2026-12-01T00:00:00Z' }));
   s.hub('POST', '/api/v1/work-items/{wi}/resume-parked', refuse('CORE-403', 'only the owner may resume a parked work item'));
   const parked = await refusal(s.pf.hub('answer', at, ctx => answer(ctx, { wi: 'wi_parked', text: 'ok' })));
   assert.equal(parked.code, 'CORE-403');
   assert.equal(parked.context, 'answer: wi_parked is parked; opening its door was refused, so nothing was recorded:');
-  // a refusal never repeats the secret the call carried
   const keyed = await refusal(s.pf.local('POST /profiles', { cwd: s.root }, () => Promise.reject(new Error('rejected k-secret-1')), { secret: 'k-secret-1' }));
   assert.equal(keyed.detail, 'rejected [redacted]');
-  // a broken Host file refuses every Cell call before any request
   s.reset();
   writeFileSync(join(s.configDir, 'config.toml'), 'not toml at all [');
   const broken = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
@@ -178,7 +171,6 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
   assert.deepEqual(s.seen, []);
   s.up();
   assert.equal(s.pf.engineDown(), undefined);
-  // an embedding without an engine: every call refuses, nothing runs
   const offline = await refusal(offlinePf().local('GET /profiles', { cwd: s.root }, async () => assert.fail('ran')));
   assert.deepEqual([offline.code, offline.detail], ['DAEMON-410', 'the station engine is not running']);
 });
@@ -189,7 +181,7 @@ test('a directory several Cells map: a read routed to one of them asks the stati
   mkdirSync(shared);
   s.cell('default', { workspaces: { [shared]: ['alpha'] } });
   s.cell('lab', { server: 'http://lab.invalid:1', workspaces: { [shared]: ['beta'] } });
-  // The station's socket answers too (as in production, where the engine also serves it): a request that reaches it left the process.
+  // The station's socket answers too, as in production: a request that reaches it left the process.
   mkdirSync(join(s.root, 'sock'));
   const socket = join(s.root, 'sock', 'station.sock');
   const overSocket: string[] = [];

@@ -33,7 +33,6 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     handbook?: () => { text: string } | undefined;
     /** false: no ticket is open; else wi_t runs a step, so its butler is up without a turn. */
     ticket?: false;
-    /** The owner's box, ready queue and submissions this host starts with. */
     ownerBox?: string; queue?: () => unknown[]; submitted?: string[] }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
@@ -181,7 +180,6 @@ for (const repair of [true, false]) {
 
 const oldOwnerBox = join(import.meta.dirname, '../../../../packages/messaging/test/testdata/owner-box-before-retract.jsonl');
 
-/** The reminders the panel's 「Agent」 shows. */
 const reminders = async ({ station }: { station: ReturnType<typeof stationServices> }) =>
   (await station.mailbox.local({ kind: 'user' }).inbox()).filter(m => m.id.startsWith('ready-wait:'));
 const held = (n: number) => ({ item: { id: `wi_${n}`, slug: `demo#${n}`, project: 'demo', bundle_name: 'lane', priority: 'normal' },
@@ -765,7 +763,6 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.match(prompts[1]!, /"kind":"run.stuck","wi":"wi_t"/);
   await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
-  // A pause seen only during a turn starts the count over too.
   guard.slots.pause();
   const held = t.mock.getter(host, 'held', () => true);
   await check();
@@ -812,7 +809,6 @@ test('ticket rows follow the ticket model chain, attach only on their first wake
   assert.equal(sessionA.butler?.wi, 'wi_a');
   assert.match(sessionA.butler?.book ?? '', /^[0-9a-f]{64}$/);
   assert.equal(sessionB.cwd, cwd);
-  // Project row replacement keeps both ticket rows untouched.
   const mapped = join(cwd, 'remapped');
   mkdirSync(mapped);
   mapping.cwd = mapped;
@@ -820,14 +816,12 @@ test('ticket rows follow the ticket model chain, attach only on their first wake
   assert.equal(projects.rowFor('demo'), projects.rows.get('demo'));
   assert.equal(projects.rowFor('demo', 'wi_a'), a);
   assert.equal(projects.rowFor('demo', 'wi_b'), b);
-  // Disabling the mapping removes every ticket row and archives its sessions.
   mapping.disabled = true;
   await projects.reconcile();
   assert.equal(projects.tickets.size, 0);
   assert.equal(projects.rows.size, 0);
   assert.equal(station.sessions.store.sessions.get(sessionA.id)?.archived, true);
   assert.equal(station.sessions.store.sessions.get(sessionB.id)?.archived, true);
-  // Re-enabling rebuilds the ticket rows from the ledger with fresh generations.
   mapping.disabled = false;
   mapping.cwd = mapped;
   await projects.reconcile();
@@ -873,7 +867,6 @@ test('a ticket row marks removal during its running turn, archives on round end,
   await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_f'), undefined), { timeout: 20_000 });
   assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true);
   assert.deepEqual(removed, ['run/local/wi_f']);
-  // A replan park also removes/archives; reclaim rebuilds with generation old+1.
   await guard.open('wi_g', lane, {});
   await setImmediate();
   t.mock.timers.tick(0);
@@ -1015,7 +1008,6 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.doesNotMatch(prompts[0]!, /手册已更新/);
   const oldBook = book();
   writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册 新版');
-  // Two restarts before any input: the change is still announced.
   for (let i = 0; i < 2; i++) {
     await row.restart();
     assert.equal(row.view().sessionId, id);
@@ -1035,7 +1027,6 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.equal(row.view().sessionId, id);
   assert.match(prompts[2]!, /票管家手册 新版/);
   assert.doesNotMatch(prompts[2]!, /手册已更新/);
-  // A failed read of the project handbook is no change.
   const newBook = book();
   const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
   await row.restart();
@@ -1043,7 +1034,6 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.doesNotMatch(prompts[3]!, /手册已更新/);
   assert.match(prompts[3]!, /票管家手册 新版/);
   assert.equal(book(), newBook);
-  // Every next input reads again: a failure adds nothing to it, an answer sends the handbooks once.
   await admit('still unread');
   assert.equal(prompts[4], 'still unread');
   read.mock.restore();
@@ -1052,7 +1042,6 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.match(prompts[5]!, /read again$/);
   await admit('told');
   assert.equal(prompts[6], 'told');
-  // A session stored without a hash resumes and is told once.
   delete station.sessions.store.sessions.get(id)!.butler!.book;
   await row.restart();
   await admit('no hash');

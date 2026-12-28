@@ -135,7 +135,6 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(b.guard.get('wi_1').status, 'active');
   const read = (await call('GET', '/api/polyforge/runs/wi_1?hub=default&project=alpha')).body;
   assert.equal(read.ledger.length, 2);
-  // Where the ticket's members get their letters, which were woken, and which wait for an allowance.
   const { agents, butler } = a.guard.members('wi_1');
   assert.ok(agents.work && butler);
   assert.deepEqual(read.members, { agents, butler, woken: {}, quota: {} });

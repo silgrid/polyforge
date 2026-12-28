@@ -1,11 +1,6 @@
-// A Claude step's access on the real Claude Code CLI: the
-// production Claude adapter launches the installed `claude` with a read-only access denying `cmd:git push *`, against a
-// local fake Anthropic endpoint — no real model is called. The fake model reads a file under repos/, edits it, writes
-// under artifacts/ and runs `git push`; under the step's dontAsk the edit and the push come back as permission
-// denials (the result frame's permission_denials, the file untouched) while the read and the artifacts/ write go
-// through. A step's background sub-agents and commands outlive its reply, on the same fake model. Opt-in:
-// PF_STEP_CLAUDE_TEST_REAL=1 with a `claude` on PATH (or PF_STEP_CLAUDE_BIN), run inside a network
-// namespace (unshare -n … ip link set lo up) so nothing but the loopback fake is reachable.
+// On the real Claude Code CLI against a local fake Anthropic endpoint. Opt-in: PF_STEP_CLAUDE_TEST_REAL=1 with a
+// `claude` on PATH (or PF_STEP_CLAUDE_BIN), run inside a network namespace (unshare -n … ip link set lo up) so nothing
+// but the loopback fake is reachable.
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -30,7 +25,6 @@ const options = {
 const p = { kind: 'butler' } as const;
 const blocksOf = (message: Wire | undefined) => (Array.isArray(message?.content) ? message.content as Wire[] : []);
 
-/** A capsule and a step service whose real `claude` asks `answer` for every reply of the step and its sub-agents. */
 async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] }) => Block[] | Promise<Block[]>) {
   const bin = claudeBin();
   const root = await realpath(await mkdtemp(join(tmpdir(), 'claude-access-')));
@@ -39,9 +33,9 @@ async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] 
   const cap = join(root, 'caps', 'wi_access');
   await mkdir(join(cap, 'repos', 'app'), { recursive: true });
   await mkdir(join(cap, 'artifacts'), { recursive: true });
-  // a side request (no step tools) gets a plain answer
+  // A side request (no step tools) gets a plain answer.
   const url = await fakeClaudeApi(t, (body) => toolsOf(body).includes('Bash') ? answer(body) : [{ text: 'ok' }]);
-  // the step's credential is the operator's ~/.claude settings env block (zero injection): here the fake's address
+  // The step's credential is the operator's ~/.claude settings env block: here the fake's address.
   await mkdir(join(home, '.claude'), { recursive: true });
   await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({
     env: { ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fixture-not-a-key', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1' },
@@ -66,7 +60,7 @@ async function station(t: TestContext, answer: (body: Wire & { messages: Wire[] 
 }
 
 test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push are permission denials; Read and an artifacts/ Write go through', options, async (t) => {
-  // the fake model's script, one action per request of the step's conversation (counted by its tool results)
+  // One action per request of the step's conversation, counted by its tool results.
   const script: Block[] = [];
   const toolResults: Wire[] = [];
   const { cap, svc, records } = await station(t, (body) => {
@@ -99,7 +93,6 @@ test('Claude CLI: a read-only step\'s Edit under repos/ and a denied git push ar
   assert.equal((denials.find((d) => d.tool_name === 'Bash')?.tool_input as Wire | undefined)?.command, 'git push origin main');
   assert.equal(await readFile(target, 'utf8'), 'original\n', 'the repos/ file is untouched');
   assert.equal(await readFile(out, 'utf8'), 'findings\n', 'artifacts/ stays writable');
-  // the model saw each refusal as an error result (so the prompt's access line keeps it from retrying)
   assert.equal(toolResults.filter((r) => r.is_error === true).length, 2, JSON.stringify(toolResults));
 });
 

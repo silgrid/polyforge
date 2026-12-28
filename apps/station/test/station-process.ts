@@ -1,5 +1,4 @@
-// The station as the launcher starts it: src.ts in a process of its own, the pages and the engine. Hermetic: HOME, the
-// config, the data and the state in a fresh temp dir, no process.env inherited, an AIHub address nothing listens on.
+// The station as the launcher starts it, hermetic: no process.env inherited, an AIHub address nothing listens on.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,10 +12,10 @@ import { cookieOf, freePort, jsonApi } from './faces/http-station.ts';
 
 export const workflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 
-/** Starts it with `toml` (given its workspace root) as config.toml and `args` beside the usual flags. */
+/** `toml` gets the workspace root; `args` go beside the usual flags. */
 export async function stationProcess(t: TestContext, toml: (workspace: string) => string, args: string[]) {
   const dir = await mkdtemp(join(tmpdir(), 'station-engine-'));
-  // last, once the station is gone: it writes under the data dir until then
+  // Last, once the station is gone: it writes under the data dir until then.
   later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home'), configDir = join(home, '.config', 'polyforge'), workspace = join(dir, 'workspace');
   const data = join(dir, 'data'), state = join(dir, 'state'), sock = join(dir, 'station.sock'), config = join(configDir, 'config.toml');
@@ -38,7 +37,6 @@ export async function stationProcess(t: TestContext, toml: (workspace: string) =
   const exited = new Promise<number | null>(resolve => child.on('exit', code => resolve(code)));
   later(t, () => stop(child));
 
-  /** Waits until `check` answers something, while the process lives. */
   const until = async <T>(check: () => T | undefined | Promise<T | undefined>, ms = 60_000): Promise<T> => {
     for (const end = Date.now() + ms; ; await new Promise(resolve => setTimeout(resolve, 50))) {
       const found = await check();
@@ -47,7 +45,6 @@ export async function stationProcess(t: TestContext, toml: (workspace: string) =
       assert.ok(Date.now() < end, said);
     }
   };
-  /** GET on the engine's socket. */
   const socketGet = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = request({ socketPath: sock, path, headers: { connection: 'close' } }, res => {
       let body = '';
@@ -58,7 +55,6 @@ export async function stationProcess(t: TestContext, toml: (workspace: string) =
     req.end();
   });
   const send = jsonApi(port);
-  /** Logs the page in; the result calls the API as that page. */
   const signIn = async () => {
     const auth = await send('POST', '/api/web-auth', {}, { password });
     assert.equal(auth.status, 200);

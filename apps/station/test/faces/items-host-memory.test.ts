@@ -25,7 +25,6 @@ async function roots(t: TestContext, self = 'own') {
     max: join(dir, 'cgroup', self, 'memory.max') };
 }
 
-/** A watch that never polls by itself: the test reads with `check()`. */
 function watch(t: TestContext, dir: { cgroup: string; proc: string }) {
   const frames: HostMemoryFrame[] = [];
   const watcher = watchHostMemory(frame => frames.push(frame), { ...dir, intervalMs: 3_600_000 });
@@ -59,7 +58,6 @@ test('a grown oom_kill count notifies once; the count at start and an unchanged 
   await watcher.check();
   assert.deepEqual(watcher.frames, []);
 
-  // Two kills between two reads are one notice with the new count.
   await writeFile(dir.events, events(5));
   await Promise.all([watcher.check(), watcher.check()]);
   await watcher.check();
@@ -78,7 +76,6 @@ test('cgroup v1 or no memory.events: nothing is watched and nothing notifies', a
   await rm(v1.proc, { recursive: true, force: true });
   await mkdir(join(v1.cgroup, 'memory'));
   await writeFile(join(v1.cgroup, 'memory', 'memory.oom_control'), 'oom_kill_disable 0\nunder_oom 0\noom_kill 4\n');
-  // A v2 path whose memory.events is absent.
   const missing = await roots(t);
   await rm(missing.events, { force: true });
   for (const dir of [v1, missing]) {
@@ -137,6 +134,5 @@ test('a grown count reaches every open stream of an active login as one frame wi
   const frame = { type: 'host-memory', oomKills: 2, limitMiB: null };
   assert.deepEqual((await first.next()).value, frame);
   assert.deepEqual((await second.next()).value, frame);
-  // An ended login's stream closes at its next frame instead of carrying it.
   assert.equal((await ended.next()).done, true);
 });

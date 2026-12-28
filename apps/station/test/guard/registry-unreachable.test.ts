@@ -1,7 +1,4 @@
-// registry-unreachable (workflow-design §5.2): a step or task agent reaches none of
-// the AIHub workflow registry's routes — the /aihub proxy refuses its token DAEMON-403 for every one of them
-// (read or write), and the step's hub verbs (its only AIHub path, stephub.ts) name none of them. The claim's fetch
-// by content hash is the daemon's own (the Cell's credential), never a step's.
+// The claim's fetch by content hash is the daemon's own (the Cell's credential), never a step's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -21,7 +18,7 @@ const disp: Claims = { cell: 'default', wi: 'wi_a', step: 's1', round: 1, spawnN
 const task: Claims = { cell: 'default', wi: 'wi_t', step: 'task_7', round: 0, spawnN: 1, kind: 'task' };
 const hex = 'ab'.repeat(32);
 
-/** The registry's routes, the lane installs and the market's switch included, as the /aihub proxy would forward them. */
+/** The lane installs and the market's switch included, as the /aihub proxy would forward them. */
 const REGISTRY: readonly [string, string][] = [
   ['GET', '/api/v1/workflows'],
   ['GET', '/api/v1/workflows?include_deleted=1'],
@@ -64,7 +61,6 @@ test('every registry route through /aihub refuses a step or task token DAEMON-40
       assert.match(why, /agents hold no AIHub access/, `${claims.kind} ${method} ${full}: ${why}`);
     }
   }
-  // the human session passes the guard (AIHub then judges its key)
   assert.equal(guardRefusal('GET', '/aihub/api/v1/workflows', { kind: 'user', profile: '' }, proxy!), '');
 });
 

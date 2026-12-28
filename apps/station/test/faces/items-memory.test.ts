@@ -27,11 +27,7 @@ const projectedRow = {
   id: 'mem_first', title: 'Read-only memory', project: 'polyforge', type: 'doc.design', updatedAt: row.updated_at,
 };
 
-/**
- * What the fake AIHub answers one read with (`recall` the memory search, `projects` a project, `memory` one memory as
- * pf shows it: its metadata and its body): JSON, a refusal (`exit`), a body that is no JSON or no UTF-8, no answer
- * (`timeout`), or JSON once a release file appears (`wait`).
- */
+/** `recall`: the memory search. `exit`: a refusal. `wait`: JSON once a release file appears. */
 type Reply = { kind: 'json'; body: unknown } | { kind: 'exit' | 'bad-json' | 'bad-utf8' | 'timeout' } | { kind: 'wait'; release: string; body: unknown };
 const json = (body: unknown): Reply => ({ kind: 'json', body });
 
@@ -57,25 +53,23 @@ async function fixture(t: TestContext) {
       default: return refuse('CORE-404', `fixture: no ${verb} reply`);
     }
   };
-  // pf shows a memory as its metadata with the body as `content`: the metadata read, then the body read
+  // pf shows a memory as its metadata with the body as `content`: the metadata read, then the body read.
   station.hub('GET', '/api/v1/memories/{id}', answer('memory', (body, req) => {
     const { content, ...meta } = body as Record<string, unknown>;
     if (req.query.get('format') !== 'content') return ok(meta);
     return typeof content === 'string' ? { text: content } : refuse('MEM-404', 'fixture: no body');
   }));
-  // registered after the memory row: the search path matches the {id} pattern too, and the latest registration wins
+  // Registered after the memory row: the search path matches the {id} pattern too, and the latest registration wins.
   station.hub('GET', '/api/v1/memories/search', answer('recall', body => ok(body)));
   station.hub('GET', '/api/v1/projects/{p}', answer('projects', body => ok(body)));
   const scope = { profile: 'cell-1', project: 'polyforge', cwd };
   return {
     root, scope, station, reader: createMemoryReader(memorySource(station.pf)),
     replies: async (next: Record<string, Reply>) => { replies = next; },
-    /** The AIHub reads made: `<profile> <path>?<query>`. */
     calls: async () => station.seen.map(line => line.replace(/^([^|]*)\|GET \/aihub/, '$1 ')),
   };
 }
 
-/** A memory search of cell-1 (or `profile`): its query as AIHub gets it. */
 function recallOf(query: string, profile = 'cell-1') {
   return `${profile} /api/v1/memories/search?${query}`;
 }
@@ -267,7 +261,6 @@ test('an unreadable recall is reported with the Pair, and a logout during the re
 test('a memory read that ends while its pf reads wait for a slot runs none of them later', async t => {
   const f = await routeFixture(t);
   await f.replies({ recall: json({ items: [row] }), projects: json({ id: row.project_id, name: 'polyforge' }), memory: json(row) });
-  // Every service-wide pf slot busy for about 1.5 s.
   const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));
   for (const path of ['/api/memory?profile=cell-1&project=polyforge', '/api/memory/mem_first?profile=cell-1&project=polyforge']) {
     const client = new AbortController();
@@ -279,6 +272,5 @@ test('a memory read that ends while its pf reads wait for a slot runs none of th
   await Promise.all(busy);
   await delay(300);
   assert.deepEqual(await f.calls(), []);
-  // The slots are all free again: the next read is answered at once.
   assert.equal((await f.raw('/api/memory?profile=cell-1&project=polyforge')).status, 200);
 });

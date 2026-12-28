@@ -1,5 +1,3 @@
-// A WebSocket client small enough for the preview tests (preview.test.ts, preview-station.test.ts): the handshake over
-// node:http, masked text frames out, text frames in. No dependency: the service has none.
 import { randomBytes } from 'node:crypto';
 import { request } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
@@ -9,7 +7,6 @@ export type Handshake =
   | { upgraded: true; status: 101; headers: IncomingHttpHeaders; socket: Socket; next(): Promise<string>; send(text: string): void }
   | { upgraded: false; status: number; headers: IncomingHttpHeaders; body: string };
 
-/** Opens `path` on 127.0.0.1:`port` as a WebSocket with `headers` (Host, Cookie, Origin…); answers the refusal when it is one. */
 export function openWebSocket(port: number, path: string, headers: Record<string, string>): Promise<Handshake> {
   return new Promise((resolve, reject) => {
     const req = request({ host: '127.0.0.1', port, path, headers: {

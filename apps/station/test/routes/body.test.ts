@@ -18,7 +18,6 @@ function request(body: string, profile = ''): RouteRequest {
   };
 }
 
-/** The answer's status and parsed envelope. */
 function answer(r: { status: number; body?: Uint8Array | string }): { status: number; json: any } {
   return { status: r.status, json: JSON.parse(Buffer.from(r.body ?? '').toString('utf8')) };
 }

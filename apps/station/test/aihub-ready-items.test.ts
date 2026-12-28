@@ -1,10 +1,5 @@
-// AIHub client, the auto-pull's ready-queue read :
-// readyItems asks for ?view=items and answers each executable row with the
-// content facts the drain checks read — AIHub's content_facts when it
-// echoes the view, else (an AIHub that does not know the parameter answers
-// the three-segment queue with full rows) the facts of the row's own
-// content. A Go-client vector cannot carry this — the frozen Go client
-// predates it — so an in-process transport records the exchange.
+// An AIHub that does not know ?view= ignores it and answers the three-segment queue with full rows; readyItems then
+// reads the facts from each row's own content.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -57,7 +52,6 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
 });
 
 test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the facts come from their content', { timeout: 10_000 }, async () => {
-  // The answer: three segments, full rows, no view echo
   const body = JSON.stringify({
     project: 'alpha',
     items: [row('wi_1', { content: ANALYZED, attrs: { split: { origin: 'x' } } }), row('wi_2', { content: null, attrs: null })],

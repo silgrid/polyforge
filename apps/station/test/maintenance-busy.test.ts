@@ -1,7 +1,5 @@
 // carries: apps/station/src/station.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
-// What holds off maintenance (POST /api/workstation/maintenance {action: 'enter'}, README「维护租约」): a refusal names
-// each item that holds it, the 调试 panel shows the same items, and every one of them lets go again on its error and
-// cancel paths — a flag that stays set holds off every host update until the service restarts.
+// A hold that stays set after an error or a cancel puts off every host update until the service restarts.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -24,11 +22,8 @@ type Control = {
   inputs: RuntimeInput[];
   /** While set, a runtime's start waits for it; `failStart` makes the start throw. */
   startGate?: Promise<void>; failStart?: boolean;
-  /** What the runtime's options() reports as busy. */
   nativeBusy: boolean;
-  /** configure() and deliver() throw; abort() throws. */
   failConfigure?: boolean; failDeliver?: boolean; failAbort?: boolean;
-  /** A prompt holds its turn until the test settles it. */
   hold?: boolean;
 };
 
@@ -97,7 +92,7 @@ async function fixture(t: TestContext) {
     return ((await created.json()) as { sessionId: string }).sessionId;
   }
   const agent = (id: string, body: Record<string, unknown>) => post(`/api/agent/${id}`, body, cookie);
-  /** Enters maintenance and, when it was granted, leaves it again: the status and the answer. */
+  /** Leaves maintenance again when it was granted. */
   async function enter(): Promise<{ status: number; body: Record<string, unknown> }> {
     const answer = await post('/api/workstation/maintenance', { action: 'enter' }, cookie);
     const body = await answer.json() as Record<string, unknown>;
@@ -120,7 +115,6 @@ test('a session whose directory is gone does not hold off maintenance', { timeou
   assert.equal((await f.agent(id, { type: 'prompt', message: 'hello' })).status, 200);
   await delay(50);
   await rm(gone, { recursive: true });
-  // The session's host lives on until the service restarts; nothing of it runs.
   const answer = await f.enter();
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
 });
@@ -128,7 +122,6 @@ test('a session whose directory is gone does not hold off maintenance', { timeou
 test('a refusal names each item that holds maintenance, and the 调试 panel shows the same', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const id = await f.session();
-  // A write admitted and not answered: an upload whose body has not ended.
   const received = once(f.station.server, 'request');
   const upload = request({ host: '127.0.0.1', port: (f.station.server.address() as AddressInfo).port, method: 'POST',
     path: `/api/sessions/${id}/uploads?name=part.bin`, headers: { cookie: f.cookie, 'content-type': 'application/octet-stream',
@@ -172,12 +165,10 @@ test('every session hold lets go on its error and cancel paths', { timeout: 30_0
     const answer = await f.enter();
     assert.equal(answer.status, 200, `${what}: ${JSON.stringify(answer.body)}`);
   };
-  // A start that fails: the turn, the dispatch and the start end.
   f.control.failStart = true;
   assert.equal((await f.agent(id, { type: 'prompt', message: 'fails to start' })).status, 200);
   await free('a failed start');
   f.control.failStart = false;
-  // A start under way holds; once it ends nothing does.
   const gate = Promise.withResolvers<void>();
   f.control.startGate = gate.promise;
   const resumed = f.agent(id, { type: 'resume' });
@@ -188,11 +179,9 @@ test('every session hold lets go on its error and cancel paths', { timeout: 30_0
   f.control.startGate = undefined;
   assert.equal((await resumed).status, 200);
   await free('a start that ended');
-  // An option change the runtime refuses.
   f.control.failConfigure = true;
   assert.equal((await f.agent(id, { type: 'set_harness_options', change: { effort: 'high' } })).status >= 400, true);
   await free('a refused option change');
-  // A message delivered into a turn that the runtime refuses, and a stop it does not confirm.
   f.control.hold = true;
   f.control.failDeliver = true;
   f.control.failAbort = true;
@@ -201,7 +190,6 @@ test('every session hold lets go on its error and cancel paths', { timeout: 30_0
   assert.equal((await f.agent(id, { type: 'prompt', message: 'steer', streamingBehavior: 'steer' })).status, 502);
   assert.equal((await f.agent(id, { type: 'abort' })).status, 502);
   assert.deepEqual((await f.enter()).body.busy, [{ item: 'session', sessionId: id, holds: ['turn'] }]);
-  // The runtime exits mid-turn: the turn ends with it, and the runtime that retired is gone.
   f.control.failAbort = false;
   f.control.inputs.at(-1)!.onExit(new Error('pi exited (1)'));
   await free('a runtime that exited mid-turn');

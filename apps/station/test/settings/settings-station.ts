@@ -1,16 +1,8 @@
-// The settings tests use a real config file and the repository's built-in lanes,
-// and the station rows the settings writes and reads go through — the Cell registry with the runtime facts a station
-// reports (machine id, heartbeat, running and pending work), the Cell lifecycle (add, rotate-key, remove) and the reload
-// after a configuration write. A file in `dir` steers a row as the tests ask, the way the old fixture pf did:
-// - `no-daemon` / `denied`: the registry read fails (DAEMON-503 fixture-daemon-diagnostic);
-// - `other-config`: the registry names another config directory;
-// - `saved-only`: no engine answers (a Cell add is saved and applied at the next start);
-// - `write-failed`: the reload after a configuration write fails (DAEMON-500), so a write's outcome is unknown; a Cell
-//   add is not applied and its file is gone;
-// - `slow-reload`: the reload takes 6 s, longer than a read's time limit;
-// - `pending`: the reload reports the change applies at the next start (`not-running`);
-// - `holds-work`: the Host refuses a Cell removal (DAEMON-409);
-// - `drains`: a Cell moved to another address keeps draining on its old one (it holds a running job).
+// A file in `dir` steers a row: `no-daemon`/`denied` fail the registry read; `other-config` names another config
+// directory; `saved-only`: no engine answers (a Cell add applies at the next start); `write-failed`: the reload after a
+// write fails, so its outcome is unknown (a Cell add's file is gone); `slow-reload` takes 6 s, longer than a read's
+// time limit; `pending`: the reload answers `not-running`; `holds-work` refuses a Cell removal; `drains`: a moved Cell
+// still runs a job on its old address.
 // A Cell moved to https://other.example.test is refused as another Hub user's AIHub.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,15 +11,14 @@ import { configFile, workspacePlan } from '@polyforge/settings';
 import { fakeStation, ok, prepareServer, refuse } from '../station-fake.ts';
 import type { FakeStation } from '../station-fake.ts';
 
-/** The default Cell's file: the AIHub, the concurrency limit (0 = unset), the step timeouts, the tiers, its workspaces. */
+/** `limit` 0 = unset. */
 export type SettingsState = {
   limit?: number; stepTimeout?: string; stallWindow?: string; tiers?: Record<string, readonly string[]>; workspaces?: Record<string, readonly string[]>;
 };
 
 export type SettingsStation = FakeStation & {
-  /** rewrites the default Cell's file */
   state(state: SettingsState): void;
-  /** the registry row the station reports for `profile` (null: as its file says) */
+  /** null: as its file says. */
   row(profile: string, row: Record<string, unknown> | null): void;
 };
 
@@ -40,19 +31,16 @@ function hostToml(state: SettingsState): string {
   return `[host]\n${host.join('\n')}`;
 }
 
-/**
- * The settings station over `dir` (its steering files) with the Cell files under `configHome` (the XDG_CONFIG_HOME the
- * service itself sees). Initial state: limit 2, tier strong = pi:fixture/swift:high.
- */
+/** `configHome` is the XDG_CONFIG_HOME the service itself sees. */
 export function settingsStation(dir: string, configHome: string, initial: SettingsState = { limit: 2, tiers: { default: ['pi:fixture/swift:high'] } }): SettingsStation {
   const knob = (name: string) => existsSync(join(dir, name));
   const write = (state: SettingsState) => s.cell('default', { server: 'https://hub.example.test:443', apiKey: 'fixture-key', host: hostToml(state), maxJobs: state.limit,
     workspaces: state.workspaces });
   const removed = new Map<string, string>();
   const overrides = new Map<string, Record<string, unknown>>();
-  /** The named Cells the Host has seen: a removal of any other is an unknown profile. */
+  /** A removal of any other name is an unknown profile. */
   const known = new Set<string>();
-  /** The address each named Cell serves, once applied: a file naming another one is an address change. */
+  /** A file naming another address is an address change. */
   const served = new Map<string, string>();
   const s = fakeStation({ root: dir, configHome, cells: {}, running: () => !knob('saved-only') });
   write(initial);

@@ -38,7 +38,6 @@ const piFixture = new URL('../../../../packages/session/src/adapters/fixtures/pi
 const claudeFixture = new URL('../../../../packages/session/src/adapters/fixtures/claude.mjs', import.meta.url).href;
 const accountFixture = new URL('../fixtures/claude-account.mjs', import.meta.url).href;
 
-/** A fixture tarball's bytes, and their SRI as a registry's dist.integrity names them. */
 const tarballBytes = (version: string) => Buffer.from(`fixture tarball ${version}`);
 const integrityOf = (bytes: Buffer) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 
@@ -64,8 +63,8 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
   };
 }
 
-// The harnesses run on the owner's Node, the node and npm PATH finds (harnesses.ts probeNode): this file's own Node and an npm
-// stand-in come first on PATH for every case (the installs themselves are fakes).
+// The harnesses run on the Node and npm PATH finds: this file's own Node and an npm stand-in come first on PATH for
+// every case (the installs themselves are fakes).
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
@@ -82,7 +81,8 @@ function restoreEnv(keys: string[]) {
   };
 }
 
-// 30 s: 6–8 s as a rule, but it starts real processes and servers throughout, and on a host at load 30 it ran into 15 s
+// 30 s: 6–8 s as a rule, but it starts real processes and servers throughout, and on a host at load 30 it runs past 15
+// s.
 test('HTTP installs and updates both harnesses under ~/.local, keeps working versions, and resumes sessions after restart', {
   skip: process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch), timeout: 30_000,
 }, async t => {
@@ -98,7 +98,7 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     PF_CLAUDE_ACCOUNT_FIXTURE_MODE: 'signed-out', PF_CLAUDE_ACCOUNT_FIXTURE_PID: join(root, 'login.pid'), ...credentials };
   // A developer shell's Claude credentials, a harness override or its own PI_OFFLINE would change what is asserted
   // below: an override bypasses the managed installation, and the fixture pi takes an ambient PI_OFFLINE for the
-  // harness probe's clean environment (harnesses.ts cleanEnv sets its own).
+  // harness probe's clean environment.
   const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$|^PI_OFFLINE$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
   // A failed install or update is written to the host's log (console.error); other errors still print.
@@ -130,12 +130,10 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   let mismatchedPi = false;
   let installError = false;
   let firstPiFails = true;
-  // The chosen registry's lookups (npmmirror by default).
   const lookups: string[] = [];
   const registry: typeof fetch = async (url, options) => {
     const target = new URL(url as URL);
     if (target.pathname.includes('/-/')) {
-      // The harness's own tarball, from the chosen registry: its bytes are what the integrity names.
       assert.equal(target.origin, 'https://registry.npmmirror.com');
       return new Response(tarballBytes(decodeURIComponent(target.pathname.split('/-/')[1])));
     }
@@ -149,7 +147,6 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
     const release = (version: string) => ({ dist: { tarball: `https://registry.npmmirror.com/${name}/-/${version}`,
       integrity: integrityOf(tarballBytes(version)) } });
     if (name === piPackage) {
-      // A stable latest tag takes precedence over untagged stable releases.
       return Response.json({ name, 'dist-tags': { latest: piTag }, versions: { [piTag]: release(piTag), '1.20.0': {} } });
     }
     return Response.json({ name, 'dist-tags': { latest: '3.0.0-rc.1' }, versions: {
@@ -162,7 +159,6 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   async function install({ spec, registry: from }: { spec: string; registry: string }, target: string,
     scratch: string, signal: AbortSignal) {
     calls.push({ spec, prefix: target, scratch });
-    // npm installs the spec from the chosen registry.
     assert.equal(from, 'https://registry.npmmirror.com/');
     const initializing = spec === piSpec || spec === claudeSpec;
     // close() can abort before the service reaches the installer, and an aborted signal never fires 'abort' again:
@@ -288,7 +284,6 @@ if (args.includes('--version')) {
   assert.equal((await app.send('/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd })).status, 503);
   gate.resolve();
   const initial = (await app.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'))).harnesses;
-  // The failed step and npm's own first words, one line; the detail is the step, the error and npm's output, redacted.
   assert.deepEqual(initial, [{ id: 'pi', state: 'failed',
     error: 'npm install 失败（退出码 1）：code ETIMEDOUT；network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT。',
     detail: [`步骤：npm install ${piSpec}`, `错误：Command failed: npm install --global --prefix ~/.local ${piSpec}`, '--- npm 输出末尾 ---',
@@ -296,18 +291,15 @@ if (args.includes('--version')) {
       'npm error //registry.npmjs.org/:_authToken=***', 'npm error A complete log of this run can be found in: <临时目录>/cache/_logs/debug-0.log'].join('\n') },
   { id: 'claude', state: 'ready', version: firstClaude }, agyMissing]);
   assert.ok(!JSON.stringify(initial).includes('npm_fixture') && !JSON.stringify(initial).includes(home));
-  // The host's log says it too.
   assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 安装失败：npm install 失败（退出码 1）')));
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 202);
   const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }, agyMissing];
   assert.deepEqual((await app.waitFor(harnessPath, body => body.harnesses[0].state === 'ready')).harnesses, final);
   assert.deepEqual((await app.ok(harnessPath, { harness: 'pi' })).harnesses, final);
   assert.equal(calls.length, 3);
-  // Each install attempt asked npm first: Pi twice (the failed one and its retry), Claude once.
   assert.deepEqual([...lookups].sort(), [claudePackage, piPackage, piPackage].sort());
   const installLookups = lookups.length;
   for (const call of calls) await assert.rejects(lstat(call.scratch), { code: 'ENOENT' });
-  // The commands are ordinary user-prefix links; nothing is kept in the state directory.
   assert.equal(await readlink(join(prefix, 'bin', 'pi')), `../lib/node_modules/${piPackage}/dist/bundle/cli.js`);
   assert.equal(await readlink(join(prefix, 'bin', 'claude')), `../lib/node_modules/${claudePackage}/claude`);
   await assert.rejects(lstat(join(state, 'harnesses')), { code: 'ENOENT' });
@@ -343,7 +335,6 @@ if (args.includes('--version')) {
   const updating = await Promise.all([app.send(harnessPath, piUpdate), app.send(harnessPath, piUpdate),
     app.send(harnessPath, { harness: 'claude', action: 'update' })]);
   assert.ok(updating.every(reply => reply.status === 202));
-  // An update in progress says since when (the page shows the time it has taken).
   const { startedAt, ...inProgress } = updating[0].body.harnesses[0];
   assert.deepEqual(inProgress, { id: 'pi', state: 'installing', version: firstPi, updateStatus: 'updating' });
   assert.ok(Number.isSafeInteger(startedAt) && Math.abs(Date.now() - startedAt) < 60_000, String(startedAt));
@@ -368,13 +359,11 @@ if (args.includes('--version')) {
     error: checkFailed('Pi', '1.4.0') });
   registryError = false;
   piTag = '1.8.0';
-  // npm refuses: the previous installation stays in place and keeps answering.
   installError = true;
   await app.send(harnessPath, piUpdate);
   assert.deepEqual((await settle(app)).harnesses[0], { ...newest[0], updateStatus: 'failed', error: 'npm install 失败：fixture installer error',
     detail: `步骤：npm install ${piPackage}@1.8.0\n错误：fixture installer error` });
   installError = false;
-  // The installed command reports another version than requested: the update fails and the row says what answers.
   mismatchedPi = true;
   await app.send(harnessPath, piUpdate);
   assert.deepEqual((await settle(app)).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.1', updateStatus: 'failed',
@@ -397,7 +386,6 @@ if (args.includes('--version')) {
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  // Pi's points other than 全部放行 run under the policy extension.
   assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard']);
   await restarted.station.close();
 
@@ -435,25 +423,21 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
     return (await harnesses.snapshot()).harnesses[0];
   };
 
-  // No Node at all: refused before the registry is asked.
   assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: 'PATH 上没有 Node.js（node）。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。' });
-  // Ubuntu's Node 18: Pi 1.8.0 asks for >=22.19.0.
+  // Ubuntu's Node 18; Pi 1.8.0 asks for >=22.19.0.
   env.PATH = old;
   assert.deepEqual(await initialize(), { id: 'pi', state: 'failed',
     error: `PATH 上的 Node.js 是 18.19.1（${join(old, 'node')}），Pi 要 Node.js >=22.19.0。请换一个满足要求的版本。` });
   assert.equal((await harnesses.snapshot()).node.version, '18.19.1');
 
-  // The owner's own Node in ~/.local/bin, first on PATH.
   await ownerNode(join(home, '.local'), 'v24.99.0');
   env.PATH = `${join(home, '.local/bin')}:${old}`;
-  // Now npm (the installed one, by PATH) installs Pi, and Pi answers its version on that Node.
   assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.8.0' });
   const npm = JSON.parse(await readFile(join(home, '.local/npm-args.json'), 'utf8')) as { args: string[]; env: string[] };
   assert.equal(npm.args[npm.args.indexOf('--prefix') + 1], join(home, '.local'));
   assert.ok(npm.args.some(arg => arg.startsWith('--userconfig=')) && npm.args.some(arg => arg.startsWith('--globalconfig=')), npm.args.join(' '));
   assert.deepEqual(npm.env.filter(name => /^(npm_config_prefix|NPM_CONFIG_PREFIX|PREFIX)$/i.test(name)), []);
   await assert.rejects(lstat(join(home, '.npmrc')), { code: 'ENOENT' });
-  // 健康检查's row: this Node, and Pi's own engines met.
   const node = await harnesses.nodeView();
   assert.deepEqual({ node: node.node, version: node.version, requirements: node.requirements },
     { node: join(home, '.local/bin/node'), version: '24.99.0', requirements: [{ harness: 'pi', range: '>=22.19.0', ok: true }] });

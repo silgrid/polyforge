@@ -1,7 +1,4 @@
 // carries: packages/messaging/src/alerts.ts
-// GET /api/alerts, the phone's read of the open alert records: every serving Cell's AIHub through the station's
-// in-process pf (`pf fleet alerts`), each Cell's records or why there are none (an AIHub before alerts, a failed read),
-// a Cell not running not asked; nothing else is accepted.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';

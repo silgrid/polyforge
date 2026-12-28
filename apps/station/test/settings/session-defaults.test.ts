@@ -31,7 +31,6 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const state = join(root, 'state');
   const env = {
     PF_STATION_PI: join(root, 'pi'), PF_STATION_CLAUDE: join(root, 'claude'),
-    // The service and the harness fixtures read the default ~/.pi/agent and ~/.claude.
     HOME: root,
     PF_STATION_CLAUDE_FIXTURE_LOG: join(root, 'claude-log.jsonl'), PF_STATION_PI_FIXTURE_TRANSCRIPT: '1',
     PF_STATION_CLAUDE_FIXTURE_DYNAMIC_CATALOG: '1',
@@ -166,7 +165,6 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const presets = { ask: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] } };
   const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
     row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
-  // Pi's points other than 全部放行 run under the policy extension.
   assert.deepEqual(startable(piDefaults), ['allow-all', 'ask', 'guard']);
   assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard']);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'permission', value: 'confirm' })).status, 400);
@@ -177,7 +175,6 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.ok(piDefaults.effortOptions.some((item: { value: string }) => item.value === 'high'));
   assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'effort', value: 'max' })).status, 409);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'effort', value: 'high' })).status, 409);
-  // Claude Code names no default model, so with 沿用原生默认值 its levels are unknown: the page says to pick a model first.
   assert.deepEqual(claudeDefaults.effortOptions, []);
   assert.equal(claudeDefaults.effortDescription, '默认模型为「沿用原生默认值」时无法确定可选档位；在上方选定一个模型后即可设置。');
   assert.equal((await app.send(defaultsPath, { harness: 'pi', field: 'model', value: piValue }, 'https://elsewhere.test')).status, 403);
@@ -227,8 +224,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The sub-agent nesting limit every Claude start carries (adapters/claude-subagents.ts) and the host's session
-  // rules (adapters/session-rules.ts) sit in between.
+  // The sub-agent nesting limit (adapters/claude-subagents.ts) and the session rules (adapters/session-rules.ts) sit in
+  // between.
   const launch = log.find(row => row.kind === 'launch').args.slice(7, 17);
   const rules = createHash('sha256').update(launch[7]).digest('hex');
   assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',

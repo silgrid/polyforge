@@ -43,7 +43,6 @@ export async function serveWorkspaceShellFixture(root: string, workspace: string
   const address = station.server.address();
   if (!address || typeof address === 'string') throw new Error('Expected a loopback HTTP fixture.');
   config.origin.port = String(address.port);
-  /** Cuts every open event stream's connection; returns how many. */
   const dropStreams = () => {
     const count = streams.size;
     for (const res of streams) res.socket?.destroy();

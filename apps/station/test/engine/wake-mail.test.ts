@@ -299,13 +299,11 @@ test('a current step reply waits while another member is awake and ends once whe
   await w.sendButler('beta', 'review this');
   await until(() => w.held.some(turn => turn.step === 'beta'), 'beta woken turn running');
   assert.deepEqual(await started, { session: w.guard.get('wi1').session, step: 'alpha', round: 1 });
-  // Finish alpha's reply while beta is still replying: alpha must stay alive.
   w.held.find(turn => turn.step === 'alpha')!.release();
   await tick(30);
   assert.equal(w.guard.ledger('wi1').filter(e => e.change.kind === 'step.ended' && e.change.session === w.guard.get('wi1').session).length, 0);
   const alphaSession = w.guard.get('wi1').session!;
   assert.equal(w.station.sessions.hosts.has(alphaSession), true);
-  // Beta finishes; nobody remains to wake alpha, so it ends exactly once.
   for (const turn of w.held.filter(turn => turn.step === 'beta')) turn.release();
   await until(() => w.guard.ledger('wi1').filter(e => e.change.kind === 'step.ended' && e.change.session === alphaSession).length === 1, 'alpha ended once');
   await tick(40);
@@ -430,7 +428,6 @@ test('a deferred delivery to a woken step keeps the not-yet-turn line once', asy
   assert.equal(sent.state, 'pending');
   await until(() => w.held.some(turn => turn.step === 'beta'), 'woken beta running');
   await w.sendButler('beta', 'second queued');
-  // Second mail defers while beta is busy; the first reply ends while it is still pending, so beta waits.
   await w.held[0]!.release();
   await until(() => w.delivers.some(row => row.text.includes('delayed preface')) || w.prompts.some(p => p.text.includes('delayed preface')), 'first delivery retried');
   refuse = false;
@@ -822,7 +819,6 @@ test('a butler reply ending rechecks the waiting current step', async t => {
   await until(() => w.held.length === 2, 'alpha held');
   w.held.find(turn => turn.text.includes('butler work'))!.release();
   await tick(100);
-  // Start a fresh butler turn that stays running while alpha ends.
   void w.station.sessions.turn(owner, { id: w.butler.id, text: 'butler work' }).catch(() => {});
   await until(() => w.held.length === 3, 'butler busy again');
   const session = w.guard.get('wi1').session!;

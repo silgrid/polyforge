@@ -1,8 +1,4 @@
 // carries: apps/station/src/static.ts apps/station/src/app-worker.ts
-// The page's files as the host serves them under /app/ (static.ts, WEBPERF): text files go out compressed as
-// the browser accepts (brotli, else gzip) and decode to the bytes on disk; formats compressed already go out as they
-// are; content-hashed assets are cached for good, the page and its service worker are revalidated every time by
-// ETag (304 while unchanged, the new page at once after a Bundle update); a range request gets the whole file as before.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -21,7 +17,6 @@ import { serveApp } from '../src/static.ts';
 
 type Reply = { status: number; headers: IncomingHttpHeaders; body: Buffer };
 
-// Like a built script: repetitive text with varying names, about 180 KB.
 const script = Buffer.from(Array.from({ length: 4000 }, (_, i) =>
   `export const value${i} = ${JSON.stringify(randomBytes(6).toString('hex'))};\n`).join(''));
 const page = (marker: string) => Buffer.from(`<!doctype html><title>${marker}</title>` +
@@ -31,7 +26,6 @@ async function host(t: TestContext) {
   const web = await mkdtemp(join(tmpdir(), 'pf-static-'));
   t.after(() => rm(web, { recursive: true, force: true }));
   await mkdir(join(web, 'assets'));
-  // As station.ts: every response no-store unless the route says otherwise.
   const server = createServer((req, res) => {
     res.setHeader('cache-control', 'no-store');
     serveApp(req, res, web, new URL(req.url ?? '/', 'http://127.0.0.1')).catch(error => {
@@ -55,7 +49,7 @@ async function host(t: TestContext) {
   return { web, get };
 }
 
-/** Brotli is made in the background at its best quality; until then the answer is gzip. */
+/** Brotli is made in the background; until then the answer is gzip. */
 async function untilBrotli(get: (path: string, headers?: Record<string, string>) => Promise<Reply>, path: string) {
   for (let i = 0; i < 400; i++) {
     const reply = await get(path, { 'accept-encoding': 'gzip, deflate, br, zstd' });
@@ -70,7 +64,6 @@ test('text files go out compressed as the browser accepts — brotli, else gzip 
   const { web, get } = await host(t);
   await writeFile(join(web, 'assets', 'index-a1.js'), script);
   const path = '/app/assets/index-a1.js';
-  // Several browsers at once on a cold host: each answer complete.
   const first = await Promise.all(Array.from({ length: 4 }, () => get(path, { 'accept-encoding': 'gzip' })));
   for (const gz of first) {
     assert.equal(gz.status, 200);
@@ -87,10 +80,9 @@ test('text files go out compressed as the browser accepts — brotli, else gzip 
   assert.equal(br.headers['cache-control'], 'public, max-age=31536000, immutable');
   assert.equal(Number(br.headers['content-length']), br.body.length);
   assert.deepEqual(brotliDecompressSync(br.body), script);
-  // Any coding: the best one; q=0 refuses one.
   assert.equal((await get(path, { 'accept-encoding': '*' })).headers['content-encoding'], 'br');
   assert.equal((await get(path, { 'accept-encoding': 'br;q=0, gzip' })).headers['content-encoding'], 'gzip');
-  // Nothing acceptable: the file as it is, still marked as varying, so a shared cache never hands it to a gzip browser.
+  // Still marked as varying, so a shared cache never hands it to a gzip browser.
   let plain: Reply | undefined;
   for (const accept of [undefined, 'identity', 'br;q=0, gzip;q=0', 'zstd, deflate']) {
     plain = await get(path, accept === undefined ? {} : { 'accept-encoding': accept });
@@ -100,9 +92,7 @@ test('text files go out compressed as the browser accepts — brotli, else gzip 
     assert.equal(Number(plain.headers['content-length']), script.length, accept);
     assert.deepEqual(plain.body, script, accept);
   }
-  // Each form has its own validator.
   assert.equal(new Set([first[0], br, plain].map(reply => reply?.headers.etag)).size, 3);
-  // HEAD: the headers GET sends, no body.
   const head = await get(path, { 'accept-encoding': 'br' }, 'HEAD');
   assert.equal(head.status, 200);
   assert.equal(head.headers['content-encoding'], 'br');
@@ -141,7 +131,6 @@ test('the page and its service worker are revalidated every time: no-cache with 
   assert.deepEqual(gunzipSync(shell.body), page('one'));
   const tag = shell.headers.etag;
   assert.match(tag ?? '', /^"[^"]+"$/);
-  // The page's own routes are the same page, the same validator.
   assert.equal((await get('/app/sessions/x', gzip)).headers.etag, tag);
   for (const match of [tag!, `"other", W/${tag}`, '*']) {
     const same = await get('/app/', { ...gzip, 'if-none-match': match });
@@ -151,7 +140,6 @@ test('the page and its service worker are revalidated every time: no-cache with 
     assert.equal(same.headers['cache-control'], 'no-cache', match);
     assert.equal(same.headers.vary, 'accept-encoding', match);
   }
-  // Another form of the page is another validator: a gzip ETag never answers an uncompressed request with 304.
   assert.equal((await get('/app/', { 'if-none-match': tag! })).status, 200);
 
   const worker = await get('/app/sw.js', gzip);
@@ -166,7 +154,6 @@ test('the page and its service worker are revalidated every time: no-cache with 
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.headers['cache-control'], 'no-cache');
 
-  // A Bundle update brings a new page: the old validators stop matching, the browser gets the new page and worker.
   await writeFile(join(web, 'index.html'), page('two'));
   const next = await get('/app/', { ...gzip, 'if-none-match': tag! });
   assert.equal(next.status, 200);

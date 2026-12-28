@@ -15,7 +15,6 @@ import { createStation } from '../src/station.ts';
 
 const password = 'request-ids-fixture';
 
-/** A runtime that records each prompt as a user message and settles. */
 const adapter: Adapter = {
   available: async () => true,
   async start(input) {
@@ -58,7 +57,6 @@ async function fixture(t: TestContext, selected: Adapter = adapter) {
     assert.equal(response.status, 200);
     return ((await response.json()) as { sessionId: string }).sessionId;
   }
-  /** The user messages in the session's history, once its turn settled. */
   async function sent(cookie: string, id: string) {
     for (let i = 0; i < 100; i++) {
       const lease = await (await post(`/api/agent/${id}/lease`, {}, cookie)).json() as { running: boolean };
@@ -88,7 +86,6 @@ test('a session command sent again with its Idempotency-Key runs once: the repea
   assert.equal(again.headers.get('idempotent-replayed'), 'true');
   assert.deepEqual(await again.json(), firstBody);
   assert.deepEqual(await f.sent(cookie, id), ['once']);
-  // Another key is another request.
   assert.equal((await f.post(`/api/agent/${id}`, { type: 'prompt', message: 'twice' }, cookie, crypto.randomUUID())).status, 200);
   assert.deepEqual(await f.sent(cookie, id), ['once', 'twice']);
 });
@@ -110,13 +107,11 @@ test('an answer that says nothing ran is not kept: the same key runs again; anot
   assert.equal(foreign.status, 200);
   assert.equal(foreign.headers.get('idempotent-replayed'), null);
   assert.deepEqual(await f.sent(cookie, id), ['after a refusal', 'other login']);
-  // A key that is not an identifier is refused before anything runs.
   const bad = await f.post(`/api/agent/${id}`, { type: 'prompt', message: 'bad key' }, cookie, 'not a key!');
   assert.equal(bad.status, 400);
   assert.deepEqual(await f.sent(cookie, id), ['after a refusal', 'other login']);
 });
 
-/** A server whose writes go through one request-id table, with handlers the test controls. */
 async function table(t: TestContext, limits?: { entries: number; bytes: number }) {
   const ids = createRequestIds(limits);
   let runs = 0;
@@ -159,11 +154,9 @@ test('a repeat that arrives while the first still runs waits for it and gets its
   assert.equal(failed.status, 500);
   assert.deepEqual(await f.send('/throw', 'k2'), { ...failed, replayed: true });
   assert.equal(f.runs(), 2);
-  // No key: every request runs.
   await f.send('/ok');
   await f.send('/ok');
   assert.equal(f.runs(), 4);
-  // A refusal (`accepted: false`) is not kept.
   await f.send('/refuse', 'k3');
   await f.send('/refuse', 'k3');
   assert.equal(f.runs(), 6);
@@ -177,7 +170,6 @@ test(`the table keeps the newest ${maxKeptAnswers} answers within ${maxKeptBytes
   assert.equal(f.runs(), 4);
   assert.equal((await f.send('/ok', 'a')).replayed, false, 'the oldest went');
   assert.equal((await f.send('/ok', 'd')).replayed, true);
-  // Over the byte budget, the oldest go until it fits.
   await f.send('/ok?size=4000', 'big');
   assert.equal((await f.send('/ok?size=4000', 'big')).replayed, true);
   assert.equal((await f.send('/ok', 'd')).replayed, false, 'pushed out by bytes');

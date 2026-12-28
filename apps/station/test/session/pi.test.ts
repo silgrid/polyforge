@@ -18,8 +18,8 @@ async function fixture(t: TestContext) {
   const binary = join(dir, 'pi');
   await copyFile(new URL('../../../../packages/session/src/adapters/fixtures/pi.mjs', import.meta.url), `${binary}.mjs`);
   await chmod(`${binary}.mjs`, 0o700);
-  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. pf's data dir is the fixture's: the sessions'
-  // NODE_COMPILE_CACHE lies under it.
+  // PF_STATION_PI_FIXTURE_ARGS is set by the tests that log launches. The sessions' NODE_COMPILE_CACHE lies under pf's
+  // data dir, so that is the fixture's.
   const old = new Map<string, string | undefined>([['POLYFORGE_CONFIG_DIR', process.env.POLYFORGE_CONFIG_DIR],
     ['PF_STATION_PI_FIXTURE_ARGS', process.env.PF_STATION_PI_FIXTURE_ARGS]]);
   for (const [key, value] of Object.entries({
@@ -49,7 +49,7 @@ async function fixture(t: TestContext) {
   return { dir, events, exit: exit.promise, input };
 }
 
-/** A Pi in front of the fixture: `prelude` runs first, with `args` and `log` (the fixture's argument log) in scope. */
+/** `prelude` runs first, with `args` and `log` (the fixture's argument log) in scope. */
 async function wrappedFixture(dir: string, prelude: string) {
   const log = join(dir, 'args.jsonl');
   const wrapper = join(dir, 'wrapped-pi.mjs');
@@ -69,7 +69,6 @@ test('a Pi session\'s background work: the running list replays to a new watch; 
   const { dir, input } = await fixture(t);
   const taskId = randomUUID();
   const agentId = randomUUID();
-  // The extension reports its running command from session_start, before any turn.
   await wrappedFixture(dir, `const sessionId = args[args.indexOf('--session-id') + 1];
 process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'custom', customType: 'polyforge.bg-task', id: 'e', parentId: null,
   data: { id: ${JSON.stringify(taskId)}, sessionId, command: 'sleep 30', status: 'running', startedAt: 1796122475000 } } }) + '\\n');`);
@@ -94,7 +93,6 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
   const { sessionId: claudeSession } = await (await send('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd: input.cwd })).json() as { sessionId: string };
   const route = (id: string, task: string, part: string) => `/api/sessions/${id}/background/${task}/${part}`;
 
-  // What the extension keeps on disk: the command's log and record (a real process to stop), a sub-agent's session.
   const root = join(dir, 'home', '.pi', 'agent', 'polyforge');
   const taskDir = join(root, 'bg-tasks', sessionId, taskId);
   await mkdir(taskDir, { recursive: true });
@@ -116,7 +114,6 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
     { type: 'message', id: 'b', parentId: 'a', message: { role: 'assistant', content: [{ type: 'text', text: 'found 3 callers' }] } },
   ].map(line => JSON.stringify(line)).join('\n') + '\n');
 
-  // Nothing runs yet: a stop is refused, as a write that changed nothing.
   const early = await send(route(sessionId, taskId, 'stop'), {});
   assert.equal(early.status, 409);
   assert.deepEqual(await early.json(), { error: '任务已经结束，无需停止。', ok: false, outcome: 'refused' });
@@ -135,7 +132,6 @@ process.stdout.write(JSON.stringify({ type: 'entry_appended', entry: { type: 'cu
       frames.push(frame.event);
       if (frame.event.type === 'background_task') break;
     }
-    // A watch that joins later gets the running work first.
     assert.deepEqual(frames.at(-1), { type: 'background_task', taskId, kind: 'bash', label: 'sleep 30', status: 'running',
       startedAt: 1796122475000, detail: 'output' });
   } finally {
@@ -203,8 +199,7 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     const hello = (await stream.next()).value as { channel: string; event: Record<string, unknown> };
     assert.deepEqual(hello, { channel: 'pi', event: { type: 'connected', sessionId, isStreaming: false, epoch: hello.event.epoch, seq: 0, resumed: false } });
     assert.equal(starts, 0);
-    // Before any native start has checked this Pi, the Harness page's read (repeated on entering the page and on focus)
-    // says the check is still to come; Settings itself carries no such state.
+    // Before any native start has checked this Pi, the Harness page's read says the check is still to come.
     const before = await fetch(new URL('/api/settings', origin), { signal, headers: { cookie } });
     assert.equal(Object.hasOwn(await before.json() as object, 'piExtensions'), false);
     const harnessesBefore = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
@@ -227,9 +222,7 @@ test('a watch on the page event stream subscribes and only a POST prompt starts 
     assert.deepEqual(echo, { role: 'user', content: text, entryId: echo?.entryId });
     assert.match(String(echo?.entryId), /^[0-9a-f-]{36}$/);
     assert.equal(events.at(-1)?.type, 'prompt_done');
-    // The first start is the extensions' check (S5): the fixture pi runs with their launch
-    // flags and does not die on them, so the Harness page's read says enabled at once —
-    // its line changes without a page reload.
+    // The first start is the extensions' check, so the Harness page's read says enabled at once, without a page reload.
     const harnesses = await fetch(new URL('/api/harnesses', origin), { signal, headers: { cookie } });
     assert.equal(harnesses.status, 200);
     const { piExtensions } = (await harnesses.json()) as { piExtensions?: { state: string } };

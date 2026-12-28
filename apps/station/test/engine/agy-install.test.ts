@@ -51,7 +51,6 @@ test('installs agy under the managed directory without Node or npm, distinct fro
   assert.match(current, /^versions\/1\.6\.1-/);
   assert.equal((await run(join(home, '.local/bin/agy'), ['--version'], { env: { PATH: emptyPath } })).stdout.trim(), '1.6.1');
   assert.deepEqual(await leftovers(home), []);
-  // A nested binary is exposed through the stable current/agy link.
   const nested = await packageBytes(root, '1.6.1', { binary: 'bin/agy' });
   const nestedHome = join(root, 'nested-home');
   await mkdir(nestedHome);
@@ -83,7 +82,6 @@ test('upgrades atomically, keeps the previous version on a bad package, and clea
   const versions = join(home, '.local/share/pf-antigravity/versions');
   const countBefore = (await readdir(versions)).length;
 
-  // SHA512 mismatch.
   manifest = manifestFor('1.7.0', second, { sha512: '0'.repeat(128) });
   fetchState.bytes = second;
   let row = await settled(harnesses, () => harnesses.antigravity.update(() => {}));
@@ -95,7 +93,6 @@ test('upgrades atomically, keeps the previous version on a bad package, and clea
   assert.deepEqual(await leftovers(home), []);
   assert.equal((await readdir(versions)).length, countBefore);
 
-  // Corrupted archive with a matching digest.
   const corrupt = Buffer.from('not a gzip archive');
   manifest = manifestFor('1.7.0', corrupt);
   fetchState.bytes = corrupt;
@@ -107,7 +104,6 @@ test('upgrades atomically, keeps the previous version on a bad package, and clea
   assert.deepEqual(await leftovers(home), []);
   assert.equal((await readdir(versions)).length, countBefore);
 
-  // The archive reports another version than the manifest.
   const wrong = await packageBytes(root, '1.7.0', { output: '1.7.1' });
   manifest = manifestFor('1.7.0', wrong);
   fetchState.bytes = wrong;
@@ -117,7 +113,6 @@ test('upgrades atomically, keeps the previous version on a bad package, and clea
   assert.equal(await readlink(currentPath), oldCurrent);
   assert.deepEqual(await leftovers(home), []);
 
-  // A good package switches current and the command link together; the old version directory stays.
   manifest = manifestFor('1.7.0', second);
   fetchState.bytes = second;
   row = await settled(harnesses, () => harnesses.antigravity.update(() => {}));
@@ -197,7 +192,6 @@ test('reports an external agy and never replaces its file, whether at ~/.local/b
   const direct = await failures(installer.install({ home, workspace, signal: new AbortController().signal }));
   assert.equal(direct.message, '~/.local/bin/agy 不是主机安装的，请按原方式更新，或移走后由主机安装。');
 
-  // An older external binary is reported too old and is not replaced either.
   const oldHome = join(root, 'old-external');
   await mkdir(join(oldHome, '.local/bin'), { recursive: true });
   await writeFile(join(oldHome, '.local/bin/agy'), '#!/bin/sh\nprintf "1.6.0\\n"\n', { mode: 0o755 });
@@ -210,7 +204,6 @@ test('reports an external agy and never replaces its file, whether at ~/.local/b
     '~/.local/bin/agy 不是主机安装的，请按原方式更新，或移走后由主机安装。');
   assert.equal(await readFile(join(oldHome, '.local/bin/agy'), 'utf8'), '#!/bin/sh\nprintf "1.6.0\\n"\n');
 
-  // An external command found only on PATH is reported and left untouched.
   const pathBin = join(root, 'path-bin');
   const pathHome = join(root, 'path-home');
   await mkdir(pathBin, { recursive: true });

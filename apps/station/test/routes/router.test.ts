@@ -1,6 +1,3 @@
-// routes: the in-process dispatch over the station's rows
-// (STATION_ROUTES, test/engine/routes.test.ts pins the set) — Go's two layers (Host table, then the routed Cell's
-// table), ServeMux's 404/405, the Cell from the identity, writeErrOf at the handler boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PfError } from '@polyforge/kernel';
@@ -14,7 +11,6 @@ const user: Identity = { kind: 'user', profile: '' };
 const dec = (b: Uint8Array) => Buffer.from(b).toString('utf8');
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
 
-/** A Host with Cells default and alpha; any other profile is DAEMON-404 (Go routeTo). */
 function cells(): HubResolver & { asked: string[] } {
   const known = new Map<string, Hub>([[DEFAULT_PROFILE, { profile: DEFAULT_PROFILE }], ['alpha', { profile: 'alpha' }]]);
   const asked: string[] = [];
@@ -29,7 +25,6 @@ function cells(): HubResolver & { asked: string[] } {
   };
 }
 
-/** A handler answering what it saw. */
 function echo(tag: string) {
   return async (r: RouteRequest): Promise<EngineResponse> =>
     answerJSON(
@@ -53,7 +48,6 @@ async function call(router: Router, method: string, path: string, identity: Iden
   return { status: res.status, headers: res.headers, text: dec(res.body), json: () => JSON.parse(dec(res.body)) };
 }
 
-/** A router serving every row of STATION_ROUTES with echo(its key). */
 function station(cs: HubResolver = cells()): Router {
   const router = new Router({ hubs: cs });
   for (const row of STATION_ROUTES) router.registerRoute(row.method, row.path, row.scope, echo(key(row)));
@@ -110,7 +104,7 @@ test('ServeMux answers: 404 for no path, 405 with Allow for another method, HEAD
   assert.equal(m.text, 'Method Not Allowed\n');
   assert.equal(m.headers['allow'], 'POST');
   assert.equal((await call(router, 'DELETE', '/jobs/wi_1/overrides')).headers['allow'], 'GET, HEAD, POST');
-  // a Host row's other method goes to the Cell's table, then the Allow of both tables answers 405.
+  // A Host row's other method goes to the Cell's table, then the Allow of both tables answers 405.
   const d = await call(router, 'GET', '/ops/pause');
   assert.equal(d.status, 405);
   assert.equal(d.headers['allow'], 'POST');

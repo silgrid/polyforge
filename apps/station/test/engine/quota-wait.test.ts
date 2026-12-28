@@ -92,7 +92,6 @@ async function host(t: TestContext) {
       return c.guard.get(wi).session!;
     },
     held: (id: string) => h.until('the wait', () => sessions.quotaUntil(id) === reset + 60_000),
-    /** What the cards, the ticket's page and `pf run show` say of the wait. */
     async said() {
       const { cards } = await api('/api/polyforge/cards');
       const card = cards.find((row: { wi?: string }) => row.wi === wi);
@@ -162,7 +161,6 @@ test('a step that is done stays while the butler or another step it may hear fro
   await delay(200);
   assert.equal(h.run().session, build);
   assert.ok(h.sessions.hosts.has(build));
-  // Now the review: woken, it runs out as well, and outlasts the butler's wait.
   const { session: review } = await h.c.tools.wake({ wi, step: 'review', from: 'build' }) as { session: string };
   await h.held(review);
   h.lift();

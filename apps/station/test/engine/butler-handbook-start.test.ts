@@ -1,6 +1,5 @@
 // carries: packages/execution/src/butler.ts apps/station/src/production.ts packages/messaging/src/post-office.ts apps/station/src/faces/host.ts
-// The host's real start order (production().start()) with a scripted Pi and AIHub: the station's own pf refuses until
-// every connection started, and a ticket butler can get its first input before that.
+// The station's own pf refuses until every connection started, and a ticket butler can get its first input before that.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +29,7 @@ const projects = ['one', 'two', 'three'];
 const tickets = projects.map(project => `wi_${project}`);
 const replaced = /^手册已更新：以下面这份为准，前文里的旧手册作废。/;
 
-/** A host with three projects of one ready ticket each, a scripted Pi and AIHub; `claimed` runs while a ticket's claim is answered. */
+/** `claimed` runs while a ticket's claim is answered. */
 async function rig(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'butler-start-'));
   later(t, () => rmSync(root, { recursive: true, force: true }));
@@ -92,7 +91,6 @@ async function rig(t: TestContext) {
     try { return readFileSync(join(control, 'inputs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as string); }
     catch { return []; }
   };
-  /** The host's pages, read as its signed-in user. */
   const pages = async (station: Awaited<ReturnType<typeof start>>) => {
     await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
     settings.origin.port = String((station.server.address() as { port: number }).port);

@@ -37,21 +37,17 @@ const authorization = { address: origin, auth: 'cookie' as const, password };
 
 type Event = Record<string, unknown>;
 
-/** A JSON object reply, typed as the other service tests type theirs (`Record<string, any>`); the assertions check its fields. */
 async function jsonOf(response: Response): Promise<Record<string, any>> {
   const value: unknown = await response.json();
   assert.ok(typeof value === 'object' && value !== null && !Array.isArray(value), `Expected a JSON object: ${JSON.stringify(value)}`);
   return value;
 }
 
-/** Header sets a test sends one at a time: each set may name different headers. */
 const headerSets = (...sets: Record<string, string>[]) => sets;
 
 function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = false, backgroundWork }: {
   available?: boolean; onStart?: () => Promise<void>; isNativeBusy?: () => boolean;
-  /** Background work runs: the runtime's permissionsBusy. */
   backgroundWork?: () => boolean;
-  /** A closed runtime reports its exit, as the native adapters do. */
   exitOnClose?: boolean;
 } = {}) {
   const calls = { starts: [] as RuntimeInput[], prompts: [] as string[], closes: 0, aborts: 0, answers: [] as unknown[], delivered: [] as string[] };
@@ -68,7 +64,6 @@ function fakeAdapter({ available = true, onStart, isNativeBusy, exitOnClose = fa
         async prompt(text, images = []) {
           calls.prompts.push(text);
           emit({ type: 'agent_start' });
-          // As the native adapters do: the host keeps each image with the history and the message carries its reference.
           message('user', images.length ? [...(text ? [{ type: 'text', text }] : []), ...images.map(image => input.saveImage?.(image) ?? { type: 'image' })] : text);
           if (text === 'hold') return;
           if (text === 'ask') {
@@ -107,7 +102,7 @@ async function setup(t: TestContext) {
   const root = await mkdtemp(join(await fs.realpath(tmpdir()), 'pf-station-test-'));
   const cleanups: (() => unknown)[] = [];
   teardowns.set(t, cleanups);
-  // One hook: close every fixture before deleting the root, or an unfinished workflow write collides with rm.
+  // One hook: every fixture closes before the root is deleted, or an unfinished workflow write collides with rm.
   t.after(async () => {
     const errors: unknown[] = [];
     try {
@@ -128,7 +123,6 @@ async function setup(t: TestContext) {
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_WEB: web, PF_STATION_PF: join(root, 'absent-pf') });
   config.factoryWorkflows = join(import.meta.dirname, '../../../workflows');
-  // The operator registered <workspace>/project, so sessions may also start there (the directory is made per test).
   config.pfCalls = await registeredFolders(state, [join(workspace, 'project')]);
   return { root, workspace, state, web, config };
 }
@@ -163,7 +157,7 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
     const req = request(target, { method: options?.method, headers: Object.fromEntries(headers), signal: options?.signal ?? undefined }, res => {
       const responseHeaders = new Headers();
       for (let i = 0; i < res.rawHeaders.length; i += 2) responseHeaders.append(res.rawHeaders[i], res.rawHeaders[i + 1]);
-      // HEAD and 304 carry no body (a Response with one throws).
+      // A Response with a body throws for HEAD and 304.
       const body = options?.method === 'HEAD' || res.statusCode === 304 ? null : Readable.toWeb(res) as ReadableStream<Uint8Array>;
       resolve(new Response(body, { status: res.statusCode, headers: responseHeaders }));
     });
@@ -186,7 +180,6 @@ async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean
   }
 }
 
-/** A page event stream opened with `cookie`: its id, its frames and the short requests on it. */
 async function pageStream(raw: Awaited<ReturnType<typeof serve>>['raw'], cookie: string) {
   const controller = new AbortController();
   const response = await raw('/api/stream', { headers: { cookie }, signal: controller.signal });
@@ -198,7 +191,6 @@ async function pageStream(raw: Awaited<ReturnType<typeof serve>>['raw'], cookie:
   return { id: id as string, frames, post, close: () => controller.abort() };
 }
 
-/** Watches one session on a page event stream of its own and reads that channel's events. */
 async function watch(api: PageTransport, id: string) {
   const controller = new AbortController();
   const stream = sse(await api.openStream(controller.signal));
@@ -263,7 +255,7 @@ function edit(raw: Awaited<ReturnType<typeof serve>>['raw'], id: string, cookie:
   return postAgent(raw, id, cookie, { type: 'prompt', message, editOf });
 }
 
-/** Writes a session's history projection, one message row per [role, content]; returns the row ids. */
+/** One message row per [role, content]; returns the row ids. */
 async function seedHistory(state: string, id: string, rows: [string, unknown[]][]) {
   const ids = rows.map((_, index) => `row-${index}`);
   await writeFile(join(state, 'sessions', id, 'history.jsonl'),
@@ -272,16 +264,15 @@ async function seedHistory(state: string, id: string, rows: [string, unknown[]][
 }
 
 const text = (value: string) => [{ type: 'text', text: value }];
-/** A busy session's refusal as the page reads it: the host's words, no HTTP status. */
+/** The host's words, no HTTP status. */
 const busy = (error: unknown) => error instanceof WriteRefused && error.message === '会话正在处理另一条命令，请稍后再试。';
-/** The station history of the Claude fixture transcript's active chain (claude-fork.jsonl). */
+/** The active chain of claude-fork.jsonl. */
 const claudeRows: [string, unknown[]][] = [
   ['user', text('第一问\n原样')], ['assistant', text('第一答')], ['user', [{ type: 'image' }]], ['assistant', text('已查看')],
   ['user', text('branch here')],
 ];
 
 async function seedClaude(t: TestContext, root: string, id: string, cwd: string) {
-  // Claude's configuration is the default ~/.claude of the station's HOME.
   const configDir = join(root, 'home', '.claude');
   const old = process.env.HOME;
   process.env.HOME = join(root, 'home');
@@ -323,7 +314,6 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal((await raw(path(id))).status, 401);
   assert.equal((await get(raw, 'missing', cookie)).status, 404);
   assert.equal((await post(id, { access: presets.ask }, 'https://other.test')).status, 403);
-  // A body as an older page sends, a point that does not read, a second key: refused before anything is checked
   assert.equal((await post(id, { profile: 'confirm' })).status, 400);
   assert.equal((await post(id, { access: { ...presets.ask, autonomy: 'auto' } })).status, 400);
   assert.equal((await post(id, { access: { ...presets.ask, enforce: 'soft' } })).status, 400);
@@ -334,11 +324,9 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal(initial.active, null);
   assert.equal(initial.reason, undefined);
   assert.match(initial.presets[1].description, /按 Claude 原生规则/);
-  // A point the adapter cannot start is refused with its word.
   const refused = await post(id, { access: { ...presets.guard, network: 'off' } });
   assert.equal(refused.status, 409);
   assert.equal((await jsonOf(refused)).reason, '此环境不提供断网。');
-  // An adapter that reports no capability starts 全部放行 only.
   const piState = await jsonOf(await get(raw, piId, cookie));
   assert.deepEqual(startable(piState), ['allow-all']);
   assert.equal(piState.presets[1].reason, '运行时未报告可选的权限。');
@@ -369,7 +357,7 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal(claude.calls.starts.length, 1);
   claude.calls.starts[0].onExit();
   assert.deepEqual(await (await get(restarted.raw, id, newCookie)).json(), pending);
-  // null asks for 全部放行: the point leaves meta.json.
+  // null asks for 全部放行.
   const cleared = await jsonOf(await restarted.raw(path(id), { method: 'POST', headers: {
     cookie: newCookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ access: null }) }));
   assert.equal(cleared.requested.id, 'allow-all');
@@ -391,7 +379,6 @@ test('an idle runtime that needs a restart releases its old permission profile b
   pi.adapter.accessCapability = async (cwd, _requested, stateDir) => {
     assert.equal(cwd, workspace);
     assert.ok(stateDir?.endsWith('/runtime'));
-    // the points that do not ask, while a compatible model is selected
     return { refusal: access => sameAccess(access, allowAll) ? undefined : !ready ? 'No compatible model'
       : access.autonomy === 'ask' ? 'Not here' : undefined };
   };
@@ -470,7 +457,6 @@ test('a permission change waits while the session runs, its native background ta
   assert.equal(response.status, 200);
   assert.equal((await jsonOf(response)).requested.id, 'ask');
   assert.deepEqual(JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8')).access, presets.ask);
-  // The runtime took no profile at launch: it stops, and the next start takes the new one.
   assert.equal(claude.calls.closes, 1);
 });
 
@@ -534,7 +520,7 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   const [start, end, pending] = childHistory.tools;
   assert.equal(childHistory.tools.length, 3);
   assert.deepEqual([start, end], sourceHistory.tools.slice(0, 2));
-  // Each record keeps its paging cursor. The UI groups both by the same tool key.
+  // Each record keeps its paging cursor; the UI groups both by the same tool key.
   assert.notEqual(start.entryId, end.entryId);
   assert.equal(start.key, end.key);
   assert.deepEqual([start.result, end.result], ['kept tool output', 'kept tool output']);
@@ -550,7 +536,6 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   ]);
   const first = await jsonOf(await fork(raw, id, cookie, firstRow.entryId));
   assert.deepEqual((await api.history(first.sessionId)).messages, []);
-  // The native branch runs on with two more prompts; a projection that left it is rebuilt from the native prefix.
   message('user', [{ type: 'image', data: 'private' }]);
   message('user', 'tail');
   const tailRow = (await api.history(id)).messages.at(-1)!;
@@ -595,7 +580,6 @@ test('Claude forks map history rows to native prompts and restore the active pro
   assert.equal(adapter.calls.starts.length, 0);
   assert.equal((await resume(raw, fresh.sessionId, cookie)).status, 200);
   assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
-  // A projection whose prompt differs from the native one at that position is no fork point.
   await seedHistory(state, id, [...claudeRows.slice(0, 4), ['user', text('another prompt')]]);
   assert.equal((await fork(raw, id, cookie, rows[4])).status, 404);
 });
@@ -619,12 +603,11 @@ test('a saved settings write drops every session\'s shared catalog, so the next 
   const saved = await raw('/api/settings/session-defaults', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({ harness: 'pi', field: 'effort', value: '' }) });
   assert.equal(saved.status, 200);
-  // The settings service reads catalogs for its own checks; the session's read after the save is a new one.
+  // The settings service reads catalogs for its own checks too.
   const afterSave = reads;
   const fresh = (await options()).models[0].id;
   assert.equal(reads, afterSave + 1);
   assert.equal(fresh, `model-${reads}`);
-  // A refused write changes nothing and keeps the shared catalog.
   const refused = await raw('/api/settings/session-defaults', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({ harness: 'pi', field: 'unknown', value: '' }) });
   assert.equal(refused.status, 400);
@@ -656,7 +639,7 @@ test('从此处编辑 continues a Pi session from before an earlier prompt throu
     assert.equal((await jsonOf(refused)).accepted, false);
   }
   assert.equal(await readFile(native, 'utf8'), transcript);
-  // A live runtime is stopped first, so the native file holds still while its branch moves.
+  // The native file holds still while its branch moves.
   assert.equal((await resume(raw, id, cookie)).status, 200);
   const stream = await watch(api, id);
   await stream.until('connected');
@@ -673,7 +656,6 @@ test('从此处编辑 continues a Pi session from before an earlier prompt throu
     { type: 'custom', id: undefined, parentId: '00000005', timestamp: undefined, customType: 'polyforge.rewind', data: { before: '00000006' } });
   assert.match(appended[0].id, /^[0-9a-f]{8}$/);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一条', '答复', '看这张图', '收到\n[图片]']);
-  // Editing the first prompt starts the session over; its title follows the new first prompt.
   const [first] = (await api.history(id)).messages;
   assert.equal((await edit(raw, id, cookie, first.entryId, '重新开始')).status, 200);
   await eventually(async () => (await api.history(id)).messages.map(row => row.text), texts => texts.join() === '重新开始,收到\n[图片]');
@@ -698,7 +680,7 @@ test('从此处编辑 of an idle session waits for its runtime still starting; b
   ]);
   const stream = await watch(api, id);
   await stream.until('connected');
-  // A start of the session's own (恢复, the 「/」 palette's) is still under way: the edit waits for it, then stops it.
+  // The edit waits for a start of the session's own (恢复, the 「/」 palette's), then stops it.
   held = Promise.withResolvers<void>();
   const resumed = resume(raw, id, cookie);
   await eventually(async () => pi.calls.starts.length, starts => starts === 1);
@@ -711,7 +693,6 @@ test('从此处编辑 of an idle session waits for its runtime still starting; b
   assert.equal(answer.status, 200, JSON.stringify(await jsonOf(answer)));
   await stream.until('agent_settled');
   assert.deepEqual(pi.calls.prompts, ['启动中编辑']);
-  // Background work the stop would end: refused, saying why.
   background = true;
   const [prompt] = (await api.history(id)).messages.filter(row => row.role === 'user').slice(-1);
   const refused = await edit(raw, id, cookie, prompt.entryId, '后台任务时编辑');
@@ -719,7 +700,6 @@ test('从此处编辑 of an idle session waits for its runtime still starting; b
   assert.deepEqual(await jsonOf(refused), { error: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。',
     accepted: false, reason: 'background-work' });
   background = false;
-  // A turn running: refused, saying why.
   assert.equal((await postAgent(raw, id, cookie, { type: 'prompt', message: 'hold' })).status, 200);
   await eventually(() => api.status(id), lease => lease.running);
   const running = await edit(raw, id, cookie, prompt.entryId, '运行中编辑');
@@ -737,18 +717,15 @@ test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts 
   const { id } = await api.create('claude', workspace);
   const { project, transcript } = await seedClaude(t, root, id, workspace);
   const rows = await seedHistory(state, id, claudeRows);
-  // The first prompt has nothing before it to resume at.
   const first = await edit(raw, id, cookie, rows[0]);
   assert.equal(first.status, 409);
   assert.match((await jsonOf(first)).error, /新会话/);
-  // A failed start leaves the native transcript and the projection as they were.
   failStart = true;
   assert.equal((await edit(raw, id, cookie, rows[4])).status, 200);
   await eventually(() => api.status(id), lease => !lease.running);
   assert.equal(claude.calls.starts[0].resumeAt, claudeEntry(11));
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
   failStart = false;
-  // A runtime that exits before Claude answers anything leaves both as they were, the echoed prompt included.
   assert.equal((await edit(raw, id, cookie, rows[4], 'hold')).status, 200);
   await eventually(() => api.status(id), lease => lease.running);
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', 'branch here']);
@@ -767,7 +744,6 @@ test('从此处编辑 resumes a Claude session at the prompt\'s parent and cuts 
   assert.deepEqual((await api.history(id)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看', '换个问法', '收到\n[图片]']);
   assert.deepEqual((await api.history(id)).turns?.map(turn => turn.text), ['第一问\n原样', '', '换个问法']);
   assert.equal(await readFile(join(project, `${id}.jsonl`), 'utf8'), transcript);
-  // A running turn holds the session: no edit until it ends.
   const { id: other } = await api.create('pi', workspace);
   assert.equal((await postAgent(raw, other, cookie, { type: 'prompt', message: 'hold' })).status, 200);
   await eventually(() => api.status(other), lease => lease.running);
@@ -876,7 +852,6 @@ test('maintenance needs the workstation Origin (also HTTPS) and an active owner 
   const cookie = await stationCookie(raw);
   const other = await stationCookie(raw);
   assert.equal((await lease(cookie, 'enter', { origin: '' })).status, 403);
-  // The fixed loopback origin never opens maintenance on an HTTPS workstation.
   assert.equal((await lease(cookie, 'enter', { origin: maintenanceOrigin })).status, 403);
   assert.equal((await lease(cookie, 'enter', { host: 'other.station.test' })).status, 403);
   assert.equal((await raw(maintenancePath, { headers: { cookie, origin } })).status, 405);
@@ -948,7 +923,6 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
     '/api/settings/accounts/claude/sign-in', '/api/stream/00000000-0000-4000-8000-000000000000/shell']) {
     assert.equal((await raw(path, { method: 'POST', headers: { cookie } })).status, 409, path);
   }
-  // Watching and closing a channel write nothing: they reach their route (here: no such stream).
   for (const action of ['watch', 'close']) {
     const response = await raw(`/api/stream/00000000-0000-4000-8000-000000000000/${action}`, { method: 'POST',
       headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ channel: 'c', session: id }) });
@@ -1030,7 +1004,7 @@ test('maintenance waits for a workspace shell to close', {
   const ready = ((await page.frames.next()).value as Event).event as Event;
   assert.equal(ready.type, 'ready');
   assert.equal((await maintenance(raw, cookie)).status, 409);
-  // A dropped stream only detaches its terminal (workspace-shell.ts): it still holds off maintenance until it is closed.
+  // A dropped stream only detaches its terminal, so it holds off maintenance until it is closed.
   page.close();
   await delay(200);
   assert.equal((await maintenance(raw, cookie)).status, 409);
@@ -1223,7 +1197,6 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   const file = await preview(child);
   assert.equal(file.status, 200);
   assert.equal(file.headers.get('cache-control'), 'no-store');
-  // A whole file names its version (sha256 of its bytes) and whether the host may replace it (packages/files/test/file-edit.test.ts).
   assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false, size: 18,
     version: createHash('sha256').update('\uFEFF你好\r\nhello\t!').digest('hex'), writable: true });
   assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0,
@@ -1395,7 +1368,6 @@ test('image prompts accept a valid image alone and reject invalid or oversized i
     await events.until('agent_settled');
     assert.equal(pi.calls.starts.length, 1);
     assert.deepEqual(pi.calls.prompts, ['']);
-    // The history keeps the picture itself (history-images.ts): the page shows it, not a 「[图片]」 marker.
     const [row] = (await api.history(id)).messages;
     assert.equal(row?.text, '');
     assert.deepEqual(row?.images, [{ sha256: createHash('sha256').update(Buffer.from(image.data, 'base64')).digest('hex'),
@@ -1435,7 +1407,6 @@ test('The page client exercises both harnesses without starting one on create, l
   assert.equal(input.id, p.id);
   assert.equal(input.cwd, workspace);
   const projected = await readFile(join(input.stateDir, '..', 'history.jsonl'), 'utf8');
-  // An image's bytes stay out of the projection; the reply's thinking summary is kept with it.
   assert.doesNotMatch(projected, /not-in-projection/);
   assert.match(projected, /\{"type":"thinking","thinking":"hidden"\},\{"type":"text","text":"收到"\}/);
   const claudeEvents = await watch(api, c.id);
@@ -1477,7 +1448,6 @@ test('a history page goes gzip-compressed to a request that accepts it and plain
     assert.equal(refused.headers.get('content-encoding'), null, accept);
     assert.equal(await refused.text(), expected, accept);
   }
-  // A small page is not worth compressing.
   const small = await raw(`/api/sessions/${id}?tail=1`, { headers: { cookie, 'accept-encoding': 'gzip' } });
   assert.equal(small.headers.get('content-encoding'), null);
   assert.equal(JSON.parse(await small.text()).context.entryIds[0], rows[29]);
@@ -1507,7 +1477,7 @@ test('a session\'s read names every turn, an earlier page none', { timeout: 10_0
   assert.deepEqual((await api.history(id)).turns, read.turns);
 });
 
-// A bare host address (a phone's typed URL, a bookmark without /app/) opens the page instead of the API's 404 JSON.
+// A phone's typed URL or a bookmark without /app/.
 test('the host root redirects to the page, keeping the query; other paths outside /app and /api stay 404', { timeout: 10_000 }, async t => {
   const { config } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
@@ -1531,7 +1501,7 @@ test('a message event names its history row, and a user message the page\'s send
   await api.command(id, { type: 'prompt', message: 'hold' }, 'send-prompt-1');
   const prompt = (await stream.until('message_end')).message as Record<string, unknown>;
   assert.equal(prompt.requestId, 'send-prompt-1');
-  // A steer is matched by its text: the runtime takes in an earlier one, or none, before it.
+  // The runtime takes in an earlier steer, or none, before it.
   await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' }, 'send-steer-1');
   const { onEvent } = calls.starts[0];
   onEvent({ type: 'message_end', message: { role: 'user', content: '别处来的消息' } });
@@ -1545,7 +1515,6 @@ test('a message event names its history row, and a user message the page\'s send
   assert.equal(reply.requestId, undefined);
   onEvent({ type: 'agent_settled' });
   await stream.until('agent_settled');
-  // Read back: the same rows, under the IDs the live events named; the sends' IDs stay with their messages.
   const history = await api.history(id);
   const rows = history.messages.map(message => [message.entryId, message.role, message.text, message.requestId]);
   assert.deepEqual(rows, [[prompt.entryId, 'user', 'hold', 'send-prompt-1'], [other.entryId, 'user', '别处来的消息', undefined],
@@ -1681,7 +1650,6 @@ test('a refusal before any route says a write request wrote nothing, like the da
   config.origin = new URL(maintenanceOrigin);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
   const refused = { ok: false, outcome: 'refused' };
-  // prep, override, file create, team and workspace writes: each refused before its route runs.
   const writes: [string, string, unknown][] = [
     ['POST', '/api/polyforge/prep', { wi: 'wi_x', profile: 'default', action: 'confirm' }],
     ['POST', '/api/polyforge/override', { wi: 'wi_x', profile: 'default', step: 'build' }],
@@ -1712,7 +1680,6 @@ test('a refusal before any route says a write request wrote nothing, like the da
     assert.deepEqual(await held.json(), { error: '主机正在维护，请稍后再试。', accepted: false, ...refused }, path);
   }
   await expectMaintenance(await maintenance(raw, cookie, 'leave'), false);
-  // A read refused before its route stays a plain error: there is no write outcome to report.
   const read = await raw('/api/polyforge/cards', { headers: { origin: maintenanceOrigin } });
   assert.equal(read.status, 401);
   assert.deepEqual(await read.json(), { error: '主机登录已失效，请重新登录。', accepted: false });
@@ -1766,7 +1733,6 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   assert.equal(result.cell.id, intent.id);
   assert.equal(result.cell.heartbeat, 'ok');
 
-  // Rotation also needs the explicit Origin; the token is never part of the response.
   const rotation = { kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' };
   const rotate = (headers: Record<string, string>) => raw('/api/settings/config', {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(rotation),
@@ -1782,12 +1748,10 @@ test('Cell creation, token rotation and removal require an operator cookie, trus
   assert.deepEqual(JSON.parse(rotatedBody), { kind: 'cell-rotate-key', id: 'default', status: 'unchanged', detail: '' });
   assert.equal(await readFile(join(workspace, 'rotate-stdin.log'), 'utf8'), 'fixture-rotated-key\n');
   assert.deepEqual(pfStation.seen.slice(-2).map(line => line.replace(/ \{.*/, '')), ['|POST /profiles/default/verify-key', '|POST /profiles']);
-  // Rotation is not gated by a pf capability list: the settings read reports none.
   const after = await jsonOf(await raw('/api/settings', { headers: { cookie } }));
   assert.equal(after.version, JSON.parse(versionJSON()).version);
   assert.equal('capabilities' in after, false);
 
-  // Removing a Cell deletes its file: the same explicit Origin.
   const remove = (id: string, headers: Record<string, string>) => raw('/api/settings/config', {
     method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ kind: 'cell-remove', id }),
   });
@@ -1853,7 +1817,6 @@ test('a background sub-agent known only after its call\'s receipt is saved with 
   const card = async () => (await api.history(id)).tools.findLast(tool => tool.key && tool.name === 'Agent');
   assert.equal((await card())?.agent?.agentId, 'agent-lane');
   assert.equal((await card())?.args?.description, 'R2 lane FUSESSION');
-  // It ends after its turn: the card the history keeps says so.
   emit(agent('completed'));
   await eventually(async () => (await card())?.agent?.status, status => status === 'completed');
   await live.close();
@@ -1900,7 +1863,6 @@ test('a steer the runtime refuses before writing is a typed 409 the page reads a
     error: 'Claude started this turn by itself; it takes no message until it ends.', accepted: false, reason: 'claude-self-started' });
   await assert.rejects(api.command(id, { type: 'prompt', message: 'self-started', streamingBehavior: 'steer' }),
     (error: unknown) => error instanceof WriteRefused && error.message === '这一轮由 Claude 自行发起，暂不能插话；这一轮结束后自动发送。');
-  // The turn runs on, and a steer the runtime takes is accepted as before.
   assert.deepEqual(await api.status(id), { running: true, awaiting: false });
   await api.command(id, { type: 'prompt', message: '顺便看下日志', streamingBehavior: 'steer' });
   assert.deepEqual(calls.delivered, ['self-started', 'self-started', '顺便看下日志']);
@@ -1916,7 +1878,6 @@ test('a steer the host cannot deliver now names why, and the page reads it as on
   const { id } = await api.create('claude', workspace);
   const live = await watch(api, id);
   assert.equal((await live.next()).type, 'connected');
-  // The turn has just ended: nothing runs to take it in.
   await api.command(id, { type: 'prompt', message: '你好' });
   await eventually(() => api.status(id), lease => !lease.running);
   const ended = await postAgent(raw, id, cookie, { type: 'prompt', message: '晚到的插话', streamingBehavior: 'steer' });
@@ -1924,7 +1885,6 @@ test('a steer the host cannot deliver now names why, and the page reads it as on
   assert.deepEqual(await jsonOf(ended), { error: 'The session cannot accept a message during this turn.', accepted: false, reason: 'turn-ended' });
   await assert.rejects(api.command(id, { type: 'prompt', message: '晚到的插话', streamingBehavior: 'steer' }),
     (error: unknown) => error instanceof TurnRefused && error.message === '这一轮刚结束；接着作为下一条消息自动发送。');
-  // The turn waits for an answer: a steer waits for the turn.
   await api.command(id, { type: 'prompt', message: 'ask' });
   await eventually(() => api.status(id), lease => lease.awaiting);
   const busy = await postAgent(raw, id, cookie, { type: 'prompt', message: '等回答时插话', streamingBehavior: 'steer' });
@@ -2204,7 +2164,6 @@ test('a start the service itself refuses keeps its status and reason: a saved Ef
   assert.equal((await save('model', 'fixture-model')).status, 200);
   assert.equal((await save('effort', 'high')).status, 200);
   const { id } = await api.create('claude', workspace);
-  // The model's catalog has dropped the saved Effort.
   efforts = ['low'];
   const response = await resume(raw, id, cookie);
   assert.equal(response.status, 409);
@@ -2217,7 +2176,6 @@ test('a start the service itself refuses keeps its status and reason: a saved Ef
   assert.equal(claude.calls.starts.length, 0);
 });
 
-/** A HOME of its own for a test, so the station reads ~/.claude and ~/.pi there. */
 function testHome(t: TestContext, root: string): string {
   const home = join(root, 'home');
   const previous = process.env.HOME;
@@ -2242,7 +2200,7 @@ test('deleting an idle session with a live runtime waits for the runtime to exit
     const runtime = await start(input);
     return { ...runtime, close() {
       look('close');
-      // Claude flushes its transcript on the way out (claude.ts close): the exit comes a moment later.
+      // Claude flushes its transcript on the way out, so the exit comes a moment later.
       setTimeout(() => { look('exit'); input.onExit(); }, 50);
     } };
   };
@@ -2259,7 +2217,6 @@ test('deleting an idle session with a live runtime waits for the runtime to exit
   await api.command(id, { type: 'prompt', message: '你好' });
   await events.until('agent_settled');
   await events.close();
-  // The turn ended; the runtime is idle and alive.
   assert.equal((await api.status(id)).running, false);
   await api.deleteSessionWithHistory(id);
   assert.deepEqual(seen, ['close: transcript true, session true', 'exit: transcript true, session true']);
@@ -2289,7 +2246,6 @@ test('deleting a Pi session removes its background commands\' logs and sub-agent
   await api.deleteSessionWithHistory(id);
   assert.equal(existsSync(join(data, 'bg-tasks', id)), false);
   assert.equal(existsSync(join(data, 'subagents', id)), false);
-  // Another session's work stays.
   assert.equal(existsSync(join(data, 'bg-tasks', kept.id, 'task-1', 'log')), true);
   assert.equal(existsSync(join(data, 'subagents', kept.id, 'agent-1', 'agent.json')), true);
 });
@@ -2370,7 +2326,6 @@ test('configuration requires a password and an HTTP or HTTPS origin on any host 
   const result = readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141' });
   assert.equal(result.host, '127.0.0.1');
   assert.equal(result.port, 30141);
-  // A remote workstation may be reached over plain HTTP by any name, also from a listener on every address.
   const remote = readConfig({ ...env, PF_STATION_ORIGIN: 'http://office.example.test:30141', PF_STATION_HOST: '0.0.0.0' });
   assert.equal(remote.origin.origin, 'http://office.example.test:30141');
   assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: 'http://192.168.1.20:8080/' }).origin.host, '192.168.1.20:8080');
@@ -2387,7 +2342,7 @@ test('over plain HTTP the login cookie has no Secure flag, and Host and Origin a
   assert.equal((await login(raw, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' })).status, 403);
   const res = await login(raw, browser);
   assert.equal(res.status, 200);
-  // A browser at an origin with an explicit port gets its port's cookie too (several hosts at one address).
+  // Several hosts may share one address, so the port's cookie comes too.
   const [setCookie, portCookie] = res.headers.getSetCookie();
   assert.match(setCookie, /^pi_web_session=[^;]+; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
   assert.equal(portCookie, setCookie.replace(/^pi_web_session=/, 'pi_web_session_30141='));
@@ -2413,7 +2368,6 @@ test('sessions carry their registered workspace and the general flag; new sessio
   await assert.rejects(api.create('pi', unregistered), /403/);
   await assert.rejects(api.create('pi', join(root, 'outside')), /403/);
   await assert.rejects(api.create('pi', join(workspace, 'missing')), /403/);
-  // A session that predates a registry change keeps its cwd and lands in the unregistered group.
   const earlier = new SessionStore(state).create('pi', unregistered);
   const restarted = await serve(t, config, fakeAdapter().adapter);
   const list = await jsonOf(await restarted.raw('/api/sessions', { headers: { cookie } }));
@@ -2436,7 +2390,7 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   };
   const listed = async () => (await api.list()).sessions.map(row => row.id);
 
-  // A watch does not make a session used; the service ends the watch's channel with the session.
+  // A watch does not make a session used.
   const unused = await api.create('pi', workspace);
   const page = await pageStream(raw, cookie);
   t.after(() => page.close());
@@ -2467,7 +2421,6 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   await api.command(running.id, { type: 'abort' });
   await runningEvents.until('agent_settled');
 
-  // A query is refused; maintenance refuses it before the route like any write.
   const idle = await api.create('claude', workspace);
   await refused(await remove(idle.id, '?force=1'), 400, '删除会话不接受查询参数。');
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
@@ -2477,7 +2430,6 @@ test('an unused session is deleted with its directory and stream; a used, runnin
   await events.close();
   await runningEvents.close();
 
-  // A restarted station loads the sessions that stayed and none that left.
   await close();
   const restarted = await serve(t, config, fakeAdapter().adapter);
   await restarted.api.authenticate(authorization);
@@ -2496,7 +2448,7 @@ test('a start removes the trash and staging directories a crash left behind and 
   const gone = store.create('pi', workspace);
   await mkdir(join(sessions, '.removed-abc123'));
   await rename(join(sessions, gone.id), join(sessions, '.removed-abc123', gone.id));
-  // A fork crashed between stage() and publish(): its staging directory holds a half-copied runtime.
+  // A fork crashed between stage() and publish().
   const forked = store.stage('pi', workspace);
   await writeFile(join(forked.stateDir, 'transcript'), 'half a copy');
   const staged = basename(dirname(forked.stateDir));
@@ -2506,7 +2458,6 @@ test('a start removes the trash and staging directories a crash left behind and 
     await mkdir(join(sessions, name));
   }
   for (const name of ['.keep', '.removed-file01', '.new-file01']) await writeFile(join(sessions, name), '');
-  // A link with a trash or staging name is not followed out of the sessions directory.
   await mkdir(join(root, 'outside'));
   await writeFile(join(root, 'outside', 'kept.txt'), 'kept');
   await symlink(join(root, 'outside'), join(sessions, '.removed-link01'));
@@ -2518,7 +2469,6 @@ test('a start removes the trash and staging directories a crash left behind and 
     finally { write.mock.restore(); }
   };
 
-  // A directory that cannot be removed neither stops the start nor drops out of the count.
   const stuck = [join(sessions, '.removed-stuck1'), join(sessions, '.new-stuck1')];
   const rmSync = fsSync.rmSync;
   const intercept = t.mock.method(fsSync, 'rmSync', (path: fsSync.PathLike, options?: fsSync.RmOptions) => {
@@ -2541,7 +2491,6 @@ test('a start removes the trash and staging directories a crash left behind and 
   assert.deepEqual((await readdir(sessions)).sort(), [...untouched, '.new-stuck1', '.removed-stuck1'].sort());
   assert.equal(await readFile(join(root, 'outside', 'kept.txt'), 'utf8'), 'kept');
 
-  // The next start removes what the last one could not; a start without leftovers writes nothing.
   assert.deepEqual(start().lines, ['Removed 1 of 1 leftover session trash directories.\n',
     'Removed 1 of 1 leftover session staging directories.\n']);
   assert.deepEqual(start().lines, []);
@@ -2562,7 +2511,7 @@ test('a Harness switch before the first message deletes the unused session, even
   t.after(() => page.close());
   const shell = await page.post('shell', { channel: 'terminal', type: 'open', session: id, cols: 80, rows: 24 });
   assert.equal(shell.status, 200);
-  // The switch: the page starts the session again with the other Harness and deletes the unused one.
+  // As the page switches the Harness: it starts the session again and deletes the unused one.
   const { id: switched } = await api.create('claude', workspace);
   const removed = await raw(`/api/sessions/${id}`, { method: 'DELETE', headers: { cookie } });
   assert.equal(removed.status, 200);
@@ -2570,7 +2519,6 @@ test('a Harness switch before the first message deletes the unused session, even
   const { sessions } = await (await raw('/api/sessions', { headers: { cookie } })).json() as { sessions: { id: string }[] };
   const listed = sessions.map(session => session.id);
   assert.ok(listed.includes(switched) && !listed.includes(id), JSON.stringify(listed));
-  // The terminal neither ended nor stopped answering: it still runs in the session's directory.
   assert.equal((await page.post('shell', { channel: 'terminal', type: 'input', data: "printf 'STILL_%s\\n' RUNNING; pwd\r" })).status, 200);
   let output = '';
   while (!output.replace(/\x1b\[\?2004[hl]/g, '').includes(`STILL_RUNNING\r\n${workspace}\r\n`)) {
@@ -2595,7 +2543,6 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
   assert.match(index.unavailable, /DAEMON-410: the station engine is not running/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
-  // Registering is refused in maintenance and registers nothing; the index is a read and still answers.
   await mkdir(join(workspace, 'next'));
   const register = await raw('/api/workspaces/register', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ path: join(workspace, 'next') }) });
@@ -2642,7 +2589,6 @@ test('login cookies survive a restart in a 0600 file without the cookie or passw
   const third = await serve(t, { ...config, password: 'a different password' }, fakeAdapter().adapter);
   assert.equal((await third.raw('/api/sessions', { headers: { cookie } })).status, 401);
   await third.close();
-  // The revocation sticks even if the old password comes back.
   const fourth = await serve(t, config, fakeAdapter().adapter);
   assert.equal((await fourth.raw('/api/sessions', { headers: { cookie } })).status, 401);
 });
@@ -2653,7 +2599,6 @@ test('the station links the Bundle skill for the harness sessions at start, and 
   const skill = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills', 'polyforge');
   await mkdir(skill, { recursive: true });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\n---\n');
-  // The operator keeps an own Claude skill directory; Pi has none yet.
   await mkdir(join(home, '.claude', 'skills', 'polyforge'), { recursive: true });
   const previousHome = process.env.HOME;
   process.env.HOME = home;
@@ -2690,7 +2635,6 @@ test('session rows report their last activity as modified: the later of the hist
     return new Map<string, { modified: number; createdAt: number }>(body.sessions.map((row: { id: string }) => [row.id, row]));
   };
   assert.equal((await list()).get(active)?.modified, earlier);
-  // A history append after the last metadata write is the session's latest activity.
   await fs.appendFile(file(active, 'history.jsonl'), '{"id":"later","message":{"role":"user","content":[{"type":"text","text":"later"}]}}\n');
   await fs.utimes(file(active, 'history.jsonl'), at(earlier + 60_000), at(earlier + 60_000));
   let rows = await list();
@@ -2698,7 +2642,6 @@ test('session rows report their last activity as modified: the later of the hist
   assert.equal(rows.get(quiet)?.modified, earlier);
   await fs.utimes(file(active, 'meta.json'), at(earlier + 120_000), at(earlier + 120_000));
   assert.equal((await list()).get(active)?.modified, earlier + 120_000);
-  // With neither file readable the row falls back to the creation time.
   await rm(file(quiet, 'meta.json'));
   rows = await list();
   assert.equal(rows.get(quiet)?.modified, rows.get(quiet)?.createdAt);
@@ -2706,14 +2649,14 @@ test('session rows report their last activity as modified: the later of the hist
 
 test('the sidebar renames, archives and restores a session, records what was seen, and deletes one with its native file, a running one stopped first', { timeout: 10_000 }, async t => {
   const { config, root, state, workspace } = await setup(t);
-  // Claude Code's transcripts sit under the station HOME's ~/.claude; the station reads HOME when it starts.
+  // The station reads HOME when it starts.
   const oldHome = process.env.HOME;
   process.env.HOME = join(root, 'home');
   t.after(() => {
     if (oldHome === undefined) delete process.env.HOME;
     else process.env.HOME = oldHome;
   });
-  // Its runtimes report their exit when closed, as the native ones do: a delete waits for that.
+  // A delete waits for the runtime's exit.
   const adapter = fakeAdapter({ exitOnClose: true });
   const first = await serve(t, config, adapter.adapter);
   const { api, raw } = first;
@@ -2734,16 +2677,14 @@ test('the sidebar renames, archives and restores a session, records what was see
   await events.until('connected');
   await api.command(used.id, { type: 'prompt', message: '你好' });
   await events.until('agent_settled');
-  // The latest message time is the history's last write; nothing seen yet reads as seen up to the first listing.
   const earlier = Date.parse('2026-11-02T03:04:05.000Z');
   await fs.utimes(file(used.id, 'history.jsonl'), new Date(earlier), new Date(earlier));
   let row = (await rows()).get(used.id)!;
   assert.deepEqual([row.name, row.archived, row.lastMessageAt, row.seenAt], ['你好', false, earlier, earlier]);
-  // Its prompt and the reply; the first count runs behind the answers.
+  // The first count runs behind the answers.
   for (const until = Date.now() + 5_000; row.messageCount === undefined && Date.now() < until;) row = (await rows()).get(used.id)!;
   assert.equal(row.messageCount, 2);
 
-  // 重命名: trimmed; a metadata write leaves the latest message time alone; '' names it by its first message again.
   assert.equal(await api.updateSession(used.id, { name: '  发布检查  ' }), '发布检查');
   row = (await rows()).get(used.id)!;
   assert.deepEqual([row.name, row.lastMessageAt], ['发布检查', earlier]);
@@ -2756,7 +2697,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   await assert.rejects(api.updateSession(used.id, { archived: 'yes' as unknown as boolean }),
     (error: Error) => error instanceof WriteRefused && error.message === '归档状态无效。');
 
-  // 已读: only forward, never past now; the list then reports it.
   const before = Date.now();
   assert.equal(await api.updateSession(used.id, { seenAt: earlier + 1_000 }), '发布检查');
   assert.equal(JSON.parse(await readFile(file(used.id, 'meta.json'), 'utf8')).seenAt, earlier + 1_000);
@@ -2767,13 +2707,12 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.ok(seen >= before && seen <= Date.now(), `seenAt ${seen} is not clamped to now`);
   await refused(await patch(used.id, { seenAt: -1 }), 400, '已读位置无效。');
 
-  // 公开给队友 is off until the owner turns it on.
   assert.equal((await rows()).get(used.id)!.public, undefined);
   await refused(await patch(used.id, { public: 'yes' }), 400, '公开状态无效。');
   assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
   assert.equal((await rows()).get(used.id)!.public, true);
 
-  // 归档 and restore; a running session is archived, and deleted (pi-web's delete), after it is stopped; renamed while it runs.
+  // A running session is archived or deleted after it is stopped, but renamed while it runs.
   await api.updateSession(used.id, { archived: true });
   assert.equal((await rows()).get(used.id)!.archived, true);
   assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.archived, true);
@@ -2791,7 +2730,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await api.status(running.id)).running, true);
   const starts = adapter.calls.starts.length;
   await api.deleteSessionWithHistory(running.id);
-  // The turn ended as stopped (its watch heard so), its runtime exited, and the session went.
   const stopped = await runningEvents.until('prompt_error');
   assert.equal(stopped.errorMessage, '会话已删除，本轮已停止。');
   assert.equal(adapter.calls.closes, 3);
@@ -2801,7 +2739,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   await runningEvents.close();
   await events.close();
 
-  // The name, the archive mark and the seen time survive a restart; a fresh start's baseline is only for unseen ones.
   await first.close();
   const restarted = await serve(t, config, fakeAdapter().adapter);
   await restarted.api.authenticate(authorization);
@@ -2813,7 +2750,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   await restarted.api.updateSession(used.id, { name: '' });
   assert.equal((await rows(restarted.raw)).get(used.id)!.name, '你好');
 
-  // Deleting for good: the session directory with Pi's own JSONL in its runtime directory, and Claude Code's transcript.
   const removeAt = (id: string, query = '', method = 'POST') => restarted.raw(`/api/sessions/${id}/delete${query}`, { method, headers: { cookie } });
   await writeFile(join(state, 'sessions', used.id, 'runtime', 'native.jsonl'), '{}\n');
   await refused(await removeAt(used.id, '?force=1'), 400, '删除会话不接受查询参数。');
@@ -2829,7 +2765,6 @@ test('the sidebar renames, archives and restores a session, records what was see
   await restarted.api.deleteSessionWithHistory(claude.id);
   assert.deepEqual(await readdir(project), ['other.jsonl']);
   assert.equal((await rows(restarted.raw)).has(claude.id), false);
-  // The workspace's files stay.
   assert.ok(existsSync(workspace));
 });
 
@@ -2900,7 +2835,6 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   await first.api.command(used.id, { type: 'prompt', message: '你好' });
   await events.until('agent_settled');
   await first.close();
-  // The owner disabled project and deregistered gone; its folder stays.
   await forgetFolder(state, workspace, gone);
   const file = configFile(config.pfCalls!.configPath);
   await file.update({ workspace: project }, { disabled: true }, file.read({ workspace: project }));
@@ -2910,18 +2844,15 @@ test('a disabled workspace takes no new session; a deregistered workspace\'s ses
   const list = await jsonOf(await raw('/api/sessions', { headers: { cookie } }));
   const row = list.sessions.find((item: { id: string }) => item.id === used.id);
   assert.deepEqual([row.workspace, row.general, row.deletedWorkspace], [null, false, 'gone']);
-  // Its history still reads; a prompt is refused and changes nothing.
   assert.equal((await raw(`/api/sessions/${used.id}`, { headers: { cookie } })).status, 200);
   const prompt = await raw(`/api/agent/${used.id}`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'prompt', message: '继续' }) });
   assert.equal(prompt.status, 409);
   assert.deepEqual(await prompt.json(), { error: '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
-  // A disabled workspace refuses a new session until it is enabled again.
   const created = await raw('/api/agent/new', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd: project }) });
   assert.equal(created.status, 409);
   assert.deepEqual(await created.json(), { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' });
-  // The read-only session goes, messages and all, through the one delete; the unused-only DELETE keeps it.
   await assert.rejects(api.deleteSession(used.id), (error: Error) => error instanceof WriteRefused && error.message === '会话已有消息，不能删除。');
   assert.equal(existsSync(join(state, 'sessions', used.id)), true);
   await api.deleteSessionWithHistory(used.id);
@@ -2934,7 +2865,6 @@ test('archiving stops what the session runs, its timers too; restoring starts no
   const { api, raw } = await serve(t, config, adapter);
   await api.authenticate(authorization);
   const archived = async (id: string) => (await api.list()).sessions.find(row => row.id === id)?.archived;
-  // A session without a runtime has nothing to stop.
   const idle = await api.create('claude', workspace);
   await api.updateSession(idle.id, { archived: true });
   assert.deepEqual([await archived(idle.id), calls.closes], [true, 0]);
@@ -3020,7 +2950,6 @@ test('history images: a session serves its own images by name to a logged-in pag
     await api.command(id, { type: 'prompt', message: 'hold', images: [picture] });
     const sent = await events.until('message_end');
     const [input] = pi.calls.starts;
-    // The live message carries the reference, never the bytes.
     assert.ok(!JSON.stringify(sent).includes(picture.data));
     const reference = input.saveImage!(shot);
     input.onEvent({ type: 'tool_execution_start', toolCallId: 'read-1', toolName: 'read', args: { path: 'shot.png' } });
@@ -3032,7 +2961,6 @@ test('history images: a session serves its own images by name to a logged-in pag
     await events.until('agent_settled');
   } finally { await events.close(); }
   const stored = { sha256: sha(shot), mimeType: 'image/png', size: bytes(shot).length, width: 2, height: 1 };
-  // Only the kept references and the reasons travel; a marker or a malformed one is dropped.
   assert.deepEqual(toolEnd.images, [{ type: 'image', ...stored }, { type: 'image', omitted: 'too-large' }]);
   const history = await api.history(id);
   assert.deepEqual(history.messages[0].images, [{ sha256: sha(picture), mimeType: 'image/png', size: bytes(picture).length, width: 1, height: 1 }]);
@@ -3056,12 +2984,10 @@ test('history images: a session serves its own images by name to a logged-in pag
   const unchanged = await raw(url, { headers: { cookie, 'if-none-match': `"${sha(shot)}"` } });
   assert.equal(unchanged.status, 304);
   assert.equal(unchanged.headers.get('etag'), `"${sha(shot)}"`);
-  // A page's <img> asks same-origin; another site's never reaches the file.
   assert.equal((await raw(url, { headers: { cookie, 'sec-fetch-site': 'same-origin' } })).status, 200);
   assert.equal((await raw(url, { headers: { cookie, 'sec-fetch-site': 'cross-site' } })).status, 403);
   assert.equal((await raw(url)).status, 401);
   assert.equal((await raw(url, { method: 'POST', headers: { cookie } })).status, 405);
-  // Only this session's own: another session, or an unknown one, has none of it.
   assert.equal((await raw(`/api/sessions/${other.id}/images/${sha(shot)}.png`, { headers: { cookie } })).status, 404);
   assert.equal((await raw(`/api/sessions/00000000-0000-4000-8000-000000000000/images/${sha(shot)}.png`, { headers: { cookie } })).status, 404);
   assert.equal((await raw(`/api/sessions/${id}/images/${sha(shot)}.jpg`, { headers: { cookie } })).status, 404);
@@ -3070,7 +2996,6 @@ test('history images: a session serves its own images by name to a logged-in pag
     `..%2F..%2F${other.id}%2Fimages%2F${sha(shot)}.png`, 'meta.json', '']) {
     assert.equal((await raw(`/api/sessions/${id}/images/${name}`, { headers: { cookie } })).status, 400, name);
   }
-  // A link planted in the directory is not followed.
   const planted = 'f'.repeat(64);
   await symlink(join(state, 'sessions', id, 'meta.json'), join(state, 'sessions', id, 'images', `${planted}.png`));
   assert.equal((await raw(`/api/sessions/${id}/images/${planted}.png`, { headers: { cookie } })).status, 404);

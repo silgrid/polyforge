@@ -169,7 +169,6 @@ test('a Pi session names a managed connection\'s models by the connection, not b
   managed = { id: 'team-chat', provider: connection.id, name: 'Team Chat' };
   const { catalog } = await station.options(await station.create('pi'), true);
   assert.deepEqual(catalog.models.find((row: { provider?: string }) => row.provider === connection.id), { ...managed, providerName: '团队网关' });
-  // Pi's own providers read as they are.
   assert.equal(catalog.models.find((row: { provider?: string }) => row.provider === 'fixture').providerName, undefined);
   assert.doesNotMatch(JSON.stringify(catalog), /fixture-managed-key/);
 });

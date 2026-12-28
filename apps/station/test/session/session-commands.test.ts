@@ -104,12 +104,11 @@ test('a Pi session answers get_commands from its own Pi, started for it; a messa
   const { serve } = await fixture(t);
   const station = await serve();
   const id = await station.create('pi');
-  // The page asks as 「/」 is typed and the message may follow before Pi is up: neither is refused as busy.
+  // The message may follow before Pi is up: neither is refused as busy.
   const [listed, sent] = await Promise.all([station.command(id, 'get_commands'), station.command(id, 'prompt', { message: '/skill:polyforge 列出工单' })]);
   assert.deepEqual([listed.status, listed.value], [200, { commands: piCommands }]);
   assert.deepEqual([sent.status, sent.value], [200, { success: true }]);
   await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
-  // While a turn runs the list is still read.
   assert.equal((await station.command(id, 'prompt', { message: 'browser-queue' })).status, 200);
   assert.deepEqual((await station.command(id, 'get_commands')).value, { commands: piCommands });
   assert.equal((await station.command(id, 'abort')).status, 200);
@@ -122,7 +121,8 @@ test('a Claude session answers get_commands without starting it, then by the nam
   const id = await station.create('claude');
   const before = await station.command(id, 'get_commands');
   assert.equal(before.status, 200);
-  // Never compact (the page's own), clear (the exclusion table); doctor until an init frame says only a terminal runs it.
+  // Never compact (the page's own) or clear (the exclusion table); doctor until an init frame says only a terminal runs
+  // it.
   assert.deepEqual(before.value.commands.map((row: { name: string }) => row.name), ['review', 'deep-research', 'retired', 'doctor']);
   // Only the standalone initialize ran: no session process wrote the fixture's log.
   await assert.rejects(readFile(log, 'utf8'), { code: 'ENOENT' });
@@ -150,7 +150,6 @@ test('every authorization point lists the Harness\'s commands natively without s
     },
   });
   const station = await serve({ pi: adapter(), claude: adapter() });
-  // Claude's and Pi's 按需确认 and 防误操作 (Pi's under the access policy extension) run natively and list their commands.
   for (const [harness, access] of [['claude', presets.ask], ['claude', presets.guard], ['pi', presets.ask], ['pi', presets.guard]] as const) {
     const id = await station.create(harness);
     const set = await station.post(`/api/sessions/${id}/permissions`, { access });
@@ -159,14 +158,12 @@ test('every authorization point lists the Harness\'s commands natively without s
     assert.equal(status, 200);
     assert.deepEqual(value, { commands: [{ name: 'review', source: 'command' }] }, `${harness} ${JSON.stringify(access)}`);
   }
-  // Each was asked without a runtime started for the question.
   assert.equal(listed, 4);
   assert.equal(starts.length, 0);
 });
 
 test('a steer during a Pi compaction is refused with its reason, and a stop ends the compaction', { timeout: 15_000 }, async t => {
   const { serve, log } = await fixture(t);
-  // The fixture Pi logs the compaction it took in.
   const compactions = `${log}.pi`;
   const previous = process.env.PF_STATION_PI_FIXTURE_ARGS;
   process.env.PF_STATION_PI_FIXTURE_ARGS = compactions;
@@ -214,7 +211,6 @@ test('从此处编辑 of an idle Claude session goes, just after a turn and afte
     assert.equal((await station.command(id, 'prompt', { message })).status, 200);
     await idle();
   }
-  // Just after a turn ended, idle again, after the palette read the commands.
   for (const [message, before] of [['刚结束时编辑', async () => {}], ['空闲时编辑', idle],
     ['读过命令后编辑', async () => assert.equal((await station.command(id, 'get_commands')).status, 200)]] as const) {
     await before();

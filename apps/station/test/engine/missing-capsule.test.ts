@@ -192,7 +192,7 @@ test('a directory an earlier engine left for the same ticket is untouched by a s
   assert.deepEqual(scene(), before);
 });
 
-/** A ticket claimed here while a letter to its butler came in; unless it `opens`, the clone fails, so the claim stays and no run opens. */
+/** Unless it `opens`, the clone fails, so the claim stays and no run opens. */
 async function claimedWithLetter(t: TestContext, opens = false) {
   const host = await fixture(t), wi = 'wi_first', station = await host.start();
   host.aihub.claimed = async () => {

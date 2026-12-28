@@ -1,5 +1,4 @@
 // carries: apps/station/src/production.ts apps/station/src/station.ts apps/station/src/headless.ts packages/session/src/host.ts packages/session/src/agy-account.ts packages/session/src/adapters/acp.ts
-// One conversation over two Antigravity accounts, on the host's own code: with its pages and without.
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -17,7 +16,7 @@ import { agyStation, setEnv } from './claude-station.ts';
 const T = { timeout: 60_000 };
 const [asDefault, asB] = ['login of default', 'login of B'];
 
-/** One conversation, made on the default account and resumed for each switch; every message came once, on the account in use. */
+/** Made on the default account and resumed for each switch; every message came once, on the account in use. */
 function assertOneConversation(h: Pick<ReturnType<typeof agyAccounts>, 'rows' | 'prompts'>) {
   const made = h.rows().filter(row => row.event === 'new');
   assert.equal(made.length, 1);
@@ -43,7 +42,6 @@ test('the page\'s conversation goes on under A, B and A again: one id, each mess
     ['notice', '已改用「默认账号」'], ['user', 'three'], ['assistant', `${asDefault}: three`]]);
 });
 
-/** The same conversation, said to the host's sessions themselves. */
 async function talk(t: TestContext, h: ReturnType<typeof agyAccounts>, sessions: Sessions) {
   later(t, () => Promise.all([...sessions.hosts.keys()].map(id => sessions.close(id))));
   const b = await h.add('B');

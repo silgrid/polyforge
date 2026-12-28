@@ -57,10 +57,8 @@ test('client state requires login, merges by key, and survives a service restart
 
   const layout = { tree: { kind: 'pane', id: 0, tabs: ['a', 'b'], active: 'b' }, selected: 0, nextId: 1 };
   assert.deepEqual(await first.patch({ theme: 'dark', paneLayout: layout }), { status: 200, body: { state: { theme: 'dark', paneLayout: layout } } });
-  // Another window changes other keys; the keys it does not send stay as saved.
   assert.deepEqual((await first.patch({ chatFontSize: '18', theme: 'light' })).body.state, { theme: 'light', paneLayout: layout, chatFontSize: '18' });
   assert.deepEqual((await first.patch({ theme: null, compact: true })).body.state, { paneLayout: layout, chatFontSize: '18', compact: true });
-  // Windows writing at the same time each keep their own keys; the last write of one key wins.
   const writes = await Promise.all(Array.from({ length: 24 }, (_, index) => first.patch({ [`window${index % 12}`]: index })));
   assert.ok(writes.every(reply => reply.status === 200));
   const saved = (await first.send(path)).body.state;
@@ -140,7 +138,6 @@ test('a damaged file is read entry by entry and moved aside, not overwritten, by
   assert.equal(await readFile(join(dirs.state, unreadable), 'utf8'), '{"theme":"dark",');
   assert.deepEqual(JSON.parse(await readFile(dirs.file, 'utf8')), { compact: true });
 
-  // Valid entries survive; the invalid ones stay only in the moved-aside copy.
   const partly = JSON.stringify({ theme: 'dark', 'bad key': 1, chatFontSize: '18', layout: deep(17) });
   await writeFile(dirs.file, partly);
   assert.deepEqual((await app.send(path)).body.state, { theme: 'dark', chatFontSize: '18' });
@@ -155,7 +152,6 @@ test('a damaged file is read entry by entry and moved aside, not overwritten, by
   assert.equal((await app.patch({ theme: 'light' })).status, 200);
   assert.equal((await damaged()).length, 3);
 
-  // Something that is not a regular file is left alone and reported.
   await rm(dirs.file);
   await mkdir(dirs.file);
   assert.equal((await app.send(path)).status, 503);
@@ -186,7 +182,6 @@ test('a failed write leaves the previous file whole and no temporary file behind
     intercept.mock.restore();
     syncBuiltinESMExports();
   }
-  // The new content was written to a separate file in the state directory, never into the target.
   assert.equal(targets.length, 1);
   assert.match(targets[0], /\/\.client-state\.json\.\d+\.tmp$/);
   assert.equal(await readFile(dirs.file, 'utf8'), before);
