@@ -75,7 +75,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
 
 test('in the Mac app the toolbar and brand rows stop moving the window while the popover is open, so a click there reaches the page', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, { polyforgeClient: {
-    windowChrome: { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false, onFullScreenChange: () => () => undefined },
+    windowChrome: { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false, onFullScreenChange: () => () => undefined, glassRail: () => undefined },
     setThemeSource: () => undefined, state: async () => ({}), check: async () => ({}), install: async () => ({}), onChange: () => () => undefined,
   } }));
   await signIn(page);

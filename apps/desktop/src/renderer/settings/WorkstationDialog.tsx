@@ -102,10 +102,7 @@ export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, init
 
   async function hostCall<T>(call: (attempt: string) => Promise<T>): Promise<T> {
     const attempt = newAttemptId();
-    const abandonIt = () => {
-      const abort = hosts.bridge.abort;
-      if (typeof abort === 'function') void abort(attempt).catch(() => {});
-    };
+    const abandonIt = () => { void hosts.bridge.abort(attempt).catch(() => {}); };
     abandon.current.add(abandonIt);
     try { return await call(attempt); } finally { abandon.current.delete(abandonIt); }
   }

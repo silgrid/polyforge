@@ -57,9 +57,10 @@ export function pageStub({ manage, checkNotFound = false }: { manage: Record<str
         return { ok: true, session: 'host-session', hostKey, keyAdded: false };
       },
       close: async (id: string) => { calls.push(id); },
+      onCheckProgress: () => noop,
     },
     nativeRemote: {
-      available: async () => true,
+      available: async () => true, onCheckProgress: () => noop,
       check: async (_hostId: string, input: { action: string }) => {
         actions.push(input);
         if (input.action === 'status') return checkNotFound ? { ok: false, code: 'not-found', message: '找不到。' } : { ok: true, status: liveStatus };
@@ -371,6 +372,7 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
         identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
         connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
         close: async (id: string) => { calls.push(id); },
+        onCheckProgress: () => noop,
         action: async (_id: string, input: { action: string }) => {
           // Must match the main process's launcher whitelist (remote-install.ts): anything outside it answers
           // not-found.

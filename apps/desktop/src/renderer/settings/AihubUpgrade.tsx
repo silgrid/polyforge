@@ -22,18 +22,6 @@ const copy = AIHUB_UPGRADE_COPY;
 const sshCopy = WORKSTATION_COPY.ssh;
 const phases: readonly AihubUpgradePhase[] = ['connect', 'download', 'check', 'backup', 'switch', 'verify'];
 
-type AihubMembers = 'aihubTargets' | 'saveAihubTarget' | 'forgetAihubTarget' | 'checkAihubUpgrade' | 'startAihubUpgrade' |
-  'aihubUpgradeJob' | 'dismissAihubUpgrade' | 'onAihubUpgrade';
-type AihubBridge = RemoteInstall & Required<Pick<RemoteInstall, AihubMembers>>;
-const members: readonly AihubMembers[] = ['aihubTargets', 'saveAihubTarget', 'forgetAihubTarget', 'checkAihubUpgrade', 'startAihubUpgrade',
-  'aihubUpgradeJob', 'dismissAihubUpgrade', 'onAihubUpgrade'];
-
-/** Undefined outside the Mac app, and in one without the shared AIHub members. */
-export function aihubUpgradeBridge(): AihubBridge | undefined {
-  const remote = remoteInstallBridge();
-  return remote && members.every(name => typeof remote[name] === 'function') ? remote as AihubBridge : undefined;
-}
-
 const hostKeyFailure = (failure?: SshFailure): failure is SshFailure & { hostKey: SshHostKey } =>
   Boolean(failure?.hostKey) && (failure?.code === 'host-unknown' || failure?.code === 'host-changed');
 const login = (target: SshTarget) => `${target.user}@${target.host}${target.port === 22 ? '' : `:${target.port}`}`;
@@ -42,7 +30,7 @@ const atLeast = (version: string, latest: string) => version === latest ||
   Boolean(parseReleasePayloadVersion(version) && parseReleasePayloadVersion(latest)) && compareReleaseVersions(version, latest) >= 0;
 
 /** Read when the page opens, then followed through onAihubUpgrade. */
-function useAihubJob(bridge: AihubBridge, aihub: string) {
+function useAihubJob(bridge: RemoteInstall, aihub: string) {
   const [job, setJob] = useState<AihubUpgradeJob | null>(null);
   const [refusal, setRefusal] = useState<SshFailure>();
   useEffect(() => {
@@ -51,7 +39,7 @@ function useAihubJob(bridge: AihubBridge, aihub: string) {
     bridge.aihubUpgradeJob(aihub).then(found => { if (active) setJob(current => current ?? found); }, () => {});
     return () => { active = false; stop(); };
   }, [bridge, aihub]);
-  const start = useCallback(async (input: Parameters<AihubBridge['startAihubUpgrade']>[1]) => {
+  const start = useCallback(async (input: Parameters<RemoteInstall['startAihubUpgrade']>[1]) => {
     setRefusal(undefined);
     const started = await settleRemote(() => bridge.startAihubUpgrade(aihub, input));
     if (!started.ok) return setRefusal(started);
@@ -69,13 +57,13 @@ type AihubJob = ReturnType<typeof useAihubJob>;
 
 /** Only in the Mac app and when the AIHub's key is an admin's (`admin`). */
 export function AihubVersionSection({ server, admin }: { server?: string; admin: boolean }) {
-  const bridge = useMemo(aihubUpgradeBridge, []);
+  const bridge = useMemo(remoteInstallBridge, []);
   const aihub = aihubAddress(server);
   if (!bridge || !admin || !aihub) return null;
   return <AihubVersion bridge={bridge} aihub={aihub} />;
 }
 
-function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string }) {
+function AihubVersion({ bridge, aihub }: { bridge: RemoteInstall; aihub: string }) {
   const [target, setTarget] = useState<SshTarget | null>();
   const [editing, setEditing] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -146,7 +134,7 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
 }
 
 /** The AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */
-function useSshDefaults(bridge: AihubBridge, aihub: string, saved?: SshTarget) {
+function useSshDefaults(bridge: RemoteInstall, aihub: string, saved?: SshTarget) {
   const [values, setValues] = useState<{ form: SshFormValues; prefilled: boolean }>();
   useEffect(() => {
     const host = new URL(aihub).hostname.replace(/^\[|\]$/g, '');
@@ -162,7 +150,7 @@ function useSshDefaults(bridge: AihubBridge, aihub: string, saved?: SshTarget) {
 }
 
 function SshTargetDialog({ bridge, aihub, saved, onSaved, onClose }: {
-  bridge: AihubBridge; aihub: string; saved?: SshTarget; onSaved(target: SshTarget): void; onClose(): void;
+  bridge: RemoteInstall; aihub: string; saved?: SshTarget; onSaved(target: SshTarget): void; onClose(): void;
 }) {
   const defaults = useSshDefaults(bridge, aihub, saved);
   const [edited, setEdited] = useState<SshFormValues>();

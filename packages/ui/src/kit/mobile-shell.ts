@@ -3,25 +3,10 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { PageBridge } from './page-bridge.ts';
 
-export type ShellPlatform = 'android';
-
-/**
- * Appended to the WebView's user agent by the phone app: the fallback when the bridge did not arrive (a WebView without
- * document-start scripts).
- */
-export const shellUserAgentTokens = { android: 'PolyforgeAndroid/' } as const satisfies Record<ShellPlatform, string>;
-
 type Bridge = Partial<PageBridge>;
 const bridge = () => (window as Window & { polyforgeClient?: Bridge }).polyforgeClient;
 
-/** The bridge says which app; only a page without a bridge platform looks at the user agent. */
-export function shellPlatform(app: Bridge | undefined, userAgent: string): ShellPlatform | undefined {
-  const platforms = Object.keys(shellUserAgentTokens) as ShellPlatform[];
-  if (app?.platform !== undefined) return platforms.find(platform => platform === app.platform);
-  return platforms.find(platform => userAgent.includes(shellUserAgentTokens[platform]));
-}
-
-let platform: ShellPlatform | undefined;
+let platform: PageBridge['platform'];
 /**
  * Undefined in a Mac app or a browser; fixed once installMobileShell ran. The host menu lists the app's saved hosts
  * (app-hosts.ts), and the side panel is chosen for the visit only (App.tsx).
@@ -354,7 +339,7 @@ function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
 export function installMobileShell(win: Window = window) {
   const root = win.document.documentElement;
   const app = bridge();
-  platform = shellPlatform(app, win.navigator.userAgent);
+  platform = app?.platform;
   if (platform) root.dataset.shell = platform;
   if (typeof app?.onBack === 'function') app.onBack(() => handleBack(win.document, win));
   if (app?.onKeyboard) {

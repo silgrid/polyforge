@@ -82,11 +82,3 @@ test('Settings → 主机: a remote host\'s 直连 applied at once @host30', asy
   const labNetwork = settings(page).getByRole('region', { name: settingsCopy.record, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
 });
-
-test('Settings → 主机: a Mac app without the proxy field shows no 直连 @host30', async ({ page }) => {
-  await openSignedIn(page, [{ ...office, current: true }]);
-  await openHostSettings(page);
-  // 直连 would be on 概况, the tab shown first.
-  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-set-row-label')).toHaveText(['名称', '地址', '主机密钥', '版本']);
-  await expect(settings(page).getByRole('switch', { name: settingsCopy.proxy })).toHaveCount(0);
-});

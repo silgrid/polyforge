@@ -26,11 +26,11 @@ test('both host-page native bridges forward check progress and unsubscribe clean
   const bridge = hostPageBridge('darwin', ipc);
   const event = { run: 'fixture-run-01', kind: 'start' as const, mode: 'install' as const, ids: ['linux', 'root'] };
   const remote: unknown[] = [], native: unknown[] = [];
-  const stopRemote = bridge.remoteInstall.onCheckProgress?.(value => remote.push(value));
-  const stopNative = bridge.nativeRemote?.onCheckProgress(value => native.push(value));
+  const stopRemote = bridge.remoteInstall.onCheckProgress(value => remote.push(value));
+  const stopNative = bridge.nativeRemote.onCheckProgress(value => native.push(value));
   ipc.emit('client-native-remote:check-progress', {}, event);
   assert.deepEqual([remote, native], [[event], [event]]);
-  stopRemote?.(); stopNative?.();
+  stopRemote(); stopNative();
   ipc.emit('client-native-remote:check-progress', {}, event);
   assert.deepEqual([remote, native], [[event], [event]]);
 });
@@ -40,7 +40,7 @@ test('an older host\'s page that asks the app for its host\'s update hears of no
   const bridge = hostPageBridge('darwin', ipc);
   sent.length = 0;
   for (const action of ['check', 'poll', 'start'] as const) {
-    assert.deepEqual(await bridge.nativeRemote!.update(action), { ok: true, prepared: null, progress: null });
+    assert.deepEqual(await bridge.nativeRemote.update(action), { ok: true, prepared: null, progress: null });
   }
   assert.deepEqual(sent, []);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { ClientAppBridge } from '../shared/client-app-bridge.ts';
+import { clientApp } from './client-workstations.ts';
 import { connectionLink, connectionSnapshot, retryConnections, subscribeConnection, usePhone } from '@polyforge/ui/kit/browser';
 import { loginStreams, onLoginStreams } from '@polyforge/ui/kit/browser';
 import { barCopy, hiddenBar, nextBar, poolHint, protocolOf } from './connection-bar-state.ts';
@@ -42,8 +42,7 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
     const down = bar.phase === 'down';
     if (down === reported.current) return;
     reported.current = down;
-    const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
-    app?.workstations?.reportConnection?.(down);
+    clientApp()?.workstations?.reportConnection(down);
   }, [bar.phase]);
 
   if (bar.phase === 'hidden') {
@@ -90,7 +89,7 @@ function watchSystem() {
     window.removeEventListener('online', online);
     browser?.dispose();
   });
-  const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
+  const app = clientApp();
   if (app?.onConnection) {
     const shell = connectionLink('shell', () => app.retryConnection?.());
     const stop = app.onConnection(down => down ? shell.down() : shell.up());

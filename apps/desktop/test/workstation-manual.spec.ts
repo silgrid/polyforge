@@ -99,6 +99,7 @@ async function fakeLauncher(page: Page) {
             : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
         },
         close: async (id: string) => { calls.push(['close', id]); },
+        onCheckProgress: () => noop,
         action: async (id: string, input: { action: string }) => {
           calls.push(['native-action', id, input]);
           switch (input.action) {

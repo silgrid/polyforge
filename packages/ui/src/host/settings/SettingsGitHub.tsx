@@ -217,7 +217,7 @@ export function SettingsGitHub({ connected, revision }: {
             <output className="pf-settings-github-code" aria-label="一次性验证码">{job.code}</output>
             <Button size="small" onClick={() => void copyText(job.code!).then(() => setCopied('已复制验证码。'),
               () => setCopied('无法复制，请手动选中验证码。'))}>复制验证码</Button>
-            {/* The Mac app opens this one address in the browser (main/index.ts); an older app opens nothing, so the address shows. */}
+            {/* The Mac app opens this one address in the browser (main/index.ts). */}
             <a className="desktop-button" data-kind="primary" data-size="small" href={githubDeviceUrl} target="_blank" rel="noreferrer noopener">
               打开 github.com/login/device</a>
           </div>

@@ -183,7 +183,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   async function runLocal(action: 'install' | 'start') {
     setError('');
     await opening.run(async () => {
-      const result = await settle(() => hosts.bridge.localAction!(action));
+      const result = await settle(() => hosts.bridge.localAction(action));
       if (!result.ok) setError(result.message);
     }, { key: 'local', handled: true });
   }
@@ -195,7 +195,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
 
   const idle = row.localPhase === 'running' ? undefined : row.localPhase;
   return <ObjectPage title={row.name} badge={idle ? { label: localHost.phase[idle] } : { label: copy.status[row.status], tone: statusTones[row.status] }}
-    actions={idle ? <Button kind="primary" busy={opening.isBusy('local')} disabled={!hosts.bridge.localAction || Boolean(hosts.opening)}
+    actions={idle ? <Button kind="primary" busy={opening.isBusy('local')} disabled={Boolean(hosts.opening)}
         onClick={() => void runLocal(idle === 'stopped' ? 'start' : 'install')}>{localHost.action[idle]}</Button>
       : <Button kind="primary" icon={<Icon name="arrow" />} busy={opening.isBusy('open')} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>}>
@@ -239,10 +239,9 @@ function SignOut({ onSignOut, help }: { onSignOut: () => void | Promise<void>; h
   </>;
 }
 
-/** 「直连」 reaches the host without the Mac's system proxy, applied at once (the page reconnects). An older Mac app does not
- * report the proxy mode. */
+/** 「直连」 reaches the host without the Mac's system proxy, applied at once (the page reconnects). */
 function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
-  if (row.local || row.proxy === undefined) return null;
+  if (row.local) return null;
 
   async function setDirect(direct: boolean) {
     const result = await settle(() => hosts.bridge.update(row.id, { proxy: direct ? 'direct' : 'system' }));
