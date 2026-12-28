@@ -8,10 +8,8 @@ import (
 	"testing"
 )
 
-// TestEnsureBareConvergesAfterCrashMidInit (CR-8): the hub killed right
-// after `git init --bare` leaves a repo with HEAD but without the push
-// configuration. The next EnsureBare (a fresh process) must finish it:
-// without receive.shallowUpdate every shallow carrier push is refused.
+// A hub killed right after `git init --bare` leaves a repo with HEAD but without
+// receive.shallowUpdate, and every shallow push to it would be refused.
 func TestEnsureBareConvergesAfterCrashMidInit(t *testing.T) {
 	requireGitBin(t)
 	mgr, err := NewManager(t.TempDir(), nil)

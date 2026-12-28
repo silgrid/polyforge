@@ -1,9 +1,6 @@
-// Package git is the aihub git surface: per-WI bare-repo lifecycle,
-// the git-http-backend smart-protocol proxy, session-scoped credential
-// auth (fencing-on-use, reference.md §3.4) and the pre-receive hook
-// that enforces the capsule-chain invariants.
-//
-// All git access goes through the real git binary (no embedded library).
+// Package git is the aihub git surface: one bare repo per work item, the
+// git-http-backend proxy in front of them and their pre-receive hook. All git
+// access goes through the real git binary.
 package git
 
 import (
@@ -17,33 +14,29 @@ import (
 	"github.com/silgrid/polyforge/internal/common/capsule"
 )
 
-// CredentialChecker validates a Basic pair (username = WI id) against
-// the WI's live ownership: the password must be the current session
-// secret. Implemented by *core.OwnerManager.CheckSessionCredential.
+// CredentialChecker validates a Basic pair: the username is the work item id and
+// the password its current session secret.
 type CredentialChecker interface {
 	CheckSessionCredential(wiID, username, secret string) error
 }
 
-// Manager owns the bare-repo tree <data>/git/wi_xxx.git.
 type Manager struct {
 	DataDir      string
 	Root         string // <data>/git
-	MaxBlobBytes int64  // pre-receive blob limit (default capsule.MaxBlobBytes)
-	// MaxTaskBlobBytes is the blob limit for the refs/pf-task/* carrier
-	// refs (default capsule.MaxTaskBlobBytes).
+	MaxBlobBytes int64  // pre-receive blob limit
+	// MaxTaskBlobBytes is the blob limit for the refs/pf-task/* and
+	// refs/pf-wip/* refs.
 	MaxTaskBlobBytes int64
-	// MaxGitRequestBodyBytes caps every git smart-HTTP request body
-	// handed to git http-backend (default capsule.MaxGitRequestBodyBytes;
-	// a test-injectable field, never a flag/config/env).
+	// MaxGitRequestBodyBytes caps every smart-HTTP request body. A field only
+	// so that tests can lower it.
 	MaxGitRequestBodyBytes int64
 
 	checker CredentialChecker
 
 	mu    sync.Mutex
-	known map[string]bool // WIs whose bare repo + hook we installed
+	known map[string]bool // work items whose bare repo and hook this process ensured
 }
 
-// NewManager creates the manager and its git root directory.
 func NewManager(dataDir string, checker CredentialChecker) (*Manager, error) {
 	root := filepath.Join(dataDir, "git")
 	if err := os.MkdirAll(root, 0o750); err != nil {
@@ -60,12 +53,10 @@ func NewManager(dataDir string, checker CredentialChecker) (*Manager, error) {
 	}, nil
 }
 
-// RepoDir is the bare-repo path for a work item.
 func (m *Manager) RepoDir(wiID string) string {
 	return filepath.Join(m.Root, wiID+".git")
 }
 
-// git runs git once with the given environment.
 func git(dir string, env []string, args ...string) (string, error) {
 	cmd := exec.Command("git", args...)
 	if env != nil {
@@ -83,12 +74,9 @@ func git(dir string, env []string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// EnsureBare creates the bare repo for a WI (idempotent) and installs the
-// pre-receive hook. Called at claim time — the WI's chain begins empty.
-// Every step re-runs on a repo the process has not ensured yet (a
-// pre-existing one after a restart, or one a crash left half-initialized):
-// each is idempotent, so the repo always ends with this build's
-// configuration and hook.
+// EnsureBare creates a work item's bare repo and installs its hook. Every step
+// is idempotent and re-runs once per process, so a repo from before a restart,
+// or one a crash left half-initialized, gets this build's configuration.
 func (m *Manager) EnsureBare(wiID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -102,10 +90,8 @@ func (m *Manager) EnsureBare(wiID string) error {
 	if _, err := git(dir, nil, "config", "core.hooksPath", "hooks"); err != nil {
 		return err
 	}
-	// The carrier lane pushes each task repo's WI-owned commits with the
-	// upstream history cut off (a shallow push): without this the receive
-	// side refuses every such push ("shallow update not allowed"), so the
-	// hub setting is part of the shallow-carrier contract.
+	// The daemon pushes a task repo's commits with the upstream history cut off
+	// (a shallow push), which the receiving side refuses by default.
 	if _, err := git(dir, nil, "config", "receive.shallowUpdate", "true"); err != nil {
 		return err
 	}

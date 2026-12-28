@@ -1,11 +1,7 @@
 package git
 
-// Table-driven HTTP-level tests for the git face's malformed-input
-// classes: .git-suffix shape variants, path traversal, smart-HTTP
-// method/target mismatch, and empty/absent Basic credentials — each
-// rejected with its typed GIT-* envelope BEFORE the CGI is exec'd. The
-// typed JSON envelope is itself the "CGI never ran" witness: http-backend
-// answers in its own wire format, never as {"code":...,"detail":...}.
+// The typed JSON envelope is itself the proof that the CGI never ran:
+// http-backend never answers {"code":...,"detail":...}.
 
 import (
 	"encoding/base64"
@@ -20,14 +16,9 @@ func TestGitFaceMalformedRequestClasses(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
 
-	// The traversal class is asserted against a direct handler mount.
-	// http.ServeMux (which the harness and production mount under) folds
-	// a literal ".." segment into a 301 redirect before the proxy sees
-	// it, so the proxy-level fence under test — the CGI must never run —
-	// is exercised raw here; the %-encoded variant below proves the same
-	// fence through the production-shaped mux mount, where no folding
-	// happens (the mux cleans the escaped path, and %2e is not ".." to
-	// it, while the proxy's r.URL.Path carries the decoded dots).
+	// http.ServeMux folds a literal ".." segment into a redirect before the
+	// proxy sees it, so those cases hit the handler mounted directly. The
+	// %-encoded case goes through the mux, which does not fold %2e.
 	raw := httptest.NewServer(http.HandlerFunc(e.mgr.HandleGit))
 	t.Cleanup(raw.Close)
 
@@ -41,43 +32,37 @@ func TestGitFaceMalformedRequestClasses(t *testing.T) {
 		raw         bool // hit the unmuxed direct mount
 		method      string
 		path        string
-		noAuth      bool   // omit the Authorization header entirely
-		basicUser   string // Basic username (when !noAuth)
-		basicSecret string // Basic secret (when !noAuth)
+		noAuth      bool
+		basicUser   string
+		basicSecret string
 		wantStatus  int
 		wantCode    string
 	}
 
 	cases := []tc{
-		// .git-suffix variants — valid credentials, so the rejection is
-		// provably the path shape, not auth: typed GIT-404.
+		// Valid credentials, so the rejection is provably the path shape.
 		{name: "missing .git suffix", method: "GET", path: "/git/" + wiID, basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "doubled .git suffix", method: "GET", path: "/git/" + wiID + ".git.git", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "empty repo segment", method: "GET", path: "/git/", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "garbage repo segment", method: "GET", path: "/git/garbage", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "missing wi_ prefix", method: "GET", path: "/git/foo.git", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 
-		// Path traversal with VALID credentials — typed GIT-404 at the
-		// proxy, never CGI.
 		{name: "leading traversal", raw: true, method: "GET", path: "/git/../" + wiID + ".git", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "embedded traversal after repo", raw: true, method: "GET", path: "/git/" + wiID + ".git/../../etc", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "embedded traversal suffix-less repo", raw: true, method: "GET", path: "/git/" + wiID + "/../../etc/info/refs", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "encoded traversal through the mux", method: "GET", path: "/git/" + wiID + ".git/%2e%2e/%2e%2e/etc" + refs, basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 		{name: "dot segment", raw: true, method: "GET", path: "/git/" + wiID + ".git/./info/refs", basicUser: wiID, basicSecret: secret, wantStatus: 404, wantCode: "GIT-404"},
 
-		// Method/target mismatch — typed GIT-400.
 		{name: "POST to info/refs", method: "POST", path: "/git/" + wiID + ".git" + refs, basicUser: wiID, basicSecret: secret, wantStatus: 400, wantCode: "GIT-400"},
 		{name: "GET to git-upload-pack", method: "GET", path: "/git/" + wiID + ".git" + upload, basicUser: wiID, basicSecret: secret, wantStatus: 400, wantCode: "GIT-400"},
 		{name: "PUT to info/refs", method: "PUT", path: "/git/" + wiID + ".git" + refs, basicUser: wiID, basicSecret: secret, wantStatus: 400, wantCode: "GIT-400"},
 		{name: "unknown endpoint", method: "GET", path: "/git/" + wiID + ".git/garbage", basicUser: wiID, basicSecret: secret, wantStatus: 400, wantCode: "GIT-400"},
 
-		// Empty/absent credentials — typed GIT-401.
 		{name: "no Authorization header", method: "GET", path: "/git/" + wiID + ".git" + refs, noAuth: true, wantStatus: 401, wantCode: "GIT-401"},
 		{name: "empty username", method: "GET", path: "/git/" + wiID + ".git" + refs, basicSecret: secret, wantStatus: 401, wantCode: "GIT-401"},
 		{name: "empty secret", method: "GET", path: "/git/" + wiID + ".git" + refs, basicUser: wiID, wantStatus: 401, wantCode: "GIT-401"},
 		{name: "empty username and secret", method: "GET", path: "/git/" + wiID + ".git" + refs, wantStatus: 401, wantCode: "GIT-401"},
 
-		// Legitimate control: the smart-HTTP advertisement still answers.
 		{name: "GET info/refs with valid credentials", method: "GET", path: "/git/" + wiID + ".git" + refs, basicUser: wiID, basicSecret: secret, wantStatus: 200},
 	}
 

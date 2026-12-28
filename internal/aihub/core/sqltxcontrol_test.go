@@ -5,7 +5,7 @@ package core
 // Both executors run a version's whole upgrade.sql inside ONE transaction they
 // open themselves and check the probe and expected_deltas before they commit. A
 // transaction statement in the script would land part of it outside, so a
-// failure after it would no longer mean "nothing applied".
+// failure after it would not mean "nothing applied".
 
 import (
 	"fmt"

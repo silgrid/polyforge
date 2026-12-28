@@ -1,16 +1,5 @@
 package git
 
-// hook_failclosed_test.go: the pre-receive hook is
-// fail-closed — a check command that ERRORS (blob pipeline's cat-file,
-// its rev-list, the gitlink check's ls-tree) rejects the push instead of
-// reading an empty result as "no violation". The failure is injected
-// through a PATH git wrapper that only fails inside the hook's
-// environment (parent process bash AND the proxy's GIT_PF_MAX_BLOB
-// marker), so receive-pack, http-backend and the test's own git stay
-// healthy: a red is about the hook's logic, not a broken git. Every case
-// here is a push that the pre- hook accepted (the failed
-// pipeline's empty badblob / grep read as "clean").
-
 import (
 	"fmt"
 	"os"
@@ -20,19 +9,12 @@ import (
 	"testing"
 )
 
-// newHookFailEnv boots a gitEnv whose hook-context git fails any
-// command whose arguments contain failSubstr — unless they also contain
-// spareSubstr (non-empty), which keeps one command family healthy so a
-// later check is the one that fails (the gitlink check's bare rev-list
-// vs the blob check's `rev-list --objects`, which runs first). The injection rides
-// GIT_EXEC_PATH, not PATH alone: git http-backend PREPENDS its exec path
-// to PATH inside the CGI, so a PATH-only wrapper is never reached from
-// the hook — the shim dir mirrors the real exec path (symlinks for every
-// helper, a `git` wrapper instead) and GIT_EXEC_PATH points there. The
-// wrapper fails only in the hook's context (parent comm bash AND the
-// proxy's GIT_PF_MAX_BLOB marker), so receive-pack, http-backend and the
-// test's own git stay healthy: a red is about the hook's fail-closed
-// logic, not a broken git.
+// newHookFailEnv boots a gitEnv whose hook-context git fails any command whose
+// arguments contain failSubstr, unless they also contain spareSubstr. The
+// injection rides GIT_EXEC_PATH: git http-backend PREPENDS its exec path to PATH
+// inside the CGI, so a PATH-only wrapper is never reached from the hook. The
+// wrapper fails only under a bash parent with the proxy's GIT_PF_MAX_BLOB set,
+// so receive-pack, http-backend and the test's own git stay healthy.
 func newHookFailEnv(t *testing.T, failSubstr, spareSubstr string) *gitEnv {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
@@ -82,11 +64,8 @@ exec %q "$@"
 	return newGitEnv(t)
 }
 
-// hookFailPush pushes one commit through the shimmed hook and asserts
-// the push was REJECTED with refs unchanged, that the wrapper actually
-// fired (otherwise the test would be red for the wrong reason), and that
-// the rejection names the check under test (wantReason) — so a case can
-// never pass on an earlier check's rejection.
+// hookFailPush also asserts that the wrapper fired and that the rejection names
+// the check under test, so a case cannot pass on an earlier check's rejection.
 func hookFailPush(t *testing.T, e *gitEnv, failSubstr string, wantReason ...string) {
 	t.Helper()
 	wiID, secret := e.claimWI(t)
@@ -111,42 +90,28 @@ func hookFailPush(t *testing.T, e *gitEnv, failSubstr string, wantReason ...stri
 	}
 }
 
-// TestHookBlobPipelineFailureRejects: the blob check's cat-file failing
-// rejects the push (the old hook read the empty badblob as "no oversized
-// blob" and accepted).
 func TestHookBlobPipelineFailureRejects(t *testing.T) {
 	e := newHookFailEnv(t, "cat-file --batch-check", "")
 	hookFailPush(t, e, "cat-file --batch-check", "blob size check failed for refs/heads/main (rev-list/cat-file pipeline)")
 }
 
-// TestHookBlobRevListFailureRejects: the blob check's rev-list failing
-// rejects the push the same way.
 func TestHookBlobRevListFailureRejects(t *testing.T) {
 	e := newHookFailEnv(t, "rev-list --objects", "")
 	hookFailPush(t, e, "rev-list --objects", "blob size check failed for refs/heads/main (rev-list/cat-file pipeline)")
 }
 
-// TestHookGitlinkLsTreeFailureRejects: the gitlink check's ls-tree
-// failing rejects the push (the old hook's failed grep read as "no
-// gitlink" and accepted).
 func TestHookGitlinkLsTreeFailureRejects(t *testing.T) {
 	e := newHookFailEnv(t, "ls-tree -r", "")
 	hookFailPush(t, e, "ls-tree -r", "gitlink check failed for commit ", "(git ls-tree)")
 }
 
-// TestHookGitlinkRevListFailureRejects: the gitlink check's rev-list
-// failing rejects the push (the old hook iterated an empty commit list
-// and accepted). The blob check's `rev-list --objects` is spared, so the
-// push reaches the gitlink check and the rejection must name it.
+// The blob check's `rev-list --objects` is spared, so the push reaches the
+// gitlink check.
 func TestHookGitlinkRevListFailureRejects(t *testing.T) {
 	e := newHookFailEnv(t, "rev-list", "--objects")
 	hookFailPush(t, e, "rev-list", "gitlink check failed for refs/heads/main (git rev-list)")
 }
 
-// TestHookHealthyPushWithWrapperStillAccepted: a wrapper matching
-// nothing (pure pass-through) leaves a healthy push accepted through
-// the PATH-shimmed environment — the fail-closed checks reject only
-// genuinely failing commands.
 func TestHookHealthyPushWithWrapperStillAccepted(t *testing.T) {
 	e := newHookFailEnv(t, "w81-never-matching-command", "")
 	wiID, secret := e.claimWI(t)

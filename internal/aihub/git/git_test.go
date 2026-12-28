@@ -1,10 +1,5 @@
 package git
 
-// Full-chain tests through the real git binary: httptest server + the
-// git-http-backend proxy + clone/push. Each pre-receive violation gets a
-// dedicated test: non-FF, ref deletion, gitlink, blob over-limit; plus legal push/clone and session fencing (the superseded
-// session's secret rejected after force-end).
-
 import (
 	"bytes"
 	"encoding/base64"
@@ -27,7 +22,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/capsule"
 )
 
-// gitEnv is one fully wired environment.
 type gitEnv struct {
 	db       *core.DB
 	owners   *core.OwnerManager
@@ -80,18 +74,16 @@ func newGitEnv(t *testing.T) *gitEnv {
 	return env
 }
 
-// bundleNameTest pins the workflow bundle for git-chain test tickets
-// (registration tickets are not claimable).
+// bundleNameTest: a ticket without a bundle is not claimable.
 var bundleNameTest = "git-chain-bundle"
 
-// claimWI creates + CAS-claims a WI under the session model, installs
-// the bare repo, and returns the WI id with the client-minted session
-// secret (the push password).
+// claimWI claims a new work item, installs its bare repo and answers its id and
+// the session secret, which is the push password.
 func (e *gitEnv) claimWI(t *testing.T) (wiID, secret string) {
 	t.Helper()
 	wi, err := e.wis.Create(core.CreateRequest{
 		Project: "alpha", Goal: "git chain test", Reporter: e.userID,
-		BundleName: &bundleNameTest, // execution ticket: claimable
+		BundleName: &bundleNameTest,
 	})
 	if err != nil {
 		t.Fatalf("create wi: %v", err)
@@ -111,13 +103,12 @@ func (e *gitEnv) claimWI(t *testing.T) (wiID, secret string) {
 	return wi.ID, secret
 }
 
-// credURL embeds the credential the way the pf gitops layer does.
+// credURL embeds the credential as pf does.
 func (e *gitEnv) credURL(wiID, secret string) string {
 	base := fmt.Sprintf("%s/git/%s.git", e.ts.URL, wiID)
 	return strings.Replace(base, "http://", "http://"+wiID+":"+secret+"@", 1)
 }
 
-// runGit runs git in dir with exactly the given args.
 func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -129,7 +120,6 @@ func runGit(t *testing.T, dir string, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// mustGit fails the test on a git error.
 func mustGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	out, err := runGit(t, dir, args...)
@@ -139,7 +129,6 @@ func mustGit(t *testing.T, dir string, args ...string) string {
 	return out
 }
 
-// worktree initializes a local worktree whose HEAD is main.
 func newWorktree(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "wt")
@@ -152,7 +141,6 @@ func newWorktree(t *testing.T) string {
 	return dir
 }
 
-// push pushes HEAD:main to the given remote URL.
 func push(t *testing.T, dir, remote string) error {
 	t.Helper()
 	_, err := runGit(t, dir, "push", remote, "HEAD:refs/heads/main")
@@ -164,12 +152,10 @@ func TestLegalPushAndClone(t *testing.T) {
 	wiID, secret := e.claimWI(t)
 	cred := e.credURL(wiID, secret)
 
-	// Clone the empty bare repo (clone works while empty).
 	wt := newWorktree(t)
 	mustGit(t, wt, "clone", cred, filepath.Join(wt, "clone"))
 	clone := filepath.Join(wt, "clone")
 
-	// Worktree against the remote: commit, push, commit, push.
 	commitPlain(t, clone, "capsule.txt", "step one\n")
 	if err := push(t, clone, cred); err != nil {
 		t.Fatalf("first push failed: %v", err)
@@ -179,13 +165,11 @@ func TestLegalPushAndClone(t *testing.T) {
 		t.Fatalf("second push failed: %v", err)
 	}
 
-	// A fresh clone sees the pushed history.
 	second := filepath.Join(wt, "second")
 	mustGit(t, wt, "clone", cred, second)
 	if data, err := os.ReadFile(filepath.Join(second, "step two.txt")); err != nil || string(data) != "step two\n" {
 		t.Fatalf("fresh clone missing content: %v %q", err, data)
 	}
-	// The pre-receive hook file exists and is executable.
 	hook := filepath.Join(e.mgr.RepoDir(wiID), "hooks", "pre-receive")
 	info, err := os.Stat(hook)
 	if err != nil || info.Mode()&0o111 == 0 {
@@ -202,8 +186,6 @@ func TestNonFastForwardRejected(t *testing.T) {
 	if err := push(t, wt, cred); err != nil {
 		t.Fatalf("base push: %v", err)
 	}
-	// Rewrite history: amend the pushed commit (a new sha via a changed
-	// message so the commit id genuinely differs).
 	mustGit(t, wt, "commit", "--amend", "-m", "a.txt rewritten")
 	err := push(t, wt, cred)
 	if err == nil {
@@ -242,10 +224,10 @@ func TestGitlinkRejected(t *testing.T) {
 	if err := push(t, wt, cred); err != nil {
 		t.Fatalf("base push: %v", err)
 	}
-	// Stage a gitlink (submodule commit reference) without the object.
+	// A gitlink needs no object.
 	mustGit(t, wt, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,vendored-thing")
 	commitPlain(t, wt, "marker.txt", "two\n")
-	// Re-stage the gitlink entry lost by commitPlain's add -A.
+	// commitPlain's add -A dropped the gitlink entry.
 	mustGit(t, wt, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,vendored-thing")
 	mustGit(t, wt, "commit", "--amend", "--no-edit")
 	out, err := runGit(t, wt, "push", cred, "HEAD:refs/heads/main")
@@ -257,10 +239,8 @@ func TestGitlinkRejected(t *testing.T) {
 	}
 }
 
-// A repo created by an earlier hub build keeps that build's hook on disk;
-// the first request a hub process serves for it rewrites the hook, so the
-// chain rules are always the running build's (the hub deploys first and
-// its rules must reach the repos of work items already running).
+// A repo created by an earlier hub build keeps that build's hook on disk, and
+// the running build's rules must reach the work items already running.
 func TestProxyRefreshesAStaleHook(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -280,8 +260,8 @@ func TestProxyRefreshesAStaleHook(t *testing.T) {
 
 func TestBlobOverLimitRejected(t *testing.T) {
 	e := newGitEnv(t)
-	// Shrink the limit so the test stays fast; the hook reads it via the
-	// env the proxy sets.
+	// Small, so the test stays fast; the hook reads it via the env the proxy
+	// sets.
 	e.mgr.MaxBlobBytes = 512
 	wiID, secret := e.claimWI(t)
 	cred := e.credURL(wiID, secret)
@@ -300,17 +280,10 @@ func TestBlobOverLimitRejected(t *testing.T) {
 	}
 }
 
-// TestSessionPushAuthFencing (§1.6 main layer, session path): a push with
-// the live session secret succeeds through the proxy; a wrong secret is
-// refused at auth (401, rejection names the current holder fingerprint);
-// a PAUSED work item refuses pushes entirely (M3: no pushes while
-// paused, GIT-403); and after a force-end the OLD secret is dead
-// while the new one works.
 func TestSessionPushAuthFencing(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
 
-	// Correct secret: push lands.
 	cred := e.credURL(wiID, secret)
 	wt := newWorktree(t)
 	commitPlain(t, wt, "a.txt", "one\n")
@@ -318,7 +291,6 @@ func TestSessionPushAuthFencing(t *testing.T) {
 		t.Fatalf("push with the live session secret failed: %v", err)
 	}
 
-	// Wrong secret: 401 at the proxy.
 	commitPlain(t, wt, "b.txt", "two\n")
 	out, err := runGit(t, wt, "push", e.credURL(wiID, "99999999888888887777777766666666"), "HEAD:refs/heads/main")
 	if err == nil {
@@ -328,7 +300,6 @@ func TestSessionPushAuthFencing(t *testing.T) {
 		t.Fatalf("wrong rejection for a wrong secret: %s", out)
 	}
 
-	// Paused (M3): the session stays, the status check refuses pushes.
 	if err := e.sessions.Pause(wiID, secret, false, "daemon shutdown", e.userID); err != nil {
 		t.Fatalf("session pause: %v", err)
 	}
@@ -341,8 +312,6 @@ func TestSessionPushAuthFencing(t *testing.T) {
 		t.Fatalf("paused push must be a 403, got: %s", out)
 	}
 
-	// Force-end then a fresh claim swaps the session; the old secret is
-	// dead, the new one pushes and continues the chain.
 	newSecret := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	if err := e.sessions.ForceEnd(wiID, "machine lost", e.userID); err != nil {
 		t.Fatalf("force-end: %v", err)
@@ -367,7 +336,6 @@ func TestSessionPushAuthFencing(t *testing.T) {
 	}
 }
 
-// commitPlain writes a file and commits it.
 func commitPlain(t *testing.T, dir, name, content string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
@@ -377,13 +345,6 @@ func commitPlain(t *testing.T, dir, name, content string) {
 	mustGit(t, dir, "commit", "-m", "task work: "+name)
 }
 
-// TestTaskCarrierRefAccepted: the refs/pf-task/<repo>
-// namespace is the task-repo durability lane — the daemon mirrors a task
-// repo's local head there so a bounded-fail re-claim can restore it. The
-// history is the TASK repo's own: submodules allowed. The hook must
-// accept exactly that shape (while the chain
-// invariants stay enforced on refs/heads/* — pinned by the dedicated
-// tests above).
 func TestTaskCarrierRefAccepted(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -394,19 +355,15 @@ func TestTaskCarrierRefAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("task-carrier push rejected: %s", out)
 	}
-	// A task repo may legitimately contain a submodule gitlink — the
-	// chain's flat-history rule does not apply to foreign history.
 	mustGit(t, wt, "update-index", "--add", "--cacheinfo", "160000,0123456789012345678901234567890123456789,vendored-thing")
 	mustGit(t, wt, "commit", "-m", "task work with submodule")
 	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/pf-task/demo-src"); err != nil {
 		t.Fatalf("carrier push with a gitlink rejected: %s", out)
 	}
-	// The ref landed and advertises back.
 	out = mustGit(t, wt, "ls-remote", cred, "refs/pf-task/demo-src")
 	if !strings.Contains(out, "refs/pf-task/demo-src") {
 		t.Fatalf("carrier ref missing after push: %s", out)
 	}
-	// The carried head fetches back out (the restore lane's read).
 	wt2 := newWorktree(t)
 	mustGit(t, wt2, "remote", "add", "hub", cred)
 	mustGit(t, wt2, "fetch", "--quiet", "hub", "refs/pf-task/demo-src")
@@ -416,10 +373,6 @@ func TestTaskCarrierRefAccepted(t *testing.T) {
 	}
 }
 
-// TestTaskCarrierRefRewindAcceptedDeletionFenced: the carrier namespace
-// takes the chain-only gitlink exemption AND a non-fast-forward update — a
-// rewind rewrites a carried commit, and the daemon's content-containment
-// lease is that lane's gate. Ref deletion stays rejected.
 func TestTaskCarrierRefRewindAcceptedDeletionFenced(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -429,9 +382,8 @@ func TestTaskCarrierRefRewindAcceptedDeletionFenced(t *testing.T) {
 	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/pf-task/demo-src"); err != nil {
 		t.Fatalf("base carrier push: %s", out)
 	}
-	// History rewrite: an amended (non-descendant) tip replaces the carrier.
-	// The rewritten tree must actually diverge (an in-second amend would
-	// reproduce the same commit SHA and push as up-to-date).
+	// The rewritten tree must really diverge: an amend within the second would
+	// reproduce the same commit id and push as up to date.
 	if err := os.WriteFile(filepath.Join(wt, "rewrite.txt"), []byte("divergent\n"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -444,7 +396,6 @@ func TestTaskCarrierRefRewindAcceptedDeletionFenced(t *testing.T) {
 	if got := strings.TrimSpace(mustGit(t, wt, "ls-remote", cred, "refs/pf-task/demo-src")); !strings.Contains(got, rewritten) {
 		t.Fatalf("carrier did not move to the rewritten head %s: %s", rewritten, got)
 	}
-	// Deletion stays rejected.
 	if out, err := runGit(t, wt, "push", cred, ":refs/pf-task/demo-src"); err == nil {
 		t.Fatalf("carrier ref deletion accepted: %s", out)
 	} else if !strings.Contains(out, "deletion") {
@@ -452,12 +403,8 @@ func TestTaskCarrierRefRewindAcceptedDeletionFenced(t *testing.T) {
 	}
 }
 
-// TestTaskCarrierBlobLimit: the carrier refs carry the
-// task repo's whole upstream history on their first push, so an upstream
-// asset above the capsule-chain limit (skypilot's 21 MB mp4 against the
-// 16 MiB chain limit) must not make the repo uncarriable. With the
-// DEFAULT limits: a blob just over capsule.MaxBlobBytes lands on
-// refs/pf-task/* while the same blob stays refused on the chain.
+// The carrier refs take the task repo's upstream history on their first push, so
+// an upstream file above the chain limit must not make the repo uncarriable.
 func TestTaskCarrierBlobLimit(t *testing.T) {
 	e := newGitEnv(t)
 	if e.mgr.MaxBlobBytes != capsule.MaxBlobBytes || e.mgr.MaxTaskBlobBytes != capsule.MaxTaskBlobBytes {
@@ -486,10 +433,6 @@ func TestTaskCarrierBlobLimit(t *testing.T) {
 	}
 }
 
-// TestTaskCarrierBlobOverCarrierLimitRejected: the carrier limit is a
-// limit — a blob above MaxTaskBlobBytes is refused on refs/pf-task/*
-// (shrunk limits keep the test fast; the hook reads them via the env the
-// proxy sets).
 func TestTaskCarrierBlobOverCarrierLimitRejected(t *testing.T) {
 	e := newGitEnv(t)
 	e.mgr.MaxBlobBytes = 512
@@ -519,11 +462,6 @@ func TestTaskCarrierBlobOverCarrierLimitRejected(t *testing.T) {
 	}
 }
 
-// TestTaskWIPRefScratch: refs/pf-wip/<repo> carries a
-// snapshot of a task repo's uncommitted work and is scratch — every close
-// supersedes it with a force push or deletes it. The hook accepts a
-// commit with gitlinks, a non-fast-forward replacement and
-// deletion, and still refuses a new blob over the carrier limit.
 func TestTaskWIPRefScratch(t *testing.T) {
 	e := newGitEnv(t)
 	e.mgr.MaxBlobBytes = 512
@@ -535,7 +473,6 @@ func TestTaskWIPRefScratch(t *testing.T) {
 	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/pf-task/demo-src"); err != nil {
 		t.Fatalf("carrier push: %s", out)
 	}
-	// a 2 KiB blob: over the chain limit, under the carrier limit
 	if err := os.WriteFile(filepath.Join(wt, "mid.bin"), bytes.Repeat([]byte{1}, 2048), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -545,13 +482,11 @@ func TestTaskWIPRefScratch(t *testing.T) {
 	if out, err := runGit(t, wt, "push", cred, "HEAD:refs/pf-wip/demo-src"); err != nil {
 		t.Fatalf("WIP push rejected: %s", out)
 	}
-	// superseded by a non-descendant snapshot (force)
 	mustGit(t, wt, "reset", "-q", "--hard", "HEAD~1")
 	commitPlain(t, wt, "other.txt", "another snapshot\n")
 	if out, err := runGit(t, wt, "push", cred, "+HEAD:refs/pf-wip/demo-src"); err != nil {
 		t.Fatalf("non-fast-forward WIP replacement rejected: %s", out)
 	}
-	// a new blob over the carrier limit is refused
 	if err := os.WriteFile(filepath.Join(wt, "big.bin"), bytes.Repeat([]byte{2}, 8192), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +497,6 @@ func TestTaskWIPRefScratch(t *testing.T) {
 	} else if !strings.Contains(out, "blob exceeds the 4096-byte limit") {
 		t.Fatalf("wrong rejection: %s", out)
 	}
-	// deletion is allowed for the WIP ref only
 	if out, err := runGit(t, wt, "push", cred, ":refs/pf-wip/demo-src"); err != nil {
 		t.Fatalf("WIP ref deletion rejected: %s", out)
 	}
@@ -574,9 +508,6 @@ func TestTaskWIPRefScratch(t *testing.T) {
 	}
 }
 
-// gitPost sends one raw HTTP request to the proxy with the session
-// credential and the given headers/body writer, and answers the status
-// code and the response text.
 func (e *gitEnv) gitPost(t *testing.T, wiID, secret, endpoint string, hdr map[string]string, body func(io.Writer) error) (int, string) {
 	t.Helper()
 	u, err := url.Parse(e.ts.URL)
@@ -617,8 +548,6 @@ func (e *gitEnv) gitPost(t *testing.T, wiID, secret, endpoint string, hdr map[st
 	return code, text
 }
 
-// bareCommitCount answers how many commits main carries in the WI's bare
-// repo (0 = refs unchanged for a fresh claim).
 func (e *gitEnv) bareCommitCount(t *testing.T, wiID string) int {
 	t.Helper()
 	out, err := runGit(t, e.mgr.RepoDir(wiID), "rev-list", "--count", "refs/heads/main")
@@ -632,8 +561,6 @@ func (e *gitEnv) bareCommitCount(t *testing.T, wiID string) int {
 	return n
 }
 
-// noQuarantine asserts the bare repo carries no quarantine/incoming
-// directories and nothing landed in the object store.
 func (e *gitEnv) noQuarantine(t *testing.T, wiID string) {
 	t.Helper()
 	objects := filepath.Join(e.mgr.RepoDir(wiID), "objects")
@@ -644,9 +571,6 @@ func (e *gitEnv) noQuarantine(t *testing.T, wiID string) {
 	}
 }
 
-// TestGitBodyCapDefaultAndManagerField: the proxy's cap defaults to the
-// 1GiB capsule constant and lives on the manager as a test-injectable
-// field — no flag, config key or environment variable reaches it.
 func TestGitBodyCapDefaultAndManagerField(t *testing.T) {
 	e := newGitEnv(t)
 	if e.mgr.MaxGitRequestBodyBytes != capsule.MaxGitRequestBodyBytes {
@@ -657,10 +581,6 @@ func TestGitBodyCapDefaultAndManagerField(t *testing.T) {
 	}
 }
 
-// TestOverCapDeclaredReceivePackRefused: a receive-pack declaring a body
-// above the cap is answered 4xx before the body is streamed, with refs
-// unchanged and no residue. (Red on the pre- tree: the old
-// proxy blocks copying the declared body and this test times out.)
 func TestOverCapDeclaredReceivePackRefused(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -682,9 +602,6 @@ func TestOverCapDeclaredReceivePackRefused(t *testing.T) {
 	e.noQuarantine(t, wiID)
 }
 
-// TestOverCapDeclaredUploadPackRefused: the same declared cap refuses an
-// upload-pack. (Red on the pre- tree: the old proxy answers
-// 200 without ever reading the declared body.)
 func TestOverCapDeclaredUploadPackRefused(t *testing.T) {
 	e := newGitEnv(t)
 	wiID, secret := e.claimWI(t)
@@ -703,19 +620,9 @@ func TestOverCapDeclaredUploadPackRefused(t *testing.T) {
 	e.noQuarantine(t, wiID)
 }
 
-// TestOverCapChunkedBodyRefused: a chunked (undeclared) body crossing the
-// cap is cut at the cap, the CGI finishes on the truncated pack, and the
-// proxy answers 4xx with refs unchanged and no residue — no process
-// kill. The over-cap tail is sent only AFTER the CGI has had every
-// chance to write its response headers — git http-backend writes them
-// BEFORE it reads stdin (verified on git 2.43: a receive-pack POST's
-// headers arrive while the pack is still in flight) — so nothing about
-// the headers can decide the verdict any more: the proxy must still
-// answer 4xx, and a status line arriving before the tail (the old code
-// forwarded the CGI's 200 the moment its headers were parsed, the
-// over-cap probe still pending) is itself the failure. Red on the
-// pre- tree twice over: the whole chunked body streamed
-// into the CGI, and the early status line is the race made visible.
+// The over-cap tail is sent only AFTER the CGI had time to write its response
+// headers, which git http-backend does BEFORE it reads stdin: a status line that
+// arrives before the tail is itself the failure.
 func TestOverCapChunkedBodyRefused(t *testing.T) {
 	e := newGitEnv(t)
 	e.mgr.MaxGitRequestBodyBytes = 1024
@@ -725,9 +632,8 @@ func TestOverCapChunkedBodyRefused(t *testing.T) {
 		if _, err := fmt.Fprintf(w, "400\r\n%s\r\n", strings.Repeat("x", 1024)); err != nil {
 			return err
 		}
-		// Give the CGI time to start and write its response headers.
-		// If the proxy forwards anything in this window it has answered
-		// before the verdict was in — that is the bug.
+		// Give the CGI time to write its response headers. Anything the proxy
+		// forwards in this window came before the verdict.
 		c, ok := w.(net.Conn)
 		if !ok {
 			t.Fatal("chunked body writer got no net.Conn")
@@ -739,8 +645,7 @@ func TestOverCapChunkedBodyRefused(t *testing.T) {
 		if n > 0 {
 			return fmt.Errorf("the proxy answered before the over-cap tail was sent: %q", early[:n])
 		}
-		// The over-cap tail: one byte past the cap decides; the rest is
-		// chunked framing.
+		// One byte past the cap decides; the rest is chunked framing.
 		_, err := io.WriteString(w, "1\r\ny\r\n0\r\n\r\n")
 		return err
 	}
@@ -758,9 +663,6 @@ func TestOverCapChunkedBodyRefused(t *testing.T) {
 	e.noQuarantine(t, wiID)
 }
 
-// TestUnderCapPushStillSucceeds: with a small injected cap the streaming
-// wrapper is on the path of every push, and a normal-sized push still
-// succeeds (the legitimate-carrier regression face).
 func TestUnderCapPushStillSucceeds(t *testing.T) {
 	e := newGitEnv(t)
 	e.mgr.MaxGitRequestBodyBytes = 64 << 10
@@ -778,9 +680,6 @@ func TestUnderCapPushStillSucceeds(t *testing.T) {
 	}
 }
 
-// TestCGIHeaderEnvDropsCredentials: the Basic wi:secret header (and any
-// cookie) never reaches the http-backend / receive-pack / hook env;
-// ordinary headers still pass as HTTP_*.
 func TestCGIHeaderEnvDropsCredentials(t *testing.T) {
 	h := http.Header{}
 	h.Set("Authorization", "Basic d2k6c2VjcmV0")

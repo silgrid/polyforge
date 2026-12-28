@@ -1,54 +1,21 @@
 package git
 
-// The pre-receive hook installed into every bare repo. It enforces the
-// v1 capsule-chain invariants (reference.md §8; secret scanning is NOT
-// among them — dropped by v1 ruling C1 (archive/v1-architecture-spec.md)):
+// The pre-receive hook installed into every bare repo; session fencing is the
+// proxy's.
 //
-//   - FF-only: a pushed ref must move fast-forward (refs/pf-wip/* and
-//     refs/pf-task/* excepted, see below);
-//   - no ref deletion (refs/pf-wip/* excepted);
-//   - no gitlink (mode 160000) anywhere in a pushed commit's tree;
-//   - blob size ≤ MaxBlobBytes (via the GIT_PF_MAX_BLOB env the proxy
-//     sets; the default matches capsule.MaxBlobBytes) — for the
-//     refs/pf-task/* carrier refs the limit is MaxTaskBlobBytes instead
-//     (GIT_PF_MAX_TASK_BLOB; default capsule.MaxTaskBlobBytes).
+// refs/pf-task/<repo> mirrors a task repo's local head, so a re-claim on a fresh
+// session can restore it. Its history is the task repo's own, which may hold
+// submodules: the gitlink rule does not apply. A re-executed step can rewrite a
+// commit already published there, so a non-fast-forward update is accepted; the
+// daemon's lease-guarded replace is the gate, not this hook. The daemon pushes
+// it shallow, but when it finds no upstream boundary to cut at, an oversize
+// upstream file can still refuse the push.
 //
-// Session fencing is the proxy's: only the work item's live session
-// secret authenticates a push (core.CheckSessionCredential).
+// refs/pf-wip/<repo> carries a task repo's UNCOMMITTED work across a re-claim.
+// Every close replaces or deletes it, so deletion, fast-forward and gitlink are
+// not checked; only the task-repo blob limit is.
 //
-// The refs/pf-task/<repo> namespace is the task-repo durability lane:
-// the daemon's publish boundary mirrors each task
-// repo's LOCAL head there so a bounded-fail re-claim on a fresh session
-// can restore it. The history under these refs is the TASK repo's own —
-// it may legitimately contain submodules — so the chain-only gitlink
-// invariant does not apply to it. A rewind that re-executes a step can
-// rewrite a commit the carrier already published, leaving
-// the hub tip a sibling of the new head; the hub therefore accepts a
-// non-fast-forward update of refs/pf-task/*, and the daemon reconciles
-// only when the stale tip's content is contained in the new head (its
-// lease-guarded replace is the gate, not this hook). Deletion and the blob
-// limit stay enforced for every ref; the carrier refs get the larger
-// task-repo blob limit. The daemon normally pushes the carrier as a shallow
-// push rooted at the WI line's upstream boundary, which cuts a foreign
-// upstream asset (even one above the limit) out of the carrier's
-// reachable history so it cannot block the push. The cut
-// falls back to the hub's current carrier tip, or the recorded baseline,
-// when the upstream walk answers nothing: the commits between that cut
-// and the head (and their side history) are then carried, so an oversize
-// upstream asset on that path can still refuse the push. The walk is
-// empty only when the head is already reachable from origin's upstream
-// refs, so the WI's work is already in origin and a re-claim loses
-// nothing.
-//
-// The refs/pf-wip/<repo> namespace carries a snapshot
-// of a task repo's UNCOMMITTED work (one daemon-made commit on top of the
-// carried head) across a re-claim. It is scratch by design — every close
-// supersedes it with a force push or deletes it — so it is exempt from
-// deletion, fast-forward and gitlink; its new objects face the
-// carrier blob limit (MaxTaskBlobBytes).
-//
-// The hook is a bash script exec'd by the real git receive-pack; the
-// server process never interprets pack data itself.
+// long-ok: which rule each ref namespace is exempt from, and why
 
 import (
 	"fmt"
@@ -58,14 +25,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
 )
 
-// hookTemplate is the hook body. Kept as a function so the blob limit
-// defaults can be baked in (the env overrides still win at runtime).
-//
-// The hook is fail-closed: `set -o pipefail` plus an
-// explicit error check on every pipeline/command means any failing
-// check command (git rev-list / cat-file / ls-tree, or the awk in the
-// pipeline) rejects the push — an inconclusive check never reads as
-// "no violation found".
+// hookTemplate is the hook body; the proxy's env can override the blob limits.
+// It fails closed: an inconclusive check never reads as "no violation found".
 func hookTemplate(defaultMaxBlob, defaultMaxTaskBlob int64) string {
 	return fmt.Sprintf(`#!/usr/bin/env bash
 # aihub pre-receive (v1). Rejects the WHOLE push on any violation.
@@ -145,13 +106,11 @@ exit 0
 `, defaultMaxBlob, defaultMaxTaskBlob)
 }
 
-// writeHook writes the pre-receive hook and makes it executable.
 func writeHook(path string, maxBlob, maxTaskBlob int64) error {
 	body := hookTemplate(maxBlob, maxTaskBlob)
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	// tmp + rename: a push running the hook, or a crash mid-write, never
-	// sees a torn script
+	// Atomic: neither a push running the hook nor a crash leaves a torn script.
 	return atomicfile.Write(path, []byte(body), 0o755)
 }
