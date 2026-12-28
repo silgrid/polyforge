@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { NativePrepared, NativeProgress } from '../shared/native-remote.ts';
 import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
+import { Button } from '@polyforge/ui/kit/components';
 import { prepareRefresh } from './refresh-check.ts';
 import './native-host-update-card.css';
 
@@ -57,8 +58,8 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
         aria-valuenow={bar.value} style={{ '--progress': bar.value } as CSSProperties} />}
       {refreshBlocked && <p className="native-host-update-status native-host-update-blocked" role="status">{refreshBlocked}</p>}
       {(terminal || refreshBlocked) && <div className="native-host-update-actions">
-        {refreshBlocked && onRefresh && <button type="button" className="native-host-update-primary" onClick={onRefresh}>手动刷新</button>}
-        {terminal && <button type="button" className="native-host-update-later" onClick={onLater}>关闭</button>}
+        {refreshBlocked && onRefresh && <Button size="small" kind="primary" onClick={onRefresh}>手动刷新</Button>}
+        {terminal && <Button size="small" onClick={onLater}>关闭</Button>}
       </div>}
     </section>;
   }
@@ -73,8 +74,8 @@ export function NativeHostUpdateCard({ candidate, progress, onUpgrade, onLater, 
     <p className="native-host-update-warning">更新会重启主机服务，若中断请用电脑恢复</p>
     {failed && <p className="native-host-update-status" role="status">{failed}</p>}
     <div className="native-host-update-actions">
-      <button type="button" className="native-host-update-later" onClick={onLater}>稍后</button>
-      <button type="button" className="native-host-update-primary" onClick={upgrade}>更新</button>
+      <Button size="small" onClick={onLater}>稍后</Button>
+      <Button size="small" kind="primary" onClick={upgrade}>更新</Button>
     </div>
   </section>;
 }

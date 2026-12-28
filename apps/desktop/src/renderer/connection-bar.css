@@ -35,3 +35,4 @@
   .connection-bar .desktop-button { min-height: 36px; }
   .connection-bar .desktop-button[data-kind='icon'][data-size] { width: 36px; }
 }
+:root:not([data-handheld]) .connection-bar { margin-block-start: var(--shell-tabs-height, 32px); }

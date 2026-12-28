@@ -84,6 +84,8 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   await expect(page.locator('.session-notices')).not.toContainText('连接');
   const box = (await bar(page).boundingBox())!;
   expect(box.y, 'at the top of the page').toBeLessThan(100);
+  const tabs = (await page.locator('.conversation-pane[data-selected="true"] .pane-tabbar').boundingBox())!;
+  expect(box.y, 'under the tab strip').toBeGreaterThanOrEqual(tabs.y + tabs.height);
   expect(Math.abs(box.x + box.width / 2 - 640), 'centred').toBeLessThanOrEqual(2);
   await expect(bar(page).getByText(/条消息待发送/)).toHaveCount(0);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });

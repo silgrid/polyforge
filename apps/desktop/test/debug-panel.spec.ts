@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { bare } from './finger-target.ts';
 import { hide, recorder } from './page-requests.ts';
 import type { PageRequest } from './page-requests.ts';
 
@@ -101,6 +102,7 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('本页');
   await expect(host).toContainText('维护阻挡1 项（这时主机更新会被拒绝）会话「Pi 历史」');
   await expect(host.getByRole('article', { name: 'Pi 历史' })).toContainText('锁定运行时报告忙');
+  for (const card of [host.getByRole('article', { name: 'Pi 历史' }), ...await panel(page).locator('.debug-tile').all()]) expect(await bare(card)).toBe(true);
   if (shots) await page.screenshot({ path: `${shots}/desktop-1280-quiet.png` });
 });
 

@@ -50,7 +50,7 @@ export function ConnectionBar({ onCheck }: { onCheck?(): void } = {}) {
     <span>{copy.text}</span>
     {copy.pending && <button type="button" className="connection-bar-pending" onClick={revealSendQueue}>{copy.pending}</button>}
     {copy.retry && !phone && <Button size="small" onClick={retryConnections}>{copy.retry}</Button>}
-    {bar.phase === 'down' && onCheck && <Button size="small" onClick={onCheck}>{WORKSTATION_COPY.offline.check}</Button>}
+    {bar.phase === 'down' && onCheck && <Button size="small" kind="plain" onClick={onCheck}>{WORKSTATION_COPY.offline.check}</Button>}
   </div>;
 }
 

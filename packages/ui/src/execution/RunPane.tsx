@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { cardGroups, errorText } from '@polyforge/contract';
 import type { CardRow } from '@polyforge/contract';
 import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
-import { Button, ListNote, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
+import { Button, EmptyState, ListNote, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
 import { QueueTab } from './QueueTab.tsx';
 import { CardGroup, cardRef, hasConversation } from './RunCards.tsx';
 import { RunFlyout } from './RunFlyout.tsx';
@@ -203,8 +203,8 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       </p>;
     })}
   </>;
-  const empty = <div className="run-empty"><strong>现在没有在跑的票</strong><p>到「队列」确认一张，它开跑后会出现在这里。</p>
-    <Button kind="primary" onClick={() => turnTo('queue')}>去「队列」</Button></div>;
+  const empty = <EmptyState className="run-empty" title="现在没有在跑的票"
+    actions={<Button kind="primary" onClick={() => turnTo('queue')}>去「队列」</Button>}>到「队列」确认一张，它开跑后会出现在这里。</EmptyState>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
     : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
     : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
@@ -238,13 +238,13 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
         <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
           strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>} />
     <div id={panelId} className="run-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, tab === 'run' ? 0 : 1)}>
-      {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
+      {!connectionKey ? <EmptyState className="run-empty">未连接主机</EmptyState> : <>
         <div className="run-tab" hidden={tab !== 'run'}>
           <section className="run-cards" aria-label="运行卡片" hidden={Boolean(phone && conversation)}>
             {ended && <p className="run-ended" role="status">{ended}</p>}
             {chips(all.map(line => at(line).join('/')))}
             {tab === 'run' && (note ?? (all.length === 0 ? empty
-              : project && !shown(all).length ? <p className="run-empty">{projects.find(item => rowKey(item) === project)?.project ?? project} 没有在跑的票</p>
+              : project && !shown(all).length ? <EmptyState className="run-empty">{projects.find(item => rowKey(item) === project)?.project ?? project} 没有在跑的票</EmptyState>
               : null))}
             {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取票管家的提问：{butlers.error}</ListNote>}
             {tab === 'run' && failed}
@@ -259,7 +259,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
         </div>
         <section className="run-cards" aria-label="队列卡片" hidden={tab !== 'queue'}>
           {chips(groups.queue.map(item => `${item.profile}/${item.project}`))}
-          {tab === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <p className="run-empty">没有还没开跑的工单</p>))}
+          {tab === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <EmptyState className="run-empty">没有还没开跑的工单</EmptyState>))}
           {tab === 'queue' && failed}
           <QueueTab open={open} rows={groups.queue} truncated={cards.truncated} shows={matchesProject} filtered={Boolean(project)}
             labels={labels} expanded={detailRow?.key} reload={cards.reload} onOpen={openCard} onChat={onChat} />

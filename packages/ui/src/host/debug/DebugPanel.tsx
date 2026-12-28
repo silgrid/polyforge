@@ -141,7 +141,7 @@ function Panel({ variant, active, titleOf, versions, wiring, onClose, resources 
       {variant === 'side' && <h2>调试</h2>}
       <span className="debug-verdict" data-tone={verdict.tone} role="status">{verdict.text}</span>
       <span className="debug-head-tools">
-        <Button size="small" disabled={!input} onClick={copy}>{copied ? '已复制' : '复制 JSON'}</Button>
+        <Button size="small" kind="plain" disabled={!input} onClick={copy}>{copied ? '已复制' : '复制 JSON'}</Button>
         {onClose && <button type="button" className="shell-button shell-icon-button" aria-label="关闭调试栏" title="关闭调试栏" onClick={onClose}>
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
             aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9" /></svg></button>}

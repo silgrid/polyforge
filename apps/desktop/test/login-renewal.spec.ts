@@ -110,6 +110,13 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
     await expect(notice, way).toBeVisible();
   }
   await page.screenshot({ path: info.outputPath('login-renewal-closed.png') });
+  const alone = (await notice.boundingBox())!;
+  await page.locator('.app-shell').evaluate(shell => shell.insertAdjacentHTML('beforeend', '<div class="connection-bar" role="status">网络断开，正在重连…</div>'));
+  const bar = (await page.locator('.connection-bar').boundingBox())!, under = (await notice.boundingBox())!;
+  const tabs = (await page.locator('.shell-sidepanel > header').first().boundingBox())!;
+  for (const { y } of [alone, bar]) expect(y, 'under the tab strip').toBeGreaterThanOrEqual(tabs.y + tabs.height);
+  expect(under.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  await page.locator('.connection-bar').evaluate(node => node.remove());
   await expect(jobsPane(page).getByRole('alert').filter({ hasText: '登录已过期，请重新输入主机密钥。' })).toBeVisible();
   await notice.getByRole('button', { name: '重新登录' }).click();
   await prompt(page).getByLabel('主机密钥').fill('fixture-secret');
