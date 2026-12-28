@@ -103,7 +103,7 @@ export class HeardRows {
   }
 }
 
-/** Undefined when no wake followed the last user message. */
+/** Where the round opens whose answer the last wakes came after; undefined when no wake followed the last user message. */
 function wakeStart({ entryIds, messages, tools, notices = [] }: History): number | undefined {
   const rows = new Map<string, 'user' | 'reply' | 'call' | 'wake'>();
   for (const message of messages) {

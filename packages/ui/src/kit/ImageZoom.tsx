@@ -254,9 +254,7 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
   } : undefined;
   return <dialog ref={dialog} className="image-zoom" aria-label={label ? `${copy.dialog}：${label}` : copy.dialog}
     // Esc, and a phone app's back (mobile-shell.ts closeDialog), cancel; the zoom closes itself.
-    onCancel={event => { event.preventDefault(); onClose(); }}
-    onClose={onClose}
-    // The page's own keys, clicks and presses must not see the zoom's (a message row's tap, the composer's keys).
+    // The page behind must not get the zoom's keys, clicks and presses (a message row's tap, the composer's keys).
     onKeyDown={event => {
       event.stopPropagation();
       if (event.key !== 'Escape') return;
