@@ -1,7 +1,7 @@
 // Each sub-action binds the project its reference names before the first Cell-scoped request.
 
 import { socket as routes } from '@polyforge/contract';
-import { api, cli as clic, decode, parseOrdered, wistatus, type TicketReviewReply, type TicketReviewRequest } from '@polyforge/contract/host';
+import { api, cli as clic, decode, wistatus, type TicketReviewReply, type TicketReviewRequest } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -202,9 +202,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (useStdin.value) {
     let decoded: Record<string, unknown> | null;
     try {
-      const source = readStdin(cli).toString('utf8');
-      parseOrdered(source);
-      decoded = JSON.parse(source);
+      decoded = JSON.parse(readStdin(cli).toString('utf8'));
       if (Array.isArray(decoded) || typeof decoded !== 'object') {
         throw new Error(`expected an object, got ${Array.isArray(decoded) ? 'an array' : `a ${typeof decoded}`}`);
       }

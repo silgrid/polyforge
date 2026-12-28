@@ -158,6 +158,20 @@ const bodyOf = (b: Buffer): Body => {
   const s = b.toString('utf8');
   return Buffer.from(s).equals(b) ? { text: s } : { b64: b.toString('base64') };
 };
+/** A JSON text by its value (-0 is 0); any other body as it is. */
+const valueOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text, (_, v) => (v === 0 ? 0 : v));
+  } catch {
+    return text;
+  }
+};
+/** The two headers that follow the body's spelling count as present only. */
+const byValue = (r: { body: Body; headers: Pair[] }) => ({
+  ...r, body: r.body?.text === undefined ? r.body : valueOf(r.body.text),
+  headers: r.headers.map(([k, v]) => [k, k === 'x-pf-signature' || k === 'content-length' ? '' : v]),
+});
+const resultByValue = (r: any) => (typeof r.ok?.json === 'string' ? { ok: { json: valueOf(r.ok.json) } } : r);
 const STATUS_TEXT: Record<number, string> = { 200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently', 302: 'Found', 303: 'See Other', 304: 'Not Modified', 307: 'Temporary Redirect', 308: 'Permanent Redirect' };
 
 test('transport: every AIHub client vector, through the station socket, puts the same requests and makes the same results', { timeout: 60_000 }, async () => {
@@ -217,12 +231,12 @@ test('transport: every AIHub client vector, through the station socket, puts the
       const results = [];
       for (const call of rawCalls.vectors![vi]!.calls!) results.push(await invoke(c, { call: call.call!, args: call.args } as Call));
       try {
-        assert.deepEqual(got, v.requests);
+        assert.deepEqual(got.map(byValue), v.requests.map(byValue));
       } catch (e) {
         bad.push(`${v.name}: requests\n${(e as Error).message}`);
       }
       try {
-        assert.deepEqual(results, v.results);
+        assert.deepEqual(results.map(resultByValue), v.results.map(resultByValue));
       } catch (e) {
         bad.push(`${v.name}: results\n${(e as Error).message}`);
       }

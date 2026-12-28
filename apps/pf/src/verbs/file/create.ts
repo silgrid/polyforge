@@ -4,7 +4,7 @@ import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
 import { candidates, type CwdCandidate } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
-import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
+import { cli as clic, decode, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import { trimSpace } from '@polyforge/contract/host';
 import type { CliContext } from '../../kernel/context.ts';
@@ -210,9 +210,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     try {
       const source = readStdin(cli).toString('utf8');
       req = decode(CreateWorkItemRequestType, source) ?? {};
-      for (const [key, value] of Object.entries(rawMembers(source))) {
-        if (key.toLowerCase() === 'repo_inventory_base') b = trimSpace(value.text);
-      }
+      b = rawMembers(source).repo_inventory_base?.text ?? '';
     } catch (e) {
       throw new WrappedError('stdin JSON: ', e);
     }
@@ -240,7 +238,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (req.repo_inventory instanceof GoRawJSON && req.repo_inventory.text.length > 0) {
       throw new Error('file create: --repo cannot be combined with a --stdin body that carries repo_inventory; declare the repos in one place');
     }
-    req.repo_inventory = new GoRawJSON(encodeDocument(repos.items.map((name) => ({ name }))));
+    req.repo_inventory = repos.items.map((name) => ({ name }));
   }
   // --after rides the create body: AIHub writes the edges inside the create transaction
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];

@@ -3,8 +3,7 @@
 // always examined. The verb loads the config itself, because an unloadable config is the subject of the report, not an
 // early exit. Credential values are never shown.
 
-import { cli as wire, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
-import { GoRawJSON } from '@polyforge/kernel';
+import { cli as wire, GoTyped } from '@polyforge/contract/host';
 import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../transport/index.ts';
@@ -16,31 +15,27 @@ import { type FlagSet } from '../../kernel/flag.ts';
 import { out, padRunes } from '../../render/index.ts';
 import { runDoctorChecks, type DoctorReport, type DoctorCheck, type DoctorSection } from '@polyforge/host';
 
-const checkObject = (check: DoctorCheck) => new OrderedObject([
-  ['name', check.name], ['status', check.status], ['detail', check.detail], ['cell', check.cell || undefined],
-  ['items', check.items?.length ? check.items.map(item => new OrderedObject([
-    ['subject', item.subject || undefined], ['name', item.name], ['status', item.status],
-    ['detail', item.detail || undefined], ['hint', item.hint || undefined],
-  ])) : undefined],
-]);
+const checkObject = (check: DoctorCheck) => ({
+  name: check.name, status: check.status, detail: check.detail, cell: check.cell || undefined,
+  items: check.items?.length ? check.items.map(item => ({
+    subject: item.subject || undefined, name: item.name, status: item.status,
+    detail: item.detail || undefined, hint: item.hint || undefined,
+  })) : undefined,
+});
 
 function cellsObject(report: DoctorReport['cells']) {
   const cells = Object.entries(report ?? {}).map(([name, cell]) => {
-    const harnesses = Object.entries(cell.harnesses ?? {}).map(([id, status]) =>
-      [id, new GoRawJSON(marshal(wire.HarnessStatus, status))]);
-    return [name, new OrderedObject([
-      ['harnesses', harnesses.length ? Object.fromEntries(harnesses) : undefined],
-      ['execution_disabled', cell.execution_disabled || undefined], ['probe_error', cell.probe_error || undefined],
-    ])];
+    const harnesses = Object.entries(cell.harnesses ?? {}).map(([id, status]) => [id, new GoTyped(wire.HarnessStatus, status)]);
+    return [name, {
+      harnesses: harnesses.length ? Object.fromEntries(harnesses) : undefined,
+      execution_disabled: cell.execution_disabled || undefined, probe_error: cell.probe_error || undefined,
+    }];
   });
   return cells.length ? Object.fromEntries(cells) : undefined;
 }
 
-/** Checks and items keep the report's order; profile and harness maps are sorted by key. */
 export function reportJSON(report: DoctorReport): string {
-  return encodeDocument(new OrderedObject([
-    ['ok', report.ok], ['checks', report.checks?.map(checkObject) ?? null], ['cells', cellsObject(report.cells)],
-  ]));
+  return JSON.stringify({ ok: report.ok, checks: report.checks?.map(checkObject) ?? null, cells: cellsObject(report.cells) });
 }
 
 export function countFails(checks: readonly DoctorCheck[]): number {
@@ -93,8 +88,7 @@ export const doctorVerb: Verb = {
   },
   async run(cli: CliContext, fs: FlagSet, pos: string[]) {
     if (pos.length !== 0) throw new Error(`doctor: unexpected arguments [${pos.join(' ')}]`);
-    const flag = (name: string) => fs.lookup(name)?.value.string() === 'true';
-    const page = flag('page');
+    const page = fs.on('page');
     const token = stationToken(cli.env);
     const { checks, sections, cells } = await runDoctorChecks({
       configPath: cli.configPath, env: cli.env, extensionsPointer,
@@ -109,17 +103,17 @@ export const doctorVerb: Verb = {
       status: (socket, profile, timeoutMs, harnesses) => callEngine(
         udsTransport({ socket, profile, token, timeoutMs }), 'GET', '/status', harnesses ? { query: 'harnesses=1' } : {}),
     }, {
-      scratch: flag('prune-scratch'),
-      repos: flag('prune-repos'),
-      capsules: flag('prune-capsules'),
-      rebuildables: flag('prune-rebuildables'),
-    }, page ? check => out(cli, encodeDocument(checkObject(check))) : undefined);
+      scratch: fs.on('prune-scratch'),
+      repos: fs.on('prune-repos'),
+      capsules: fs.on('prune-capsules'),
+      rebuildables: fs.on('prune-rebuildables'),
+    }, page ? check => out(cli, JSON.stringify(checkObject(check))) : undefined);
     const all = [...checks];
     for (const s of sections) all.push(...s.checks);
     const fails = countFails(all);
     const ok = fails === 0;
     if (page) {
-      out(cli, encodeDocument({ cells: cells && cellsObject(cells) }));
+      out(cli, JSON.stringify({ cells: cells && cellsObject(cells) }));
     } else if (cli.json) {
       const doc: DoctorReport = { ok, checks: all };
       if (cells !== null) doc.cells = cells;

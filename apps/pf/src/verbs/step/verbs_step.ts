@@ -1,24 +1,26 @@
 import { socket as routes } from '@polyforge/contract';
 import { dispatchTool } from '../run/index.ts';
 
-import { readFileSync } from 'node:fs';
-import { basename, isAbsolute, join } from 'node:path';
+import { basename } from 'node:path';
 import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
-import { api, compact, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
-import { readError } from '../../shared/input.ts';
+import { api, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
+import { readValueOrStdin, readWords } from '../../shared/input.ts';
 import { replyFields } from '../../shared/response.ts';
 import { check as stepmemCheck } from '@polyforge/memory';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
-import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import { type FlagSet, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 import { callBoundMs, maxCallMs, stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
-import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
+import { deployText, finish, finishRead, memoryHits, noteLine, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
 import { plan, readGit, stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
+
+/** How a step's text is read: at most 1 MiB of stdin, the command named before an error. */
+const stepText = (what: string) => ({ what, maxStdin: 1 << 20 });
 
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
   return stationClient(engine)(routes.postStepCall, { body: { verb, args } });
@@ -64,7 +66,7 @@ export const step: Verb = {
       case 'run':
       case 'plan':
       case 'handoff':
-        return dispatchTool(cli, ['step', ...args], value => readAtArg(cli, 'step handoff --body', value, false));
+        return dispatchTool(cli, ['step', ...args], value => readValueOrStdin(cli, value, { ...stepText('step handoff --body'), inline: false }));
       case 'recall':
         return stepRecall(cli, rest);
       case 'memory':
@@ -132,13 +134,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
       await new Promise((r) => setTimeout(r, Math.min(EnvBusyRetryMs, wait)));
       continue;
     }
-    finish(cli, raw, () => {
-      const v = a;
-      let b = `env ${v.env ?? env} (${v.kind ?? ''}) at ${(v.commit ?? '').slice(0, 12)}: ${v.result ?? ''}${v.detail ? ': ' + v.detail : ''}\n`;
-      if (v.evidence) b += `evidence ${v.evidence}\n`;
-      if (v.log_tail) b += `--- output (tail, redacted)\n${v.log_tail}${v.log_tail.endsWith('\n') ? '' : '\n'}`;
-      cli.stdout.write(b);
-    });
+    finish(cli, raw, () => cli.stdout.write(deployText({ ...a, env: a.env ?? env, of: a.kind })));
     if (a.result !== 'ok' && a.result !== 'skipped') throw new ExitStatus(1);
     return;
   }
@@ -186,9 +182,7 @@ async function stepRemember(cli: CliContext, args: string[]): Promise<void> {
   const title = f.string('title', '', 'memory title');
   const tags = f.string('tags', '', 'comma-separated tags');
   const rest = parseCommandArgs(f, args);
-  let content = '';
-  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) content = readAtArg(cli, 'step remember', rest[0]!, true);
-  else if (rest.length >= 1) content = rest.join(' ');
+  const content = readWords(cli, rest, stepText('step remember'));
   let tagList: string[] | null = null;
   for (let t of tags.value.split(',')) {
     t = trimSpace(t);
@@ -240,7 +234,7 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const relations = new StringList();
       f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (an id, a slug or key:<K>) to the ticket, written with its create (repeatable)');
       parseCommandArgs(f, rest);
-      const body = readAtArg(cli, 'step hub file --content', content.value, true);
+      const body = readValueOrStdin(cli, content.value, stepText('step hub file --content'));
       a = { key: key.value, lane: lane.value, goal: goal.value, content: body, priority: priority.value, labels: listOrNull(labels) };
       if (relations.items.length > 0) {
         // KIND is up to the first colon; the station checks both halves
@@ -258,14 +252,14 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
       const perOwner = f.string('per-owner', '', 'the stamp (at) of the owner message the write carries out');
       const pos = parseCommandArgs(f, rest);
       if (pos.length !== 2) throw new Error('step hub attrs: expected <wi | key:K> --set <key> <json | @file>');
-      const raw = readJSONArg(cli, 'step hub attrs --set ' + key.value, pos[1]!);
+      const value = readJSONArg(cli, 'step hub attrs --set ' + key.value, pos[1]!);
       const ifs: Record<string, string> = {};
       for (const c of conds.items) {
         const i = c.indexOf('=');
         if (i < 0 || i === 0) throw new Error(`step hub attrs: --if ${diagnosticString(c)} is not <path>=<value>`);
         ifs[c.slice(0, i)] = c.slice(i + 1);
       }
-      a = { target: pos[0], name: key.value, value: raw, if: ifs, per_owner: perOwner.value };
+      a = { target: pos[0], name: key.value, value, if: ifs, per_owner: perOwner.value };
       break;
     }
     case 'wrap-attrs': {
@@ -277,8 +271,7 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
     case 'batch': {
       const pos = parseCommandArgs(f, rest);
       if (pos.length !== 1) throw new Error('step hub batch: expected <@ops.json | ->');
-      const raw = readJSONArg(cli, 'step hub batch', pos[0]!);
-      a = { ops: batchOps(raw) };
+      a = { ops: batchOps(readJSONArg(cli, 'step hub batch', pos[0]!)) };
       break;
     }
     default:
@@ -300,54 +293,44 @@ function listOrNull(l: StringList): string[] | null {
   return l.items.length === 0 ? null : [...l.items];
 }
 
-/** Each element is kept as written; null is the empty list (a recorded no-op). */
-function batchOps(raw: GoRawJSON): GoRawJSON | [] {
-  const text = raw.text.trim();
-  if (text === 'null') return [];
-  if (!text.startsWith('[')) {
-    const c = text[0];
-    const what = c === '{' ? 'an object' : c === '"' ? 'a string' : c === 't' || c === 'f' ? 'a boolean' : 'a number';
-    throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got ${what}`);
-  }
-  return raw;
+/** null is the empty list (a recorded no-op). */
+function batchOps(ops: unknown): unknown[] {
+  if (ops === null) return [];
+  if (Array.isArray(ops)) return ops;
+  const got = typeof ops === 'object' ? 'an object' : `a ${typeof ops}`;
+  throw new Error(`step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got ${got}`);
 }
 
-/**
- * @file reads the file (relative to the cwd), "-" reads stdin (at most 1 MiB), anything else is the text itself when
- * inline is allowed. An invalid byte stays one byte of the text.
- */
-export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string, inline: boolean): string {
-  if (v === '-') return byteText(cli.stdin.readAll().subarray(0, 1 << 20));
-  if (v.startsWith('@')) {
-    const path = v.slice(1);
-    try {
-      return byteText(readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)));
-    } catch (e) {
-      throw new Error(`${what}: ${readError(path, e).message}`, { cause: e });
-    }
-  }
-  if (inline) return v;
-  if (v === '') throw new Error(`${what} is required (@file, or - for stdin)`);
-  throw new Error(`${what} is @file (or - for stdin), not inline text`);
-}
-
-/** One JSON document, inline or @file / "-", kept as written. */
-export function readJSONArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string): GoRawJSON {
+/** One JSON document, inline or @file / "-". */
+function readJSONArg(cli: CliContext, what: string, v: string): unknown {
   if (v === '') throw new Error(`${what} is required (JSON, @file or -)`);
-  const text = readAtArg(cli, what, v, true);
+  const text = readValueOrStdin(cli, v, stepText(what));
   try {
-    compact(text);
+    return JSON.parse(text);
   } catch {
     throw new Error(`${what} is not valid JSON`);
   }
-  return new GoRawJSON(text);
 }
 
 const readNote = (source: string) => decode(api.RunNote, source);
 const readNotes = (source: string) => decode(api.RunNotesList, source);
 
-function noteLine(n: api.RunNote): string {
-  return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
+function renderNotes(cli: CliContext, l: api.RunNotesList): void {
+  const notes = l.notes ?? [];
+  cli.stdout.write(notes.length === 0 ? 'no notes\n' : notes.map(noteLine).join(''));
+}
+
+/** The flags of a new note, and the note they and the words after them make. */
+function noteFlags(f: FlagSet): (cli: CliContext, words: string[]) => { kind: string; title: string; body: string; evidence: string } {
+  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
+  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
+  const evidence = new StringList();
+  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  return (cli, words) => {
+    const body = readWords(cli, words, stepText('step note'));
+    if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
+    return { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') };
+  };
 }
 
 /** `pf step note --wi <id>` outside a step. The wrap marks the notes, so there is no mark here. */
@@ -360,25 +343,16 @@ async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
     if (wi.value === '') throw new Error('step note list: outside a step, --wi <id> names the work item your session claimed');
     cli.bindRef(wi.value);
     const raw = await d.sessionNotes(await cli.engine(), wi.value);
-    finishRead(cli, raw, readNotes, (l) => {
-      if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
-      for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
-    });
+    finishRead(cli, raw, readNotes, (l) => renderNotes(cli, l));
     return;
   }
   if (args[0] === 'mark') throw new Error('step note mark: a step\'s own move; a session claim\'s notes are marked when pf wrap closes it');
-  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
-  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
-  const evidence = new StringList();
-  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  const note = noteFlags(f);
   const rest = parseCommandArgs(f, args);
   if (wi.value === '') throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set) — or, for pf step note, with --wi <id> naming a work item your session claimed (pf submit --session)`);
-  let body = '';
-  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step note', rest[0]!, true);
-  else if (rest.length >= 1) body = rest.join(' ');
-  if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
+  const sent = note(cli, rest);
   cli.bindRef(wi.value);
-  const raw = await d.sessionNote(await cli.engine(), wi.value, { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
+  const raw = await d.sessionNote(await cli.engine(), wi.value, sent);
   finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
 }
 
@@ -388,10 +362,7 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
     const f = subFlags(cli, 'step note list');
     if (parseCommandArgs(f, args.slice(1)).length > 0) throw new Error('step note list: takes no argument (the work item is your own)');
     const raw = await call(cli, 'note.list', {});
-    finishRead(cli, raw, readNotes, (l) => {
-      if ((l.notes ?? []).length === 0) cli.stdout.write('no notes\n');
-      for (const n of l.notes ?? []) cli.stdout.write(noteLine(n));
-    });
+    finishRead(cli, raw, readNotes, (l) => renderNotes(cli, l));
     return;
   }
   if (args[0] === 'mark') {
@@ -405,16 +376,9 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
     return;
   }
   const f = subFlags(cli, 'step note');
-  const kind = f.string('kind', '', 'decision | question | notice | out-of-scope | risk (自行决定 | 待确认 | 注意点 | 范围外 | 风险)');
-  const title = f.string('title', '', 'one line: what you chose, doubted or noticed');
-  const evidence = new StringList();
-  f.var(evidence, 'evidence', 'what backs it: a command and its exit code, a file:line (repeatable)');
+  const note = noteFlags(f);
   const rest = parseCommandArgs(f, args);
-  let body = '';
-  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step note', rest[0]!, true);
-  else if (rest.length >= 1) body = rest.join(' ');
-  if (kind.value === '') throw new Error('step note: --kind is required (decision, question, notice, out-of-scope, risk)');
-  const raw = await call(cli, 'note.add', { kind: kind.value, title: title.value, body, evidence: evidence.items.join('\n') });
+  const raw = await call(cli, 'note.add', note(cli, rest));
   finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
 }
 
@@ -449,9 +413,7 @@ async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
   const note = f.string('note', '', 'the run note it came from');
   const recurs = f.string('recurs', '', 'an existing item (pf step followup list) you judge it the same as');
   const rest = parseCommandArgs(f, args);
-  let body = '';
-  if (rest.length === 1 && (rest[0] === '-' || rest[0]!.startsWith('@'))) body = readAtArg(cli, 'step followup', rest[0]!, true);
-  else if (rest.length >= 1) body = rest.join(' ');
+  const body = readWords(cli, rest, stepText('step followup'));
   if (title.value === '') throw new Error('step followup: --title is required');
   const raw = await call(cli, 'followup.add', { title: title.value, body, area: area.value, severity: severity.value, note: note.value, recurs: recurs.value });
   finishRead(cli, raw, followupAnswer, (a) => {

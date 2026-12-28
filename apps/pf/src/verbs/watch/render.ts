@@ -1,8 +1,9 @@
 // Agent-authored text is stripped of control characters; ids are reduced to a safe charset.
 
-import { trimSpace } from '@polyforge/contract/host';
+import { decode, go, trimSpace } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
 import type { api, protocol } from '@polyforge/contract/host';
+import { decodeLoose } from '../../shared/response.ts';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
@@ -109,26 +110,14 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
 }
 
 
+const OverrideBody = go.struct<{ step?: string; aspect?: string; value?: string; operator?: string }>('overrideBody', () =>
+  ['step', 'aspect', 'value', 'operator'].map((name) => go.field(name, go.string)));
+
 /** The operator, step and new value of an overlay event; "" for any other kind or an empty body. */
 export function overrideEventSuffix(e: protocol.EventEntry): string {
   if (e.kind !== 'override_set' && e.kind !== 'override_clear') return '';
   if (!(e.body instanceof GoRawJSON)) return '';
-  let body: { step?: string; aspect?: string; value?: string; operator?: string };
-  try {
-    const data = JSON.parse(e.body.text);
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return '';
-    body = {};
-    for (const [key, value] of Object.entries(data)) {
-      const field = key.toLowerCase();
-      if (field !== 'step' && field !== 'aspect' && field !== 'value' && field !== 'operator') continue;
-      if (value === null) continue;
-      if (typeof value !== 'string') return '';
-      body[field] = value;
-    }
-  } catch {
-    return '';
-  }
-  const { step = '', aspect = '', value = '', operator = '' } = body;
+  const { step = '', aspect = '', value = '', operator = '' } = decodeLoose((source) => decode(OverrideBody, source), Buffer.from(e.body.text));
   if (step === '' && aspect === '' && value === '' && operator === '') return '';
   return ` step=${step} aspect=${aspect} value=${value} by=${operator}`;
 }

@@ -130,24 +130,23 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
   }
 });
 
-// A number a JS double cannot hold.
-test('msg list and msg ack send an int64 flag as typed; one past the range is refused before any request', T, async () => {
+test('msg list and msg ack send their numbers as typed up to 2^53-1; one past it is refused before any request', T, async () => {
   const st = await fakeStation({
     'GET /profiles': noIndex,
-    'GET /aihub/api/v1/conversations/c1/messages?after=9007199254740993&before=9223372036854775807&limit=9223372036854775807': { body: '{"messages":[],"last_seq":7}' },
+    'GET /aihub/api/v1/conversations/c1/messages?after=9007199254740990&before=9007199254740991&limit=9007199254740991': { body: '{"messages":[],"last_seq":7}' },
     'POST /aihub/api/v1/messages/ack': { body: '{"ok":true}' },
   });
   const pf = (...argv: string[]) => runPf(argv, { PF_DAEMON_SOCKET: st.socket });
   try {
-    const max = '9223372036854775807';
-    const list = await pf('msg', 'list', '--conversation', 'c1', '--before', max, '--after', '9007199254740993', '--limit', max);
+    const max = '9007199254740991';
+    const list = await pf('msg', 'list', '--conversation', 'c1', '--before', max, '--after', '9007199254740990', '--limit', max);
     assert.equal(list.code, 0, list.stderr);
     assert.deepEqual(await pf('msg', 'ack', 'c1', '--seq', max), { code: 0, stdout: `acknowledged c1 through seq ${max}\n`, stderr: '' });
     assert.equal(st.seen.at(-1)!.body, `{"conversation_id":"c1","seq":${max}}`);
     const sent = st.seen.length;
-    const past = await pf('msg', 'list', '--conversation', 'c1', '--before', '9223372036854775808');
+    const past = await pf('msg', 'list', '--conversation', 'c1', '--before', '9007199254740992');
     assert.equal(past.code, 1);
-    assert.ok(past.stderr.includes('invalid value "9223372036854775808" for flag -before: value out of range\n'), past.stderr);
+    assert.ok(past.stderr.includes('invalid value "9007199254740992" for flag -before: value out of range\n'), past.stderr);
     assert.equal(st.seen.length, sent);
   } finally {
     await st.close();

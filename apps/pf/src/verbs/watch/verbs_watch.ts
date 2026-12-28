@@ -21,11 +21,6 @@ export const TranscriptMaxLimit = 1000;
 export const TranscriptDefaultMaxChars = 4000;
 export const TranscriptMaxMaxChars = 65536;
 
-const boolFlag = (fs: FlagSet, name: string): boolean => fs.lookup(name)?.value.string() === 'true';
-const stringFlag = (fs: FlagSet, name: string): string => fs.lookup(name)?.value.string() ?? '';
-/** Exact: the kernel's int flags hold 64 bits. */
-const intFlag = (fs: FlagSet, name: string): bigint => BigInt(fs.lookup(name)?.value.string() ?? '0');
-
 export const watch: Verb = {
   usage:
     'pf watch --host | pf watch --events [--topics <list>] [--since epoch:seq] [--once]\n' +
@@ -34,7 +29,7 @@ export const watch: Verb = {
     "                                                      (a step agent's conversation, from the capsule on this machine)",
   setup(fs) {
     fs.bool('once', false, 'print one snapshot of <wi> and exit (status, step, ages, latest events, run notes)');
-    fs.int64('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
+    fs.int('after', 0, '--once: only events with seq above this cursor; --transcript: only entries with seq above this cursor');
     fs.bool('host', false, 'host admission and job status');
     fs.string('events', '8', 'follow the event bus, or limit snapshot events with a number');
     fs.string('topics', '', 'comma-separated topics');
@@ -42,22 +37,22 @@ export const watch: Verb = {
     fs.string('artifact', '', '--once: read a capsule artifacts/<relpath> file (local holder or signed remote relay)');
     fs.bool('transcript', false, "read a step agent's conversation (messages, tool calls and results) from the work item's capsule on this machine");
     fs.string('step', '', "--transcript: the step (default: the latest dispatch's)");
-    fs.int64('round', 0, "--transcript: the step's round (default: its latest)");
-    fs.int64('spawn', 0, '--transcript: one dispatch by its spawn number, instead of --step/--round');
+    fs.int('round', 0, "--transcript: the step's round (default: its latest)");
+    fs.int('spawn', 0, '--transcript: one dispatch by its spawn number, instead of --step/--round');
     fs.int('limit', TranscriptDefaultLimit, `--transcript: entries per page (1..${TranscriptMaxLimit})`);
     fs.int('max-chars', TranscriptDefaultMaxChars, `--transcript: cut each text or tool input to this many characters (1..${TranscriptMaxMaxChars})`);
   },
   async run(cli, fs, args) {
     transcriptFlagsValid(fs);
-    const follow = stringFlag(fs, 'events') === 'stream';
+    const follow = fs.text('events') === 'stream';
     if (!follow && (fs.changed('topics') || fs.changed('since'))) throw new Error('watch: --topics and --since require --events');
-    if (boolFlag(fs, 'host') || follow) {
+    if (fs.on('host') || follow) {
       if (cli.task || cli.step) throw new PfError('DAEMON-403', 'host and event watch are not available to dispatched agents');
-      if (args.length || boolFlag(fs, 'transcript') || stringFlag(fs, 'artifact')) throw new Error('watch: host and event watch take no work item');
+      if (args.length || fs.on('transcript') || fs.text('artifact')) throw new Error('watch: host and event watch take no work item');
       const engine = cli.engineFor('', cli.hostSocket());
       if (!follow) return finishRead(cli, await status(engine), source => decode(cliTypes.StatusResponse, source), s => renderStatus(cli.stdout, s), true);
-      const query = new URLSearchParams({ topics: stringFlag(fs, 'topics') || 'host' });
-      const since = stringFlag(fs, 'since');
+      const query = new URLSearchParams({ topics: fs.text('topics') || 'host' });
+      const since = fs.text('since');
       if (since) query.set('since', since);
       query.set('wait', '25s');
       do {
@@ -67,7 +62,7 @@ export const watch: Verb = {
           cli.stdout.write(JSON.stringify(e) + '\n');
           query.set('since', `${e.epoch}:${e.seq}`);
         }
-      } while (!boolFlag(fs, 'once'));
+      } while (!fs.on('once'));
       return;
     }
     if (args.length === 1 && args[0] !== '') {
@@ -80,8 +75,8 @@ export const watch: Verb = {
 };
 
 async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<void> {
-  if (boolFlag(fs, 'transcript')) return watchTranscriptVerb(cli, fs, wi);
-  const rel = stringFlag(fs, 'artifact');
+  if (fs.on('transcript')) return watchTranscriptVerb(cli, fs, wi);
+  const rel = fs.text('artifact');
   if (rel !== '') {
     const raw = await watchArtifact(await cli.opContext(), { wi, path: rel });
     if (cli.json) {
@@ -99,12 +94,12 @@ async function watchOnceVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<
     if (content.length > 0 && content[content.length - 1] !== 0x0a) cli.stdout.write('\n');
     return;
   }
-  const snap = await watchOnce(await cli.opContext(), { wi, after: intFlag(fs, 'after') });
+  const snap = await watchOnce(await cli.opContext(), { wi, after: fs.number('after') });
   if (cli.json) {
     out(cli, marshal(protocol.WatchSnapshot, snap));
     return;
   }
-  cli.stdout.write(formatOnce(snap, cli.now(), Number(intFlag(fs, 'events'))));
+  cli.stdout.write(formatOnce(snap, cli.now(), Number(BigInt(fs.text('events')))));
   // The notes live on the work item's AIHub, not in the station's snapshot: a failure to read them is a line, not an error.
   let notes: api.RunNotesList | undefined;
   let failure = '';
@@ -121,7 +116,7 @@ const transcriptOnlyFlags = ['step', 'round', 'spawn', 'limit', 'max-chars'];
 /** A misplaced or out-of-range flag is refused, never dropped or clamped; DAEMON-400 is the code the station gives the same invocation. */
 function transcriptFlagsValid(fs: FlagSet): void {
   const bad = (detail: string): PfError => new PfError(ERROR_CODES.ErrDaemonBadInput, detail);
-  if (!boolFlag(fs, 'transcript')) {
+  if (!fs.on('transcript')) {
     for (const name of transcriptOnlyFlags) {
       if (fs.changed(name)) throw bad(`watch: --${name} belongs to --transcript (pf watch <wi> --transcript --${name} ...)`);
     }
@@ -134,13 +129,13 @@ function transcriptFlagsValid(fs: FlagSet): void {
     throw bad("watch: --spawn selects one dispatch; --step/--round select a step's round — not both");
   }
   for (const [name, min, max] of [
-    ['round', 1n, 1n << 31n],
-    ['spawn', 1n, 1n << 31n],
-    ['after', 0n, 1n << 62n],
-    ['limit', 1n, BigInt(TranscriptMaxLimit)],
-    ['max-chars', 1n, BigInt(TranscriptMaxMaxChars)],
+    ['round', 1, 2 ** 31],
+    ['spawn', 1, 2 ** 31],
+    ['after', 0, 2n ** 62n],
+    ['limit', 1, TranscriptMaxLimit],
+    ['max-chars', 1, TranscriptMaxMaxChars],
   ] as const) {
-    const val = intFlag(fs, name);
+    const val = fs.number(name);
     if (fs.changed(name) && (val < min || val > max)) throw bad(`watch: --${name} ${val} is out of range [${min}, ${max}]`);
   }
 }
@@ -148,12 +143,12 @@ function transcriptFlagsValid(fs: FlagSet): void {
 async function watchTranscriptVerb(cli: CliContext, fs: FlagSet, wi: string): Promise<void> {
   const raw = await watchTranscript(await cli.opContext(), {
     wi,
-    step: stringFlag(fs, 'step'),
-    round: intFlag(fs, 'round'),
-    spawn: intFlag(fs, 'spawn'),
-    after: intFlag(fs, 'after'),
-    limit: Number(intFlag(fs, 'limit')),
-    maxChars: Number(intFlag(fs, 'max-chars')),
+    step: fs.text('step'),
+    round: fs.number('round'),
+    spawn: fs.number('spawn'),
+    after: fs.number('after'),
+    limit: fs.number('limit'),
+    maxChars: fs.number('max-chars'),
   });
   if (cli.json) {
     out(cli, raw);

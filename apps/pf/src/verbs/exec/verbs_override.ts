@@ -4,13 +4,10 @@
 import { decode, protocol } from '@polyforge/contract/host';
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
-import { type FlagSet, type Writer } from '../../kernel/flag.ts';
+import type { Writer } from '../../kernel/flag.ts';
 import { finishRead, out, padRunes } from '../../render/index.ts';
 import { override, overrideRequest, type OverrideInput, type OverrideResult } from '@polyforge/execution';
 import { paramsView } from '../../transport/daemon.ts';
-
-const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
-const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
 
 export const overrideVerb: Verb = {
   usage: 'pf override <id> [--step <step-id> [--models <h:m[:e],...] | --clear-models | --skip | --unskip | --param <name>=<value> | --clear-param <name>] [--by user]]',
@@ -28,9 +25,9 @@ export const overrideVerb: Verb = {
     if (args.length !== 1) throw new Error('override: expected exactly one work item id');
     cli.bindRef(args[0]!);
     const input: OverrideInput = {
-      wi: args[0]!, step: str(fs, 'step'), models: str(fs, 'models'), clearModels: flagOn(fs, 'clear-models'),
-      skip: flagOn(fs, 'skip'), unskip: flagOn(fs, 'unskip'), param: str(fs, 'param'),
-      clearParam: str(fs, 'clear-param'), by: str(fs, 'by'),
+      wi: args[0]!, step: fs.text('step'), models: fs.text('models'), clearModels: fs.on('clear-models'),
+      skip: fs.on('skip'), unskip: fs.on('unskip'), param: fs.text('param'),
+      clearParam: fs.text('clear-param'), by: fs.text('by'),
     };
     overrideRequest(input, '');
     const ctx = await cli.opContext();

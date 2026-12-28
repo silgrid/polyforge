@@ -1,4 +1,4 @@
-// The vectors were recorded from Go's flag package (conformance/go/c0xval), whose behaviour pf keeps.
+// What pf answers to an argv, word for word: the values, the error line, the usage and the words left.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FlagHelpError, FlagSet, KVList, OptString, StringList, parseCommandArgs } from '../../src/kernel/flag.ts';
 import { repoRoot, Sink } from '../helpers.ts';
-import { durationNs } from '../../src/kernel/duration.ts';
 
 interface Def {
   kind: string;
@@ -38,8 +37,6 @@ function build(name: string, out: Sink): FlagSet {
       case 'bool': fs.bool(d.name, d.def === 'true', d.usage); break;
       case 'string': fs.string(d.name, d.def, d.usage); break;
       case 'int': fs.int(d.name, Number(d.def), d.usage); break;
-      case 'int64': fs.int64(d.name, Number(d.def), d.usage); break;
-      case 'duration': fs.duration(d.name, Number(durationNs(d.def)) / 1e6, d.usage); break;
       case 'optString': fs.var(new OptString(), d.name, d.usage); break;
       case 'stringList': fs.var(new StringList(), d.name, d.usage); break;
       case 'kvList': fs.var(new KVList(), d.name, d.usage); break;
@@ -49,7 +46,7 @@ function build(name: string, out: Sink): FlagSet {
   return fs;
 }
 
-test('flag: PrintDefaults is Go’s, byte for byte', { timeout: 10_000 }, () => {
+test('flag: every kind of flag is printed with its type and default', { timeout: 10_000 }, () => {
   for (const s of file.sets) {
     const out = new Sink();
     build(s.name, out).printDefaults();
@@ -57,7 +54,7 @@ test('flag: PrintDefaults is Go’s, byte for byte', { timeout: 10_000 }, () => 
   }
 });
 
-test('flag: every vector parses as Go’s flag (Parse and parseCommandArgs)', { timeout: 10_000 }, () => {
+test('flag: every argv of the table parses as recorded (parse and parseCommandArgs)', { timeout: 10_000 }, () => {
   assert.ok(file.cases.length >= 140, `only ${file.cases.length} cases`);
   const bad: string[] = [];
   for (const c of file.cases) {

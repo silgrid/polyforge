@@ -36,11 +36,11 @@ test('pf step memory show: the human header (writer details, the byte cap) and -
     assert.deepEqual(human, {
       code: 0,
       stderr: '',
-      stdout: 'id: mem_1\ntype: experience.wrap\ntitle: -\nauthor: u_1\nwriter: step (n=3, o={"a": 1}, wi=wi_1)\nvisibility: project\nupdated: t\ncontent_len: 9\n\nthe b\n[truncated: showed 5 of 12 bytes — use --max-bytes 0 for the full body]\n',
+      stdout: 'id: mem_1\ntype: experience.wrap\ntitle: -\nauthor: u_1\nwriter: step (n=3, o={"a":1}, wi=wi_1)\nvisibility: project\nupdated: t\ncontent_len: 9\n\nthe b\n[truncated: showed 5 of 12 bytes — use --max-bytes 0 for the full body]\n',
     });
-    assert.equal(seen[0]!.body, '{"args":{"id":"mem_1"},"verb":"memory.show"}');
+    assert.equal(seen[0]!.body, '{"verb":"memory.show","args":{"id":"mem_1"}}');
     const json = await runPf(['--json', 'step', 'memory', 'show', 'mem_1'], env);
-    assert.deepEqual(json, { code: 0, stderr: '', stdout: meta.slice(0, -1) + ',"content":"the body\\n\\u003c\\u0026\\u003e"}\n' });
+    assert.deepEqual(json, { code: 0, stderr: '', stdout: JSON.stringify(JSON.parse(meta)).slice(0, -1) + ',"content":"the body\\n<&>"}\n' });
   });
   await inStep(() => ({ body: '{"content":"x"}' }), async (env) => {
     assert.deepEqual(await runPf(['step', 'memory', 'show', 'mem_1'], env), { code: 1, stdout: '', stderr: "pf: step memory show: the daemon's answer is unreadable\n" });
@@ -56,9 +56,9 @@ test('pf step remember: tags trimmed (none = null), the body from @file, the loc
     writeFileSync(join(dir, 'b.md'), '做了什么\n');
     await inStep(() => ({ body: '{"id":"mem_9","type":"experience.wrap","visibility":"project"}' }), async (env, seen) => {
       assert.deepEqual(await runPf(['step', 'remember', '--type', 'experience.wrap', '--title', ' t ', '@b.md'], env, { cwd: dir }), { code: 0, stdout: 'stored mem_9 (type experience.wrap, visibility project)\n', stderr: '' });
-      assert.equal(seen[0]!.body, '{"args":{"content":"做了什么\\n","tags":null,"title":"t","type":"experience.wrap"},"verb":"remember"}');
+      assert.equal(seen[0]!.body, '{"verb":"remember","args":{"type":"experience.wrap","title":"t","tags":null,"content":"做了什么\\n"}}');
       await runPf(['step', 'remember', '--type', 'experience.wrap', '--title', 't', '--tags', ' a, ,b ', 'x', 'y'], env);
-      assert.equal(seen[1]!.body, '{"args":{"content":"x y","tags":["a","b"],"title":"t","type":"experience.wrap"},"verb":"remember"}');
+      assert.equal(seen[1]!.body, '{"verb":"remember","args":{"type":"experience.wrap","title":"t","tags":["a","b"],"content":"x y"}}');
       assert.deepEqual(await runPf(['step', 'remember', '--type', 'experience.wrap', '--title', 't', '@missing.md'], env, { cwd: dir }), { code: 1, stdout: '', stderr: 'pf: step remember: open missing.md: no such file or directory\n' });
       assert.deepEqual(await runPf(['step', 'remember', '--type', 'experience.wrap', '--title', 't'], env), { code: 1, stdout: '', stderr: 'pf: step remember: refused — the body is empty\n' });
       assert.equal(seen.length, 2);
@@ -68,7 +68,7 @@ test('pf step remember: tags trimmed (none = null), the body from @file, the loc
   }
 });
 
-test('pf step hub: JSON values compacted and HTML-escaped as Go marshals a RawMessage; batch null is [], a non-array is refused', T, async () => {
+test('pf step hub: JSON values go out as values; batch null is [], a non-array is refused', T, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'c6-hub-'));
   try {
     writeFileSync(join(dir, 'null.json'), 'null\n');
@@ -77,17 +77,17 @@ test('pf step hub: JSON values compacted and HTML-escaped as Go marshals a RawMe
     await inStep(() => ({ body: '{"call":4,"pending":["4.1"],"note":"recorded pending"}' }), async (env, seen) => {
       const r = await runPf(['step', 'hub', 'attrs', 'wi_x', '--set', 'integration', '{ "state" : "<a&b>" }', '--if', 'p=a=b', '--if', 'p=c'], env);
       assert.deepEqual(r, { code: 0, stdout: '4.1: recorded pending\n', stderr: '' });
-      assert.equal(seen[0]!.body, '{"args":{"if":{"p":"c"},"name":"integration","per_owner":"","target":"wi_x","value":{"state":"\\u003ca\\u0026b\\u003e"}},"verb":"hub.attrs"}');
+      assert.equal(seen[0]!.body, '{"verb":"hub.attrs","args":{"target":"wi_x","name":"integration","value":{"state":"<a&b>"},"if":{"p":"c"},"per_owner":""}}');
       await runPf(['step', 'hub', 'batch', '@null.json'], env, { cwd: dir });
-      assert.equal(seen[1]!.body, '{"args":{"ops":[]},"verb":"hub.batch"}');
+      assert.equal(seen[1]!.body, '{"verb":"hub.batch","args":{"ops":[]}}');
       await runPf(['step', 'hub', 'batch', '@ops.json'], env, { cwd: dir });
-      assert.equal(seen[2]!.body, '{"args":{"ops":[{"verb":"attrs","value":{"x":"\\u003cb\\u003e"}}]},"verb":"hub.batch"}');
+      assert.equal(seen[2]!.body, '{"verb":"hub.batch","args":{"ops":[{"verb":"attrs","value":{"x":"<b>"}}]}}');
       assert.deepEqual(await runPf(['step', 'hub', 'batch', '@obj.json'], env, { cwd: dir }), {
         code: 1, stdout: '',
         stderr: 'pf: step hub batch: the ops file is a JSON array of writes ({"verb": "file"|"attrs"|"wrap-attrs", …}): expected an array, got an object\n',
       });
       assert.deepEqual(await runPf(['step', 'hub', 'list'], env), { code: 0, stdout: '{"call":4,"pending":["4.1"],"note":"recorded pending"}\n', stderr: '' });
-      assert.equal(seen[3]!.body, '{"args":{"attrs":null,"bundle":"","limit":0,"status":""},"verb":"hub.list"}');
+      assert.equal(seen[3]!.body, '{"verb":"hub.list","args":{"status":"","bundle":"","attrs":null,"limit":0}}');
       assert.deepEqual(await runPf(['step', 'hub', 'wrap-attrs', 'landing', ''], env), { code: 1, stdout: '', stderr: 'pf: step hub wrap-attrs is required (JSON, @file or -)\n' });
       assert.equal(seen.length, 4);
     });

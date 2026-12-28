@@ -3,7 +3,7 @@
 
 export * from './output.ts';
 export { finishAs, finishOrRaw, itemList } from './management.ts';
-import { trimSpace } from '@polyforge/contract/host';
+import { trimSpace, type api } from '@polyforge/contract/host';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 
@@ -38,6 +38,18 @@ export function truncate(s: string, max: number): string {
   if (r.length <= max) return s;
   if (max <= 1) return r.slice(0, max).join('');
   return r.slice(0, max - 1).join('') + '…';
+}
+/** One run note on a line. */
+export function noteLine(n: api.RunNote): string {
+  return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
+}
+/** What a deploy of an environment ended with; of names its kind or its project. */
+export function deployText(d: { env: string; of?: string; commit?: string; result?: string; detail?: string; evidence?: string; log?: string; log_tail?: string }): string {
+  let b = `env ${d.env} (${d.of ?? ''}) at ${(d.commit ?? '').slice(0, 12)}: ${d.result ?? ''}${d.detail ? ': ' + d.detail : ''}\n`;
+  if (d.evidence) b += `evidence ${d.evidence}\n`;
+  if (d.log !== undefined) b += `log: ${d.log}\n`;
+  if (d.log_tail) b += `--- output (tail, redacted)\n${d.log_tail}${d.log_tail.endsWith('\n') ? '' : '\n'}`;
+  return b;
 }
 export function nullable(v: string | null | undefined): string {
   return v === null || v === undefined ? '-' : v;
