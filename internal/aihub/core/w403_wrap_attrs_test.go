@@ -1,6 +1,8 @@
 package core
 
 import (
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -40,5 +42,41 @@ func TestWrappedEndMergesAttrs(t *testing.T) {
 	got, _ := wi.Attrs["integration"].(map[string]any)
 	if wi.Status != api.StatusDone || got["state"] != "landed" || len(got["repos"].([]any)) != 1 || got["merge_commits"] == nil || wi.Attrs["assignee"] != "u_1" {
 		t.Fatalf("the wrap must merge integration and keep the other attrs: status %s attrs %v", wi.Status, wi.Attrs)
+	}
+}
+
+func TestWrappedEndClearsTheMarksAndMergesInOneWrite(t *testing.T) {
+	env, m := sessionEnv(t)
+	secret := strings.Repeat("e7", 16)
+	id := mustCreateExecWI(t, env, "one write", map[string]any{"keep": "me", "gone": "x"}, "")
+	mustSessionClaim(t, m, env, id, secret)
+	tx, err := env.DB.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := updateAttrsTx(tx, id, func(attrs map[string]any) error {
+		attrs[parkedSealKey] = map[string]any{"head": "h0", "machine": "m1"}
+		attrs[api.CurrentStepKey] = map[string]any{"step": "build"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := endDone(m, id, api.SessionEndRequest{SessionID: secret, Status: api.StatusDone,
+		Attrs: map[string]any{"integration": map[string]any{"state": "landed"}, "gone": nil}}, env.UserID); err != nil {
+		t.Fatal(err)
+	}
+	wi, err := env.WIs.Get(id, GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := json.Marshal(wi.Attrs); string(got) != `{"integration":{"state":"landed"},"keep":"me"}` {
+		t.Fatalf("attrs after the end: %s", got)
+	}
+	if keys := payloadOf(t, lastEventOf(t, env, id, "session_ended"))["attrs"]; !reflect.DeepEqual(keys, []any{"gone", "integration"}) {
+		t.Fatalf("session_ended names the merged keys: %v", keys)
 	}
 }

@@ -6,7 +6,6 @@ package core
 // agent cannot reach it, as it holds no AIHub key.
 
 import (
-	"encoding/json"
 	"reflect"
 	"strings"
 	"time"
@@ -79,25 +78,22 @@ func (m *WIManager) WaiveKnownRed(idOrSlug, actor string, req api.KnownRedWaive)
 		return nil, err
 	}
 	defer tx.Rollback()
-	attrs, err := loadAttrsTx(tx, id)
-	if err != nil {
-		return nil, err
-	}
-	kr, ok := attrs[knownRedKey].(map[string]any)
-	if !ok {
-		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s carries no known red", idOrSlug)
-	}
-	if st, _ := kr["state"].(string); st != "open" && st != "waived" {
-		return nil, Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s's known red is %q: only an open or a waived one is waived", idOrSlug, st)
-	}
-	kr["state"] = "waived"
 	at := now.Format(time.RFC3339Nano)
-	kr["waived"] = map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339), "by": actor, "at": at}
-	blob, err := json.Marshal(attrs)
-	if err != nil {
+	if err := updateAttrsTx(tx, id, func(attrs map[string]any) error {
+		kr, ok := attrs[knownRedKey].(map[string]any)
+		if !ok {
+			return Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s carries no known red", idOrSlug)
+		}
+		if st, _ := kr["state"].(string); st != "open" && st != "waived" {
+			return Fail(api.ErrCoreConflict, "NO_KNOWN_RED", "work item %s's known red is %q: only an open or a waived one is waived", idOrSlug, st)
+		}
+		kr["state"] = "waived"
+		kr["waived"] = map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339), "by": actor, "at": at}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(`UPDATE work_items SET attrs=?1, updated_at=?2 WHERE id=?3`, string(blob), at, id); err != nil {
+	if _, err := tx.Exec(`UPDATE work_items SET updated_at=?1 WHERE id=?2`, at, id); err != nil {
 		return nil, err
 	}
 	if err := appendEventTx(tx, id, at, actor, "known_red_waived", map[string]any{"reason": reason, "until": until.UTC().Format(time.RFC3339)}); err != nil {

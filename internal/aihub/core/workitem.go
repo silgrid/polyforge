@@ -1197,7 +1197,7 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
 	}
-	if err := clearHeldAttrsTx(tx, id, true); err != nil {
+	if err := dropAttrsTx(tx, id, api.CurrentStepKey, parkedSealKey); err != nil {
 		return nil, err
 	}
 	var body map[string]any
@@ -1280,7 +1280,7 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, Fail(api.ErrCoreConflict, "", "state changed concurrently")
 	}
-	if err := clearHeldAttrsTx(tx, id, true); err != nil {
+	if err := dropAttrsTx(tx, id, api.CurrentStepKey, parkedSealKey); err != nil {
 		return nil, err
 	}
 	payload := map[string]any{"status": to}
@@ -1402,12 +1402,12 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 	head, machine := parkedSealTx(tx, id)
 	switch {
 	case head != "" && opts.To == api.StatusDraft:
-		if err := setParkedSealTx(tx, id, "", "", true); err != nil {
+		if err := dropAttrsTx(tx, id, parkedSealKey); err != nil {
 			return nil, err
 		}
 		payload["seal_cleared"] = true
 	case head != "" && opts.AcceptLostWork:
-		if err := setParkedSealTx(tx, id, "", "", true); err != nil {
+		if err := dropAttrsTx(tx, id, parkedSealKey); err != nil {
 			return nil, err
 		}
 		if err := appendEventTx(tx, id, now, actor, "parked_seal_abandoned",
