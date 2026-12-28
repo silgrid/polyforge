@@ -46,15 +46,16 @@ export interface TicketButlerOptions {
 
 type QueueOptions = {
   hub: string; project: string; root: string;
-  turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void;
+  turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void; barred(event: Wake): boolean;
 };
+const stepAlerts = ['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'];
 const wakeWindowMs = 1_000;
 const retryDelayMs = 10_000;
 function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
   const onError = (error: unknown) => options.onError(error);
   const pending = new Map<string, Wake>();
-  let busy = false, stopped = false, due = false, held = false;
+  let busy = false, stopped = false, due = false;
   let window: NodeJS.Timeout | undefined;
   function wake(key: string, event: Wake, afterMs?: number) {
     if (stopped) return;
@@ -81,12 +82,12 @@ function wakeQueue(options: QueueOptions) {
     }
   }
   async function drain() {
-    if (stopped || busy || held || !due) return;
+    if (stopped || busy || !due) return;
     due = false;
-    if (!pending.size) return;
-    busy = true;
-    const batch = new Map(pending);
+    const batch = new Map([...pending].filter(([, event]) => !options.barred(event)));
     pending.clear();
+    if (!batch.size) return;
+    busy = true;
     try {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
@@ -111,13 +112,12 @@ function wakeQueue(options: QueueOptions) {
   }
   function stop() {
     stopped = true;
-    held = false;
     clearTimeout(window);
     window = undefined;
     due = false;
     pending.clear();
   }
-  return { wake, stop, drain, hold(on: boolean) { held = on; }, start() { stopped = false; },
+  return { wake, stop, start() { stopped = false; }, get busy() { return busy; },
     get idle() { return !busy && !pending.size; } };
 }
 
@@ -281,7 +281,9 @@ export function ticketButler(options: TicketButlerOptions) {
   const listeners = new Map<string, () => void>();
   const sessions = new Map<string, string>();
   let stopped = true, opened = false;
-  const queue = wakeQueue({ hub, project, root: options.root, turn: options.turn, onError });
+  const paused = () => guard.slots.snapshot().paused;
+  const queue = wakeQueue({ hub, project, root: options.root, turn: options.turn, onError,
+    barred: ({ kind }) => paused() && !stepAlerts.includes(kind) });
 
   function wake(key: string, event: Wake, immediate = false) {
     if (stopped) return;
@@ -353,7 +355,7 @@ export function ticketButler(options: TicketButlerOptions) {
       } else if (['step.handed_off', 'step.ended', 'step.overtime', 'step.stalled', 'step.model_wait',
         'landing.lost', 'landing.granted', 'run.recovered', 'run.resumed', 'member.failed'].includes(kind) ||
         (kind === 'tool.done' && change.cause === 'station_restart')) {
-        wake(['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'].includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
+        wake(stepAlerts.includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
       }
     });
     session();
@@ -364,7 +366,7 @@ export function ticketButler(options: TicketButlerOptions) {
     watch();
     if (run.status === 'active' && run.awaiting === 'butler') {
       const fresh = guard.ledger(wi).filter(e => e.change.kind !== 'run.settings').length <= 1;
-      if (fresh) wakeOpened({ step: run.step, round: run.round });
+      if (fresh && !opened) wakeOpened({ step: run.step, round: run.round });
       else wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
     } else if (pendingOwnerAnswers(options.root, wi).length > 0 && run.status !== 'done' && run.status !== 'fail') {
       wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
@@ -374,15 +376,15 @@ export function ticketButler(options: TicketButlerOptions) {
     if (!stopped) return;
     stopped = false;
     queue.start();
-    if (guard.slots.snapshot().paused) {
-      queue.hold(true);
-      listen('host', () => {
-        if (guard.slots.snapshot().paused) return;
-        queue.hold(false);
-        unlisten('host');
-        void queue.drain();
-      });
-    }
+    let wasPaused = paused();
+    listen('host', () => {
+      if (paused() === wasPaused) return;
+      wasPaused = !wasPaused;
+      if (!wasPaused) void catchUp();
+    });
+    if (wasPaused) watch(); else await catchUp();
+  }
+  async function catchUp() {
     await restore();
     for (const member of guard.takeInterrupted?.(wi) ?? []) {
       wake(wakeKey('member.failed', member), { kind: 'member.failed', wi, data: member });
@@ -404,7 +406,7 @@ export function ticketButler(options: TicketButlerOptions) {
   }
   let stuckAt: string | undefined;
   async function checkStuck() {
-    if (guard.slots.snapshot().paused || guard.landing.queues(wi)) { stuckAt = undefined; return; }
+    if (paused() || guard.landing.queues(wi)) { stuckAt = undefined; return; }
     const run = current();
     if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
         Object.values(guard.members(wi).woken).some(woken => woken.live)) return;
@@ -417,5 +419,5 @@ export function ticketButler(options: TicketButlerOptions) {
     stuckAt = undefined;
     await options.park(run, `${StuckReasonPrefix}叫醒过一次，仍没有进展`, stuckQuestion);
   }
-  return { start, stop, ownerReady, checkStuck };
+  return { start, stop, ownerReady, checkStuck, get busy() { return queue.busy; } };
 }

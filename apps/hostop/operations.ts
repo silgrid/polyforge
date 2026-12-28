@@ -38,6 +38,16 @@ export interface HostPlatform {
   dropOlder(): void;
 }
 
+const IDLE_POLL_MS = 2_000;
+export function idleWait(run: HostOpRun, p: Pick<HostPlatform, 'sleep'>): () => Promise<void> {
+  let told = false;
+  return async () => {
+    if (!told) run.append({ ev: 'wait', detail: 'host-busy' });
+    told = true;
+    await p.sleep(IDLE_POLL_MS);
+  };
+}
+
 type Step = [name: string, action: () => Promise<void>];
 const reason = (error: unknown) => error instanceof OpError ? error.message : 'hostop-io';
 
@@ -155,6 +165,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     ['host-files', async () => { if (kind === 'install') await p.installFiles(); }],
     ['pause', async () => {
       const alreadyStopped = !from || (kind !== 'rollback' && !await p.isActive());
+      const wait = idleWait(run, p);
       for (;;) {
         const state = run.read();
         const idle = alreadyStopped || (state.requestsClosed && state.request !== 'cancel') || await p.pause();
@@ -164,8 +175,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
           if (request === 'cancel') throw new OpError(alreadyStopped ? 'cancelled-inactive' : 'cancelled');
           return;
         }
-        run.append({ ev: 'wait', detail: 'host-busy' });
-        await p.sleep(10_000);
+        await wait();
       }
     }],
     ['stop', stop],

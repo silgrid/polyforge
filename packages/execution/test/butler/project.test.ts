@@ -2,6 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { connected } from '../station/connected.ts';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
 import { AihubTransportError } from '@polyforge/hub';
@@ -810,4 +811,32 @@ test('one stalled current step reaches the ticket butler once from session and r
   for (let i = 0; i < 40; i++) await tick(t);
   assert.equal(x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'step.stalled').length, 1);
   assert.deepEqual(x.errors, []);
+});
+
+test('after a restart the running ticket has its slot back before a queued one gets any', async t => {
+  const { connection, ticket } = await connected(t, {
+    async sessionVerify() { return { matches: true, status: 'running' }; }, async getWorkItem(id: string) { return { id, status: 'running' }; },
+    async workItemNotes() { return { notes: [] }; }, async writeAttrs() {}, async listWorkItems() { return []; },
+    async sessionEnd() {}, async writeRunSummary() {},
+  });
+  const { guard, tools } = connection;
+  mkdirSync(join(await ticket('wi_running'), 'lane'));
+  for (const name of ['LANE.md', 'probe.md']) writeFileSync(join(connection.root, 'wi_running', 'lane', name), '');
+  await guard.open('wi_running', { project: 'demo', repos: [], header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session', brief: 'probe.md' }] } } as never, {});
+  guard.slots.pause();
+  const claimed: string[] = [];
+  const claim = Promise.withResolvers<never>();
+  t.mock.method(connection.claims, 'claim', async (wi: string) => { claimed.push(wi); return claim.promise; });
+  const queued = tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_queued' }).catch(() => {});
+  await connection.recover();
+  guard.slots.resume();
+  await setImmediate();
+  assert.deepEqual([guard.slots.snapshot().job, guard.slots.waitingJobs('default'), claimed], [1, ['wi_queued'], []]);
+  assert.equal(connection.working(), false);
+  await tools.call({ kind: 'user' }, '/run/decide', { wi: 'wi_running', action: 'fail', why: 'over', expect: guard.get('wi_running') });
+  await setImmediate();
+  assert.deepEqual([claimed, connection.working()], [['wi_queued'], true]);
+  claim.reject(new Error('fixture'));
+  await queued;
+  assert.equal(connection.working(), false);
 });

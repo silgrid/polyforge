@@ -118,7 +118,7 @@ export class Slots {
   tryAcquire(kind: SlotKind, key: string): boolean {
     const { busy, queue } = this.#pools[kind];
     if (busy.has(key)) return true;
-    if (this.#paused || busy.size >= this.max(kind)) return false;
+    if (this.#barred(kind) || busy.size >= this.max(kind)) return false;
     if (kind === 'job') {
       const hub = jobHub(key);
       if (this.#full(hub)) return false;
@@ -149,6 +149,11 @@ export class Slots {
     });
   }
 
+  readmitJob(key: string): void { this.#pools.job.busy.add(key); }
+
+  // The steps a paused host drains still take heavy slots, or they could not end.
+  #barred(kind: SlotKind) { return this.#paused && kind !== 'heavy'; }
+
   release(kind: SlotKind, key: string): void {
     const pool = this.#pools[kind];
     pool.queue.get(key)?.cancel();
@@ -162,7 +167,7 @@ export class Slots {
 
   pause(): { running: number } {
     this.#paused = true;
-    const running = Object.values(this.#pools).reduce((n, pool) => n + pool.busy.size, 0);
+    const running = this.#pools.task.busy.size + this.#pools.heavy.busy.size;
     this.#bus?.publish('host', 'slots.changed', { paused: true, running });
     return { running };
   }
@@ -174,7 +179,7 @@ export class Slots {
 
   #drain(kind: SlotKind): void {
     const { busy, queue } = this.#pools[kind];
-    while (!this.#paused && busy.size < this.#limits[kind] && queue.size) {
+    while (!this.#barred(kind) && busy.size < this.#limits[kind] && queue.size) {
       const waiter = kind === 'job' ? this.#nextJob() : queue.values().next().value;
       if (!waiter) break;
       if (kind === 'job') this.#lastHub = jobHub(waiter.key);

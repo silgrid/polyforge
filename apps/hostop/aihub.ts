@@ -1,5 +1,5 @@
 import type { HostOpRun } from './state.ts';
-import { OpError, type HostPlatform, type Outcome } from './operations.ts';
+import { idleWait, OpError, type HostPlatform, type Outcome } from './operations.ts';
 
 export interface AihubPlatform extends Pick<HostPlatform, 'now' | 'sleep' | 'hold' | 'isActive' | 'pause' | 'resume' | 'hubReady' | 'snapshotReady'> {
   stopHub(): Promise<void>;
@@ -35,6 +35,7 @@ export async function runAihubOp(run: HostOpRun, p: AihubPlatform, opts: { snaps
       if (opts.snapshot && !await p.snapshotReady(opts.snapshot)) throw new OpError('aihub-snapshot-missing');
     }],
     ['aihub-pause', async () => {
+      const wait = idleWait(run, p);
       for (;;) {
         const state = run.read();
         if (state.requestsClosed) return;
@@ -45,8 +46,7 @@ export async function runAihubOp(run: HostOpRun, p: AihubPlatform, opts: { snaps
           if (request === 'cancel') throw new OpError('cancelled');
           return;
         }
-        run.append({ ev: 'wait', detail: 'host-busy' });
-        await p.sleep(10_000);
+        await wait();
       }
     }],
     ['aihub-stop', async () => { await p.hold(true); run.read(); await p.stopHub(); }],

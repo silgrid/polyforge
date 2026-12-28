@@ -53,7 +53,7 @@ test('raising a hub cap drains immediately except while paused; cancelled waits 
   assert.deepEqual(slots.waitingJobs('a'), ['3', '4']);
   slots.setHubMax('a', 2);
   await third;
-  assert.deepEqual(slots.pause(), { running: 2 });
+  assert.deepEqual([slots.pause(), slots.snapshot().job], [{ running: 0 }, 2]);
   slots.setHubMax('a', 3);
   assert.deepEqual(slots.waitingJobs('a'), ['4']);
   slots.resume();
@@ -149,17 +149,36 @@ test('a paused host still lets the commands of its running steps through the gat
 test('pause queues work, abort removes waiters and resume drains in order', async () => {
   const slots = new Slots({ job: 1, task: 1, heavy: 1 });
   await slots.acquire('job', 'a');
-  assert.equal(slots.pause().running, 1);
+  assert.deepEqual([slots.pause(), slots.snapshot().job], [{ running: 0 }, 1]);
   const abort = new AbortController();
   const b = slots.acquire('job', 'b', abort.signal);
   const c = slots.acquire('job', 'c');
   slots.release('job', 'a');
   abort.abort();
   await assert.rejects(b);
-  assert.equal(slots.pause().running, 0);
+  assert.equal(slots.snapshot().job, 0);
   slots.resume();
   await c;
-  assert.equal(slots.pause().running, 1);
+  assert.equal(slots.snapshot().job, 1);
+});
+
+test('a paused host gives its running steps heavy slots at once; tickets and tasks wait for the resume', async () => {
+  const slots = new Slots({ job: 2, task: 1, heavy: 1 });
+  await slots.acquire('job', 'a/1');
+  slots.pause();
+  const granted: string[] = [];
+  const take = (kind: 'job' | 'task' | 'heavy', key: string) => slots.acquire(kind, key).then(() => { granted.push(`${kind} ${key}`); });
+  const all = [take('job', 'a/2'), take('task', 'a/t'), take('heavy', 'a/1/1'), take('heavy', 'a/1/2')];
+  await tick();
+  assert.deepEqual(granted, ['heavy a/1/1']);
+  assert.deepEqual(slots.pause(), { running: 1 });
+  slots.release('heavy', 'a/1/1');
+  await tick();
+  assert.deepEqual(granted, ['heavy a/1/1', 'heavy a/1/2']);
+  assert.ok(!slots.tryAcquire('job', 'a/3'));
+  slots.resume();
+  await Promise.all(all);
+  assert.deepEqual(granted.slice(2).sort(), ['job a/2', 'task a/t']);
 });
 
 test('three independent queues enforce host-wide ceilings and FIFO across hubs', async () => {

@@ -117,6 +117,15 @@ test('cancel during the pause resumes the host without stopping the hub; a stopp
   assert.deepEqual(s.calls, ['stop', 'clear', 'start']);
 });
 
+test('an AIHub operation asks again every two seconds, goes on the first time the host is idle and logs one wait', async () => {
+  const f = fixture('aihub-clear');
+  const asked = [];
+  f.platform.pause = async () => { asked.push(f.disk.time); return asked.length === 8; };
+  assert.equal(await f.exec(), 'committed');
+  assert.deepEqual(asked, [0, 2_000, 4_000, 6_000, 8_000, 10_000, 12_000, 14_000]);
+  assert.equal(f.journal.filter(x => x.detail === 'host-busy').length, 1);
+});
+
 test('an AIHub operation whose pause fails gives the work back', async () => {
   for (const resumeFails of [false, true]) {
     const f = fixture('aihub-clear'), { resume } = f.platform;

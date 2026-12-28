@@ -2,7 +2,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { engineFlags, sync, type Account, type Command } from './linux.ts';
-import { OpError, type Outcome } from './operations.ts';
+import { idleWait, OpError, type Outcome } from './operations.ts';
 import type { HostOpRun } from './state.ts';
 import type { HostPaths, SupervisedServices } from './supervisor.ts';
 
@@ -56,6 +56,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
   if (initial.kind !== 'uninstall' || !initial.from) throw new OpError('hostop-invalid-operation');
   const steps = [
     ['uninstall-pause', async () => {
+      const wait = idleWait(run, p);
       for (;;) {
         const state = run.read();
         if (state.requestsClosed) return;
@@ -65,8 +66,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: {
           if (!run.closeRequests(request)) continue;
           return;
         }
-        run.append({ ev: 'wait', detail: 'host-busy' });
-        await p.sleep(10_000);
+        await wait();
       }
     }],
     ['uninstall-stop', async () => {
