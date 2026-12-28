@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, effectiveHarness, errorText } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText, namedBy } from '@polyforge/contract';
 import type { Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM } from '@polyforge/ui/kit/state';
@@ -15,8 +15,9 @@ import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
-import { emptyComposer } from '@polyforge/ui/session/pane';
+import { emptyComposer, unsentContent } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
+import { fileEdits } from '@polyforge/ui/files/model';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
@@ -33,6 +34,7 @@ import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } 
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { addMention, draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
+import type { PaneAction } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -44,7 +46,7 @@ import { directoryLabel, groupKey, groupLabel, groupSessions, removedWorkspaceLa
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
-import { toast, useDocumentTheme } from '@polyforge/ui/kit/components';
+import { toast, useConfirmAction, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
 
 export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount' | 'mentions'>;
@@ -212,16 +214,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     currentConnectionKey,
     onForked: (row, pane) => { openSession(row, pane); setFilter(''); },
     onCreated: () => setFilter(''),
-    onErased: id => setComposers(current => {
-      if (!current?.sessions.has(id)) return current;
-      const sessions = new Map(current.sessions);
-      sessions.delete(id);
-      return { ...current, sessions };
-    }),
+    onErased: dropComposer,
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,
-    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused } = sessions;
+    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused, patchSession } = sessions;
 
   const harnessSetup = useHarnessSetup(transport, connected?.key, expireConnection);
   const settingsOpen = Boolean(settings);
@@ -335,6 +332,47 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       : { ...row, workspace: matchWorkspace(registered, row.cwd) ?? null, general: row.cwd === root };
   };
   const all = [...created.filter(row => !sessionsById.has(row.id)).map(placed), ...listed];
+  const known = (id: string) => all.some(row => row.id === id);
+  const saidNothing = ({ id, blank }: Session) => blank || (blank === false && !known(id));
+  const pendingOf = (id: string) => composers?.sessions.get(id)?.pending;
+  const sendingIn = (id: string) => ['sending', 'sent'].includes(pendingOf(id)?.phase ?? '');
+  const unsentIn = (id: string) => unsentContent(composers?.sessions.get(id) ?? emptyComposer) ||
+    sendQueue().list(id).some(item => item.state !== 'sending' && item.state !== 'delivered') || fileEdits.dirtyPaths(id).length > 0;
+  useLayoutEffect(() => {
+    if (!connection) return;
+    for (const { id, blank, title } of all) {
+      const pending = pendingOf(id), held = sendQueue().list(id).find(item => item.state === 'held');
+      const open = panes.some(pane => pane.tabs.some(tab => tab.id === id));
+      const said = open && !sendingIn(id) ? undefined : pending ?? held;
+      const back = pending?.phase === 'failed' ? pending : held;
+      if (blank && said) patchSession(connection.key, id, { blank: false, title: namedBy(said.text) });
+      else if (blank === false && !said && back && namedBy(back.text) === title) patchSession(connection.key, id, { blank: true });
+    }
+  });
+  useEffect(() => {
+    if (!connection) return;
+    for (const pane of panes) for (const tab of pane.tabs) {
+      if (!isSessionTab(tab) || !saidNothing(tab) || known(tab.id) || sendingIn(tab.id) || unsentIn(tab.id)) continue;
+      dispatchPanes({ type: 'close-tab', pane: pane.id, id: tab.id });
+    }
+  }, [connection?.list]);
+  const closing = useConfirmAction<{ row: Session; pane: number }>();
+  function dispatchFromPanes(action: PaneAction) {
+    const row = action.type === 'close-tab' ? panes.flatMap(pane => pane.tabs).find(tab => tab.id === action.id) : undefined;
+    if (action.type !== 'close-tab' || !isSessionTab(row) || !saidNothing(row) || sendingIn(row.id) || running.has(row.id) || awaiting.has(row.id)) {
+      dispatchPanes(action);
+    } else if (unsentIn(row.id)) closing.ask({ row, pane: action.pane });
+    else void closeBlank({ row, pane: action.pane });
+  }
+  // The tab goes first: one whose session left the list reads as deleted elsewhere.
+  function closeBlank({ row, pane }: { row: Session; pane: number }) {
+    const { id } = row;
+    dispatchPanes({ type: 'close-tab', pane, id });
+    dropComposer(id);
+    for (const item of sendQueue().list(id)) sendQueue().remove(id, item.requestId);
+    for (const path of fileEdits.dirtyPaths(id)) fileEdits.discard(id, path);
+    if (connection && known(id)) void deleteUnused(connection.key, row);
+  }
   const selected = panes.find(pane => pane.id === layout.selected);
   const shownTab = selected?.tabs.find(row => row.id === selected.active);
   const session = isSessionTab(shownTab) ? shownTab : undefined;
@@ -493,6 +531,15 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       if (next === previous) return current;
       const sessions = new Map(current.sessions);
       sessions.set(id, next);
+      return { ...current, sessions };
+    });
+  }
+
+  function dropComposer(id: string) {
+    setComposers(current => {
+      if (!current?.sessions.has(id)) return current;
+      const sessions = new Map(current.sessions);
+      sessions.delete(id);
       return { ...current, sessions };
     });
   }
@@ -754,5 +801,5 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, continueSession,
-    switchHarness };
+    switchHarness, dispatchFromPanes, closing, closeBlank };
 }

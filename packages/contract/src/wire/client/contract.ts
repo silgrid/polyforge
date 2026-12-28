@@ -40,6 +40,7 @@ export type Session = {
   messageCount?: number;
   seenAt?: number;
   kind?: 'workflow';
+  blank?: boolean;
 };
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };

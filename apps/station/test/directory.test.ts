@@ -16,6 +16,8 @@ test('station assembles a local directory without a Hub connection', async t => 
   };
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  const { store } = station.sessions;
+  store.update(store.sessions.get(session.id)!, { firstMessage: '帮我看看' });
   t.after(async () => {
     station.sessions.stop(owner, { id: session.id });
     await rm(state, { recursive: true, force: true });
@@ -40,7 +42,8 @@ test('a list of sessions asks once for each directory', async t => {
     protectedPath: () => false,
   };
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter }, workspaces } as unknown as Parameters<typeof stationServices>[0]);
-  for (let i = 0; i < 3; i++) station.sessions.store.create('pi', state);
+  const { store } = station.sessions;
+  for (let i = 0; i < 3; i++) store.update(store.create('pi', state), { firstMessage: '帮我看看' });
   asked.length = 0;
   assert.deepEqual(station.directory.list(owner).map(member => member.workspace), [state, state, state]);
   assert.deepEqual(asked.sort(), ['deleted', 'disabled', 'of']);

@@ -25,6 +25,10 @@ export type ComposerState = {
 };
 export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
 
+export const unsentContent = ({ draft, letter, attachments, references, mentions, attaching, pending }: ComposerState): boolean =>
+  Boolean(draft.trim() || letter || attachments.length || references.length || mentions?.length || attaching) ||
+  pending?.phase === 'failed' || pending?.phase === 'unknown';
+
 export const messageLimit = 100_000;
 const truncationNote = '\n[记忆正文已截断]';
 const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `${referenceMark}${title}\n${text}`;

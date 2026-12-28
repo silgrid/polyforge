@@ -291,7 +291,11 @@ test('every group lists the latest message first, the 已归档 list too; a new 
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['Pi 历史', '未知会话', 'Claude 历史'], { timeout: 12_000 });
   await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
-  await expect(titles('.shell-general-rows')).toHaveText(['新对话', '闲聊乙', '闲聊甲']);
+  const pane = page.locator('.conversation-pane[data-selected="true"]');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('第一句话');
+  await expect(titles('.shell-general-rows')).toHaveText(['闲聊乙', '闲聊甲']);
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(titles('.shell-general-rows')).toHaveText(['第一句话', '闲聊乙', '闲聊甲']);
   await rail(page).getByRole('button', { name: '已归档 2', exact: true }).click();
   await expect(titles('.shell-archive')).toHaveText(['旧会话乙', '旧会话甲']);
 });

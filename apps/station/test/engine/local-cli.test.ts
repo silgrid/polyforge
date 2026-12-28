@@ -38,6 +38,8 @@ async function localCli(t: TestContext) {
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture-ticket-token' } },
     butler: { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', book: 'a'.repeat(64) } });
   services.sessions.patch(owner, { id: a.id, name: 'Worker' });
+  const { store } = services.sessions;
+  for (const { id } of [agy, b]) store.update(store.sessions.get(id)!, { firstMessage: '帮我看看' });
   const runs = [
     { wi: 'wi_1', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: stepSession.id, step: 'work', round: 1, seq: 2 },
     { wi: 'wi_2', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: targetSession.id, step: 'work', round: 1, seq: 2 },

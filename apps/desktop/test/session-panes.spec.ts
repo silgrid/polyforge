@@ -84,7 +84,7 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
-  await sidebar(page).getByRole('button', { name: '新会话' }).click();
+  await tab(lower, '新会话').click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
