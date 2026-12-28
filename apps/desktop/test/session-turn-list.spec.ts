@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
-// The turn rail lists the whole session's turns on a desktop (turn-list.ts); mobile-session-turn-list.spec.ts has the phones.
+// On a desktop (turn-list.ts); mobile-session-turn-list.spec.ts has the phones.
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit } from './session-quiet.ts';
@@ -11,14 +11,13 @@ test.describe.configure({ timeout: 60_000 });
 
 const words = (role: 'user' | 'assistant', text: string) => ({ role, content: [{ type: 'text', text }] });
 const post = async (request: APIRequestContext, path: string, data: object) => expect((await request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
-/** Sends `text`, whose echo takes history row `row`. */
+/** The echo of `text` takes history row `row`. */
 async function send(page: Page, request: APIRequestContext, text: string, row: string) {
   await post(request, 'prompt-rows', { id, rows: [row] });
   await page.getByLabel('消息', { exact: true }).fill(text);
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(thread(page).locator(`[data-message-key="entry-${row}"]`)).toBeVisible();
 }
-/** The page watches the session's stream. */
 const watched = (request: APIRequestContext) =>
   expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
 const scroll = async (page: Page, by: number) => {
@@ -303,7 +302,7 @@ test('a return during an outage does not ask for the earlier page over and over,
   });
   await leaveAndReturn(page);
   await page.waitForTimeout(3_000);
-  // One or a few before the page knows of the outage, where a loop asked some sixty times a second.
+  // One or a few before the page knows of the outage; a loop would ask some sixty times a second.
   expect(asked).toBeLessThan(10);
   await expect(message(page, 21)).toHaveCount(0);
   down = false;

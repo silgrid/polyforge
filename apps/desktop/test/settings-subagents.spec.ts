@@ -4,18 +4,15 @@ import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { pickSettings, settingsPage } from './settings-nav.ts';
 
-// 设置 › Harness › Pi / Claude Code › 子代理 (SettingsSubagents.tsx; a tab of each Harness,
-// that harness's settings and the types it can use, read once each time the tab shows) against a scripted
-// /api/settings/subagents in the shapes of the host's subagent-settings.ts (its own test runs them against pf's settings
-// fixture).
+// A scripted /api/settings/subagents in the shapes of the host's subagent-settings.ts, whose own test runs them against
+// pf's settings fixture. The tab reads it once each time it shows.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = settingsPage;
-/** The 子代理 section of the Harness shown (openHarness picks it). */
 const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
 
 type Pi = { enabled: boolean; limit: number; model: string };
-// The host default chain's first usable model per Harness; chain.set false is the chain unconfigured.
+// The host default chain's first usable model per Harness; `set: false` is the chain unconfigured.
 const chain = { set: true };
 const chainOption = () => ({ value: 'default', label: chain.set ? '主机默认回退链' : '主机默认回退链（未配置）' });
 const unconfigured = { kind: 'fallback', reason: '主机默认回退链未配置，子代理沿用父会话的模型。' } as const;
@@ -41,7 +38,6 @@ function snapshot(pi: Pi, claude: Claude = nativeClaude) {
   } } };
 }
 
-/** Harness › `harness` › 子代理: the Harness row, the harness in its list, then its 子代理 tab. */
 async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -74,8 +70,7 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
     await route.fulfill({ json: { ...snapshot(pi), saved } });
   });
   await openHarness(page);
-  // The tab is Pi's own: one section for its settings (no types in this snapshot), read once; where it writes is the
-  // page's, said beside the page's title (UI-COPY A22).
+  // Where the section writes is said beside the page's title.
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理']);
   await expect(section(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
@@ -86,12 +81,12 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('20');
   await expect(model).toHaveValue('parent');
-  // The labels say it all: no help, and what the model resolves to only where the choice does not say it.
+  // What the model resolves to shows only where the choice does not say it.
   await expect(section(page).locator('.pf-set-row')).toHaveCount(3);
   await expect(section(page).getByRole('button', { name: /^说明/ })).toHaveCount(0);
   await expect(section(page).locator('[data-effective]')).toHaveCount(0);
 
-  // 子代理数量: outside 1–32 or not a whole number says why and sends nothing; a valid one is saved.
+  // Outside 1–32 or not a whole number says why and sends nothing.
   for (const value of ['0', '33', '2.5', 'abc']) {
     await limit.fill(value);
     await limit.press('Enter');
@@ -104,12 +99,11 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(section(page).getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(limit).toHaveValue('12');
 
-  // 启用子代理 off.
   await enabled.click();
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'enabled', value: 'false' });
   await expect(enabled).not.toBeChecked();
 
-  // 子代理模型: the host default chain names the model it resolves to; unconfigured, it says it falls back.
+  // The host default chain names the model it resolves to; unconfigured, it says it falls back.
   await expect(model.locator('option')).toHaveText(['跟随父会话', '主机默认回退链']);
   await model.selectOption('default');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'pi', field: 'model', value: 'default' });
@@ -120,7 +114,7 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await model.selectOption('default');
   await expect(section(page)).toContainText('主机默认回退链未配置，子代理沿用父会话的模型。');
   await expect(section(page).locator('[data-effective="fallback"]')).toBeVisible();
-  // The chain names where its models are set: 「去主机默认回退链 ›」 goes there.
+  // Where the chain's models are set.
   await expect(section(page).getByRole('button', { name: '去主机默认回退链 ›', exact: true })).toBeVisible();
 
   // A host refusal says why and keeps the saved value.
@@ -173,7 +167,7 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'limit', value: '' });
   await expect(limit).toHaveValue('');
 
-  // Strict modes say that the call's and the definitions' models are ignored.
+  // Strict modes ignore the call's and the definitions' models, and say so.
   await model.selectOption('parent');
   await expect.poll(() => posts.at(-1)).toEqual({ harness: 'claude', field: 'model', value: 'parent' });
   await expect(claudeSection).toContainText('所有子代理用父会话的模型，忽略调用和类型里的指定。');

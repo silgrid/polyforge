@@ -4,9 +4,8 @@ import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
-// From the press of 发送 to the reply's first words the turn always says where it is, against a real host service
-// (test/conn-host-server.mjs) whose runtime the test paces: 正在发送… → 已送达，等待模型… with the seconds waited → what the
-// model is at (思考中, 正在写 X 参数) → the reply. Sampled each 100 ms, no sample is blank.
+// A real host service (test/conn-host-server.mjs) whose runtime the test paces. From the press of 发送 to the reply's
+// first words the turn always says where it is: sampled each 100 ms, no sample may be blank.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 9;
 const base = `http://127.0.0.1:${port}`;
@@ -76,7 +75,7 @@ test('desktop: from 发送 to the reply\'s first words the turn always says wher
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 核对清单');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   const line = pane.locator('.session-working');
-  // The host took it; the model has not answered: it says so, with the seconds waited.
+  // The host took it; the model has not answered.
   await expect(line).toContainText('已送达，等待模型');
   await expect(line).toContainText(/\d+ 秒/);
   // Running, the model still silent for a while.
@@ -121,7 +120,6 @@ test('a model silent for more than 20 seconds reads as slow, still waited for', 
   await page.clock.fastForward(2_000);
   await expect(line).toContainText('模型响应较慢，仍在等待');
   await expect(pane.locator('.session-state')).toHaveText('运行中');
-  // Its first frame ends the wait.
   await control(page, 'update', { id, event: { type: 'message_update', assistantMessageEvent: { type: 'thinking_start', contentIndex: 0 } } });
   await expect(line).toContainText('思考中');
   await control(page, 'settle', { id });

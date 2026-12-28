@@ -6,9 +6,7 @@ import { backgroundAfterSwitch, backgroundLanes, emit as emitTo, runningSubagent
 import { runningButton, runningList } from './running-popover.ts';
 import { turnOnCall } from './turn-on-call.ts';
 
-// A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
-// does; the turn in progress stays flat. Tool calls are plain grey lines, turns sit 25px apart, and running
-// sub-agents list above the composer.
+// Only a finished turn folds its process; the turn in progress stays flat. Turns sit 25 px apart.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(200 + n).padStart(12, '0')}`;
 const at = (second: number) => Date.UTC(2026, 11, 1, 2, 0, second);
@@ -20,7 +18,7 @@ const thread = (page: Page) => page.getByRole('region', { name: '会话历史' }
 const message = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
 const fold = (page: Page) => thread(page).locator('.session-process-toggle');
 
-/** Answers seed-pi's history from `rows()`, read on every request. */
+/** `rows()` is read on every request. */
 async function routeHistory(page: Page, rows: () => Row[]) {
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: rows().map(([, row]) => row), entryIds: rows().map(([id]) => id), oldestEntryId: rows()[0]?.[0], hasMore: false,
@@ -33,7 +31,7 @@ async function openPi(page: Page) {
 }
 
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
-/** A reply as the host reports it live: naming the row the routed history holds it under. */
+/** The live message names the row the routed history holds it under, as the host's do. */
 const said = (request: APIRequestContext, text: string, entryId: string) =>
   emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }], entryId } });
 /** The rows the next prompts' echoes take in the routed history. */
@@ -64,14 +62,13 @@ test('a finished turn folds its process under one line that the pointer and the 
   await routeHistory(page, () => finished);
   await openPi(page);
   await expect(message(page, '三项通过')).toBeVisible();
-  // One fold, for the turn with a process; the turn that only answers has none.
+  // The turn that only answers has no process, so no fold.
   await expect(fold(page)).toHaveCount(1);
   const toggle = fold(page);
   await expect(toggle).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 2 次工具调用 · 耗时 14 秒$/);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(message(page, '先读一下清单')).toHaveCount(0);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
-  // The fold sits between the prompt and the answer.
   const [prompt, line, answer] = await Promise.all([box(message(page, '核对首期验收清单')), box(toggle), box(message(page, '三项通过'))]);
   expect(line.y).toBeGreaterThan(prompt.y + prompt.height - 1);
   expect(answer.y).toBeGreaterThan(line.y + line.height - 1);
@@ -207,7 +204,6 @@ test('a timer waits in the 后台 list with its next time', async ({ page, reque
 test('the 后台 button lists the running sub-agents with their time and opens their card; it counts them apart from the state', async ({ page, request }) => {
   await openPi(page);
   await expect(message(page, 'Pi 历史回答')).toBeVisible();
-  // Nothing running: the state alone, no 后台 button.
   const state = page.locator('.session-meta .session-state');
   const toggle = runningButton(page);
   await expect(state).toHaveText('空闲');
@@ -222,8 +218,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
-  // The 后台 button counts them; its neutral pill keeps its own colours, also hovered, and the list is not laid out above
-  // the composer.
+  // Its neutral pill keeps its own colours, also hovered, and the list takes no room above the composer.
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
   await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent 或任务在运行');
   const look = () => toggle.evaluate(node => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color]);
@@ -235,7 +230,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
   await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
 
-  // Pressed, the popover opens over the button with the list as it was.
+  // The popover opens over the button with the list as it was.
   await toggle.click();
   const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
   const items = list.getByRole('button');
@@ -248,7 +243,7 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await expect(time).toHaveText(/^\d+ 秒$/);
   const first = await time.textContent();
   await expect(time).not.toHaveText(first!, { timeout: 3_000 });
-  // A press outside closes it; so does Esc, the focus back on the button; the keyboard opens it again.
+  // The keyboard opens it again.
   await page.mouse.click(5, 5);
   await expect(list).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -282,7 +277,6 @@ test('the 后台 button lists the running sub-agents with their time and opens t
   await expect(items).toHaveCount(7);
   await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 7'] });
 
-  // All ended: the button goes with its open popover, and the focus it had goes to the composer.
   await expect(toggle).toBeFocused();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: [] });

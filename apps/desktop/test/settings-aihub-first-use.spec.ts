@@ -4,15 +4,13 @@ import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { aihubRows, goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
-// The built-in AIHub's first use: a host whose hub runs with its identity and has no project makes one on its 项目 tab and
-// puts it in a workspace (no project is made by itself). A host whose default Cell is pf's placeholder has nothing to
-// put in one.
+// The built-in AIHub makes no project by itself: a host whose hub runs with its identity makes the first one on its 项目
+// tab. A host whose default Cell is pf's placeholder has nothing to put in one.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-/** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
+/** The page's name in 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 const workspaceDetail = (page: Page) => settingsPage(page);
-/** The workspace's 项目 tab. */
 const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目', exact: true }).click();
 type Trace = { method: string; pathname: string; action?: string }[];
 

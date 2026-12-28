@@ -169,7 +169,7 @@ test('? opens on hover and toggles by state, without changing the control name; 
   expect(await page.evaluate(() => Boolean((window as Window & { __escaped?: boolean }).__escaped))).toBe(true);
   await page.evaluate(() => { (window as Window & { __escaped?: boolean }).__escaped = false; });
 
-  // Hover shows it; clicking toggles it even while the pointer stays on the trigger.
+  // Clicking toggles it even while the pointer stays on the trigger.
   await trigger.hover();
   await expect(tooltip).toBeVisible();
   await page.mouse.move(0, 0);

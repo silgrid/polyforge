@@ -5,9 +5,7 @@ import { signIn as enter } from './page-fixture.ts';
 import { screens } from './screens.ts';
 import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsPage } from './settings-nav.ts';
 
-// 设置's frame (dev.30 SETFRAME; dev.31 SETLAYOUT: dev.29's layout again): the first column's rows and 界面's and 主机's
-// lists, a page column of at least 600px at a 1280px window, no footer and no 「完成」 (× and Esc close), the page shown
-// last opening next, and dev.29's rows.
+// 设置's frame: no footer and no 「完成」 (× and Esc close), and the page shown last opens next.
 
 const go = goToSettings;
 const screen = screens[0];
@@ -23,8 +21,8 @@ async function open(page: Page) {
 }
 
 /**
- * The page column's width: what a page's rows can use (beside 界面's and 主机's list, the page itself otherwise). At a
- * 1280px window the page beside the list is about 573px (dev.29's 509, its dialog 10% smaller).
+ * What a page's rows can use: beside 界面's and 主机's list, the page itself otherwise. At a 1280 px window the page beside
+ * the list is about 573 px.
  */
 const pageWidth = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden])').evaluate(section => section.clientWidth);
 

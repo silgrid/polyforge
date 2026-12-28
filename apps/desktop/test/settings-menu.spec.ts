@@ -6,7 +6,7 @@ import { aihubRows, goToSettings, openSettingsGroup, pickSettings, settingsDialo
   settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import type { SettingsGroup } from './settings-nav.ts';
 
-// 设置 on a desktop: the menu's groups, one open at a time, and the pages of its objects: a title line, tabs, the body.
+// The menu's groups open one at a time.
 
 const cell = (id: string, state = 'serving') => ({ id, name: id, state, server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8, workspaces: [] });
 const project = (name: string) => ({ name, members: [['usr_me', 'maintainer']], repos: [] });
@@ -34,7 +34,7 @@ async function open(page: Page, fixture: object = data) {
   await expect(page.locator('html')).toHaveCSS('overflow', 'hidden');
 }
 const current = (page: Page) => nav(page).locator('[aria-current="page"]');
-/** The menu's buttons, top to bottom. */
+/** Top to bottom. */
 const rows = (page: Page) => nav(page).getByRole('button');
 const heads = ['界面', '主机', 'Harness', 'AIHub', '工作空间'] as const;
 
@@ -140,7 +140,6 @@ test('the menu works from the keyboard: a closed group\'s objects are no stop, a
   await expect(settingsPage(page).getByRole('heading', { name: /^Claude Code/, level: 2 })).toBeVisible();
   await expect(current(page)).toHaveText('Claude Code');
   await expect(current(page)).toBeFocused();
-  // The mouse leaves it there too.
   await settingsGroup(page, 'Harness').getByRole('button', { name: 'Pi', exact: true }).click();
   await expect(settingsPage(page).getByRole('heading', { name: /^Pi/, level: 2 })).toBeVisible();
   await expect(current(page)).toBeFocused();
@@ -155,7 +154,6 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '连接')).toBeFocused();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
   await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();
-  // Away and back, on another AIHub.
   await goToSettings(page, '外观');
   await pickSettings(page, 'AIHub', 'default');
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
@@ -166,7 +164,9 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-/** A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types. */
+/**
+ * A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types.
+ */
 const many = <T>(count: number, row: (index: number) => T) => Array.from({ length: count }, (_, index) => row(index));
 const manyModels = many(40, index => ({ id: `model-${index}`, name: `Model ${index}`, contextTokens: 200_000, imageInput: true, reasoning: true, efforts: ['low', 'high'] }));
 const manyConnections = many(8, index => ({ id: `connection-${index}`, version: 'v1', name: `gateway-${index}`, harness: 'pi', authentication: 'third-party',

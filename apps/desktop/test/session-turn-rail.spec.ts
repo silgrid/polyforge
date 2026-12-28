@@ -1,6 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
-// On the desktop at 1280 px: the turn rail 70% of the 13 px it had, its dots 4 and 7 px (owner 2026-12-04), a marker
-// taking clicks on itself only; the phone's narrower rail (owner 2026-12-05) leaves it as it was (turn-rail.ts).
+// A marker takes clicks on itself only: the rail's reach past itself is a phone's (turn-rail.ts).
 import { test } from '@playwright/test';
 import { openThread } from './actions-chips.ts';
 import { checkRailReach, checkTurnRail, railLook, railShots } from './turn-rail.ts';

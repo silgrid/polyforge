@@ -4,11 +4,8 @@ import type { Page, Route } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
-// 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health (the route's shape, packages/host/src/
-// host-health.ts): 开始检查 runs the check and its rows arrive one by one; one list, what needs care first with its
-// sentence and its fix (a page to open, a command to copy), the rest folded in one line; a row's name opens its details,
-// a row of tools one part each, doctor's words under 原文; a cancelled or failed check keeps its rows, a host without
-// the route says so; the list reaches the window's bottom.
+// A scripted GET/POST /api/host/health in the route's shape (packages/host/src/host-health.ts). What needs care comes
+// first with its sentence and its fix; the rest folds in one line. A cancelled or failed check keeps its rows.
 
 type Json = Record<string, unknown>;
 const repo = 'ieops (/workspace/a)';
@@ -44,7 +41,7 @@ const healthPage = settingsPage;
 const row = (page: Page, title: string) => healthPage(page).getByRole('group', { name: title, exact: true });
 const part = row;
 const well = (page: Page) => healthPage(page).getByRole('button', { name: /^正常 \d+ 项/ });
-/** A row's name: it opens the rest under the row. */
+/** A row's name opens the rest under the row. */
 const open1 = (page: Page, title: string) => row(page, title).getByRole('button').first().click();
 
 /** The route as a script. */
@@ -131,7 +128,7 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await open1(page, '工作空间目录');
   await row(page, '工作空间目录').getByText('原文', { exact: true }).click();
   await expect(row(page, '工作空间目录').locator('pre')).toHaveText('workspace mapping：1 workspace\nworkspace dirs：all present');
-  // 去设置 opens the page that fixes it: Git 身份 is a section of Git 与 GitHub, in view.
+  // Git 身份 is a section of Git 与 GitHub, and has to be in view.
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
   await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();

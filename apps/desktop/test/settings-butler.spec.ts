@@ -1,5 +1,5 @@
 // carries: packages/ui/src/execution/SettingsButler.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, packages/ui/src/execution/butler-client.ts, apps/desktop/test/butler-fixture.mjs
-// 设置 › 主机 › 此主机 › 运行 › 票管家换会话: the host's handover threshold of the ticket butlers, edited in place.
+// The host's handover threshold of the ticket butlers.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -41,7 +41,7 @@ test('票管家换会话 writes to the host; a value out of range or refused say
   await expect(section.getByRole('alert')).toHaveCount(0);
   await expect(threshold).toHaveValue('800000');
   await expect.poll(async () => (await (await page.request.get('/__fixture/butler')).json())).toEqual([{ settings: { handoverThreshold: 800000 } }]);
-  // The host's, so under no AIHub.
+  // It is the host's, so it is under no AIHub.
   await goToSettings(page, '连接');
   await settingsTab(page, '高级').click();
   await expect(settings(page).getByRole('textbox', { name: /换会话|交接阈值/ })).toHaveCount(0);
