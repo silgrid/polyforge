@@ -149,7 +149,7 @@ async function world(t: TestContext, options: {
     dispatch: () => ({ env: (options.envelope ? { PF_DAEMON_ID: 'm', PF_STEP_TOKEN: 'x'.repeat(20) } : {}) as Record<string, string>, revoke() {} }),
     candidate,
     cancel: async () => {},
-    stepServices: productionSteps({ root: cellRoot, guard, hub: { workItemNotes: async () => [] } as never, message: async () => undefined, envDeploy: (() => {}) as never }),
+    stepServices: productionSteps({ root: cellRoot, guard, hub: { workItemNotes: async () => [] } as never, message: async () => undefined }),
     memberFailed: failure => { station.bus.publish(topics.run('demo', failure.wi), 'member.failed', failure); },
   });
   const port = memberMailboxPort({

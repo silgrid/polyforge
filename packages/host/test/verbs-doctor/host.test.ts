@@ -9,7 +9,6 @@ import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/l
 import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { repoChecksCheck } from '../../src/verbs/doctor/repochecks.ts';
 import { commandPathCheck, daemonCommandPathCheck, goEngineClones } from '../../src/verbs/doctor/commandpath.ts';
-import { envDeclsRow } from '../../src/verbs/doctor/envs.ts';
 import { gitIdentityCheck } from '../../src/verbs/doctor/gitident.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
 import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
@@ -262,11 +261,10 @@ test('a workspace whose .repo cannot be listed is skipped by every check that re
   writeFileSync(join(unreadable, '.repo'), '');
   const ws = t.dir();
   const add = (dir: string, conf: string) => {
-    mkdirSync(join(dir, '.polyforge', 'envs'), { recursive: true });
+    mkdirSync(join(dir, '.polyforge'), { recursive: true });
     execFileSync('git', ['init', '-q', dir]);
     writeFileSync(join(dir, 'go.mod'), '');
     if (conf) writeFileSync(join(dir, '.polyforge', 'verify-scope.conf'), conf);
-    writeFileSync(join(dir, '.polyforge', 'envs', 'broken.json'), '{');
   };
   const present = [unreadable, ws];
   add(join(ws, '.repo', 'app'), 'host_requires=tool|echo ok|get it\n');
@@ -276,7 +274,6 @@ test('a workspace whose .repo cannot be listed is skipped by every check that re
   symlinkSync(outside, join(ws, '.repo', 'linked'));
 
   assert.deepEqual(goEngineClones(present), [join(ws, '.repo', 'app'), join(ws, '.repo', 'bare')]);
-  assert.deepEqual(envDeclsRow(present).items?.map(item => item.subject), [`app (${ws})`, `bare (${ws})`]);
   assert.deepEqual((await hostRequiresRow(present, process.env.PATH ?? '', 10_000, process.env)).items?.map(item => item.subject), [`app (${ws})`]);
   assert.deepEqual(repoChecksCheck({ present })[2]?.map(item => item.name), ['bare', 'linked']);
   const home = t.dir();

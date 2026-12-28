@@ -11,7 +11,6 @@ import { asPfError, diagnosticString, errorText } from '@polyforge/kernel';
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
-import { envDeclsCheck } from './envs.ts';
 import { repoChecksCheck } from './repochecks.ts';
 import { gitIdentityCheck } from './gitident.ts';
 import { auditToolsCheck, buildCheck, devNullCheck } from './host.ts';
@@ -141,7 +140,6 @@ export const doctorChecks: readonly CheckSpec[] = health.register(healthChecks.d
   'null device': () => row(devNullCheck(seams.devNull)),
   'audit tools': (r) => row(auditToolsCheck(seams.lookPath(r.env))),
   'host prerequisites': onceRow(hostRequiresCheck),
-  'environment declarations': onceRow(envDeclsCheck),
   'repository checks': onceRow(repoChecksCheck),
   'git identity': gitIdentityCheck,
   'server reach': (r) => {

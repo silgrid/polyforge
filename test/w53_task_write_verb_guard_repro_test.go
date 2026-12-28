@@ -48,7 +48,7 @@ func w53DaemonProbes() []w53DaemonProbe {
 	return []w53DaemonProbe{
 		{"POST", "/config/check", "{}"},
 		{"POST", "/config/reload", ""},
-		{"POST", "/ops/envs/set", `{"project":"e2e","env":"dev","name":"MODE","value":"test"}`},
+		{"POST", "/profiles/w53ghost/verify-key", `{"api_key":"x"}`},
 		{"POST", "/ops/resume", ""},
 		{"POST", "/ops/pause", ""},
 		{"POST", "/jobs/wi_0000000000000000/claim", `{"priority":"normal"}`},
@@ -215,7 +215,7 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"cancel", "wi_x"},
 		{"pause", "--host"},
 		{"resume", "--host"},
-		{"ops", "envs", "set", "dev", "MODE=test", "--project", "e2e"},
+		{"msg", "ack", "msg_0000000000000000"},
 		{"ops", "end-session", "wi_x", "--reason", "stuck"},
 		{"override", "wi_x", "--step", "fix", "--param", "mode=test", "--by", "usr_x"},
 		{"run", "stop", "wi_x"},

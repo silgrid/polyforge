@@ -109,7 +109,6 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | ship it / deliver / push the branch / open the PR / merge it / 推上去 / 交付 | `verbs/ship.md` (delivery note: no verb; point at the workflow's `publish` and `merge` steps and `pf watch`) | — |
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
-| environment declarations and values / 环境变量与凭据 | `verbs/ops.md` | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
 | agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/message.md` (agents on every host: `pf agent list`; `done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |

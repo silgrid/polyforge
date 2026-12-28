@@ -2,21 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, runPf } from '../helpers.ts';
 
-test('ops envs uses the selected connection, while host status stays aggregate and preserves the raw JSON', async t => {
+test('host status stays aggregate under a selected connection and preserves the raw JSON', async t => {
   const status = '{"jobs":[],"cells":[],"machine_id":"test"}';
-  const st = await fakeStation(r => ({ body: r.path === '/status' ? status : '{"project":"demo","envs":[]}' }));
+  const st = await fakeStation(() => ({ body: status }));
   t.after(() => st.close());
   const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
-  const list = await runPf(['ops', 'envs', '--project', 'demo'], env);
-  assert.deepEqual(list, { code: 0, stdout: 'no environment declared in demo\n', stderr: '' });
   const json = await runPf(['--json', 'watch', '--host'], env);
   assert.deepEqual(json, { code: 0, stdout: status + '\n', stderr: '' });
   const human = await runPf(['watch', '--host'], env);
   assert.equal(human.code, 0, human.stderr);
   assert.match(human.stdout, /^daemon: test /);
-  assert.deepEqual(st.seen.map(r => [r.path, r.headers['x-pf-profile']]), [
-    ['/ops/envs?project=demo', 'blue'], ['/status', undefined], ['/status', undefined],
-  ]);
+  assert.deepEqual(st.seen.map(r => [r.path, r.headers['x-pf-profile']]), [['/status', undefined], ['/status', undefined]]);
 });
 
 test('override reads effective params by step with sources, retaining models and override attribution', async t => {

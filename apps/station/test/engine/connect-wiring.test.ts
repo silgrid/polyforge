@@ -70,8 +70,7 @@ test('connect wires member failures, directory members, ended-ticket cleanup, fi
   });
   const taskSlots = { setMax: () => {}, max: () => 1, snapshot: () => ({}) } as never;
   const connection = connect(c, station as never, new TokenRegistry(), taskSlots,
-    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() },
-    (async () => undefined) as never);
+    { env: { HOME: root, PATH: process.env.PATH }, now: () => new Date() });
   station.hubs.set('default', connection as never);
   t.after(async () => {
     await connection.stop().catch(() => {});
@@ -122,7 +121,7 @@ test('a task the engine runs takes the Claude Code account in use on its host', 
   const adapter = createClaudeAdapter(() => h.binary, h.state);
   const station = stationServices({ state: h.state, workspace: h.root, adapters: { pi: createPiAdapter(), claude: adapter } });
   const connection = connect(engine(h.root, h.binary, ['claude:fixture']), station as never, new TokenRegistry(), new TaskSlots(station.slots),
-    { env: { HOME: h.home, PATH: process.env.PATH } }, (async () => undefined) as never);
+    { env: { HOME: h.home, PATH: process.env.PATH } });
   later(t, () => connection.stop());
   const { id } = await connection.tasks.spawn({ project: 'demo', prompt: 'look around' });
   const over = async () => { const task = await connection.tasks.show(id); return task.state === 'running' ? undefined : task; };

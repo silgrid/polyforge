@@ -18,7 +18,6 @@ import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
 import { holdExclusive } from '../../transport/index.ts';
 import { renderStatus } from './render.ts';
-import { envsUsage, opsEnvs } from './envs.ts';
 import { displayName } from '../../shared/wi.ts';
 import { closeName, objectOf, replyFields, stringField } from '../../shared/response.ts';
 
@@ -239,19 +238,17 @@ export const wrapVerb: Verb = {
 export const opsVerb: Verb = {
   usage: 'pf ops status                                      # this host: its jobs, and the test commands that run or wait for their turn\n' +
     'pf ops exclusive -- <command> [args]...            # run a full gate alone: it waits for the test commands running, and later ones wait for it; exits as the command does\n' +
-    'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
-    envsUsage,
+    'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|exclusive|end-session|envs');
+    if (args.length === 0) throw new Error('ops: expected status|exclusive|end-session');
     if (args[0] === 'status') {
       if (args.length !== 1) throw new Error('ops status: takes no argument');
       return finishRead(cli, await d.status(cli.engineFor('', cli.hostSocket())), source => decode(cliT.StatusResponse, source), s => renderStatus(cli.stdout, s), true);
     }
     if (args[0] === 'exclusive') return opsExclusive(cli, args.slice(1));
-    if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
-    if (args[0] !== 'envs') throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
-    return opsEnvs(cli, args.slice(1));
+    if (args[0] !== 'end-session') throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
+    return opsEndSession(cli, args.slice(1));
   },
 };
 

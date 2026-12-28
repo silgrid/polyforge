@@ -2,18 +2,18 @@ import { socket as routes } from '@polyforge/contract';
 import { dispatchTool } from '../run/index.ts';
 
 import { basename } from 'node:path';
-import { byteText, diagnosticString, GoRawJSON } from '@polyforge/kernel';
+import { diagnosticString, GoRawJSON } from '@polyforge/kernel';
 import { api, decode, rawMembers, replyString, trimSpace } from '@polyforge/contract/host';
 import { readValueOrStdin, readWords } from '../../shared/input.ts';
 import { replyFields } from '../../shared/response.ts';
 import { check as stepmemCheck } from '@polyforge/memory';
-import { ExitStatus, type Verb } from '../../kernel/command.ts';
+import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
-import { callBoundMs, maxCallMs, stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
-import { deployText, finish, finishRead, memoryHits, noteLine, out, renderMemories } from '../../render/index.ts';
+import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
+import { finish, finishRead, memoryHits, noteLine, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
 import { plan, readGit, stationClient } from '@polyforge/execution';
@@ -38,7 +38,6 @@ export const step: Verb = {
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
-    '       pf step env deploy <env>\n' +
     '       pf step hub get <wi>\n' +
     '       pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n' +
     '       pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]... [--relation KIND:ID]...\n' +
@@ -59,7 +58,7 @@ export const step: Verb = {
     if (cli.step === '' && !handoffHelp) {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, env, hub, note or followup (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'run':
@@ -75,8 +74,6 @@ export const step: Verb = {
         return stepRemember(cli, rest);
       case 'hub':
         return stepHub(cli, rest);
-      case 'env':
-        return stepEnv(cli, rest);
       case 'note':
         return stepNote(cli, rest);
       case 'followup':
@@ -95,44 +92,6 @@ async function sessionPlan(cli: CliContext, args: string[]): Promise<void> {
   const repo = { name: basename(dir), dir, branch: '', target: '', base: base.value };
   cli.stdout.write(JSON.stringify(await plan([repo], dir, { tier: tier.value as 'light' })) + '\n');
 }
-
-const envMaxWaitMs = 10 * 60_000;
-const EnvBusyRetryMs = 10_000;
-
-function deployAnswer(source: string) {
-  const data = replyFields(source);
-  const read = (key: string) => replyString(data[key]);
-  return { env: read('env'), kind: read('kind'), commit: read('commit'), result: read('result'), detail: read('detail'),
-    log_tail: read('log_tail'), evidence: read('evidence') };
-}
-
-async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
-  if (args.length !== 2 || args[0] !== 'deploy' || args[1] === '') throw new Error('step env: expected pf step env deploy <env>');
-  const env = args[1]!;
-  const started = Date.now();
-  const bound = callBoundMs(cli.env);
-  const maxWait = bound > 0 ? Math.min(envMaxWaitMs, Math.floor(bound / 2)) : envMaxWaitMs;
-  for (;;) {
-    const left = bound > 0 ? bound - (Date.now() - started) : maxCallMs;
-    const engine = await cli.engine(Math.max(left, 1000));
-    const raw = await stationClient(engine)(routes.postStepCall, { body: { verb: 'env.deploy', args: { env } } });
-    const a = deployAnswer(byteText(raw));
-    if (a.result === 'busy') {
-      cli.stderr.write(`pf step env deploy: ${a.detail ?? ''}\n`);
-      const wait = maxWait - (Date.now() - started);
-      if (wait <= 0) {
-        cli.stderr.write(`pf step env deploy: still held after ${Math.round(maxWait / 1000)} s — run the same line again\n`);
-        throw new ExitStatus(75);
-      }
-      await new Promise((r) => setTimeout(r, Math.min(EnvBusyRetryMs, wait)));
-      continue;
-    }
-    finish(cli, raw, () => cli.stdout.write(deployText({ ...a, env: a.env ?? env, of: a.kind })));
-    if (a.result !== 'ok' && a.result !== 'skipped') throw new ExitStatus(1);
-    return;
-  }
-}
-
 
 async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step recall');

@@ -132,7 +132,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
 
 test('the checks only the command line runs', () => {
   assert.deepEqual(registered.filter(check => !check.title).map(check => check.name).sort(), ['audit tools', 'capsule retention', 'config reload',
-    'disk watermark', 'environment declarations', 'light verification fallbacks', 'null device', 'rebuildable artifacts', 'workspace layout', 'workspace repo clones']);
+    'disk watermark', 'light verification fallbacks', 'null device', 'rebuildable artifacts', 'workspace layout', 'workspace repo clones']);
 });
 
 test('checks of one title on one connection are one row', () => {

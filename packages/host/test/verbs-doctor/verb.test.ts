@@ -82,7 +82,7 @@ test('--page prints each check the page shows as it ends', T, async () => {
   assert.deepEqual(namesOf(linesOf(atFirstStatus!)), ['config']);
   assert.deepEqual(namesOf(linesOf(atProjects!)), titled.slice(0, titled.indexOf('aihub projects')));
   const whole = await doctorJSON(m.env);
-  assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 26);
+  assert.equal(whole.doc.checks.filter(c => c.cell !== 'alpha').length, 25);
   assert.deepEqual(lines.slice(0, -1).map(line => JSON.parse(line) as unknown), whole.doc.checks.filter(c => titled.includes(c.name)));
   assert.deepEqual(JSON.parse(lines.at(-1)!), { cells: { alpha: {}, default: {} } });
   assert.equal(page.code, whole.code);
@@ -205,7 +205,7 @@ test('TestDoctorUnloadableConfigDoesNotFakeGreen', T, async () => {
     assert.deepEqual([x.status, x.detail], ['skip', 'config-dependent check not run: the config could not be loaded']);
     skips++;
   }
-  assert.equal(skips, 25, 'every rung of the ladder reports its skip');
+  assert.equal(skips, 24, 'every rung of the ladder reports its skip');
   assert.equal(r.doc.cells, undefined, 'no Cell is probed without a config');
 });
 

@@ -231,7 +231,7 @@ test('TestW20DoctorDefaultOnly', T, async () => {
   assert.equal(r.code, 0);
   assert.deepEqual(r.doc.checks.map((c) => c.name), [
     'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention', 'rebuildable artifacts', 'disk watermark',
-    'workspace repo clones', 'light verification fallbacks', 'pf build', 'null device', 'audit tools', 'host prerequisites', 'environment declarations', 'repository checks', 'git identity',
+    'workspace repo clones', 'light verification fallbacks', 'pf build', 'null device', 'audit tools', 'host prerequisites', 'repository checks', 'git identity',
     'server reach', 'daemon socket', 'config reload', 'daemon command path', 'workspace yaml', 'workflow lanes', 'lanes available', 'aihub projects', 'auth',
   ]);
   const host = new Set(['pf build', 'null device', 'audit tools', 'git identity', 'daemon socket']);

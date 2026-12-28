@@ -11,7 +11,6 @@ import { append, rows } from '../tools/records.ts';
 import { frozenLane } from '../tools/snapshot.ts';
 import type { ProjectSettings } from '../tools/index.ts';
 import type { StepServices } from '../tools/step.ts';
-import { envVerb } from './stepenvdeploy.ts';
 import { hubVerb, stepFileSource, stepHubSink } from './stephub.ts';
 import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
@@ -45,8 +44,7 @@ function notTurn(sc: StepCall): PfError {
 }
 
 async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<EngineResponse> {
-  const write = verb === 'remember' || verb === 'env.deploy' || verb === 'followup.add' ||
-    (verb.startsWith('hub.') && isHubWrite(verb.slice(4)));
+  const write = verb === 'remember' || verb === 'followup.add' || (verb.startsWith('hub.') && isHubWrite(verb.slice(4)));
   if (sc.j.round === 0 && write) throw notTurn(sc);
   switch (verb) {
     case 'recall': return recallVerb(sc, args);
@@ -58,12 +56,11 @@ async function serve(sc: StepCall, verb: string, args: GoRawJSON): Promise<Engin
     case 'remember': return stepRememberAs(sc.cell, sc.j, stepArgs(args, {
       type: 'string', title: 'string', content: 'string', project: 'string', tags: 'strings', work_item: 'string',
     }) as StepRememberRequest);
-    case 'env.deploy': return envVerb(sc, args);
     case 'note.add': case 'note.mark': case 'note.list': return noteVerb(sc, verb, args);
     case 'followup.add': case 'followup.list': return followupVerb(sc, verb, args);
     default:
       if (verb.startsWith('hub.')) return hubVerb(sc, verb.slice(4), args);
-      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb "${verb}" (the verbs: handoff, recall, memory.show, remember, hub, env.deploy, note, followup)`);
+      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `no pf step verb "${verb}" (the verbs: handoff, recall, memory.show, remember, hub, note, followup)`);
   }
 }
 
@@ -97,7 +94,7 @@ async function answered(sc: StepCall): Promise<unknown> {
 export function productionSteps(cell: ProductionSteps): StepServices {
   const invoke: NonNullable<StepServices['call']> = async (scope, verb, args, signal) => {
     const { wi, project, step, round, session } = scope;
-    const answer = await cell.guard.withStep(wi, session, async run => {
+    return cell.guard.withStep(wi, session, async run => {
       signal?.throwIfAborted();
       const capsuleDir = join(cell.root, wi);
       const view = cell.guard.view(session);
@@ -125,11 +122,8 @@ export function productionSteps(cell: ProductionSteps): StepServices {
       const grants = frozenLane(run.lane).header.steps.find(s => s.id === step)?.hub ?? { verbs: [] };
       const j = { wi, project, step, round, capsuleDir, session, slug: String(run.lane.slug ?? ''), model };
       const sc: StepCall = { j, cell, started: at, call, grants, previous: writes(lines, round) };
-      if (verb === 'env.deploy') return () => answered(sc);
-      const value = await answered(sc);
-      return () => value;
+      return answered(sc);
     });
-    return answer();
   };
   async function flush(run: Run) {
     const { wi, step, round } = run;
