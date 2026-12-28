@@ -15,3 +15,10 @@ test('agent start reads role flags and an @file context', async t => {
   await assert.rejects(toolCommand(['agent', 'start', 'w'], async () => {}), /role/);
   await assert.rejects(toolCommand(['agent', 'start', '--role', 'butler', 'w'], async () => {}), /Expected --role step/);
 });
+
+test('run merge sends the owner message beside the heads', async () => {
+  const send = (...args: string[]) => toolCommand(['run', 'merge', 'w', ...args], async (path, input) => ({ path, input }));
+  assert.deepEqual((await send('--heads', '{"r":"abc"}', '--per-owner', 'reply:q1')).value,
+    { path: '/run/merge', input: { wi: 'w', heads: { r: 'abc' }, perOwner: 'reply:q1' } });
+  assert.deepEqual((await send()).value, { path: '/run/merge', input: { wi: 'w' } });
+});

@@ -270,8 +270,9 @@ workflow and each step's models in its own settings. See [authoring a bundle](bu
 ### Gate
 
 A condition that must hold before a lane proceeds. For example, before
-merge the butler needs verification on the heads being merged. The policy
-lives in the lane, not a generic transition table. Project rules still
+merge the butler needs verification on the heads being merged, and the merge
+tool refuses heads without it ([before a merge](reference/workflow-contract.md#before-a-merge)).
+The policy lives in the lane, not a generic transition table. Project rules still
 apply. A document a user-visible change leaves out of sync does block
 (the checklist's doc-impact check: `project_rule` for a coupling `AGENTS.md`
 names, `bug` for any other).

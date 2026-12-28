@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
+import type { LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import { oweKey } from '@polyforge/workflow/host';
 import { project as replay, type Guard, type Run } from '../guard/index.ts';
@@ -59,10 +60,10 @@ function roundEvidence(facts: Facts, key: string, step: string, owing: Set<strin
   return { key, ...(why.length && { why: why.join('；') }) };
 }
 
-async function declared(facts: Facts, key: string): Promise<Item[]> {
+async function declared(facts: Facts, key: string, steps: readonly LaneStep[]): Promise<Item[]> {
   const { run, dir } = facts;
   const settings: FrozenSettings = run.settings;
-  const owing = frozenLane(run.lane).header.steps.filter(s => owesOf(s).includes(key));
+  const owing = steps.filter(s => owesOf(s).includes(key));
   const taken = owing.filter(s => !settings.step?.[s.id]?.skip);
   if (owing.length && !taken.length) return [];
   const { kind, name } = oweParts(key);
@@ -82,19 +83,21 @@ async function declared(facts: Facts, key: string): Promise<Item[]> {
   return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
 }
 
-function merged({ dir, rows, ledger }: Facts): Item[] {
+function proof({ dir, rows }: Facts, name: string, commits: string[], what: string): Item {
+  const proofs = [...rows.filter(passed), ...handoffs(dir).filter(h => h.status === 'done')];
+  const unproven = commits.filter(head => !proofs.some(p => p.heads[name]?.head === head));
+  return { key: `merge:${name}`, waivable: true, ...(unproven.length && { why: `${what} ${unproven.map(short).join('、')} 没有验证过` }) };
+}
+
+function merged(facts: Facts): Item[] {
   const heads = new Map<string, Set<string>>();
-  for (const { change } of ledger) {
+  for (const { change } of facts.ledger) {
     if (change.kind !== 'tool.done' || change.tool !== 'merge' || !change.result) continue;
     for (const { name, head, commit } of (change.result as { repos: { name: string; head: string; commit?: string }[] }).repos) {
       if (commit) heads.set(name, (heads.get(name) ?? new Set()).add(head));
     }
   }
-  const proofs = [...rows.filter(passed), ...handoffs(dir).filter(h => h.status === 'done')];
-  return [...heads].map(([name, all]) => {
-    const unproven = [...all].filter(head => !proofs.some(p => p.heads[name]?.head === head));
-    return { key: `merge:${name}`, waivable: true, ...(unproven.length && { why: `合入的提交 ${unproven.map(short).join('、')} 没有验证过` }) };
-  });
+  return [...heads].map(([name, all]) => proof(facts, name, [...all], '合入的提交'));
 }
 
 async function wrapReport({ workItem }: ToolOptions, wi: string): Promise<Item> {
@@ -105,29 +108,55 @@ async function wrapReport({ workItem }: ToolOptions, wi: string): Promise<Item> 
   return { key: 'wrap_report', ...(!item.attrs?.wrap_report && { why: '还没登记收尾，先执行 pf run wrap' }) };
 }
 
-export async function checkDone(options: ToolOptions, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
-  const { guard, root } = options;
-  const run = guard.get(wi);
-  if (perOwner) {
-    const message = await options.mailbox?.ownerMessage?.({ hub: options.hub, project: run.lane.project }, perOwner);
-    if (!message || (message.workItem ?? message.ref?.wi) !== wi) {
-      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `不能放行：${perOwner} 不是所有者对这张票的正式答复`);
-    }
+async function ownerReply({ mailbox, hub }: ToolOptions, { wi, lane }: Run, perOwner: string | undefined) {
+  if (!perOwner) return;
+  const message = await mailbox?.ownerMessage?.({ hub, project: lane.project }, perOwner);
+  if (!message || (message.workItem ?? message.ref?.wi) !== wi) {
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, `不能放行：${perOwner} 不是所有者对这张票的正式答复`);
   }
-  const report = await wrapReport(options, wi);
-  const dir = join(root, wi);
-  const facts: Facts = { run, dir, current: await heads(run), rows: evidence(dir), ledger: guard.ledger(wi) };
+}
+
+async function factsOf({ guard, root }: ToolOptions, run: Run): Promise<Facts> {
+  const dir = join(root, run.wi);
+  return { run, dir, current: await heads(run), rows: evidence(dir), ledger: guard.ledger(run.wi) };
+}
+
+async function laneItems(facts: Facts, keys: string[], steps: readonly LaneStep[]): Promise<Item[]> {
   const items: Item[] = [];
-  for (const key of (frozenLane(run.lane).header.done ?? []).map(oweKey)) {
-    items.push(...(await declared(facts, key)).map(item => ({ ...item, waivable: true })));
-  }
-  items.push(report, ...merged(facts));
-  const busy = running(guard, wi);
-  if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });
+  for (const key of keys) items.push(...(await declared(facts, key, steps)).map(item => ({ ...item, waivable: true })));
+  return items;
+}
+
+function settle(items: Item[], perOwner: string | undefined) {
   const waived = perOwner ? items.filter(item => item.why && item.waivable) : [];
   const missing = items.filter(item => item.why && !waived.includes(item));
   const lines = [...missing, ...items.filter(item => !item.why)].map(({ key, why, note }) =>
     why ? `- 缺 ${key}：${why}` : `- 有 ${key}${note ? `：${note}` : ''}`);
   if (missing.length) throw new PfError(ERROR_CODES.ErrDaemonConflict, [`完成检查没过，缺 ${missing.length} 项`, ...lines].join('\n'));
-  return { why: waived.length ? `${why}（所有者放行：${waived.map(item => item.key).join('、')}）` : why, checks: lines };
+  return { waived: waived.map(item => item.key), lines };
+}
+
+export async function checkDone(options: ToolOptions, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
+  const { guard } = options;
+  const run = guard.get(wi);
+  await ownerReply(options, run, perOwner);
+  const report = await wrapReport(options, wi);
+  const facts = await factsOf(options, run);
+  const { steps, done = [] } = frozenLane(run.lane).header;
+  const items = [...await laneItems(facts, done.map(oweKey), steps), report, ...merged(facts)];
+  const busy = running(guard, wi);
+  if (busy.length) items.unshift({ key: 'idle', why: busy.join('；') });
+  const { waived, lines } = settle(items, perOwner);
+  return { why: waived.length ? `${why}（所有者放行：${waived.join('、')}）` : why, checks: lines };
+}
+
+export async function checkMerge(options: ToolOptions, run: Run, { step, repos, perOwner }: { step: string; repos: string[]; perOwner?: string }) {
+  await ownerReply(options, run, perOwner);
+  if (!repos.length) return [];
+  const facts = await factsOf(options, run);
+  const { steps, done = [] } = frozenLane(run.lane).header;
+  const before = steps.slice(0, steps.findIndex(s => s.id === step));
+  const keys = done.map(oweKey).filter(key => before.some(s => owesOf(s).includes(key)));
+  const items = [...await laneItems(facts, keys, before), ...repos.map(name => proof(facts, name, [facts.current[name]!.head], '要合入的提交'))];
+  return settle(items, perOwner).waived;
 }

@@ -46,7 +46,7 @@ export type ToolInputs = {
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
-  '/run/merge': Ticket & { heads?: Record<string, string> };
+  '/run/merge': Ticket & { heads?: Record<string, string>; perOwner?: string };
   '/run/wrap': Ticket;
   '/run/known-red': { project: string; action?: 'list' | 'open' | 'close'; data?: Record<string, unknown> };
   '/run/landings': { project: string; from?: string; to?: string };

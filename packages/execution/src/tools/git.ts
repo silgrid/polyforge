@@ -7,6 +7,7 @@ import { declarations, matches } from './scope.ts';
 import { frozenLane, type Repo } from './snapshot.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal, ProjectSettings } from './index.ts';
 import { evidence, handoffs, passed } from './records.ts';
+import { checkMerge } from './done.ts';
 
 export const MERGE_WAIT_MS = 90_000;
 export type ForgeCheck = { name: string; state: string };
@@ -140,16 +141,29 @@ function pullRequestTitle(root: string, wi: string, slug: string | undefined) {
   const points = [...goal];
   return `${slug || wi}: ${points.length > 120 ? points.slice(0, 120).join('') + '…' : goal}`;
 }
-async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, expected?: string, signal?: AbortSignal, deadline?: number): Promise<Outcome> {
+async function candidate(options: ToolOptions, run: Run, repo: Repo) {
+  const { wi } = run;
+  const head = await ref(repo);
+  const previous = synced(run, options, repo);
+  const base = previous?.base ?? repo.base;
+  return { previous, input: { wi, repo, base, head, title: pullRequestTitle(options.root, wi, frozenLane(run.lane).slug) } };
+}
+async function unmerged(options: ToolOptions, run: Run) {
+  const names: string[] = [];
+  for (const repo of frozenLane(run.lane).repos) {
+    const { input } = await candidate(options, run, repo);
+    if (input.head !== input.base && !(await options.forge?.inspect(input))?.merged) names.push(repo.name);
+  }
+  return names;
+}
+async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, { heads, perOwner }: ToolInputs['/run/merge'], signal?: AbortSignal, deadline?: number): Promise<Outcome> {
   const { forge, guard } = options;
   if (!forge) throw new Error('Forge unavailable');
   const { wi } = run;
   const { name } = repo;
-  const head = await ref(repo);
-  const previous = synced(run, options, repo);
-  const base = previous?.base ?? repo.base;
+  const { previous, input } = await candidate(options, run, repo);
+  const { head, base } = input;
   if (head === base) return { name, base, head, status: 'unchanged' };
-  const input = { wi, repo, base, head, title: pullRequestTitle(options.root, wi, frozenLane(run.lane).slug) };
   if (run.tool === 'publish') {
     if (await git(repo, 'status', '--porcelain')) throw new Error('Dirty repository');
     const { published } = await forge.inspect(input);
@@ -158,7 +172,10 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     const pr = await forge.publish(input);
     return { name, head, base, pr, status: 'published' };
   }
-  if (head !== (expected ?? verified(join(options.root, wi), name))) throw new Error(`Verified head required for ${name}`);
+  const expected = heads?.[name];
+  if (head !== (expected ?? verified(join(options.root, wi), name))) {
+    throw new Error(`Verified head required for ${name}${perOwner && !expected ? ': pass --heads together with --per-owner' : ''}`);
+  }
   const current = await forge.inspect(input);
   let commit = current.merged;
   let checks: ForgeCheck[] | undefined;
@@ -191,6 +208,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
     const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
     const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
     if (!step) throw new Error(`Missing tool:${tool} step`);
+    const waived = tool === 'merge' ? await checkMerge(options, start, { step, repos: await unmerged(options, start), perOwner: input.perOwner }) : [];
     let stopped: string[] = [];
     const run = await locks.withSteps(wi, async () => {
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
@@ -206,7 +224,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
         signal?.throwIfAborted();
         if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
         const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
-        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input.heads?.[repo.name], signal, deadline);
+        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input, signal, deadline);
         repos.push(result);
         if (result.status === 'base-moved') break;
       }
@@ -215,7 +233,7 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
       throw error;
     }
     const status = queued ? 'waiting' : ['conflict', 'base-moved', 'waiting', 'merged', 'ff', 'published'].find(s => repos.some(r => r.status === s)) ?? 'unchanged';
-    const result = { status, repos, ...(stopped.length > 0 && { stopped }) };
+    const result = { status, repos, ...(stopped.length > 0 && { stopped }), ...(waived.length > 0 && { waived }) };
     await guard.apply(wi, { kind: 'tool.done', tool, result });
     return result;
   };
