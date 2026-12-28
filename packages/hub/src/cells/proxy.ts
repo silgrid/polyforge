@@ -2,9 +2,8 @@
 // The effective key stays in the station. Never retry a proxied write.
 
 import type { EngineResponse } from '@polyforge/contract/host';
-import { ERROR_CODES, encodeDocument, wistatus } from '@polyforge/contract/host';
-import { rawObject } from '../aihub/fields.ts';
-import { byteText, diagnosticString, GoRawJSON, PfError } from '@polyforge/kernel';
+import { ERROR_CODES, wistatus } from '@polyforge/contract/host';
+import { byteText, diagnosticString, PfError } from '@polyforge/kernel';
 import type { HubCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';
@@ -69,9 +68,15 @@ export async function serveProxy(core: HubCore, req: ProxyRequest, profile: stri
   return { status: fwd.status, headers, body: fwd.body };
 }
 
-// Forward untouched values verbatim: re-serializing would round large numbers and reorder nested keys.
-function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
-  return rawObject(byteText(body));
+/** Null for any other request, and for a body that is not one JSON object. */
+function createFields(method: string, pathQuery: string, body: Uint8Array): Record<string, unknown> | null {
+  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
+  try {
+    const value: unknown = JSON.parse(byteText(body));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -81,28 +86,10 @@ function createFields(body: Uint8Array): Record<string, GoRawJSON> | null {
  * is forwarded as it is, for AIHub's own refusal.
  */
 export function stampCreateSource(method: string, pathQuery: string, body: Uint8Array): Uint8Array | null {
-  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return null;
-  let fields: Record<string, unknown> | null;
-  try {
-    fields = createFields(body);
-  } catch {
-    return null;
-  }
-  if (fields === null || typeof fields !== 'object') return null;
-  const source = rawString(fields['source']) === wistatus.SourceButler ? wistatus.SourceButler : wistatus.SourceAI;
-  fields['source'] = new GoRawJSON(JSON.stringify(source));
-  return Buffer.from(encodeDocument(fields));
-}
-
-/** Null when the field is absent or not a string. */
-function rawString(v: unknown): string | null {
-  if (!(v instanceof GoRawJSON)) return null;
-  try {
-    const value = JSON.parse(v.text) ?? '';
-    return typeof value === 'string' ? value : null;
-  } catch {
-    return null;
-  }
+  const fields = createFields(method, pathQuery, body);
+  if (fields === null) return null;
+  const source = fields.source === wistatus.SourceButler ? wistatus.SourceButler : wistatus.SourceAI;
+  return Buffer.from(JSON.stringify({ ...fields, source }));
 }
 
 /**
@@ -110,40 +97,15 @@ function rawString(v: unknown): string | null {
  * the lane on the host that runs it. A body that names no lane, or does not decode, is forwarded as sent.
  */
 export async function laneBind(core: HubCore, method: string, pathQuery: string, body: Uint8Array): Promise<Uint8Array> {
-  if (method !== 'POST' || pathQuery !== WorkItemsCreatePath) return body;
-  let fields: Record<string, unknown> | null;
-  try {
-    fields = createFields(body);
-  } catch {
-    return body;
-  }
-  if (fields === null) return body;
-  const bundle = rawString(fields['bundle_name']);
-  if (bundle === null || bundle === '') return body;
-  const project = rawString(fields['project']) ?? '';
-  if (project === '' || rawBool(fields['exclusive']) === true) return body;
+  const fields = createFields(method, pathQuery, body);
+  if (fields === null || fields.exclusive === true) return body;
+  const { project, bundle_name: bundle } = fields;
+  if (typeof project !== 'string' || project === '' || typeof bundle !== 'string' || bundle === '') return body;
   let exclusive: boolean;
   try {
     exclusive = await core.ports.laneExclusive(project, bundle);
   } catch {
     return body;
   }
-  if (!exclusive) return body;
-  fields['exclusive'] = new GoRawJSON('true');
-  try {
-    return Buffer.from(encodeDocument(fields));
-  } catch {
-    return body;
-  }
-}
-
-/** Null when the field is absent or not a boolean. */
-function rawBool(v: unknown): boolean | null {
-  if (!(v instanceof GoRawJSON)) return null;
-  try {
-    const value = JSON.parse(v.text);
-    return typeof value === 'boolean' ? value : null;
-  } catch {
-    return null;
-  }
+  return exclusive ? Buffer.from(JSON.stringify({ ...fields, exclusive: true })) : body;
 }

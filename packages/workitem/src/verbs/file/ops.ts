@@ -1,5 +1,5 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
-import { api, ERROR_CODES, parseOrdered, wistatus } from '@polyforge/contract/host';
+import { api, ERROR_CODES, wistatus } from '@polyforge/contract/host';
 import { answerStrings } from '@polyforge/contract/host';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { afterDependenciesOf, releasePlanOf } from '@polyforge/contract/host';
@@ -34,7 +34,7 @@ export function pageWords(error: unknown): string | undefined {
 export function errorReason(ae: PfError): string {
   if (ae.extra === undefined || ae.extra.text.length === 0) return '';
   try {
-    return answerStrings(parseOrdered(ae.extra.text), ['reason'], 'reason').reason ?? '';
+    return answerStrings(JSON.parse(ae.extra.text), ['reason'], 'reason').reason ?? '';
   } catch {
     return '';
   }
@@ -46,12 +46,6 @@ export function reasonErr(err: unknown): unknown {
   if (ae === null) return err;
   const reason = errorReason(ae);
   return reason !== '' ? new PfError(ae.code, reason + ': ' + ae.detail, ae.extra) : err;
-}
-
-/** number or bigint, for comparing. */
-function seqOf(w: api.WorkItem): bigint {
-  const s = w.seq as number | bigint | undefined;
-  return typeof s === 'bigint' ? s : BigInt(Math.trunc(s ?? 0));
 }
 
 /**
@@ -70,7 +64,7 @@ export async function openOnBundleRefusal(hub: AihubClient, req: CreateWorkItemR
   let open: api.WorkItem | null = null;
   for (const it of items ?? []) {
     if (terminal.has(it.status ?? '')) continue;
-    if (open === null || seqOf(it) < seqOf(open)) open = it;
+    if (open === null || it.seq < open.seq) open = it;
   }
   if (open === null) return err;
   const name = displayName(open.slug, open.id);

@@ -1,7 +1,6 @@
 import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
-import { cli, decode, encodeDocument, parseOrdered } from '@polyforge/contract/host';
+import { answerStrings, cli, decode, go } from '@polyforge/contract/host';
 import { diagnosticString, WrappedError } from '@polyforge/kernel';
-import { answerStrings, pageItems } from '@polyforge/contract/host';
 import type { Op, WorkContext } from '../context.ts';
 
 type RawJSON = Buffer;
@@ -83,7 +82,7 @@ async function readProject(hub: AihubClient, project: string, ready: boolean, su
 /** Undefined when the answer carries none. */
 export function pageCursor(raw: Uint8Array | null): string | undefined {
   try {
-    return answerStrings(parseOrdered(bytes(raw)), ['next_cursor'], 'pageCursor', 'next_cursor').next_cursor;
+    return answerStrings(JSON.parse(bytes(raw)), ['next_cursor'], 'pageCursor').next_cursor;
   } catch {
     return undefined;
   }
@@ -99,6 +98,8 @@ export const queue: Op<QueueInput, RawJSON | null> = async (ctx, input) => {
   return readProject(ctx.hub, project, input.ready === true, input.summary === true, filter);
 };
 
+const ItemList = go.struct<{ items?: cli.WIView[] | null }>('itemList', () => [go.field('items', go.slice(cli.WIView))]);
+
 /** Preserve mapping order, omitting a project only on a positive deactivation read. */
 export async function mappedItems(ctx: WorkContext, m: { projects(): string[] }, input: QueueInput): Promise<cli.WIView[]> {
   const filter = queueFilter(input);
@@ -106,7 +107,7 @@ export async function mappedItems(ctx: WorkContext, m: { projects(): string[] },
   for (const p of m.projects()) {
     let deactivated = false;
     try {
-      const project = parseOrdered(bytes(await ctx.hub.getProject(p)));
+      const project: unknown = JSON.parse(bytes(await ctx.hub.getProject(p)));
       deactivated = answerStrings(project, ['status'], 'projectStatus').status === 'deactivated';
     } catch {
       deactivated = false;
@@ -119,7 +120,7 @@ export async function mappedItems(ctx: WorkContext, m: { projects(): string[] },
       throw new WrappedError(`queue: project ${p}: `, e);
     }
     try {
-      items.push(...pageItems(parseOrdered(bytes(raw)), 'itemList', row => decode(cli.WIView, encodeDocument(row))));
+      items.push(...decode(ItemList, bytes(raw))?.items ?? []);
     } catch (e) {
       throw new WrappedError(`queue: project ${p}: `, e);
     }

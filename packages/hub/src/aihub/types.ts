@@ -69,12 +69,19 @@ export const CreateWorkItemRequest: GoType<CreateWorkItemRequest> = go.struct('a
 ]);
 
 export interface WorkItemEvent {
-  id?: number | bigint;
+  id?: number;
   created_at?: string;
   actor?: string;
   type?: string;
   payload?: unknown;
 }
+export const WorkItemEvent: GoType<WorkItemEvent> = go.struct('aihubclient.WorkItemEvent', () => [
+  go.field('id', go.int),
+  go.field('created_at', go.string),
+  go.field('actor', go.string),
+  go.field('type', go.string),
+  go.field('payload', go.raw),
+]);
 
 /**
  * Empty fields are left off. attrs are `<path>:<value>`, their order kept; limit ≤ 0 is the server's default cap; after
@@ -131,6 +138,13 @@ export interface LeaseJournalEntry {
   work_item?: string;
   cycle?: string;
 }
+export const LeaseJournalEntry: GoType<LeaseJournalEntry> = go.struct('aihubclient.LeaseJournalEntry', () => [
+  go.field('request_id', go.string),
+  go.field('kind', go.string),
+  go.field('key', go.string),
+  go.field('work_item', go.string),
+  go.field('cycle', go.string),
+]);
 
 /** Empty parameters are left off. */
 export interface MemorySearch {

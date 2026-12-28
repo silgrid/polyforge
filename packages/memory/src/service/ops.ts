@@ -1,8 +1,8 @@
 // The CLI, the station and the butler call these ops, each with its own context. The checks run before any request, so
 // a refusal sends nothing.
 
-import { ERROR_CODES, parseOrdered, quote, rawMembers, replyCount, replyString, trimSpace, answerStrings, pageItems, type Op, type WorkContext } from '@polyforge/contract/host';
-import { diagnosticString, PfError, WrappedError } from '@polyforge/kernel';
+import { decode, ERROR_CODES, go, trimSpace, type GoType, type Op, type WorkContext } from '@polyforge/contract/host';
+import { diagnosticString, PfError, WrappedError, type GoRawJSON } from '@polyforge/kernel';
 import { socket } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
 
@@ -147,23 +147,7 @@ export const remember: MemoryOp<RememberInput, RawJSON | null> = async (ctx, inp
   return ctx.hub.createMemory(body);
 };
 
-// The task face forwards the original metadata, including whitespace and large integer literals.
-function metadata(text: string): string | undefined {
-  let depth = 0, start = 0, key: string | undefined, meta: string | undefined;
-  for (const { 0: token, index } of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\],:]/g)) {
-    if (depth === 1) {
-      if (key === undefined && token.startsWith('"')) key = JSON.parse(token);
-      else if (token === ':') start = index + 1;
-      else if (token === ',' || token === '}') {
-        if (key?.toLowerCase() === 'meta') meta = text.slice(start, index).trim();
-        key = undefined;
-      }
-    }
-    if (token === '{' || token === '[') depth++;
-    if (token === '}' || token === ']') depth--;
-  }
-  return meta;
-}
+const TaskMemory = go.struct<{ meta?: GoRawJSON; content?: string }>('taskMemory', () => [go.field('meta', go.raw), go.field('content', go.string)]);
 
 /**
  * A task agent reads through the station's task memory face; anyone else from the Cell's AIHub in two requests, the
@@ -176,29 +160,25 @@ export async function readMemory(ctx: WorkContext<AihubClient>, id: string): Pro
     return { meta, body };
   }
   const raw = await ctx.station(socket.getTaskMemoryById, { params: { id } });
-  const text = bytes(raw);
   try {
-    const { content } = answerStrings(parseOrdered(text), ['content'], 'taskMemory');
-    const meta = metadata(text);
-    if (meta) return { meta: Buffer.from(meta), body: Buffer.from(content ?? '') };
+    const { meta, content } = decode(TaskMemory, bytes(raw));
+    if (meta) return { meta: Buffer.from(meta.text), body: Buffer.from(content ?? '') };
   } catch {
     // A broken document and a missing meta field have the same refusal.
   }
   throw new Error("memory show: the daemon's answer is unreadable");
 }
 
-/**
- * The server's metadata JSON verbatim, with one top-level "content" string (the full body) inserted before its closing
- * brace.
- */
+/** The server's metadata with the full body as its "content". */
 export function memoryJSONWithContent(metaRaw: Uint8Array | null, content: Uint8Array): Buffer {
-  const esc = quote(content);
-  let end = metaRaw?.length ?? 0;
-  while (end > 0 && ' \t\r\n'.includes(String.fromCharCode(metaRaw![end - 1]!))) end--;
-  if (end > 0 && metaRaw![end - 1] === 0x7d) {
-    return Buffer.concat([Buffer.from(metaRaw!.subarray(0, end - 1)), Buffer.from(',"content":' + esc + '}', 'utf8')]);
+  let meta: unknown;
+  try {
+    meta = JSON.parse(bytes(metaRaw));
+  } catch {
+    // refused below
   }
-  throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new Error('memory show: metadata is not a JSON object (unexpected server response)');
+  return Buffer.from(JSON.stringify({ ...meta, content: bytes(content) }));
 }
 
 /** Unknown fields are ignored. */
@@ -208,71 +188,45 @@ export interface MemoryMetaView {
   title?: string;
   owner_user_id?: string;
   owner_display_name?: string;
-  writer_kind?: string | null;
-  writer_details?: unknown;
+  writer_kind?: string;
+  writer_details?: GoRawJSON;
   visibility?: string;
   updated_at?: string;
-  content_len?: number | bigint;
+  content_len?: number;
 }
+const MemoryMetaView: GoType<MemoryMetaView> = go.struct('memoryMeta', () => [
+  go.field('id', go.string),
+  go.field('type', go.string),
+  go.field('title', go.string),
+  go.field('owner_user_id', go.string),
+  go.field('owner_display_name', go.string),
+  go.field('writer_kind', go.string),
+  go.field('writer_details', go.raw),
+  go.field('visibility', go.string),
+  go.field('updated_at', go.string),
+  go.field('content_len', go.int),
+]);
 
-const rawText = (v: unknown): string => (v && typeof v === 'object' && 'text' in v ? String((v as { text: unknown }).text) : '');
 const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 export function decodeMemoryMeta(meta: Uint8Array | null): MemoryMetaView {
   try {
-    const view: MemoryMetaView = {};
-    for (const [key, raw] of Object.entries(rawMembers(bytes(meta)))) {
-      const field = key.toLowerCase();
-      switch (field) {
-        case 'writer_details': view.writer_details = raw; break;
-        case 'content_len':
-          if (raw.text !== 'null') {
-            if (!/^-?\d+$/.test(raw.text)) throw new Error('json: cannot unmarshal number into Go value of kind int');
-            view.content_len = replyCount(parseOrdered(raw.text));
-          }
-          break;
-        case 'writer_kind':
-          view.writer_kind = replyString(JSON.parse(raw.text)) ?? null;
-          break;
-        case 'id': case 'type': case 'title': case 'owner_user_id': case 'owner_display_name': case 'visibility': case 'updated_at':
-          if (raw.text !== 'null') view[field] = replyString(JSON.parse(raw.text));
-      }
-    }
-    return view;
+    return decode(MemoryMetaView, bytes(meta)) ?? {};
   } catch (e) {
     throw new WrappedError('memory show: metadata decode: ', e);
   }
 }
 
 /**
- * "kind (k=v, ...)", keys sorted, strings bare, anything else as the server's JSON text; a null or "" detail is left
+ * "kind (k=v, ...)", keys sorted, strings bare, anything else as JSON; a null or "" detail is left
  * out. "-" on a row written before the writer columns existed.
  */
-export function memoryWriterLine(kind: string | null | undefined, details: unknown): string {
+export function memoryWriterLine(kind: string | null | undefined, details: GoRawJSON | undefined): string {
   if (kind === null || kind === undefined) return '-';
-  let d: Record<string, unknown> | null;
-  try {
-    d = rawMembers(rawText(details));
-  } catch {
-    return kind;
-  }
-  if (d === null || d === undefined) return kind;
-  const parts: string[] = [];
-  for (const k of Object.keys(d).sort(byteOrder)) {
-    const text = rawText(d[k]);
-    let v: unknown;
-    try {
-      v = JSON.parse(text);
-    } catch {
-      parts.push(k + '=' + text);
-      continue;
-    }
-    if (typeof v === 'string') {
-      if (v !== '') parts.push(k + '=' + v);
-    } else if (v !== null && v !== undefined) {
-      parts.push(k + '=' + text);
-    }
-  }
+  const fields: unknown = details && JSON.parse(details.text);
+  if (!fields || typeof fields !== 'object' || Array.isArray(fields)) return kind;
+  const parts = Object.entries(fields).filter(([, v]) => v !== null && v !== '').sort(([a], [b]) => byteOrder(a, b))
+    .map(([k, v]) => `${k}=${typeof v === 'string' ? v : JSON.stringify(v)}`);
   return parts.length === 0 ? kind : `${kind} (${parts.join(', ')})`;
 }
 

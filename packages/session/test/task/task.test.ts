@@ -126,6 +126,15 @@ test('the descriptors are dev.28 task.Task minus the read-only keys (E-4): same 
   for (const gone of ['read_only_tools', 'synchronous', 'analysis_of', 'analysis_retries', 'analysis_mode', 'analysis_round']) assert.ok(!marshal(Task, t).includes(gone), gone);
 });
 
+test('a record written by the earlier host reads and is written back with the same values', opts, () => {
+  const old = '{"id":"task_00000000000000a1","spec":{"project":"p","prompt":"\\u003cb\\u003e","candidates":["pi:a/b"],"max_duration_ns":2400000000000,"max_tokens":1000000},'
+    + '"state":"running","created_at":"2026-12-04T01:02:03.123456789Z","started_at":"2026-12-04T01:02:04+08:00","ended_at":"0001-01-01T00:00:00Z",'
+    + '"wall_consumed_ns":7728480045,"tokens_consumed":12,"attempts":[{"candidate":"pi:a/b","cause":"rate_limited"}]}';
+  const t = decode(Task, old);
+  assert.deepEqual([t.spec.prompt, t.created_at, t.wall_consumed_ns], ['<b>', '2026-12-04T01:02:03.123456789Z', 7_728_480_045]);
+  assert.deepEqual(JSON.parse(marshal(Task, t)), JSON.parse(old));
+});
+
 test('an optional display title round-trips without requiring it on old task records', opts, () => {
   const old = '{"project":"demo","max_duration_ns":1,"max_tokens":2}';
   const spec = decode(Spec, old);
