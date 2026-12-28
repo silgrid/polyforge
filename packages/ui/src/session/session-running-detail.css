@@ -183,10 +183,6 @@ code.session-running-detail-kind {
 .session-running-detail-status[data-status='failed'] { color: var(--red); }
 .session-running-detail-status[data-status='stopped'] { color: var(--amber); }
 
-@keyframes session-running-pulse {
-  50% { opacity: .5; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .session-running-detail-status[data-status='running'] { animation: none; }
 }
