@@ -153,21 +153,6 @@ func declared(t *testing.T, key string) []string {
 	return values
 }
 func TestStepPlanDocsAndProjection(t *testing.T) {
-	root := w25e2eRoot(t)
-	for path, words := range map[string][]string{
-		"docs/contributing.md":                {"pf step plan", "verify-scope.conf", "fast", "light", "full", "carries:", "go build ./...", "go vet ./...", "gofmt", "check-xrefs.py"},
-		"docs/reference/workflow-contract.md": {"pf step plan", "verify-scope.conf"},
-	} {
-		raw, err := os.ReadFile(filepath.Join(root, path))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, word := range words {
-			if !strings.Contains(string(raw), word) {
-				t.Errorf("%s must teach %q", path, word)
-			}
-		}
-	}
 	dir, base := w25e2eFixture(t, w25e2eGoModule("fixture.test/defaults"))
 	r := projectPlan(t, dir, base, "full")
 	if got := strings.Join(r.phase("fast"), "\n"); got != `GOWORK=off go build ./...

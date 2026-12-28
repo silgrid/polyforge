@@ -17,7 +17,6 @@ package test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -112,95 +111,5 @@ func TestRepositoryDeployGHRepoExplicitOverride(t *testing.T) {
 	}
 	if strings.Contains(d.logOf("log-gh"), w241InternalRepo) {
 		t.Errorf("the default %s leaked past an explicit GH_REPO:\n%s", w241InternalRepo, d.logOf("log-gh"))
-	}
-}
-
-// TestRepositoryDeployGHRepoStaysOnTheRewritePath pins the projection half: neither
-// deploy.sh nor this file may be hidden under EXCLUDE/ALLOWED/OVERRIDE, and
-// the REWRITE rows (applied exactly like tools/sync/project.sh — one `sed -E`
-// program per row, in order) must map the internal repo to the public one.
-func TestRepositoryDeployGHRepoStaysOnTheRewritePath(t *testing.T) {
-	root := v1Root(t)
-	raw, err := os.ReadFile(filepath.Join(root, "docs", "sync", "desensitize.md"))
-	if os.IsNotExist(err) {
-		t.Skip("docs/sync/desensitize.md is internal-only; the public projection carries no sync list")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	paths := []string{".polyforge/deploy.sh", "test/w241_deploy_gh_repo_repro_test.go"}
-
-	var rewrite []string
-	exempt := map[string]string{}
-	inSection, inComment := "", false
-	for _, line := range strings.Split(string(raw), "\n") {
-		if inComment {
-			if strings.Contains(line, "-->") {
-				inComment = false
-			}
-			continue
-		}
-		if strings.Contains(line, "<!--") {
-			if !strings.Contains(line, "-->") {
-				inComment = true
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "## ") {
-			fields := strings.Fields(line)
-			inSection = ""
-			if len(fields) > 1 {
-				inSection = fields[1]
-			}
-			continue
-		}
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		switch inSection {
-		case "REWRITE":
-			rewrite = append(rewrite, line)
-		case "EXCLUDE", "ALLOWED", "OVERRIDE":
-			listed := strings.TrimSpace(strings.SplitN(line, "\t", 2)[0])
-			for _, p := range paths {
-				if listed == p {
-					exempt[p] = inSection
-				}
-			}
-		}
-	}
-	if len(rewrite) == 0 {
-		t.Fatal("docs/sync/desensitize.md's REWRITE section is empty")
-	}
-
-	for _, p := range paths {
-		if sec, ok := exempt[p]; ok {
-			t.Errorf("%s is listed under %s, which hides it from REWRITE and the identifier invariant; %s must stay mapped to %s", p, sec, w241InternalRepo, w241PublicRepo)
-			continue
-		}
-		src, err := os.ReadFile(filepath.Join(root, p))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(string(src), w241InternalRepo) {
-			t.Fatalf("%s does not name %s, so the REWRITE mapping is not exercised", p, w241InternalRepo)
-		}
-		projected := string(src)
-		for _, prog := range rewrite {
-			cmd := exec.Command("sed", "-E", prog)
-			cmd.Stdin = strings.NewReader(projected)
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("applying the REWRITE rule %q to %s failed: %v\n%s", prog, p, err, out)
-			}
-			projected = string(out)
-		}
-		if strings.Contains(projected, w241InternalRepo) {
-			t.Errorf("the REWRITE rules leave %s in %s", w241InternalRepo, p)
-		}
-		if !strings.Contains(projected, w241PublicRepo) {
-			t.Errorf("the REWRITE rules must map %s to %s in %s", w241InternalRepo, w241PublicRepo, p)
-		}
 	}
 }

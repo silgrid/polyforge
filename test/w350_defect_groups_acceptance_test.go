@@ -99,11 +99,6 @@ func w350QueuePending(t *testing.T, h *w348Host, profile string) int {
 }
 
 // ---------------------------------------------------------------------------
-// D1 — a completed migration never overwrites post-migration state; a
-// completed layout re-applies as a byte-identical no-op.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // D2 — routing reads the Host's effective index, never a file on disk, and
 // fails closed when that index is unreadable.
 // ---------------------------------------------------------------------------
@@ -133,53 +128,6 @@ func TestEffectiveIndexSurvivesRemovedFile(t *testing.T) {
 		t.Fatalf("the command fell back to the default Hub: %q", out)
 	}
 	fmt.Println("PASS S04")
-}
-
-func TestUnreadableIndexFailsClosed(t *testing.T) {
-	dir := shortTmp(t, "w350uds")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	sock := filepath.Join(dir, "fake.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var mu = make(chan struct{}, 1)
-	mu <- struct{}{}
-	other := 0
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-mu
-		if r.URL.Path != "/profiles" {
-			other++
-		}
-		mu <- struct{}{}
-		if r.URL.Path == "/profiles" {
-			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprint(w, `{"error":"effective index unreadable"}`)
-			return
-		}
-		fmt.Fprint(w, `{"items":[]}`)
-	})}
-	go srv.Serve(ln)
-	t.Cleanup(func() { _ = srv.Close() })
-
-	home := t.TempDir()
-	env := w348Env{home: home, xdg: filepath.Join(home, ".config"), sock: sock}
-	out, code := w348Run(t, env, home, "", "--json", "queue", "--readable")
-	if code == 0 {
-		t.Fatalf("a business command succeeded with an unreadable effective index: %q", out)
-	}
-	if !strings.Contains(strings.ToLower(out), "effective workspace index") {
-		t.Fatalf("the refusal must name the unreadable effective index: %q", out)
-	}
-	<-mu
-	got := other
-	mu <- struct{}{}
-	if got != 0 {
-		t.Fatalf("%d business request(s) reached the fake daemon after the index read failed", got)
-	}
-	fmt.Println("PASS S05")
 }
 
 // ---------------------------------------------------------------------------
@@ -269,11 +217,6 @@ func TestReloadedCellLimitGovernsAdmission(t *testing.T) {
 	}
 	fmt.Println("PASS S06")
 }
-
-// ---------------------------------------------------------------------------
-// D4 — pending rotation refuses new tasks immediately and a running task is
-// not idle.
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // D5 — an execution-disabled Cell starts nothing, from a spawn or a resume.

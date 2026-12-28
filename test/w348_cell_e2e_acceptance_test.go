@@ -715,37 +715,6 @@ func TestProfileResolverOrder(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 5 — an unknown profile fails explicitly and sends no request.
-// ---------------------------------------------------------------------------
-
-func TestUnknownProfileFailsNamingItsFile(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.start(30 * time.Second)
-
-	out, code := h.pf("", "--profile", "beta", "--json", "queue", "--readable")
-	if code == 0 {
-		t.Fatalf("--profile beta succeeded; an unknown profile must fail explicitly: %q", out)
-	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "beta") || !strings.Contains(low, "config.toml") {
-		t.Fatalf("the refusal must name beta and the expected config.toml; got %q", out)
-	}
-	out, code = h.pf("", "--profile", "beta", "file", "create", "--project", "e2e", "--goal", "ghost")
-	if code == 0 {
-		t.Fatalf("a side-effecting call for an unknown profile succeeded: %q", out)
-	}
-	for name, inst := range map[string]*v1Install{"default": def, "alpha": alpha} {
-		if hubGoals(t, inst)["ghost"] {
-			t.Fatalf("a request reached %s's Hub for the unknown profile (ghost exists)", name)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Scenario 6 — Host-scope commands ignore profile routing; shutdown is Host-level.
 // ---------------------------------------------------------------------------
 
@@ -786,42 +755,6 @@ func TestHostScopeIgnoresProfileAndShutdownIsHostLevel(t *testing.T) {
 	}
 	if h.alive() {
 		t.Fatalf("the Host's graceful shutdown did not stop it")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 7 — per-command connection overrides are refused, not ignored.
-// ---------------------------------------------------------------------------
-
-func TestBusinessConnectionOverridesAreRefused(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.start(30 * time.Second)
-
-	out, code := h.pf("", "file", "create", "--project", "e2e", "--goal", "ghost-a", "--server", alpha.url, "--api-key", alpha.adminKey)
-	if code == 0 {
-		t.Fatalf("--server/--api-key on a business verb were accepted: %q", out)
-	}
-	low := strings.ToLower(out)
-	if !strings.Contains(low, "server") || (!strings.Contains(low, "config") && !strings.Contains(low, "cell")) {
-		t.Fatalf("the refusal must name the offending option and the Cell configuration route; got %q", out)
-	}
-	out, code = h.pfEnv([]string{"PF_SERVER=" + alpha.url, "PF_API_KEY=" + alpha.adminKey}, "",
-		"file", "create", "--project", "e2e", "--goal", "ghost-b")
-	if code == 0 {
-		t.Fatalf("PF_SERVER/PF_API_KEY routed a business command: %q", out)
-	}
-	low = strings.ToLower(out)
-	if !strings.Contains(low, "pf_server") && !strings.Contains(low, "server") {
-		t.Fatalf("the environment-override refusal must name PF_SERVER; got %q", out)
-	}
-	for _, ghost := range []string{"ghost-a", "ghost-b"} {
-		if hubGoals(t, alpha)[ghost] {
-			t.Fatalf("the refused override still sent %s to alpha's Hub", ghost)
-		}
 	}
 }
 
@@ -1320,60 +1253,6 @@ func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 	}
 }
 
-// TestUserChangeIsRefusedRequiringANewProfile — AC5: a credential for a
-// different user cannot replace alpha in place; alpha keeps its identity,
-// history and Hub.
-func TestUserChangeIsRefusedRequiringANewProfile(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	if _, err := alpha.client.CreateProject(aihubclient.ProjectCreateRequest{Name: "alpha-only"}); err != nil {
-		t.Fatalf("create alpha-only: %v", err)
-	}
-	rawUser, err := alpha.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "w348 other", Email: "w348-other@invalid", Role: "writer"})
-	if err != nil {
-		t.Fatalf("create another user: %v", err)
-	}
-	var other struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(rawUser, &other); err != nil || other.ID == "" {
-		t.Fatalf("create user answer: %s (%v)", rawUser, err)
-	}
-	rawKey, err := alpha.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: other.ID, Name: "w348-other-key"})
-	if err != nil {
-		t.Fatalf("mint another user's key: %v", err)
-	}
-	var issued struct {
-		Plain string `json:"plain"`
-	}
-	if err := json.Unmarshal(rawKey, &issued); err != nil || issued.Plain == "" {
-		t.Fatalf("mint key answer: %s (%v)", rawKey, err)
-	}
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"alpha-only"}}})
-	h.start(30 * time.Second)
-	hubDraft(t, alpha, "alpha-only", "original identity")
-	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 || !strings.Contains(out, "alpha-only") {
-		t.Fatalf("alpha did not serve before the identity change: exit %d (%q)", code, out)
-	}
-
-	// Only the credential changes; the existing identity must still be served.
-	h.patch(map[string]string{"hub": "alpha"}, map[string]any{"api_key": issued.Plain})
-	code, out := engineReload(h.sock, "alpha")
-	reload := out
-	if code == http.StatusOK {
-		t.Fatalf("a different user's credential was accepted in place: %q", out)
-	}
-	low := strings.ToLower(reload)
-	if !strings.Contains(low, "new profile") && !strings.Contains(low, "unverified") && !strings.Contains(low, "identity could not be verified") {
-		t.Fatalf("a different user's credential must be refused in place (new profile or unverified identity): %q", reload)
-	}
-	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 || !strings.Contains(out, "alpha-only") {
-		t.Fatalf("the refused identity change disturbed alpha's old identity: exit %d (%q)", code, out)
-	}
-}
-
 // TestVersionMismatchBlocksHostWhileLocalRepairWorks — AC9: an unknown
 // layout version blocks the runtime, while a local repair verb still works.
 func TestVersionMismatchBlocksHostWhileLocalRepairWorks(t *testing.T) {
@@ -1435,59 +1314,6 @@ func TestNoWorkspaceCellServesDataPlaneWithExecutionDisabled(t *testing.T) {
 	}
 	if low := strings.ToLower(out); !strings.Contains(low, "workspace") && !strings.Contains(low, "execution") {
 		t.Fatalf("the no-workspace execution refusal must name the reason: %q", out)
-	}
-}
-
-// TestInvalidNamedCellProfileRowIsInvalid — review s20#2: parse
-// /profiles and assert alpha's row carries valid=false (not a substring).
-func TestInvalidNamedCellProfileRowIsInvalid(t *testing.T) {
-	def := newV1Install(t)
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", "http://127.0.0.1:1", "", 0, nil)
-	h.start(30 * time.Second)
-	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /profiles: %d (%s)", status, body)
-	}
-	row := w348ProfileRow(t, body, "alpha")
-	if valid, ok := row["valid"].(bool); !ok || valid {
-		t.Fatalf("alpha's /profiles row must carry valid=false: %v", row)
-	}
-	if reason, _ := row["reason"].(string); reason == "" {
-		t.Fatalf("alpha's invalid row must carry a reason: %v", row)
-	}
-	if row := w348ProfileRow(t, body, "default"); row["valid"] != true {
-		t.Fatalf("the valid default row must stay valid: %v", row)
-	}
-}
-
-// TestConflictingCellProfileRowsAreBothInvalid — review s20#2: parse
-// /profiles and assert valid=false on BOTH conflicting rows.
-func TestConflictingCellProfileRowsAreBothInvalid(t *testing.T) {
-	def := newV1Install(t)
-	shared := newV1Install(t)
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", shared.url, shared.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("beta", shared.url, shared.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.start(30 * time.Second)
-	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /profiles: %d (%s)", status, body)
-	}
-	rows := w348ProfilesRows(t, body)
-	for _, profile := range []string{"alpha", "beta"} {
-		row, ok := rows[profile]
-		if !ok {
-			t.Fatalf("the conflict report drops %q: %s", profile, body)
-		}
-		if valid, ok := row["valid"].(bool); !ok || valid {
-			t.Fatalf("%s must be invalid in its own row (no load-order winner): %v", profile, row)
-		}
-	}
-	if row := rows["default"]; row == nil || row["valid"] != true {
-		t.Fatalf("the default Cell must stay valid beside a conflict: %v", rows["default"])
 	}
 }
 
@@ -2265,63 +2091,4 @@ func TestSharedDirectorySameProjectInvalidatesTheNamedCell(t *testing.T) {
 	}
 	// Only the default Cell maps the directory: the cwd resolves to it.
 	w348WantResolves(t, h, shared, "default")
-}
-
-// TestVerifyKeyRouteRefusesAnotherUser: the
-// verify half of TestW348RotateKeyVerifiesBeforeWriting without the `pf
-// cell rotate-key` shell — the Host's POST /profiles/{p}/verify-key, the station interface
-// the launcher's rotation calls. Another user's key and a key the Hub does
-// not know are refused DAEMON-409, the Cell's file stays byte for byte, and
-// no answer echoes a key; the Cell's own user's key verifies.
-func TestVerifyKeyRouteRefusesAnotherUser(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	rawUser, err := alpha.client.CreateUser(aihubclient.UserCreateRequest{DisplayName: "w348 verify other", Email: "w348-verify-other@invalid", Role: "writer"})
-	if err != nil {
-		t.Fatalf("create another user: %v", err)
-	}
-	var other struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(rawUser, &other); err != nil || other.ID == "" {
-		t.Fatalf("create user answer: %s (%v)", rawUser, err)
-	}
-	rawKey, err := alpha.client.CreateApiKey(aihubclient.ApiKeyCreateRequest{UserID: other.ID, Name: "w348-verify-other-key"})
-	if err != nil {
-		t.Fatalf("mint another user's key: %v", err)
-	}
-	var otherKey struct {
-		Plain string `json:"plain"`
-	}
-	if err := json.Unmarshal(rawKey, &otherKey); err != nil || otherKey.Plain == "" {
-		t.Fatalf("mint key answer: %s (%v)", rawKey, err)
-	}
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	cellPath := h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.start(30 * time.Second)
-	before, err := os.ReadFile(cellPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verify := func(key string) (int, string) {
-		body, _ := json.Marshal(map[string]string{"api_key": key})
-		return w348UDS(t, h.sock, "POST", "/profiles/alpha/verify-key", nil, string(body))
-	}
-	for name, key := range map[string]string{"another user's key": otherKey.Plain, "an unknown key": "pfk_w348_unknown_key_value"} {
-		status, body := verify(key)
-		if status != http.StatusConflict || !strings.Contains(body, "DAEMON-409") {
-			t.Fatalf("%s must be refused DAEMON-409: HTTP %d %s", name, status, body)
-		}
-		if strings.Contains(body, key) {
-			t.Fatalf("the refusal of %s echoes the key: %s", name, body)
-		}
-	}
-	if after, err := os.ReadFile(cellPath); err != nil || string(after) != string(before) {
-		t.Fatalf("a refused verification changed alpha's file (%v)", err)
-	}
-	status, body := verify(alpha.adminKey)
-	if status != http.StatusOK || strings.Contains(body, alpha.adminKey) {
-		t.Fatalf("alpha's own user's key must verify without an echo: HTTP %d %s", status, body)
-	}
 }

@@ -176,10 +176,11 @@ func TestCarriesSelection(t *testing.T) {
 }
 
 // TestCarriesUndeclaredSuite: any undeclared suite in the repository
-// forces full and is named on stderr and in the JSON diagnostics.
+// forces full and is named on stderr and in the JSON diagnostics; naming the
+// changed path in its text declares nothing.
 func TestCarriesUndeclaredSuite(t *testing.T) {
 	files := w227NpmFiles()
-	files["e2e/undeclared.mjs"] = "console.log('undeclared');\n"
+	files["e2e/undeclared.mjs"] = "console.log('components/PolyforgePanel.tsx');\n"
 	dir, _ := w227Repo(t, files)
 	w227Change(t, dir, "components/PolyforgePanel.tsx", "export const Panel = 2;\n")
 	r, errb := w227Run(t, dir)
@@ -300,27 +301,9 @@ func TestCarriesHelpers(t *testing.T) {
 	fmt.Println("PASS S08")
 }
 
-// TestCarriesNoTextSelection: a suite that only mentions a changed path
-// in text is not selected; with no declaration the repository goes full.
-func TestCarriesNoTextSelection(t *testing.T) {
-	dir, _ := w227Repo(t, map[string]string{
-		"package.json":                  "{\n  \"name\": \"w227-text\",\n  \"scripts\": {\"lint\": \"eslint .\"}\n}\n",
-		"components/PolyforgePanel.tsx": "export const Panel = 1;\n",
-		"e2e/textonly.mjs":              "console.log('components/PolyforgePanel.tsx');\n",
-	})
-	w227Change(t, dir, "components/PolyforgePanel.tsx", "export const Panel = 2;\n")
-	r, errb := w227Run(t, dir)
-	if !r.full() {
-		t.Fatalf("a textual reference without a carries header must force full, got %q", r.phase(""))
-	}
-	if !strings.Contains(errb, "e2e/textonly.mjs") {
-		t.Fatalf("the text-only suite must be reported undeclared, got %q", errb)
-	}
-	fmt.Println("PASS S09")
-}
-
 // TestCarriesRunner: e2e_runner= joins the selected suites into exactly
-// one command in a stable order; without it, one command per suite.
+// one command in a stable order; without it, one command per suite. The
+// runner's own target is no suite: neither tier selects it.
 func TestCarriesRunner(t *testing.T) {
 	files := w227RunnerFiles()
 	files[".polyforge/verify-scope.conf"] = "stack=npm\ne2e_runner=npm run test:e2e:all --\n"
@@ -350,6 +333,8 @@ func TestCarriesRunner(t *testing.T) {
 		}
 		last = idx
 	}
+	w227RequireNoCmd(t, r, "node e2e/all.mjs")
+	w227RequireNoCmd(t, projectPlan(t, dir, "origin/main", "full"), "node e2e/all.mjs")
 
 	plain, _ := w227Repo(t, w227RunnerFiles())
 	w227Change(t, plain, "components/PolyforgePanel.tsx", "export const Panel = 2;\n")
@@ -361,26 +346,6 @@ func TestCarriesRunner(t *testing.T) {
 		t.Fatalf("no e2e_runner= means one command per suite, got:\n%s", pr.joined())
 	}
 	fmt.Println("PASS S10")
-}
-
-// TestCarriesRunnerTarget: the e2e_runner= target is not a suite; it is
-// never selected by text and never appears in the full tail.
-func TestCarriesRunnerTarget(t *testing.T) {
-	files := w227RunnerFiles()
-	files[".polyforge/verify-scope.conf"] = "stack=npm\ne2e_runner=npm run test:e2e:all --\n"
-	dir, _ := w227Repo(t, files)
-	w227Change(t, dir, "components/PolyforgePanel.tsx", "export const Panel = 2;\n")
-	r, errb := w227Run(t, dir)
-	if r.full() {
-		t.Fatalf("the runner target must not leave the repository undeclared, got %q (%s)", r.phase(""), errb)
-	}
-	w227RequireNoCmd(t, r, "node e2e/all.mjs")
-	if !strings.Contains(r.joined(), "npm run test:e2e:all -- e2e/a.mjs") {
-		t.Fatalf("the runner command must select e2e/a.mjs:\n%s", r.joined())
-	}
-	full := projectPlan(t, dir, "origin/main", "full")
-	w227RequireNoCmd(t, full, "node e2e/all.mjs")
-	fmt.Println("PASS S11")
 }
 
 // TestCarriesMap: e2e_map= replaces a suite's declaration outright (a
