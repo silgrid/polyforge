@@ -23,11 +23,14 @@ test('the list holds names and addresses alone: a host and its port, or the prog
       bare: { command: 'server' },
       local: { url: 'http://localhost:3001/mcp' },
       key: { command: 'my-mcp-server', args: ['--api-key', 'S-VALUE'] },
+      short: { command: 'server', args: ['-k', 'S-SHORT'] },
+      yes: { command: 'npx', args: ['--yes', '@scope/other'] },
       from: { command: 'uvx', args: ['--from', 'git+https://S-GIT@example.test/o/r', 'srv'] },
     });
     const list = mcp.read(harness);
     assert.deepEqual(list, { servers: [{ name: 'docs', address: 'docs.example.test' }, { name: 'files', address: 'npx @scope/server' },
-      { name: 'bare', address: 'server' }, { name: 'local', address: 'localhost:3001' }, { name: 'key', address: 'my-mcp-server' }, { name: 'from', address: 'uvx' }] });
+      { name: 'bare', address: 'server' }, { name: 'local', address: 'localhost:3001' }, { name: 'key', address: 'my-mcp-server' }, { name: 'short', address: 'server' },
+      { name: 'yes', address: 'npx @scope/other' }, { name: 'from', address: 'uvx' }] });
     assert.doesNotMatch(JSON.stringify(list), /S-/);
   }
   assert.deepEqual(h.calls(), []);

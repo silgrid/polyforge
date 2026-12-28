@@ -21,7 +21,8 @@ function addressOf(value: unknown): string {
   if (typeof server?.url === 'string') return URL.parse(server.url)?.host ?? '';
   const args = Array.isArray(server?.args) ? server.args as string[] : [];
   const plain = args.findIndex(arg => !arg.startsWith('-'));
-  const optionValue = args[plain - 1]?.startsWith('--');
+  const before = args[plain - 1];
+  const optionValue = before !== undefined && before !== '-y' && before !== '--yes';
   return [basename(String(server?.command ?? '')), optionValue ? undefined : args[plain]].filter(Boolean).join(' ');
 }
 
