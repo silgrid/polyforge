@@ -1,7 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType, CSSProperties, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
+import type { ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
+import { ContextMenu, type ContextMenuItem } from '../kit/ContextMenu.tsx';
 import { maxFileTabs } from '../kit/client-state.ts';
 import type { FileTabs } from '../kit/client-state.ts';
 import { downloadSessionFile } from '../kit/file-download.ts';
@@ -251,43 +252,6 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
       {open && <Directory path={entry.path} depth={depth + 1} {...props} />}
     </div>
   </li>;
-}
-
-/** `focusBack`: the item opens nothing that takes the focus, so it goes back to where the menu was opened. */
-type FileMenuItem = { label: string; run: () => void; disabled?: boolean; danger?: boolean; title?: string; focusBack?: boolean };
-
-function FileMenu({ at, items, label, onClose }: { at: MenuAt; items: FileMenuItem[]; label: string; onClose: (focus: boolean) => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    element.style.left = `${Math.max(4, Math.min(at.x, window.innerWidth - element.offsetWidth - 4))}px`;
-    element.style.top = `${Math.max(4, Math.min(at.y, window.innerHeight - element.offsetHeight - 4))}px`;
-    element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
-  }, [at]);
-  function move(event: ReactKeyboardEvent<HTMLDivElement>) {
-    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    const target = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      event.preventDefault();
-      event.stopPropagation();
-      onClose(true);
-    } else if (target !== undefined && buttons.length) {
-      event.preventDefault();
-      buttons[(target + buttons.length) % buttons.length].focus();
-    }
-  }
-  return <div ref={box} className="shell-group-popover file-explorer-menu" role="menu" aria-label={label} tabIndex={-1} onKeyDown={move}
-    onContextMenu={event => event.preventDefault()}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) onClose(false); }}>
-    {items.map(item => <button key={item.label} type="button" role="menuitem" className="shell-button" disabled={item.disabled}
-      title={item.title} data-danger={item.danger || undefined} onClick={() => {
-        // An item that opens a field, a dialog or the terminal takes the focus there itself.
-        onClose(item.focusBack === true);
-        item.run();
-      }}>{item.label}</button>)}
-  </div>;
 }
 
 function tabLabel(path: string, paths: readonly string[]) {
@@ -555,7 +519,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     void copyText(absolute).then(() => toast(`已复制路径 ${absolute}`), () => toast('浏览器拒绝了复制，请重试。', { tone: 'error' }));
   }
 
-  const menuItems = (target: MenuTarget): FileMenuItem[] => [
+  const menuItems = (target: MenuTarget): ContextMenuItem[] => [
     { label: '新建文件', run: () => startCreate(folderOf(target), 'file') },
     { label: '新建文件夹', run: () => startCreate(folderOf(target), 'directory') },
     ...target.kind === 'root' ? [] : [
@@ -681,7 +645,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       </>}>
       <p className="desktop-dialog-message">{closing.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
     </Dialog>}
-    {menu && <FileMenu at={menu} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
+    {menu && <ContextMenu className="file-explorer-menu" at={menu} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
       onClose={focus => {
         if (focus) menu.origin?.focus({ preventScroll: true });
         setMenu(undefined);
