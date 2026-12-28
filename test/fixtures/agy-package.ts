@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
-import type { AgyManifest } from '../../packages/host/index.ts';
+import type { AgyManifest } from '@polyforge/host/host';
 
 const run = promisify(execFile);
 let serial = 0;

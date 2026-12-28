@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectFits, signIn, tlsFixture } from './page-fixture.ts';
 import { goToSettings, settingsTab } from './settings-nav.ts';
-import { createGitHub } from '@polyforge/host/station';
+import { createGitHub } from '@polyforge/host/host';
 import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
 import { ghRelease } from '../../../test/ts/github-fixture.mts';

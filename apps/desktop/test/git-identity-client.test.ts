@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { conditionText } from '@polyforge/ui/host/git-identity';
-import { createGitIdentity } from '@polyforge/host/station';
+import { createGitIdentity } from '@polyforge/host/host';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
   // A temporary HOME: nothing reads the machine's own ~/.gitconfig.

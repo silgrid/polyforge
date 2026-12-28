@@ -34,7 +34,7 @@ import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webBuild } from './fixture.mjs';
-import { readConfig } from '../../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../station/src/station.ts';
 import { createBus } from '@polyforge/events';
 

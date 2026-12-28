@@ -8,7 +8,7 @@ import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
 import { createBus } from '@polyforge/events';
 import { butlerAddress, createMailbox } from '@polyforge/messaging';
-import { readConfig } from '../../packages/settings/index.ts';
+import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../apps/station/src/station.ts';
 import { createEngine, parseEngineArgs } from '../../apps/station/src/engine/index.ts';
 import { selectPage } from '../../apps/station/src/faces/http.ts';

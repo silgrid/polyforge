@@ -5,7 +5,7 @@ import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { pickSettings, settingsTab } from './settings-nav.ts';
 import { feedbackPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/accounts-page.ts';
-import type { FeedbackOps } from '@polyforge/host/station';
+import type { FeedbackOps } from '@polyforge/host/host';
 import { pfHttpError } from '../../station/src/http.ts';
 import { PfRefusal } from '@polyforge/contract/host';
 import { stubScope } from '../../station/test/data-routes.ts';

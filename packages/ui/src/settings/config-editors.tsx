@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
+import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings/model';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { SettingRow } from '../kit/settings/layout.tsx';
 

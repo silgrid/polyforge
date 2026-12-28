@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { parseHostVersion } from '@polyforge/contract';
-import type { HostConfig, HubSection, Patch, Snapshot, WorkspaceSection } from '@polyforge/settings';
+import type { HostConfig, HubSection, Patch, Snapshot, WorkspaceSection } from '@polyforge/settings/model';
 import type { SettingsCapacity, SettingsCell, SettingsCellInput, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsViewProps } from '../../kit/settings/types.ts';
 import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelProps, SettingsProps } from '../../models/settings-types.ts';
 import { HostError, hostJson, hostText } from '../../kit/host-login.ts';
