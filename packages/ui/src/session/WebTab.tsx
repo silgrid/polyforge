@@ -1,10 +1,10 @@
 // The iframe loads the frame page at the preview origin (/frame/?to=<the address>,
 // packages/files/src/preview-frame.ts), which holds the shown page in a frame of its own. That origin is another than
 // this page's, so the shown page reaches neither this page's window (the Mac app's bridges are on it) nor the host's
-// API with the owner's login.
-// The frame page's messages are shown, never obeyed, and a path is taken only under the tab's own base (preview-link.ts
-// previewTarget).
-// A port not on the host's list is asked of the host itself, whose own page becomes this page's state.
+// API with the owner's login. The frame page reports by postMessage what this page cannot read across origins; a path
+// in it is taken only under the tab's own base (preview-link.ts previewTarget).
+// A frame page that never reports means the preview port does not reach the host (a tunnel, a proxy or a firewall that
+// passes only the host's port).
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Dispatch, FormEvent } from 'react';
 import { hostJson } from '../kit/host-login.ts';
@@ -89,6 +89,7 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
     setSource(current => ({ path, load: current.load + 1 }));
     setReady(false);
   };
+  /** Loads `path` as a new tab would: a port is asked after first. */
   const restart = (path: string) => {
     reload(path);
     setState({ kind: starting });
@@ -124,6 +125,8 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
     return () => reading.abort();
   }, [state.kind, check]);
 
+  // Nobody listening or no answer: check again every 5 s while the tab is shown; a server that comes up loads at once,
+  // at the page the user was on.
   const retrying = !!port && state.kind === 'closed' && passing(state.status);
   useEffect(() => {
     if (!retrying || !active) return;
@@ -134,7 +137,7 @@ function LoadedWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: 
     return () => clearInterval(timer);
   }, [retrying, active, check]);
 
-  // From that frame's window and the preview origin only.
+  // The frame page's reports: from that frame's window and the preview origin only, shown and never obeyed.
   useEffect(() => {
     if (state.kind !== 'live') return;
     const hear = (event: MessageEvent) => {

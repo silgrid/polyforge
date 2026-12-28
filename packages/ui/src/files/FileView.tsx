@@ -140,6 +140,7 @@ function MoreIcon() {
     aria-hidden="true"><path d="M3.6 8h.01M8 8h.01M12.4 8h.01" /></svg>;
 }
 
+/** `onEdit`: the text is editable; a rendered preview follows the edit. */
 function TextView({ path, text, truncated, size, mode, target, onEdit }: {
   path: string; text: string; truncated: boolean; size: number; mode: Mode; target?: LineTarget; onEdit?: (text: string) => void;
 }) {

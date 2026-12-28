@@ -61,7 +61,9 @@ export type ClientState = ShellPreferences & {
   showFilteredSessions: boolean;
   /** In days; 0 lists all. */
   sessionRecentDays: number;
+  /** Unset is unfolded. */
   deletedWorkspacesFolded?: boolean;
+  /** Unset is unfolded. */
   polyforgeFolded?: boolean;
   /** Per session, relative to its working directory (always open itself). */
   fileTrees: Readonly<Record<string, readonly string[]>>;

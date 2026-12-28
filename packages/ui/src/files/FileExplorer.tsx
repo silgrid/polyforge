@@ -331,6 +331,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const [evicted, setEvicted] = useState<{ name: string; serial: number }>();
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(new Set());
   const [downloadNote, setDownloadNote] = useState<{ text: string; failed: boolean; serial: number }>();
+  // For closing the least recently viewed tab past the limit.
   const viewed = useRef(new Map<string, number>());
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
@@ -378,6 +379,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const expanded = new Set(paths);
   const toggle = (path: string, isOpen: boolean) => onExpandedChange([...paths.filter(item => item !== path), ...isOpen ? [path] : []]);
 
+  // file-edit.ts keeps the unsaved edits in the page: never closed without asking, and still there when the panel comes
+  // back to the session.
   const dirty = useDirtyPaths(session?.id);
   const [closing, setClosing] = useState<{ path: string; saving: boolean }>();
   const asking = useRef<string>(undefined);
@@ -399,7 +402,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   function openFile(path: string) {
     let next = open.paths.includes(path) ? [...open.paths] : [...open.paths, path];
     if (next.length > maxFileTabs) {
-      // Restored tabs not yet viewed here count as viewed in tab order, before any viewed one.
+      // Restored tabs not yet viewed here count as viewed in tab order, before any viewed one. A tab with unsaved edits
+      // is never closed for room.
       const age = (item: string) => viewed.current.get(item) ?? open.paths.indexOf(item) - maxFileTabs;
       const candidates = next.filter(item => item !== path && !dirty.includes(item));
       if (!candidates.length) {

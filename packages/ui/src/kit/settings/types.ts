@@ -114,6 +114,7 @@ export type SettingsCell = {
 };
 export type SettingsHostTimeout = { key: 'step_timeout' | 'stall_window'; value: string | null; expected: string | null };
 export type SettingsCellInput = { id: string; server: string; apiKey: string };
+/** The new key never comes back. */
 export type SettingsRotateStatus = 'pending-drain' | 'applied' | 'unchanged' | 'saved' | 'overridden';
 export type SettingsRotateResult = { status: SettingsRotateStatus; detail?: string };
 
@@ -241,6 +242,6 @@ export type SettingsViewProps = {
   renderHandbook?: (props: { cell: string; project: string }) => ReactNode;
   /** `marked`: the steps the project's 工作流 tab sets. Injected by the shell so ui-hub does not import ui-workflow. */
   renderLaneGraph?: (props: { steps: LaneStep[]; marked: boolean[]; selected?: number; onSelect: (index: number) => void }) => ReactNode;
-  /** And so a model chain; injected by the shell for the same reason. */
+  /** Whether a step uses a session, and so a model chain; injected by the shell for the same reason. */
   stepUsesSession?: (step: LaneStep) => boolean;
 };

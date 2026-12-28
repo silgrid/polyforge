@@ -78,6 +78,7 @@ function notRunning(error: unknown): boolean {
   return error instanceof HttpError && error.status === 409 && error.payload.code === 'not-running';
 }
 
+/** Keystrokes, at most 16 KiB a write, or the new size. */
 function terminalCommand(input: { key: string; terminal: string } & TerminalCommand): TerminalCommand {
   if (input.type === 'input') {
     if (!input.data || input.data.length > 16 * 1024) throw new Error('终端命令无效。');
@@ -86,6 +87,7 @@ function terminalCommand(input: { key: string; terminal: string } & TerminalComm
   return { type: 'resize', cols: input.cols, rows: input.rows };
 }
 
+/** An editor's reply is bounded to one message's length. */
 function dialogAnswer(dialog: Dialog, answer: Answer): Answer {
   if ((dialog.method === 'input' || dialog.method === 'editor') && (answer as { value: string }).value.length > 100_000) {
     throw new Error('答复与主机的原生请求不匹配。');

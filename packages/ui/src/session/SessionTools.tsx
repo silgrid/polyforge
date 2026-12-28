@@ -187,7 +187,7 @@ function AgentCard({ run, settled }: { run: ToolRun; settled: boolean }) {
       </>}
       {agent.result && <><p>{agent.status === 'running' ? '最新输出' : '结果摘要'}</p>
         <pre tabIndex={0} aria-label="子 Agent 结果">{agent.result}</pre></>}
-      {/* Without an error the call's own result repeats the agent's, or is a background launch's receipt. */}
+      {/* The call's own result repeats the agent's, or is a background launch's receipt; a failure still shows. */}
       {(run.result ?? run.partial) && (run.status === 'error' || (!agent.result && !agent.background)) && <ResultBlock run={run} />}
       {run.worktree && <CardWorktree worktree={run.worktree} running={agent.status === 'running' && !unconfirmed} />}
     </div>
@@ -514,7 +514,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     message: value => renderMessage(value, history.messages.indexOf(value), { switched: false, final: false }),
   };
 
-  // Text that has no entry ID keeps its place.
+  // Interleave positioned tools and notices with history without moving text that has no entry ID.
   const rows: Row[] = [];
   const positioned = [
     ...Array.from(cards.values()).filter(run => firstToolEntry.has(run.key)).map(run => ({ at: firstToolEntry.get(run.key)!, row: toolRow(run) })),
@@ -536,6 +536,8 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     rows.push(messageRow(message, index));
   });
   for (const item of positioned.slice(next)) rows.push(item.row);
+  // Messages and calls the history does not hold yet follow it in the order they reached this page, as the history
+  // records them; the reply still streaming comes last.
   const unknown = Number.MAX_SAFE_INTEGER;
   const latest = new Set(Array.from(runs.current.values(), run => run.key));
   const pending = [
@@ -560,7 +562,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
       const row = list[index];
       const { node, run, message } = row;
       if (message && row.silent && list[index + 1]?.run && !list[index + 1].run!.agent) {
-        // Thinking alone and the calls it made: one model call, one card (pi-web MessageView: its blocks together).
+        // Thinking alone and the calls it made: one model call, one card.
         const calls: ReactNode[] = [];
         for (; list[index + 1]?.run && !list[index + 1].run!.agent; index++) calls.push(card(list[index + 1].run!, false));
         nodes.push(<div key={`call:${row.key}`} className="session-call">

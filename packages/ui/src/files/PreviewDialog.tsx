@@ -1,5 +1,7 @@
 // 「端口」: the ports a dev server listens on inside the host (packages/files/src/preview.ts), a popover on a desktop and a
-// dialog on a phone.
+// dialog on a phone. A row opens the port in a 网页 tab (WebTab.tsx); on a phone, or when the host names no preview
+// origin, in a page of its own. The ports the system handed out are folded into 「其他 N 个」, and the count leaves them
+// out.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostJson } from '@polyforge/ui/kit/browser';

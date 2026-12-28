@@ -21,6 +21,7 @@ import './session-running-detail.css';
 import { connectionLost } from '../kit/host-login.ts';
 import { useAfterOutage } from '../kit/after-outage.ts';
 
+// An open task's log every 2 s while it runs, and once more after it ends; a sub-agent's session every 3 s.
 const outputPollMs = 2_000;
 const transcriptPollMs = 3_000;
 
@@ -386,6 +387,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   connectionKey: string;
   sessionId: string;
   harness: string;
+  /** A Step's record: no 停止, no 插话 or 转话, no worktree removal. */
   readOnly: boolean;
   task: BackgroundTask;
   /** The call's, when its card is known. */

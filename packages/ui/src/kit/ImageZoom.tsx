@@ -215,6 +215,7 @@ function ZoomDialog({ shown, label, trigger, onClose }: {
       lastTap.current = undefined;
       return;
     }
+    // A click or tap on the image that did not move: the second of two in a row switches the zoom.
     const at = point(event);
     if (isDoubleTap(lastTap.current, event.timeStamp, at)) {
       lastTap.current = undefined;

@@ -1543,6 +1543,7 @@
   white-space: nowrap;
 }
 
+/* 「后台 N」: the state's pill in the neutral colours whatever the session's tone, hovered too (the hover darkens it). */
 .session-background {
   padding: 2px 7px;
   border: 0;

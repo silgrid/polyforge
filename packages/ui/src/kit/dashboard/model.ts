@@ -1,5 +1,5 @@
 // What the client state (kit/client-state.ts) keeps of the AIHub 大盘; the page's own words are in
-// ui/workitem/dashboard/model.ts.
+// packages/ui/src/workitem/dashboard/model.ts.
 import type { DashboardLens } from '@polyforge/contract';
 
 export type DashboardTab = 'overview' | 'active' | 'pools' | 'projects' | 'models';

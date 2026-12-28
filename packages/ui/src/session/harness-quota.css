@@ -32,6 +32,7 @@
 .pf-settings .pf-quota-interval { border-top: var(--hair) solid var(--line); margin-top: 6px; }
 .pf-settings .pf-quota-interval > .pf-set-row-label > label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
 .pf-settings .pf-quota-interval .pf-quota-note { flex-basis: 100%; }
+/* The choices keep to one line; a long note wraps instead. */
 .pf-settings .pf-quota-interval > .pf-set-row-control { flex: none; }
 .pf-quota-interval .pf-inline-segments { flex-wrap: nowrap; white-space: nowrap; }
 @container (max-width: 480px) {

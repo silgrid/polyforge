@@ -40,6 +40,7 @@ const utf8 = new TextEncoder();
 type Project = { name: string; members: string[] };
 type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
+  /** Only the group's creator may delete it. */
   owner?: string;
   /** The AIHub is too old to keep the mark of a session's text and to bound what newcomers of a group see. */
   outdated?: true;
@@ -74,10 +75,12 @@ type Props = {
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
+  // The workstation omits projects when the Cell's projects cannot be read at all.
   const { contacts, conversations, projects = [], projectsUnavailable, unavailable, outdated, imagesUnavailable, owner } = await request(at(endpoint, params), signal);
   return { contacts, conversations, projects, projectsUnavailable, unavailable, outdated, imagesUnavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
 }
 
+/** Reading a conversation has no side effects; `newestSeq` is the newest sequence it returned. */
 async function readThread(params: Params, id: string, signal: AbortSignal): Promise<Thread> {
   const { messages, unread, newestSeq } = await request(at(`${endpoint}/${encodeURIComponent(id)}`, params), signal);
   return { messages, unread, newestSeq } as Thread;

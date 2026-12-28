@@ -20,7 +20,7 @@ export type ChannelListener = {
 const closedText = '事件流已关闭。可刷新历史并重新连接会话。';
 /** Room for a phone's radio waking cold and a TLS handshake; a stream not open by then is opened again. */
 export const openTimeoutMs = 10_000;
-/** Must equal station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
+/** Must equal apps/station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
 export const hostHeartbeatMs = 2_000;
 /** Three heartbeats without a frame: the stream counts as dropped. */
 export const idleTimeoutMs = 3 * hostHeartbeatMs;
@@ -83,8 +83,8 @@ function countLoginStreams(next: { stream: PageStream; mine: number } | undefine
 
 /**
  * This login's event streams on the host, this page's included, as the newest stream's first frame counted them
- * (`{type:'stream', id, mine}`, station/src/event-stream.ts); null before that frame, from a host that sends no count,
- * and once that stream ended.
+ * (`{type:'stream', id, mine}`, apps/station/src/event-stream.ts); null before that frame, from a host that sends no
+ * count, and once that stream ended.
  */
 export function loginStreams(): number | null {
   return counted?.mine ?? null;
@@ -109,9 +109,9 @@ export function onHostNotice(listener: HostNoticeListener): () => void {
 }
 
 /**
- * `GET /api/stream` (station/service.md「Event stream」); channels open and close with short POSTs. It opens when the
- * first channel needs it; when it ends, every channel still on it is told (`lost`), and the next channel opens a new
- * stream.
+ * `GET /api/stream` (apps/station/service.md「Event stream」); channels open and close with short POSTs. It opens when
+ * the first channel needs it; when it ends, every channel still on it is told (`lost`), and the next channel opens a
+ * new stream.
  */
 export class PageStream {
   private readonly controller = new AbortController();
@@ -120,6 +120,7 @@ export class PageStream {
   private readonly closing = new Set<Promise<void>>();
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
+  // Ended by wakeStreams, as its watchdog would have.
   private expired = false;
   private readonly api: StreamApi;
   private readonly hooks: StreamHooks;

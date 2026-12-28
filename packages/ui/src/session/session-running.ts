@@ -41,6 +41,7 @@ export function runningWork(runs: { live: boolean; current: ReadonlyMap<string, 
     ...(task.startedAt === undefined ? {} : { startedAt: task.startedAt }), ...(task.toolKey ? { target: task.toolKey } : {}),
     ...(task.detail ? { task: task.taskId } : {}), ...waitingOf(task),
   }));
+  // A Pi background sub-agent (`kind: 'agent'`) lists among the sub-agents, as it would while its turn reports on it.
   return [...earliest([...agents, ...work.filter(item => item.kind === 'agent')]), ...earliest(work.filter(item => item.kind !== 'agent')), ...timers];
 }
 

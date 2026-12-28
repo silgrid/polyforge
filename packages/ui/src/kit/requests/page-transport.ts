@@ -63,9 +63,9 @@ export class PageTransport extends PageClient {
 
   /**
    * `deadline` gives each attempt its signal (a timeout starts with the attempt): a lost login renews once (`relogin`)
-   * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again
-   * (a browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key.
-   * A write carries its request ID (`key`, README「Request IDs」), the same on its repeat after a new login.
+   * and the request goes again when the 401 says the host did nothing (`untouched`); the time spent signing in again (a
+   * browser asks for the key) does not count. Never for /api/web-auth itself, whose 401 is a wrong key. A write carries
+   * its request ID (`key`, apps/station/service.md「Request IDs」), the same on its repeat after a new login.
    */
   private async request(path: string, method: Method, body: unknown, deadline: () => AbortSignal, stream = false, renewed = false,
     key = method === 'GET' ? undefined : randomUuid()): Promise<Response> {

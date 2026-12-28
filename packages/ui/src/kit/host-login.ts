@@ -319,7 +319,7 @@ export type HostJsonInit = {
   signal?: AbortSignal;
   /** Each attempt's own time (loginFetch); none unless given. */
   timeoutMs?: number;
-  /** The `idempotency-key` header (README「Request IDs」). */
+  /** The `idempotency-key` header (apps/station/service.md「Request IDs」). */
   requestId?: string;
 };
 

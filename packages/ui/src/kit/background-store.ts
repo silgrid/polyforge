@@ -3,7 +3,7 @@ import { backgroundTask } from '@polyforge/contract';
 import { validId } from './http-outcome.ts';
 
 /**
- * As the host's frames outside any channel report it (station/src/event-stream.ts): the `backgrounds` of a page
+ * As the host's frames outside any channel report it (apps/station/src/event-stream.ts): the `backgrounds` of a page
  * stream's first frame, then `background` per report. `live` from that snapshot until the stream ends; a host that
  * sends no snapshot never makes it live, and the views keep what their own watches report.
  */

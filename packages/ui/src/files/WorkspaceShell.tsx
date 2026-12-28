@@ -165,6 +165,7 @@ function exitLabel(event: Extract<Event, { type: 'terminal-exit' }>): string {
 }
 
 /**
+ * long-ok: what a run keeps alive and what a phone needs.
  * Unmounting stops the terminal, so a run stays mounted while its tab lives, hidden when another is shown. When the
  * stream drops the host keeps the terminal running, and the run attaches it again on a new stream, asking for the
  * output after the bytes it has; mounted with the tab's `host` (a reloaded page), from its first kept byte.
@@ -323,6 +324,8 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       ended = true;
     };
     let readyTimer: ReturnType<typeof setTimeout> | undefined;
+    // Set while the run tries to attach its terminal again; the connection bar's 「立即重试」 starts the next attempt now
+    // instead of after the pause.
     let reconnecting = false;
     const link = connectionLink('terminal', () => {
       if (!reconnecting || signal.aborted) return;
@@ -341,6 +344,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       setInputNotice('');
       report.current(run, next, message);
     };
+    /** Tries again after a growing pause until the host's grace is over. */
     const reconnect = () => {
       if (signal.aborted) return;
       clearTimeout(readyTimer);
@@ -397,6 +401,7 @@ function TerminalRun({ xterm, tab, active, shown, phone, fontSize, preferences, 
       if (!ready || signal.aborted) return;
       const costs = commands.map(command => command.type === 'input' ? encoder.encode(command.data).length + 64 : 64);
       const total = costs.reduce((sum, cost) => sum + cost, 0);
+      // Half a paste would run its complete lines and drop the rest.
       if (pendingBytes + total > maxPendingBytes) {
         setInputNotice(total > maxPendingBytes ? tooLargeText : queueFullText);
         return;
@@ -880,8 +885,9 @@ function keepTabs(origin: string, tabs: Tab[]) {
 
 /**
  * Mounted once per host connection and hidden while another panel is shown, so its terminals keep running; they end
- * with the connection or the page. The running tabs are kept in sessionStorage: after a reload the panel attaches their
- * terminals again. 「终端 1」 starts in the workspace root (the host's PF_STATION_WORKSPACE); HOME stays the host's own.
+ * with the connection or the page. An ended terminal keeps its tab until it is restarted or closed. The running tabs
+ * are kept in sessionStorage: after a reload the panel attaches their terminals again. 「终端 1」 starts in the workspace
+ * root (the host's PF_STATION_WORKSPACE); HOME stays the host's own.
  */
 export function WorkspaceShell({ session, transport, connection, origin, station, onClose, hidden, preferences, theme, request, lazy }: {
   session?: Session; transport: Transport; connection?: string; onClose: () => void; hidden: boolean;

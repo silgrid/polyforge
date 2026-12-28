@@ -1,9 +1,12 @@
 import type { ModelRef } from '@polyforge/contract';
 import { formatDuration } from '../kit/format.ts';
 /**
- * Each user message anchors a turn; a finished turn folds its process under one line. A round the agent runs without a
- * user message (background work that ended woke it, or the runtime started it) continues the turn before it: its reply
- * becomes the turn's answer, and the answer before it part of the process.
+ * long-ok: how the rounds of a turn are laid out.
+ * Each user message anchors a turn; a finished turn folds its process under one line, its answer the last reply with
+ * text. Thinking alone after the answer folds with the process, and so does the answer's own thinking. A turn that
+ * stopped on a call still folds under that reply; the rows after it show after it.
+ * A round the agent runs without a user message (background work that ended woke it, or the runtime started it)
+ * continues the turn before it: its reply becomes the turn's answer, and the answer before it part of the process.
  * A notice row (a run of them: one wake) or a compaction row starts a round. A folded round still shows its last reply:
  * it is often written to the owner. The rounds woken since the last answer leave the turn before them as it stood and
  * fold under a line of their own; once a wake answers, the turn folds as one.

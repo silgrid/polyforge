@@ -132,8 +132,9 @@ export function composeMessage(draft: string, attachments: readonly ComposerAtta
 }
 
 /**
- * A session holds at most one reference: attaching another replaces it, attaching the same detaches it. With no room
- * left at all the composer is returned unchanged, and MemoryView reports the memory as not attached.
+ * A session holds at most one reference: attaching another replaces it, attaching the same detaches it. A text that
+ * does not fit the prompt limit is truncated and marked; with no room left at all the composer is returned unchanged,
+ * and MemoryView reports the memory as not attached.
  */
 export function toggleReference(composer: ComposerState, memory: Pick<MemoryReference, 'id' | 'title' | 'text'>): ComposerState {
   if (composer.references.some(item => item.id === memory.id)) return { ...composer, references: [] };
@@ -252,6 +253,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // wait.
   const [waitingSince, setWaitingSince] = useState<number>();
   const heardModel = useRef(true);
+  // Thinking alone shows the streamed row only while 显示思考过程 is on.
   useLayoutEffect(() => {
     reply.showThinking = showThinking;
     setStreaming(reply.shows);
@@ -584,6 +586,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         ? { ...current, pending: { ...current.pending, phase: 'failed', error: reason } } : current);
     }
 
+    /** The turn ended, or the session reads idle, while the sent message waits for its echo: the history says if it went. */
     function settledBeforeEcho() {
       const sent = pendingNow.current;
       if (!sent || (sent.phase !== 'sent' && sent.phase !== 'sending')) return false;
@@ -769,7 +772,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       return long;
     }
 
-    /** For pageshow, window focus and the network back online, where a visibility change may not say so. */
+    /**
+     * Back from where a visibility change may not say so (pageshow, window focus, the network back online): a lost
+     * watch reconnects now; a watch that looks connected is watched again after a long absence or a new network, and a
+     * due status read runs.
+     */
     function wake(fresh: boolean) {
       const long = backFromAway();
       if (closed || document.visibilityState !== 'visible') return;
@@ -1103,8 +1110,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     }
 
     /**
-     * One message at a time, in the order the user sent them. It runs again whenever what the session takes may have
-     * changed: a status read, a turn's end, the connection back, an echo. A prompt stands at the end of the
+     * One message at a time, in the order the user sent them: the first not yet sent, once every one before it reached
+     * the host and the message at the end of the conversation is taken. It runs again whenever what the session takes
+     * may have changed: a status read, a turn's end, the connection back, an echo. A prompt stands at the end of the
      * conversation while it goes; a steer or follow-up stays in the queue until its echo.
      */
     async function flush() {
@@ -1152,6 +1160,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
             next = false;
           }
         }
+        // The session moved on since it was read: it goes as the session takes it now.
         else if (failure instanceof StateChanged) requeue({ went: undefined });
         else {
           next = false;
@@ -1349,6 +1358,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // A reply still streaming has no model of its own yet: the runtime's is the one writing it.
   const runtimeModel = sessionOptions.value?.runtime.model;
   const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
+  // Kept across a reload (send-queue.ts).
   const outbox = sendQueue();
   const queuedMessages = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
   useEffect(() => { if (!pending) api.current?.freed(); }, [pending]);
@@ -1468,6 +1478,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return !api.current || !(status.running ? canDeliver : canSend && !noModels && !switching) ? '主会话现在不能发送消息。' : undefined;
   }
 
+  /** Sends text outside the composer's draft: straight out when idle and free, else into the queue. */
   function sendOutsideDraft(requestId: string, text: string, delivery?: DeliveryMode) {
     const restore: PendingDraft = { draft: text, attachments: [], references: [] };
     follow.current = true;
@@ -1790,6 +1801,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const fromHere = (kind: 'steer' | 'followUp') => queuedMessages.filter(entry => entry.state === 'delivered' && entry.kind === kind).length;
   const elsewhere = status.running
     ? Math.max(0, queue.steeringCount - fromHere('steer')) + Math.max(0, queue.followUpCount - fromHere('followUp')) : 0;
+  // On a phone no key sends: Enter breaks the line and the buttons name no key.
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
@@ -1817,6 +1829,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
   const actions = <div className="session-send-group">
     <div className="session-actions">
+      {/* Only while a turn runs: a steer goes into the turn, a follow-up after it. */}
       {!session.archived && status.running && !status.awaiting && !onAnswer && <>
         <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
