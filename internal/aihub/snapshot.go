@@ -1,37 +1,13 @@
 package aihub
 
-// snapshot.go — `pf aihub snapshot --data-dir D --out S` and
-// `pf aihub restore --data-dir D --from S --aside Q`, the host runtime's
-// safety net around a schema migration (snapshot → migrate → start →
-// commit, or restore).
+// snapshot copies the database by VACUUM INTO, hard-links what is never rewritten
+// in place and copies the rest, all under S.partial, fsynced and then renamed: a
+// snapshot directory that exists is whole.
 //
-// snapshot: the database is copied by VACUUM INTO (a consistent copy that
-// carries the WAL's committed frames), the copy passes integrity_check and
-// its per-table row counts go into manifest.json; the bare repos' immutable
-// git objects (loose objects, pack/idx/rev/bitmap/mtimes) and the files of
-// the chat images are hard-linked, every other file is copied. Everything is written under S.partial,
-// fsynced, and renamed to S — a snapshot directory that exists is whole.
-//
-// restore: the snapshot is checked (manifest, its schema set against the
-// embedded one — a newer one refuses aihub-schema-newer before D is
-// touched —, the copied database's sha256, integrity_check, the row
-// counts), D.restore is built from it
-// under D.restore.partial (S itself is kept, usable again), then D is
-// renamed to Q (kept aside, never deleted) and D.restore to D. A crash
-// at any point re-enters cleanly with the same command: a D.restore
-// built before D moved aside is rebuilt; D gone and D.restore present
-// finishes the last rename; a restore that completed answers so.
-// The renames run under the swap lock (lockSwap, main.go) every opener
-// takes while it finds or creates D, so no opener sees D gone between
-// them; one that finds D gone with D.restore present (a restore killed
-// between them) is refused aihub-restore-interrupted, never handed a
-// new empty store at D (review G-3).
-//
-// Reach: both are host-boot processes only. They refuse a step or task
-// environment (PF_WI_ID / PF_TASK_ID), hold the server's single-active
-// lock (service.lock) for their whole run — so neither runs beside a live
-// server — open no network listener and print no credential (a key file
-// in the data dir is copied with its 0600 mode, never read).
+// restore checks the snapshot before D is touched, builds D.restore, then renames D
+// to Q (kept, never deleted) and D.restore to D under the swap lock. After a crash
+// at any point the same command finishes it. An opener that finds D gone and
+// D.restore present is refused, never handed a new empty store.
 
 import (
 	"crypto/sha256"
@@ -55,17 +31,13 @@ import (
 )
 
 const (
-	// snapshotManifestFile is the snapshot's manifest, at its top level.
 	snapshotManifestFile = "manifest.json"
-	// snapshotFormat is the manifest's format number.
-	snapshotFormat = 1
-	// dbFile is the store's database file name.
-	dbFile = "aihub.db"
-	// restoreSuffix names restore's built store beside D: D.restore.
-	restoreSuffix = ".restore"
+	snapshotFormat       = 1
+	dbFile               = "aihub.db"
+	restoreSuffix        = ".restore"
 )
 
-// These files belong to the live database, not the VACUUM INTO copy.
+// These belong to the live database, not to the VACUUM INTO copy.
 var snapshotSkip = map[string]bool{
 	"service.lock":      true,
 	runningFile:         true,
@@ -75,35 +47,27 @@ var snapshotSkip = map[string]bool{
 	dbFile + "-journal": true,
 }
 
-// immutableGitObjectRe matches a bare repo's immutable object file under
-// git/ (a slash path relative to the data dir): a loose object, or a
-// pack's .pack/.idx/.rev/.bitmap/.mtimes. git never rewrites one in place
-// (it writes a new file and renames, or unlinks), so a hard link is a
+// immutableGitObjectRe matches a loose object or a pack's files. git never rewrites
+// one in place (it writes a new file and renames, or unlinks), so a hard link is a
 // true copy.
 var immutableGitObjectRe = regexp.MustCompile(`^git/.+/objects/(?:[0-9a-f]{2}/[0-9a-f]{38,62}|pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes))$`)
 
-// chatImageRe matches the file of a chat image (core/messaging_images.go),
-// which is written under another name, renamed into place and never
-// rewritten: a hard link is a true copy of it too.
+// chatImageRe: core writes a chat image under another name, renames it into place
+// and never rewrites it, so a hard link is a true copy of it too.
 var chatImageRe = regexp.MustCompile(`^chat-images/img_[0-9A-Za-z]+$`)
 
-// snapshotManifest is manifest.json.
 type snapshotManifest struct {
 	Format    int    `json:"format"`
 	CreatedAt string `json:"created_at"`
-	// PFVersion is the pf that took the snapshot.
 	PFVersion string `json:"pf_version"`
-	// Source is the data dir the snapshot was taken from.
-	Source string `json:"source"`
-	// Schema is the store's recorded schema set (schema.json), null when
-	// the store had none.
+	Source    string `json:"source"`
+	// Schema is null when the store had no schema.json.
 	Schema []string `json:"schema"`
 	DB     struct {
 		Size      int64  `json:"size"`
 		SHA256    string `json:"sha256"`
 		Integrity string `json:"integrity"`
 	} `json:"db"`
-	// Tables is every table's row count in the copied database.
 	Tables map[string]int64 `json:"tables"`
 	Files  struct {
 		Linked int `json:"linked"`
@@ -111,14 +75,12 @@ type snapshotManifest struct {
 	} `json:"files"`
 }
 
-// defineSnapshotFlags registers `pf aihub snapshot`'s flags.
 func defineSnapshotFlags(fset *flag.FlagSet) (dataDir, out *string) {
 	dataDir = fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory")
 	out = fset.String("out", "", "the snapshot directory to create (required; must not exist)")
 	return dataDir, out
 }
 
-// defineRestoreFlags registers `pf aihub restore`'s flags.
 func defineRestoreFlags(fset *flag.FlagSet) (dataDir, from, aside *string) {
 	dataDir = fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory")
 	from = fset.String("from", "", "the snapshot directory to restore (required; kept as it is)")
@@ -126,7 +88,6 @@ func defineRestoreFlags(fset *flag.FlagSet) (dataDir, from, aside *string) {
 	return dataDir, from, aside
 }
 
-// snapshotMain executes `pf aihub snapshot --data-dir D --out S`.
 func snapshotMain(argv []string, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("pf aihub snapshot", flag.ContinueOnError)
 	fset.SetOutput(stderr)
@@ -148,7 +109,6 @@ func snapshotMain(argv []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// restoreMain executes `pf aihub restore --data-dir D --from S --aside Q`.
 func restoreMain(argv []string, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("pf aihub restore", flag.ContinueOnError)
 	fset.SetOutput(stderr)
@@ -169,7 +129,6 @@ func restoreMain(argv []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// absPaths resolves paths to absolute, cleaned ones.
 func absPaths(paths ...*string) error {
 	for _, p := range paths {
 		a, err := filepath.Abs(*p)
@@ -181,12 +140,11 @@ func absPaths(paths ...*string) error {
 	return nil
 }
 
-// within answers whether p is dir or inside it.
 func within(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, dir+string(filepath.Separator))
 }
 
-// exists answers whether path exists (lstat).
+// exists does not follow a symlink.
 func exists(path string) (bool, error) {
 	_, err := os.Lstat(path)
 	if err == nil {
@@ -198,7 +156,6 @@ func exists(path string) (bool, error) {
 	return false, err
 }
 
-// Snapshot takes a snapshot of the store at dataDir into out.
 func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 	if err := refuseStepEnv("aihub snapshot"); err != nil {
 		return nil, err
@@ -250,9 +207,8 @@ func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 		m.Schema = schema
 	}
 
-	// 1. the database: VACUUM INTO on a read-write connection (a WAL
-	//    left by a killed server is recovered, its committed frames
-	//    carried), then the copy's integrity and row counts
+	// A read-write connection, so a WAL left by a killed server is recovered and its
+	// committed frames carried.
 	copyDB := filepath.Join(partial, dbFile)
 	if err := vacuumInto(filepath.Join(dataDir, dbFile), copyDB); err != nil {
 		return nil, err
@@ -267,7 +223,6 @@ func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 		return nil, err
 	}
 
-	// 2. every other file: immutable git objects and chat images linked, the rest copied
 	linked, copied, err := replicateTree(dataDir, partial, func(rel string) bool {
 		return !strings.Contains(rel, "/") && snapshotSkip[rel]
 	})
@@ -276,7 +231,6 @@ func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 	}
 	m.Files.Linked, m.Files.Copied = linked, copied
 
-	// 3. the manifest, fsync, and the rename that publishes S
 	raw, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
 		return nil, err
@@ -298,8 +252,7 @@ func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 	return m, nil
 }
 
-// Restore restores the snapshot from into dataDir, moving the current
-// data dir aside to aside, and answers what it did.
+// Restore moves the current data dir aside to aside and answers what it did.
 func Restore(dataDir, from, aside string) (string, error) {
 	if err := refuseStepEnv("aihub restore"); err != nil {
 		return "", err
@@ -326,8 +279,8 @@ func Restore(dataDir, from, aside string) (string, error) {
 		return "", err
 	}
 	if !haveD {
-		// D moved aside and the crash came before the last rename: a
-		// D.restore exists only once it was built whole and fsynced
+		// D moved aside and the crash came before the last rename: a D.restore
+		// exists only once it was built whole and fsynced
 		ok, err := exists(built)
 		if err != nil {
 			return "", err
@@ -359,8 +312,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 	if ok, err := exists(aside); err != nil {
 		return "", err
 	} else if ok {
-		// the same command after a completed restore: D is the snapshot's
-		// database untouched since (no WAL, the same digest)
+		// the same command after a completed restore
 		if done, _ := restoredFrom(dataDir, m); done {
 			if ok, _ := exists(built); !ok {
 				return fmt.Sprintf("already restored: %s is the snapshot %s, the earlier data dir is at %s", dataDir, from, aside), nil
@@ -368,10 +320,8 @@ func Restore(dataDir, from, aside string) (string, error) {
 		}
 		return "", fmt.Errorf("--aside %s exists — name a new place for the current data dir (an aside is never overwritten)", aside)
 	}
-	// a snapshot this binary could not serve — its
-	// manifest records a schema version this binary does not embed — is
-	// refused before D is touched (the server's start gate would refuse
-	// the restored store anyway, with D already moved aside)
+	// a snapshot newer than this binary is refused before D is touched: the start
+	// gate would refuse the restored store anyway, with D already moved aside
 	if newer, err := snapshotNewer(m); err != nil {
 		return "", err
 	} else if len(newer) > 0 {
@@ -388,8 +338,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 		return "", err
 	}
 
-	// 1. D.restore from the snapshot (a leftover from an earlier crash
-	//    before D moved aside is rebuilt, never trusted)
+	// a D.restore left by an earlier crash is rebuilt, never trusted
 	for _, p := range []string{building, built} {
 		if err := os.RemoveAll(p); err != nil {
 			return "", err
@@ -429,16 +378,14 @@ func Restore(dataDir, from, aside string) (string, error) {
 		return "", err
 	}
 	crashpoint.At(crashRestoreBuilt)
-	// D.restore's own lock: once it is D, no server starts on it before
-	// this run ends
+	// D.restore's own lock: once it is D, no server starts on it before this run ends
 	releaseBuilt, err := lockDataDir(built)
 	if err != nil {
 		return "", err
 	}
 	defer releaseBuilt()
 
-	// 2. D aside, D.restore in — under the swap lock: no opener finds
-	//    D gone between the two renames
+	// under the swap lock: no opener finds D gone between the two renames
 	if err := swapIn(dataDir, func() error {
 		if err := os.Rename(dataDir, aside); err != nil {
 			return err
@@ -461,8 +408,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 	return fmt.Sprintf("%s is the snapshot %s; the earlier data dir is at %s (kept)", dataDir, from, aside), nil
 }
 
-// snapshotNewer answers the schema versions a snapshot's manifest records
-// that this binary does not embed (none for a store without schema.json).
+// snapshotNewer answers the manifest's schema versions this binary does not embed.
 func snapshotNewer(m *snapshotManifest) ([]string, error) {
 	if m.Schema == nil {
 		return nil, nil
@@ -475,7 +421,6 @@ func snapshotNewer(m *snapshotManifest) ([]string, error) {
 	return newer, nil
 }
 
-// swapIn runs restore's renames into dataDir under its swap lock.
 func swapIn(dataDir string, renames func() error) error {
 	release, err := lockSwap(dataDir)
 	if err != nil {
@@ -485,8 +430,8 @@ func swapIn(dataDir string, renames func() error) error {
 	return renames()
 }
 
-// restoredFrom answers whether dataDir's database is the snapshot's,
-// untouched since: no WAL beside it and the manifest's digest.
+// restoredFrom answers whether dataDir's database is the snapshot's, untouched
+// since: no WAL beside it and the manifest's digest.
 func restoredFrom(dataDir string, m *snapshotManifest) (bool, error) {
 	if ok, err := exists(filepath.Join(dataDir, dbFile+"-wal")); err != nil || ok {
 		return false, err
@@ -498,7 +443,6 @@ func restoredFrom(dataDir string, m *snapshotManifest) (bool, error) {
 	return sum == m.DB.SHA256, nil
 }
 
-// readManifest reads and checks a snapshot's manifest.
 func readManifest(from string) (*snapshotManifest, error) {
 	raw, err := os.ReadFile(filepath.Join(from, snapshotManifestFile))
 	if err != nil {
@@ -514,8 +458,6 @@ func readManifest(from string) (*snapshotManifest, error) {
 	return &m, nil
 }
 
-// verifySnapshotDB checks a copy of the snapshot's database against its
-// manifest: the digest, integrity_check and every row count.
 func verifySnapshotDB(path string, m *snapshotManifest) error {
 	if _, sum, err := fileDigest(path); err != nil {
 		return err
@@ -537,7 +479,7 @@ func verifySnapshotDB(path string, m *snapshotManifest) error {
 	return nil
 }
 
-// vacuumInto copies the database at src to dst (which must not exist).
+// vacuumInto: dst must not exist.
 func vacuumInto(src, dst string) error {
 	db, err := sql.Open("sqlite", "file:"+src+"?_pragma=busy_timeout(30000)")
 	if err != nil {
@@ -551,10 +493,8 @@ func vacuumInto(src, dst string) error {
 	return db.Close()
 }
 
-// checkDB runs integrity_check on the database at path (which must
-// answer exactly "ok") and answers every table's row count — every
-// table but SQLite's own and the memory_fts index's shadow tables (the
-// deploy's own probe skips the same).
+// checkDB requires integrity_check to answer exactly "ok". The row counts skip
+// SQLite's own tables and memory_fts's shadow tables, as the deploy's probe does.
 func checkDB(path string) (map[string]int64, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(30000)")
 	if err != nil {
@@ -608,7 +548,6 @@ func checkDB(path string) (map[string]int64, error) {
 	return out, db.Close()
 }
 
-// fileDigest answers a file's size and sha256 (hex).
 func fileDigest(path string) (int64, string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -623,12 +562,9 @@ func fileDigest(path string) (int64, string, error) {
 	return n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// replicateTree recreates src's tree under dst (which exists): skip(rel)
-// leaves an entry out (rel is slash-separated, relative to src); an
-// immutable git object or a chat image is hard-linked (copied across file
-// systems), every other regular file copied with its mode, a symlink
-// recreated.
-// Any other file type refuses.
+// replicateTree: skip(rel) leaves an entry out (rel is slash-separated). A hard
+// link across file systems falls back to a copy; a file type other than regular,
+// directory or symlink refuses.
 func replicateTree(src, dst string, skip func(rel string) bool) (linked, copied int, err error) {
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -686,7 +622,6 @@ func replicateTree(src, dst string, skip func(rel string) bool) (linked, copied 
 	return linked, copied, err
 }
 
-// copyFile copies a regular file with its mode, fsynced.
 func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
@@ -716,7 +651,6 @@ func copyFile(src, dst string) error {
 	return out.Close()
 }
 
-// writeSynced writes a new file, fsynced.
 func writeSynced(path string, data []byte, perm os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
 	if err != nil {
@@ -733,8 +667,8 @@ func writeSynced(path string, data []byte, perm os.FileMode) error {
 	return f.Close()
 }
 
-// syncTree fsyncs every directory under root (files were fsynced as they
-// were written; a hard link's entry is the directory's).
+// syncTree fsyncs directories only: files were fsynced as they were written, and a
+// hard link's entry is the directory's.
 func syncTree(root string) error {
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -747,8 +681,7 @@ func syncTree(root string) error {
 	})
 }
 
-// sameDevice refuses two directories on different file systems (a
-// rename between them cannot be atomic).
+// sameDevice refuses two file systems: a rename between them cannot be atomic.
 func sameDevice(a, b string) error {
 	var sa, sb syscall.Stat_t
 	if err := syscall.Stat(a, &sa); err != nil {

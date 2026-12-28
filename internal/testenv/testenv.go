@@ -1,40 +1,11 @@
-// Package testenv gives test binaries a hermetic process environment.
+// Package testenv gives test binaries a hermetic process environment: HOME, the XDG
+// and POLYFORGE_* roots, tmux, git's global config and TMPDIR all point into a
+// throwaway directory, so a test that forgets a flag never reads or writes the
+// operator's real install.
 //
-// Several production paths default to the operator's real home: the daemon
-// data dir (~/.local/share/polyforge), the shared cli.toml
-// (~/.config/polyforge), $XDG_RUNTIME_DIR scratch, the harness session
-// store (~/.pi). A test that forgets an explicit flag would otherwise read
-// or WRITE the real install. Every test package calls Main from its
-// TestMain so HOME and the XDG/POLYFORGE_* roots point at a throwaway
-// directory for the whole package run.
-//
-// tmux is hermetic as well: TMUX_TMPDIR names a scratch dir and TMUX is
-// unset, so a test that reaches tmux starts its own private server.
-//
-// Git configuration is hermetic too: GIT_CONFIG_GLOBAL names a scratch
-// global config carrying only a test identity and git's automatic
-// housekeeping turned off, and GIT_CONFIG_NOSYSTEM
-// drops the system file, so no test reads (or, through
-// `git config --global`, WRITES) the operator's real ~/.gitconfig, and no
-// operator setting (core.hooksPath, url.insteadOf, ...) changes what a
-// test observes. Main also guards the real file: its content is hashed
-// before and after the run and a change fails the package. It guards the
-// null device the same way: /dev/null must still be a character device
-// after the run, because a regular file there breaks every `2>/dev/null`
-// and any git that reads it as config.
-//
-// The machine's own station settings never reach a test either: every
-// PF_STATION_* entry is dropped and PF_STATION_STATE names a directory under
-// the throwaway HOME, so a station a test starts (the workstation service,
-// the boot loader) never writes the live station's state directory.
-//
-// TMPDIR is private to the run (GOTMPDIR is unset, so t.TempDir() uses it
-// too) and must be empty again at its end: temp files and dirs the tests —
-// or the processes they start with the inherited environment — make land
-// there, so anything left is this run's leak, attributable even while
-// other test processes share the machine's /tmp. A leftover fails the
-// package; tests use t.TempDir() or remove what they made in t.Cleanup.
-// Output meant to outlive the run goes under OrigTempDir().
+// TMPDIR must be empty at the end of the run: a leftover fails the package. Remove
+// what a test made in t.Cleanup; output meant to outlive the run goes under
+// OrigTempDir().
 package testenv
 
 import (
@@ -53,14 +24,12 @@ import (
 
 const activeEnv = "TESTENV_ISOLATED"
 
-// origTmpEnv carries the temp dir the test binary started with (see
-// OrigTempDir) into re-exec'd helpers as well.
+// origTmpEnv carries the original temp dir into re-exec'd helpers too.
 const origTmpEnv = "TESTENV_ORIG_TMPDIR"
 
-// OrigTempDir is the temp dir the test binary was started with, before
-// Main pointed TMPDIR at the run's private one: the place for output that
-// must outlive the run (instrumented-coverage data, say), which the
-// leftover check would otherwise report and delete.
+// OrigTempDir is the temp dir the test binary was started with: the place for
+// output that must outlive the run, which the leftover check would otherwise
+// delete.
 func OrigTempDir() string {
 	if d := os.Getenv(origTmpEnv); d != "" {
 		return d
@@ -68,23 +37,16 @@ func OrigTempDir() string {
 	return os.TempDir()
 }
 
-// Test git identity written into the scratch global config.
 const (
 	TestGitName  = "pf-test"
 	TestGitEmail = "pf-test@invalid"
 )
 
-// gitNoAutoHousekeeping turns off the gc and maintenance a git command may
-// start by itself after its work.
+// gitNoAutoHousekeeping turns off the gc and maintenance a git command may start by itself after its work.
 const gitNoAutoHousekeeping = "[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n"
 
-// Main isolates the process environment, runs the package's tests and
-// exits. Use as: func TestMain(m *testing.M) { testenv.Main(m) }.
-//
-// atExit checks run after the tests, while the isolated environment is
-// still in place; an error from any of them is reported and fails the
-// run (e.g. the acceptance package asserts no process it started is
-// still alive).
+// Main isolates the environment, runs the package's tests and exits. The atExit
+// checks run after the tests, still isolated; an error from one fails the run.
 func Main(m *testing.M, atExit ...func() error) {
 	code, err := run(m, atExit)
 	if err != nil {
@@ -95,14 +57,13 @@ func Main(m *testing.M, atExit ...func() error) {
 }
 
 func run(m *testing.M, atExit []func() error) (int, error) {
-	// A test binary re-exec'd as a helper subprocess inherits the already
-	// isolated environment: do not create (and leak) another home.
+	// A test binary re-exec'd as a helper inherits the isolated environment: do
+	// not create (and leak) another home.
 	if os.Getenv(activeEnv) != "" {
 		return m.Run(), nil
 	}
-	// The operator's real global git config files, located BEFORE HOME is
-	// relocated, and their content fingerprint: the guard below fails the
-	// run if a test modified (or created) one.
+	// The operator's real git config files, located before HOME is relocated: the
+	// guard below fails the run if a test changed one.
 	guarded := realGitConfigs()
 	before := fingerprint(guarded)
 
@@ -115,8 +76,8 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	os.Setenv(origTmpEnv, os.TempDir())
 	tmp, err := shortTmpDir()
 	if err != nil {
-		// no usable /tmp (a sandbox, a minimal container): the caller's
-		// temp dir still works, only long socket paths may not
+		// no usable /tmp (a sandbox, a minimal container): the caller's temp dir
+		// still works, only long socket paths may not
 		fmt.Fprintf(os.Stderr, "testenv: warning: %v; the private TMPDIR goes under %s instead (unix socket paths may exceed 107 bytes)\n", err, os.TempDir())
 		if tmp, err = os.MkdirTemp("", "pf"); err != nil {
 			return 0, err
@@ -124,11 +85,8 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	}
 	defer os.RemoveAll(tmp)
 
-	// Hermetic git: a scratch global config holding the test identity
-	// (commits in test repos need one), and no system config. Automatic
-	// housekeeping is off: a commit in a clone of a repo past gc.auto's
-	// loose-object threshold starts a detached gc that outlives the test
-	// and its temp dir.
+	// Housekeeping is off because a commit in a clone past gc.auto's loose-object
+	// threshold starts a detached gc that outlives the test and its temp dir.
 	gitGlobal := filepath.Join(home, ".gitconfig")
 	ident := "[user]\n\tname = " + TestGitName + "\n\temail = " + TestGitEmail + "\n" + gitNoAutoHousekeeping
 	if err := os.WriteFile(gitGlobal, []byte(ident), 0o600); err != nil {
@@ -137,8 +95,7 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	os.Setenv("GIT_CONFIG_GLOBAL", gitGlobal)
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
-	// Tests that shell out to the go toolchain (the acceptance harness
-	// builds binaries) must keep the real build/module caches.
+	// Tests that build binaries keep the real build and module caches.
 	if realHome, herr := os.UserHomeDir(); herr == nil {
 		if os.Getenv("GOCACHE") == "" {
 			cache := os.Getenv("XDG_CACHE_HOME")
@@ -156,9 +113,8 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
 		return 0, err
 	}
-	// A private tmux server: `pf daemon ensure` and the
-	// doctor talk to the default tmux server, which is keyed by
-	// TMUX_TMPDIR once TMUX is unset — never the operator's live one.
+	// tmux picks its server by TMUX_TMPDIR once TMUX is unset: never the
+	// operator's live one.
 	tmuxDir := filepath.Join(home, "tmux")
 	if err := os.MkdirAll(tmuxDir, 0o700); err != nil {
 		return 0, err
@@ -178,27 +134,17 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	} {
 		os.Setenv(k, v)
 	}
-	// Ambient daemon/connection settings must not leak in either.
-	// (GOTMPDIR too: t.TempDir() prefers it to the private TMPDIR. The
-	// step-process Cell facts are the same leak class: a step dispatched
-	// on a machine serving several Cells carries PF_CELL, PF_CELL_SERVER,
-	// PF_DEPLOY_ENV and PF_CELL_TARGETS — the last naming the operator's
-	// deploy configuration file — and the deploy acceptance tests must
-	// not see a serving-Cell machine the test world never built.
-	// PF_CAPSULE is the same class: a step's capsule root, whose
-	// runtime-state/target-branch.json makes the verify-scope engine take
-	// an epic child ticket's target branch as the default diff base, while
-	// the tests' synthetic repositories build only origin/main.)
+	// A step runs these tests too, so its own settings must not leak in:
+	// GOTMPDIR is what t.TempDir() prefers to TMPDIR, PF_DEPLOY_ENV and
+	// PF_CELL_TARGETS name the operator's deploy configuration, and PF_CAPSULE
+	// would make the verify-scope engine diff against the ticket's target branch,
+	// which the tests' own repositories do not have.
 	for _, k := range []string{"PF_DAEMON_SOCKET", "POLYFORGE_CONFIG_DIR", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV", "PF_CELL_TARGETS", "PF_CAPSULE"} {
 		os.Unsetenv(k)
 	}
-	// The machine's own station: a polyforge host runs the tests too, and
-	// its settings (PF_STATION_*: state directory, pf, web, origin, ...)
-	// would point every station a test starts at the live one — the
-	// workstation service writes components/host-info.json into its state
-	// directory when it starts, and an unset one means the default under
-	// /var/lib (the boot loader). The run gets a state directory of its own
-	// under the throwaway HOME, and none of the other settings.
+	// The machine's own PF_STATION_* settings would point a station a test starts
+	// at the live one's state directory; with PF_STATION_STATE unset it would write
+	// under /var/lib instead.
 	for _, kv := range os.Environ() {
 		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "PF_STATION_") {
 			os.Unsetenv(k)
@@ -230,9 +176,8 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	return code, nil
 }
 
-// nullDeviceErr answers nil when path is a character device, and an error
-// naming what it is instead (missing, a regular file of N bytes, ...)
-// otherwise. It only stats the path.
+// nullDeviceErr: a regular file at /dev/null breaks every `2>/dev/null` and any
+// git that reads it as config.
 func nullDeviceErr(path string) error {
 	st, err := os.Lstat(path)
 	if err != nil {
@@ -249,11 +194,9 @@ func nullDeviceErr(path string) error {
 	}
 }
 
-// shortTmpDir makes the run's private TMPDIR as /tmp/pfXXXX (4 random
-// alphanumerics) — under /tmp rather than $TMPDIR, and as short as that:
-// tests bind unix sockets inside t.TempDir() (TMPDIR + a test name cut to
-// 64 bytes + up to 10 digits + /001), and a Linux socket path is bound to
-// 107 bytes. With this prefix "<that>/polyforge.sock" peaks at 105.
+// shortTmpDir makes TMPDIR as short as /tmp/pfXXXX: tests bind unix sockets inside
+// t.TempDir() (TMPDIR + a test name cut to 64 bytes + up to 10 digits + /001), and a
+// Linux socket path holds 107 bytes. "<that>/polyforge.sock" peaks at 105.
 func shortTmpDir() (string, error) {
 	const abc = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 	b := make([]byte, 4)
@@ -276,8 +219,7 @@ func shortTmpDir() (string, error) {
 	return "", errors.New("no free /tmp/pfXXXX name after 100 tries")
 }
 
-// leftovers lists the entries of dir by name (at most max, then a count of
-// the rest); nil when dir is empty.
+// leftovers lists at most max entries of dir, then a count of the rest.
 func leftovers(dir string, max int) ([]string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil || len(ents) == 0 {
@@ -294,9 +236,6 @@ func leftovers(dir string, max int) ([]string, error) {
 	return names, nil
 }
 
-// realGitConfigs names the operator's real global git config files: the
-// classic ~/.gitconfig and the XDG $XDG_CONFIG_HOME/git/config (default
-// ~/.config/git/config). nil when no home is resolvable.
 func realGitConfigs() []string {
 	realHome, err := os.UserHomeDir()
 	if err != nil {
@@ -309,8 +248,7 @@ func realGitConfigs() []string {
 	return []string{filepath.Join(realHome, ".gitconfig"), filepath.Join(xdg, "git", "config")}
 }
 
-// fingerprint hashes the files' contents (a missing file hashes as
-// absent, so creating one is a change too).
+// fingerprint hashes a missing file as absent, so creating one is a change too.
 func fingerprint(paths []string) []byte {
 	h := sha256.New()
 	for _, p := range paths {
