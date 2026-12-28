@@ -224,7 +224,7 @@ export function createWatch(scope: Scope, { onLost, onCaughtUp, restore, poll, q
   return {
     /** Resolves once it is connected, with whether it caught up; the one already there is kept. */
     open: () => start(),
-    again, detach, failed, retry,
+    detach, failed, retry,
     /** The host answered, and would not: no outage. */
     cleared,
     /** It stays off until the next open(). */
