@@ -27,7 +27,7 @@ unset NODE_ENV
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 
-usage() { sed -n '2,15p' "$KIT/precheck.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,/^set -uo pipefail$/p' "$KIT/precheck.sh" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
 root=$APPS client_out='' work=''
 while (( $# )); do
   case $1 in

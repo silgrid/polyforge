@@ -156,12 +156,20 @@ and test names. Name tests after behavior rather than work items or lanes.
 `go run ./tools/commentlint -all-check HEAD`, the local gate's
 `Q.comment-lint-all` item (`tools/gate/`, below), judges every comment
 line of the tree (AGENTS.md, "Comments") under the rules of
-`.polyforge/comment-lint.conf`: a `polyforge#<n>` or `#<n>` reference or a
-ruling date (`owner <m>-<d>`, 裁定) fails, a version (`dev.<n>`, `rc.<n>`,
-`v<x>.<y>.<z>`) is reported as a warning, a URL is allowed; docs,
-conformance goldens, test data and fixtures are not judged. A comment line
-that must keep such a reference carries `provenance-ok: <reason>`; the
-marker without a reason fails.
+`.polyforge/comment-lint.conf`: a `polyforge#<n>` or `#<n>` reference, a
+ruling date (`owner <m>-<d>`, `owner <yyyy>-<m>-<d>`, 裁定), a retired
+source (`pi-web`, `internal/polyforge/`), a design section number
+(`plan §3`, `(A18)`) or a banner line (`// ------`) fails, a version
+(`dev.<n>`, `rc.<n>`, `v<x>.<y>.<z>`) is reported as a warning, a URL is
+allowed; docs, conformance goldens, test data and fixtures are not judged.
+A comment line that must keep such a reference carries
+`provenance-ok: <reason>`; the marker without a reason fails.
+
+A comment block over 8 lines (`long=8`) fails unless one of its lines says
+`long-ok: <reason>`. Consecutive comment-only lines make a block; a blank
+line, a code line and the `#!` line end it, `carries:` lines do not count,
+and text in a string or a shell here-document is not a comment.
+
 `go run ./tools/commentlint -all HEAD` prints the same count and exits 0.
 
 The same rules decide what a pull request title must carry: pf CI's

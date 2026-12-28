@@ -284,3 +284,34 @@ func TestTicketRefFailsClosed(t *testing.T) {
 		t.Errorf("missing title argument: rc %d, want 2\n%s", rc, out)
 	}
 }
+
+// A long block fails at its first line; its reason, a program's lines, a shebang and code between two blocks do not
+// count towards it, and text in a string is no comment.
+func TestLongBlocks(t *testing.T) {
+	dir := repo(t)
+	head := commit(t, dir, map[string]string{
+		".polyforge/comment-lint.conf": "fail=ticket|proj#[0-9]+\nlong=2\n",
+		"long.go":                      "package a\n\n// one\n// two\n// three\nvar x = 1\n",
+		"block.css":                    "/* one\n   two\n   three */\na {}\n",
+		"ok.go":                        "package a\n\n// one\n// two long-ok: the format's table\n// three\nvar y = 1\n",
+		"bare.go":                      "package a\n\n// one\n// two long-ok:\n// three\nvar z = 1\n",
+		"short.ts":                     "// carries: a/*\n// one\n// two\nexport const s = `\n// one\n// two\n// three\n`;\n// one\nexport {};\n// two\n",
+		"run.sh":                       "#!/bin/sh\n# one\n# two\necho $((1 << n))\n",
+		"doc.sh":                       "#!/bin/sh\ncat <<EOF\n# it's one\n# two\n# three\nEOF\ncat <<-'A' - <<B\n# 1\n\tA\n# 2\n# 3\n# 4\nB\n",
+		"after.sh":                     "#!/bin/sh\ncat <<EOF\n# one\nEOF\n# one\n# two\n# three\n",
+	})
+	rc, out := lint(t, dir, "-all-check", head)
+	if rc != 1 {
+		t.Fatalf("rc %d, want 1\n%s", rc, out)
+	}
+	for _, want := range []string{"long.go:3: comment provenance (long): 3 lines, at most 2", "block.css:1:", "bare.go:3:", "after.sh:5:"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q:\n%s", want, out)
+		}
+	}
+	for _, no := range []string{"ok.go", "short.ts", "run.sh", "doc.sh"} {
+		if strings.Contains(out, no) {
+			t.Errorf("%s is judged long:\n%s", no, out)
+		}
+	}
+}
