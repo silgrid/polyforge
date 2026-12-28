@@ -1,13 +1,13 @@
 # doctor — the machine's single health face
 
 CLI-meta verb: one command reports whether this machine can do its job —
-the config, the `[workspace]` mapping (polyforge#113) and the three
+the config, the `[workspace]` mapping and the three
 connectivity faces (aihub server reach, local daemon socket, auth),
 the effective tools and workspace policy, whether `/dev/null`
 is still the null character device, whether the
 dependency-audit gate's tools (`npm`, `govulncheck`) are on PATH, and
 whether each mapped workspace keeps the runtime-artifact
-layout (polyforge#177). It is a read face: nothing is
+layout. It is a read face: nothing is
 mutated, nothing is auto-fixed (remediation is manual, the check detail
 names it) — the only writes are four explicit flags: `--prune-scratch`,
 which removes the stale scratch batches inside the categories and lists them, `--prune-repos`,
@@ -18,10 +18,7 @@ reclaimable or retired and lists them, and `--prune-rebuildables`,
 which removes the declared directories the `rebuildable artifacts` row
 counted and lists them with the declaration each was read from. The host
 itself runs `pf --json doctor --prune-scratch --prune-repos` once a day, the
-first time ten minutes after its start, and writes both rows to its log. The
-daemon-down case names its remedy in the detail: start the station (open the
-Polyforge app and connect to this host),
-then `pf doctor` again.
+first time ten minutes after its start, and writes both rows to its log.
 
 The host's signed-in 健康检查 page runs `pf doctor --page`: 16 of the
 checks, each shown as it ends, those of one subject and connection as one
@@ -31,22 +28,21 @@ row. The other ten run only on the command line: `workspace layout`,
 `null device`, `config reload` and `disk watermark` — the page reads the
 disks of the state directory, the installation and the workspaces itself.
 On native Linux it also reports the host's services, unfinished host
-operations and its own certificate's remaining days. Those are page-only
-checks, not `pf doctor` rows. The page never prunes.
+operations and its own certificate's remaining days, on a Mac local host its
+built-in Tailscale node. Those are page-only checks, not `pf doctor` rows or part
+of its exit code; the readiness probes of a host operation are apart from it too.
+The page never prunes.
 
-The doctor examines every Cell this machine carries (polyforge#20): the
+The doctor examines every Cell this machine carries: the
 default connection and each named connection in `config.toml`.
 The Host-level rows — the machine's one socket, its build and its tools —
 run once; every Cell-level row runs once per Cell, each of that Cell's
 daemon reads (its `GET /status` and every `/aihub` proxy read) carrying
 the Cell's `X-PF-Profile` — the default Cell rides the Host's unprofiled
 route, which by protocol IS the default Cell — so two Cells never read
-through one another's connection. The human output is the default Cell's full report — the rows
-of old in their order — then one section per named Cell under a
+through one another's connection. The human output is the default Cell's full report, then one section per named Cell under a
 `== Cell <profile>: <file> ==` header; `--profile` narrows nothing: the
 doctor always examines every Cell.
-
-Keep the workspace and device settings distinct.
 
 ## Triggers
 
@@ -77,8 +73,7 @@ output line or how it ended, `hint` the repository's install hint),
 (`subject` the repository and its workspace, `name` the repository), and
 `daemon command path`, one item per tool (`status` `pass`|`warn`, `detail`
 where it resolves or why it does not, `hint` the fix the row names for it).
-`detail` and the human report stay whole — plus, additively
-(polyforge#142, 85a2), a top-level `cells` object: one entry per Cell of
+`detail` and the human report stay whole. The document also has a top-level `cells` object: one entry per Cell of
 the disk set (the default Cell and every named one, an invalid Cell
 included with its parse refusal as the probe error), each carrying that
 Cell's structured `harnesses` facts from the daemon's
@@ -89,8 +84,8 @@ the Settings › Harness credentials; claude's config root is the operator's
 set/unset, its permission rule counts (`settings_permissions`) and the
 operator's OAuth login as `"credentials_file": "present"|"absent"`; antigravity
 reports its managed or external `agy` binary, version, minimum and verification
-without credential fields — and the Cell's `execution_disabled` reason. A daemon that does not answer (or
-is too old for `?harnesses=1`) answers `probe_error`, never a faked fact.
+without credential fields — and the Cell's `execution_disabled` reason. A daemon that does not answer gives
+`probe_error`, never a faked fact.
 Values never appear: set/unset, names and paths only. The human report
 does not print the object.
 
@@ -122,10 +117,10 @@ the host, built-in and custom; the result does not depend on the current directo
 | `aihub projects` | every mapped project is known to aihub and readable with the api key (its ready-queue read — the project-member face the daemon uses; no admin role needed) | the project AND its workspace, named (an ambiguous inverse or duplicate surfaces through the config check, both workspaces named) |
 | `workspace repo clones` | no uncovered uncommitted change or unpushed local commit in the `.repo/` git clones of every existing mapped workspace and their linked worktrees (see below); `warn` at most — never `fail`, never moves the exit code; `skip` naming the unit and its reason when the covering WI state could not be read | the clone AND its owning workspace, named, with the remediation (see below) |
 | `light verification fallbacks` | Reports when a light verification needed full checks. | Review the plan diagnostics and repository declarations. |
-| `capsule retention` | reports, never fails; the row runs once per Cell: the external git dirs under `<data-dir>/cells/<profile>/git/` (`<wi>.git`, `<wi>.git.quarantined.<ts>` — the retired pre-migration root is never read), the staged adopt chains under `<data-dir>/cells/<profile>/adopt/` (`<wi>.git`, the copy `pf submit --adopt-capsule` stages; a claim removes it once the hub holds the chain, so one left belongs to a registration ticket no claim took — judged like the work item's external git dir) and the Cell's mapped workspaces' capsules, live (`capsules/<name>`) and set aside (`capsules/<name>.quarantined.<ts>`), counted as reclaimable (a live git dir or live capsule), retired (a set-aside dir), retained and unknown, with the size of the reclaimable and retired ones — what a prune frees. The row's own words call these renamed-aside dirs "set-aside scenes" (a Linux install's report carries no darwin Gatekeeper vocabulary; the on-disk names are unchanged). An entry is reclaimable or retired only when its work item's aihub state is `done`, `failed` or `canceled` (a live capsule: `done` only — a live capsule of any other work item is never touched), its newest change is older than the 14-day retention, the daemon's `GET /status` names no job for it, and — for a capsule, live or set aside — none of its `repos/*` task clones holds an uncommitted change or a commit neither the clone's own nor the mapped workspace's `.repo/<name>` clone's remote-tracking refs carry (a scene's own refs stop updating at quarantine time; the `.repo` clone keeps fetched); tags are not looked at, a stash and a change in a linked worktree outside the capsule count as unpushed. Such a capsule, whole, and the work item's git dirs, are `retained` and the detail names each kept path and why (an unreadable clone, or an unreadable `.repo` view, keeps it too — never a delete on an unproven clean); aihub unreachable, an unknown work item or an unreadable entry is `unknown` — counted, never deleted. The run reads only what a verdict needs, so its cost does not grow with the entries: a capsule already reduced to `artifacts/` + `capsule.json`, an entry whose own mtime is inside the retention, or one a daemon job names, is `retained` with no aihub read; the remaining work items are read with one list per mapped project, per id only for one no list names (and per id outright when they number no more than the mapped projects); and only an entry a prune may act on is walked, for its newest change and its size (a capsule to be slimmed counts only what the slim removes). `--prune-repos` removes only `repos/`, from the capsules, live or set aside, of `done`, `failed` and `canceled` work items past the same 14 days that no job runs and whose clones hold no unpushed work; everything else in them stays. The `--prune-capsules` act: a `done` work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json` (`repos/`, `runtime-state/`, `logs/`, `session/`, `workflows/`, `sync/`, the `.git` pointer and every other top-level entry go; `pf watch` then answers from the hub record and the artifacts stay readable); every other reclaimable or retired entry — an external git dir, a staged adopt chain, a `failed` or `canceled` work item's set-aside capsule — is deleted. The default run deletes nothing; `pf doctor --prune-capsules` slims or removes exactly the reclaimable and retired entries and lists each path, also removes the links to capsules that are gone (`<data-dir>/cells/<profile>/capsules/<wi>`, by which the station finds a capsule; a daemon job's link stays), and prunes nothing while the daemon is down. `warn` at most — never `fail`, never moves the exit code | `warn` with the counts, the reclaimable and retired sizes and the `--prune-capsules` pointer; after a prune the detail lists every removed and every slimmed path and every capsule kept for unmerged work |
-| `rebuildable artifacts` | reports, never fails; the row runs once per Cell: the rebuildable build products a `--prune-rebuildables` may remove — per mapped workspace, the logical bytes of the declared directories that sit inside the `repos/*` task clones of the terminal work items' capsules (done, failed or canceled — live or set aside) no daemon job holds, what a prune frees. A repository declares them at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repository-root-relative directory literal; unknown keys and unsafe entries reject the whole declaration; a repository that declares nothing changes nothing), and the declaration is read from the mapped workspace's `.repo/<name>` clone, its default branch's committed bytes (`refs/remotes/origin/HEAD`, no fetch, the commit recorded in the report — the owner's ruling of 2026-11-18: the retroactive view that reaches the backlog predating the declaration; a working tree is never read; a repository whose `.repo` view cannot be read is kept and named). A declared directory is removable only when everything under it is git-ignored and no tracked file, no untracked-not-ignored file, no nested repository sits under it, no path component of it is a symlink and none of it is the repository's own `.git` — anything else is kept and named with why, and a probe that cannot be made removes nothing. `artifacts/`, `capsule.json`, the git directories, the local commits and the git status are never touched (a repository with unpushed commits loses its ignored build products and nothing else); the 14-day retention stays exactly as it is — this row never slims a capsule and never removes a git dir. The default run deletes nothing; `pf doctor --prune-rebuildables` removes exactly the probe-passing declared directories, anchored to their clones, listing each removed path with the declaration's ref and commit, and removes nothing while the daemon is down (its live jobs unknown) or when a work item's state cannot be read. `warn` at most — never `fail`, never moves the exit code | `warn` with the per-workspace numbers and the `--prune-rebuildables` pointer; after a prune the detail lists every removed path with the declaration's ref and commit, and every kept path with why |
+| `capsule retention` | reports, never fails; the row runs once per Cell: the external git dirs under `<data-dir>/cells/<profile>/git/` (`<wi>.git`, `<wi>.git.quarantined.<ts>`), the staged adopt chains under `<data-dir>/cells/<profile>/adopt/` (`<wi>.git`, the copy `pf submit --adopt-capsule` stages; a claim removes it once the hub holds the chain, so one left belongs to a registration ticket no claim took — judged like the work item's external git dir) and the Cell's mapped workspaces' capsules, live (`capsules/<name>`) and set aside (`capsules/<name>.quarantined.<ts>`), counted as reclaimable (a live git dir or live capsule), retired (a set-aside dir), retained and unknown, with the size of the reclaimable and retired ones — what a prune frees. The row calls these renamed-aside dirs "set-aside scenes". An entry is reclaimable or retired only when its work item's aihub state is `done`, `failed` or `canceled` (a live capsule: `done` only — a live capsule of any other work item is never touched), its newest change is older than the 14-day retention, the daemon's `GET /status` names no job for it, and — for a capsule, live or set aside — none of its `repos/*` task clones holds an uncommitted change or a commit neither the clone's own nor the mapped workspace's `.repo/<name>` clone's remote-tracking refs carry (a scene's own refs stop updating at quarantine time; the `.repo` clone keeps fetched); tags are not looked at, a stash and a change in a linked worktree outside the capsule count as unpushed. Such a capsule, whole, and the work item's git dirs, are `retained` and the detail names each kept path and why (an unreadable clone, or an unreadable `.repo` view, keeps it too — never a delete on an unproven clean); aihub unreachable, an unknown work item or an unreadable entry is `unknown` — counted, never deleted. The run reads only what a verdict needs, so its cost does not grow with the entries: a capsule already reduced to `artifacts/` + `capsule.json`, an entry whose own mtime is inside the retention, or one a daemon job names, is `retained` with no aihub read; the remaining work items are read with one list per mapped project, per id only for one no list names (and per id outright when they number no more than the mapped projects); and only an entry a prune may act on is walked, for its newest change and its size (a capsule to be slimmed counts only what the slim removes). `--prune-repos` removes only `repos/`, from the capsules, live or set aside, of `done`, `failed` and `canceled` work items past the same 14 days that no job runs and whose clones hold no unpushed work; everything else in them stays. The `--prune-capsules` act: a `done` work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json` (`repos/`, `runtime-state/`, `logs/`, `session/`, `workflows/`, `sync/`, the `.git` pointer and every other top-level entry go; `pf watch` then answers from the hub record and the artifacts stay readable); every other reclaimable or retired entry — an external git dir, a staged adopt chain, a `failed` or `canceled` work item's set-aside capsule — is deleted. The default run deletes nothing; `pf doctor --prune-capsules` slims or removes exactly the reclaimable and retired entries and lists each path, also removes the links to capsules that are gone (`<data-dir>/cells/<profile>/capsules/<wi>`, by which the station finds a capsule; a daemon job's link stays), and prunes nothing while the daemon is down. `warn` at most — never `fail`, never moves the exit code | `warn` with the counts, the reclaimable and retired sizes and the `--prune-capsules` pointer; after a prune the detail lists every removed and every slimmed path and every capsule kept for unmerged work |
+| `rebuildable artifacts` | reports, never fails; the row runs once per Cell: the rebuildable build products a `--prune-rebuildables` may remove — per mapped workspace, the logical bytes of the declared directories that sit inside the `repos/*` task clones of the terminal work items' capsules (done, failed or canceled — live or set aside) no daemon job holds, what a prune frees. A repository declares them at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repository-root-relative directory literal; unknown keys and unsafe entries reject the whole declaration; a repository that declares nothing changes nothing), and the declaration is read from the mapped workspace's `.repo/<name>` clone, its default branch's committed bytes (`refs/remotes/origin/HEAD`, no fetch, the commit recorded in the report; a working tree is never read; a repository whose `.repo` view cannot be read is kept and named). A declared directory is removable only when everything under it is git-ignored and no tracked file, no untracked-not-ignored file, no nested repository sits under it, no path component of it is a symlink and none of it is the repository's own `.git` — anything else is kept and named with why, and a probe that cannot be made removes nothing. `artifacts/`, `capsule.json`, the git directories, the local commits and the git status are never touched (a repository with unpushed commits loses its ignored build products and nothing else); the 14-day retention stays exactly as it is — this row never slims a capsule and never removes a git dir. The default run deletes nothing; `pf doctor --prune-rebuildables` removes exactly the probe-passing declared directories, anchored to their clones, listing each removed path with the declaration's ref and commit, and removes nothing while the daemon is down (its live jobs unknown) or when a work item's state cannot be read. `warn` at most — never `fail`, never moves the exit code | `warn` with the per-workspace numbers and the `--prune-rebuildables` pointer; after a prune the detail lists every removed path with the declaration's ref and commit, and every kept path with why |
 | `disk watermark` | for every existing mapped workspace, the filesystem holding it — used, total and the used percentage (`df`'s formula: used over used + available); a filesystem shared by several workspaces is reported once. Read-only. `warn` at most — never `fail`, never moves the exit code; `skip` when no mapped workspace directory exists | `warn` when a filesystem is used above 70% (free space before steps fail on a full disk: the `capsule retention` and `workspace scratch` rows name what `--prune-capsules` and `--prune-scratch` reclaim), or naming a workspace whose filesystem could not be read — never a faked green |
-| pf build | the machine's own build answers: the version the binary carries, and — a development-channel build only (polyforge#136) — the source commit it was cut from (both stamped into bin/pf by its build), e.g. `v0.3.0-dev.31 from 05819e2… (development build)`; a release build shows the tag alone; Host-level, always `pass` — the row reports, it never fails; `skip` when the config does not load, like every config-dependent row | — (the row names the build; the config-free query is the `version` verb) |
+| pf build | the machine's own build answers: the version the binary carries, and — a development-channel build only — the source commit it was cut from (both stamped into bin/pf by its build), e.g. `v0.3.0-dev.31 from 05819e2… (development build)`; a release build shows the tag alone; Host-level, always `pass` — the row reports, it never fails; `skip` when the config does not load, like every config-dependent row | — (the row names the build; the config-free query is the `version` verb) |
 | `null device` | `/dev/null` is the platform's null character device — `c 1,3` on Linux, `c 3,2` on macOS (`lstat` and the device number; reads only); `skip` when the config does not load, like every config-dependent row | `fail` naming what the path is instead (a regular file and its size, another device and its numbers, or missing) with the atomic recovery command, run as root: `mknod -m 666 /dev/null.new c 1 3 && mv -f /dev/null.new /dev/null` on Linux (`c 3 2` on macOS) — a fresh node is created beside it and renamed over it. Why it matters: once `/dev/null` is a regular file, every `2>/dev/null` redirect writes text into it, and any tool that reads it as an empty file — git reading it as a config file — fails on that text; the daemon's own git calls no longer read it, but shells, tools and hooks on the machine still do |
 | `audit tools` | the full-tier bar's dependency-audit gate tools — `npm` and `govulncheck` — are each found on `PATH` (LookPath); `warn` at most — never `fail`, never moves `ok` or the exit code — the doctor never installs anything (the gate itself fails closed on a missing tool, so this row is the advance notice); `skip` when the config does not load, like every config-dependent row | each missing tool named with its install command (`GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`; Node.js with npm: `brew install node` / `apt install nodejs npm`) — install it by hand |
 | `host prerequisites` | Checks each `host_requires=` probe in the mapped repositories' `.polyforge/verify-scope.conf` using the station command path. | Name unmet prerequisites and their install hints; do not install them. |
@@ -133,7 +128,7 @@ the host, built-in and custom; the result does not depend on the current directo
 | `repository checks` | reports, never warns or fails: names every `.repo/<name>` clone of the mapped workspaces whose root holds a `package.json`, `go.mod`, `pyproject.toml`, `requirements.txt` or `Cargo.toml` and no `.polyforge/verify-scope.conf` — its work items run the default checks only. Reads the clone's working tree; runs nothing | — (ask a session to onboard the repository: the `project-onboarding` skill writes the file; update the clone after it merges) |
 | `git identity` | the station HOME's git identity — the one every commit on this host takes (Host-level: one row for the machine): `~/.gitconfig` (with its includes) names a default `user.name` and `user.email` — the capsule's own commits (their remote is the AIHub) and the seal pushes take it; every `.repo/<name>` clone of every Cell's mapped workspaces (each directory once) resolves a committer identity from its remote (`git var GIT_COMMITTER_IDENT`, as a commit would: the per-remote `includeIf "hasconfig:remote.*.url:…"` rules count); and, when `~/.gitconfig` has such rules, git is 2.36 or newer (an older git ignores them). The probes run with the invocation's HOME and the system config, every inherited `GIT_*` stripped; `warn` at most — never `fail`, never moves `ok` or the exit code; `skip` when HOME is unset | each gap named: the missing default key(s), the git version, each clone with git's own last line — set the default identity or a rule for the remote in 设置 › 主机 › Git 与 GitHub (or `git config --global user.name` / `user.email`) |
 | `server reach` | the Cell's aihub answers at all (any HTTP answer counts; the row runs once per Cell, its read carrying the Cell's `X-PF-Profile`) | the dial failure |
-| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (open the Polyforge app and connect to this host), then re-run the doctor |
+| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: once the owner started the station, re-run the doctor |
 | config&nbsp;reload | the running daemon reports no restart-only changes pending for this Cell | `warn` names pending and flag-overridden keys; restart the station for pending changes. `skip` if the daemon or its reload state is unavailable. |
 | `auth` | the api key gets past aihub's auth boundary (the same signed read the projects check uses; per Cell) | the typed 401/403 answer — fix the Cell's `api_key` (its own config file) |
 
@@ -171,7 +166,7 @@ An absent `memory_policy` uses the built-in default; the check does not write it
 Inside a step use `pf step plan --check-carries` to check coverage
 declarations. Planning does not execute the checks.
 
-## Workspace layout (polyforge#177 — `warn` at most, never moves the exit code)
+## Workspace layout (`warn` at most, never moves the exit code)
 
 Per mapped workspace that exists (a missing one is the `workspace dirs`
 fail; `workspace layout` and `workspace scratch` judge a directory
@@ -185,12 +180,12 @@ several Cells map once, in the first Cell's rows —
 
 Without the flag the doctor only reports: it is a probe anyone may run at
 any time.
-Move legacy `.polyforge/*.md` documents into memories;
+A document under `.polyforge/*.md` moves into a memory;
 workspace registration creates `scratch/` with its fixed categories and
 `keep/`, and `www/`, and writes the notes file's layout section; the host's
 start brings that section up to date where the notes file has one.
 
-## Workspace repo clones (polyforge#198 — `warn` at most)
+## Workspace repo clones (`warn` at most)
 
 One row (reported with each workspace's other layout checks, warn-only) scans every
 git unit directly under each existing mapped workspace's
@@ -202,7 +197,7 @@ read-only (short-timeout git commands, no fetch, no optional locks); a command t
 fails reports that unit "not checked" with the reason — never a silently clean face.
 
 - **What is uncovered**: a unit's `git status --porcelain` non-empty (tracked
-  modified/staged plus untracked non-ignored, the ruling-4 shape), or — never committed
+  modified/staged plus untracked non-ignored), or — never committed
   — a **local commit whose HEAD exists on no remote-tracking ref**
   (`git branch -r --contains HEAD` empty; remote-tracking refs only, no network: a
   repo with no remotes at all flags unpushed). Clean, pushed units pass.
@@ -226,7 +221,7 @@ fails reports that unit "not checked" with the reason — never a silently clean
   stays read-only): file a WI first (`pf file create --project <P> --repo <R>`,
   the assignment facts), then carry the dirty work on its `polyforge/<project>-<seq>`
   delivery branch, or discard it. The companion chat-agent rule for the same fence
-  is SKILL.md session rule 6 (polyforge#198).
+  is SKILL.md session rule 6.
 
 ## Success
 
@@ -244,12 +239,5 @@ per check with its status and detail; `--json` prints the document only.
 | exit 1, `workspace dirs` fail | a mapped directory is missing | Create it (the daemon never does) or fix the `[workspace]` key. |
 | exit 1, `aihub projects` fail | a mapped project is unknown to aihub, the key's user is not a member of it (aihub answers 404 for both), or the project read fails | File/register the project on aihub, add the key's user in the project's Members view, or fix the mapping; the detail names the project and its workspace. |
 | exit 1, `server reach` fail | aihub unreachable through the daemon | Check the connection's configured `server` in Settings › AIHub and whether the aihub host is up. |
-| exit 1, `daemon socket` fail | no live daemon | Tell the owner to start the station (open the Polyforge app and connect to this host), then re-run `pf doctor`. |
+| exit 1, `daemon socket` fail | no live daemon | Once the owner started the station (`SKILL.md`, "What every verb refuses the same way"), re-run `pf doctor`. |
 | exit 1, `auth` fail | the credential is rejected | Check the connection in Settings › AIHub. Never request a key in chat. |
-| exit 2 | usage error (unknown flag) | Fix the invocation. |
-
-A `dial unix …` inside the daemon-socket check's detail means the daemon
-is not running on this machine — it is a finding, not a crash of the
-doctor itself. The same holds for every execution-plane verb: on
-`dial unix …` tell the owner to start the station (open the Polyforge app and
-connect to this host); retry the verb once it runs.

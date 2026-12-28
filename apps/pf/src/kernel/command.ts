@@ -178,5 +178,6 @@ export function printExtensions(w: Writer): void {
   let b = 'Extension points — each documented in one docs/extending.md subsection:\n';
   for (const [what, section] of extensionPoints) b += `  ${what + ' '.repeat(Math.max(0, 54 - [...what].length))} docs/extending.md › ${section}\n`;
   b += 'Daily-use guide: docs/user-guide.md\n';
+  b += 'Read them at https://github.com/silgrid/polyforge/tree/main/docs — a host carries no docs/\n';
   w.write(b);
 }

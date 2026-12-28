@@ -63,8 +63,7 @@ where needed. Use `pf watch <id> --once` to confirm the active step.
   parameter. Inspect the frozen lane and correct the request. For a rejected
   Pi candidate, check that the host lists the model in `step-agent/models.json`.
 - `DAEMON-409`: terminal ticket, running step's skip or parameter change,
-  or an attempt to undo a project skip. Keep the refusal visible.
-- `DAEMON-403`: the caller cannot change this work item. Do not route
-  around a refusal or treat a skip as permission to waive a gate.
+  or an attempt to undo a project skip. Keep the refusal visible; a skip is no
+  permission to waive a gate.
 - `CORE-404`: no matching run on this host. Check placement and status.
   Read or change the override on the host with the local capsule.

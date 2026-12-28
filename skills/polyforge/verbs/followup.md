@@ -22,7 +22,7 @@ category's retention).
 
 ## The ledger
 
-One row per item of a project. Each row has:
+One row per item of a project; `pf help file` prints every flag. Each row has:
 
 - an id (`fu_…`), the item's text as its source states it (the title, one
   line of at most 200 bytes; longer text goes in the body), an area (the
@@ -70,7 +70,8 @@ closed by hand.
 2. If the source carries no follow-up list, say "no follow-ups" and stop —
    nothing is written.
 3. Report each item, with its severity:
-   `pf file followup add <project>#<seq> --title '<item>' [--severity <marker>] [--area <area>]`.
+   `pf file followup add <project>#<seq> --title '<item>' [--body <text|@file>] [--severity <marker>] [--area <area>] [--note <note id>]`
+   (whoever may decide on that work item: its reporter, a maintainer or an admin).
    The answer says whether the item is new (`added`), already in the ledger
    from another delivery (`added this work item as a source`) or already
    reported by this one. Reporting the same delivery again changes nothing.
@@ -81,7 +82,8 @@ closed by hand.
 
 1. List the project's unclaimed items:
    `pf file followup list --project P` (`--state all|claimed|dismissed` for
-   the others) and follow `next: --after <id>` until no cursor remains.
+   the others, `--area` to narrow) and follow `next: --after <id>` until no
+   cursor remains (50 a page, `--limit` at most 200).
 2. Present each row: item, source work item(s), how often it was seen,
    severity, area, id. For a single delivery (a completed work item), present
    only that source's rows (`--source <project>#<seq>`).
@@ -111,8 +113,13 @@ automatically.
    run it. Otherwise file it without one.
 3. Claim the row for it: `pf file followup claim <fu_id> --ticket <new slug>`
    (a project writer may). The slug is the back-link; tell the owner both. A
-   row another work item claimed answers `FOLLOWUP_CLAIMED`, naming it.
+   row another work item claimed answers `FOLLOWUP_CLAIMED`, naming it, a
+   dismissed one `FOLLOWUP_DISMISSED`; the same claim again changes nothing.
 4. A re-present no longer lists the item.
+
+A ticket that takes several items may claim them as it is filed: `claims_followups`
+in the body of `pf file create --stdin`. One that is not unclaimed refuses the
+whole create.
 
 ## Dismiss
 
@@ -122,7 +129,7 @@ Only when the owner names the item ("we won't fix X" / "不修这个").
    the reason is `no reason given`.
 2. `pf file followup dismiss <fu_id> --reason '<the owner's reason, verbatim>'`
    (a reporter of one of its source work items, a project maintainer or an
-   admin may).
+   admin may; a claimed row is refused `FOLLOWUP_CLAIMED`).
 3. A re-present no longer lists the item; the reason stays in the row.
 
 ## The iron law
@@ -138,16 +145,6 @@ single cleanup ticket (attr `followup_cleanup=yes`) that claims them. The ticket
 stays a draft with no lane; when the owner wants to handle it, talk it
 through and have its plan reviewed (`skills/ticket-talk/SKILL.md`). Present its rows as
 claimed by it.
-
-A sweep ticket an earlier host filed (its source `schedule:followup-sweep`)
-claims the items it names like any other ticket: present a row claimed by
-it as claimed by it.
-
-## The old memory ledger
-
-Before the table, the ledger was `doc.track` memories titled
-`follow-up ledger: <project>#<seq>`; the memories stay as they are, and
-they are never the ledger again. Never write a new ledger memory.
 
 ## Worked example
 

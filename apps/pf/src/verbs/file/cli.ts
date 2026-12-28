@@ -68,20 +68,18 @@ export const fileUsage =
   'not be done (a reporter of a source, a maintainer or an admin); a claim\n' +
   'whose work item was canceled or failed reads as unclaimed again.\n\n' +
   'release keeps a milestone\'s version ticket. new files it (unbound, a\n' +
-  'draft; the host files one by itself for a milestone an open work item\n' +
-  'names, where a repository carries the release procedure); plan sets the\n' +
-  'mainline branch, the cutoff — after it, a work item filed or moved into\n' +
-  'the milestone goes to --next unless the create or edit says\n' +
-  '--after-cutoff — and the next milestone, in the ticket\'s `## 版本计划`.\n' +
-  'The host\'s release gate judges a version ticket in preparation every\n' +
-  'ten minutes: the milestone\'s work items all finished, the latest batch\n' +
-  'of the branch green with no known red left unwaived, no unresolved run\n' +
-  'note, every `## 已定` ruling marked 【已落地 #N】, 【推迟 → …】 or 【照发】,\n' +
-  'every manual acceptance check concluded; when all of it holds the\n' +
-  'ticket waits on a maintainer (needs_owner). check prints that judgement\n' +
-  'now and exits 1 while it fails. confirm — a project maintainer or an\n' +
-  'admin — judges again, then binds the release lane and makes the ticket\n' +
-  'ready in one write; nothing else binds that lane. waive lets a release\n' +
+  'draft); plan sets the mainline branch, the cutoff — after it, a work\n' +
+  'item filed or moved into the milestone goes to --next unless the create\n' +
+  'or edit says --after-cutoff — and the next milestone, in the ticket\'s\n' +
+  '`## 版本计划`. check judges the gate now and exits 1 while it fails: the\n' +
+  'milestone\'s work items all finished, the latest batch of the branch\n' +
+  'green with no known red left unwaived, no other ticket waiting for a\n' +
+  'person, every `## 已定` ruling marked 【已落地 #N】, 【推迟 → …】 or 【照发】,\n' +
+  'every manual acceptance check recorded in a run note. confirm — a\n' +
+  'project maintainer or an admin, on a needs_owner ticket — judges again,\n' +
+  'then binds the release lane and makes the ticket ready in one write;\n' +
+  'nothing else binds that lane. No host files one, judges it or moves it\n' +
+  'to needs_owner by itself. waive lets a release\n' +
   'past the known red a fix ticket carries, for a reason, until an end\n' +
   '(a maintainer or an admin); the red stays known.';
 

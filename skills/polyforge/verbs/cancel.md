@@ -1,6 +1,6 @@
 # cancel — abandon a non-active work item
 
-Data-plane verb (Transport below). Cancel only ends a
+Data-plane verb. Cancel only ends a
 work item with **no active execution** (`draft`, `needs_owner`, `ready`,
 `paused` or `parked`); it never interrupts a `running` or `wrapping` one
 (pause it with `pause`, or end its session with `pf ops end-session`,
@@ -39,8 +39,6 @@ The argument is the work item id (`wi_` + random chars) or its slug.
 | `CORE-404` | Unknown or invisible id | No such work item — check the id. |
 | `CORE-409` `ILLEGAL_TRANSITION` | The work item is `running` or `wrapping` (an active execution) | It is being executed — pause it on the machine that runs it (a `wrapping` one cannot be paused: let it finish, or an admin or maintainer ends its session with `pf ops end-session`), then cancel. |
 | `AUTH-403` | The caller is not the reporter, a project maintainer or an admin (nor, on a parked work item, the holding machine's current operator — the detail names that machine when one is recorded) | Ask the task owner, a maintainer or the named machine's operator. |
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was canceled. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 
 Canceling a **paused** work item needs nothing from the machine that paused
 it: its daemon notices the cancel at its next session check (within ~30s) and
@@ -49,10 +47,3 @@ end-session`.
 
 A canceled work item is terminal; only a brand-new work item can carry the
 work forward.
-
-Transport: like every data-plane verb this one goes through the local daemon
-to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
-the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
-connect to this host).

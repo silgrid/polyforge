@@ -1,7 +1,6 @@
 # fleet — the fleet as AIHub sees it, and its alerts
 
-Data-plane verb: the call goes through the running daemon's /aihub proxy
-to the routed Cell's AIHub (`GET /api/v1/fleet/live`, `/api/v1/alerts`).
+Data-plane verb.
 `pf watch --host` shows THIS host; `pf fleet` shows every host that reports to
 that AIHub. Only `pf fleet alerts config` with a flag changes anything
 (the team-wide alert settings).
@@ -31,11 +30,14 @@ the state (`claiming`, `running`, `recovering`, `sealing`, `paused`), the
 step and round, harness and model, how long the step's dispatch has run and
 `throttled` (waiting out a rate-limit backoff). A host reports within about
 10 s of a change and at least every 60 s; a summary older than 120 s is
-marked stale, one older than 5 minutes is gone.
+marked stale, one older than 5 minutes is gone; after an AIHub restart the
+view refills within a minute.
 
 - AIHub lists only work items the key may read. An AIHub admin's unscoped
   key also gets every reporting machine with its operator, slots
-  (busy/max), pending submits, tasks and drain (`admin_view: true`); any
+  (busy/max), pending submits, tasks and drain (`upgrade` while the host is
+  paused with `pf pause --host`, `connection` during a key rotation;
+  `admin_view: true`); any
   other key sees only the machines running a job it may see.
 - `--project` (name or id) and `--machine` narrow the view. `--mine`
   keeps work items the caller filed (`reported`), that are assigned to
@@ -58,25 +60,16 @@ pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minu
   rate-limit backoff at every look for the rate-limit minutes, default 5;
   clears after 10 minutes without one). A machine-lost record shows only
   to AIHub admins and that machine's operator.
-- No host looks for new records at present: the ones an earlier host
-  opened stay readable, and none opens or clears by itself.
+- **No host looks for new records at present**: none opens or clears by itself.
+  An empty list therefore does not show that every machine is up; say so.
 - `pf fleet alerts config` shows the settings; any flag writes them (an
   AIHub admin only), keeping what is not given: `--group` by conversation
-  id or by the name of a group the caller is in (`""` stops the
-  messages), machine-lost 3–1440 minutes, rate-limit 1–120, `0` turns a
-  kind off. Confirm the change with the owner before writing it.
-- Say plainly when no host can raise a machine-lost alert: every admin
-  host down, or the only host is the silent one.
+  id (`conv_…`) or by the exact name of a group the caller is in (a name none or
+  several of them have sends nothing; `""` stops the messages), machine-lost
+  3–1440 minutes, rate-limit 1–120, `0` turns a kind off. Confirm the change with the owner before writing it.
 
-## Refusals to relay word for word
-
-- `AUTH-403` on `alerts config` with a flag: only an AIHub admin writes
-  the settings.
-- Inside a workflow step or a task agent the verb is refused `DAEMON-403`
-  (agents hold no AIHub access).
-
-A host whose version sends no summary is not listed — say "that machine's
-version does not report a live summary", not "idle".
+`AUTH-403` on `alerts config` with a flag: only an AIHub admin writes the
+settings.
 
 ## Not this verb
 

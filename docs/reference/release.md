@@ -57,7 +57,7 @@ A release is a work item on the [release lane](../../workflows/release/LANE.md).
 Only the release lane cuts a formal version or an rc; `develop` and `epic` never
 release or deploy, and `integrate` publishes only a dev version, as the
 repository's `.polyforge/release-dev.md` says. A release is its
-milestone's version ticket (`pf file release`, docs/reference/commands.md):
+milestone's version ticket ([`pf file release`](../../skills/polyforge/verbs/file.md)):
 a person files it, `pf file release check <id>` judges its gate, and a
 project maintainer's `pf file release confirm <id>` binds it to the release bundle and makes it ready —
 nothing else binds that bundle (or ask the routing skill: "release" /
@@ -137,10 +137,9 @@ the checks behind them. The
 shared AIHub ships before the host Bundle. In short:
 `release.sh` (vX.Y.Z, or vX.Y.Z-<name>.N with the suffix configuration
 below; patch bumps only — no argument means `patch`;
-`minor`/`major` are refused, a middle-number jump needs an explicit
-owner ruling; the floor is the highest plain release tag on origin, by
-plain SemVer precedence — the version-line cutover that once ranked
-`v0.2.x` above the retired `v2.x` line left in polyforge#300) is the one
+`minor`/`major` are refused, a middle-number jump needs the owner's
+explicit word; the floor is the highest plain release tag on origin, by
+plain SemVer precedence) is the one
 release entry for every artifact of a tag: it
 publishes the one payload asset its header lists — `aihub-image.digest` —
 plus `SHA256SUMS` covering it and `release-manifest.json` (the tag, the
@@ -150,21 +149,15 @@ image:
 `cmd/aihub` (`make release`) with the entrypoint `/aihub` (the image stays
 linux/amd64-only; another
 deployment names its own package with `RELEASE_IMAGE`, and `deploy.sh`
-with `GHCR_IMAGE`). The v0.2.x releases also built and published the
-single-container workstation image (`workstation-image.digest`,
-polyforge#86); it is retired, its source tree `dist/workstation/` left the
-repository in v0.3.0, and no release builds or verifies it any more. A
+with `GHCR_IMAGE`). A
 resume keeps the image that is already in the registry. GHCR creates the
 package on its first push, and a new package is private: once, an owner of
 the organization makes it public (the package's settings, "Danger Zone",
 "Change visibility", Public) so the image pulls without a login. A fresh release (not a resume) refuses
 before any build or claim when its image tag already exists in the
-package, so it never pushes over another build's image. The v0.2.x
-releases also carried the Pi Web package `silgrid-pi-web-<tag>.tgz`; it
-left the release with `pi-web/` in polyforge#286 dev.30. The aihub image
+package, so it never pushes over another build's image. The aihub image
 is published with the tag; `release.sh --verify` checks the exact asset
-set, `SHA256SUMS` and the manifest (a release that still carries the Pi Web
-tarball fails its asset-set check). Before
+set, `SHA256SUMS` and the manifest. Before
 anything is built, `release.sh` checks the lane format in
 `packages/contract/src/lane.ts` against the previous release. Pending
 incompatible changes are sections in `packages/contract/lane-pending.md`.
@@ -176,9 +169,7 @@ switch. Release preparation appends it to `docs/upgrade.md`.
 If the previous release has no such declaration,
 start at format 1 with an empty list. The [workflow contract](workflow-contract.md)
 describes the current shape. The release
-publishes no `pf` binary (since dev.29; the v0.2.x releases published a
-linux and two macOS builds of the Go `pf` for the removed host installer):
-a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
+publishes no `pf` binary: a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
 ([the distribution channels](#the-distribution-channels-release-rc-dev)
 below) and change only through the Bundle's update ([install](../install.md)).
 Promoting the server and updating hosts stay separate, manual decisions — a
@@ -193,12 +184,10 @@ later only.
 `deploy.sh` deploys the AIHub path above and nothing else:
 `.polyforge/deploy.sh <version> --confirm <version>`,
 reachable by the release workflow's deploy step and a human operator (both
-need the confirmation). (The `pi-web` component left with `pi-web/` in
-polyforge#286 dev.30, and with it the `--component` flag that chose
-between the two: it is an unknown flag now, exit 2.)
+need the confirmation).
 
-The same script has a second mode for the AIHub's own server
-(polyforge#302): `./deploy.sh <version> --on-server --package <dir>`
+The same script has a second mode for the AIHub's own server:
+`./deploy.sh <version> --on-server --package <dir>`
 (`--dry-run`, or `--confirm <version>` with any `--confirm-prune`), run
 from the deploy package the Bundle channel publishes beside the AIHub's
 image archive. The Mac app's Settings › AIHub 「升级…」 downloads both onto
@@ -327,39 +316,36 @@ any network work, that the merged `AIHUB_HOST` names that Cell's server
 `--dry-run` and `--preflight` run the same check. A run without the Cell
 facts (a human operator) skips the target check and says so.
 
-One release work item deploys every deploy target of the machine
-(polyforge#76). The daemon also gives every step process every serving
-Cell's facts — `PF_CELL_TARGETS`, one line per Cell: its profile, its
-server and its deploy configuration file — and every Cell whose deploy
-configuration file exists is one deploy target; a Cell without one (a
-client only) is not. With fewer than two targets the run is the
-single-target one above, unchanged. With two or more, `deploy.sh`
-checks before any network work — a real deploy,
-`--dry-run` and `--preflight` alike, the preflight naming every target
-first: the work item's Cell must be one of the targets; every target's
-configuration (the merged `AIHUB_HOST`) must point at its own Cell's
-server; no two targets may back up into the same `BACKUP_ROOT` — each
-refusal naming both sides. Then it deploys the work item's Cell first, the
-rest by name, each target in one clean subprocess that reads only its own
-Cell's configuration. The first failure stops the walk: the later targets
-are `not_attempted`, a target that already succeeded is never rolled back,
-and the exit code is the failed target's. Each target prints one line
-`target: <profile> status=<status> exit=<code> server=<server>` (status
-`deployed`, `already_deployed` — it ran the version already and was
-skipped —, `ok` for a `--dry-run` or `--preflight`, `rolled_back`,
-`rollback_failed`, `not_changed` or `not_attempted`) and the last line is
-`targets: <profile>=<status> ...`. The release lane's deploy step copies
-every `target:` line and that last line into its hand-off; a run that
-left some targets serving the version (`deployed` or `already_deployed`)
-before a failed one is production state `partial`, still a
-failure. Every run, one target or several, refuses a target running a
-foreign version line — a running version with a pre-release suffix this
-repo has no tag for (another fork's build): its schema and rollback are
-unknown here, so it is handled by hand (`not_changed`). A development
-build (`vX.Y.Z-rc.N.dev.M`) or date-form development version
-(`vX.Y.Z-dev.YYYYMMDD.N`, this repository's own channels) is no exception:
-a dev release carries its tag, so it passes like any release, and a dev
-build deployed by hand without a release record is handled by hand too.
+One release work item deploys every deploy target of the machine. The daemon
+also gives every step process every serving Cell's facts — `PF_CELL_TARGETS`,
+one line per Cell: its profile, its server and its deploy configuration file —
+and every Cell whose deploy configuration file exists is one deploy target; a
+Cell without one (a client only) is not. With fewer than two targets the run
+is the single-target one above, unchanged. With two or more, `deploy.sh`
+checks before any network work — a real deploy, `--dry-run` and `--preflight`
+alike, the preflight naming every target first: the work item's Cell must be
+one of the targets; every target's configuration (the merged `AIHUB_HOST`)
+must point at its own Cell's server; no two targets may back up into the same
+`BACKUP_ROOT` — each refusal naming both sides. Then it deploys the work
+item's Cell first, the rest by name, each target in one clean subprocess that
+reads only its own Cell's configuration. The first failure stops the walk: the
+later targets are `not_attempted`, a target that already succeeded is never
+rolled back, and the exit code is the failed target's. Each target prints one
+line `target: <profile> status=<status> exit=<code> server=<server>` (status
+`deployed`, `already_deployed` — it ran the version already and was skipped —,
+`ok` for a `--dry-run` or `--preflight`, `rolled_back`, `rollback_failed`,
+`not_changed` or `not_attempted`) and the last line is `targets:
+<profile>=<status> ...`. The release lane's deploy step copies every `target:`
+line and that last line into its hand-off; a run that left some targets
+serving the version (`deployed` or `already_deployed`) before a failed one is
+production state `partial`, still a failure. Every run, one target or several,
+refuses a target running a foreign version line — a running version with a
+pre-release suffix this repo has no tag for (another fork's build): its schema
+and rollback are unknown here, so it is handled by hand (`not_changed`). A
+development build (`vX.Y.Z-rc.N.dev.M`) or date-form development version
+(`vX.Y.Z-dev.YYYYMMDD.N`, this repository's own channels) is no exception: a
+dev release carries its tag, so it passes like any release, and a dev build
+deployed by hand without a release record is handled by hand too.
 
 Both procedures check their machine before anything is published.
 `release.sh` runs a preflight after computing the version and before its
@@ -390,7 +376,7 @@ changed since its first read.
 The upgrade-SQL plan of a deploy is the `deploy/sql/<tag>` dirs in
 (running, target] by plain SemVer precedence, together with the schema the
 target carries: every `deploy/sql/<version>` dir of the target's own tree
-that sorts after the running version (polyforge#301), each version once,
+that sorts after the running version, each version once,
 ascending. A pre-release target sorts below its core release, a build may
 embed a later dir — `v0.3.0-rc.1` carries `deploy/sql/v0.3.0` and
 `deploy/sql/v0.3.1` — and a dir's own tag may never have been fetched (or
@@ -402,6 +388,14 @@ in the window and is rolled back with the rest on failure. The retired
 internal `v2.4.0` … `v2.20.x` dirs never take part; any other dir that
 sorts after the target on another major line is refused (the tool does
 not guess whether that binary carries it).
+
+A `deploy/sql/<version>` dir must pass both executors, `deploy.sh`'s and
+`pf aihub migrate`. A data change an older AIHub cannot read ships as one even
+when no column or table changes — a new value in an existing column, a new memory
+type, a stored shape an older reader rejects. A rollback to an older Bundle keeps
+the built-in hub's data only when the older AIHub refuses a store it cannot read,
+and its one signal is `aihub-schema-newer`, a version in `schema.json` it does not
+embed.
 
 **A `deploy/sql/<version>` dir is frozen from the first tag whose tree
 carries it — a dev or rc tag included.** Its probe is structural, so a
@@ -518,9 +512,7 @@ or `image` run to the same channel (the kit keeps that state per channel).
 Every envelope is signed on the development machine; the channel's server
 never sees the private key. The procedure, its steps, its hard constraints
 and how a failed run resumes are in
-[tools/release/README.md](../../tools/release/README.md) (in Chinese). The
-old `/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
-checks nor needs its server (`pf286-dev-bundle-http`).
+[tools/release/README.md](../../tools/release/README.md) (in Chinese).
 
 A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
 steps through `rehearse` and then puts Docker back and deletes its key: it
@@ -531,8 +523,7 @@ and artifacts through copies, writes no handoff and never resumes.
 
 The host Bundle supplies the read-only built-in lanes; a host upgrade changes them.
 
-The Bundle channel carries the shared AIHub too, from rc.1
-(polyforge#302): the bundle and full runs build its image per
+The Bundle channel carries the shared AIHub too: the bundle and full runs build its image per
 architecture around the same `aihub` the Bundle's built-in AIHub ships
 (release gate 2 compares them) and publish `aihub/amd64`, `aihub/arm64` —
 the image archive and the deploy package under one signed envelope — for
@@ -541,8 +532,7 @@ the command line's source: `.polyforge/release.sh --channel dev --version
 <version> --commit <sha>` releases it — an rc `vX.Y.Z-rc.N` or a
 development build `vX.Y.Z-rc.N.dev.M` (`vX.Y.Z.dev.M` before a stable
 `vX.Y.Z`), tagged, imaged and released under that exact name, e.g.
-`v0.3.0-rc.4.dev.1`; the retired `vX.Y.Z-dev.N` line takes no new
-release — and `.polyforge/deploy.sh` deploys it like any release, both
+`v0.3.0-rc.4.dev.1` — and `.polyforge/deploy.sh` deploys it like any release, both
 ordering versions by the release order above (a development build below
 its anchor, a date-form development version after every pre-release of
 its core and below `X.dev.M` and the stable version) — still the only two
@@ -563,14 +553,14 @@ claim, printing what it would publish; a real run needs `--confirm <the
 version again>`. The formal path never reads a dev tag, and `--verify`
 audits formal releases only.
 
-A deploy deletes a backup only by name (owner ruling 2026-12-05): step 5
+A deploy deletes a backup only by name: step 5
 keeps `BACKUP_KEEP` verified `aihub-backup-*` directories on the server and
 locally (default 3; `all` keeps every one, set in the environment or the
 deploy configuration file), and when the plan would delete any, the plan —
 `--dry-run` included — lists them with the exact `--confirm-prune
 <name>,...` flag, and a real deploy refuses before any change until that
 flag names each one; step 5 then deletes only directories of that
-confirmed plan. For a target from v0.3.0-dev.30 on, the plan also names the
+confirmed plan. The plan also names the
 AIHub's own snapshots under `<data>/backups` that the next backup would
 remove (the AIHub keeps the newest `--backup-keep`, default 3); the deploy
 itself takes and removes none.
@@ -585,16 +575,15 @@ a green tag as proof that a different tree passed.
   pinned heads. The planner reads `.polyforge/verify-scope.conf`, including
   group declarations, and returns commands, working directories and
   diagnostics. A group name is present only when a group is declared
-  (the repository's grouping convention, polyforge#244).
+  (the repository's grouping convention).
 - **Run.** Execute each command with `pf step run` and the lane's evidence
   label. Take a heavy slot for heavy commands; run one the plan marks
   exclusive with `--exclusive`. A tracked
   `.polyforge/Dockerfile.verify` adds explicit Docker build and run commands;
   the planner does not run them, maintain cache volumes, reap expired
   containers or set resource limits. A missing prerequisite or incomplete
-  run is not a pass. Host-only checks can differ from the container: for
-  example `TestCellAddedAtRuntimeByReload` once saw a Docker client only
-  on the host. `make test` remains a developer target.
+  run is not a pass. Host-only checks can differ from the container
+  (a Docker client that only the host has). `make test` remains a developer target.
 - **Judge.** Inspect every exit, log and head. Use the integration lane's
   isolation and attribution rules for failures. The local gate lists the
   tests it found flaky in its run directory's `flaky.tsv`; an ordinary gate
@@ -625,29 +614,6 @@ a green tag as proof that a different tree passed.
   human's to shorten. The first release of a suffixed line lists only the
   absorption's descendants in its generated notes (see above); between the
   line's own versions the range is unchanged.
-
-## Release-lane failure classes (2026-10-29 to 2026-11-07)
-
-This classification covers every release-lane work item that
-ended failed in that window: 17 `failed_gate` and one deploy rollback (#71),
-from each work item's recorded step output and the capsules'
-`release.log`/`deploy.log`. The file, line and test references below
-identify the historical incidents and fixes, not current gate selectors. polyforge#14 adds class H from outside
-that window: a failure shape found in analysis and closed before it burned
-a version, recorded here so the table stays the map of release-lane failure
-classes.
-
-| class | work items | root cause | fix | regression test |
-|---|---|---|---|---|
-| A. re-run after a partial or finished release refused | #267 #268 #285 #305 #306 #308 | the step adopted a tag on `origin_head` only with THIS capsule's own pre-release list (`workflows/release/steps/release.md:87-112`), so a continuation work item (new capsule) always ended `PF-RELEASE-ALREADY_RELEASED`; `release.sh:461-464` refused any tagged HEAD | resume: the step adopts a complete release (`release.sh --verify V` passes) or runs the procedure, which resumes `V`; `verify` accepts a resumed tag | `TestPublishReleaseAdoptsACompleteRelease`, `TestPublishReleaseResumeUploadsOnlyMissingAssets`, `TestReleaseAdoptionContract` |
-| B. version burned after the claim | #120 (gh release create in another repo), #265 (docker push denied) | the tag push (`release.sh:589`) came before the publish prerequisites were known; after a failure `POSTFAIL` (`release.sh:596-620`) declared the version burned and a re-run refused it (class A) | the same resume finishes the claimed version; the preflight (D) and the repo guard (C) move both causes before the claim | `TestPublishReleaseResumesAfterAFailureAfterTheClaim`, `TestReleaseScriptPostFailTextIsAccurate` |
-| C. wrong default repository | #120, #240 (first deploy attempt), #155 (first invocation) | `release.sh` once defaulted gh to the public mirror; the fail-loud fix (`release.sh:170,296`) then cost #155 an attempt; `deploy.sh` defaulted `GH_REPO` to the public mirror (fixed earlier: `deploy.sh:278`, 535ab3ee) | `release.sh` defaults to this repository's release repo and refuses, before any work, a gh repo that is not the one `origin`'s GitHub URL names | `TestPublishReleaseRefusesATagReleaseRepoSplit`, `TestReleaseUsesTheDefaultRepoWithoutGHRepo`, `TestRepositoryDeployGHRepoDefault` |
-| D. machine prerequisite found mid-run | #144 (node major), #265 (stored ghcr.io login that cannot push), #283 (ssh BatchMode) | node checked only inside the test gate (`Makefile:21`); the ghcr.io login was skipped whenever docker's config named ghcr.io (`release.sh:581-586`); ssh checked only at deploy step 0 (`deploy.sh:1230`), after release and audit | `release.sh` preflight before the gates (tools, node major, ghcr.io login from gh's `write:packages` token), every problem in one message; `deploy.sh --preflight`, run by the release step before anything is published (`PF-RELEASE-PREFLIGHT`) | `TestPublishReleasePreflightReportsEveryMissingPrerequisiteFirst`, `TestPublishReleasePreflightRefreshesAStoredGhcrLogin`, `TestPublishDeployPreflightCatchesSSHBatchModeBeforeARelease` |
-| E. PR-only gate logic | #118 (genuine owner-direct commits: the gate was right; allowlist added later), #340 (index-blind `commits/<sha>/pulls`, fixed earlier by 5c7ab5b3) | left over: a failed GitHub read was reported as "without a merged PR" (`release.sh:254,269`) | a failed lookup is "PR lookup failed ... retryable, not a missing PR" (fail closed, before the claim); a merge commit the list lacks is confirmed through the PR its GitHub merge subject names | `TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR`, `TestPublishPROnlyConfirmsAMergeCommitThroughItsOwnPR`, `TestReleasePROnlyReliableAssociation` |
-| F. test gate red | #155 (`deploy_sql_test.go:174`, a test bug since fixed), #184 (`TestReportTailEmptyAndNoFallback`), #353 (`TestV5Kill9ChaosMatrix/quarantine_split`) | the gate ran before the claim but exited through `set -e` without a word (`release.sh:507`); the flaky tests are not fixed here | the gate refuses with "nothing built or published, no version claimed (V is still free)" or, on a resume, "V stays claimed and resumable" | `TestPublishFailingAuditGateConsumesNoVersion`, `TestPublishFailingAuditGateKeepsAResumedVersionResumable` (the release runs the audit, not a second test gate) |
-| I. the release re-ran the batch's tests (polyforge#154) | — (closed in analysis, before it cost a release) | the release once re-gated the origin head itself: an integrate batch green, main moving on, meant either a second full gate (12 repos, about 64 minutes) or shipping a head nothing had tested as a batch | the release object is the most recent green integrate batch's pinned commits (passed with `--pins`); the batch's own full-gate run is the test evidence, and the script runs no test gate of its own | `TestReleaseScriptReleasesThePinnedCommitBehindTheHead`, `TestReleasePolicyReleaseRunsNoTestGate` |
-| G. deploy procedure logic (fixed earlier) | #71 (rollback: the row-count guard read the migration's intended row deletion as loss), #240 #242 (a failed `/pf` probe read as version "directory") | `deploy.sh` post-swap baseline guard; `probe_ctr`'s last-word parse | 75a86952 (`expected_deltas`); 303d5555 and 9a4e9590 | `TestDeployAcceptsDeclaredRowDelta`, `TestDeployRefusesUndeclaredRowLoss`, `TestProbeReadFailureCarriesRawOutput`, `TestOldAihubLayoutPreflight` |
-| H. release notes over GitHub's 125000-character body limit | #14 (found in analysis: a suffix line's first release once listed 3243 commits; closed before a release ran into it) | `git log $PREV..HEAD` listed the whole absorbed history on a suffix line's first release, and no length check existed anywhere, so `gh release create` would fail only after the tag was pushed and the image shipped | the suffix line's first release lists only the absorption's descendants (`--ancestry-path`); the generated list is cut to the newest commits within a byte budget (a 「还有 N 个提交」 notice and a compare link on the previous release's commit id); an overlong committed notes file refuses the release before the claim | `TestReleaseScriptSuffixVersion`, `TestReleaseScriptNotesTooLongAreTruncated`, `TestReleaseScriptNotesTooLongResume`, `TestReleaseScriptCommittedNotesTooLongRefused` |
 
 ## Build and test
 

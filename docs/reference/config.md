@@ -2,7 +2,7 @@
 
 Use Settings for the host, its AIHub connections and workspaces. The station
 calls the owning services directly. For one ticket use [the override
-command](commands.md#pf-override--ticket-settings-and-parameter-sources).
+command](../../skills/polyforge/verbs/override.md).
 A ticket change does not write project defaults. See [concepts](../concepts.md)
 for the difference between a host, an AIHub and a workspace.
 
@@ -122,7 +122,9 @@ can retain pending writes; changing another hub is not a repair for it.
 Machine registration and signed heartbeats use the connection's machine
 identity. Cross-machine progress and answers need no extra host switch.
 Keep the machine's private state local. Selecting a primary machine for a
-user is an AIHub operation, not a change to `machine_id`.
+user is an AIHub operation, not a change to `machine_id`: Settings › AIHub, the
+connection's Users view, which also lists each user's key metadata and revokes a
+key by its ID. Open a project there to manage its members and their roles.
 
 ### `[workspace."<path>"]` — the repo mapping
 
@@ -489,7 +491,7 @@ exempt=<advisory>|<package>|<reason>|<owner-ruling>|<from>|<expires>
 | `advisory` | the advisory id: `GHSA-xxxx-xxxx-xxxx` (npm, the GitHub Advisory Database) or `GO-YYYY-NNNN` (Go, vuln.go.dev) |
 | `package` | the npm package name or the Go module path (`stdlib` for the Go standard library) the finding names |
 | `reason` | why the finding is accepted for now |
-| `owner-ruling` | the reference to the owner ruling on record that grants the row |
+| `owner-ruling` | where the owner's decision that grants the row is recorded |
 | `from` | `YYYY-MM-DD`, the day the row takes effect (not in the future) |
 | `expires` | `YYYY-MM-DD`, no earlier than `from` and at most 90 days after it |
 

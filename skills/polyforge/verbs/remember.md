@@ -1,12 +1,10 @@
 # remember — store a project memory
 
-Data-plane verb: every call goes through the running daemon's /aihub
-proxy to the routed Cell's AIHub (the memory
-write face). It is the write counterpart of
+Data-plane verb. It is the write counterpart of
 `recall` (retrieval): `pf remember` files a lesson, fact or note into
 the project memory so a later `recall` finds it.
 
-Every memory write is stamped with its writer (polyforge#107/#119):
+Every memory write is stamped with its writer:
 the request goes through the daemon's data-plane proxy, and the daemon
 — the one place that can tell a session from a step — stamps
 `writer_kind` `session` with the routed Cell's machine and profile,
@@ -35,17 +33,9 @@ existing kind; never invent a top-level type. Without
 `--title` aihub derives one from the content's first line (markdown
 markers stripped, cut to 80 characters). The content
 is the positional text; `-` reads it from stdin, `@file` from a file.
-`--project` is REQUIRED (polyforge#113 — no default project exists). On a
-bound Cell it must be a project of the `[workspace]` mapping of the Cell
-the invocation routes to, in `config.toml`: an unmapped project
-is refused locally, naming that Cell's mapped projects, and nothing is
-sent. On an unbound Cell (no mapping at all, polyforge#286, owner ruling
-2026-12-01) any `--project` is sent, and without one the refusal says the
-Cell is unbound. aihub then gates memory by project membership on its own: a search
-answers only memories of projects the caller can read; `project=` naming an
-unknown project or one the caller cannot read answers the same non-leaking
-`CORE-404`; reading a memory needs read access to its project (else `MEM-404`);
-writing needs the writer (or maintainer) role (else `MEM-403`); admins pass. `--visibility` defaults
+`--project` is required (no default project exists). Writing needs the writer (or maintainer) role
+in the project (else `MEM-403`); an unknown project and one the caller cannot
+read answer the same `CORE-404`; admins pass. `--visibility` defaults
 to `project` (`admin|private|project|team|public`); `--work-item`
 optionally attributes the memory to a work item (id or `<project>#<seq>`
 slug; an unknown one is a typed CORE-404). The work item must belong to
@@ -68,7 +58,7 @@ after a crash):
 | held by another author or another project | `MEM-409` (`IDEMPOTENCY_KEY_REUSED`), nothing written |
 | already used by you in this project, memory since redacted | `MEM-404` naming the redacted id, nothing written — writing again needs a new key |
 
-## Shared documents go here, not into files (polyforge#177)
+## Shared documents go here, not into files
 
 A design, review, decision sheet or audit meant for others is a memory
 (or, for a design, its work item's content while the work item is open —
@@ -109,9 +99,8 @@ memory policy (`memory_policy` in this host's project settings); an out-of-polic
 lesson worth keeping carries a "建议新增条目：…" line and the
 `policy-proposal` tag). The shipped lanes have no wrap step and write no
 new summary; the ticket butler's `pf run wrap` still reads and reports the
-last hand-off step's existing summary, if any. A step agent holds no aihub
-credential path: inside a step (`PF_WI_ID` and `PF_DAEMON_ID` set)
-`pf remember` is refused (DAEMON-403): the step stores it with `pf step
+last hand-off step's existing summary, if any. Inside a step (`PF_WI_ID` and
+`PF_DAEMON_ID` set) `pf remember` is refused: the step stores it with `pf step
 remember --type experience.wrap --title <t> <content>`, one call to the
 daemon. The daemon accepts type
 `experience.wrap` only, requires `--title`, refuses a body over 2 KB or a
@@ -133,33 +122,12 @@ visibility V)`.
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
 | `MEM-400` | Blank content, missing `--type`, a type whose kind is not one of the server's kinds, or an invalid visibility | Give real content, a `kind.name` type with a kind the error names, and a valid visibility — read `detail` for the exact field. |
-| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project` (there is no default project; on a bound Cell it must also be listed in a `[workspace]` section of the routed Cell's mapping file). |
+| `CORE-404` | Unknown project (the server's project lookup) | The project does not exist — check `--project`. |
 | `MEM-403` | You lack the writer (or maintainer) role on the project | Ask a project maintainer for the writer role; nothing was saved. |
 | `MEM-413` | Content (or the whole authority document) exceeds 1 MiB | Split the memory or trim the content. |
 | `MEM-409` `IDEMPOTENCY_KEY_REUSED` | `--idempotency-key` names a key another author or project already used | Nothing was saved. Use a key of your own (scripts derive it from what they write). |
 | `MEM-404` | `--idempotency-key` names your key whose memory was redacted | Nothing was saved. Pass a new key to store it again. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), `--project` names a project none of those Cells maps (`project "x" picks none of them`) — local refusal, exit 1, nothing sent | Nothing was saved. Name a project the message lists; if the owner did not say which project or Cell, ask — never pick a `--profile` yourself. |
 
-A local `pf: remember: ...` line (exit 1, no typed code) means a local
-refusal before any wire call — missing `--type`, missing content, a
-`--related` element that is not a `mem_…` id or carries whitespace, a
-missing `--project` (on an unbound Cell: `remember: --project is required
-— this Cell is unbound …`), or, on a bound Cell, a `--project` that is not
-listed under a `[workspace."<path>"]` section of the routed Cell's
-mapping in `config.toml` (the message names the connection's mapped projects; `pf doctor`
-checks the mapping).
-
-Transport: like every data-plane verb this one goes through the local daemon
-to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
-the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
-`PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — open the Polyforge app and
-connect to this host).
-
-Reach: a human session only. Inside a workflow step `pf remember` is
-refused `DAEMON-403` (the step's one write is `pf step remember`, above);
-inside a task agent it is refused `DAEMON-403` before any request
-(`--related` and `--idempotency-key` included); the daemon's /aihub proxy
-refuses an agent process on its own.
+Checked locally, nothing sent: `--type`, content and `--project` are there, and
+each `--related` element is a `mem_…` id without whitespace.

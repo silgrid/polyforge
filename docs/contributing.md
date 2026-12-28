@@ -145,6 +145,16 @@ never conflict on the notes.
   that commit before the freeze; the release kit's preflight and freeze
   refuse a commit whose fragments still wait.
 
+A section's version is the next patch of the latest tag (after `v0.2.2` that is
+`v0.2.3`), unless the ticket names the version, and all sections after one tag
+share it (`test/pf123_upgrade_section_version_test.go`).
+`TestDocSetUpgradeAppendOnly` pins the length and sha256 of the file's frozen
+prefix: no byte in it is rewritten, inserted or deleted. The one exception is a
+section the latest tag does not include that already lies in the prefix; a commit
+that corrects it re-pins both to the whole corrected file.
+`TestUpgradeFragmentsWaitBesideTheReleasedFile` refuses a section appended to the
+file while fragments wait.
+
 ## Module boundaries
 
 Run `node tools/archlint/archlint.mjs` after staging new files. The [architecture

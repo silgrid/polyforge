@@ -27,6 +27,14 @@ Saving refuses a built-in's name. When a host upgrade ships a built-in with the
 name of an existing custom lane, the custom one keeps running until it is renamed.
 Saving and validating refuse a key the header or a step does not have, and a
 `done:` entry no step `owes`; a lane saved earlier still reads and runs.
+`pf workflows list` prints `format`, `custom_dir` and `lanes`, each with `name`,
+`source`, `dir`, `header` and `errors`: a broken lane has a null header and does not
+hide the others; without a station `lanes` is empty and `reason` says why. Its
+`params` are the lane's defaults; one ticket's values are `pf override <wi>`.
+`pf workflows show` prints `header`, `files` (the text of `LANE.md` and of each
+brief) and `pin` (source, name, version and content hash). `pf --json workflows
+validate` answers `{format, lanes, ok}`, each lane with its `errors`; any defect
+exits 1.
 Pass a directory such as `./notes` for an offline check that writes nothing;
 passing `<custom_dir>/_drafts/<wf_id>` checks that edit copy, reading the lane
 name from its `LANE.md` header. A brief under `_shared/…` is the copy's or
@@ -43,7 +51,3 @@ deletes custom lanes and runs analysis for a project.
 Copies are not claimable until saved. A claim already in progress keeps its
 pinned snapshot, and old pins recover exact content from the ticket's own
 snapshot, the host's content library or the registry archive.
-
-## Reach
-
-A management verb: a step or task agent is refused it (`DAEMON-403`).

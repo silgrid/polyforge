@@ -2,10 +2,14 @@
 
 For an explicitly requested native host operation, use `pf pause --host`
 with no id and no `--profile`. This is a host-account action, not a step
-or task action. It stops new admissions, not running work. With `pf --json
-pause --host`, exit 0 and `idle: false` mean the host is paused but still
-busy; wait and repeat. Native startup with an outstanding host operation
-starts paused, except for a readdress. The operator or host operation
+or task action. It stops new admissions in every Cell (submits and claims are
+refused `DAEMON-409`), not running work, and leaves work items' own pauses
+alone. `pf --json pause --host` answers `{"paused":true,"idle":…,"busyCells":[…]}`:
+exit 0 and `idle: false` mean the host is paused but still busy; wait and repeat
+(a work item whose pause has settled does not keep it busy). Native startup with
+an outstanding host operation starts paused, except for a readdress: queued
+claims and crash recovery wait, and ticket butlers are woken once the host
+resumes. The operator or host operation
 reopens admission with [`pf resume --host`](resume.md); there is no force
 flag. Do not infer host scope from a missing work item.
 
@@ -45,13 +49,11 @@ disk as the read-only scene a later resume continues from.
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-404` | This machine has no run of the work item; one it is still claiming (the repos are being cloned) has none yet | It is not running here — pause it on the machine that runs it. One still being claimed: pause it once `pf watch --host` lists it. |
-| `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was paused. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |
 | `DAEMON-500` `Run is busy` | A tool step (sync, publish or merge) runs, and it is not stopped half-way | Not paused. Run it again once that step has ended (`pf watch <id> --once`). |
 | `DAEMON-500` `Run is done` / `Run is fail` | The run has already ended | Nothing to pause. |
 | `DAEMON-409` `… only a held session claim pauses` | A work item this session works by hand: its claim is not confirmed yet, or its wrap has begun | Run `pf submit <id> --session` again for the first, `pf wrap <id>` again for the second. |
 | `DAEMON-409` `… AIHub no longer holds this session claim …` | A session claim that was ended elsewhere; this host dropped it | Nothing to pause; read the work item with `pf file show <id>`. |
 | `CORE-*` passthrough | AIHub refused the pause. A run has already stopped here all the same | Read the typed Core verdict — typically the session is no longer this daemon's; act per its detail. |
-| `dial unix …` | The station is not answering | Nothing is executing here — tell the owner to start the station (open the Polyforge app and connect to this host) (or check `--socket`). |
 
 For a run, an AIHub that cannot be reached is no error: it stops here, and the host
 tells AIHub again every few seconds until it answers.
