@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { NativePrepared, NativeProgress } from '../shared/native-remote.ts';
 import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
+import { connectionRecoveries, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
+import { hostReplaced } from './host-version.ts';
 import { prepareRefresh } from './refresh-check.ts';
 import './native-host-update-card.css';
 
@@ -154,16 +156,29 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
         if (current() && checkRef.current === token && reply.ok) setCandidate(reply.prepared ?? null);
       }, () => {}).finally(() => { if (checkRef.current === token) checkRef.current = null; });
     };
-    void bridge.update('poll').then(reply => {
-      if (!current()) return;
-      if (reply.ok && (active(reply.progress) || reply.progress?.interrupted)) applyProgress(reply.progress!, scope);
-      else check();
-    }, check);
+    const look = (back: boolean) => Promise.all([bridge.update('poll'), hostReplaced().catch(() => false)]).then(([reply, replaced]) => {
+      if (!current() || trackingRef.current) return;
+      if (reply.ok && (active(reply.progress) || reply.progress?.interrupted)) {
+        if (back) { terminalRef.current = false; autoStoppedRef.current = false; opIdRef.current = ''; setRefreshBlocked(undefined); }
+        applyProgress(reply.progress!, scope);
+      } else if (replaced) {
+        setProgress({ status: 'committed', events: [] });
+        void requestRefresh(scope);
+      } else check();
+    });
+    look(false).catch(check);
+    let recoveries = connectionRecoveries();
+    const unsubscribe = subscribeConnection(() => {
+      if (connectionRecoveries() === recoveries) return;
+      recoveries = connectionRecoveries();
+      look(true).catch(() => {});
+    });
     const timer = setInterval(check, 5 * 60_000);
     return () => {
       live = false;
       if (scopeRef.current === scope) scopeRef.current++;
       clearInterval(timer);
+      unsubscribe();
     };
   }, [bridge, hostKey]);
 

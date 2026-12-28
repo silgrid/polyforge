@@ -87,7 +87,10 @@ async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>
     return { ok: false, message: 'unexpected action' };
   });
   if (options.clock !== false) await page.clock.install();
+  // Unanswered when a test moves the clock, the read counts as a lost connection.
+  const version = page.waitForResponse('**/api/version');
   await page.goto(url);
+  await version;
   return { calls, queue };
 }
 const reloads = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { reloads: number } }).__fixture.reloads);

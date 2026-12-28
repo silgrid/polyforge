@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { registerRefreshParticipant } from './refresh-check.ts';
 import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { desktopOnlyText, usePhone } from '@polyforge/ui/kit/browser';
 import './lazy-styles.ts?of=./settings/nav.tsx';
@@ -69,6 +70,9 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsProps }) {
   const groups = visibleNav(props, phone);
   const projects = nav.useProjectList(Boolean(props.workstation?.connected) && !phone);
   const unsaved = useUnsavedStore();
+  const held = useRef(unsaved);
+  held.current = unsaved;
+  useEffect(() => registerRefreshParticipant({ id: '设置', dirty: () => Boolean(held.current.keys.length || held.current.texts.length) }), []);
   const [leaving, setLeaving] = useState<{ label: string; keys: readonly string[]; texts: readonly string[]; go: () => void }>();
   function leave(label: string, keys: readonly string[], go: () => void) {
     if (keys.length || unsaved.texts.length) setLeaving({ label, keys, texts: unsaved.texts, go });

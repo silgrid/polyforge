@@ -277,11 +277,11 @@ test('a default model given without options never shows a managed connection\'s 
       effortDescription: '可用档位由模型决定。' }] } });
   });
   await signIn(page, { origin });
+  await openSettings(page);
   for (const [next, shown] of values) {
     value = next;
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await openSettings(page);
     await goToSettings(page, 'Harness');
     await harnessTab(page, '默认值').click();
     const line = harnessSection(page, '默认值').locator('.pf-settings-default-readonly').filter({ hasText: '模型' });
@@ -1215,7 +1215,6 @@ test('主机默认回退链: a refused reorder says why under the moved row, a r
   await expect(rows.getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
   host(fast, gateway, old);
   await page.reload();
-  await openSettings(page);
   chain = await openChain(page);
   await expect(rows).toHaveCount(3);
   host(gateway, old);

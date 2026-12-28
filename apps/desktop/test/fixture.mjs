@@ -1001,7 +1001,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname === '/__fixture/drop' && method === 'POST') {
         eventFailures = input?.failures ?? 0;
         if (input?.missedText) rows.get(input.id).context.push(assistant(input.missedText));
-        for (const { page } of watchers(input?.id)) page.response.end();
+        for (const { response: open } of input?.id === undefined ? streams.values() : watchers(input.id).map(row => row.page)) open.end();
         return json(response, { ok: true });
       }
       if (pathname === '/__fixture/detach' && method === 'POST') {

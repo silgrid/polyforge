@@ -267,7 +267,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
     await expect(choice).toHaveAttribute('title', inUse('https://npm.example.test/repository/npm/'));
     await page.reload();
-    await openHarnessSettings(page);
+    await pickSettings(page, 'Harness', 'Pi');
     await expect(choice).toHaveValue('custom');
     await expect(choice.locator('option:checked')).toHaveText('自定义：npm.example.test');
     await expect(address).toHaveCount(0);

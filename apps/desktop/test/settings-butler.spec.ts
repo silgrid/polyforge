@@ -69,7 +69,6 @@ test('手册断网时打开，恢复后自己接着读；主机拒绝的照旧�
   await expect(book.getByRole('textbox', { name: '项目手册', exact: true })).toHaveValue(/清理台账前先确认/, { timeout: 20_000 });
 
   await page.reload();
-  await page.getByRole('button', { name: '设置', exact: true }).click();
   await page.route('**/api/butler/handbook?*', route => route.fulfill({ status: 403, json: { error: '没有权限读取手册。' } }));
   await openBook();
   await expect(book.getByRole('alert')).toHaveText('无法读取手册：没有权限读取手册。');

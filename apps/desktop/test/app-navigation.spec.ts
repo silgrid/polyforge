@@ -392,7 +392,6 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('style', /--pf-chat-font-size: 17px/);
   await expect.poll(bodySize).toBe('17px');
-  await openSettings();
   await expect(slider).toHaveValue('17');
   await expect(shown).toHaveText('17 px');
   await reset.click();

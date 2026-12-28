@@ -119,6 +119,5 @@ test('an engine refused by its configuration: the page opens, Settings says why 
 
 async function openSettingsAgain(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
 }

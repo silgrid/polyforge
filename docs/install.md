@@ -223,10 +223,10 @@ the registration does not stop pf from taking work for an existing mapping.
   channels, a release only the release channel. Click **更新** (update): the
   host downloads the package itself, checks its signature and SHA-256 and
   starts the upgrade; the page loses the host for a moment and refreshes
-  once it is done. If the update is interrupted (the server rebooted, say),
-  resume it from the desktop app's management window. The desktop app must
-  meet the new host's `minClient` before it opens that host again; the card
-  does not check this.
+  once it is done, and so does every other open page of this host. If the
+  update is interrupted (the server rebooted, say), resume it from the
+  desktop app's management window. The desktop app must meet the new host's
+  `minClient` before it opens that host again; the card does not check this.
 - **Upgrade from the desktop app:** in the management window, choose the
   newer host version offered
   from the signed channel (on a development client, the latest development
