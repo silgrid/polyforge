@@ -12,7 +12,8 @@ import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
-import { ExecRunner, TaskStore, claudeConfigDir, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
+import { claudeConfigDir } from '@polyforge/settings/service';
+import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
@@ -59,6 +60,7 @@ export interface StationWiring {
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   /** null: unavailable right now. */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
+  piExecutable(): string | undefined;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }

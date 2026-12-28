@@ -1,4 +1,4 @@
-// carries: packages/host/src/agy-install.ts packages/session/src/harnesses.ts
+// carries: packages/host/src/agy-install.ts packages/host/src/harnesses.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { lstat, mkdir, readFile, readdir, readlink, writeFile } from 'node:fs/promises';
@@ -7,8 +7,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
-import { createHarnesses } from '@polyforge/session/service';
-import { agyManagedLink, createAgyInstaller, type AgyInstaller } from '@polyforge/host/station';
+import { agyManagedLink, createAgyInstaller, createHarnesses, type AgyInstaller } from '@polyforge/host/station';
 import { failures, fakeFetch, manifestFor, packageBytes, scratch } from '../../../../test/fixtures/agy-package.ts';
 import { pathWithout } from '../../../../test/ts/path.mts';
 

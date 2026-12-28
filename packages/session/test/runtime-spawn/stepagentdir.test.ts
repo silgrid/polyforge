@@ -4,9 +4,10 @@ import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writ
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import {
-  StepAgentDirError, StepAgentDirName, claudeConfigDir, copyStepAgentFile,
+  StepAgentDirError, StepAgentDirName, copyStepAgentFile,
   nodeCompileCacheDir, operatorAgentDirDefault, refreshStepAgentDir, stepAgentDir, syncStepAgentDir,
 } from '../../src/runtime/spawn/stepagentdir.ts';
+import { claudeConfigDir } from '@polyforge/settings/service';
 
 const T = { timeout: 20_000 };
 const isNotExist = (err: unknown) => (err as NodeJS.ErrnoException).code === 'ENOENT';

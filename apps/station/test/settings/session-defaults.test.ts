@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { CatalogModel } from '@polyforge/contract';
-import { createClaudeAdapter, createHarnesses, createPiAdapter } from '@polyforge/session/service';
+import { createHarnesses } from '@polyforge/host/station';
+import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 

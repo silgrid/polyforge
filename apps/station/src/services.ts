@@ -11,7 +11,7 @@ import { bindEventSources } from './events.ts';
 
 export const owner = { kind: 'user' } as const;
 
-export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
+export function stationServices(options: SessionOptions & { piExecutable?(): string | undefined }, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const formalCells = new Map<string, FormalCell>();
   const hubs = new Map<string, Connected>();
   const cellFor = (profile: string): FormalCell | undefined => formalCells.get(profile) ?? hubs.get(profile);
@@ -246,6 +246,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     catalog: async (harness: Harness, cwd: string) => {
       try { return await options.adapters[harness]?.catalog?.(cwd) ?? null; } catch { return null; }
     },
+    piExecutable: () => options.piExecutable?.(),
     handbook: undefined as ReturnType<typeof butlerPf>['handbook'] | undefined };
 }
 export type StationServices = ReturnType<typeof stationServices>;

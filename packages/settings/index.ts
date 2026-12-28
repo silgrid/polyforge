@@ -1,3 +1,4 @@
+export * from './src/claude-config.ts';
 export * from './src/claude-subagent-settings.ts';
 export * from './src/client-state.ts';
 export * from './src/config.ts';

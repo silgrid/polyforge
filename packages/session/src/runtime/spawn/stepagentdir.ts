@@ -1,5 +1,4 @@
 import { mkdir, readFile, readdir, rm, stat, unlink, utimes } from 'node:fs/promises';
-import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { writeAsync, PfError, errorText } from '@polyforge/kernel';
 type Config = { harnessRoot?: string; operatorAgentDir?: string; operatorAgentDirExplicit?: boolean };
@@ -14,20 +13,6 @@ export type StepAgentConfig = Pick<Config, 'harnessRoot' | 'operatorAgentDir' | 
 /** Never inside a capsule. */
 export function stepAgentDir(cfg: Pick<Config, 'harnessRoot'>): string {
   return join(cfg.harnessRoot ?? '', StepAgentDirName);
-}
-
-/** HOME unset or empty: the account's home from the password database; "" when neither is known. */
-export function claudeConfigDir(): string {
-  let home = process.env.HOME ?? '';
-  if (home === '') {
-    try {
-      home = userInfo().homedir;
-    } catch {
-      return '';
-    }
-    if (home === '') return '';
-  }
-  return join(home, '.claude');
 }
 
 export function operatorAgentDirDefault(): string {

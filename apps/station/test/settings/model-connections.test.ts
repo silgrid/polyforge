@@ -1,4 +1,4 @@
-// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/session/src/harnesses.ts, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts
+// carries: packages/settings/src/model-connections.ts, apps/station/src/settings/settings-service.ts, apps/station/src/station.ts, packages/host/src/harnesses.ts, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { promisify } from 'node:util';
-import { createClaudeAdapter, createHarnesses, createPiAdapter, minimumHarnessVersions } from '@polyforge/session/service';
+import { createHarnesses, minimumHarnessVersions } from '@polyforge/host/station';
+import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/service';
 import { createModelConnections, readConfig, type ModelConnection } from '@polyforge/settings/service';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { PfError } from '@polyforge/kernel';

@@ -7,6 +7,7 @@ export {
 } from './src/agy-install.ts';
 export { createGitIdentity } from './src/git-identity.ts';
 export { startDailyCleaning } from './src/daily-cleaning.ts';
+export { createHarnesses, minimumHarnessVersions, savedRegistry } from './src/harnesses.ts';
 export { createHostHealth } from './src/host-health.ts';
 export { createHostUpdate, type HostUpdate } from './src/host-update.ts';
 export { hostMemoryIntervalMs, memoryLimitMiB, oomKillCount, selfCgroupPath, watchHostMemory, type HostMemoryFrame } from './src/host-memory.ts';
