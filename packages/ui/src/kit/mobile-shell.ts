@@ -361,7 +361,7 @@ export function installMobileShell(win: Window = window) {
     slideKeyboard(app, win, root);
     return;
   }
-  // The navigation bar under the page is one more bottom safe area (--pf-safe-bottom, style.css).
+  // The navigation bar under the page is one more bottom safe area (--pf-safe-bottom, tokens.css).
   if (typeof app?.onBottomInset === 'function') {
     app.onBottomInset(px => root.style.setProperty('--pf-app-inset-bottom', `${Number.isFinite(px) && px > 0 ? Math.round(px) : 0}px`));
   }

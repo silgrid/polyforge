@@ -1,12 +1,12 @@
-// The look comes from the tokens of the renderer's style.css and the launcher's own copy: no stylesheet writes a grey
-// line's width, a radius, a weight over 500 or a deep shadow itself.
+// The look comes from the renderer's tokens.css, the launcher's too: no stylesheet writes a grey line's width, a radius, a
+// weight over 500 or a deep shadow itself, and the launcher's writes no token the page has but the two it changes.
 import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
 
 const root = resolve(import.meta.dirname, '../../..');
-const tables = ['apps/desktop/src/renderer/style.css', 'apps/desktop/src/launcher/style.css'];
+const table = 'apps/desktop/src/renderer/tokens.css';
 const files = ['packages/ui/src/**/*.css', 'apps/desktop/src/**/*.css']
   .flatMap(pattern => globSync(pattern, { cwd: root })).filter(file => !file.includes('/fonts/')).sort();
 
@@ -40,7 +40,7 @@ const rules: Record<string, (found: Declaration) => boolean> = {
   'no weight is over 500 but a message’s prose': ({ file, selector, property, value }) => /^font(-weight)?$/.test(property)
     && /\bbold(er)?\b|\b(5[5-9]|[6-9]\d)\d\b/.test(value.replace(/var\(--[\w-]+/g, ''))
     && !(value === '600' && prose.get(file)?.includes(selector)),
-  'a shadow blurred over 10px is a token': ({ file, property, value }) => property === 'box-shadow' && !tables.includes(file)
+  'a shadow blurred over 10px is a token': ({ file, property, value }) => property === 'box-shadow' && file !== table
     && new RegExp(literal, 'i').test(value) && value.split(/,(?![^(]*\))/).some(shadow => {
       const [, , blur = 0] = [...shadow.replace(/\([^)]*\)/g, '').matchAll(/(?<![\w#-])-?[\d.]+(px)?(?![\w%])/g)].map(([size]) => parseFloat(size));
       return blur > 10;
@@ -65,4 +65,14 @@ test('the rules catch the old forms and nothing else', () => {
   assert.deepEqual(['a { border: 1px dashed var(--line) }', 'a { border: 1px solid var(--red) }', 'a { border-radius: 2px }',
     'a { border-radius: 50% }', 'a { border-radius: 999px }', '.session-markdown :is(strong, b) { font-weight: 600 }',
     'a { font: calc(12px * var(--x, 1))/1.55 serif }', 'a { box-shadow: 0 0 0 2px rgb(0 0 0 / .1) }'].map(catches), Array(8).fill(-1));
+});
+
+test('the launcher takes the page\'s tokens, writes only the two it changes, and uses none that is undefined', () => {
+  const file = 'apps/desktop/src/launcher/style.css', text = readFileSync(resolve(root, file), 'utf8');
+  assert.match(text, /^@import '\.\.\/renderer\/tokens\.css';$/m);
+  const defined = new Set(declarations(table, readFileSync(resolve(root, table), 'utf8')).map(({ property }) => property));
+  const own = declarations(file, text);
+  assert.deepEqual(own.filter(({ selector }) => selector === ':root').map(({ property }) => property), ['--pf-safe-bottom', '--pf-font-mono']);
+  const used = own.flatMap(({ value }) => [...value.matchAll(/var\((--[\w-]+)\)/g)].map(([, name]) => name!));
+  assert.deepEqual(used.filter(name => !defined.has(name)), []);
 });

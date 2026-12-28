@@ -57,7 +57,7 @@ async function mermaidPicture(code: string, dark: boolean, width: number | undef
   }
 }
 
-/** style.css's [data-theme='dark'] sets color-scheme. Undefined until it is known, and when not `wanted`. */
+/** tokens.css's [data-theme='dark'] sets color-scheme. Undefined until it is known, and when not `wanted`. */
 function useDarkScope(ref: RefObject<HTMLElement | null>, wanted: boolean) {
   const [dark, setDark] = useState<boolean>();
   useLayoutEffect(() => {

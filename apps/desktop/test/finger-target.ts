@@ -1,5 +1,5 @@
-// carries: apps/desktop/src/renderer/style.css, packages/ui/src/kit/desktop-surfaces.css
-// A phone's controls are painted smaller than a finger's target (style.css --phone-button, --phone-field) and take a tap
+// carries: apps/desktop/src/renderer/tokens.css, apps/desktop/src/renderer/style.css, packages/ui/src/kit/desktop-surfaces.css
+// A phone's controls are painted smaller than a finger's target (tokens.css --phone-button, --phone-field) and take a tap
 // over --phone-tap.
 import { expect } from '@playwright/test';
 import type { Locator } from '@playwright/test';
