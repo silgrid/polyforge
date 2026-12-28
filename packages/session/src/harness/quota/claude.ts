@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { object } from '@polyforge/contract';
 import type { QuotaMeter } from '@polyforge/contract';
+import { withClaudeSettings } from '../../claude-account.ts';
 import { quotaAnswer, windowReading } from './command.ts';
 import type { QuotaSource } from './index.ts';
 
 // No transcript, no hooks, no MCP servers and no tools of the user's.
 const args = ['-p', '/usage', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--safe-mode',
   '--strict-mcp-config', '--tools', ''];
+// With it on, as the user may have it for sessions, Claude Code does not ask for the limits and reports none.
+const asked = { env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } };
 const labels: Readonly<Record<string, string>> = { session: '5 小时', weekly_all: '每周', weekly_scoped: '每周' };
 
 function usageReport(stdout: string): Record<string, unknown> | undefined {
@@ -48,7 +51,7 @@ export const claudeQuota = (select: () => string | undefined, of: (account: stri
     if (credential === 'api-key' || credential === 'other') return undefined;
     const cwd = await mkdtemp(join(tmpdir(), 'pf-usage-'));
     const { env, args: login } = of(id);
-    try { return claudeMeters(await quotaAnswer(select(), [...login, ...args], { env, cwd, signal }), known); }
+    try { return claudeMeters(await quotaAnswer(select(), withClaudeSettings([...login, ...args], asked), { env, cwd, signal }), known); }
     finally { await rm(cwd, { recursive: true, force: true }); }
   },
 });
