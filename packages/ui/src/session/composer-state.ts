@@ -37,6 +37,8 @@ export function composeMessage(draft: string, attachments: readonly ComposerAtta
   return [draft.trimEnd(), ...extra].filter(part => part.trim()).join('\n\n');
 }
 
+export const appendedDraft = (draft: string, text: string) => draft.trim() ? `${draft}\n\n${text}` : text;
+
 export function toggleReference(composer: ComposerState, memory: Pick<MemoryReference, 'id' | 'title' | 'text'>): ComposerState {
   if (composer.references.some(item => item.id === memory.id)) return { ...composer, references: [] };
   const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replaceAll('\0', '�');

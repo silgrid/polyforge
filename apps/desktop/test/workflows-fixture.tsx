@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
+import { appendedDraft } from '@polyforge/ui/session/pane';
 import { WorkflowPage, type WorkflowSessionRequest } from '@polyforge/ui/workflow/page';
 import { pageLanes } from '../src/renderer/lanes.ts';
 import { prepareRefresh, registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
@@ -41,7 +42,7 @@ function Fixture() {
   const workspaces = useFixtureWorkspaces(!query.get('blocked'));
   function addToDraft(sessionId: string, text: string) {
     const current = drafts.current[sessionId] ?? '';
-    const draft = current.trim() ? `${current}\n\n${text}` : text;
+    const draft = appendedDraft(current, text);
     drafts.current = { ...drafts.current, [sessionId]: draft };
     composerUpdates.push({ sessionId, draft });
     setComposers(drafts.current);
