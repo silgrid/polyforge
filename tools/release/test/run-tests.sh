@@ -1308,8 +1308,8 @@ ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web�
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
-  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/desktop pf=/w/source/apps/pf station=/w/source/apps/station hostop=/w/source/apps/hostop site=/w/source/apps/site" \
-    "packages=/w/source/packages" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
+  for want in "inventory --registry $2/knobs.tsv --root /w/source android=/w/source/apps/android" \
+    "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
     "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
   [[ $1 != *installer* && $1 != *image-inspect* && $1 != *polyforge-base* && $1 != *start.mjs* ]] || { echo "还在查镜像、安装包或启动文件"; exit 1; }' _ "$KAD" "$LIB" "$AA"
@@ -2330,8 +2330,8 @@ ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c
 # "pid <suite> <its pid>" to TS_LOG and sleeps; the sleep's argument ends in .0<its pid>, to find it later. TS_FAIL names suites
 # whose node fails.
 TS=$T/station
-mkdir -p "$TS/tools" "$TS/apps/site/test" "$TS/bin"
-cp "$REPO/tools/test-station.sh" "$TS/tools/"
+mkdir -p "$TS/tools/release/lib" "$TS/apps/site/test" "$TS/bin"
+cp "$REPO/tools/test-station.sh" "$TS/tools/" && cp "$LIB/verify-items.sh" "$TS/tools/release/lib/"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TS/tools/netns-run.sh"
 printf '#!/usr/bin/env bash\nexec node segfetch\n' > "$TS/apps/site/test/segfetch.test.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/site/test/install-mac.test.sh"

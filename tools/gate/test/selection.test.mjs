@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gateDir, groupsTsv, tempDir } from './helpers.mjs';
@@ -8,17 +8,6 @@ import { requiredGroups } from '../result.mjs';
 
 const read = file => readFileSync(file, 'utf8');
 const unit = groupsTsv.split('\n').find(line => line.startsWith('item\tG8\tunit-packages\t')).split('\t');
-
-test('package selection includes every workspace with units and stays in loopback isolation', () => {
-  const hasUnits = path => readdirSync(path).includes('package.json') && JSON.parse(read(`${path}/package.json`)).scripts?.['test:unit'];
-  const packages = readdirSync('packages').map(name => `packages/${name}`).filter(hasUnits);
-  const selected = unit[5].split('bash tools/test-unit.sh ')[1].split(' ');
-  assert.deepEqual(selected.sort(), [...new Set([...packages, 'apps/pf'])].sort());
-  for (const path of selected) assert.ok(hasUnits(path), path);
-  assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
-  assert.match(groupsTsv, /^item\tQ\tarch-lint\tcmd\thost\tnode tools\/archlint\/archlint.mjs$/m);
-  assert.match(groupsTsv, /^item\tQ\tarch-test\t.*arch.test.mjs$/m);
-});
 
 function fixture(t) {
   const cwd = tempDir(t);
@@ -45,7 +34,7 @@ function fixture(t) {
 
 test('every gate runs the native host matrix', () => {
   assert.match(groupsTsv, /^group\tG5\tnever\talways$/m);
-  assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\tbash tools\/gate\/host-native$/m);
+  assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\t"\$GATE_NODE" .*--test apps\/hostop\/test\/\*\.test\.mjs$/m);
 });
 
 test('scenario replay is manual only: no gate round selects it, not even --release', t => {
@@ -68,6 +57,7 @@ test('scenario replay is manual only: no gate round selects it, not even --relea
 });
 
 test('only green units with matching transitive trees, shared inputs and toolchain are reused', t => {
+  assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
   const { cwd, put, commit, shell } = fixture(t);
   const out = tempDir(t), records = tempDir(t);
   const packages = ['base', 'a', 'b', 'c', 'd', 'ui', 'contract'];
@@ -88,8 +78,7 @@ test('only green units with matching transitive trees, shared inputs and toolcha
     copyFileSync(file, join(cwd, file));
   }
   put(`${contract}/package.json`, JSON.stringify({ name: 'contract', scripts: { 'test:unit': 'node --test test/reach.test.ts' } }));
-  const table = () => put('tools/gate/groups.tsv', groupsTsv.replace(unit[5].split('bash tools/test-unit.sh ')[1], packages.map(n => `packages/${n}`).join(' ')));
-  table();
+  put('tools/gate/groups.tsv', groupsTsv);
   commit();
   execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd });
   put('.gitignore', 'node_modules/\n');
@@ -102,7 +91,7 @@ test('only green units with matching transitive trees, shared inputs and toolcha
     shell(`gate_isolate() { shift; "$@"; }
       : > "$GATE_OUT/groups"
       echo tools > "$GATE_OUT/tools"
-      gate_run_item G8 unit-packages items netns "$(cut -f6 "$GATE_TABLE" | grep 'bash tools/test-unit.sh ')"
+      gate_run_item G8 unit-packages items netns "$(cut -f6 "$GATE_TABLE" | grep 'bash tools/test-unit.sh$')"
       gate_merge_results
       gate_record_write "$REC" "$GATE_OUT/tools" "$GATE_OUT/codes.tsv" "$GATE_OUT/groups" "$GATE_OUT" 0`,
     { GATE_TABLE: join(cwd, 'tools/gate/groups.tsv'), GATE_OUT: dir, GATE_RECORDS: records, REC: record,

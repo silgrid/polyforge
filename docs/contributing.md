@@ -304,14 +304,15 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     behind a build tag is listed as not run.
   - The first `scoped_command=` installs the root's npm dependencies when
     the checkout has none: the checks after it import them.
-  - The rule checks, each a `scoped_command=` with the paths that can turn
-    it red: every item of the local gate's quick group (`Q` in
-    `tools/gate/groups.tsv`), the format of the butler handbooks and the
-    lanes, and the release kit's cases that only read files
-    (`tools/release/test/repo-checks.sh`: the check inputs, the
+  - The rule checks, each selected by the paths that can turn it red:
+    `tools/gate/quick.sh` runs the items of the local gate's quick group
+    (`Q` in `tools/gate/groups.tsv`) that a change reaches by the table's
+    `paths` rows, and a `scoped_command=` each the format of the butler
+    handbooks and the lanes, and the release kit's cases that only read
+    files (`tools/release/test/repo-checks.sh`: the check inputs, the
     `release_check=` lines, the generated release order). They belong to
-    the scoped tier, not the fast one. A new `Q` item gets its line here:
-    `TestLightTierDeclaresEveryQuickGateItem` is red without it.
+    the scoped tier, not the fast one. A new `Q` item needs its `paths`
+    row: the gate and `quick.sh` refuse a table without it.
   - `scoped_command=apps/*,packages/*,tsconfig*.json|npm run typecheck`
     type-checks every workspace when an app, a package or a root tsconfig
     changes: a changed shared type is red in the package that uses it, not
@@ -322,8 +323,8 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     binds them to `.polyforge/capabilities.json` capabilities; a host lacking
     one gets the check in the plan's `deferred` instead of `commands`.
   - The local gate's `G0.fragments-composed` (`tools/gate/groups.tsv`) runs
-    the tests that read the upgrade notes (`internal/contracttest`,
-    `internal/docfrag`, `TestDocsQuoteTheWindowSQL` and the pins in `./test`)
+    the tests that read the upgrade notes
+    (`TestDocsQuoteTheWindowSQL` and the pins in `./test`)
     once more on HEAD with its fragments assembled (`tools/fragments composed`,
     the section above), so a test that reads a fragment's path, or an order
     only the assembled file has, is red before the release. A test elsewhere

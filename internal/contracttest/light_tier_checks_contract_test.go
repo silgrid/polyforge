@@ -1,4 +1,4 @@
-// carries: .polyforge/verify-scope.conf, tools/gate/groups.tsv
+// carries: .polyforge/verify-scope.conf, tools/gate/groups.tsv, tools/gate/quick.sh, tools/gate/lib/groups.sh
 
 package test
 
@@ -8,6 +8,7 @@ package test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -38,7 +39,20 @@ func scopedCommands(t *testing.T, root string) func(path string) []string {
 }
 
 func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
-	selected := scopedCommands(t, v1Root(t))
+	root := v1Root(t)
+	scoped := scopedCommands(t, root)
+	// The conf's lines, the one that runs the gate's quick group resolved to the group's commands.
+	selected := func(path string) []string {
+		out := scoped(path)
+		if slices.Contains(out, `bash tools/gate/quick.sh "$PF_CHANGE_BASE"`) {
+			quick, err := exec.Command("bash", filepath.Join(root, "tools", "gate", "quick.sh"), "--list", path).Output()
+			if err != nil {
+				t.Fatalf("quick.sh --list %s: %v", path, err)
+			}
+			out = append(out, strings.Split(string(quick), "\n")...)
+		}
+		return out
+	}
 	rules := map[string]string{
 		"arch-lint":    "node tools/archlint/archlint.mjs",
 		"knob-audit":   "knob-audit.py inventory",
@@ -65,37 +79,15 @@ func TestLightTierRunsTheRuleChecksAPathReaches(t *testing.T) {
 		"LICENSE":                             nil,
 	} {
 		var got []string
+		commands := selected(path)
 		for name, part := range rules {
-			if slices.ContainsFunc(selected(path), func(cmd string) bool { return strings.Contains(cmd, part) }) {
+			if slices.ContainsFunc(commands, func(cmd string) bool { return strings.Contains(cmd, part) }) {
 				got = append(got, name)
 			}
 		}
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
 			t.Errorf("a change to %s selects the rule checks %q, want %q", path, got, want)
-		}
-	}
-}
-
-func TestLightTierDeclaresEveryQuickGateItem(t *testing.T) {
-	root := v1Root(t)
-	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "verify-scope.conf"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	conf := string(raw)
-	for name, cmd := range gateItems(t, root) {
-		if !strings.HasPrefix(name, "Q.") {
-			continue
-		}
-		cmd = strings.ReplaceAll(cmd, "$GATE_BASE", "$PF_CHANGE_BASE")
-		declared := false
-		for _, line := range strings.Split(conf, "\n") {
-			_, own, _ := strings.Cut(line, "|")
-			declared = declared || strings.HasPrefix(line, "scoped_command=") && own == cmd
-		}
-		if !declared {
-			t.Errorf("%s has no scoped_command= line of its command, so only the gate finds it red: %s", name, cmd)
 		}
 	}
 }

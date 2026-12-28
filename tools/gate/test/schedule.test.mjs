@@ -371,6 +371,8 @@ test('a killed lane runner records every missing selected item as failed while o
     ['group', 'Q', 'never', 'always'],
     ['item', 'Q', 'one', 'cmd', 'host', 'sleep 0.2; kill -9 "$(cat "$GATE_OUT/q.pid")"; sleep 0.1'],
     ['item', 'Q', 'two', 'cmd', 'host', 'true'],
+    ['paths', 'Q.one', '*'],
+    ['paths', 'Q.two', '*'],
     ['group', 'R', 'never', 'always'],
     ['item', 'R', 'one', 'cmd', 'host', 'sleep 0.4; printf "r\\n" >> "$GATE_OUT/events"'],
     ['queue', 'before', 'Q'],

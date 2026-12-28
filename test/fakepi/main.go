@@ -222,12 +222,11 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	drv.journal("prompt", map[string]any{
 		"spawn_n": drv.spawnN,
 		// 1 is the dispatch's initial prompt, a later one a message into the resident session.
-		"n_in_session":              drv.promptsSeen,
-		"ended_without_result_hint": strings.Contains(message, "ended without `pf step handoff`"),
-		"prompt_has_reference":      strings.Contains(message, "Previous attempt (read-only reference)"),
-		"prompt_bytes":              len(message),
-		"prompt_sha256":             promptDigest(message),
-		"prompt_headings":           promptHeadings(message),
+		"n_in_session":         drv.promptsSeen,
+		"prompt_has_reference": strings.Contains(message, "Previous attempt (read-only reference)"),
+		"prompt_bytes":         len(message),
+		"prompt_sha256":        promptDigest(message),
+		"prompt_headings":      promptHeadings(message),
 	})
 	drv.appendTranscript(map[string]any{"t": "user", "at": nowStamp(), "n_in_session": drv.promptsSeen, "text": message})
 	// A silent dispatch emits no record at all, this one included.

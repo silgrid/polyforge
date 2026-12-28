@@ -10,10 +10,7 @@ import (
 	"testing"
 )
 
-const (
-	w121InternalRepo = "silgrid/polyforge"
-	w121PublicRepo   = "silgrid/polyforge"
-)
+const w121DefaultRepo = "silgrid/polyforge"
 
 func w121RunWithoutGHRepo(t *testing.T, w *relWorld, extra []string, args ...string) (string, error) {
 	t.Helper()
@@ -37,30 +34,29 @@ func w121RunWithoutGHRepo(t *testing.T, w *relWorld, extra []string, args ...str
 	return string(out), err
 }
 
-// Without RELEASE_GH_REPO both modes use the default repository.
-func TestReleaseGHRepoFailLoud(t *testing.T) {
+func TestReleaseUsesTheDefaultRepoWithoutGHRepo(t *testing.T) {
 	repos := func(w *relWorld) []string {
 		b, _ := os.ReadFile(filepath.Join(w.fakeRel, "repos.log"))
 		return strings.Fields(string(b))
 	}
-	t.Run("release mode uses the internal repo when unset", func(t *testing.T) {
+	t.Run("release mode uses the default repo when unset", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		out, err := w121RunWithoutGHRepo(t, w, nil) // the helper pins HEAD itself
 		if err != nil {
-			t.Fatalf("release with RELEASE_GH_REPO unset must use the internal default: %v\n%s", err, out)
+			t.Fatalf("release with RELEASE_GH_REPO unset must use the default: %v\n%s", err, out)
 		}
 		got := repos(w)
 		if len(got) == 0 {
 			t.Fatalf("no gh call recorded a repository:\n%s", out)
 		}
 		for _, r := range got {
-			if r != w121InternalRepo {
-				t.Fatalf("a gh call targeted %q, want only %s (never %s): %v", r, w121InternalRepo, w121PublicRepo, got)
+			if r != w121DefaultRepo {
+				t.Fatalf("a gh call targeted %q, want only %s: %v", r, w121DefaultRepo, got)
 			}
 		}
 	})
 
-	t.Run("verify mode uses the internal repo when unset", func(t *testing.T) {
+	t.Run("verify mode uses the default repo when unset", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		if out, err := w.runPinned(nil); err != nil {
 			t.Fatalf("release: %v\n%s", err, out)
@@ -68,11 +64,11 @@ func TestReleaseGHRepoFailLoud(t *testing.T) {
 		_ = os.Remove(filepath.Join(w.fakeRel, "repos.log"))
 		out, err := w121RunWithoutGHRepo(t, w, nil, "--verify", "v1.2.1")
 		if err != nil {
-			t.Fatalf("--verify with RELEASE_GH_REPO unset must audit the internal repo: %v\n%s", err, out)
+			t.Fatalf("--verify with RELEASE_GH_REPO unset must audit the default repo: %v\n%s", err, out)
 		}
 		for _, r := range repos(w) {
-			if r != w121InternalRepo {
-				t.Fatalf("--verify targeted %q, want only %s: %v", r, w121InternalRepo, repos(w))
+			if r != w121DefaultRepo {
+				t.Fatalf("--verify targeted %q, want only %s: %v", r, w121DefaultRepo, repos(w))
 			}
 		}
 	})
