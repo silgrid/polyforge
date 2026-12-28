@@ -71,8 +71,7 @@ AIHub all the same, without waiting for a check.
 
 **One close.** The human path is this verb; the workflow's own end is its ticket
 butler's `--done`. The operations on one work item run one after another on the
-daemon, so it is closed once: wrapping one this host has already closed
-succeeds and closes nothing again.
+daemon, so it is closed once.
 
 ## Triggers
 
