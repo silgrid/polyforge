@@ -33,7 +33,7 @@ var pf89Declared = map[string][]string{
 	"client-work":     {"packages/ui/src/workitem", "packages/ui/src/execution", "packages/ui/src/workflow", "packages/ui/src/memory"},
 	"client-session":  {"packages/ui/src/session", "packages/ui/src/messaging", "packages/ui/src/files"},
 	"client-settings": {"packages/ui/src/settings", "packages/ui/src/host", "packages/ui/src/hub", "packages/ui/src/workspace", "apps/desktop/src/renderer/settings"},
-	"client-kit":      {"packages/ui/src/kit"},
+	"client-kit":      {"packages/ui/src/kit", "packages/ui/src/models"},
 	"client-shell":    {"apps/desktop", "packages/ui"},
 	"android":         {"apps/android"},
 	"go":              {"cmd", "internal"},
