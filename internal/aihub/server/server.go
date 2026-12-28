@@ -1161,6 +1161,11 @@ func (s *Server) hHeartbeat(w http.ResponseWriter, r *http.Request, idn *identit
 	if req.Live != nil {
 		s.live.put(req.MachineID, res.OperatorID, liveAsOf, *req.Live, s.machinesStaleAfter())
 	}
+	if req.Questions != nil {
+		if err := s.noteSlackQuestions(req.MachineID, res.OperatorID, req.Questions); err != nil {
+			return err
+		}
+	}
 	res.TelemetryVersion = api.TelemetryVersion
 	return reply(w, http.StatusOK, res)
 }

@@ -16,15 +16,15 @@ func (m *SlackManager) People() ([]SlackPerson, error) { return m.people(`ORDER 
 
 // Person is who bound the Slack account slackID, nil for nobody.
 func (m *SlackManager) Person(slackID string) (*SlackPerson, error) {
-	return one(m.people(`WHERE slack_id=?1`, slackID))
+	return first(m.people(`WHERE slack_id=?1`, slackID))
 }
 
 // User is the account userID bound, nil for none.
 func (m *SlackManager) User(userID string) (*SlackPerson, error) {
-	return one(m.people(`WHERE user_id=?1`, userID))
+	return first(m.people(`WHERE user_id=?1`, userID))
 }
 
-func one(list []SlackPerson, err error) (*SlackPerson, error) {
+func first[T any](list []T, err error) (*T, error) {
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
@@ -83,9 +83,10 @@ func (m *SlackManager) SetDM(p SlackPerson, dm string) error {
 	return err
 }
 
-// ForgetDMs drops every private chat, which belongs to one app; the next round greets everybody in a new one.
+// ForgetDMs drops every private chat, which belongs to one app; the next round greets everybody in a new one and asks
+// there what still waits.
 func (m *SlackManager) ForgetDMs() error {
-	_, err := m.db.Exec(`UPDATE slack_users SET dm=''`)
+	_, err := m.db.Exec(`UPDATE slack_questions SET ts=''; UPDATE slack_users SET dm=''`)
 	return err
 }
 

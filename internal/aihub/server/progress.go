@@ -61,7 +61,7 @@ func (s *Server) relayQuery(w http.ResponseWriter, r *http.Request, idn *identit
 	if err := s.relay.admit(time.Now(), idn.UserID, holder.MachineID); err != nil {
 		return err
 	}
-	body, err := s.enqueueQuery(holder.MachineID, kind, view.ID, req.ArtifactPath)
+	body, err := s.enqueueQuery(&pendingQuery{Holder: holder.MachineID, Kind: kind, WorkItem: view.ID, ArtifactPath: req.ArtifactPath})
 	if err != nil {
 		return err
 	}
