@@ -6,10 +6,12 @@ package core
 // ever carries the secret or its hash; the fingerprint is the public handle.
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -193,7 +195,7 @@ func (m *SessionManager) Claim(wiID string, req api.SessionClaimRequest, callerI
 		return nil, Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
 	}
 	// Whose host was to claim it is moot now.
-	if err := dropAttrTx(tx, wiID, api.ClaimForKey); err != nil {
+	if err := dropAttrsTx(tx, wiID, api.ClaimForKey); err != nil {
 		return nil, err
 	}
 	// The first-claim check must precede the session_claimed event.
@@ -511,7 +513,7 @@ func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g 
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Fail(api.ErrCoreConflict, "RACE_LOST", "state changed concurrently")
 	}
-	if err := clearHeldAttrsTx(tx, wiID, true); err != nil {
+	if err := dropAttrsTx(tx, wiID, api.CurrentStepKey, parkedSealKey); err != nil {
 		return err
 	}
 	payload := map[string]any{
@@ -603,41 +605,39 @@ func loadAttrsTx(tx txExecer, wiID string) (map[string]any, error) {
 	return attrs, nil
 }
 
-// setParkedSealTx records the seal when head is set, else clears it if clear.
-func setParkedSealTx(tx txExecer, wiID, head, machine string, clear bool) error {
-	if head == "" && !clear {
-		return nil
-	}
+// updateAttrsTx lets change edit a work item's attrs and stores them, unless
+// nothing changed. No other column moves, updated_at included.
+func updateAttrsTx(tx txExecer, wiID string, change func(attrs map[string]any) error) error {
 	attrs, err := loadAttrsTx(tx, wiID)
 	if err != nil {
 		return err
 	}
-	if _, had := attrs[parkedSealKey]; !had && head == "" {
-		return nil
-	}
-	if head != "" {
-		attrs[parkedSealKey] = map[string]any{"head": head, "machine": machine}
-	} else {
-		delete(attrs, parkedSealKey)
-	}
-	blob, err := json.Marshal(attrs)
+	before, err := json.Marshal(attrs)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), wiID)
+	if err := change(attrs); err != nil {
+		return err
+	}
+	after, err := json.Marshal(attrs)
+	if err != nil || bytes.Equal(before, after) {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(after), wiID)
 	return err
 }
 
-// mergeAttrsTx merges set into the work item's attrs key by key; a nil value
-// deletes the key.
-func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
-	attrs, err := loadAttrsTx(tx, wiID)
-	if err != nil {
-		return err
-	}
-	if err := checkKnownRedWaiver(set, attrs); err != nil {
-		return err
-	}
+func dropAttrsTx(tx txExecer, wiID string, keys ...string) error {
+	return updateAttrsTx(tx, wiID, func(attrs map[string]any) error {
+		for _, k := range keys {
+			delete(attrs, k)
+		}
+		return nil
+	})
+}
+
+// mergeAttrs merges set into attrs key by key; a nil value deletes the key.
+func mergeAttrs(attrs, set map[string]any) {
 	for k, v := range set {
 		if v == nil {
 			delete(attrs, k)
@@ -648,12 +648,6 @@ func mergeAttrsTx(tx txExecer, wiID string, set map[string]any) error {
 		}
 		attrs[k] = v
 	}
-	blob, err := json.Marshal(attrs)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), wiID)
-	return err
 }
 
 func parkedSealTx(tx txExecer, wiID string) (head, machine string) {
@@ -749,27 +743,28 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		}
 		return tx.Commit()
 	}
-	// A parked verdict without a head (an abandoned claim) keeps the standing
-	// seal; any other verdict clears it.
-	if err := setParkedSealTx(tx, wiID, req.HeadSHA, row.Machine.String, req.Status != api.StatusParked); err != nil {
-		return err
-	}
-	if err := clearHeldAttrsTx(tx, wiID, false); err != nil {
+	if err := updateAttrsTx(tx, wiID, func(attrs map[string]any) error {
+		if err := checkKnownRedWaiver(req.Attrs, attrs); err != nil {
+			return err
+		}
+		delete(attrs, api.CurrentStepKey)
+		// A parked verdict without a head (an abandoned claim) keeps the standing
+		// seal; any other verdict clears it.
+		if req.HeadSHA != "" {
+			attrs[parkedSealKey] = map[string]any{"head": req.HeadSHA, "machine": row.Machine.String}
+		} else if req.Status != api.StatusParked {
+			delete(attrs, parkedSealKey)
+		}
+		mergeAttrs(attrs, req.Attrs)
+		return nil
+	}); err != nil {
 		return err
 	}
 	if req.HeadSHA != "" && req.Status == api.StatusParked {
 		payload["head_sha"] = req.HeadSHA
 	}
 	if len(req.Attrs) > 0 {
-		if err := mergeAttrsTx(tx, wiID, req.Attrs); err != nil {
-			return err
-		}
-		keys := make([]string, 0, len(req.Attrs))
-		for k := range req.Attrs {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		payload["attrs"] = keys
+		payload["attrs"] = slices.Sorted(maps.Keys(req.Attrs))
 	}
 	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_ended", payload); err != nil {
 		return err
@@ -780,47 +775,6 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 		}
 	}
 	return tx.Commit()
-}
-
-func dropAttrTx(tx txExecer, wiID, key string) error {
-	attrs, err := loadAttrsTx(tx, wiID)
-	if err != nil {
-		return err
-	}
-	if _, had := attrs[key]; !had {
-		return nil
-	}
-	delete(attrs, key)
-	blob, err := json.Marshal(attrs)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), wiID)
-	return err
-}
-
-// clearHeldAttrsTx drops the attrs a session's end leaves stale: the current
-// step always, the parked seal too when seal is set.
-func clearHeldAttrsTx(tx txExecer, wiID string, seal bool) error {
-	attrs, err := loadAttrsTx(tx, wiID)
-	if err != nil {
-		return err
-	}
-	_, hadStep := attrs[api.CurrentStepKey]
-	_, hadSeal := attrs[parkedSealKey]
-	if !hadStep && !(seal && hadSeal) {
-		return nil
-	}
-	delete(attrs, api.CurrentStepKey)
-	if seal {
-		delete(attrs, parkedSealKey)
-	}
-	blob, err := json.Marshal(attrs)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), wiID)
-	return err
 }
 
 // Pause KEEPS the session, so a same-machine restart attaches back.
@@ -861,7 +815,7 @@ func (m *SessionManager) Pause(wiID, sessionID string, cleanPause bool, note, ca
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Fail(api.ErrCoreForbidden, "STALE_SESSION", "the session changed concurrently")
 	}
-	if err := setParkedSealTx(tx, wiID, "", "", true); err != nil {
+	if err := dropAttrsTx(tx, wiID, parkedSealKey); err != nil {
 		return err
 	}
 	payload := map[string]any{

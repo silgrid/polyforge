@@ -112,7 +112,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   // The Mac app's hosts; a browser has none and signs in with the host password.
   const hosts = useClientWorkstations();
-  // None in a browser, a Mac app or an older phone app, which switches hosts in its own host list only.
+  // None in a browser or the Mac app.
   const [appHosts] = useState(() => phoneShell() ? phoneHosts() : undefined);
   // The one list the page reads names from: this host's in the top bar, over the composer and in 设置.
   const [appHostList, setAppHostList] = useState<AppHost[]>();
@@ -510,7 +510,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     .map(([path, rows]) => ({ path, rows, workspace: registered.find(item => item.path === path) }));
   const groupKeys = [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
     ...[...deletedRows.keys()].map(deletedKey)];
-  const openGroup = expandedGroup !== undefined ? expandedGroup
+  // A group the list lacks (a new session's directory, once the workspaces are read) opens the current session's too.
+  const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
     : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);

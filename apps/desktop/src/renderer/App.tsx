@@ -40,7 +40,6 @@ import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
-import { phoneShell } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from '@polyforge/ui/kit/components';
 import './app-shell.css';
@@ -262,11 +261,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
         aria-controls="session-navigation" onClick={() => { navFromBack.current = false; setMobileNav(!mobileNav); }}><Icon name="menu" />
         {updateMark && !mobileNav && <HostUpdateDot mark={updateMark} />}</button>
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. */}
-      {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
+      <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts} phoneList={appHostList} onPhoneRead={readAppHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
-        onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />}
+        onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />
       {/* No breadcrumb: every page is top-level, and its own title and the rail's current entry name it. */}
       <div className="shell-top-tools" role="group" aria-label="工作区工具">
         {(phone ? phoneTools : deskTools).map(which =>
@@ -488,20 +487,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
     })()}
     {erasingSession && connection && <ConfirmActionDialog action={erasure} title="删除会话？" confirmLabel="删除" onConfirm={eraseSession}
       body={<>
-        <p>删除会话「{erasingSession.title}」？</p>
-        <p>将从主机删除它的全部消息记录，以及 {erasingSession.harness === 'claude'
-          ? 'Claude Code 自己的会话文件（~/.claude/projects 下的会话 JSONL，之后不能再用 claude --resume 打开）'
-          : erasingSession.harness === 'pi' ? 'Pi 自己的会话文件（会话 JSONL）' : 'Harness 自己的会话文件'}，删除后无法恢复。工作目录里的文件不受影响。</p>
-        {erasingRunning && <p>会话正在运行：确认后会先停止它（本轮未完成的回复、待答的提问和后台任务都会中止），再删除。</p>}
-        {!erasingRunning && !placed(erasingSession).deletedWorkspace && <p>只想从列表里收起，可以改用「归档」。</p>}
+        <p className="session-delete-name" title={erasingSession.title}>{erasingSession.title}</p>
+        <p>消息记录会永久删除，包括 {harnessLabel(erasingSession.harness)} 自己保存的那份。工作目录的文件不受影响。</p>
+        {erasingRunning ? <p>会话正在运行，会先停止再删除。</p>
+          : !placed(erasingSession).deletedWorkspace && <p>只想收起，可以用「归档」。</p>}
         {keptWorktrees.length > 0 && <>
-          <p>它的子代理保留了 {keptWorktrees.length} 个工作树（分支 · 路径）：</p>
+          <p>它的子代理留下了 {keptWorktrees.length} 个工作树：</p>
           <ul className="session-delete-worktrees" aria-label="保留的子代理工作树">
             {keptWorktrees.map(row => <li key={row.agentId}><code>{row.branch}</code><small>{row.path}</small></li>)}
           </ul>
           <label className="session-delete-worktrees-choice"><input type="checkbox" checked={removeWorktrees} disabled={erasing}
             onChange={event => setRemoveWorktrees(event.target.checked)} />同时移除这 {keptWorktrees.length} 个子代理工作树</label>
-          <p>勾选后其中未提交的改动会一并删除，分支上有提交时保留分支。不勾选时它们留在主机上，之后只能在终端里用 git worktree remove 移除。</p>
+          <p>移除时，没提交的改动一起删，有提交的分支留着。</p>
         </>}
       </>} />}
     {archiving.subject && connection && <ConfirmActionDialog action={archiving} title="归档会话？" confirmLabel="归档" danger={false}

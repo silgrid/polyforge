@@ -37,14 +37,16 @@ function argFields(value: unknown, spec: ArgSpec, prefix: string): Record<string
   for (const [key, v] of Object.entries(value)) {
     const shape = Object.hasOwn(spec, key) ? spec[key]! : undefined;
     if (shape === undefined) throw refusal(`${prefix}unknown field ${diagnosticString(key)}`);
-    if (v === null) {
+    if (shape === 'raw') {
+      out[key] = new GoRawJSON(JSON.stringify(v));
+    } else if (v === null) {
       if (shape !== 'string' && shape !== 'int' && shape !== 'bool') out[key] = null;
     } else if (typeof shape === 'object') {
       if (!Array.isArray(v)) throw refusal(`${prefix}"${key}" must be a list`);
       out[key] = v.map(e => argFields(e, shape.list, prefix));
     } else {
       if (!fits(shape, v)) throw refusal(`${prefix}"${key}" must be ${words[shape]}`);
-      out[key] = shape === 'raw' ? new GoRawJSON(JSON.stringify(v)) : v;
+      out[key] = v;
     }
   }
   return out;

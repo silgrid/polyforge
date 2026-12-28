@@ -53,7 +53,7 @@ for platform in "${PLATFORMS[@]}"; do
   cmp "$x/hostop/hostop.mjs" "$W/bundle/hostop.mjs" || die "$platform hostop/hostop.mjs 不是本次构建的"
   n_flow=$(same_tree "$x/workflows" "$art/workflows") || die "$platform workflows/ 与 pf 制品不同"
   [[ $n_flow == "$(cd "$art/workflows" && find . -type f | wc -l)" ]] || die "$platform workflows/ 的文件数与 pf 制品不同"
-  for skill in polyforge output-format lane-authoring ticket-talk polyforge-feedback project-onboarding; do
+  for skill in "${SKILLS[@]}"; do
     same_tree "$x/station/skills/$skill" "$art/skills/$skill" > /dev/null || die "$platform station/skills/$skill 与 pf 制品不同"
   done
   n_web=$(same_tree "$x/web" "$W/web") || die "$platform web/ 与 W/web 不同"

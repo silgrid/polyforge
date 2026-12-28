@@ -22,9 +22,10 @@ export const AGENT_FILES_MAX = 100;
 export const DESCRIPTION_MAX_CHARS = 1024;
 export const PROMPT_MAX_BYTES = 32 * 1024;
 
-const namePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const namePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const piModelPattern = /^[^\s\0-][^\s\0]{0,255}$/;
-const claudeModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
+/** A Claude model alias or ID as `--model` takes it; nothing that could read as an option or carry whitespace. */
+export const claudeModelPattern = /^[A-Za-z0-9][A-Za-z0-9._:@/[\]-]{0,199}$/;
 const claudeToolPattern = /^(?:[A-Za-z][A-Za-z0-9_]{0,63}|mcp__[A-Za-z0-9_-]{1,64}(?:__[A-Za-z0-9_-]{1,64})?)$/;
 const keyPattern = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 

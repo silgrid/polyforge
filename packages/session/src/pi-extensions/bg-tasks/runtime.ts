@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, re
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import {
-  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, wakeSession,
+  appendEntrySafe, isPathSegment, pathUnder, polyforgeDataRoot, sameProcess, sessionIdOf, wakeSession, wholeCharacters,
 } from '../common.ts';
 import type { PiApi, PiContext, WakeTarget } from '../common.ts';
 import { spawnBgSupervisedTask } from './supervisor.ts';
@@ -54,21 +54,6 @@ interface InternalTask {
 
 const TERMINAL: ReadonlySet<BgTaskStatus> = new Set(['succeeded', 'failed', 'stopped', 'interrupted']);
 
-function isTaskInfo(value: unknown): value is BgTaskInfo {
-  if (typeof value !== 'object' || value === null) return false;
-  const info = value as Partial<BgTaskInfo>;
-  return isPathSegment(info.id) && isPathSegment(info.sessionId) && typeof info.toolCallId === 'string'
-    && typeof info.command === 'string' && typeof info.cwd === 'string'
-    && typeof info.status === 'string' && typeof info.startedAt === 'number'
-    && (info.endedAt === null || typeof info.endedAt === 'number')
-    && (info.exitCode === null || typeof info.exitCode === 'number')
-    && (info.signal === null || typeof info.signal === 'string')
-    && (info.reason === null || info.reason === 'log-limit' || info.reason === 'stopped')
-    && (info.bytesWritten === null || typeof info.bytesWritten === 'number')
-    && typeof info.logPath === 'string' && typeof info.notified === 'boolean'
-    && typeof info.wrapperPid === 'number' && (info.wrapperStart === null || typeof info.wrapperStart === 'number');
-}
-
 export function createBgTasks(options: BgTasksOptions): BgTasks {
   const { pi } = options;
   const tasksDir = join(options.root ?? polyforgeDataRoot(), 'bg-tasks');
@@ -93,16 +78,14 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
 
   function readRecord(sessionId: string, taskId: string): BgTaskInfo | null {
     if (!isPathSegment(taskId)) return null;
-    let info: unknown;
+    let info: BgTaskInfo;
     try {
       info = JSON.parse(readFileSync(taskJson(sessionId, taskId), 'utf8'));
     } catch {
       return null;
     }
     // The record must name this session and the log beside it.
-    if (!isTaskInfo(info) || info.sessionId !== sessionId || info.id !== taskId ||
-        info.logPath !== join(taskDir(sessionId, taskId), 'log')) return null;
-    return info;
+    return info?.sessionId === sessionId && info.id === taskId && info.logPath === join(taskDir(sessionId, taskId), 'log') ? info : null;
   }
 
   function entry(info: BgTaskInfo): void {
@@ -216,30 +199,15 @@ export function createBgTasks(options: BgTasksOptions): BgTasks {
       }
       const budget = typeof maxBytes === 'number' && Number.isFinite(maxBytes) && maxBytes > 0
         ? Math.min(Math.floor(maxBytes), BG_OUTPUT_MAX_BYTES) : BG_OUTPUT_MAX_BYTES;
-      let startByte = Math.max(0, totalBytes - budget);
-      let text = '';
-      if (startByte < totalBytes) {
+      const start = Math.max(0, totalBytes - budget);
+      const buffer = Buffer.alloc(totalBytes - start);
+      let read = 0;
+      if (buffer.length) {
         const fd = openSync(task.info.logPath, 'r');
-        try {
-          const buffer = Buffer.alloc(totalBytes - startByte);
-          const read = readSync(fd, buffer, 0, buffer.length, startByte);
-          // Skip a leading partial UTF-8 sequence.
-          let skip = 0;
-          while (skip < read && skip < 3) {
-            const byte = buffer[skip];
-            if (byte < 0x80 || byte >= 0xc0) break;
-            skip += 1;
-          }
-          startByte += skip;
-          text = buffer.subarray(skip, read).toString('utf8');
-        } finally {
-          closeSync(fd);
-        }
+        try { read = readSync(fd, buffer, 0, buffer.length, start); } finally { closeSync(fd); }
       }
-      return {
-        text, startByte, endByte: startByte + Buffer.byteLength(text), totalBytes, logPath: task.info.logPath,
-        truncated: startByte > 0,
-      };
+      const tail = wholeCharacters(buffer.subarray(0, read), start);
+      return { ...tail, totalBytes, logPath: task.info.logPath, truncated: tail.startByte > 0 };
     },
 
     stop(ctx, taskId) {

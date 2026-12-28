@@ -81,7 +81,7 @@ export function planDeclarations(body: string, diagnostics: string[]) {
       case 'fast_gate': case 'full_command': case 'scoped_command': case 'go_harness': case 'forced_full':
       case 'exclude': case 'module_root': case 'group': break;
       default:
-        if (!/^(?:component|env_(?:tool|umask)|host_requires|test_glob|not_runnable_rule|base_setup|runner|rerun|full_parallel)$/.test(key)) {
+        if (!/^(?:component|env_(?:tool|umask)|host_requires|test_glob)$/.test(key)) {
           diagnostics.push(`conf ignores unknown key ${key}`);
         }
         return true;

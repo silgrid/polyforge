@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { parseCandidate } from '@polyforge/contract';
 import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
@@ -135,14 +136,14 @@ function OpenedAt({ turn, render }: { turn?: number | null; render: (goTo?: GoTo
   return render(goTo);
 }
 
-function StepSessionPopover({ title, label, session, turn, renderStep, place, className, content }: {
+function StepSessionPopover({ title, label, session, turn, renderStep, place, className, content, slot }: {
   title: string; label: string; session: string; renderStep: RenderStep;
   /** Opens at the start of this turn's round; null: at the latest. Without it, where the session was last read. */
   turn?: number | null;
-  place: (box: HTMLElement) => void; className: string; content: ReactNode;
+  place: (box: HTMLElement) => void; className: string; content: ReactNode; slot?: HTMLElement | null;
 }) {
   return <SessionPopover label={label} buttonClassName={className} buttonContent={content}
-    popoverClassName="session-popover run-step-popover" place={place}>
+    popoverClassName="session-popover run-step-popover" place={place} slot={slot}>
     {({ close, focusToggle }) => <>
       <header className="run-step-popover-head">
         <b>{title}</b><span className="run-pill">只读</span>
@@ -255,20 +256,21 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
   </div>;
 }
 
-function RunningStepRow({ step, labels, catalogs, renderStep, place }: {
+/** Shown in `slot`, which moves into the ticket butler's conversation once that is read. */
+function RunningStepRow({ step, labels, catalogs, renderStep, place, slot }: {
   step: RunStepView; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs;
-  renderStep: RenderStep; place: (box: HTMLElement) => void;
+  renderStep: RenderStep; place: (box: HTMLElement) => void; slot: HTMLElement | null;
 }) {
   const label = labels.stepLabel(step.id);
   const duration = step.word || step.durationMs === undefined ? undefined : formatDuration(step.durationMs);
   const session = (step.woken ?? step.sessions.at(-1))?.session;
-  if (!session) return <p className="run-running-row run-running-tool">
+  if (!session) return slot && createPortal(<p className="run-running-row run-running-tool">
     <i className="run-running-dot" aria-hidden="true" /><strong>正在运行的步骤 {label}</strong>
     {duration && <span>{duration}</span>}
-  </p>;
+  </p>, slot);
   const model = step.model ? modelName(step, labels, catalogs) : undefined;
   return <StepSessionPopover title={step.woken ? label : `${label} · 第 ${step.round} 轮`} label={`正在运行的步骤 ${label}`}
-    session={session} renderStep={renderStep} place={place} className="shell-button run-running-row"
+    session={session} renderStep={renderStep} place={place} slot={slot} className="shell-button run-running-row"
     content={<>
       <i className="run-running-dot" aria-hidden="true" /><b>{label}{step.quotaUntil ? '在等额度' : step.word ?? '正在运行'}</b>
       <span className="run-running-meta">{[duration, model].filter(Boolean).join(' · ')}</span>
@@ -374,8 +376,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     box.style.maxWidth = 'none';
     box.style.maxHeight = 'none';
   }, []);
-  const runningRows = view.steps.filter(step => step.state === 'running').map(step => <RunningStepRow key={step.id} step={step}
-    labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} />);
+  const [runningSlot, setRunningSlot] = useState<HTMLElement | null>(null);
+  const runningRows = <div ref={setRunningSlot} className="run-running-rows" />;
   const [composer, setComposer] = useState<boolean>();
   const speak = (id: string) => {
     answers.choose(id);
@@ -402,5 +404,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
         beforeComposer={<>{runningRows}
           {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
       : runningRows}
+    {view.steps.filter(step => step.state === 'running').map(step => <RunningStepRow key={step.id} step={step}
+      labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} slot={runningSlot} />)}
   </div></TicketWordsContext>;
 }

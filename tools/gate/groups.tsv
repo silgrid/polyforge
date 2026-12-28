@@ -1,4 +1,4 @@
-# The local gate's groups, items and plan (tools/gate/gate.sh). Tab-separated; # starts a comment line. Four kinds of row:
+# The local gate's groups, items and plan (tools/gate/gate.sh). Tab-separated; # starts a comment line. Five kinds of row:
 #   group  NAME   REUSE  WHEN
 #     REUSE  never: runs every time; tree: an earlier passing run's result is taken when the tracked tree, this
 #            group's rows and the toolchain are the same; tree-except:<ERE>: the same, the paths the ERE matches left
@@ -8,6 +8,9 @@
 #     KIND       cmd: one item, the command's exit code; items: the command writes its own items into $GATE_ITEMS
 #     ISOLATION  host, or netns (a network namespace with only lo); either way the signing key is unreadable
 #     COMMAND    sh -c in the repository root; GATE_NODE, GATE_BIN, GATE_OUT, GATE_BASE, GATE_REPO are set (README.md)
+#   paths  Q.NAME GLOBS
+#     the changed paths that can turn the quick item red, comma-separated, * crossing /: a change's own check runs the items its
+#     paths reach (quick.sh), the gate every one. Every Q item has exactly one such row, no other item has any.
 #   queue  NAME   MEMBERS
 #   lane   NAME   MEMBERS
 #     MEMBERS    space-separated groups or GROUP.ITEM; queue rows run serially first, in table and member order;
@@ -19,18 +22,27 @@ item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
 item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
 item	Q	arch-test	cmd	host	node --test tools/archlint/arch.test.mjs
-item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/desktop pf=apps/pf station=apps/station hostop=apps/hostop site=apps/site android=apps/android packages=packages
+item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	comment-lint-all	cmd	host	GOWORK=off go run ./tools/commentlint -all-check HEAD
 item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
 item	Q	sql-frozen	cmd	host	bash tools/gate/lib/sql-frozen.sh
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
+paths	Q.arch-lint	apps/*,packages/*,cmd/*,internal/*,conformance/*,test/*,tools/*,workflows/*,.polyforge/arch*
+paths	Q.arch-test	tools/archlint/*,.polyforge/arch*
+paths	Q.knob-audit	apps/*,packages/*,tools/release/lib/knob*
+paths	Q.kit-scripts	tools/release/lib/*,tools/gate/lib/kit-scripts.sh
+paths	Q.comment-lint-all	apps/*,packages/*,cmd/*,internal/*,test/*,tools/*,skills/*,deploy/*,.polyforge/*,.github/*,Makefile
+paths	Q.docs-pins	docs/*,README.md,AGENTS.md,skills/*,workflows/*,.polyforge/fragments.conf
+paths	Q.sql-frozen	deploy/sql/*,tools/gate/lib/sql-frozen.sh,tools/release/lib/aihub-build.sh
+paths	Q.diff-check	*
+paths	Q.gate-selftest	tools/gate/*,tools/release/lib/common.sh,packages/host/src/channel.ts,packages/contract/src/release-order.mjs,.polyforge/arch.tsv,package.json,*/package.json
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	testsql	cmd	host	GOWORK=off go test -count=1 -tags aihub_testsql -run '^TestAihubTestSQLRollback$' ./internal/aihub
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/contracttest ./internal/docfrag && GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*)$'"
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*)$'"
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
 item	AU	audit	cmd	host	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate
@@ -44,13 +56,13 @@ item	G3	matrix	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execut
 item	G3	restart	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execution/test/guard/restart.ts
 item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9
 group	G5	never	always
-item	G5	host-native	cmd	netns	bash tools/gate/host-native
+item	G5	host-native	cmd	netns	"$GATE_NODE" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/hostop/test/*.test.mjs
 group	G6	tree-except:^(docs|tools/release|apps/android)/	always
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck --if-present $(ls apps/*/package.json packages/*/package.json | grep -vE '^apps/(desktop|station)/' | sed 's|^|-w |;s|/package.json$||')
-item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/contract apps/pf packages/session packages/kernel packages/events packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui packages/workflow
+item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
 group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3

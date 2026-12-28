@@ -6,6 +6,7 @@ import { failure, PfError } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
+import { CONTEXT_CANDIDATES } from './pi-extensions/common.ts';
 
 // 设置 › Harness › AGENTS.md: the file a harness's native sessions read at start. Claude and Pi work-item
 // steps and tasks do not read it (--safe-mode; a PI_CODING_AGENT_DIR of their own), nor do hosted sessions; Antigravity's
@@ -31,7 +32,6 @@ export function agyInstructionsPath(home: string): string {
 export const maxInstructionsBytes = 256 * 1024;
 // JSON may escape a control character to six bytes.
 export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;
-const piCandidates = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
 const missingVersion = 'missing';
 const claudeMdShown = '~/.claude/CLAUDE.md';
 const besideImports = ['@AGENTS.md', '@./AGENTS.md'];
@@ -49,7 +49,7 @@ function locate(harness: InstructionsHarness): { path: string; shown: string } {
   if (harness === 'claude') return { path: join(homedir(), '.claude', 'AGENTS.md'), shown: '~/.claude/AGENTS.md' };
   if (harness === 'antigravity') return { path: agyInstructionsPath(homedir()), shown: agyInstructionsLocation.shown };
   const dir = join(homedir(), '.pi', 'agent');
-  const name = piCandidates.find(candidate => isFile(join(dir, candidate))) ?? 'AGENTS.md';
+  const name = CONTEXT_CANDIDATES.find(candidate => isFile(join(dir, candidate))) ?? 'AGENTS.md';
   return { path: join(dir, name), shown: `~/.pi/agent/${name}` };
 }
 

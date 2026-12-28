@@ -5,9 +5,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { lookPathSync } from '@polyforge/kernel';
-import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/workspace';
+import { GeneratedDir } from '@polyforge/workspace';
 import { diagnosticString } from '@polyforge/kernel';
-import { readDir } from './gofs.ts';
+import { mappedClones } from './clones.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, row, startStation, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';
 
@@ -24,20 +24,11 @@ export function commandPathCheck(r: DoctorRun): Row {
 /** A `stack=go` pin, or no pin and go.mod the only manifest. */
 export function goEngineClones(workspaces: readonly string[]): string[] {
   const out: string[] = [];
-  for (const ws of workspaces) {
-    let entries;
-    try {
-      entries = readDir(join(ws, ReposDir));
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
-      const clone = repoCloneDir(ws, e.name);
-      if (!e.isDir || !isRepoClone(clone)) continue;
-      const pin = confStackPin(join(clone, GeneratedDir, 'verify-scope.conf'));
-      const stacks = manifestStacks(clone);
-      if (pin === 'go' || (pin === '' && stacks.length === 1 && stacks[0] === 'go')) out.push(clone);
-    }
+  for (const { dir, isDir } of mappedClones(workspaces)) {
+    if (!isDir) continue;
+    const pin = confStackPin(join(dir, GeneratedDir, 'verify-scope.conf'));
+    const stacks = manifestStacks(dir);
+    if (pin === 'go' || (pin === '' && stacks.length === 1 && stacks[0] === 'go')) out.push(dir);
   }
   return out;
 }

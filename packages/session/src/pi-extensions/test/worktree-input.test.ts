@@ -149,6 +149,8 @@ test('plausibleWorktree accepts only what createWorktree makes under the root', 
   assert.equal(plausibleWorktree({ ...good, path: join(root, 'ws', 'repo') }, root), false);
   assert.equal(plausibleWorktree({ ...good, path: join(root, WORKTREES_DIR, 'a', 'b') }, root), false);
   assert.equal(plausibleWorktree({ ...good, path: join(root, WORKTREES_DIR, '..', 'x') }, root), false);
+  assert.equal(plausibleWorktree({ ...good, path: join(root, WORKTREES_DIR), cwd: join(root, WORKTREES_DIR) }, root), false);
+  assert.equal(plausibleWorktree({ ...good, repo: root }, root), false);
   assert.equal(plausibleWorktree({ ...good, branch: 'main' }, root), false);
   assert.equal(plausibleWorktree({ ...good, repo: '/etc' }, root), false);
   assert.equal(plausibleWorktree({ ...good, base: 'HEAD' }, root), false);

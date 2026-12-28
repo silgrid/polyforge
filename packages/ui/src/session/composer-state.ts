@@ -1,3 +1,4 @@
+import { referenceMark } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import type { PendingSend } from './pending-send.ts';
@@ -29,7 +30,7 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
 
 export const messageLimit = 100_000; // In UTF-16 units: the workstation's prompt limit.
 const truncationNote = '\n[记忆正文已截断]';
-const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `［引用记忆］${title}\n${text}`;
+const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `${referenceMark}${title}\n${text}`;
 
 /** Parts are separated by blank lines; a file is a line `@path`, a memory a block `［引用记忆］<title>\n<text>`. */
 export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[],

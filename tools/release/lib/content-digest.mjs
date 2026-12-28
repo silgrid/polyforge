@@ -316,9 +316,9 @@ function main(args) {
     console.error(`content-digest: ${message(error)}`);
     return 2;
   }
-  const [series, file, source] = parsed.positionals;
+  const [series, file, snapshot] = parsed.positionals;
   const argc = parsed.positionals.length;
-  const badArity = series === 'android' ? argc !== 3 : series === 'aihub' ? argc < 2 || argc > 3 : argc !== 2;
+  const badArity = argc !== (series === 'android' ? 3 : 2);
   if (!file || badArity) {
     console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT | aihub FILE [--source DIR]');
     return 2;
@@ -328,8 +328,8 @@ function main(args) {
     if (series === 'native-host') digest = hostTarDigest(file);
     else if (series === 'linux-client') digest = linuxClientDigest(file);
     else if (series === 'mac-app') digest = macAppDigest(file, { dmgTools: parsed.values['dmg-tools'] });
-    else if (series === 'android') digest = androidDigest(file, source);
-    else if (series === 'aihub') digest = aihubDigest(file, { source: parsed.values.source || source || defaultAihubSource() });
+    else if (series === 'android') digest = androidDigest(file, snapshot);
+    else if (series === 'aihub') digest = aihubDigest(file, { source: parsed.values.source || defaultAihubSource() });
     else {
       console.error(`content-digest: unknown series ${series}`);
       return 2;

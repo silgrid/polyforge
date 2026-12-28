@@ -7,7 +7,6 @@ package core
 // key and no machine key.
 
 import (
-	"encoding/json"
 	"regexp"
 	"sort"
 
@@ -96,17 +95,11 @@ func (m *WIManager) WriteAnalysisFacts(idOrSlug string, req AnalysisFactsWrite, 
 		return nil, Fail(api.ErrCoreConflict, ReasonAnalysisLeaseNotHeld,
 			"machine %s does not hold the analysis lease of %s: the analysis facts are its holder's to write", machine, id)
 	}
-	attrs, err := loadAttrsTx(tx, id)
-	if err != nil {
-		return nil, err
-	}
-	attrs[AnalysisComponentsKey] = components
-	attrs[AnalysisFoundationalKey] = *req.Foundational
-	blob, err := json.Marshal(attrs)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`UPDATE work_items SET attrs=?1 WHERE id=?2`, string(blob), id); err != nil {
+	if err := updateAttrsTx(tx, id, func(attrs map[string]any) error {
+		attrs[AnalysisComponentsKey] = components
+		attrs[AnalysisFoundationalKey] = *req.Foundational
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	payload := map[string]any{"components": components, "foundational": *req.Foundational, "machine_id": machine}

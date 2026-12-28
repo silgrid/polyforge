@@ -32,13 +32,10 @@ for platform in "${PLATFORMS[@]}"; do
       go build -trimpath -ldflags '-s -w -buildid=' -o "$dest/$platform/pf-pty" ./cmd/pf-pty || die "pf-pty 编译失败（见 $L/pf-pty-build.log）"
     sums+=("$platform/pf-pty")
   fi
-  run tar -x -C "$dest/$platform" -f "$W/source.tar" workflows skills/polyforge skills/output-format skills/lane-authoring skills/ticket-talk skills/polyforge-feedback skills/project-onboarding
-  check "$platform/skills/polyforge/SKILL.md 就位" test -s "$dest/$platform/skills/polyforge/SKILL.md"
-  check "$platform/skills/output-format/SKILL.md 就位" test -s "$dest/$platform/skills/output-format/SKILL.md"
-  check "$platform/skills/lane-authoring/SKILL.md 就位" test -s "$dest/$platform/skills/lane-authoring/SKILL.md"
-  check "$platform/skills/ticket-talk/SKILL.md 就位" test -s "$dest/$platform/skills/ticket-talk/SKILL.md"
-  check "$platform/skills/polyforge-feedback/SKILL.md 就位" test -s "$dest/$platform/skills/polyforge-feedback/SKILL.md"
-  check "$platform/skills/project-onboarding/SKILL.md 就位" test -s "$dest/$platform/skills/project-onboarding/SKILL.md"
+  run tar -x -C "$dest/$platform" -f "$W/source.tar" workflows "${SKILLS[@]/#/skills/}"
+  for skill in "${SKILLS[@]}"; do
+    check "$platform/skills/$skill/SKILL.md 就位" test -s "$dest/$platform/skills/$skill/SKILL.md"
+  done
 done
 run rm -f "$dest/pf.js"
 if dry; then
@@ -51,12 +48,7 @@ fi
   echo "commit=$commit"
   echo "repo=$REPO"
   echo "tree.workflows=$(git -C "$REPO" rev-parse "$commit:workflows")"
-  echo "tree.skills/polyforge=$(git -C "$REPO" rev-parse "$commit:skills/polyforge")"
-  echo "tree.skills/output-format=$(git -C "$REPO" rev-parse "$commit:skills/output-format")"
-  echo "tree.skills/lane-authoring=$(git -C "$REPO" rev-parse "$commit:skills/lane-authoring")"
-  echo "tree.skills/ticket-talk=$(git -C "$REPO" rev-parse "$commit:skills/ticket-talk")"
-  echo "tree.skills/polyforge-feedback=$(git -C "$REPO" rev-parse "$commit:skills/polyforge-feedback")"
-  echo "tree.skills/project-onboarding=$(git -C "$REPO" rev-parse "$commit:skills/project-onboarding")"
+  for skill in "${SKILLS[@]}"; do echo "tree.skills/$skill=$(git -C "$REPO" rev-parse "$commit:skills/$skill")"; done
   echo "go=$(cd "$W/pf-src" && go version)"
   echo "node=$(node --version)"
   echo "source-fingerprint=$(cat "$W/source-fingerprint.txt")"

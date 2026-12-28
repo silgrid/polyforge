@@ -199,7 +199,7 @@ func closeFinishedParentTx(tx *sql.Tx, pid, now string) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
-	if err := clearHeldAttrsTx(tx, pid, true); err != nil {
+	if err := dropAttrsTx(tx, pid, api.CurrentStepKey, parkedSealKey); err != nil {
 		return err
 	}
 	return appendEventTx(tx, pid, now, "", "work_item_closed",

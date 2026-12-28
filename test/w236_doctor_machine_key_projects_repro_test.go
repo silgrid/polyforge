@@ -79,7 +79,7 @@ func TestDoctorProjectsWithTheMachineKey(t *testing.T) {
 	c.Env = w236DoctorEnv(home, os.Getenv("PATH"))
 	c.Stdout, c.Stderr = &out, &errb
 	if err := c.Run(); err != nil {
-		t.Logf("pf --json doctor exited non-zero (expected: no daemon, rows report): %v\nstderr: %s", err, errb.String())
+		t.Logf("pf --json doctor exited non-zero (another row may fail on this machine): %v\nstderr: %s", err, errb.String())
 	}
 	var rep struct {
 		OK     bool `json:"ok"`

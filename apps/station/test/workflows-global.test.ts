@@ -29,7 +29,8 @@ async function host(t: TestContext) {
   const items = new Map<string, Item>();
   // Only the default Cell takes the launch's git remote: a ticket goes back to draft there.
   const hubs = ['default', 'two'];
-  let config = '';
+  // More jobs at once than the tickets here; the default follows the machine's processors.
+  let config = '[host]\nmax_jobs = 8\n';
   for (const name of hubs) {
     const hub = await recordingHub(t, ({ uri, body }) => {
       const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import type { ChildProcessByStdio } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:fs';
+import { closeSync, constants, existsSync, openSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
@@ -206,15 +206,9 @@ export function shellSize(body: Data) {
   return { cols, rows };
 }
 
-/** `dir` must be a canonical path (no symlink anywhere) to a directory; else `refusal`. */
 function pin(dir: string, refusal: PfError): number {
-  let fd: number | undefined;
-  try {
-    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-    if (readlinkSync(`/proc/self/fd/${fd}`) === dir) return fd;
-  } catch { /* the directory may have been replaced after authorization */ }
-  if (fd !== undefined) closeSync(fd);
-  throw refusal;
+  try { return openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); }
+  catch { throw refusal; }
 }
 
 function sessionDirectory(workspace: string, path: string): string {

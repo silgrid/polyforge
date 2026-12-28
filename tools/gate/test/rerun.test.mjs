@@ -92,7 +92,7 @@ test('each item that is rerun is one of the gate and keeps its isolation', () =>
     else {
       const command = verify.match(new RegExp(`\\n\\s+sub ${item.slice(3)} \\S+ (.*)`));
       assert.ok(command, item);
-      assert.equal(iso, command[1].startsWith('"${netns[@]}"') ? 'netns' : 'host', item);
+      assert.equal(iso, command[1].startsWith('"${VERIFY_NETNS[@]}"') ? 'netns' : 'host', item);
     }
   }
 });
@@ -255,7 +255,7 @@ test('more than five red tests, or a log without their names, are not rerun', (t
 });
 
 test('an item whose tests are not rerun stays red', (t) => {
-  const r = gate(t, { item: ['Q', 'arch-lint', 'host'] }).run([1]);
+  const r = gate(t, { item: ['AU', 'audit', 'host'] }).run([1]);
   assert.equal(r.code, 1, r.log);
   assert.equal(r.harness, 1);
 });

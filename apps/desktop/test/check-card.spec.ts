@@ -67,6 +67,8 @@ test('认不出就按普通命令输出显示；同一条命令还有别的输�
   await plain.locator('summary').click();
   await expect(plain.getByLabel('工具结果')).toContainText('完成检查没过，缺 3 项');
   rows = withOutput(claude, text => text.replace('pf: DAEMON-409', '收尾已登记\npf: DAEMON-409'));
+  // The open tab is saved a moment after it opens; the reload brings back what is saved.
+  await expect.poll(async () => (await page.request.get('/api/client-state')).text()).toContain('"active":"seed-claude"');
   await page.reload();
   await expect(card(page).locator('p')).toHaveText('完成检查没过，缺 2 项');
   await expect(plain).toHaveCount(1);

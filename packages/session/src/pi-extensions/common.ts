@@ -17,7 +17,8 @@ export const PROTOCOL_VERSION = 2;
 export const WORKSPACES_ENV = 'PF_STATION_WORKSPACES';
 /** The workspace AGENTS.md path a Pi step and its subagents append when the native loader does not already see it. */
 export const STEP_WORKSPACE_RULES_ENV = 'PF_STEP_WORKSPACE_RULES';
-const CONTEXT_CANDIDATES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'] as const;
+/** In the order Pi's own loader tries them in one directory. */
+export const CONTEXT_CANDIDATES = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'] as const;
 
 /** As Pi's native context-file loader finds them: the first candidate of each directory, walking up from `cwd`. */
 export function piLoadsContextFile(cwd: string, rulesPath: string): boolean {
@@ -114,9 +115,9 @@ export function isPathSegment(value: unknown): value is string {
     /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(value) && value !== '.' && value !== '..';
 }
 
-/** Strictly inside. */
-function isWithin(root: string, path: string): boolean {
-  const rel = relative(resolve(root), resolve(path));
+/** Strictly inside: the root itself is not. */
+export function isWithin(root: string, path: string): boolean {
+  const rel = relative(root, path);
   return rel !== '' && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`);
 }
 
@@ -326,6 +327,21 @@ export function utf8Truncate(text: string, maxBytes: number): string {
   let cut = bytes.subarray(0, maxBytes).toString('utf8');
   if (cut.endsWith('\uFFFD')) cut = cut.slice(0, -1);
   return cut;
+}
+
+/** The text of `bytes`, read at byte `start`, without a character that either end cuts. */
+export function wholeCharacters(bytes: Buffer, start: number): { text: string; startByte: number; endByte: number } {
+  let from = 0;
+  let to = bytes.length;
+  if (start > 0) while (from < Math.min(to, 3) && (bytes[from] & 0xc0) === 0x80) from++;
+  for (let back = 1; back <= Math.min(4, to - from); back++) {
+    const byte = bytes[to - back];
+    if ((byte & 0xc0) === 0x80) continue;
+    const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : byte >= 0xc0 ? 2 : 1;
+    if (length > back) to -= back;
+    break;
+  }
+  return { text: bytes.subarray(from, to).toString('utf8'), startByte: start + from, endByte: start + to };
 }
 
 /**
