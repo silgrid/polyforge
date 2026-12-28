@@ -1509,7 +1509,7 @@ async function run() {
     await check(dashDetail.getByRole('heading', { level: 3 })).toHaveText('#301 本机认领后暂停');
     await check(dashDetail.locator('.dash-detail-head .dash-tag')).toHaveText('已暂停');
     await check(dashDetail).toContainText('大盘端到端的工单。');
-    await check(dashDetail.locator('.dash-empty')).toHaveText('此工单当前不在执行，没有可读的步骤。');
+    await check(dashDetail.locator('.dash-relay').getByRole('button', { name: '读取一次进度', exact: true })).toBeVisible();
     await expectReadOnly();
     // Up to here the page only read: each route but a local job's progress (this station has no running steps) was asked with a
     // GET, and the station asked the AIHub for nothing but reads.
