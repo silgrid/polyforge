@@ -211,7 +211,7 @@ test('a page that begins inside a wake names the notice that woke it; one a mess
   const wakeOf = (before: string | undefined, tail: number) => store.history(id, tail, before).wake?.entryId;
   // Inside it, past a compaction, on the compaction, past a failure and on the failure.
   assert.deepEqual([wakeOf('b-3', 2), wakeOf('c-3', 2), wakeOf('c-0', 1), wakeOf('d-3', 2), wakeOf('d-0', 1)], Array(5).fill('w1'));
-  // The notice first, the user's first round, the user's later one, its message first, an account's notice before and first, the whole session.
+  // Page starts: the notice, the first round, a later one, its message, before and at the account notice, the whole session.
   assert.deepEqual([wakeOf('b-0', 1), wakeOf('a-3', 2), wakeOf('e-3', 2), wakeOf('e-0', 1), wakeOf(undefined, 2), wakeOf(undefined, 5), wakeOf(undefined, 200)],
     Array(7).fill(undefined));
   assert.deepEqual(store.history(id, 1, 'b-3').wake, { entryId: 'w1', message: rows.find(row => row.id === 'w1')!.message });

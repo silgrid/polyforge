@@ -75,7 +75,7 @@ export interface Runtime {
   continuable?: boolean;
   options?(): RuntimeOptions;
   configure?(picks: HarnessPicks): Promise<void>;
-  /** The point it runs under, once verified (a policy's startup proof, Claude's mode echo): undefined before that and once it closes. */
+  /** The point it runs under, once verified (by Claude's mode echo): undefined before that and once it closes. */
   access?(): Access | undefined;
   permissionsBusy?(): boolean;
   account?: string;
