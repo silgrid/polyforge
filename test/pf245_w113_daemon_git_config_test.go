@@ -1,12 +1,7 @@
 package test
 
-// pf245_w113_daemon_git_config_test.go:
-// a w113 daemon runs under its own HOME, yet the project repos the
-// harness registers are forge-shaped URLs (leaseableProjectRepos) that
-// only the test run's hermetic global git config rewrites back to the
-// local bare repository. The daemon's git must read that same config,
-// or its claim clone dials https://forge.invalid and the workflow never
-// starts.
+// A w113 daemon has its own HOME, yet its git must read the test run's global config, which rewrites the forge-shaped repo URLs
+// (leaseableProjectRepos) to local repositories; otherwise its clone dials https://forge.invalid.
 
 import (
 	"os"
@@ -18,8 +13,6 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// TestDaemonGitSeesLeaseableURLs resolves a leaseable repo URL
-// with the w113 daemon's own process environment.
 func TestDaemonGitSeesLeaseableURLs(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")

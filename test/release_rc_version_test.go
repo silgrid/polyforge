@@ -2,11 +2,8 @@
 
 package test
 
-// release.sh and deploy.sh order versions by the product's release order
-// (packages/contract/src/release-order.mjs): release.sh calls it with node,
-// deploy.sh carries an awk port of it (the server has no node). Both are
-// held to the shared vectors, conformance/tables/release-versions.json,
-// every pair compared by position.
+// release.sh orders versions with release-order.mjs, deploy.sh with an awk port of it, as the server has no node. Both must agree
+// with the shared vectors in conformance/tables/release-versions.json.
 
 import (
 	"encoding/json"
@@ -19,7 +16,6 @@ import (
 	"testing"
 )
 
-// releaseOrder answers the shared vectors' ordered release tags.
 func releaseOrder(t *testing.T) []string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "conformance", "tables", "release-versions.json"))
@@ -40,8 +36,6 @@ func releaseOrder(t *testing.T) []string {
 	return tags
 }
 
-// scriptPart answers the part of a repository script re matches (group 1);
-// a missing part fails the test.
 func scriptPart(t *testing.T, file string, re *regexp.Regexp) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", file))
@@ -55,8 +49,6 @@ func scriptPart(t *testing.T, file string, re *regexp.Regexp) string {
 	return string(m[1])
 }
 
-// TestDeployVordFollowsTheReleaseOrder: deploy.sh's vord orders every pair
-// of the shared vectors by position, and vsort_uniq sorts them back.
 func TestDeployVordFollowsTheReleaseOrder(t *testing.T) {
 	tags := releaseOrder(t)
 	awkVar := scriptPart(t, ".polyforge/deploy.sh", regexp.MustCompile(`(?s)\nvcmp\(\) \{\n[^\n]*"\$(V[A-Z]+_AWK)"`))
@@ -99,10 +91,6 @@ func TestDeployVordFollowsTheReleaseOrder(t *testing.T) {
 	}
 }
 
-// TestReleaseOrderRanksLikeTheSharedVectors: release.sh's release_order
-// ranks every vector against all the others - every later one not below
-// it, the one just before it its previous release - and admits rc and
-// development versions only.
 func TestReleaseOrderRanksLikeTheSharedVectors(t *testing.T) {
 	tags := releaseOrder(t)
 	mjs, err := filepath.Abs(filepath.Join("..", "packages", "contract", "src", "release-order.mjs"))
@@ -152,12 +140,7 @@ func sign(n int) int {
 	return 0
 }
 
-// TestReleaseDevChannelTakesAnRcVersion: --channel dev releases
-// vX.Y.Z-rc.N above every older pre-release tag of its X.Y.Z (its previous
-// release is the newest of them), and a development build of the next rc
-// above the bridge; date-form development tags are ignored by the
-// same-commit and rank checks, so an rc can be cut above them; a version
-// below a release tag is refused; beta.N is no version of the channel.
+// An rc must be possible above date-form development tags, so the same-commit and rank checks ignore those.
 func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 	const rc = "v0.3.0-rc.1"
 	build := `RELEASE_BUILD_CMD=mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub`
@@ -239,10 +222,7 @@ func TestReleaseDevChannelTakesAnRcVersion(t *testing.T) {
 	}
 }
 
-// TestDeployRcTargetCoreSQLIsAProbedCandidate: deploying v0.3.0-rc.1 over a
-// running v0.3.0-dev.30 is an upgrade, and the rc target's core dir
-// deploy/sql/v0.3.0 (outside the range (dev.30, rc.1]) is a candidate its
-// probe judges, as for a dev target.
+// The rc's core dir deploy/sql/v0.3.0 lies outside the range (dev.30, rc.1], so its probe judges it, as for a dev target.
 func TestDeployRcTargetCoreSQLIsAProbedCandidate(t *testing.T) {
 	d := newDeployWorld(t, "v0.3.0-dev.30")
 	d.release("v0.3.0-dev.30", true, digNew, digNew)
@@ -263,11 +243,7 @@ func TestDeployRcTargetCoreSQLIsAProbedCandidate(t *testing.T) {
 	}
 }
 
-// TestDeployDevelopmentBuildOrder: a development build of the next rc
-// upgrades the running rc - the target tree's version dirs after the
-// running rc (v0.3.0, v0.3.13) its probe-judged candidates, as for the rc
-// itself - and sorts below its anchor: rc.4 over it is an upgrade, it over
-// rc.4 a downgrade.
+// A development build of the next rc sorts above the running rc and below its own anchor.
 func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	const dev = "v0.3.0-rc.4.dev.1"
 	t.Run("over the previous rc", func(t *testing.T) {
@@ -308,10 +284,6 @@ func TestDeployDevelopmentBuildOrder(t *testing.T) {
 	})
 }
 
-// TestDeployDateFormDevBuildOrder: a date-form development target
-// vX.Y.Z-dev.YYYYMMDD.N upgrades a running rc and takes every deploy/sql dir
-// of its tree after that rc as a candidate, while staying below X.dev.M and
-// the stable version.
 func TestDeployDateFormDevBuildOrder(t *testing.T) {
 	const target = "v0.3.0-dev.20261217.1"
 	t.Run("over the rc with its tree's sql dirs", func(t *testing.T) {

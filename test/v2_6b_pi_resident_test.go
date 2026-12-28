@@ -11,9 +11,7 @@ import (
 	"time"
 )
 
-// v26bAgentPID answers the pid the fake agent of dispatch n recorded for
-// itself (its "spawn" record) — the step process the station launched,
-// read off the agent's side, not the engine's.
+// v26bAgentPID reads the step process's pid off the agent's own journal, not the engine's.
 func v26bAgentPID(t *testing.T, capDir string, n int) int {
 	t.Helper()
 	pid := 0
@@ -30,8 +28,7 @@ func v26bAgentPID(t *testing.T, capDir string, n int) int {
 	return pid
 }
 
-// v26bAlive answers whether pid is a live process (not gone, not a
-// zombie left unreaped).
+// v26bAlive counts a zombie as gone.
 func v26bAlive(pid int) bool {
 	if syscall.Kill(pid, 0) != nil {
 		return false
@@ -50,10 +47,7 @@ func v26bAlive(pid int) bool {
 	return state != 'Z' && state != 'X'
 }
 
-// Lifecycle (iv): fix's process is gone once its accepted hand-off moved
-// the workflow on — while review's process is still running (review holds
-// its hand-off for a few seconds), so the teardown is the hand-off's own,
-// not the wrap's — and no step process of the work item outlives the wrap.
+// fix's process must be gone while review still runs, so that the teardown is the hand-off's own and not the wrap's.
 func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: process torn down at the envelope",
@@ -69,9 +63,7 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	if fix == review {
 		t.Fatalf("review reused fix pid %d", fix)
 	}
-	// fix gone is read before review alive: once review's process has
-	// ended (its own hand-off, then the wrap's teardown of whatever is
-	// left), a fix process gone now proves nothing about its hand-off
+	// Read fix before review: once review has ended, a fix process that is gone proves nothing about its own hand-off.
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		fixGone := !v26bAlive(fix)
@@ -91,10 +83,7 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	waitUntil(t, 10*time.Second, "a step process outlived the wrap", func() bool { return len(orphanPIDs(wi)) == 0 })
 }
 
-// Lifecycle (ii): a step process killed with SIGKILL while its turn is OPEN
-// (the park shape: agent_start, turn_start, message_start, then nothing)
-// is the C2 death — exit_other, a same-model retry in place as a resume
-// under the next dispatch — and the workflow completes.
+// A step process killed while its turn is open is retried on the same model as a resume, and the workflow completes.
 func TestPiKill9MidTurnIsExitOther(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: killed mid-turn",

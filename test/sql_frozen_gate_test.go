@@ -11,8 +11,7 @@ import (
 	"testing"
 )
 
-// writeGateReleaseConfig writes a throwaway release config so the gate
-// script can source lib/common.sh without the machine's real settings.
+// writeGateReleaseConfig lets the gate script source lib/common.sh without the machine's real settings.
 func writeGateReleaseConfig(t *testing.T, dir string) string {
 	t.Helper()
 	cfg := filepath.Join(dir, "release.env")
@@ -46,12 +45,8 @@ func gateSQLFrozenEnv(cfg string) []string {
 	return append(env, "PF_RELEASE_CONFIG="+cfg)
 }
 
-// TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired: the gate
-// item's script compares HEAD against shipped_revs with sql_frozen, takes
-// the repository and state directory as optional arguments, refuses a
-// comment-only edit of a tag-shipped dir and of a recorded channel
-// release's dir, allows edits under the retired v2.x dirs, and refuses when
-// the shipped revisions cannot be read.
+// A shipped dir is frozen to the byte, comments included, whether a tag or a recorded channel release shipped it. The retired v2.x
+// dirs are not, and unreadable shipped revisions refuse.
 func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 	root := v1Root(t)
 	script := filepath.Join(root, "tools", "gate", "lib", "sql-frozen.sh")

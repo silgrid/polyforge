@@ -12,8 +12,7 @@ import (
 // The same claim must survive both a live resume and a flag clear while the holder is down.
 func TestPauseResume(t *testing.T) {
 	inst := newV1Install(t)
-	// each dispatch of fix holds until released: the pause close interrupts
-	// the first two, the third finishes
+	// Each dispatch of fix holds until released: the pauses interrupt the first two, the third finishes.
 	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
 	actions := []map[string]any{
 		holdAction("fix", first),
@@ -36,8 +35,7 @@ func TestPauseResume(t *testing.T) {
 	d.pf(t, "pause", wi)
 	inst.waitWIStatus(t, wi, "paused", 30*time.Second)
 
-	// The pause is the operator shape: clean_pause rides the same
-	// atomic fenced session-end, and the session row is KEPT (M3).
+	// A pause keeps the session.
 	sess := inst.sessionOf(t, wi)
 	if sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("pause changed the session: %q -> %q", sessBefore.Fingerprint, sess.Fingerprint)
@@ -61,8 +59,7 @@ func TestPauseResume(t *testing.T) {
 	if run := lifecycleState(t, dir); run.Status != "needs_owner" || run.Session != "" || run.Awaiting != "owner" {
 		t.Fatalf("expected paused sessionless guard: %+v", run)
 	}
-	// The retained scene is NOT sealed read-only (no read-only seal on a
-	// pause — the later attach must be able to keep working in it).
+	// A pause does not seal the scene read-only: the resume goes on working in it.
 	cst, err := statPerm(filepath.Join(dir, "capsule.json"))
 	if err != nil {
 		t.Fatalf("retained capsule.json: %v", err)
@@ -75,16 +72,10 @@ func TestPauseResume(t *testing.T) {
 		t.Fatal("paused chain never reached the server")
 	}
 
-	// A plain claim of the paused work item is refused typed ALREADY_HELD
-	// on the wire (the session still holds it — pause is not a release;
-	// M1's joint CAS gate names the holder). The CLI submit only enqueues,
-	// so the typed refusal is asserted at the claim endpoint itself.
+	// The CLI submit only enqueues, so the typed refusal is asserted at the claim endpoint.
 	refuseClaim(t, inst, wi, "ALREADY_HELD")
 
-	// The operator unpause — the LIVE-HOLDER continuation
-	// (wi_seWTgHeKtaa8, v2-converge §7): the PATCH clears clean_pause
-	// AND the CLI tells the holder daemon, which re-attaches the kept
-	// session and continues in place.
+	// Resuming clears clean_pause and tells the holder, which goes on in place.
 	const answer = "continue, and keep the s03 margin"
 	d.pf(t, "answer", wi, "--text", answer)
 	sess = inst.sessionOf(t, wi)
@@ -94,9 +85,7 @@ func TestPauseResume(t *testing.T) {
 	if sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("unpause changed the session: %+v", sess)
 	}
-	// The online holder picked the resume up: the work item is RUNNING
-	// again under the SAME session — no daemon restart involved — and the
-	// resumed driver dispatches fix again on this daemon.
+	// No daemon restart is involved: the holder runs fix again under the same session.
 	inst.waitWIStatus(t, wi, "running", 30*time.Second)
 	if sess = inst.sessionOf(t, wi); sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("the in-place attach changed the session: %q, want %q", sess.Fingerprint, sessBefore.Fingerprint)
@@ -121,12 +110,8 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("the in-place resume must dispatch fix once more; spawn journal = %d entries", n)
 	}
 
-	// The holder-DOWN fallback: a second operator pause re-parks the
-	// work item, the holder daemon stops, and the flag clear lands at the
-	// hub with no holder daemon reachable (the CLI's business goes through
-	// a daemon, so the clear comes from another face — here the hub API).
-	// The fresh daemon's restart reconciliation then attaches: the same
-	// continuation, one daemon start later.
+	// The holder is down when the flag is cleared, so the clear goes through the hub API: the CLI's business needs a daemon. The
+	// restarted daemon then attaches the same way.
 	d.pf(t, "pause", wi)
 	inst.waitWIStatus(t, wi, "paused", 30*time.Second)
 	d.stop()
@@ -139,14 +124,10 @@ func TestPauseResume(t *testing.T) {
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 
 	inst.waitWIStatus(t, wi, "running", 30*time.Second)
-	// The attach kept the session: same public fingerprint as before the
-	// whole pause/resume cycle (a force-end + re-claim would have swapped it).
 	sess = inst.sessionOf(t, wi)
 	if sess.Fingerprint != sessBefore.Fingerprint {
 		t.Fatalf("the attach changed the session: %q, want %q", sess.Fingerprint, sessBefore.Fingerprint)
 	}
-	// The resumed driver dispatches fix a third time; once it finishes the
-	// workflow runs to its terminal state and the terminal wiring wraps it.
 	waitHeld(t, third, 30*time.Second)
 	releaseHold(t, third)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
@@ -155,15 +136,12 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}
 
-	// The chain continued ABOVE the paused tip (the hook admits only
-	// fast-forward pushes to main).
+	// The hook admits only fast-forward pushes to main.
 	if n := inst.bareCommitCount(t, wi); n <= pausedCommits {
 		t.Fatalf("chain did not grow past the pause (%d <= %d)", n, pausedCommits)
 	}
 
-	// The continuation's faces: the whole chain done, the spawn journal
-	// carrying the two pause interruptions (fix's three dispatches, then
-	// the fresh dispatch of review).
+	// fix's three dispatches, then review.
 	lifecycleHandoffs(t, lifecycleDir(d2, wi))
 	spawns := lifecycleSpawns(t, dir)
 	// Pi resumes by opening the same session id, not by passing a resume flag.
@@ -180,13 +158,11 @@ func TestPauseResume(t *testing.T) {
 		t.Errorf("the step was told the owner's answer %d times, want once", n)
 	}
 
-	// And no orphan of the paused close survived the whole cycle.
 	waitUntil(t, 10*time.Second, "orphan step processes survived the pause/resume cycle", func() bool {
 		return len(orphanPIDs(wi)) == 0
 	})
 }
 
-// statPerm is os.Stat returning just the permission bits (0 on error).
 func statPerm(path string) (os.FileMode, error) {
 	st, err := os.Stat(path)
 	if err != nil {

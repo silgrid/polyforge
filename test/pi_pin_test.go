@@ -2,14 +2,8 @@
 
 package test
 
-// pi_pin_test.go: the real pi the acceptance harness's production subagent
-// lifecycle proof drives is pinned at one exact release, in one place —
-// .polyforge/Dockerfile.verify's `npm install -g
-// @earendil-works/pi-coding-agent@<x.y.z>` — and the local gate checks the
-// gate host's pi against that pin (tools/gate/lib/pin.sh pi, the G2.pi-pin
-// item) before its acceptance harness runs (G2.e2e).
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestPiPins' -count=1
+// The real pi that the subagent lifecycle test drives is pinned in .polyforge/Dockerfile.verify alone; the gate checks its host's pi
+// against that pin (G2.pi-pin) before the e2e tests run.
 
 import (
 	"os"

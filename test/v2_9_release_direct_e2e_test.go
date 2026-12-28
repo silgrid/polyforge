@@ -1,7 +1,7 @@
 package test
 
-// Only the fixture repository supplies a procedure. The session must run it
-// locally, with the station granting admission and recording evidence.
+// Only the fixture repository supplies a procedure. The session must run it locally; the station grants admission and records
+// evidence.
 
 import (
 	"encoding/json"
@@ -13,11 +13,8 @@ import (
 	"time"
 )
 
-// v29ReleaseScript is the fake release procedure the task repo carries
-// (the lane's procedure contract: `version=`, `commit=`, `notes=` lines on
-// a release, exit 0 on `--verify <v>`). It records each call — the
-// arguments, the cwd, the PATH it ran under and the step environment —
-// one line per call in the capsule's artifacts, nothing else.
+// v29ReleaseScript is the task repo's fake release procedure, keeping the lane's contract: `version=`, `commit=` and `notes=` lines
+// on a release, exit 0 on `--verify <v>`. It records each call in the capsule's artifacts.
 const v29ReleaseScript = `#!/usr/bin/env bash
 # fake release procedure (e2e): records each call with the environment the
 # step ran it under; publishes nothing. It declares the --pins convention
@@ -65,35 +62,19 @@ cp artifacts/runs/1.log artifacts/release.log
 test "$(grep '^commit=' artifacts/release.log)" = "commit=$pin"
 jq -n --arg c "$pin" --arg v "$(sed -n 's/^version=//p' artifacts/release.log)" '{version:$v,commit:$c}' > artifacts/release-record.json`
 
-// v29VerifyLine is verify's check (e): the repo's own verifier on the
-// released tree, under the step's PATH.
 const v29VerifyLine = `set -e
 v=$(jq -er .version artifacts/release-record.json)
 pf step run --label release-verify --repo demo-src -- .polyforge/release.sh --verify "$v"
 jq --arg override "$override" 'if $override=="" then . else .version=$override end' artifacts/release-record.json > artifacts/verified-version.json`
 
-// v29DeployCheck is the deploy agent's read-first check as its own
-// commands: the verified version (verified-version.json) against the
-// version of the release script's record (artifacts/release-record.json —
-// a result file, never execution.json, which no step reads), then — the
-// capsule carries no deploy procedure — nothing deployed (state none); a
-// mismatch is the gate's FAIL naming both, nothing deployed. The file it
-// writes is the scripted hand-off's output (its fail_reason the
-// hand-off's --reason).
+// v29DeployCheck compares the verified version with the release record. A mismatch fails the gate naming both; without a deploy
+// procedure in the capsule nothing is deployed.
 const v29DeployCheck = `rv=$(jq -r .version artifacts/release-record.json) && vv=$(jq -r .version artifacts/verified-version.json) && ` +
 	`if [ -n "$vv" ] && [ "$vv" = "$rv" ]; then printf '{"state":"none","summary":"no repo carries a deploy procedure: nothing deployed"}' > artifacts/deploy-out.json; ` +
 	`else printf '{"state":"not_changed","fail_reason":"verified version %s is not the version of the release record (%s): nothing deployed"}' "$vv" "$rv" > artifacts/deploy-out.json; fi`
 
-// v29ReleaseActions scripts the three steps of one release lane: release
-// runs the fake procedure and writes its record, verify runs `--verify V`
-// and writes the verified version (verifiedVersion; "" = the released
-// one), deploy follows its read-first check and, with no procedure in the
-// capsule, deploys nothing —
-// done when the versions agree, fail when they do not (the scripted
-// agent's status is the one its check computes). releaseDelay
-// keeps the release process alive that long after the procedure ran
-// (the admission scenario's lever); extraDeploy, when set, is an envelope
-// action dispatched BEFORE the final deploy (the refused-waiver shape).
+// v29ReleaseActions scripts release, verify and deploy. verifiedVersion "" is the released one; releaseDelay keeps the release
+// process alive after its procedure ran; extraDeploy is dispatched before the final deploy.
 func v29ReleaseActions(releaseDelay time.Duration, extraDeploy []map[string]any, verifiedVersion ...string) []map[string]any {
 	vv := ""
 	if len(verifiedVersion) > 0 {
@@ -112,7 +93,6 @@ else
 fi`}, "park": true})
 }
 
-// v29DeployPrompt answers the fake's copy of a dispatch's prompt.
 func v29DeployPrompt(t *testing.T, capDir string, spawnN int) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(capDir, "logs", "fakepi-prompt-"+strconv.Itoa(spawnN)+".txt"))
@@ -122,13 +102,7 @@ func v29DeployPrompt(t *testing.T, capDir string, spawnN int) string {
 	return string(raw)
 }
 
-// v29AssertDeployReadsFirst checks a fresh deploy dispatch's prompt for
-// its definition's read-first section (workflow contract 4: the step's
-// own text, no daemon-rendered `# Verify first` or input list): the
-// verified version from artifacts/verified-version.json, checked against
-// the release record's version (artifacts/release-record.json, the release
-// script's result file — a check, never a source), a mismatch the gate's
-// fail; and no step reads execution.json.
+// The release record is a check for deploy, never the source of the version, and no step reads execution.json.
 func v29AssertDeployReadsFirst(t *testing.T, capDir string, spawnN int) {
 	t.Helper()
 	prompt := v29DeployPrompt(t, capDir, spawnN)
@@ -202,7 +176,6 @@ func v29Result(t *testing.T, dir, status string) v29Evidence {
 	return rows[0]
 }
 
-// v29DeployOut reads the deploy check's file.
 func v29DeployOut(t *testing.T, capDir string) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(capDir, "artifacts", "deploy-out.json"))
@@ -220,8 +193,7 @@ var v29WaiveAttempt = []map[string]any{
 	{"do": "envelope", "id": "deploy", "outcome": "waive"},
 }
 
-// v29PlantReleaseScript commits the fake release procedure (executable)
-// on the task remote's main, so the claim's clone carries it.
+// v29PlantReleaseScript commits the procedure on the remote's main, so that the claim's clone carries it.
 func v29PlantReleaseScript(t *testing.T, remote taskRemote) {
 	t.Helper()
 	dir := filepath.Join(remote.dir, ".polyforge")
@@ -238,10 +210,8 @@ func v29PlantReleaseScript(t *testing.T, remote taskRemote) {
 	gitRun(t, remote.dir, "commit", "-q", "-m", "fake release procedure")
 }
 
-// v29Call is one recorded call of the fake procedure.
 type v29Call map[string]string
 
-// v29Calls reads the fake procedure's call log of a capsule.
 func v29Calls(t *testing.T, capDir string) []v29Call {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(capDir, "artifacts", "fake-release-calls.log"))
@@ -267,8 +237,7 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		v29ReleaseActions(0, v29WaiveAttempt))
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// the daemon's command PATH: a directory of its own first, the rest of
-	// this process's PATH — every step process starts with it as its PATH
+	// Every step process starts with command_path as its PATH.
 	commandPath := t.TempDir() + string(os.PathListSeparator) + os.Getenv("PATH")
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{tool: v29Global}), optHostConfig(map[string]any{"command_path": filepath.SplitList(commandPath)}))
 	capDir := submitSessionPlan(t, d, wi)
@@ -288,15 +257,12 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	if st, _ := v29DeployOut(t, capDir)["state"].(string); st != "none" {
 		t.Fatalf("deploy without a procedure deploys nothing (state none), got %v", v29DeployOut(t, capDir))
 	}
-	// the deploy dispatch was told what to read first; its resumed session
-	// (after the refused waiver) was reminded to hand off
+	// The resumed session, after the refused waiver, is reminded to hand off.
 	v29AssertDeployReadsFirst(t, capDir, 5)
 	if p := v29DeployPrompt(t, capDir, 6); !strings.Contains(p, "pf step handoff --status done") {
 		t.Errorf("the resumed deploy dispatch was not reminded to hand off:\n%s", p)
 	}
 
-	// the procedure ran twice, by the steps themselves, in the owner repo,
-	// under the daemon's command PATH
 	calls := v29Calls(t, capDir)
 	if len(calls) != 2 {
 		t.Fatalf("the fake procedure recorded %d calls, want 2 (release, --verify): %v", len(calls), calls)
@@ -313,21 +279,15 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantCwd := filepath.Join(realDir, "repos", v29Repo)
-	// the station takes the pf a step calls from its own PATH, the link
-	// itself (never its target: a linked pf under test stays <bin>/pf;
-	// apps/station/src/engine/station.ts), and the harness puts the
-	// pf under test first there (engine_host_test.go stationPath)
+	// The station takes a step's pf from its own PATH as the link itself, never its target (apps/station/src/engine/station.ts);
+	// stationPath puts the pf under test first there.
 	pfDir, harnessDir := filepath.Dir(inst.pfPath), filepath.Dir(inst.fakepiPath)
 	for i, c := range calls {
 		if c["cwd"] != wantCwd {
 			t.Errorf("call %d ran in %q, want the owner repo %q", i, c["cwd"], wantCwd)
 		}
-		// the step's PATH is the daemon's pf directory, the harness binary's
-		// directory and the command PATH, each entry once; the fake harness
-		// puts its own bin dir first again for the commands it runs. The
-		// harness binary the station launches is the harness's per-launch
-		// wrapper of fakepi (engine_host_test.go tsHarnessWrappers,
-		// <bin>/ts-launch-<n>/), so its directory is that wrapper's.
+		// The step's PATH is the pf directory, the harness binary's directory and the command PATH, each once. The harness binary is the
+		// per-launch wrapper of fakepi (tsHarnessWrappers), and fakepi puts its own bin dir first again for its commands.
 		stepHarnessDir := harnessDir
 		for _, d := range filepath.SplitList(c["path"]) {
 			if strings.HasPrefix(d, harnessDir+string(os.PathSeparator)+"ts-launch-") {
@@ -339,7 +299,6 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 			t.Errorf("call %d ran under PATH %q (PF_COMMAND_PATH %q), want the step PATH behind the harness's bin dir, %q, and no PF_COMMAND_PATH", i, c["path"], c["command_path"], want)
 		}
 	}
-	// the procedure's output is the step's log, as the step text tees it
 	if log, err := os.ReadFile(filepath.Join(capDir, "artifacts", "release.log")); err != nil || !strings.Contains(string(log), "version="+v29Version) {
 		t.Errorf("artifacts/release.log does not carry the procedure's output: %q (%v)", log, err)
 	}
@@ -355,8 +314,8 @@ func TestReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	}
 }
 
-// The station reserves a log before waiting for heavy admission. Only the
-// step's admitted command can enter the procedure and write its call log.
+// The station reserves a log before it waits for heavy admission. Only the admitted command can enter the procedure and write its
+// call log.
 func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	v29PlantReleaseScript(t, remote)
@@ -398,9 +357,7 @@ func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	}
 }
 
-// v29JoinPath is the dev.28 step-PATH join (internal/polyforge/runtime
-// JoinPath, frozen here as the expectation): every list's entries in
-// order, each directory once, empty entries dropped.
+// v29JoinPath keeps the lists' order, each directory once, without empty entries.
 func v29JoinPath(paths ...string) string {
 	var out []string
 	seen := map[string]bool{}

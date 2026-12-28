@@ -1,35 +1,10 @@
-// claude.go: the fake `claude` persona of this test binary.
-// The daemon runs it as a claude step process
-// (--claude-bin pointing at this same binary): argv[1] == "-p" selects
-// the persona, `--version` answers a version line. It speaks the
-// headless, interactive Claude Code surface the runtime's claude spawner
-// pins (`--input-format stream-json`, workflow contract v2 §5.2):
-//
-//   - stdin: one stream-json user message per line — the first is the
-//     whole step prompt (`{"type":"user","uuid":..,"message":{"role":
-//     "user","content":<prompt>}}`), every later one an owner message;
-//     the pipe stays open for the dispatch;
-//   - stdout: stream-json records (system/init, stream_event deltas,
-//     assistant tool_use, user tool_result, system/api_retry, result;
-//     command_lifecycle acknowledgements naming a message's uuid);
-//   - the native session file $CLAUDE_CONFIG_DIR|$HOME/.claude/projects/
-//     <dashed cwd>/<uuid>.jsonl (--session-id fresh, --resume continues
-//     the same file) — the daemon copies it into the capsule;
-//   - after a result record (ok or error) the process does NOT exit: it
-//     idles on stdin, answers each further message with one turn of its
-//     own (an assistant text naming the message, its own result), and
-//     exits 0 on stdin EOF — Claude Code 2.1.322 measured by the v2 PR
-//     6a probe. A SIGTERM (the daemon's teardown) exits 143. Both ends
-//     journal an `exit` line with their reason, so a scenario can show
-//     the DAEMON ended the process.
-//
-// The scripted behavior is the SAME plan file and envelope-action
-// indexing as the pi persona (the Nth envelope action fires for spawn
-// N); the claude-only shapes ride planAction.Claude*. Every derivation
-// journals its argv and the env facts (the token only as set/unset) to
-// logs/fakeclaude.jsonl, and its prompt to logs/fakeclaude-prompt-<N>.txt.
-//
-// The persona never calls a model and never touches a real credential.
+// The fake `claude` persona, selected by argv[1] == "-p". It never calls a model or touches a real credential.
+// stdin carries one stream-json user message per line, the first being the step prompt; stdout carries stream-json records, with
+// command_lifecycle acknowledgements naming a message's uuid.
+// After a result the process does not exit: it answers each further message with a turn of its own and exits 0 on stdin EOF
+// (measured on Claude Code 2.1.322), 143 on SIGTERM. Both journal their reason, so a scenario can tell who ended it.
+// The plan file is the pi persona's; planAction.Claude* are for this one only. The journal, logs/fakeclaude.jsonl, records a
+// token only as set or unset.
 package main
 
 import (
@@ -47,7 +22,6 @@ import (
 	"time"
 )
 
-// fakeClaudeVersion is what `--version` answers (the verified version).
 const fakeClaudeVersion = "2.1.296"
 
 func claudeArg(name string) string {
@@ -85,10 +59,7 @@ func claudeJournal(kind string, body map[string]any) {
 	}
 }
 
-// claudeConfigRoot answers the config dir the fake resolves the way real
-// claude does: $CLAUDE_CONFIG_DIR when set, else $HOME/.claude — a step
-// carries no CLAUDE_CONFIG_DIR, so it is the daemon's
-// HOME's .claude.
+// claudeConfigRoot resolves the config dir as real claude does.
 func claudeConfigRoot() string {
 	if root := os.Getenv("CLAUDE_CONFIG_DIR"); root != "" {
 		return root
@@ -97,10 +68,7 @@ func claudeConfigRoot() string {
 	return filepath.Join(home, ".claude")
 }
 
-// claudeNativeSession answers the native session file of uuid for the
-// process cwd under the step's config dir (claudeConfigRoot;
-// projects/<dashed cwd>/<uuid>.jsonl) — exactly the path the runtime's
-// locator then reads by.
+// claudeNativeSession is the path the host reads the session by.
 func claudeNativeSession(uuid string) string {
 	root := claudeConfigRoot()
 	cwd, _ := os.Getwd()
@@ -113,11 +81,7 @@ func claudeNativeSession(uuid string) string {
 	return filepath.Join(root, "projects", dashed, uuid+".jsonl")
 }
 
-// claudeEnvironFacts reads the RAW environ (step-harness
-// acceptance evidence): how many entries carry a given name, so the test
-// can pin the zero-credential injection and the no-duplicate env
-// contract (os.Getenv only sees the first value; ordinary reads cannot
-// count).
+// claudeEnvironFacts counts the entries of the raw environment: os.Getenv sees only the first of a duplicated name.
 func claudeEnvironFacts() (claudeConfigDirCount, anthropicAuthTokenCount, nonessentialOff int, claudeConfigDirVal string) {
 	for _, kv := range os.Environ() {
 		name, val, ok := strings.Cut(kv, "=")
@@ -137,12 +101,7 @@ func claudeEnvironFacts() (claudeConfigDirCount, anthropicAuthTokenCount, noness
 	return
 }
 
-// claudeSettingsEnvFacts answers the env-block facts of the settings.json
-// in the step's config dir (claudeConfigRoot — what real claude applies
-// from the operator's settings): which of the pairing keys exist. Values
-// are never journaled — set/unset only. An unreadable or malformed
-// settings.json: unset facts (the fake never judges what it cannot
-// read).
+// claudeSettingsEnvFacts answers which pairing keys the step's settings.json sets, never their values.
 func claudeSettingsEnvFacts() (authTokenSet, baseUrlSet, cfgDirSet bool) {
 	raw, err := os.ReadFile(filepath.Join(claudeConfigRoot(), "settings.json"))
 	if err != nil {
@@ -203,15 +162,12 @@ func runClaude() {
 		session = resume
 	}
 	wi := os.Getenv("PF_WI_ID")
-	// the daemon's teardown: journal the reason, then exit as claude does
 	term := make(chan os.Signal, 1)
 	signal.Notify(term, syscall.SIGTERM)
 	go func() {
 		<-term
 		claudeExit(wi, "sigterm", 143)
 	}()
-	// stdin: the prompt is the first stream-json user message; later
-	// lines are further messages, read by their own goroutine
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	var first string
@@ -230,11 +186,8 @@ func runClaude() {
 				continue
 			}
 			if text, id, ok := parseClaudeUserMessage(sc.Text()); ok {
-				// claude acknowledges a message `queued` the moment it reads
-				// it, turn running or not (2.1.322); `started` follows when
-				// the model gets it — absorbed into the running turn after
-				// its current tool call (absorbQueued), or as a turn of its
-				// own when idle (claudeMessageLoop)
+				// Claude acknowledges a message as `queued` the moment it reads it; `started` follows when the model gets it, in the running
+				// turn after its tool call (absorbQueued) or as a turn of its own (claudeMessageLoop).
 				claudeLifecycle(id, "queued")
 				msgs <- claudeUserMessage{uuid: id, text: text}
 			}
@@ -256,18 +209,12 @@ func runClaude() {
 		"background_off":  os.Getenv("CLAUDE_CODE_DISABLE_BACKGROUND_TASKS") == "1",
 		"autoupdater_off": os.Getenv("DISABLE_AUTOUPDATER") == "1",
 		"startup_results": os.Getenv("CLAUDE_CODE_STARTUP_FAILURE_RESULTS") == "1",
-		// TodoWrite exists only while Claude Code's Tasks
-		// family is off
+		// TodoWrite exists only while Claude Code's Tasks family is off.
 		"tasks_off":    os.Getenv("CLAUDE_CODE_ENABLE_TASKS") == "false",
 		"pi_agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
-		// the Bash tool timeouts the adapter derived (raw values)
-		"bash_default_timeout_ms": os.Getenv("BASH_DEFAULT_TIMEOUT_MS"),
-		"bash_max_timeout_ms":     os.Getenv("BASH_MAX_TIMEOUT_MS"),
-		// acceptance evidence: raw-environ counts (no
-		// duplicates, no injected token; no CLAUDE_CONFIG_DIR at all),
-		// the inherited config dir value if any,
-		// the NONESSENTIAL switch and what the settings.json authority
-		// layer carries (set/unset only)
+		// The raw values the adapter derived.
+		"bash_default_timeout_ms":     os.Getenv("BASH_DEFAULT_TIMEOUT_MS"),
+		"bash_max_timeout_ms":         os.Getenv("BASH_MAX_TIMEOUT_MS"),
 		"env_count_claude_config_dir": clCfgDirCount,
 		"env_count_auth_token":        clAuthTokenCount,
 		"claude_config_dir":           clCfgDirVal,
@@ -280,8 +227,7 @@ func runClaude() {
 		"prompt_headings":             promptHeadings(prompt),
 		"prompt_has_handoff":          strings.Contains(prompt, "# Handoff from step"),
 		"prompt_has_reference":        strings.Contains(prompt, "Previous attempt (read-only reference)"),
-		// v2 PR 6a: the prompt arrived as a stream-json user message (its
-		// uuid the dispatch's pf-init-<spawn_n>), never as raw stdin text
+		// The prompt must arrive as a stream-json user message, never as raw stdin text.
 		"stdin_stream_json": streamJSON,
 		"init_uuid":         initUUID,
 		"wi":                wi,
@@ -331,8 +277,7 @@ func runClaude() {
 	}
 	switch act := d.currentAction(); {
 	case d.badModel() != "":
-		// an unknown pinned model: the first request 404s (the error turn;
-		// the process idles on afterwards, as claude does)
+		// The first request answers 404; the process idles on, as claude does.
 		bad := d.badModel()
 		claudeJournal("model_fail", map[string]any{"model": bad, "spawn_n": d.spawnN})
 		claudeFail("model_not_found", 404, "", fmt.Sprintf("There's an issue with the selected model (%s). It may not exist or you may not have access to it.", bad))
@@ -342,15 +287,11 @@ func runClaude() {
 	default:
 		d.runClaudeAction(*act)
 	}
-	// the turn is over: idle on stdin until the daemon ends the dispatch
 	claudeMessageLoop(d, msgs)
 }
 
-// claudeUserMessage is one further stdin message (uuid, text).
 type claudeUserMessage struct{ uuid, text string }
 
-// parseClaudeUserMessage reads one stream-json user message line: its
-// text, its uuid and whether the line was one (a raw-text line is not).
 func parseClaudeUserMessage(line string) (text, uuid string, ok bool) {
 	var m struct {
 		Type    string `json:"type"`
@@ -366,11 +307,7 @@ func parseClaudeUserMessage(line string) (text, uuid string, ok bool) {
 	return m.Message.Content, m.UUID, true
 }
 
-// claudeMessageLoop answers each further stdin message that arrives
-// while the process idles with one turn of its own (the `started`
-// acknowledgement — `queued` was emitted on arrival —, the native
-// session's user record carrying the uuid and the text, then a plain
-// assistant text naming the message, and a result); stdin EOF exits 0.
+// claudeMessageLoop answers each message that arrives while idle with one turn of its own; stdin EOF exits 0.
 func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 	for m := range msgs {
 		claudeLifecycle(m.uuid, "started")
@@ -385,12 +322,9 @@ func claudeMessageLoop(d *driveEnv, msgs <-chan claudeUserMessage) {
 	claudeExit(d.wi, "stdin_eof", 0)
 }
 
-// absorbQueued hands every message queued while the turn ran to the
-// model, as claude does right after the current tool call returns: the
-// `started` acknowledgement, the native session's queue-operation record
-// (operation remove, reason absorbed_mid_turn, the uuid) with the text,
-// and the journal line; the running turn goes on and its one result
-// closes the merged turn (`completed` follows it there).
+// absorbQueued hands the messages queued during a tool call to the model, as claude does right after the call returns: a
+// queue-operation record in the native session (remove, absorbed_mid_turn). The running turn's one result closes the merged
+// turn.
 func (d *driveEnv) absorbQueued() {
 	for {
 		select {
@@ -409,7 +343,6 @@ func (d *driveEnv) absorbQueued() {
 	}
 }
 
-// completeAbsorbed closes the absorbed messages' lives at the turn's end.
 func (d *driveEnv) completeAbsorbed() {
 	for _, id := range d.absorbed {
 		claudeLifecycle(id, "completed")
@@ -417,17 +350,14 @@ func (d *driveEnv) completeAbsorbed() {
 	d.absorbed = nil
 }
 
-// claudeLifecycle emits claude's acknowledgement of a stdin message.
 func claudeLifecycle(uuid, state string) {
 	emitRecord(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": state})
 }
 
-// claudeExitOnce: the daemon's teardown closes stdin and signals the
-// group at once, so the EOF path and the SIGTERM handler race here; the
-// first reason is the one journaled, exactly one line per process.
+// The host's teardown closes stdin and signals the group at once, so the EOF path and the SIGTERM handler race: only the
+// first reason is journaled.
 var claudeExitOnce sync.Once
 
-// claudeExit journals why the persona exits and exits with code.
 func claudeExit(wi, reason string, code int) {
 	claudeExitOnce.Do(func() {
 		claudeJournal("exit", map[string]any{"pid": os.Getpid(), "reason": reason, "wi": wi})
@@ -435,10 +365,8 @@ func claudeExit(wi, reason string, code int) {
 	})
 }
 
-// runClaudeAction plays one envelope action as a Claude Code turn.
 func (d *driveEnv) runClaudeAction(act planAction) {
 	if act.Silent {
-		// the zero-signal harness: init only, then nothing, never exits
 		claudeJournal("silent", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
 		parkForever()
 	}
@@ -456,15 +384,9 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	emitClaude(map[string]any{"type": "stream_event", "event": map[string]any{"type": "content_block_delta", "index": 0,
 		"delta": map[string]any{"type": "text_delta", "text": "Working on " + act.ID}}})
 	emitClaude(map[string]any{"type": "stream_event", "event": map[string]any{"type": "message_stop"}})
-	// Scripted commands run first, whatever the action does afterwards
-	// (the pi persona's order): an end_turn action's `run` is the tool
-	// call the turn makes before it ends — `pf step ask "<question>"` then the
-	// turn's end is the v2 ask shape (PR 6c).
+	// Scripted commands run first, as in the pi persona: they are the tool calls the turn makes before it ends.
 	d.runCommands(act.Run)
 	if act.EndTurn {
-		// the turn ends normally WITHOUT the envelope: a result record,
-		// then the process idles (rule 1b's shape; the ask shape with an
-		// open `pf step ask`)
 		claudeJournal("end_turn", map[string]any{"step": act.ID, "spawn_n": d.spawnN})
 		claudeAssistantText("I have finished my reply.")
 		claudeResultOK(d)
@@ -478,7 +400,7 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 		}
 		sleepMS(act.ToolMS)
 		claudeToolResult("toolu_wait")
-		d.absorbQueued() // a message queued during the tool call joins the turn here
+		d.absorbQueued() // joins a message queued during the tool call into the turn
 	}
 	sleepMS(act.MS)
 	if act.Crash == "before" {
@@ -488,11 +410,9 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 		}
 		os.Exit(101)
 	}
-	// The delivery itself is the pf step call (below); the tool_use record
-	// mirrors how a real Claude Code step hands off: a Bash call of
-	// the step hand-off, with the body on stdin (--body -).
+	// The pf call below delivers; the tool_use record mirrors how a real Claude Code step hands off.
 	claudeToolUse("toolu_handoff", "Bash", map[string]any{"command": "pf step handoff --body -"})
-	// journaled before the hand-off: the daemon may end this process as soon as it records it
+	// Journaled before the hand-off: the daemon may end this process as soon as it records it.
 	claudeJournal("envelope", map[string]any{"step": act.ID, "outcome": act.Outcome, "spawn_n": d.spawnN})
 	if d.sessionHandoff(act) != 0 {
 		claudeToolResult("toolu_handoff")
@@ -509,17 +429,8 @@ func (d *driveEnv) runClaudeAction(act planAction) {
 	d.completeAbsorbed()
 }
 
-// runOneShotSummarize is the daemon's one-shot summarize dispatch
-// persona: `pi -p --model <m>` / `claude -p <ctx> --model
-// <m>` with the prompt on stdin — argv[1] == "-p" with NO step identity
-// (no PF_WI_ID; a claude step spawn always carries --session-id/--resume)
-// selects it. The real harness answers ONE plain line on stdout; this
-// fake answers one line narrating the dispatch facts the acceptance
-// suite pins — the model, the stdin prompt byte count (the prompt never
-// rides argv), the context flag, its own pid — or fails RAW on stderr
-// for a model whose name carries "fail", or delays a "slow" model 12 s
-// before answering (an in-flight call). It never contacts a model, a
-// URL or a credential.
+// runOneShotSummarize answers one line naming what the test pins: the model, the stdin prompt's size, the context flag and its
+// pid. A model whose name has "fail" in it fails on stderr, a "slow" one answers after 12 s.
 func runOneShotSummarize() {
 	watchTestBinary()
 	prompt, _ := io.ReadAll(os.Stdin)
@@ -567,17 +478,12 @@ func claudeAssistantText(text string) {
 		"content": []any{map[string]any{"type": "text", "text": text}}}})
 }
 
-// claudeResultOK closes a successful turn: the result record; the
-// process stays (interactive mode idles on stdin).
 func claudeResultOK(d *driveEnv) {
 	d.appendTranscript(map[string]any{"type": "assistant", "spawn_n": d.spawnN, "at": nowStamp(), "message": map[string]any{"role": "assistant", "content": "done"}})
 	emitRecord(map[string]any{"type": "result", "subtype": "success", "is_error": false, "result": "done", "session_id": d.sessionArg})
 }
 
-// claudeFail emits an API-error assistant message and the error result
-// — the shape Claude Code ends a turn it gave up on; the process stays
-// alive and idles (measured: an interactive session survives its error
-// turn, so the dispatch ends by the supervisor's rule-1 verdict).
+// claudeFail ends a turn as Claude Code ends one it gave up on; an interactive session survives its error turn.
 func claudeFail(category string, status int, terminal, message string) {
 	if message == "" {
 		message = "API Error: " + category

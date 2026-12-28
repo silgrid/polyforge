@@ -9,14 +9,8 @@ import (
 	"time"
 )
 
-// TestStepEndWIPSurvivesKill9: the fix step commits its work and leaves
-// more UNCOMMITTED in the task repo; the daemon is SIGKILLed while the
-// next step runs, so no close point (seal, pause, bounded-fail, shutdown)
-// ever snapshots it. The local capsule is lost too (the re-claim happens
-// as if on another machine): the restart blocks the work item (capsule
-// missing) and `pf answer` re-claims a fresh capsule. The WIP push at the
-// fix step's end already carried the uncommitted work to refs/pf-wip, so
-// the re-claimed task repo has it back — uncommitted, HEAD unchanged.
+// The kill comes while the next step runs, so no close point ever snapshots the uncommitted work, and the local capsule is lost
+// too. The push at the fix step's end already carried it to refs/pf-wip, so a fresh claim has it back, still uncommitted.
 func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // left uncommitted by the fix step\n"
@@ -24,7 +18,7 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	wi := inst.newWI(t, "v5: step-end WIP survives kill -9",
 		[]map[string]any{
 			recoveryFix(authored),
-			// the next step stays in flight (before and after the re-claim)
+			// The next step stays in flight, before and after the re-claim.
 			review, review, review,
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -32,8 +26,7 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	d := newSessionDaemon(t, inst)
 	capA := submitSessionPlan(t, d, wi)
 
-	// The review step runs and the capsule chain on the hub already
-	// records it (the re-claim resumes from the chain).
+	// The re-claim resumes from the hub's capsule chain, so that must already record the review step.
 	waitUntil(t, 120*time.Second, "the hub's capsule chain never recorded the review step running", func() bool {
 		return reviewCheckpoint(t, inst, wi) && len(recoveryBirths(t, capA)) == 2
 	})
@@ -47,8 +40,6 @@ func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	}
 
 	checkRecoveryRefs(t, inst, wi, codeHead)
-	// kill -9: the daemon and its step process die mid-step; the capsule
-	// is lost with the machine.
 	if err := d.cmd.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 the daemon: %v", err)
 	}

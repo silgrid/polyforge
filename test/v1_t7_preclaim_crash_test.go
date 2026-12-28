@@ -15,12 +15,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// claimHoldProxy fronts aihub: every request is forwarded untouched,
-// but the work item's session CLAIM response is captured and held — the
-// test releases it only after the doomed daemon is dead. Unlike s17's
-// hold-proxy (which never forwards the held call), the claim must LAND
-// at aihub: the ambiguous-claim shape is "server heard it, client
-// never saw the answer".
+// claimHoldProxy forwards everything to aihub but holds the answer to the claim until the daemon is dead: the claim must land,
+// and the client must never see its answer.
 type claimHoldProxy struct {
 	proxy    *httputil.ReverseProxy
 	landed   chan struct{} // closed once the claim response reached the proxy
@@ -44,9 +40,6 @@ func newClaimHoldProxy(t *testing.T, target string) *claimHoldProxy {
 	p.proxy = &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(tu)
 	}}
-	// The claim lands at the backend, its answer reaches the proxy, and
-	// only then does the test get its kill signal — the response is
-	// withheld from the daemon until release.
 	p.proxy.ModifyResponse = func(resp *http.Response) error {
 		if resp.StatusCode == http.StatusOK && isSessionEndpoint(resp.Request) {
 			p.landOnce.Do(func() { close(p.landed) })
@@ -72,8 +65,6 @@ func newClaimHoldProxy(t *testing.T, target string) *claimHoldProxy {
 	return p
 }
 
-// isSessionEndpoint reports whether the response belongs to the WI's
-// claim endpoint (the path the B1 window straddles).
 func isSessionEndpoint(req *http.Request) bool {
 	return req != nil && req.Method == http.MethodPost && lastSegment(req.URL.Path) == "claim"
 }
@@ -91,19 +82,14 @@ func lastSegment(path string) string {
 	return trimmed
 }
 
-// ServeHTTP forwards everything (the holding happens in ModifyResponse).
 func (p *claimHoldProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.proxy.ServeHTTP(w, r)
 }
 
-// url answers the proxy's own base URL.
 func (p *claimHoldProxy) url() string {
 	return "http://" + p.ln.Addr().String()
 }
 
-// waitForLanded blocks the test until the claim answer reached the
-// proxy (bounded — the claim must happen at all for the window to
-// exist).
 func (p *claimHoldProxy) waitForLanded(t *testing.T, bound time.Duration) {
 	t.Helper()
 	select {
@@ -113,8 +99,7 @@ func (p *claimHoldProxy) waitForLanded(t *testing.T, bound time.Duration) {
 	}
 }
 
-// drop releases the held response (the doomed daemon is already dead by
-// then; the write lands on a closed connection, which is the point).
+// drop writes the held response to a connection that is already dead.
 func (p *claimHoldProxy) drop() {
 	p.relOnce.Do(func() { close(p.release) })
 }
@@ -144,14 +129,11 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		}, nil)
 	t.Cleanup(func() { killOrphans(wi) })
 
-	// The proxy fronts the daemon's aihub API face; git pushes are pinned
-	// direct by optServerURL.
+	// Git pushes go direct (optServerURL), so the proxy sees the API alone.
 	proxy := newClaimHoldProxy(t, inst.url)
 	d := newSessionDaemon(t, inst, optServerURL(proxy.url()))
 	dir := submitSessionPlan(t, d, wi)
 
-	// The ambiguous claim: the claim LANDED server-side, the daemon never
-	// saw the answer, and the process is killed in that exact window.
 	proxy.waitForLanded(t, 60*time.Second)
 
 	secret := claimIntent(t, d, wi)
@@ -164,8 +146,6 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		return inst.sessionOf(t, wi).Fingerprint == api.SessionFingerprint(secret)
 	})
 
-	// SIGKILL the doomed daemon mid-claim, then release the held answer
-	// (it writes to a dead connection — the point of the shape).
 	d.crash()
 	proxy.drop()
 
@@ -186,8 +166,7 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		return len(w159Spawns(t, dir, "fakepi.jsonl")) > 0
 	})
 
-	// The adopted session is the JOURNALED one — not a fresh claim: the
-	// holder fingerprint never moved.
+	// The adopted session is the journaled one, not a fresh claim.
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != api.SessionFingerprint(secret) {
 		t.Fatalf("the adopted start changed the session: %q, want the journaled %q",
 			sess.Fingerprint, api.SessionFingerprint(secret))
@@ -198,8 +177,6 @@ func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 		return boundaryStatus(t, dir) == "active" && claimIntent(t, d2, wi) == secret
 	})
 
-	// The adopted derivation finished the work item — no blocked
-	// compensation, no second session.
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
 	spawns := w159Spawns(t, dir, "fakepi.jsonl")

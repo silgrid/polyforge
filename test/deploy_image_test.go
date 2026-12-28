@@ -1,29 +1,12 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// Fake-environment tests for .polyforge/deploy.sh's image-pull swap: the
-// deployer machine pulls ghcr.io/silgrid/polyforge-aihub:<tag>, verifies the repo
-// digest against the release's aihub-image.digest, then ships the image to
-// the server with docker save | ssh docker load. Everything external is a
-// stub on PATH (gh, docker, ssh, scp, curl, pf): the "server" is a local temp
-// tree reached through the ssh stub, the registry is a directory. Nothing
-// touches a real host, registry or GitHub.
-//
-// A fake image file is: line 1 image ID, line 2 version, line 3 repo
-// digest, line 4 layout - "aihub" (the image the working tree's
-// deploy/Dockerfile builds: /aihub answers `/aihub -version`), "pf" (a
-// v0.2.x image: only /pf, so `/aihub -version` finds nothing - deploy.sh
-// refuses such a server) or "junk" (/aihub prints only a usage error to
-// stdout whose last word is "directory" - nothing readable). Each fake
-// docker verb answers only on the paths its image layout really has. An image may also be referenced by its ID (line
-// 1 of its image file): run/tag/image inspect resolve a sha256:<id>
-// reference by scanning the image files, like the real docker.
-// FAKE_RUNIMG_VER overrides the version an ID-referenced image answers in
-// `docker run` only - the running container's binary can differ from its
-// image (e.g. a docker-cp patched container answers through exec while its
-// image says something else), which is exactly the image the rollback
-// reuse must refuse.
-
+// deploy.sh against stubs of gh, docker, ssh, scp, curl and pf on PATH: the "server" is a local temp tree, the registry a
+// directory. Nothing touches a real host, registry or GitHub.
+// A fake image file has four lines: image ID, version, repo digest and layout. The layouts are "aihub" (what deploy/Dockerfile
+// builds), "pf" (a v0.2.x image without /aihub, which deploy.sh refuses) and "junk" (/aihub prints a usage error on stdout).
+// An image can also be named by its ID, as with the real docker. FAKE_RUNIMG_VER changes the version such an image answers in
+// `docker run` alone: a container patched with docker cp differs from its image, and the rollback must not reuse that image.
 import (
 	"bytes"
 	"fmt"
@@ -273,12 +256,8 @@ esac
 echo "fake gh: unhandled: $*" >&2; exit 99
 `
 
-// fakeCurl answers 200 to every call, except the HTTPS preflight's probes
-// (a URL under /.well-known/polyforge-deploy-probe/): those answer as
-// FAKE_PROBE says - ok (the nonce the server's probe dir holds, from
-// 203.0.113.7), noresolve (exit 6), refused80 / refused443 (exit 7 for that
-// port), other (another machine's page, from 198.51.100.77) or tls (exit 60
-// over https).
+// fakeCurl answers 200 except to the HTTPS preflight's probes, which answer as FAKE_PROBE says: ok (from 203.0.113.7),
+// noresolve, refused80, refused443, other (another machine's page, from 198.51.100.77) or tls.
 const fakeCurl = `#!/bin/sh
 for url; do :; done
 case "$url" in */.well-known/polyforge-deploy-probe/*) ;; *) echo 200; exit 0 ;; esac
@@ -295,10 +274,7 @@ f="$FAKE_W/srv/compose/deploy-probe/$n"
 if [ -f "$f" ]; then cat "$f"; printf '\n200 203.0.113.7'; else printf '\n404 203.0.113.7'; fi
 `
 
-// fakePF stands for the deployer machine's pf (step 7's `pf queue --limit 1`
-// post-deploy check), so a pf installed on the machine running the tests is
-// never reached: it logs its args to log-pf and answers `queue --limit 1`
-// with one line, exit 0; any other call fails (exit 2).
+// fakePF keeps a pf installed on the machine running the tests out of reach.
 const fakePF = `#!/bin/sh
 echo "local pf $*" >> "$FAKE_W/log-pf"
 [ "$*" = "queue --limit 1" ] && { echo "fake pf: queue ok"; exit 0; }
@@ -324,11 +300,7 @@ func wf(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// release lays one fake GitHub release (+ optional GHCR image) into the world.
-// digestInRelease is what aihub-image.digest says; registryDigest is what the
-// registry's image really carries (differ to simulate tampering). Its image
-// has the working tree's layout (/aihub); its payload asset (a pi-web
-// tarball) is one the deployer never downloads.
+// release: differing digests simulate a tampered image. The deployer never downloads the payload asset.
 func (d *deployWorld) release(tag string, withImage bool, digestInRelease, registryDigest string) {
 	t := d.t
 	rel := filepath.Join(d.w, "ghrel", tag)
@@ -348,14 +320,12 @@ func (d *deployWorld) release(tag string, withImage bool, digestInRelease, regis
 		t.Fatal(err)
 	}
 	wf(t, filepath.Join(rel, "SHA256SUMS"), string(out), 0o644)
-	// a published release is a git tag the deployer has fetched (deploy.sh
-	// refuses a target tag missing from the local repo)
+	// deploy.sh refuses a target tag missing from the local repo.
 	if d.git("tag", "-l", tag) == "" {
 		d.git("tag", tag)
 	}
 }
 
-// git runs one git command in the deployer repo and returns its trimmed output.
 func (d *deployWorld) git(args ...string) string {
 	d.t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.email=deploy@test", "-c", "user.name=deploy"}, args...)...)
@@ -383,9 +353,7 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 	wf(t, filepath.Join(bin, "gh"), fakeGH, 0o755)
 	wf(t, filepath.Join(bin, "curl"), fakeCurl, 0o755)
 	wf(t, filepath.Join(bin, "pf"), fakePF, 0o755)
-	// the "server": running container on the old image, a compose file, a
-	// real sqlite db. The running image has the working tree's layout (only
-	// /aihub; setRunningLayout switches it - "pf" is a v0.2.x server).
+	// The "server": a container running the old image, a compose file and a real sqlite db.
 	sdk := filepath.Join(w, "dk-server")
 	wf(t, filepath.Join(sdk, "img", "aihub-app_aihub"), fmt.Sprintf("sha256:old%s\n%s\n\naihub\n", oldVer, oldVer), 0o644)
 	wf(t, filepath.Join(sdk, "container"), "aihub-app_aihub\n", 0o644)
@@ -405,12 +373,10 @@ c.commit()`
 	}
 	compose := filepath.Join(w, "srv", "compose", "docker-compose.yml")
 	wf(t, compose, "services:\n  aihub:\n    image: polyforge/aihub:"+oldVer+"\n    ports:\n      - \"8080:8080\"\n  other:\n    image: busybox\n", 0o644)
-	// the running container's own record of its compose file (both deploy
-	// modes lock the .deploy.lock beside it)
+	// The container's own record of its compose file; both deploy modes lock the .deploy.lock beside it.
 	wf(t, filepath.Join(sdk, "inspect.json"), `[{"Config":{"Labels":{"com.docker.compose.project.config_files":"`+compose+`"}}}]`, 0o644)
 	d.path = bin + ":" + os.Getenv("PATH")
-	// the deployer machine: a throwaway git repo holding the real deploy.sh
-	// and deploy/Dockerfile, so the local-tag lookups are hermetic
+	// A throwaway repo keeps the local tag lookups hermetic.
 	d.repo = filepath.Join(w, "deployer")
 	for _, f := range []string{".polyforge/deploy.sh", "deploy/Dockerfile"} {
 		b, err := os.ReadFile(filepath.Join("..", f))
@@ -423,24 +389,19 @@ c.commit()`
 	d.git("add", "-A")
 	d.git("commit", "-q", "-m", "deployer")
 	d.script = filepath.Join(d.repo, ".polyforge", "deploy.sh")
-	// the step env's Cell facts never leak from the test process into a
-	// deploy world: a case sets them itself when it means
-	// them, and the manual path stays hermetic
+	// The Cell facts of the environment the tests run in must not leak into a deploy world.
 	d.env = append(withoutEnv(os.Environ(), "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV"),
 		"PATH="+d.path, "FAKE_W="+w, "TMPDIR="+w,
 		"HOME="+filepath.Join(w, "home"), "DOCKER_CONFIG="+filepath.Join(w, "home", ".docker"),
 		"AIHUB_HOST=fakehost", "AIHUB_DATA="+data,
 		"BACKUP_ROOT="+filepath.Join(w, "backups"), "DEPLOY_LOCK_FILE="+filepath.Join(w, "srv", "compose", ".deploy.lock"), "COMPOSE_FILE="+compose,
 		"COMPOSE_PROJECT=aihub-app",
-		// the deployer repo has no origin: state which GitHub repo it stands
-		// for (deploy.sh refuses a GH_REPO it cannot match)
+		// deploy.sh refuses a GH_REPO it cannot match, and this repo has no origin.
 		"DEPLOY_REMOTE_IS=silgrid/polyforge",
 		"WAIT_SECS=4", "POLL_SECS=1", "UP_WAIT_SECS=5")
 	return d
 }
 
-// setRunningLayout rewrites the running container's image layout ("aihub",
-// "pf" or "junk"; see the file header), keeping its ID and version.
 func (d *deployWorld) setRunningLayout(layout string) {
 	f := filepath.Join(d.w, "dk-server", "img", "aihub-app_aihub")
 	b, err := os.ReadFile(f)
@@ -484,10 +445,7 @@ func (d *deployWorld) serverDockerMutations() []string {
 	return m
 }
 
-// The release digest files hold the canonical bare "sha256:<64 hex>" (the
-// format release.sh writes); the fake registry reports it as
-// "ghcr.io/silgrid/polyforge-aihub@<digest>" (imageRepoDigest, shared with
-// release_script_test.go).
+// The bare digest is the format release.sh writes; the registry reports it as imageRepoDigest.
 const digOld = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const digNew = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
@@ -498,9 +456,6 @@ func repoDigestOf(d string) string {
 	return imageRepoDigest(d)
 }
 
-// TestReleaseDeployImagePullSwap: a deploy pulls, verifies and ships the
-// new image; every probe - the running container, the saved binary, the
-// rollback and the new image - is `/aihub -version`.
 func TestReleaseDeployImagePullSwap(t *testing.T) {
 	d := newDeployWorld(t, "v2.2.1")
 	d.release("v2.2.1", true, digOld, digOld) // rollback target has a GHCR image too
@@ -522,7 +477,6 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 		t.Errorf("server must not build any image on the GHCR path:\n%s", d.logOf("log-docker"))
 	}
 	dl := d.logOf("log-docker")
-	// order: local pull -> server load -> server tag -> compose up
 	iPull := strings.Index(dl, "local docker pull ghcr.io/silgrid/polyforge-aihub:v2.3.0")
 	iLoad := strings.Index(dl, "server docker load")
 	iTag := strings.Index(dl, "server docker tag ghcr.io/silgrid/polyforge-aihub:v2.3.0 polyforge/aihub:v2.3.0")
@@ -566,8 +520,6 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-	// the deployer downloads the digest file and SHA256SUMS only - never a
-	// payload asset
 	for _, ln := range strings.Split(strings.TrimSpace(d.logOf("log-gh")), "\n") {
 		if strings.HasPrefix(ln, "gh release download ") && !strings.HasSuffix(ln, "-p aihub-image.digest -p SHA256SUMS") {
 			t.Errorf("deploy must download exactly aihub-image.digest and SHA256SUMS: %q", ln)
@@ -578,9 +530,7 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 	}
 }
 
-// TestReleaseDeployRefusesV02xRunningServer: a running v0.2.x AIHub (its
-// image has only /pf) answers no `/aihub -version` - step 0 refuses, names
-// the way (a v0.3.0-dev.31 checkout's deploy.sh first) and changes nothing.
+// A v0.2.x image has only /pf, so it answers no `/aihub -version`.
 func TestReleaseDeployRefusesV02xRunningServer(t *testing.T) {
 	d := newDeployWorld(t, "v0.2.4")
 	d.setRunningLayout("pf")
@@ -638,9 +588,7 @@ func TestReleaseDeployNoImageAssetFailsAtPreflight(t *testing.T) {
 	}
 }
 
-// CROSS-SCRIPT CONTRACT: the aihub-image.digest that release.sh really produced
-// (the release fake run) passes deploy.sh's preflight (stubbed registry /
-// server). Both scripts share relFakeDigest + imageRepoDigest.
+// The digest file that release.sh really writes must pass deploy.sh's preflight.
 func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 	rw := newRelWorld(t, []string{"v1.2.0"}, nil)
 	if out, err := rw.runPinned(nil); err != nil {
@@ -659,8 +607,6 @@ func TestReleaseScriptDigestFileFeedsDeployPreflight(t *testing.T) {
 		}
 		wf(t, filepath.Join(d.w, "ghrel", "v1.2.1", f), string(b), 0o644)
 	}
-	// the registry's image carries the repo digest the release's push
-	// produced, and the working tree's layout (only /aihub)
 	wf(t, filepath.Join(d.w, "registry", "ghcr.io_silgrid_polyforge-aihub_v1.2.1"),
 		fmt.Sprintf("sha256:idv1.2.1\nv1.2.1\n%s\naihub\n", imageRepoDigest(relFakeDigest)), 0o644)
 	d.git("tag", "v1.2.1") // the deployer has fetched the release's tag
@@ -694,8 +640,7 @@ func TestDeployRejectsNonCanonicalDigestFile(t *testing.T) {
 	}
 }
 
-// probesPF reports whether a docker log shows a v0.2.x /pf probe or copy
-// (the deploy's mktemp work dir, pf-deploy.*, is no such path).
+// probesPF must not match the deploy's own work dir, pf-deploy.*.
 func probesPF(dockerLog string) bool {
 	for _, p := range []string{"/pf aihub", "--entrypoint /pf ", "aihub:/pf "} {
 		if strings.Contains(dockerLog, p) {

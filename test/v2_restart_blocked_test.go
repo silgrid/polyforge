@@ -97,8 +97,7 @@ func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) { // 
 	}
 }
 
-// Recovery may not silently repin a missing lane. The owner must be able
-// to rematerialize the exact original snapshot, not a newer factory lane.
+// Recovery may not silently repin a missing lane: the owner must get back the exact original snapshot, not a newer factory lane.
 func TestRestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "restart: snapshot missing -> blocked -> resume", []map[string]any{

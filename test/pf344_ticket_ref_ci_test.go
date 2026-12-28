@@ -2,13 +2,8 @@
 
 package test
 
-// pf344_ticket_ref_ci_test.go: the default branch's rules require a check
-// named ticket-ref, and GitHub matches a required check by its check-run
-// name only. These tests pin the job that produces it: its id, that every
-// title edit and push of a pull request reaches it, that it judges the
-// title against the base branch's conf, and that the title travels as data.
-// A renamed or filtered job would leave the required check pending, or
-// silently green on a pull request that loosened its own conf.
+// The default branch's rules require a check named ticket-ref, and GitHub matches a required check by its check-run name only. A
+// renamed or filtered job would leave the check pending, or silently green on a pull request that loosened its own conf.
 
 import (
 	"os"

@@ -1,6 +1,5 @@
-// A gh release for the GitHub tests (github.ts): the official cli/cli URLs answered in memory, with a tarball that
-// holds fixtures/gh-fake.sh as gh_<version>_<target>/bin/gh (a zip for macOS) and that release's checksums file. Shared by
-// test/github.test.ts and the client's Playwright spec (client/test/github-auth.spec.ts).
+// A gh release for the GitHub tests: the official cli/cli URLs answered in memory, with a tarball (a zip for macOS) that holds
+// fixtures/gh-fake.sh as gh_<version>_<target>/bin/gh, and that release's checksums file.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

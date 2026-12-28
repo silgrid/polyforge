@@ -1,37 +1,8 @@
 package test
 
-// deploy_expected_deltas_test.go — the post-swap baseline guard of
-// .polyforge/deploy.sh must accept a row-count DECREASE that the migrating
-// version DECLARES (after the v2.20.8 heartbeat
-// migration deletes the machine users it minted, the guard reads "rows lost"
-// and auto-rolls-back a perfectly legitimate deploy, exit 10).
-//
-// The declaration this test pins: an OPTIONAL file deploy/sql/<ver>/expected_deltas
-// next to upgrade/rollback/probe.sql, one "table: signed-delta" per line
-// (blank lines and '#' comments ignored), e.g.
-//
-//	# the heartbeat migration deletes the machine users it minted
-//	users: -2
-//
-// A declared table passes only when its ACTUAL delta equals the declared one
-// (a delta is a checklist, not a free pass); every undeclared table keeps
-// today's strict ">= frozen baseline" rule. The declaration is fetched from
-// the target git tag like the three SQL files.
-//
-// The scenario is the real one at reduced size: the fixture db carries 2
-// machine users (mac_*@machines.local) and 3 human users; the test
-// release's upgrade.sql deletes exactly the machine rows, its rollback.sql
-// puts them back.
-//
-// Tri-state (all three against the same fixture):
-//
-//	declared AND exact      -> deploy succeeds, the deletion stands
-//	no declaration          -> exit 10, rolled back, rollback.sql ran
-//	declared BUT mismatched -> exit 10, rolled back, rollback.sql ran
-//
-// The guard is exercised through the fake deploy world of deploy_image_test.go
-// (ssh/docker/gh stubs, a real sqlite fixture, the real python3), the SQL
-// through the git-tag sourcing path of deploy_sql_test.go's world builder.
+// deploy.sh's row check after the swap must accept a decrease that the migrating version declares in the optional file
+// deploy/sql/<ver>/expected_deltas: one "table: signed-delta" per line, blank lines and '#' comments ignored. A declared table
+// passes only when its delta is exactly the declared one; every other table may lose no rows.
 
 import (
 	"os"
@@ -42,29 +13,23 @@ import (
 	"testing"
 )
 
-// The test instance of deploy/sql/v2.3.0/ (see the world builder below).
 const (
-	// the machine users are what the migration is allowed to remove
 	deltaProbeSQL = `SELECT COUNT(*) FROM users WHERE email LIKE '%@machines.local';
 `
-	// deletes exactly the 2 machine rows, leaves the 3 human rows alone
 	deltaUpgradeSQL = `DELETE FROM users WHERE email LIKE '%@machines.local';
 `
-	// restores the deleted rows (the old binary must see them again)
+	// The old binary must see the deleted rows again.
 	deltaRollbackSQL = `INSERT INTO users(id, email) VALUES
   (1, 'mac_1@machines.local'),
   (2, 'mac_2@machines.local');
 `
-	// the declaration the migrating version ships
 	deltaDeclaration = `# the heartbeat migration deletes the machine users it minted
 users: -2
 `
 )
 
-// newDeltaWorld: the deploy world whose deployer repo carries a tagged
-// deploy/sql/v2.3.0/{upgrade,rollback,probe}.sql plus (when non-empty) the
-// expected_deltas declaration, all committed BEFORE the tag and then removed
-// from the working tree - the deploy sources them via `git show <tag>:...`.
+// newDeltaWorld tags the SQL files, with deltas as expected_deltas when non-empty, and removes them from the working tree: the
+// deploy reads them with `git show <tag>:...`.
 func newDeltaWorld(t *testing.T, deltas string) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
@@ -85,9 +50,7 @@ func newDeltaWorld(t *testing.T, deltas string) *deployWorld {
 	return d
 }
 
-// seedUsers fills the fixture's users table with machine+machine users: ids
-// 1..machine are the machine ones (mac_<i>@machines.local), the human ones
-// follow with team_<i>@example.com.
+// seedUsers: ids 1..machine are the machine users, the human ones follow.
 func seedUsers(t *testing.T, d *deployWorld, machine, human int) {
 	t.Helper()
 	py := `import sqlite3, sys
@@ -104,7 +67,7 @@ c.commit()`
 	}
 }
 
-// usersShapes: (machine rows, human rows) currently in the fixture db.
+// usersShapes answers the machine and the human user count.
 func usersShapes(t *testing.T, dbPath string) (int, int) {
 	t.Helper()
 	py := `import sqlite3, sys
@@ -131,8 +94,6 @@ print(m, h)`
 	return m, h
 }
 
-// TestDeployAcceptsDeclaredRowDelta: the legitimate delete-row migration
-// (2 machine users gone, declared as users: -2) must deploy, not roll back.
 func TestDeployAcceptsDeclaredRowDelta(t *testing.T) {
 	d := newDeltaWorld(t, deltaDeclaration)
 	seedUsers(t, d, 2, 3)
@@ -151,11 +112,9 @@ func TestDeployAcceptsDeclaredRowDelta(t *testing.T) {
 			t.Errorf("output lacks %q\n%s", want, out)
 		}
 	}
-	// the migration really applied, and the guard let the decrease stand
 	if m, h := usersShapes(t, d.dbPath()); m != 0 || h != 3 {
 		t.Errorf("users after the deploy: machines=%d humans=%d, want 0/3\n%s", m, h, out)
 	}
-	// the guard did not call the rollback path
 	if n := sqlRuns(d, "v2.3.0-rollback.sql"); n != 0 {
 		t.Errorf("rollback SQL ran on the declared-delta path (%d)\n%s", n, d.logOf("log-ssh"))
 	}
@@ -167,8 +126,6 @@ func TestDeployAcceptsDeclaredRowDelta(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesUndeclaredRowLoss: the same migration WITHOUT the
-// declaration is still data loss to the guard - exit 10 and rolled back.
 func TestDeployRefusesUndeclaredRowLoss(t *testing.T) {
 	d := newDeltaWorld(t, "")
 	seedUsers(t, d, 2, 3)
@@ -196,9 +153,7 @@ func TestDeployRefusesUndeclaredRowLoss(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesMismatchedDeclaredRowDelta: a declaration is a checklist,
-// not an amnesty - declared -1 while the migration removes 2 rows is refused
-// exactly like an undeclared loss.
+// A declaration is a checklist, not an amnesty.
 func TestDeployRefusesMismatchedDeclaredRowDelta(t *testing.T) {
 	d := newDeltaWorld(t, "users: -1\n")
 	seedUsers(t, d, 2, 3)

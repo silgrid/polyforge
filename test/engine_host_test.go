@@ -1,55 +1,13 @@
 package test
 
-// engine_host_test.go: the seam between the black-box suite and the
-// implementation under test (PFTS plan-test R0). The
-// suite drives pf, the engine and the AIHub only as processes, reads the
-// engine's state only through the pf CLI, and judges disk and wire shapes
-// with the frozen oracle (conformance/go/oracle); this file is the one place
-// that knows which binaries those processes are and how the engine starts.
+// The one place that knows which binaries the suite drives; the tests link no implementation package. Unset means this tree's
+// own build:
 //
-// The implementation under test is the TS rewrite:
-// the TS pf CLI and the TS station, with the Go AIHub (cmd/aihub). Switches
-// (unset = this tree's own build):
-//
-//	PF_UNDER_TEST=<path>      the pf CLI under test. Default: this tree's
-//	                          TS pf, bundled by apps/pf/scripts/
-//	                          build.mjs (its first line names this node). A
-//	                          native binary is linked into the run's bin dir
-//	                          like a built one; anything else (a script, a
-//	                          node entry) is symlinked there, so the path a
-//	                          step's PATH and fakepi resolve stays <bin>/pf.
-//	AIHUB_UNDER_TEST=<argv>   the AIHub server command: a whitespace-split
-//	                          argv prefix the harness appends
-//	                          `--data-dir D --listen ADDR` (and nothing
-//	                          else) to. Default `<bin>/aihub`, built from
-//	                          ./cmd/aihub.
-//	ENGINE_UNDER_TEST=ts [<argv>]
-//	                          the TS station (tsStationHost): unset or `ts`
-//	                          alone runs this tree's dev entry, `node
-//	                          --conditions=source <root>/packages/
-//	                          pf-station/src/main.ts`; a tail after `ts` is
-//	                          that station's argv prefix instead (e.g. the
-//	                          workstation service's src.ts, the release
-//	                          entry). The node process itself is the
-//	                          station (no fork): it holds the listening
-//	                          socket, as v1ListensOn judges by pid. Any
-//	                          other value is refused.
-//	FAKEPI_BIN=<path>         a prebuilt fakepi; default built from
-//	                          ./test/fakepi (it must be linked, never
-//	                          symlinked: fakepi finds its pf beside itself).
-//	PFV1_PREBUILT_BINS=<dir>  test/e2e-parallel.sh's prebuilt pf, aihub and
-//	                          fakepi; PF_UNDER_TEST and FAKEPI_BIN override
-//	                          one each.
-//
-// The station's launch flags include --socket,
-// --machine-id, --data-dir, --workflows-dir, --pi-bin, --claude-bin,
-// --config, --git-remote-base and the supervision bounds
-// (--silence-window, --tool-window, --step-timeout, --stall-window,
-// --model-error-grace). --pi-bin/--claude-bin are the harness injection
-// points fakepi needs (plan-test §1.1: a hard requirement on the engine).
-//
-// No test of this package links an implementation package: the suite
-// drives pf, the station and the AIHub only as processes.
+//	PF_UNDER_TEST=<path>            the pf CLI
+//	AIHUB_UNDER_TEST=<argv>         the AIHub; `--data-dir D --listen ADDR` is appended
+//	ENGINE_UNDER_TEST=ts [<argv>]   the station; the node process itself must hold the listening socket (v1ListensOn)
+//	FAKEPI_BIN=<path>               linked, never symlinked: fakepi finds its pf beside itself
+//	PFV1_PREBUILT_BINS=<dir>        all three prebuilt; the two paths above override one each
 
 import (
 	"bytes"
@@ -72,36 +30,23 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
 )
 
-// engineHost starts the engine under test and points pf CLIs at it.
 type engineHost interface {
-	// command answers the (unstarted) engine process for one launch: pf
-	// is the pf under test, flags the engine flag vocabulary above.
+	// command answers the unstarted engine process for one launch.
 	command(pf string, flags []string) *exec.Cmd
-	// cliEnv answers the env entries that address a pf CLI at the engine
-	// listening at endpoint (the --socket value of its launch).
+	// cliEnv addresses a pf CLI at the engine listening at endpoint, the --socket value of its launch.
 	cliEnv(endpoint string) []string
-	// prepare finishes one launch's process after its environment is set
-	// and before Start (every launcher calls it).
+	// prepare must be called by every launcher once the environment is set, before Start.
 	prepare(cmd *exec.Cmd)
-	// isEngineArgv reports whether a live process's argv is this host's
-	// engine (the station's entry) — the scenarios that count engine
-	// processes per data dir.
+	// isEngineArgv reports whether a live process's argv is this host's engine.
 	isEngineArgv(argv []string) bool
-	// front serves the data-plane stand-in v1BusinessEnv uses: an endpoint
-	// a pf CLI can be addressed at (cliEnv) that forwards /aihub/<path> to
-	// hub with key as the credential and relays everything else to the
-	// engine at inner ("" = none).
+	// front answers an endpoint for cliEnv that forwards /aihub/<path> to hub with key as the credential and everything else to
+	// the engine at inner ("" = none).
 	front(t *testing.T, hub, key, inner string) string
 }
 
-// underTest is the engine host of this run (ENGINE_UNDER_TEST).
 var underTest = selectEngineHost(os.Getenv("ENGINE_UNDER_TEST"))
 
-// selectEngineHost answers the engine host a switch value names: unset or
-// `ts` is the TS station's dev entry, `ts <argv>` that station argv. Any
-// other value panics at package start: the Go engine it once named is
-// deleted, and a run must not silently test
-// something else.
+// Any other value panics: a run must not silently test something else than it was asked to.
 func selectEngineHost(v string) engineHost {
 	f := strings.Fields(v)
 	if len(f) > 0 && f[0] != "ts" {
@@ -113,23 +58,12 @@ func selectEngineHost(v string) engineHost {
 	return tsStationHost{argv: f[1:]}
 }
 
-// tsStationHost is the TS station: one
-// node process serving the station's unix socket. Its dev entry takes the
-// engine flag vocabulary above unchanged (apps/station/src/main.ts),
-// the pf CLI addresses it by
-// PF_DAEMON_SOCKET, the UDS routes and their JSON are dev.28's (owner
-// 12-03: "CLI→引擎仍走工作站监听的 UDS、路由与 JSON 不变"), so cliEnv and
-// front speak dev.28's face. A step or task process is known by the
-// per-dispatch token it carries (PF_STEP_TOKEN / PF_TASK_TOKEN, sent as
-// Authorization: Bearer), never by its process tree: a scenario that needs
-// "a step" runs its probe inside a real dispatch (agentProbeEnv,
-// w53_task_write_verb_guard_repro_test.go).
+// tsStationHost is the TS station, one node process that takes the engine's flags and serves its unix socket.
 type tsStationHost struct {
 	argv []string // the station's argv prefix; empty = this tree's dev entry
 }
 
-// isEngineArgv: the station's entry (the last element of its argv
-// prefix: main.ts for the dev entry) is one of argv's first elements.
+// isEngineArgv looks for the station's entry, the last element of its argv prefix.
 func (h tsStationHost) isEngineArgv(argv []string) bool {
 	prefix := h.argv
 	if len(prefix) == 0 {
@@ -160,13 +94,8 @@ func (h tsStationHost) command(pf string, flags []string) *exec.Cmd {
 	return cmd
 }
 
-// tsPfDir maps an (unstarted) station launch to the directory of the pf
-// under test (command's pf argument).
 var tsPfDir sync.Map // *exec.Cmd -> the pf under test's directory
 
-// prepare puts the pf under test first on the station's PATH
-// (stationPath) and writes the launch's harness environment file
-// (tsHarnessWrappers).
 func (tsStationHost) prepare(cmd *exec.Cmd) {
 	env := cmd.Env
 	if env == nil {
@@ -183,12 +112,8 @@ func (tsStationHost) prepare(cmd *exec.Cmd) {
 	_ = os.WriteFile(v.(string), []byte(tsHarnessEnvScript(env)), 0o600)
 }
 
-// stationPath answers env with its PATH (the last PATH entry, as exec
-// applies it) rewritten for the station: pfDir first, and no other
-// directory that holds a `pf` — the station takes the pf a step calls
-// from its own PATH (apps/station/src/engine/station.ts, lookPath
-// 'pf'), so a pf installed on the machine running the suite (e.g.
-// ~/.local/bin/pf) must never be the one it finds.
+// stationPath puts pfDir first and drops every other directory that holds a pf: the station takes the pf a step calls from its
+// own PATH, and must never find one installed on the machine running the suite.
 func stationPath(env []string, pfDir string) []string {
 	path := ""
 	out := make([]string, 0, len(env)+1)
@@ -212,20 +137,9 @@ func stationPath(env []string, pfDir string) []string {
 	return append(out, "PATH="+strings.Join(parts, string(os.PathListSeparator)))
 }
 
-// The harness binaries' environment under the TS station. The Go engine
-// handed a step its own whole environment minus PF_*/POLYFORGE_* (the
-// operator's `pf daemon ensure` / `pf supervise` had already reduced it to
-// the allow-list); the TS station applies the allow-list itself
-// (pf-engine runtime/proc/env.ts daemonEnvNames, stepenv.ts), so what the
-// harness gives the engine for its fake harnesses — FAKEPI_PLANS,
-// FAKEPI_TEST_PID, a scenario's knobs, the git identity — would never reach
-// them. tsHarnessWrappers points --pi-bin / --claude-bin at a per-launch
-// wrapper that sources the launch's environment file and exec's the real
-// binary in place (same pid, same os.Executable, so fakepi still finds its
-// pf beside itself); prepare writes that file from the launch's
-// environment. A name the step already carries (the station's additions,
-// the allow-list) is never overridden — Go's order, the additions last —
-// and credential-looking names are never written (tsHarnessEnvScript).
+// The station passes a step only allow-listed names, so what the fake harnesses need (FAKEPI_*, a scenario's knobs, the git
+// identity) would never reach them. A per-launch wrapper around --pi-bin and --claude-bin sources those from a file and exec's
+// the real binary in place, so that fakepi still finds its pf beside itself.
 var (
 	tsWrapperEnv sync.Map // *exec.Cmd -> its environment file
 	tsWrapperSeq struct {
@@ -234,10 +148,8 @@ var (
 	}
 )
 
-// tsHarnessWrappers answers flags with each existing --pi-bin /
-// --claude-bin value replaced by a wrapper, and the environment file the
-// wrappers source ("" = nothing wrapped). The wrappers live in the run's
-// bin dir (removed at package exit).
+// tsHarnessWrappers wraps each existing --pi-bin and --claude-bin; it answers the environment file the wrappers source, "" when
+// nothing was wrapped.
 func tsHarnessWrappers(flags []string) ([]string, string) {
 	if v1BinDir == "" {
 		return flags, ""
@@ -285,9 +197,7 @@ func tsHarnessWrappers(flags []string) ([]string, string) {
 	return out, envFile
 }
 
-// tsStepAllowed mirrors the TS station's step allow-list (pf-engine
-// runtime/proc/env.ts daemonEnvNames + the LC_ family): names it passes or
-// sets itself, which a wrapper never touches.
+// tsStepAllowed must mirror daemonEnvNames in packages/session/src/runtime/proc/env.ts; a wrapper never touches these names.
 var tsStepAllowed = map[string]bool{}
 
 func init() {
@@ -305,13 +215,8 @@ func init() {
 
 var shellName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// tsHarnessEnvScript renders the entries of env a wrapper carries: not
-// PF_*/POLYFORGE_* (the station owns those names: the dispatch hands a step
-// its PF_DAEMON_SOCKET and POLYFORGE_CONFIG_DIR, and a wrapper never
-// overwrites either), not allow-listed
-// (tsStepAllowed: the station's own), not credential-looking (never
-// written to disk), a shell-safe name; the last duplicate wins, as in
-// exec.Cmd.Env. Each export yields to a value the step already has.
+// tsHarnessEnvScript leaves out the names the station owns (PF_*, POLYFORGE_*, the allow-list) and credential-looking ones,
+// which are never written to disk. The last duplicate wins, as in exec.Cmd.Env, and a value the step already has stays.
 func tsHarnessEnvScript(env []string) string {
 	vals := map[string]string{}
 	var order []string
@@ -333,9 +238,6 @@ func tsHarnessEnvScript(env []string) string {
 	return b.String()
 }
 
-// credentialLooking: ANTHROPIC_*, or a name ending in TOKEN, KEY or SECRET,
-// or containing PASSWORD/PASSWD (case-insensitive) — the TS station's own
-// credential test (env.ts suspectDaemonEnv).
 func credentialLooking(name string) bool {
 	up := strings.ToUpper(name)
 	return strings.HasPrefix(up, "ANTHROPIC_") || strings.HasSuffix(up, "TOKEN") || strings.HasSuffix(up, "KEY") ||
@@ -350,10 +252,7 @@ func (tsStationHost) front(t *testing.T, hub, key, inner string) string {
 	return v1CellFront(t, hub, key, inner)
 }
 
-// tsStationDevEntry answers this tree's station dev entry: node (from
-// PATH; "node" when absent, so the start fails loudly) with the source
-// export condition on apps/station/src/main.ts. The tests run with
-// cwd = test/, so the module root is "..".
+// Without node on PATH the bare name makes the start fail loudly.
 func tsStationDevEntry() []string {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -366,9 +265,6 @@ func tsStationDevEntry() []string {
 	return []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "main.ts")}
 }
 
-// commandPrefix answers the argv prefix of a switchable command: the
-// switch's whitespace-split value, else def (the pf under test and its
-// subcommand).
 func commandPrefix(env string, def ...string) []string {
 	if v := strings.Fields(os.Getenv(env)); len(v) > 0 {
 		return v
@@ -376,16 +272,12 @@ func commandPrefix(env string, def ...string) []string {
 	return def
 }
 
-// aihubCommand answers the (unstarted) AIHub server process of an install:
-// AIHUB_UNDER_TEST, else `<bins>/aihub`, with the data dir and listen
-// address appended.
 func aihubCommand(bins, dataDir, listen string) *exec.Cmd {
 	argv := commandPrefix("AIHUB_UNDER_TEST", filepath.Join(bins, "aihub"))
 	return exec.Command(argv[0], append(argv[1:], "--data-dir", dataDir, "--listen", listen)...)
 }
 
-// pfUnderTest answers the pf CLI of this run's bin dir (v1Bins built or
-// linked it); "" before any bin dir exists.
+// pfUnderTest is "" before any bin dir exists.
 func pfUnderTest() string {
 	if v1BinDir == "" {
 		return ""
@@ -393,9 +285,6 @@ func pfUnderTest() string {
 	return filepath.Join(v1BinDir, "pf")
 }
 
-// engineCLI runs one pf CLI read against the engine at endpoint and
-// answers its stdout (the --json document). A non-zero exit is an error
-// carrying stderr: the engine is down, not serving yet, or refused.
 func engineCLI(endpoint string, timeout time.Duration, args ...string) ([]byte, error) {
 	pf := pfUnderTest()
 	if pf == "" {
@@ -427,15 +316,12 @@ func engineCLI(endpoint string, timeout time.Duration, args ...string) ([]byte, 
 	return stdout.Bytes(), nil
 }
 
-// hermeticCfg guards the one empty config file engine reads share.
 var hermeticCfg struct {
 	sync.Mutex
 	path string
 }
 
-// hermeticConfigFile answers an empty config.toml in the run's bin dir (the
-// engine reads' --config: no ambient config file is read; the bin dir is
-// removed at package exit, so the private TMPDIR still ends empty).
+// hermeticConfigFile is empty, so that no ambient config file is read. It lies in the bin dir: the private TMPDIR must end empty.
 func hermeticConfigFile() (string, error) {
 	hermeticCfg.Lock()
 	defer hermeticCfg.Unlock()
@@ -455,12 +341,11 @@ func hermeticConfigFile() (string, error) {
 	return path, nil
 }
 
-// Request the host aggregate, not the default hub's status.
+// --host asks for the host aggregate, not the default hub's status.
 func engineStatusRaw(endpoint string, timeout time.Duration) (json.RawMessage, error) {
 	return engineCLI(endpoint, timeout, "watch", "--host")
 }
 
-// engineStatus is engineStatusRaw decoded with the oracle.
 func engineStatus(endpoint string) (*pfstatus.StatusResponse, json.RawMessage, error) {
 	raw, err := engineStatusRaw(endpoint, 120*time.Second)
 	if err != nil {
@@ -473,13 +358,7 @@ func engineStatus(endpoint string) (*pfstatus.StatusResponse, json.RawMessage, e
 	return &st, raw, nil
 }
 
-// engineHarnesses answers the engine's view of the step harness binaries
-// of the default Cell: GET /status?harnesses=1 on the engine's socket (the
-// read `pf --json doctor`'s cells.default.harnesses relays). It is read
-// here directly, not through the doctor, so the suite's harness facts do not
-// hang on the doctor's report (the doctor's
-// `harness claude` row joins the workstation's harness list). A non-2xx
-// answer or an undecodable body is an error.
+// engineHarnesses reads the engine's socket and not `pf doctor`, whose `harness claude` row also covers the workstation's list.
 func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error) {
 	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -512,20 +391,11 @@ func engineHarnesses(endpoint string) (map[string]pfstatus.HarnessStatus, error)
 	return st.Harnesses, nil
 }
 
-// errAwaitsReleaseEntry: the TS station's dev entry injects no harness
-// list (the release entry, the workstation service,
-// injects it), so a harness read against `ENGINE_UNDER_TEST=ts` has
-// nothing to judge.
+// errAwaitsReleaseEntry: only the release entry injects a harness list, so the dev entry has nothing to judge.
 var errAwaitsReleaseEntry = errors.New("GET /status?harnesses=1: the TS station's dev entry injects no harness list (awaits the release entry)")
 
-// engineReload asks the engine at endpoint to re-read its config — POST
-// /config/reload, with X-PF-Profile naming a Cell other than the default
-// one (the Host applies that Cell's file: adds an absent Cell, repairs an
-// invalid one, reloads a serving one). It is the station interface the
-// deleted `pf [--profile P] config reload` drove (the verb is gone,
-// the route stays). It answers the HTTP
-// status and the body; a transport failure is status 0 with the error as
-// the body.
+// engineReload posts /config/reload, with X-PF-Profile naming a Cell other than the default one. A transport failure is status 0
+// with the error as the body.
 func engineReload(endpoint, profile string) (int, string) {
 	client := &http.Client{Timeout: 120 * time.Second, Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -550,7 +420,6 @@ func engineReload(endpoint, profile string) (int, string) {
 	return resp.StatusCode, strings.TrimSpace(string(body))
 }
 
-// engineReloadOK is engineReload that fails t unless the engine answered 200.
 func engineReloadOK(t *testing.T, endpoint, profile string) string {
 	t.Helper()
 	code, body := engineReload(endpoint, profile)
@@ -560,17 +429,10 @@ func engineReloadOK(t *testing.T, endpoint, profile string) string {
 	return body
 }
 
-// engineWatch answers one work item's watch snapshot document (`pf --json
-// watch <wi> --once`).
 func engineWatch(endpoint, wi string) (json.RawMessage, error) {
 	return engineCLI(endpoint, 120*time.Second, "watch", wi, "--once")
 }
 
-// TestTSHarnessWrapperCarriesTheHarnessEnv pins tsHarnessWrappers: an
-// existing --pi-bin is replaced by a wrapper that exec's it with the
-// launch's harness names (FAKEPI_*, a scenario knob, the git identity),
-// never a PF_* name, an allow-listed one or a credential-looking one, and
-// never over a value the step already carries.
 func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 	v1Bins(t)
 	envBin, err := exec.LookPath("env")
@@ -614,28 +476,16 @@ func TestTSHarnessWrapperCarriesTheHarnessEnv(t *testing.T) {
 	}
 }
 
-// exitDegraded is the code a start helper (w113Daemon.boot, w348Host.boot)
-// answers for a refused start the release entry survives (F2 degraded
-// mode, the main session's product ruling 12-04): the workstation service
-// keeps serving its pages when its in-process engine refuses to start, so
-// no exit code ever comes. The helper has verified the degraded state
-// (awaitStart) and stopped the process before answering it; the refusal
-// text stays the caller's to judge against Go's. The Go daemon and the dev
-// entry exit 78 instead.
+// exitDegraded stands for a refused start under the release entry: the workstation service keeps serving its pages when its
+// engine refuses to start, so no exit code ever comes. The dev entry exits 78 instead.
 const exitDegraded = -78
 
-// engineDegradesOnRefusal reports whether the engine under test is the
-// release entry (`ENGINE_UNDER_TEST="ts <argv>"`: the workstation service,
-// the engine in its process): it degrades on a refused start instead of
-// exiting.
+// engineDegradesOnRefusal is true for the release entry, whose service holds the engine in its own process.
 func engineDegradesOnRefusal() bool {
 	h, ok := underTest.(tsStationHost)
 	return ok && len(h.argv) > 0
 }
 
-// refusedStartCode is the code a refused start answers under this run's
-// engine: Go's daemon.ExitNeedsOperator (78), or exitDegraded under the
-// release entry.
 func refusedStartCode() int {
 	if engineDegradesOnRefusal() {
 		return exitDegraded
@@ -643,19 +493,12 @@ func refusedStartCode() int {
 	return w113ExitNeedsOperator
 }
 
-// engineRefusalLine is the engine's refused-start line on the log (Go
-// daemon/main.go "pf daemon: refusing to start: …", the TS station's
-// main.ts and the service's src.ts alike).
+// engineRefusalLine is printed by both entries.
 var engineRefusalLine = regexp.MustCompile(`(?m)^pf daemon: refusing to start: `)
 
-// stationPagesLine is the workstation service's listening line.
 var stationPagesLine = regexp.MustCompile(`Workstation listening on (\S+)`)
 
-// awaitStart waits until the engine face at sock answers, the process
-// exits (exit), or — under the release entry only — the degraded refusal
-// shows: the process still running, its log at logPath carrying the
-// engine's refusal and its pages' listening line, the pages answering
-// HTTP, and the engine face not answering.
+// awaitStart also answers degraded when, under the release entry only, the pages are up and the engine has refused to start.
 func awaitStart(sock, logPath string, deadline time.Time, exit <-chan error) (answered, exited, degraded bool, werr error) {
 	for {
 		if _, err := engineStatusRaw(sock, 5*time.Second); err == nil {
@@ -681,8 +524,6 @@ func awaitStart(sock, logPath string, deadline time.Time, exit <-chan error) (an
 	}
 }
 
-// degradedRefusal: the log carries the engine's refusal and the pages'
-// listening line, the pages answer, the engine face does not.
 func degradedRefusal(sock, logPath string) bool {
 	raw, err := os.ReadFile(logPath)
 	if err != nil || !engineRefusalLine.Match(raw) {

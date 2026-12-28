@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The prompt trace: the digest is the text's sha256 and the headings are
-// the level-1 ones outside fences, in order.
 func TestPromptTraceFacts(t *testing.T) {
 	p := "# Dispatch\nbody\n```\n# not a heading\n```\n## sub\n# Prohibited actions\n"
 	if got := promptHeadings(p); !reflect.DeepEqual(got, []string{"# Dispatch", "# Prohibited actions"}) {

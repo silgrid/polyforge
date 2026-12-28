@@ -24,8 +24,8 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// claimRecorder fronts AIHub and answers the distinct sessions a ticket was claimed with: a claim is repeated on its own
-// session, a second claim brings another.
+// claimRecorder answers the distinct sessions a ticket was claimed with: a repeated claim keeps its session, a second claim brings
+// another.
 func claimRecorder(t *testing.T, inst *v1Install) (string, func(wi string) int) {
 	t.Helper()
 	target, err := url.Parse(inst.url)
@@ -79,7 +79,6 @@ func onlyTicketButlers(t *testing.T, d *v1Daemon, wis ...string) {
 	}
 }
 
-// wantOneRun wants the run opened once and walked straight to done.
 func wantOneRun(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
 	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, submitCapsule(d, wi))), []string{
@@ -87,8 +86,8 @@ func wantOneRun(t *testing.T, d *v1Daemon, wi string) {
 	})
 }
 
-// A submission is on disk before pf says accepted, so a host that dies while the ticket waits for a slot runs it after
-// the restart with auto-run off and no second submit.
+// A submission is on disk before pf says accepted, so a host that dies while the ticket waits for a slot runs it after the
+// restart, with auto-run off and no second submit.
 func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	hub, claims := claimRecorder(t, inst)
@@ -124,8 +123,8 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) { // suite: kill9
 	onlyTicketButlers(t, d, holder, wi)
 }
 
-// A killed host leaves half a clone and the git that was making it. The restart clones again on the same claim, and that
-// git failing later takes nothing from the step at work.
+// A killed host leaves half a clone and the git that was making it. The restart clones again on the same claim, and that git
+// failing later takes nothing from the step at work.
 func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) { // suite: kill9
 	source := filepath.Join(t.TempDir(), "app")
 	gitRun(t, "", "init", "-q", "-b", "main", source)
@@ -181,7 +180,7 @@ func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) { // suite: kill
 			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	})
-	// Not through crash alone: it waits for these.
+	// Not through crash alone, which waits for these git processes.
 	if err := d.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}

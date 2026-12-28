@@ -2,9 +2,7 @@ package test
 
 // carries: docs/upgrade.md, docs/upgrade.d/*, .polyforge/fragments.conf, internal/docfrag/*, tools/fragments/*, test/upgrade_fragments_test.go
 
-// docs/upgrade.md is fragmented (.polyforge/fragments.conf): a change writes
-// its sections into docs/upgrade.d/<work item>.md, a release assembles them.
-// The tests read the assembled text through docfrag.Compose.
+// A change writes its sections into docs/upgrade.d/<work item>.md, and a release assembles them into docs/upgrade.md.
 
 import (
 	"bytes"
@@ -18,9 +16,6 @@ import (
 	"github.com/silgrid/polyforge/internal/docfrag"
 )
 
-// TestUpgradeFragmentsAreDeclared: the repository declares docs/upgrade.md
-// fragmented into docs/upgrade.d, with a work-item key adopt can name
-// fragments by.
 func TestUpgradeFragmentsAreDeclared(t *testing.T) {
 	root := e2e344Root(t)
 	c, err := docfrag.LoadConf(root)
@@ -39,10 +34,6 @@ func TestUpgradeFragmentsAreDeclared(t *testing.T) {
 	}
 }
 
-// TestUpgradeFragmentsWaitBesideTheReleasedFile: every fragment has a
-// fragment's shape, and while any wait docs/upgrade.md is byte for byte the
-// latest tag's — a section appended to the file directly is refused with
-// the adopt hint.
 func TestUpgradeFragmentsWaitBesideTheReleasedFile(t *testing.T) {
 	root := e2e344Root(t)
 	c, err := docfrag.LoadConf(root)
@@ -65,10 +56,8 @@ func TestUpgradeFragmentsWaitBesideTheReleasedFile(t *testing.T) {
 	}
 }
 
-// TestUpgradeFragmentsAssembleToTheAppendedFile: the assembly is the
-// append, byte for byte. With no fragment it is the file itself; and the
-// real file's sections past v0.2.4, cut into fragments in their order and
-// assembled again, give back the very same bytes.
+// The assembly is the append, byte for byte: the real file's sections past v0.2.4, cut into fragments and assembled again, must
+// give back the same bytes.
 func TestUpgradeFragmentsAssembleToTheAppendedFile(t *testing.T) {
 	root := e2e344Root(t)
 	cur := []byte(e2e344Read(t, root, "docs/upgrade.md"))
@@ -102,7 +91,6 @@ func TestUpgradeFragmentsAssembleToTheAppendedFile(t *testing.T) {
 		t.Fatalf("with no fragment the assembly must be the file itself (err %v)", err)
 	}
 
-	// Cut every section past v0.2.4 into its own fragment, numbered in order.
 	write("docs/upgrade.md", released)
 	tail := string(cur[len(released):])
 	lines := strings.SplitAfter(tail, "\n")

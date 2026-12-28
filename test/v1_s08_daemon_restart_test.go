@@ -15,8 +15,8 @@ func TestDaemonRestart(t *testing.T) { // suite: kill9
 		}, nil)
 	d := newSessionDaemon(t, inst)
 	capDir := submitSessionPlan(t, d, wi)
-	// Start the first step through the public tools. The ticket session owns
-	// the hand-off, the next dispatch and recovery, with the normal wake window.
+	// The public tools start the first step; the ticket's butler owns the hand-off, the next dispatch and the recovery, with the normal
+	// wake window.
 	deadline := time.Now().Add(30 * time.Second)
 	d.pf(t, "run", "start", wi)
 	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
@@ -65,7 +65,6 @@ func TestDaemonRestart(t *testing.T) { // suite: kill9
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}
 	checkRecoveryRounds(t, capDir, "review", "station_restart")
-	// The crash survivor was reaped at restart; nothing leaks.
 	waitUntil(t, 15*time.Second, "step processes leaked after the work item wrapped", func() bool {
 		return len(orphanPIDs(wi)) == 0
 	})

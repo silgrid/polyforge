@@ -15,16 +15,8 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/protocol"
 )
 
-// Probe constants. The settle windows are pinned deliberately generous
-// for a suite that runs on this machine: 2s of start-up idle-settle
-// lets the daemon's boot goroutines and the UDS listener reach steady
-// state before the baseline, and 3s of post-run settle lets the last
-// job's async teardown (step-process close, monitor exit, transport
-// teardown) finish before the final measurement. The fd sample takes
-// the MINIMUM of 5 reads 200ms apart so a transient fd (a just-closed
-// socket not yet reaped, a concurrent status connection) can only make
-// a measurement MORE conservative, never mask growth: a real leak is
-// present in every read, so the minimum still carries it.
+// The settle windows are generous on purpose: 2 s before the baseline lets start-up reach a steady state, 3 s after the run lets
+// the last job's teardown finish. The fd count is the minimum of several reads: a transient fd is not in all of them, a leak is.
 const (
 	s19Jobs          = 20
 	s19StartupSettle = 2 * time.Second
@@ -33,13 +25,8 @@ const (
 	s19FDGap         = 200 * time.Millisecond
 )
 
-// s19FDCountsOf splits the entries of /proc/<pid>/fd — the process's open
-// file descriptors (sockets, pipes and files alike) — into the daemon's TCP
-// connections to the aihub at 127.0.0.1:hubPort and everything else. The
-// hub client's transport keeps up to http.DefaultMaxIdleConnsPerHost idle
-// keep-alive connections, and how many it holds depends on whether two hub
-// calls ever overlapped (a loaded machine makes that likelier), so those
-// are bounded separately instead of pinned to the baseline.
+// s19FDCountsOf counts connections to the aihub apart: the client keeps up to http.DefaultMaxIdleConnsPerHost idle ones, and how
+// many it holds depends on whether two calls ever overlapped, so they are bounded and not pinned to the baseline.
 func s19FDCountsOf(pid, hubPort int) (hub, other int, err error) {
 	ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
 	if err != nil {
@@ -60,9 +47,7 @@ func s19FDCountsOf(pid, hubPort int) (hub, other int, err error) {
 	return hub, other, nil
 }
 
-// s19FDList returns the symlink targets of the process's open fds
-// (readlink of every /proc/<pid>/fd entry) — the diagnosable face of a
-// leak: WHICH descriptor grew, not just how many.
+// s19FDList names the descriptors, so that a failure shows which one grew.
 func s19FDList(pid int) []string {
 	ents, err := os.ReadDir(fmt.Sprintf("/proc/%d/fd", pid))
 	if err != nil {
@@ -83,9 +68,7 @@ func s19FDList(pid int) []string {
 	return out
 }
 
-// s19SocketPeer classifies one socket inode against the net-namespace
-// tables (tcp / tcp6 / unix) so a leak names its socket, not just a
-// count. Best-effort: "unknown" when no table row matches.
+// s19SocketPeer looks an inode up in the socket tables; "unknown" when no row matches.
 func s19SocketPeer(inode string) string {
 	inode = strings.TrimSuffix(strings.TrimPrefix(inode, "socket:["), "]")
 	for _, spec := range []struct {
@@ -119,8 +102,6 @@ func s19LineHasField(line, field string) bool {
 	return false
 }
 
-// s19MinFDCount samples the daemon's fd count n times, gap apart, and
-// returns the minimum (see the constants block for why the minimum).
 func s19MinFDCount(t *testing.T, pid, hubPort int, n int, gap time.Duration) (hub, other int) {
 	t.Helper()
 	hub, other = -1, -1
@@ -182,7 +163,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 		}
 		perWI[e.WI]++
 	}
-	// Guard sequences are local to a run, so include the capsule in the duplicate key.
+	// Guard sequences are local to a run, so the key includes the capsule.
 	root := filepath.Join(dataDir, "cells", "default", "capsules")
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -246,13 +227,11 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 			t.Fatalf("work item %s saw %d done decisions, want exactly 1 (one monitor lifecycle per job)", wi, stopped[wi])
 		}
 	}
-	// Line count equals event count: every line above was a valid, unique
-	// occurrence, so the produced-event count IS the line count.
 	t.Logf("s19: events clean: %d lines, %d per-WI + %d daemon-scope, no duplicates", lines, lines-daemonScope, daemonScope)
 }
 
-// Drive the two real sessions through the operator tools: waiting for the
-// batched butler wakes per job would exceed the process probe's time budget.
+// The operator tools drive the two sessions: waiting for the batched butler wakes of every job would exceed the test's time
+// budget.
 func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
 	prepareSessionPlan(t, d.inst, wi)
@@ -295,28 +274,12 @@ func TestLongRunLeakProbe(t *testing.T) {
 	d.start()
 	pid := d.cmd.Process.Pid
 
-	// Warm BOTH standing client paths BEFORE the baseline, so the
-	// baseline captures the daemon's real steady state including the
-	// connections an operator's session keeps open, and the only fd
-	// deltas left after 20 jobs are real per-job leaks:
-	//
-	//   - the daemon's hub client shares one http.Transport whose
-	//     keep-alive connection to the aihub is a persistent fd; if the
-	//     first claim opened it after the baseline, that legitimate
-	//     steady-state fd would read as post-run growth. One uncounted
-	//     warm-up job (file, submit, wait for wrapped) exercises the
-	//     same hub client before the baseline is taken.
-	//   - the test's own in-process DaemonClient keeps its idle
-	//     keep-alive connection open on the CLIENT side, which pins the
-	//     daemon-side ACCEPTED socket open too (the server has no idle
-	//     timeout); a first post-run status call would open it after the
-	//     baseline. One status call now pins that accepted fd in the
-	//     baseline instead.
+	// One uncounted job and one status call come before the baseline: they open the hub client's keep-alive connection and the
+	// accepted status connection, which would otherwise read as growth.
 	warm := inst.newWI(t, "s19: hub-client warm-up job", envelopeVehicle(), nil)
 	s19RunJob(t, d, warm)
 	d.status(t)
 
-	// Baseline: after start-up idle-settle, before job 1.
 	time.Sleep(s19StartupSettle)
 	baseHub, baseline := s19MinFDCount(t, pid, inst.port, s19FDSamples, s19FDGap)
 	baselineList := s19FDList(pid) // captured at baseline time for failure diagnosis
@@ -331,9 +294,7 @@ func TestLongRunLeakProbe(t *testing.T) {
 		s19RunJob(t, d, wi)
 	}
 
-	// The daemon holds no job any more.
-	// (the WI status flips to wrapped before the last job's sealing
-	// bookkeeping drains, so allow it a moment)
+	// The work item is done before the last job's bookkeeping has drained.
 	waitUntil(t, 30*time.Second, "daemon still holds jobs after the run", func() bool {
 		return len(d.status(t).Jobs) == 0
 	})
@@ -348,11 +309,8 @@ func TestLongRunLeakProbe(t *testing.T) {
 		return true
 	})
 
-	// Final measurement: post-run settle, then the same min-of-samples
-	// read. The bar is "does not grow": final must not exceed baseline,
-	// and the hub keep-alive connections stay within the transport's idle
-	// bound (a connection leaked per job is never returned to the pool, so
-	// 20 jobs of it pass that bound; a single leaked one may hide inside it).
+	// A connection leaked per job is never returned to the pool, so 20 of them pass the idle bound; a single leaked one may hide
+	// inside it.
 	time.Sleep(s19FinalSettle)
 	finalHub, final := s19MinFDCount(t, pid, inst.port, s19FDSamples, s19FDGap)
 	if final > baseline || finalHub > http.DefaultMaxIdleConnsPerHost {
@@ -363,6 +321,5 @@ func TestLongRunLeakProbe(t *testing.T) {
 	}
 	t.Logf("s19: daemon fd final after settle: %d (baseline %d), hub connections %d (baseline %d)", final, baseline, finalHub, baseHub)
 
-	// The durable events log tells the whole run with no duplicates.
 	s19AssertEventsLogClean(t, d.dataDir, append([]string{warm}, wis...))
 }

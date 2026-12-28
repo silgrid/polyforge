@@ -1,10 +1,8 @@
 // carries: .polyforge/deploy.sh
 package test
 
-// Safety-rail tests for .polyforge/deploy.sh: mandatory --confirm, the
-// server-side flock, and the automatic rollback with distinct exit codes.
-// Same fake environment as deploy_image_test.go (stub ssh/docker/gh/scp on PATH);
-// the "server" is a local temp tree, so the lock is a real flock on a real file.
+// deploy.sh's safety rails, in the fake world of deploy_image_test.go. The "server" is a local temp tree, so the lock is a real
+// flock on a real file.
 
 import (
 	"errors"
@@ -33,7 +31,6 @@ func (d *deployWorld) composeText() string {
 	return string(b)
 }
 
-// assertNothingMutated: no server mutation, compose untouched, no lock/backup work.
 func (d *deployWorld) assertNothingMutated(oldVer string) {
 	d.t.Helper()
 	if m := d.serverDockerMutations(); len(m) != 0 {
@@ -53,8 +50,7 @@ func (d *deployWorld) assertNothingMutated(oldVer string) {
 	}
 }
 
-// sshLog is the ssh call log without the read-only server tool preflight line
-// (it names flock/rsync only to check that they exist).
+// sshLog leaves out the preflight line that names flock and rsync only to check that they exist.
 func (d *deployWorld) sshLog() string {
 	var keep []string
 	for _, ln := range strings.Split(d.logOf("log-ssh"), "\n") {
@@ -106,7 +102,6 @@ func TestDeployDryRunNeedsNoConfirmAndTakesNoLock(t *testing.T) {
 	if strings.Contains(out, "deployed=") {
 		t.Errorf("dry-run must not print a deployed= line\n%s", out)
 	}
-	// the plan names the probe the verification runs
 	for _, want := range []string{
 		"; verify /aihub -version == v2.2.1\n",
 		", /aihub -version == v2.3.0)\n",
@@ -121,9 +116,8 @@ func TestDeployDryRunNeedsNoConfirmAndTakesNoLock(t *testing.T) {
 func TestDeployLockHeldFailsFastNothingMutated(t *testing.T) {
 	d := newReadyWorld(t)
 	lock := filepath.Join(d.w, "srv", "compose", ".deploy.lock")
-	// Blocking flock, not -n: lockFree's probe takes the lock for an
-	// instant, and a non-blocking holder that starts in that instant would
-	// exit at once and never hold it (the test then failed "could not hold").
+	// A blocking flock, not -n: lockFree's probe takes the lock for an instant, and a non-blocking holder that starts in that
+	// instant would exit at once and never hold it.
 	holder := exec.Command("flock", lock, "sleep", "120")
 	ownGroup(holder) // flock forks `sleep`: killing flock alone orphans it
 	if err := holder.Start(); err != nil {
@@ -170,19 +164,16 @@ func TestDeployHappyPathHoldsAndReleasesLock(t *testing.T) {
 	if !d.lockFree() {
 		t.Errorf("the lock is still held after the script exited")
 	}
-	// the SIGKILL deadline outlasts aihub's own 10s drain (repo review
-	// 2026-10-16 D-15), in the compose file and in the stop itself
+	// The SIGKILL deadline outlasts aihub's own 10 s drain, in the compose file and in the stop itself.
 	if !strings.Contains(d.composeText(), "    stop_grace_period: 15s\n") {
 		t.Errorf("compose stop_grace_period is not 15s:\n%s", d.composeText())
 	}
-	// a normal drain-length stop must not trip the downtime warning
 	if !strings.Contains(out, "warn > 20s") {
 		t.Errorf("the downtime warning threshold is not 20s (above the 15s drain):\n%s", out)
 	}
 	if !strings.Contains(d.logOf("log-docker"), "stop -t 15 ") {
 		t.Errorf("the switch-window stop does not wait 15s:\n%s", d.logOf("log-docker"))
 	}
-	// the off-host copy is 0700 (repo review 2026-10-16 V-12)
 	baks, _ := filepath.Glob(filepath.Join(d.w, "backups", "aihub-backup-*"))
 	for _, p := range append(baks, filepath.Join(d.w, "backups")) {
 		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != 0o700 {
@@ -192,7 +183,6 @@ func TestDeployHappyPathHoldsAndReleasesLock(t *testing.T) {
 	if len(baks) != 1 {
 		t.Errorf("local backups = %v, want one", baks)
 	}
-	// the repo's reference compose file says the same
 	if b, err := os.ReadFile(filepath.Join(v1Root(t), "deploy", "docker-compose.yml")); err != nil || !strings.Contains(string(b), "stop_grace_period: 15s") {
 		t.Errorf("deploy/docker-compose.yml stop_grace_period is not 15s (%v)", err)
 	}
@@ -260,11 +250,9 @@ func TestDeployRollbackFailureIsLoudExit11(t *testing.T) {
 	}
 }
 
-// ---- review fixes: lock monitoring, server tools, log scan, dry-run, cleanup
-
 func TestDeployLockSessionDyingBeforeSwapDiesNothingSwapped(t *testing.T) {
 	d := newReadyWorld(t)
-	// the lock ssh session dies while the NEW image is being loaded (step 6)
+	// The lock session dies while the new image is being loaded.
 	d.env = append(d.env, "FAKE_KILL_LOCK_ON_LOAD=ghcr.io/silgrid/polyforge-aihub:v2.3.0")
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0")
 	if exitCode(err) != 1 || !strings.Contains(out, "deploy lock session died") {
@@ -333,7 +321,7 @@ func TestDeployLogScanOnlyGoRuntimeSignatures(t *testing.T) {
 
 func TestDeployDryRunComposeEditFailureIsFatal(t *testing.T) {
 	d := newReadyWorld(t)
-	// the compose file validates but has no "  aihub:" service block to edit
+	// Valid compose, but without an "  aihub:" service block to edit.
 	wf(t, filepath.Join(d.w, "srv", "compose", "docker-compose.yml"), "services:\n  web:\n    image: busybox\n", 0o644)
 	out, err := d.run("", "v2.3.0", "--dry-run")
 	if exitCode(err) != 1 || !strings.Contains(out, "cannot compute the compose edit") {
@@ -357,7 +345,7 @@ func TestDeployTarSpaceCheckedInPreflight(t *testing.T) {
 func TestDeployUnexpectedExitAfterSwapRollsBackAndCleansUp(t *testing.T) {
 	d := newReadyWorld(t)
 	d.env = append(d.env, "FAKE_TERM_ON_LOGS=1")                         // SIGTERM reaches the script in step 7
-	cmd := exec.Command("sh", d.script, "v2.3.0", "--confirm", "v2.3.0") // d.script: the hermetic deployer-repo copy (the outer ../.polyforge path leaks the outer repo's tags into the check)
+	cmd := exec.Command("sh", d.script, "v2.3.0", "--confirm", "v2.3.0") // d.script, not ../.polyforge: the outer repo's tags would leak into the check
 	cmd.Env = d.env
 	var b strings.Builder
 	cmd.Stdout, cmd.Stderr = &b, &b
@@ -381,8 +369,7 @@ func TestDeployUnexpectedExitAfterSwapRollsBackAndCleansUp(t *testing.T) {
 	}
 }
 
-// seedBackups creates backup-shaped dirs (and decoys) under root; a
-// verified one carries the .verified marker a passed step 5 writes.
+// seedBackups creates backup dirs; a verified one carries the .verified marker that a passed step 5 writes.
 func seedBackups(t *testing.T, root string, verified bool, names ...string) {
 	t.Helper()
 	for _, n := range names {
@@ -395,8 +382,6 @@ func seedBackups(t *testing.T, root string, verified bool, names ...string) {
 	}
 }
 
-// newBackupDirs answers the backup dirs of this world's running version
-// (aihub-backup-v2.2.1-<TS>) under root.
 func newBackupDirs(t *testing.T, root string) []string {
 	t.Helper()
 	m, _ := filepath.Glob(filepath.Join(root, "aihub-backup-v2.2.1-*"))
@@ -416,9 +401,7 @@ func dirNames(t *testing.T, root string) []string {
 	return out
 }
 
-// retentionWorld seeds four old server backups, three old local ones and
-// decoys that must never be touched (wrong name shape, a file, the old
-// binary).
+// retentionWorld seeds old backups on both sides and decoys that must never be touched.
 func retentionWorld(t *testing.T) (*deployWorld, string, string) {
 	d := newReadyWorld(t)
 	srv := filepath.Join(d.w, "srv", "data")
@@ -427,28 +410,20 @@ func retentionWorld(t *testing.T) (*deployWorld, string, string) {
 		"aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
 		"aihub-backup-v2.2.0-20260301T000000Z", "aihub-backup-v1.9.0-20260401T000000Z",
 		"aihub-backup-notes", "aihub-backup-v2.0.0-2026", "aihub-bin-v2.0.0-20260101T000000Z")
-	// newest of all, but unverified (a failed run, or pre-marker): never
-	// counted, never pruned, reported
+	// The newest of all, but unverified: never counted, never pruned, only reported.
 	seedBackups(t, srv, false, "aihub-backup-v2.2.5-20260501T000000Z")
 	wf(t, filepath.Join(srv, "aihub-backup-v0.1.0-20250101T000000Z"), "a file, not a backup dir\n", 0o644)
 	seedBackups(t, local, true, "aihub-backup-v2.0.0-20260101T000000Z", "aihub-backup-v2.1.0-20260201T000000Z",
 		"aihub-backup-v2.2.0-20260301T000000Z", "keep-me")
-	// a one-time bootstrap key file in the data dir: never copied into a backup
+	// A bootstrap key file in the data dir must never reach a backup.
 	wf(t, filepath.Join(srv, "aihub", "bootstrap-admin.key"), "k_secret\n", 0o600)
 	return d, srv, local
 }
 
-// retentionPrune is the --confirm-prune of retentionWorld's plan: the two
-// verified backups beyond the newest 3 (the server's two, the local one).
+// retentionPrune names the two verified backups beyond the newest 3.
 const retentionPrune = "aihub-backup-v2.0.0-20260101T000000Z,aihub-backup-v2.1.0-20260201T000000Z"
 
-// TestDeployBackupRetention (owner decision on repo review 2026-10-16
-// V-12): after this run's backup verified, the newest 3 aihub-backup-*
-// dirs (this one included, age = the timestamp suffix) are kept on the
-// server and locally; older ones are pruned and named; nothing that does
-// not match the exact name pattern is touched. Since the owner ruling of
-// 2026-12-05 the prune needs --confirm-prune naming the dirs (see
-// TestDeployPruneNeedsConfirmation).
+// A backup's age is the timestamp in its name. Anything that does not match the exact name pattern stays.
 func TestDeployBackupRetention(t *testing.T) {
 	d, srv, local := retentionWorld(t)
 	out, err := d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
@@ -484,7 +459,6 @@ func TestDeployBackupRetention(t *testing.T) {
 		!strings.Contains(out, "unverified, kept; remove by hand: server ("+srv+"): aihub-backup-v2.2.5-20260501T000000Z") {
 		t.Errorf("the unverified server backup is not kept and reported:\n%s", out)
 	}
-	// this run's backup is marked on both sides and carries no bootstrap key
 	for _, root := range []string{srv, local} {
 		nb := newBackupDirs(t, root)
 		if len(nb) != 1 {
@@ -499,10 +473,7 @@ func TestDeployBackupRetention(t *testing.T) {
 	}
 }
 
-// TestDeployBackupRetentionFailedRunsNotCounted: backups of failed runs
-// carry no marker, so two failed runs followed by a success push no
-// verified backup out — all older verified backups stay — and the failed
-// runs' dirs are kept and reported as unverified.
+// Backups of failed runs carry no marker, so they neither push a verified backup out nor get deleted.
 func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 	d := newReadyWorld(t)
 	srv := filepath.Join(d.w, "srv", "data")
@@ -546,9 +517,6 @@ func TestDeployBackupRetentionFailedRunsNotCounted(t *testing.T) {
 	}
 }
 
-// TestDeployBackupRetentionDryRunAndUnverified: a dry run prints what
-// would be pruned and deletes nothing; a run whose backup fails
-// verification (step 4 here) prunes nothing.
 func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 	d, srv, local := retentionWorld(t)
 	before := strings.Join(dirNames(t, srv), " ") + " | " + strings.Join(dirNames(t, local), " ")
@@ -568,12 +536,11 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 		t.Errorf("dry-run changed the backup dirs:\n%s\n%s", before, after)
 	}
 
-	// the dry-run names the deletion once more and the flag that allows it
 	if !strings.Contains(out, "--confirm-prune "+retentionPrune) || !strings.Contains(out, "DELETES for good") {
 		t.Errorf("dry-run must name the backups it would delete and the --confirm-prune that allows it:\n%s", out)
 	}
 
-	// a memory file without its row: step 4 never verifies the backup
+	// A memory file without its row fails step 4, so the backup is never verified.
 	wf(t, filepath.Join(srv, "aihub", "memory", "p", "mem_x", "memory.md"), "orphan\n", 0o644)
 	out, err = d.run("", "v2.3.0", "--confirm", "v2.3.0", "--confirm-prune", retentionPrune)
 	if exitCode(err) != 1 {
@@ -590,9 +557,7 @@ func TestDeployBackupRetentionDryRunAndUnverified(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesNonPlainPaths: AIHUB_DATA / BACKUP_ROOT travel through
-// ssh's re-joined remote command line, so a blank or quote is a usage
-// error before any work.
+// These paths travel through ssh, which joins the remote command line again, so a blank or a quote would split it.
 func TestDeployRefusesNonPlainPaths(t *testing.T) {
 	for _, kv := range []string{"AIHUB_DATA=/data/ai hub", "BACKUP_ROOT=/tmp/it's"} {
 		d := newReadyWorld(t)
@@ -607,10 +572,7 @@ func TestDeployRefusesNonPlainPaths(t *testing.T) {
 	}
 }
 
-// dbOnlyMemories gives the world's server database the memories columns
-// the step-4 check reads (content, status, authority_path) with one filled
-// row, plus the given rows without content: "active" or "redacted", each
-// with its memory.md in the data dir when withFile.
+// dbOnlyMemories adds the memories columns the step-4 check reads, one filled row, and rows without content.
 func (d *deployWorld) dbOnlyMemories(rows ...nullRow) {
 	d.t.Helper()
 	py := `import sqlite3,sys
@@ -637,12 +599,8 @@ type nullRow struct {
 	withFile bool
 }
 
-// TestDeployConsistencyDBOnlyMemories: on a database with
-// memories.content, step 4 does not count files (a stray file does not
-// block); rows without content pass when the backup holds their file
-// (a rollback to an older aihub wrote them; the new one fills them) or
-// when they are redacted (never served); an active row with neither stops
-// the deploy before anything changed, naming the row.
+// A row without content passes when the backup holds its file (a rollback to an older aihub wrote it, and the new one fills it
+// in) or when it is redacted, which is never served.
 func TestDeployConsistencyDBOnlyMemories(t *testing.T) {
 	d := newReadyWorld(t)
 	d.dbOnlyMemories()
@@ -679,11 +637,9 @@ func TestDeployConsistencyDBOnlyMemories(t *testing.T) {
 	}
 }
 
-// deployRequiredVars are the five variables deploy.sh has no default for
-// (the deployment's topology is operator-owned, not in the repo).
+// deployRequiredVars have no default: the topology is the operator's and not in the repo.
 var deployRequiredVars = []string{"AIHUB_HOST", "AIHUB_DATA", "COMPOSE_FILE", "COMPOSE_PROJECT", "DEPLOY_LOCK_FILE"}
 
-// withoutEnv answers env minus every entry setting one of names.
 func withoutEnv(env []string, names ...string) []string {
 	var keep []string
 	for _, kv := range env {
@@ -700,7 +656,6 @@ func withoutEnv(env []string, names ...string) []string {
 	return keep
 }
 
-// envValue answers the value env sets for name ("" if none).
 func envValue(env []string, name string) string {
 	v := ""
 	for _, kv := range env {
@@ -711,11 +666,6 @@ func envValue(env []string, name string) string {
 	return v
 }
 
-// TestDeployRefusesMissingRequiredVars: with any of the five
-// required variables unset (no env, no deploy.env), a real run AND a dry-run
-// are a usage error (exit 2) naming exactly the missing variables - never a
-// value - before any ssh / gh / docker work. There are no built-in
-// defaults to fall back on (the topology is operator-owned).
 func TestDeployRefusesMissingRequiredVars(t *testing.T) {
 	cases := map[string]struct {
 		args    []string
@@ -757,12 +707,8 @@ func TestDeployRefusesMissingRequiredVars(t *testing.T) {
 	}
 }
 
-// TestDeployEnvFileReadEnvWins: deploy.sh reads
-// $HOME/.config/polyforge/deploy.env when it exists, and a variable the
-// environment already set wins over the file. The file supplies four of the
-// five required values and a WRONG COMPOSE_FILE; the environment supplies
-// only the right COMPOSE_FILE: the dry-run passes its read-only preflight
-// (which checks the compose file on the server) only if both hold.
+// The file has a wrong COMPOSE_FILE and the environment only the right one, so the dry-run passes only when the file is read and
+// the environment wins.
 func TestDeployEnvFileReadEnvWins(t *testing.T) {
 	d := newReadyWorld(t)
 	var file strings.Builder
@@ -786,12 +732,7 @@ func TestDeployEnvFileReadEnvWins(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestDeployEnvFileFollowsPFDeployEnv: with PF_DEPLOY_ENV
-// set, deploy.sh reads the deploy configuration from the file it names
-// (the one the work item's Cell selects) — four of the five required
-// values come from that file, the environment keeps only COMPOSE_FILE and
-// wins over the file's wrong value for it; the dry-run passes its
-// read-only preflight only if both hold.
+// As above, with the file that PF_DEPLOY_ENV names.
 func TestDeployEnvFileFollowsPFDeployEnv(t *testing.T) {
 	d := newReadyWorld(t)
 	cellEnv := filepath.Join(d.w, "cfg", "deploy-public.env")
@@ -817,12 +758,7 @@ func TestDeployEnvFileFollowsPFDeployEnv(t *testing.T) {
 	d.assertNothingMutated("v2.2.1")
 }
 
-// TestDeployEnvFileMissingRefused: PF_DEPLOY_ENV pointing
-// at a file that does not exist is a REFUSED deploy (exit 1) — before any
-// network or tool work, --dry-run and --preflight included: a Cell never
-// falls back to another Cell's deploy
-// configuration. Unset, the behavior is unchanged (the refusal points at
-// the operator's own deploy.env; TestDeployRequiredVars* above).
+// A Cell must never fall back to another Cell's deploy configuration.
 func TestDeployEnvFileMissingRefused(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "deploy-public.env")
 	for name, args := range map[string][]string{

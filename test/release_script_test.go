@@ -2,9 +2,8 @@
 
 package test
 
-// Fake-env tests for .polyforge/release.sh: a local bare repo is origin, and
-// git/docker/gh/npm are stubs first on PATH that append to a call log. No
-// network, no docker, no gh, no npm registry, no real remote is ever touched.
+// A local bare repo stands in for origin; git, docker, gh and npm are stubs first on PATH that append to a call log. Nothing
+// here touches the network, docker or a real remote.
 
 import (
 	"bytes"
@@ -20,13 +19,10 @@ import (
 	"testing"
 )
 
-// The CROSS-SCRIPT CONTRACT fixture, shared with deploy_image_test.go: the
-// canonical aihub-image.digest content is the bare "sha256:<64 hex>" that
-// release.sh writes and deploy.sh consumes (its repo digest is
-// "ghcr.io/silgrid/polyforge-aihub@" + that).
+// The digest file is a contract between two scripts: release.sh writes the bare "sha256:<64 hex>" and deploy.sh reads it
+// (deploy_image_test.go uses the same fixture).
 const relFakeDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-// imageRepoDigest is the RepoDigests entry the registry reports for a digest.
 func imageRepoDigest(digest string) string { return "ghcr.io/silgrid/polyforge-aihub@" + digest }
 
 type relWorld struct {
@@ -50,8 +46,7 @@ func relWrite(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
-// relManifest is release-manifest.json as release.sh's manifest_of writes it
-// for tag/commit over the SHA256SUMS content sums.
+// relManifest is release-manifest.json as release.sh's manifest_of writes it.
 func relManifest(tag, commit, sums string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "{\n  \"tag\": \"%s\",\n  \"commit\": \"%s\",\n", tag, commit)
@@ -67,8 +62,7 @@ func relManifest(tag, commit, sums string) string {
 	return b.String()
 }
 
-// relGateConf and relGateDockerfile are a fake world's test-gate definition
-// (the real tools/gate-id and tools/green-tag read them).
+// The fake world's test-gate definition, read by the real tools/gate-id and tools/green-tag.
 const (
 	relGateConf       = "stack=none\nfast_gate=echo gate-fast\nfull_command=echo gate-full\n"
 	relGateDockerfile = "FROM gate-image\n"
@@ -88,10 +82,7 @@ func relGateTree(t *testing.T, dir string) {
 
 }
 
-// The fake world's workflow contract: the two files the
-// release's contract check reads, with the version and the pending list's
-// explanation as the real tree carries them (an empty list: no line starts
-// with a level-two heading).
+// The files the release's contract check reads. An empty pending list has no line starting with a level-two heading.
 const (
 	relLaneFormat           = "packages/contract/src/lane.ts"
 	relContractPending      = "packages/contract/lane-pending.md"
@@ -115,8 +106,7 @@ func relGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// newRelWorld builds origin (bare) + a clone on main at origin/main, with the
-// given tags pushed to origin and localOnly tags kept only in the clone.
+// newRelWorld builds origin and a clone of its main; originTags are pushed, localTags stay in the clone.
 func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	t.Helper()
 	realGit, err := exec.LookPath("git")
@@ -135,16 +125,11 @@ func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	relGit(t, w.work, "checkout", "-q", "-b", "main")
 	relWrite(t, filepath.Join(w.work, "deploy", "Dockerfile"), "FROM scratch\n", 0o644)
 	relWrite(t, filepath.Join(w.work, "README"), "x\n", 0o644)
-	// like the real repo: the build output never dirties the worktree, so a
-	// second run (a resume) starts from a clean tree
+	// As in the real repo, build output never dirties the worktree, so a resumed run starts from a clean tree.
 	relWrite(t, filepath.Join(w.work, ".gitignore"), "/artifacts/release-*/\n", 0o644)
-	// the test gate's definition and its tools (the gate id and the green
-	// tag), like the real tree: the release reads them from
-	// the commit it releases
+	// The release reads the gate's definition and tools from the commit it releases.
 	relGateTree(t, w.work)
-	// the workflow contract the release's contract check reads:
-	// a fixed version and an empty pending list, never the real files (the
-	// real list may hold entries one day and turn every release test red)
+	// Fixed files, not the real ones: a real pending entry would turn every release test red.
 	relWrite(t, filepath.Join(w.work, filepath.FromSlash(relLaneFormat)), relLaneFormatAt(1), 0o644)
 	relWrite(t, filepath.Join(w.work, filepath.FromSlash(relContractPending)), relContractPendingEmpty, 0o644)
 	relGit(t, w.work, "add", "-A")
@@ -156,7 +141,7 @@ func newRelWorld(t *testing.T, originTags, localTags []string) *relWorld {
 	if len(originTags) > 0 {
 		relGit(t, w.work, "push", "-q", "origin", "--tags")
 	}
-	// a second change, landed through a (fake) merged PR, so a log range exists
+	// Landed through a fake merged PR, so that a log range exists.
 	w.landPR("second", "second change")
 	for _, tg := range localTags {
 		relGit(t, w.work, "tag", "-a", "-m", tg, tg)
@@ -273,7 +258,6 @@ case "$1" in
 esac
 exit 0
 `, 0o755)
-	// npm: every call is logged.
 	relWrite(t, filepath.Join(w.bin, "npm"), `#!/bin/sh
 case "$1" in
   ci) echo "npm ci" >> "$CALLLOG" ;;
@@ -286,9 +270,7 @@ case "$1" in
 esac
 exit 0
 `, 0o755)
-	// go and govulncheck: the dependency-audit gate's --go surface (the
-	// engine's audit command, RELEASE_AUDIT_CMD empty). govulncheck answers
-	// a clean scan stream (its config event is the report the gate reads).
+	// The dependency-audit gate's --go surface: govulncheck answers a clean scan stream, whose config event the gate reads.
 	relWrite(t, filepath.Join(w.bin, "go"), `#!/bin/sh
 exit 0
 `, 0o755)
@@ -442,7 +424,6 @@ exit 0
 	return w
 }
 
-// commitOnMain adds one file in a direct (non-PR) commit on main and pushes it.
 func (w *relWorld) commitOnMain(file, msg string) string {
 	w.t.Helper()
 	relWrite(w.t, filepath.Join(w.work, file), msg+"\n", 0o644)
@@ -452,9 +433,7 @@ func (w *relWorld) commitOnMain(file, msg string) string {
 	return relGit(w.t, w.work, "rev-parse", "HEAD")
 }
 
-// mergeOnMain lands one file the way `gh pr merge --merge` does — a topic
-// branch commit merged with --no-ff onto main — and pushes main. recordPR
-// registers the merge commit as a merged PR's merge commit in the fake gh.
+// mergeOnMain lands a file as `gh pr merge --merge` does: a topic branch merged with --no-ff.
 func (w *relWorld) mergeOnMain(file, content, msg string, recordPR bool) string {
 	w.t.Helper()
 	topic := "topic-" + filepath.Base(file)
@@ -473,23 +452,16 @@ func (w *relWorld) mergeOnMain(file, content, msg string, recordPR bool) string 
 	return sha
 }
 
-// landPR is mergeOnMain with the merged-PR record: the normal way a change
-// reaches main.
 func (w *relWorld) landPR(file, msg string) string { return w.mergeOnMain(file, msg+"\n", msg, true) }
 
-// recordPR registers sha as the merge commit of a merged PR on page 1 of the
-// fake closed-PR list.
 func (w *relWorld) recordPR(sha string) { w.recordPRIn("pr-merges", sha) }
 
-// recordPRPage2 registers sha as a merged PR on page 2 of the fake list.
 func (w *relWorld) recordPRPage2(sha string) { w.recordPRIn("pr-page2-merges", sha) }
 
-// recordUnmergedPR registers sha as the test-merge merge_commit_sha of a
-// closed-but-unmerged PR (merged_at null): a record the gate must not accept.
+// recordUnmergedPR records a closed PR's test merge (merged_at null), which the gate must not accept.
 func (w *relWorld) recordUnmergedPR(sha string) { w.recordPRIn("pr-unmerged", sha) }
 
-// recordClosedPRWithoutSha adds a closed PR row with a null merge_commit_sha
-// (a shape the real API yields); it still carries updated_at.
+// recordClosedPRWithoutSha adds a closed PR with a null merge_commit_sha, a shape the real API yields.
 func (w *relWorld) recordClosedPRWithoutSha() { w.recordPRIn("pr-nosha", "x") }
 
 func (w *relWorld) recordPRIn(list, sha string) {
@@ -519,8 +491,7 @@ func (w *relWorld) env(extra ...string) []string {
 		"RELEASE_XREFS_CMD=echo xrefs >> \"$CALLLOG\"",
 		"RELEASE_AUDIT_CMD=echo audit >> \"$CALLLOG\"",
 		"RELEASE_GH_REPO=silgrid/polyforge",
-		// origin is a local bare repo: state which GitHub repo it stands for
-		// (release.sh refuses a remote it cannot read as one)
+		// origin is a local bare repo, which release.sh refuses as a remote unless told which GitHub repo it stands for.
 		"RELEASE_REMOTE_IS=silgrid/polyforge",
 		"RELEASE_BUILD_CMD=echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo aihub-bin > artifacts/release-$TAG/aihub",
 	)
@@ -535,9 +506,7 @@ func (w *relWorld) run(extra []string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// relPins writes the green batch's pins file - the owner repo's pin and any
-// extra repos of the group - and answers its path (the release step's
-// artifact, passed with --pins).
+// relPins writes the green batch's pins file: the owner repo's pin and any other repos of the group.
 func (w *relWorld) relPins(pin string, extra map[string]string) string {
 	w.t.Helper()
 	repos := map[string]string{"polyforge": pin}
@@ -554,9 +523,7 @@ func (w *relWorld) relPins(pin string, extra map[string]string) string {
 	return p
 }
 
-// runPinned runs the procedure with the green batch's pins at the clone's
-// HEAD - the step's shape: the owner repo sits at its pinned commit, and
-// the pins file is the procedure's whole input.
+// runPinned pins the clone's HEAD, as the release step does.
 func (w *relWorld) runPinned(extra []string, args ...string) (string, error) {
 	p := w.relPins(relGit(w.t, w.work, "rev-parse", "HEAD"), nil)
 	return w.run(extra, append(args, "--pins", p)...)
@@ -606,8 +573,6 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 		if strings.Contains(c, "force") || (strings.HasPrefix(c, "git push") && strings.Contains(c, " -f")) {
 			t.Fatalf("forced operation: %s", c)
 		}
-		// the workstation image is retired with dist/workstation: the
-		// release builds and pushes the aihub image alone
 		if strings.HasPrefix(c, "docker buildx") || strings.Contains(c, "workstation") {
 			t.Fatalf("the release must build no workstation image: %s", c)
 		}
@@ -615,15 +580,12 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	if !strings.Contains(strings.Join(calls, "\n"), "docker build -f deploy/Dockerfile -t ghcr.io/silgrid/polyforge-aihub:v1.2.1") {
 		t.Fatalf("image build line wrong: %v", calls)
 	}
-	// the image is built from the aihub binary alone
-	// (deploy/Dockerfile copies aihub and runs `/aihub`)
 	if relIndex(calls, "docker build context: aihub ") < 0 {
 		t.Fatalf("image build context must carry exactly the aihub binary: %v", calls)
 	}
 	if got := w.originTags(); !strings.Contains(got, "v1.2.1") {
 		t.Fatalf("v1.2.1 not on origin: %q", got)
 	}
-	// no npm package is packed (the release ships no pi-web package)
 	if relIndex(calls, "npm ") >= 0 {
 		t.Fatalf("the release must run no npm step: %v", calls)
 	}
@@ -657,8 +619,6 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 			t.Fatalf("tail line %d = %q want %q\n%s", i, tail[i], want[i], out)
 		}
 	}
-	// the script's own verify passes against what it just published: the
-	// exact asset set and sha256sum -c over the downloaded payloads
 	vout, verr := w.run(nil, "--verify", "v1.2.1")
 	if verr != nil {
 		t.Fatalf("verify of fresh release failed: %v\n%s", verr, vout)
@@ -670,10 +630,8 @@ func TestReleaseScriptHappyPathOrderAndAssets(t *testing.T) {
 	}
 }
 
-// The design-doc cross-reference gate is the release's first check; a
-// failure stops the release before build and any publish. The
-// default (RELEASE_XREFS_CMD empty) runs check-xrefs.py itself — absent
-// from the fake repo, so it fails the same way.
+// The design-doc cross-reference gate is the release's first check. The fake repo has no check-xrefs.py, so the default command
+// fails there too.
 func TestReleaseScriptXrefsGateFailsBeforeTests(t *testing.T) {
 	for name, cmd := range map[string]string{
 		"override": "RELEASE_XREFS_CMD=echo xrefs >> \"$CALLLOG\"; exit 3",
@@ -719,9 +677,6 @@ func relAuditCmd(t *testing.T, w *relWorld) string {
 
 func TestReleaseScriptAudit(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
-	// an auditable tree, like the real repository's: a Go module, a root
-	// lockfile and a declared production level the engine's audit command
-	// carries into the release's invocation log
 	relWrite(t, filepath.Join(w.work, "go.mod"), "module example.invalid/rel\n\ngo 1.21\n", 0o644)
 	relWrite(t, filepath.Join(w.work, "package.json"), "{\"name\":\"rel\",\"scripts\":{\"lint\":\"true\"}}\n", 0o644)
 	relWrite(t, filepath.Join(w.work, "package-lock.json"), "{\"lockfileVersion\":3}\n", 0o644)
@@ -730,8 +685,7 @@ func TestReleaseScriptAudit(t *testing.T) {
 	relGit(t, w.work, "add", "-A")
 	relGit(t, w.work, "commit", "-q", "-m", "an auditable tree")
 	relGit(t, w.work, "push", "-q", "origin", "main")
-	// the PR-only gate: the tree lands as a recorded merged PR, like every
-	// change the fake world releases
+	// The PR-only gate accepts the tree only as a merged PR.
 	w.recordPR(relGit(t, w.work, "rev-parse", "HEAD"))
 
 	out, err := w.runPinned([]string{"RELEASE_AUDIT_CMD="})
@@ -752,7 +706,6 @@ func TestReleaseScriptAudit(t *testing.T) {
 	if iBuild < 0 || iAudit < 0 || iImage < 0 || !(iBuild < iAudit && iAudit < iImage) {
 		t.Fatalf("the audit must run after the binary build and before the image build: %v", calls)
 	}
-	// the audit really ran: both surface runs, whole tree and production-only
 	if flat := strings.Join(calls, "\n"); !strings.Contains(flat, "--include=dev") || !strings.Contains(flat, "--omit=dev") {
 		t.Fatalf("the audit command's npm surface must run both audits:\n%s", flat)
 	}
@@ -761,10 +714,7 @@ func TestReleaseScriptAudit(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptAuditGateStopsBeforePublish: the dependency-audit gate
-// stops the release with nothing published - a failing RELEASE_AUDIT_CMD
-// after the build, and a tree the engine reports no audit command for
-// (no analyzer, no auditable surface) refuses the same way.
+// Without an audit command the release refuses rather than skip the gate.
 func TestReleaseScriptAuditGateStopsBeforePublish(t *testing.T) {
 	t.Run("override fails", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -778,7 +728,6 @@ func TestReleaseScriptAuditGateStopsBeforePublish(t *testing.T) {
 		if !strings.Contains(out, "nothing published") {
 			t.Fatalf("message does not say nothing was published:\n%s", out)
 		}
-		// the gate sits after the binary build; every publish effect must NOT have run
 		if relIndex(w.calls(), "build") < 0 {
 			t.Fatalf("the build did not run before the audit gate: %v", w.calls())
 		}
@@ -792,8 +741,6 @@ func TestReleaseScriptAuditGateStopsBeforePublish(t *testing.T) {
 		}
 	})
 	t.Run("no engine audit command refuses", func(t *testing.T) {
-		// the plain world: stack=none, no lockfile - the engine reports no
-		// audit command, and the release refuses rather than skip the gate
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
 		out, err := w.runPinned([]string{"RELEASE_AUDIT_CMD="})
 		if err == nil {
@@ -823,12 +770,9 @@ func TestReleaseScriptVersionFloorAndBump(t *testing.T) {
 		args          []string
 		want          string
 	}{
-		// the default bump is patch: no argument never
-		// crosses the middle number; minor/major are refused (TestReleaseScriptRefusals)
 		{"default patch", []string{"v1.2.0", "v1.10.1"}, nil, nil, "v1.10.2"},
 		{"patch", []string{"v1.2.0", "v1.10.1"}, nil, []string{"patch"}, "v1.10.2"},
 		{"origin newer than local", []string{"v1.2.0", "v3.1.4"}, nil, []string{"patch"}, "v3.1.5"},
-		// local tags are NOT a source of truth: only origin counts
 		{"local tag newer than origin is ignored", []string{"v1.2.0"}, []string{"v1.9.0"}, nil, "v1.2.1"},
 	}
 	for _, c := range cases {
@@ -857,7 +801,6 @@ func TestReleaseScriptVersionFloorAndBump(t *testing.T) {
 
 func TestReleaseScriptTagTakenOnOriginStopsBeforePublish(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
-	// a parallel release claims the computed version while we build
 	build := "echo build >> \"$CALLLOG\"; mkdir -p artifacts/release-$TAG; echo bin > artifacts/release-$TAG/aihub; " +
 		"git tag -a -m other \"$TAG\" HEAD~1 && git push -q origin \"$TAG\" && git tag -d \"$TAG\" >/dev/null"
 	out, err := w.runPinned([]string{"RELEASE_BUILD_CMD=" + build})
@@ -876,11 +819,7 @@ func TestReleaseScriptTagTakenOnOriginStopsBeforePublish(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptRefusesAnImageTagAlreadyInThePackage: a fresh release
-// (no resume) whose image tag already exists in the package - another
-// build published it, e.g. another line pushing to the same package -
-// refuses before any gate, build, claim or push, naming the tag; the same
-// world with the tag absent releases.
+// An image tag already in the package was published by another build, so a fresh release refuses before any work.
 func TestReleaseScriptRefusesAnImageTagAlreadyInThePackage(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	out, err := w.runPinned([]string{"FAKE_REGISTRY_HAS=v1.2.1"})
@@ -915,10 +854,7 @@ func TestReleaseScriptLsRemoteFailureIsFatalBeforeAnyWork(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptRefusesAHeadWithTwoReleaseTags: a HEAD already carrying ONE
-// release tag on origin is resumed (test/w372_release_lane_test.go);
-// two release tags on the same commit leave no single version to resume, so
-// the run refuses before anything runs and cuts no third one.
+// One release tag on HEAD is resumed; two leave no single version to resume.
 func TestReleaseScriptRefusesAHeadWithTwoReleaseTags(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	relGit(t, w.work, "tag", "-a", "-m", "v1.3.0", "v1.3.0")
@@ -947,8 +883,6 @@ func TestReleaseScriptPostFailTextIsAccurate(t *testing.T) {
 	if err == nil {
 		t.Fatalf("expected failure\n%s", out)
 	}
-	// a failure after the claim does not burn the version -
-	// the text says so and how to resume it.
 	for _, want := range []string{"FAILED AFTER v1.2.1 WAS CLAIMED", "failing step: docker push", "NOT\nburned", "resumes it", "immutable", "local files that survive: artifacts/release-v1.2.1/aihub (the built\n    binary)", "staging directory"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("post-fail text lacks %q\n%s", want, out)
@@ -986,8 +920,7 @@ func TestReleaseScriptRefusals(t *testing.T) {
 			t.Fatal("expected failure")
 		}
 	})
-	// minor/major need an owner ruling the script cannot judge: refused
-	// before any work, with the floor's minor/major successor never computed.
+	// minor and major need the owner's decision, which the script cannot judge.
 	for _, bump := range []string{"minor", "major"} {
 		t.Run(bump+" refused", func(t *testing.T) {
 			w := newRelWorld(t, []string{"v1.10.1"}, nil)
@@ -1020,9 +953,6 @@ func TestReleaseScriptCommittedNotesUsedAsIs(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	body, _ := os.ReadFile(filepath.Join(w.fakeRel, "v1.2.1", ".body"))
-	// the committed notes, byte for byte, then the integration batch's
-	// record - which stays the LAST section; the committed file
-	// itself is not touched
 	if !strings.HasPrefix(string(body), "# hand written\n\n## Integration batch\n\n") || !strings.Contains(string(body), "green integrate batch `wi_b`") {
 		t.Fatalf("notes = %q", body)
 	}
@@ -1031,11 +961,7 @@ func TestReleaseScriptCommittedNotesUsedAsIs(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptCommittedNotesTooLongRefused (AC3): a
-// committed docs/release-notes/<tag>.md over the limit refuses the release
-// BEFORE the version is claimed ("no version claimed"): no tag reaches
-// origin, no image is pushed and no release is created - a human's text is
-// the human's to shorten, never truncated.
+// A human's notes are the human's to shorten, so an overlong file refuses the release and is never truncated.
 func TestReleaseScriptCommittedNotesTooLongRefused(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	w.mergeOnMain(filepath.Join("docs", "release-notes", "v1.2.1.md"),
@@ -1054,10 +980,7 @@ func TestReleaseScriptCommittedNotesTooLongRefused(t *testing.T) {
 	}
 }
 
-// relLongNotesWorld: the plain-line world of v1.2.0 whose commits since it
-// make a generated list far over the byte budget: prs merged PRs, each
-// carrying a subjectLen-byte subject (every commit still enters main
-// through a merged PR, so the PR-only gate stays green).
+// relLongNotesWorld has commits enough to push the generated list far over the byte limit, each through a merged PR.
 func relLongNotesWorld(t *testing.T, prs, subjectLen int) *relWorld {
 	t.Helper()
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -1067,12 +990,7 @@ func relLongNotesWorld(t *testing.T, prs, subjectLen int) *relWorld {
 	return w
 }
 
-// TestReleaseScriptNotesTooLongAreTruncated (AC2): a plain
-// line whose commit list is over the byte limit still releases: the
-// generated notes stay within 125000 bytes, keep the NEWEST commits, end
-// the list with a 「还有 N 个提交」notice whose count is exactly the dropped
-// lines and a compare link built on the previous release's commit id
-// (never its tag name), and the notes still end with the batch section.
+// The compare link is built on the previous release's commit id, never on its tag name.
 func TestReleaseScriptNotesTooLongAreTruncated(t *testing.T) {
 	w := relLongNotesWorld(t, 80, 2000)
 	prev := relGit(t, w.work, "rev-parse", "v1.2.0^{commit}")
@@ -1118,11 +1036,6 @@ func TestReleaseScriptNotesTooLongAreTruncated(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptNotesTooLongResume (AC4): in the overlong
-// scenario a first run that fails at the release create leaves the version
-// claimed; the resume finishes it and publishes byte-identical notes, still
-// within the limit (the truncated list is generated the same way both
-// times).
 func TestReleaseScriptNotesTooLongResume(t *testing.T) {
 	w := relLongNotesWorld(t, 80, 2000)
 	if out, err := w.runPinned([]string{"FAKE_GH_CREATE_FAIL=1"}); err == nil || !strings.Contains(out, "FAILED AFTER v1.2.1 WAS CLAIMED") {
@@ -1160,11 +1073,7 @@ func TestReleaseScriptLoginWhenNotLoggedIn(t *testing.T) {
 	}
 }
 
-// ---- --verify
-
-// publishFake plants a release in the fake gh store; mutate lets a case break it.
-// The planted release's image is in the fake registry too (the push
-// marker): --verify reads it.
+// publishFake marks the image as pushed too: --verify reads it from the registry.
 func (w *relWorld) publishFake(tag string, files map[string]string) {
 	d := filepath.Join(w.fakeRel, tag)
 	for n, c := range files {
@@ -1174,9 +1083,7 @@ func (w *relWorld) publishFake(tag string, files map[string]string) {
 	relWrite(w.t, w.log+".pushed", "", 0o644)
 }
 
-// goodRelease is a complete release of tag: the 1 payload, SHA256SUMS and
-// the manifest naming the tag's commit on origin (empty when origin has no
-// such tag).
+// goodRelease's manifest names the tag's commit on origin, empty when origin has no such tag.
 func (w *relWorld) goodRelease(tag string) map[string]string {
 	w.t.Helper()
 	f := map[string]string{
@@ -1201,7 +1108,6 @@ func TestReleaseScriptVerify(t *testing.T) {
 	}{
 		{name: "pass", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"}},
 		{name: "pass first release", tag: "v1.0.0", origin: []string{"v1.0.0"}},
-		// a well-formed digest file the checksum does not cover
 		{name: "checksum mismatch (image digest file)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			mut: func(f map[string]string) { f["aihub-image.digest"] = "sha256:" + strings.Repeat("b", 64) + "\n" }, fail: "sha256sum"},
 		{name: "wrong asset set", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
@@ -1220,9 +1126,7 @@ func TestReleaseScriptVerify(t *testing.T) {
 			}, fail: "release-manifest.json"},
 		{name: "digest mismatch", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			env: []string{"FAKE_REGISTRY_DIGEST=sha256:bbbb"}, fail: "digest mismatch"},
-		// no buildx: the aihub image's digest reads through the
-		// `docker manifest inspect -v` fallback (one object, the lowercase
-		// "digest" inside "Descriptor")
+		// Without buildx the digest is read from `docker manifest inspect -v`: one object, the lowercase "digest" inside "Descriptor".
 		{name: "no buildx: the aihub digest reads through the manifest fallback", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
 			env: []string{"FAKE_NO_BUILDX=1"}},
 		{name: "digest mismatch via manifest fallback (the aihub image)", tag: "v1.3.0", origin: []string{"v1.2.0", "v1.3.0"},
@@ -1269,12 +1173,7 @@ func TestReleaseScriptVerify(t *testing.T) {
 	}
 }
 
-// ---- the green batch's pins
-
-// TestReleaseScriptRequiresPins: a release without --pins refuses with
-// nothing run and nothing claimed - the release object is the green batch's
-// pinned commits, and a run that cannot name them must not fall back to a
-// branch head.
+// A run without --pins must not fall back to a branch head.
 func TestReleaseScriptRequiresPins(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	out, err := w.run(nil)
@@ -1289,11 +1188,6 @@ func TestReleaseScriptRequiresPins(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptReleasesThePinnedCommitBehindTheHead: the release object
-// is the pin, not the default branch's tip - main one merged PR AHEAD of the
-// pin (the exact shape the origin-head release refused or re-gated), and the
-// release still cuts the pin's version, tags the pin and leaves main's tip
-// untouched.
 func TestReleaseScriptReleasesThePinnedCommitBehindTheHead(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	pin := w.landPR("pinned-change", "the batch's pinned commit")
@@ -1309,7 +1203,6 @@ func TestReleaseScriptReleasesThePinnedCommitBehindTheHead(t *testing.T) {
 			t.Fatalf("output lacks %q:\n%s", want, out)
 		}
 	}
-	// the tag is the pin's, and main keeps its own tip
 	if got := relGit(t, w.origin, "rev-list", "-n", "1", "v1.2.1"); got != pin {
 		t.Fatalf("v1.2.1 points at %s, want the pin %s", got, pin)
 	}
@@ -1321,10 +1214,6 @@ func TestReleaseScriptReleasesThePinnedCommitBehindTheHead(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptRefusesAHeadNoPinNames: the clone sits at a commit the
-// pins do not name - the step did not check the owner repo out at its
-// pinned commit - and the run refuses before any work rather than release
-// the wrong tree.
 func TestReleaseScriptRefusesAHeadNoPinNames(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	pin := relGit(t, w.work, "rev-parse", "HEAD~1")
@@ -1338,10 +1227,7 @@ func TestReleaseScriptRefusesAHeadNoPinNames(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptRefusesAPinOffTheDefaultBranch: a pin the default branch
-// does not carry (the lane's PF-RELEASE-PIN_OFF_DEFAULT, checked before
-// the procedure runs) is the script's backstop refusal - the release object
-// must be on origin's default branch history, whatever file named it.
+// The release lane checks this before it runs the script; this refusal is the script's backstop.
 func TestReleaseScriptRefusesAPinOffTheDefaultBranch(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	relGit(t, w.work, "checkout", "-q", "-b", "side")
@@ -1363,9 +1249,7 @@ func TestReleaseScriptRefusesAPinOffTheDefaultBranch(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptRefusesAMalformedPinsFile: the pins file is the
-// procedure's whole input, so every unreadable or incomplete shape refuses
-// before any work - never a silent fallback.
+// The pins file is the procedure's whole input, so no broken shape may fall back silently.
 func TestReleaseScriptRefusesAMalformedPinsFile(t *testing.T) {
 	head := ""
 	for name, body := range map[string]string{
@@ -1398,10 +1282,7 @@ func TestReleaseScriptRefusesAMalformedPinsFile(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptPinsCarryTheWholeBatch: a multi-repo project's pins name
-// the whole group (only the owner repo is released here, the others' commits
-// ride the record), the release notes carry the integration batch section -
-// the batch's id - and no test-gate section any more.
+// Only the owner repo is released here; the other repos' pins are only recorded.
 func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	pin := relGit(t, w.work, "rev-parse", "HEAD")
@@ -1429,12 +1310,6 @@ func TestReleaseScriptPinsCarryTheWholeBatch(t *testing.T) {
 	}
 }
 
-// ---- PR-only check
-
-// TestReleaseScriptRefusesCommitsNotFromAMergedPR: every first-parent commit
-// that entered main since the previous release tag must be the merge commit of
-// a merged PR; anything else refuses the release before the test gate, with
-// nothing tagged or published.
 func TestReleaseScriptRefusesCommitsNotFromAMergedPR(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -1449,8 +1324,7 @@ func TestReleaseScriptRefusesCommitsNotFromAMergedPR(t *testing.T) {
 			w.recordUnmergedPR(sha)
 			return sha
 		}, nil, "no merged PR has it as its merge commit"},
-		// a failing gh api is not this refusal: it is a retryable lookup
-		// failure (TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR).
+		// A failing gh api is a retryable lookup failure, not this refusal (TestPublishPROnlyLookupFailureIsRetryableNotAMissingPR).
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1479,10 +1353,7 @@ func TestReleaseScriptRefusesCommitsNotFromAMergedPR(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptAcceptsAMergedPRSquashCommit: the association comes from the
-// merged-PR record, so a PR merged as a one-parent squash commit passes the
-// gate exactly like a merge commit; a one-parent commit with no PR record still
-// refuses (TestReleaseScriptRefusesCommitsNotFromAMergedPR).
+// A squash merge leaves a one-parent commit, so the check goes by the merged-PR record and not by the commit's shape.
 func TestReleaseScriptAcceptsAMergedPRSquashCommit(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	squashed := w.commitOnMain("squashed", "squashed PR")
@@ -1502,11 +1373,8 @@ func TestReleaseScriptAcceptsAMergedPRSquashCommit(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptPagesPastANullMergeCommitSha: a page whose last row has a
-// null merge_commit_sha (a shape the real API yields) must still yield that
-// page's oldest updated_at, so paging continues and a legitimate merged PR on
-// page 2 is found. A "" sha would print an empty sha field, awk would read the
-// timestamp as field 1, and paging would stop early - refusing this release.
+// The real API yields a null merge_commit_sha. Printed as an empty field it would make awk read the timestamp as the sha and
+// stop paging early.
 func TestReleaseScriptPagesPastANullMergeCommitSha(t *testing.T) {
 	w := newRelWorld(t, []string{"v1.2.0"}, nil)
 	page2 := w.mergeOnMain("third", "third\n", "third PR", false)
@@ -1524,8 +1392,6 @@ func TestReleaseScriptPagesPastANullMergeCommitSha(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptVerifyPROnly: --verify runs the same check over
-// previous-tag..tag.
 func TestReleaseScriptVerifyPROnly(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -1566,14 +1432,6 @@ func TestReleaseScriptVerifyPROnly(t *testing.T) {
 	}
 }
 
-// ---- named commits for one release (RELEASE_ALLOW_COMMITS)
-
-// TestReleaseScriptAllowsNamedCommitsForOneRun: a first-parent commit
-// without a merged PR passes the PR-only check when this run names its full
-// id in RELEASE_ALLOW_COMMITS, with an audit line and a "PR-only
-// exceptions" section in the release notes; every other commit is still
-// checked. The list fails closed: a short id refuses before any work, and an
-// id that is no first-parent commit of the range refuses too.
 func TestReleaseScriptAllowsNamedCommitsForOneRun(t *testing.T) {
 	t.Run("a named direct commit releases, audited and recorded", func(t *testing.T) {
 		w := newRelWorld(t, []string{"v1.2.0"}, nil)
@@ -1618,15 +1476,12 @@ func TestReleaseScriptAllowsNamedCommitsForOneRun(t *testing.T) {
 	})
 }
 
-// ---- owner-direct allowlist
-
 const (
 	ownerDirectEmail = "owner@example.com" // the one allowlisted author (the test sets OWNER_DIRECT_EMAILS)
 	agentEmail       = "agent@example.com" // workspace / step-agent identity: never allowlisted
 )
 
-// commitOnMainAs is commitOnMain with the given author email (the committer
-// stays t@e: only the author is matched).
+// commitOnMainAs sets the author alone: the committer, who stays t@e, is not matched.
 func (w *relWorld) commitOnMainAs(email, file, msg string) string {
 	w.t.Helper()
 	relWrite(w.t, filepath.Join(w.work, file), msg+"\n", 0o644)
@@ -1636,8 +1491,7 @@ func (w *relWorld) commitOnMainAs(email, file, msg string) string {
 	return relGit(w.t, w.work, "rev-parse", "HEAD")
 }
 
-// ownerDirectCases: the ranges both modes judge. setup returns the allowlisted
-// sha ("" when none) and the refused sha ("" when the range must pass).
+// ownerDirectCases are judged by both modes; setup returns the allowlisted sha and the refused one, "" when there is none.
 var ownerDirectCases = []struct {
 	name  string
 	setup func(w *relWorld) (owner, bad string)
@@ -1647,7 +1501,6 @@ var ownerDirectCases = []struct {
 		return w.commitOnMainAs(ownerDirectEmail, "owner", "owner direct"), ""
 	}, ""},
 	{"allowlisted non-PR merge", func(w *relWorld) (string, string) {
-		// a local --no-ff merge never recorded as a PR, authored by the owner
 		relGit(w.t, w.work, "checkout", "-q", "-b", "topic-owner")
 		relWrite(w.t, filepath.Join(w.work, "ownermerge"), "m\n", 0o644)
 		relGit(w.t, w.work, "add", "-A")
@@ -1671,9 +1524,6 @@ var ownerDirectCases = []struct {
 	}, "no merged PR has it as its merge commit"},
 }
 
-// TestReleaseScriptOwnerDirectAllowlist: release mode passes an allowlisted
-// direct commit with an owner-direct audit line, and still refuses every other
-// identity (the step-agent one included) and a mixed range.
 func TestReleaseScriptOwnerDirectAllowlist(t *testing.T) {
 	for _, c := range ownerDirectCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1711,8 +1561,6 @@ func TestReleaseScriptOwnerDirectAllowlist(t *testing.T) {
 	}
 }
 
-// TestReleaseScriptVerifyOwnerDirectAllowlist: --verify applies the same rule
-// and prints the same audit line.
 func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 	for _, c := range ownerDirectCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1745,10 +1593,6 @@ func TestReleaseScriptVerifyOwnerDirectAllowlist(t *testing.T) {
 	}
 }
 
-// The version is the next patch of the highest semver tag on origin, plain
-// SemVer with no version-line exception (AC5): a v0.1.x floor patch-bumps
-// inside v0.1, a v0.2.x floor inside v0.2, and --verify judges every tag
-// against all the others.
 func TestReleaseScriptPlainPatchBump(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -1791,13 +1635,9 @@ func TestReleaseScriptPlainPatchBump(t *testing.T) {
 	}
 }
 
-// relSuffixWorld is the internal line of the replacement model (
-// AC2): origin (internal) carries the old v0.2.0 … v0.2.12 tags on its old
-// history; upstream.git (the public repository) carries its own v0.2.0 on
-// another commit; internal main is the replacement commit (the public v0.2.0
-// tree, first parent the public commit, second the old internal main) and
-// then one internal-layer change landed through a (fake) merged PR - the
-// optional .polyforge/release.conf when conf is non-empty.
+// relSuffixWorld is an internal line whose main was replaced by a public repository's tree: the replacement commit has the
+// public v0.2.0 as its first parent and the old internal main as its second. The old v0.2.x tags stay on the old history,
+// so the public v0.2.0 and the internal one name different commits.
 type relSuffixWorld struct {
 	*relWorld
 	upstream string // the public bare repository
@@ -1821,7 +1661,6 @@ func newRelSuffixWorld(t *testing.T, conf func(upstream string) string) *relSuff
 	w.upstream = filepath.Join(w.root, "upstream.git")
 	w.pub = filepath.Join(w.root, "pub")
 	relGit(t, w.root, "init", "-q", "--bare", "-b", "main", w.upstream)
-	// the public v0.2.0: the same release tooling, its own history
 	relGit(t, w.work, "checkout", "-q", "--orphan", "public-tmp")
 	relWrite(t, filepath.Join(w.work, "README"), "public v0.2.0\n", 0o644)
 	relGit(t, w.work, "add", "-A")
@@ -1833,10 +1672,8 @@ func newRelSuffixWorld(t *testing.T, conf func(upstream string) string) *relSuff
 	relGit(t, w.pub, "tag", "-a", "-m", "v0.2.0", "v0.2.0")
 	relGit(t, w.pub, "push", "-q", "origin", "v0.2.0")
 	pub0 := relGit(t, w.pub, "rev-parse", "HEAD")
-	// public commits came through public PRs
 	w.recordPR(pub0)
-	// the replacement commit: the public tree, two parents; it lands like any
-	// change on main (a merged PR here)
+	// The replacement commit: the public tree with two parents.
 	relGit(t, w.work, "fetch", "-q", "--no-tags", w.upstream, "main")
 	repl := relGit(t, w.work, "commit-tree", pub0+"^{tree}", "-p", pub0, "-p", oldMain, "-m", "replace main with the public v0.2.0 tree")
 	relGit(t, w.work, "merge", "-q", "--ff-only", repl)
@@ -1850,8 +1687,6 @@ func newRelSuffixWorld(t *testing.T, conf func(upstream string) string) *relSuff
 	return w
 }
 
-// absorbPublic tags a new public commit as tag on upstream and merges it into
-// internal main through a (fake) merged PR.
 func (w *relSuffixWorld) absorbPublic(tag string) {
 	w.t.Helper()
 	relWrite(w.t, filepath.Join(w.pub, "public-"+tag), tag+"\n", 0o644)
@@ -1865,16 +1700,12 @@ func (w *relSuffixWorld) absorbPublic(tag string) {
 	w.recordPR(relGit(w.t, w.work, "rev-parse", "HEAD"))
 }
 
-// tagOn pushes an annotated tag on rev to origin.
 func (w *relSuffixWorld) tagOn(tag, rev string) {
 	w.t.Helper()
 	relGit(w.t, w.work, "tag", "-a", "-m", tag, tag, rev)
 	relGit(w.t, w.work, "push", "-q", "origin", tag)
 }
 
-// assertOldTagsUntouched: AC2 row 4 - the old same-named tags point at the
-// old internal commit locally and on origin after the run, and the run
-// reported no tag conflict.
 func (w *relSuffixWorld) assertOldTagsUntouched(out string) {
 	w.t.Helper()
 	for _, bad := range []string{"already exists", "would clobber", "[rejected]"} {
@@ -1895,17 +1726,9 @@ func relSuffixConf(name string) func(string) string {
 	return func(upstream string) string { return "suffix=" + name + "\nupstream=" + upstream + "\n" }
 }
 
-// TestReleaseScriptSuffixVersion (AC2): with the optional
-// .polyforge/release.conf (suffix=<name>, upstream=<public repository>) the
-// release cuts vX.Y.Z-<name>.N: X.Y.Z is the highest vX.Y.Z tag of upstream
-// whose commit is in HEAD's history, N the next number on origin for that
-// base. The suffix name comes from the configuration only (the fixtures use
-// the neutral `fork`); old same-named v0.2.x tags on other commits neither
-// change the result nor conflict. Without the file the release is what it
-// always was. Each case names the AC2 table row it carries.
+// With .polyforge/release.conf the version is vX.Y.Z-<suffix>.N: X.Y.Z is the highest upstream tag in HEAD's history, N the
+// next number on origin for that base. The old same-named tags on other commits must neither change it nor conflict.
 func TestReleaseScriptSuffixVersion(t *testing.T) {
-	// AC2 row 1: HEAD contains the public v0.2.0, no suffixed tag yet.
-	// Case 7 (resume/verify, Q6): the fresh release verifies.
 	t.Run("row 1: first suffixed release of the public v0.2.0", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		head := relGit(t, w.work, "rev-parse", "HEAD")
@@ -1917,10 +1740,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			t.Fatalf("v0.2.0-fork.1 on origin points at %s, want HEAD %s", got, head)
 		}
 		w.assertOldTagsUntouched(out)
-		// AC1: the first release of a suffixed line (its previous
-		// release the public base tag) lists only the absorption's descendants
-		// in its generated notes - never the internal history the replacement
-		// commit folded in before that point.
+		// The absorption point bounds the first suffixed release's notes; the replaced internal history stays out of them.
 		body, nerr := os.ReadFile(filepath.Join(w.fakeRel, "v0.2.0-fork.1", ".body"))
 		if nerr != nil || !strings.Contains(string(body), "replace main with the public v0.2.0 tree") ||
 			!strings.Contains(string(body), "internal layer: release suffix") {
@@ -1936,7 +1756,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		}
 	})
 
-	// AC2 row 2: v0.2.0-fork.3 already on origin.
 	t.Run("row 2: the next number of the same base", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		w.tagOn("v0.2.0-fork.3", "HEAD^1")
@@ -1947,7 +1766,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		w.assertOldTagsUntouched(out)
 	})
 
-	// AC2 row 3: HEAD absorbed the public v0.2.1, highest is v0.2.0-fork.4.
 	t.Run("row 3: an absorbed public release opens its base at 1", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		w.tagOn("v0.2.0-fork.4", "HEAD")
@@ -1957,9 +1775,7 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 			t.Fatalf("want version v0.2.1-fork.1: %v\n%s", err, out)
 		}
 		w.assertOldTagsUntouched(out)
-		// AC1: between the line's own versions the range stays
-		// the whole v0.2.0-fork.4..HEAD - the absorption-point limit never
-		// applies inside the line (the absorbed public commit stays listed).
+		// Between the line's own versions the absorption point does not limit the range.
 		body, nerr := os.ReadFile(filepath.Join(w.fakeRel, "v0.2.1-fork.1", ".body"))
 		if nerr != nil || !strings.Contains(string(body), "public v0.2.1") ||
 			strings.Contains(string(body), "second change") {
@@ -1972,8 +1788,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		}
 	})
 
-	// AC2 "没配置时现有行为不变": the same repository, old tags included,
-	// without the file patches the old line's floor as before.
 	t.Run("case 5: no configuration keeps the plain version", func(t *testing.T) {
 		w := newRelSuffixWorld(t, nil)
 		out, err := w.runPinned(nil)
@@ -1982,8 +1796,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		}
 	})
 
-	// Case 6 (Q6): a HEAD already carrying its suffixed tag is
-	// resumed, never released as a second version.
 	t.Run("case 6: a claimed suffixed version is resumed", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork"))
 		if out, err := w.runPinned([]string{"FAKE_PUSH_FAIL=1"}); err == nil || !strings.Contains(out, "FAILED AFTER v0.2.0-fork.1 WAS CLAIMED") {
@@ -1999,7 +1811,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		w.assertOldTagsUntouched(out)
 	})
 
-	// Case 8: the name is the configuration's, not the script's.
 	t.Run("case 8: another configured name", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("other"))
 		out, err := w.runPinned(nil)
@@ -2008,7 +1819,6 @@ func TestReleaseScriptSuffixVersion(t *testing.T) {
 		}
 	})
 
-	// A name that is not one alphanumeric identifier refuses before any work.
 	t.Run("a malformed name refuses", func(t *testing.T) {
 		w := newRelSuffixWorld(t, relSuffixConf("fork.1"))
 		out, err := w.runPinned(nil)

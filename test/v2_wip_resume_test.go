@@ -8,15 +8,8 @@ import (
 	"time"
 )
 
-// TestBlockedResumeKeepsUncommittedTaskWork: the code
-// step commits its work but leaves more UNCOMMITTED in the task repo (an
-// edit of a tracked file and an untracked test file — the pi#102 shape
-// that lost an e2e test three times). The next step crash-loops into the
-// bounded-fail verdict (blocked). The blocked close snapshots the
-// uncommitted work to refs/pf-wip/demo-src on the hub; `pf answer`
-// re-claims a fresh capsule, restores the committed head from
-// refs/pf-task/demo-src and checks the WIP tree out on top of it: the
-// work is back in the working tree, uncommitted, HEAD unchanged.
+// The next step crashes until the item is parked. That close snapshots the uncommitted work to refs/pf-wip on the hub, and the
+// re-claim after `pf answer` puts it back on top of the committed head, still uncommitted.
 func TestBlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // authored by the fix step, never committed\n"

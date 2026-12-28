@@ -2,16 +2,9 @@
 
 package test
 
-// pf415_cell_server_change_test.go: a named Cell moves to another address of its AIHub in place. The other address
-// is a TCP forwarder in front of the Cell's AIHub (one AIHub reached two ways, as an IP and an https domain are);
-// the change goes the way the host page's cell set-server op does it: POST /profiles/alpha/prepare-server, the Cell
-// file's server rewritten, the Host's apply.
-//
-//   - TestBusyCellDrainsThenSwitches: with a job running, new submits are refused DAEMON-409; the job runs to
-//     done once, then the Cell switches by itself.
-//   - TestKill9AfterIdentityWrittenConverges / TestKill9BeforeApplyResumes (kill -9): the station killed
-//     right after the switch rewrote identity.json, or after the file took the address but before the apply; the
-//     restart serves on the new address.
+// A named Cell moves to another address of its AIHub, which a TCP forwarder provides, the way the host page does it: prepare the
+// server, rewrite the Cell file, apply. A busy Cell refuses new submits, finishes its job once and then switches; a station
+// killed halfway serves on the new address after its restart.
 
 import (
 	"encoding/json"
@@ -25,7 +18,7 @@ import (
 	"time"
 )
 
-// pf415Forward listens on 127.0.0.1 and relays every connection to target (host:port): another address of it.
+// pf415Forward relays every connection to target: another address of it.
 func pf415Forward(t *testing.T, target string) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -55,10 +48,9 @@ func pf415Forward(t *testing.T, target string) string {
 }
 
 type pf415Rig struct {
-	h     *w348Host
-	alpha *v1Install
-	plans string
-	// newURL is the forwarder in front of alpha's AIHub
+	h      *w348Host
+	alpha  *v1Install
+	plans  string
 	newURL string
 }
 
@@ -79,7 +71,7 @@ func newPF415Rig(t *testing.T) *pf415Rig {
 func (r *pf415Rig) launch(t *testing.T) {
 	t.Helper()
 	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
-	// the Hub user is recorded at the first answered heartbeat; a change before it is refused
+	// The Hub user is recorded at the first answered heartbeat; a change before it is refused.
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		var id struct {
@@ -94,7 +86,6 @@ func (r *pf415Rig) launch(t *testing.T) {
 	t.Fatalf("alpha's Hub user was never recorded (log tail: %s)", r.h.logTail())
 }
 
-// prepare is the op's first step: the Host checks and registers server.
 func (r *pf415Rig) prepare(t *testing.T, server string) (int, string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"server": server})
@@ -107,7 +98,6 @@ func (r *pf415Rig) writeServer(t *testing.T, server string) {
 	r.h.patch(map[string]string{"hub": "alpha"}, map[string]any{"server": server})
 }
 
-// move runs the whole op and answers the apply's body.
 func (r *pf415Rig) move(t *testing.T, server string) string {
 	t.Helper()
 	if code, out := r.prepare(t, server); code != http.StatusOK {
@@ -121,7 +111,7 @@ func (r *pf415Rig) move(t *testing.T, server string) string {
 	return out
 }
 
-// waitServing waits until alpha serves on server, idle of the change, with its mapping and ceiling.
+// waitServing also wants the change gone and the mapping and ceiling kept.
 func (r *pf415Rig) waitServing(t *testing.T, server string, bound time.Duration) {
 	t.Helper()
 	w348WaitProfiles(t, r.h, "alpha serves on "+server, func(rows map[string]map[string]any) bool {
@@ -148,7 +138,6 @@ func (r *pf415Rig) waitServing(t *testing.T, server string, bound time.Duration)
 	}
 }
 
-// runOne submits a short work item on alpha and waits for it to finish done.
 func (r *pf415Rig) runOne(t *testing.T, title string) {
 	t.Helper()
 	wi := hostSessionWI(t, r.alpha, title, w348LongPlan(10))
@@ -212,7 +201,7 @@ func TestKill9AfterIdentityWrittenConverges(t *testing.T) { // suite: kill9
 	case <-time.After(30 * time.Second):
 		t.Fatalf("the station did not die at the crash point (log tail: %s)", r.h.logTail())
 	}
-	// killed between the two writes: identity.json names the new address, the record still holds the change
+	// Killed between the two writes: identity.json names the new address, the record still holds the change.
 	raw, _ := os.ReadFile(filepath.Join(r.h.dataDir, "cells", "alpha", "identity.json"))
 	if !strings.Contains(string(raw), r.newURL) {
 		t.Fatalf("the crash point was reached before identity.json named the new address: %s", raw)
@@ -240,7 +229,6 @@ func TestKill9BeforeApplyResumes(t *testing.T) { // suite: kill9
 	r.runOne(t, "pf415 after the restart")
 }
 
-// mustProfiles answers GET /profiles' body.
 func mustProfiles(t *testing.T, h *w348Host) string {
 	t.Helper()
 	code, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")

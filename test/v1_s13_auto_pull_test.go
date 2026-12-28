@@ -97,7 +97,6 @@ func readyWakes(t *testing.T, d *v1Daemon) map[string]int {
 	return ready
 }
 
-// An automatic claim starts from one discovery, never an explicit submission.
 func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
 	t.Helper()
 	ready := readyWakes(t, d)

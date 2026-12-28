@@ -1,20 +1,12 @@
 package test
 
-// Repository-root helpers shared by the acceptance tests that read the
-// tree's own files (the merge, blocked-kinds, release-lane, doc-impact
-// and mypy acceptance tests). They live in
-// their own file so that every file using them compiles wherever the
-// test package does, whichever of those test files a copy of this
-// repository carries.
-
 import (
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-// e2e344Root is the repository root: the test's cwd when it holds go.mod,
-// else its parent (go test runs in the package dir, test/).
+// e2e344Root: go test runs in test/, a compiled test binary may run in the root.
 func e2e344Root(t *testing.T) string {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -31,7 +23,6 @@ func e2e344Root(t *testing.T) string {
 	return root
 }
 
-// e2e344Read is the content of rel under root; a read error fails the test.
 func e2e344Read(t *testing.T, root, rel string) string {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(root, rel))

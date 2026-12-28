@@ -1,14 +1,8 @@
 // carries: packages/host/src/release/index.ts, packages/contract/src/contract/releasegate.ts, packages/contract/src/contract/version-ticket.ts, apps/pf/src/verbs/file/release.ts, packages/workitem/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
 package test
 
-// pf359_release_gate_e2e_test.go: a milestone's version ticket through the
-// REAL station and aihub. `pf file release new` files it unbound; the gate
-// (`pf file release check`) holds it while a milestone ticket runs, the
-// latest batch is missing or red, or a known red is neither fixed nor
-// validly waived; once the ticket was handed over (needs_owner, set here
-// directly: no station process hands it over) `pf file release confirm`
-// binds the release lane and makes it ready in one write. Past the plan's
-// cutoff a create into the milestone goes to the next one.
+// A milestone's version ticket through the real station and AIHub. The ticket is moved to needs_owner directly, as no station
+// process hands it over.
 
 import (
 	"bytes"
@@ -20,8 +14,6 @@ import (
 	"time"
 )
 
-// pf359Call sends one JSON request with the install's admin key and decodes
-// a 200 answer into out (nil: ignored); any other answer fails the test.
 func pf359Call(t *testing.T, inst *v1Install, method, path string, body, out any) {
 	t.Helper()
 	var rdr io.Reader
@@ -97,7 +89,6 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		return v1FilePf(t, inst, d.sock, args...)
 	}
 
-	// the milestone: one ticket running, one done
 	work := pf359File(t, inst, map[string]any{"goal": "pf359 a feature", "milestone": "v2"})
 	pf359SetStatus(t, inst, work.ID, "running")
 	done := pf359File(t, inst, map[string]any{"goal": "pf359 another feature", "milestone": "v2"})
@@ -115,13 +106,13 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		t.Fatalf("the version ticket: %s bound %v, want an unbound draft", ticket.Status, ticket.BundleName)
 	}
 
-	// 1 and 2 fail: a running ticket, no batch
+	// A running ticket and no batch fail checks 1 and 2.
 	out, _, code = pf("file", "release", "check", ticket.ID)
 	if code != 1 || !strings.Contains(out, "- 不通过 1. 里程碑的票全部到终态") || !strings.Contains(out, "PF-RELEASE-NO_GREEN_BATCH") {
 		t.Fatalf("check with the milestone open: exit %d\n%s", code, out)
 	}
 
-	// the milestone finished, a green batch on main, a known red waived by the maintainer (the install's admin)
+	// The known red is waived by the maintainer, who is the install's admin.
 	pf359SetStatus(t, inst, work.ID, "done")
 	batch := pf359File(t, inst, map[string]any{"goal": "pf359 batch", "attrs": map[string]any{"integration_batch": map[string]any{
 		"branch": "main", "result": "green", "closed_at": time.Now().UTC().Add(-time.Minute).Format(time.RFC3339), "main": map[string]any{"app": strings.Repeat("a", 40)}, "landings": []any{}}}})
@@ -138,7 +129,6 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		t.Fatalf("check once everything holds: exit %d\n%s%s", code, out, errOut)
 	}
 
-	// a draft is not confirmed; handed over, the confirmation binds and readies it
 	if _, _, code := pf("file", "release", "confirm", ticket.ID); code == 0 {
 		t.Fatal("pf file release confirm took a draft")
 	}
@@ -151,7 +141,6 @@ func TestVersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		t.Fatalf("after the confirmation: %s bound %v, want ready on release", confirmed.Status, confirmed.BundleName)
 	}
 
-	// past the plan's cutoff a create into v2 goes to v3
 	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
 	if out, errOut, code := pf("file", "release", "plan", ticket.ID, "--cutoff", past, "--next", "v3"); code != 0 {
 		t.Fatalf("pf file release plan: exit %d\n%s%s", code, out, errOut)

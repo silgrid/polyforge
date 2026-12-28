@@ -1,23 +1,8 @@
 package test
 
-// toolchain_pin_test.go: the repository pins its Go toolchain to one exact
-// patch release in two places, and they agree.
-//
-//   - .polyforge/Dockerfile.verify `FROM golang:<version>-bookworm AS go`:
-//     the toolchain the verification bar and the dependency-audit gate
-//     (tools/audit-deps, govulncheck) run with — govulncheck reports the
-//     standard-library advisories of exactly that release;
-//   - go.mod `toolchain go<version>`: with the default GOTOOLCHAIN=auto a host
-//     whose go is older switches to it, so the release binaries (`make
-//     release`, run on the release host, not in the verify image) and CI
-//     (actions/setup-go reads only go.mod's `go` line) are built by the
-//     release the audit judged.
-//
-// A bump of one without the other would ship binaries built by a toolchain
-// the audit never judged (GO-2026-6859: the audit ran on go1.26.10 while
-// go.mod named no toolchain at all).
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestToolchainPins' -count=1
+// The Go toolchain is pinned in two places that must agree: .polyforge/Dockerfile.verify, whose release the gate and govulncheck
+// judge, and go.mod's `toolchain` line, which the release binaries and CI are built with (GOTOOLCHAIN=auto switches an older go
+// to it). A bump of one alone would ship binaries the audit never judged.
 
 import (
 	"os"

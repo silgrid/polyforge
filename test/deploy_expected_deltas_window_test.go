@@ -1,15 +1,7 @@
 package test
 
-// deploy_expected_deltas_window_test.go — the declared-delta check is
-// measured across the upgrade SQL itself, not against the step-3 baseline.
-// A live write to a declared table between the online snapshot and the
-// switch window is not migration work, so it must not turn a correct
-// declaration into a mismatch.
-//
-// The write is injected by the fake docker's compose-stop hook,
-// FAKE_BEFORE_STOP_SQL: it lands after the step-3 snapshot and before the
-// upgrade SQL, exactly the gap the frozen baseline would otherwise fold
-// into the migration's delta.
+// The declared delta is measured across the upgrade SQL, not against the earlier snapshot: a live write in between is not the
+// migration's. FAKE_BEFORE_STOP_SQL injects such a write in the fake docker's compose stop.
 
 import (
 	"fmt"
@@ -36,8 +28,6 @@ func TestDeployDeclaredDeltaIsMeasuredAcrossTheUpgradeSQL(t *testing.T) {
 	if strings.Contains(out, "ROLLED_BACK") {
 		t.Fatalf("the deploy was rolled back\n%s", out)
 	}
-	// the migration still removed exactly the 2 machine rows; the live human
-	// row survives (the SQL deletes the machine pattern only)
 	if m, h := usersShapes(t, d.dbPath()); m != 0 || h != 4 {
 		t.Errorf("users after the deploy: machines=%d humans=%d, want 0/4\n%s", m, h, out)
 	}
@@ -55,12 +45,8 @@ c.execute("DELETE FROM users WHERE id = (SELECT id FROM users WHERE email NOT LI
 c.commit()
 `
 
-// TestDeployDeclaredTableStaysGuardedAfterTheSwap: the declared table's
-// baseline is rebased to its post-SQL count rather than removed, so a row
-// lost after the exact window check (here: the new binary's start) still
-// trips the post-swap >= check and rolls the deploy back. The exact check
-// itself passes (the SQL moved users by the declared -2); the loss comes
-// afterwards, from FAKE_AFTER_UP_SQL.
+// A declared table's baseline becomes its count after the SQL instead of being dropped, so a row lost later still rolls the deploy
+// back. FAKE_AFTER_UP_SQL loses one here.
 func TestDeployDeclaredTableStaysGuardedAfterTheSwap(t *testing.T) {
 	d := newDeltaWorld(t, deltaDeclaration)
 	seedUsers(t, d, 2, 3) // 2 machine rows (deleted by the SQL) + 3 human
@@ -85,8 +71,6 @@ func TestDeployDeclaredTableStaysGuardedAfterTheSwap(t *testing.T) {
 	}
 }
 
-// newMultiDeltaWorld: two pending versions, each deleting one machine user
-// and declaring users: -1, so the applied declarations must SUM to -2.
 func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	t.Helper()
 	d := newDeployWorld(t, "v2.2.1")
@@ -112,9 +96,7 @@ func newMultiDeltaWorld(t *testing.T) *deployWorld {
 	return d
 }
 
-// TestDeploySumsDeclarationsOfEveryAppliedVersion: a gap deploy applies
-// several versions; their declarations combine per table, so -1 + -1 must
-// be checked as -2 (not last-wins and not each against the other).
+// The declarations of all applied versions add up per table: two of -1 must be checked as -2.
 func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 	d := newMultiDeltaWorld(t)
 	seedUsers(t, d, 2, 3)
@@ -138,8 +120,6 @@ func TestDeploySumsDeclarationsOfEveryAppliedVersion(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesMalformedExpectedDeltas: the declaration is validated in
-// step 0, before any server mutation.
 func TestDeployRefusesMalformedExpectedDeltas(t *testing.T) {
 	d := newDeltaWorld(t, "users -2\n") // missing the ':'
 	seedUsers(t, d, 2, 3)
@@ -160,9 +140,6 @@ func TestDeployRefusesMalformedExpectedDeltas(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesDeclaredTableAbsentBeforeTheSQL: a declaration naming a
-// table the database does not have before the SQL is a refusal, not a
-// silent no-op.
 func TestDeployRefusesDeclaredTableAbsentBeforeTheSQL(t *testing.T) {
 	d := newDeltaWorld(t, "ghost: -1\n")
 	seedUsers(t, d, 2, 3)

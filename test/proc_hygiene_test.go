@@ -1,33 +1,12 @@
 package test
 
-// proc_hygiene_test.go: process-leak discipline for the acceptance
-// harness (process-leak discipline). Every aihub / engine the harness starts leads
-// its own process group (Setpgid) and carries Pdeathsig=SIGKILL, its
-// teardown ends the whole group and waits, and fakepi agents (which the
-// engine detaches into their own groups by design: they must outlive an
-// engine crash) watch the test binary's pid and exit once it is gone. On
-// top of that, two sweeps over the processes this run started:
+// Every aihub and engine leads its own process group and dies with the test binary; fakepi agents, which must outlive an engine
+// crash, watch the binary's pid instead. What is still alive after a top-level test's cleanups is reported as that test's leak
+// and killed (no test here runs in parallel); a survivor at package exit fails the run.
 //
-//   - per top-level test, after every other cleanup of the test ran: any
-//     process of this run still alive is a leak of THAT test — reported
-//     (t.Errorf) and killed. The acceptance tests never run in parallel
-//     (no t.Parallel in this package), so a live process of the run at
-//     that point belongs to the finishing test.
-//   - at package exit (TestMain): any survivor fails the run, is killed,
-//     and the bin dir is removed.
-//
-// "A process of this run" is judged by its environment, never by its
-// executable (the TS pf and the TS station run
-// under node, whose /proc/<pid>/exe is the interpreter, and AIHUB_UNDER_TEST
-// may name a binary outside the bin dir): it carries this run's marker
-// (sweepMarkerEnv: set by TestMain, inherited by every process the run
-// starts, stamped by ownGroup into an explicit environment), or — the one
-// entry an engine hands on to what it spawns, since it strips every PF_*
-// name from a step's environment — this test binary's pid as
-// fakepiTestPIDEnv. Both values are unique to this test binary, so a sweep
-// only ever touches processes this run started — never a concurrent
-// run's, never the operator's installed pf. The teardown itself stays by
-// process group (killGroup/stopGroup).
+// A process belongs to this run by its environment, never by its executable, which may be node. The marks are sweepMarkerEnv and,
+// as an engine strips PF_* names from a step's environment, fakepiTestPIDEnv. Both are unique to this test binary, so a sweep
+// never touches a concurrent run or the operator's pf.
 
 import (
 	"fmt"
@@ -42,24 +21,16 @@ import (
 	"time"
 )
 
-// fakepiTestPIDEnv names the env entry carrying the test binary's pid to
-// every fakepi agent (through the daemon's environment): fakepi exits
-// once that pid is gone, so an agent orphaned by a killed or timed-out
-// test binary (no cleanup runs then) does not linger for hours.
+// fakepiTestPIDEnv carries the test binary's pid to every fakepi agent, which exits once that pid is gone: no cleanup runs when
+// a test binary is killed or times out.
 const fakepiTestPIDEnv = "FAKEPI_TEST_PID"
 
-// sweepMarkerEnv names the env entry carrying this test binary's run
-// marker (TestMain): the sweeps match an interpreted binary under test by
-// it, never a concurrent run's process with the same argv.
+// sweepMarkerEnv carries this run's marker (TestMain).
 const sweepMarkerEnv = "PF_E2E_RUN"
 
-// sweepMarker answers this run's marker value ("" before TestMain set it).
 func sweepMarker() string { return os.Getenv(sweepMarkerEnv) }
 
-// ownGroup prepares cmd (before Start) to lead its own process group and
-// to be SIGKILLed by the kernel if the test binary dies first (a timeout
-// panic or a kill skips every t.Cleanup). An explicit environment gets the
-// run marker (an inherited one already carries it).
+// ownGroup makes cmd lead its own process group and die with the test binary: a timeout panic or a kill skips every t.Cleanup.
 func ownGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -71,11 +42,8 @@ func ownGroup(cmd *exec.Cmd) {
 	}
 }
 
-// killGroup SIGKILLs the whole process group cmd leads (see ownGroup).
-// Called right after the leader exited it reaps stragglers left in the
-// group (e.g. a git child of the daemon): the group id cannot be reused
-// while a member lives, and Linux allocates pids sequentially, so the id
-// is not handed to an unrelated new group in that window.
+// killGroup reaps what the leader left in its group. Right after the leader's exit the group id is safe to signal: it cannot be
+// reused while a member lives, and Linux hands out pids sequentially.
 func killGroup(cmd *exec.Cmd) {
 	if cmd == nil || cmd.Process == nil || cmd.Process.Pid <= 1 {
 		return
@@ -83,13 +51,8 @@ func killGroup(cmd *exec.Cmd) {
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
-// stopGroup ends a process started with ownGroup: SIGTERM to the leader
-// (its graceful path), SIGKILL to the whole group after grace, and a
-// final group kill once the leader is gone. exited must deliver the
-// leader's exit (a goroutine running cmd.Wait / Process.Wait).
-//
-// An already-stopped process is left alone: its group id may since have
-// been reused, so no signal is sent.
+// stopGroup sends SIGTERM to the leader, then SIGKILL to the group after grace or once the leader is gone. exited must deliver
+// the leader's exit. A process already stopped gets no signal: its group id may have been reused.
 func stopGroup(cmd *exec.Cmd, exited <-chan struct{}, grace time.Duration) {
 	if cmd == nil || cmd.Process == nil {
 		return
@@ -109,15 +72,11 @@ func stopGroup(cmd *exec.Cmd, exited <-chan struct{}, grace time.Duration) {
 	killGroup(cmd)
 }
 
-// binSweepOnce marks the top-level tests whose run sweep is registered.
+// binSweepOnce holds the top-level tests whose run sweep is registered.
 var binSweepOnce sync.Map // test name -> struct{}
 
-// registerBinSweep registers the per-test sweep of this run's processes
-// for t's top-level test (dir, the run's bin dir, names the run in the
-// report). Subtests are skipped: their cleanups run while the parent's
-// processes are legitimately still alive. Called from v1Bins, the first
-// harness call of every scenario, so the sweep is registered before (and
-// therefore runs after) every engine/aihub/orphan teardown.
+// registerBinSweep skips subtests, whose cleanups run while the parent's processes are still alive on purpose. v1Bins calls it,
+// the first harness call of every scenario, so the sweep runs after every other teardown.
 func registerBinSweep(t *testing.T, dir string) {
 	if strings.Contains(t.Name(), "/") {
 		return
@@ -134,10 +93,7 @@ func registerBinSweep(t *testing.T, dir string) {
 	})
 }
 
-// runProcs lists the live processes (pid -> cmdline) of this run: every
-// process but this test binary whose environment carries this run's
-// marker or names this test binary as fakepiTestPIDEnv (the file comment).
-// Nothing is listed before TestMain set the marker.
+// runProcs lists nothing before TestMain has set the marker.
 func runProcs() map[int]string {
 	out := map[int]string{}
 	marks := runMarks()
@@ -166,8 +122,6 @@ func runProcs() map[int]string {
 	return out
 }
 
-// runMarks answers the environment entries that make a process this run's
-// (none before TestMain set the marker).
 func runMarks() []string {
 	m := sweepMarker()
 	if m == "" {
@@ -176,7 +130,6 @@ func runMarks() []string {
 	return []string{sweepMarkerEnv + "=" + m, fakepiTestPIDEnv + "=" + strconv.Itoa(os.Getpid())}
 }
 
-// carriesMark reports whether process pid's environment holds one of marks.
 func carriesMark(pid string, marks []string) bool {
 	env, err := os.ReadFile(filepath.Join("/proc", pid, "environ"))
 	if err != nil { // gone, or not ours to read
@@ -192,8 +145,6 @@ func carriesMark(pid string, marks []string) bool {
 	return false
 }
 
-// sweepRunProcs SIGKILLs every live process of this run, waits (bounded)
-// until none is left, and describes what it found.
 func sweepRunProcs() []string {
 	found := runProcs()
 	if len(found) == 0 {
@@ -225,10 +176,7 @@ func sweepRunProcs() []string {
 	return desc
 }
 
-// binDirAtExit is the package-exit check (TestMain): no process this run
-// started may outlive the run. It kills any survivor, removes the bin dir
-// (kept when the instrumented-coverage round wrote its data there) and
-// reports the survivors as an error.
+// binDirAtExit keeps the bin dir when the instrumented round wrote its coverage data there.
 func binDirAtExit() error {
 	leaks := sweepRunProcs()
 	if dir := v1BinDir; dir != "" && os.Getenv("PFV1_COVER_BINS") == "" {
@@ -241,11 +189,8 @@ func binDirAtExit() error {
 	return nil
 }
 
-// TestSweepMatchesRunProcessesByMarkerNotExecutable pins the sweep's rule
-// (the sweep's rule): a process is this run's by its environment —
-// this run's marker, or this test binary's pid as fakepiTestPIDEnv (what
-// an engine hands its agents) — wherever its executable lies; the same
-// executable carrying another run's marks, or none, is left alone.
+// The rule: a process is this run's by its marks, wherever its executable lies; the same executable with another run's marks, or
+// none, is left alone.
 func TestSweepMatchesRunProcessesByMarkerNotExecutable(t *testing.T) {
 	sleepBin, err := exec.LookPath("sleep")
 	if err != nil {
