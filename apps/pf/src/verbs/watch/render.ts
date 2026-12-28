@@ -1,8 +1,4 @@
-// render.ts — the human form of one `pf watch <wi> --once` snapshot
-// (Go: internal/polyforge/watcher/render.go):
-// the state, the current step and its age, the last work signal and the
-// latest events. Agent-authored text is stripped of control characters; ids are
-// reduced to a safe charset.
+// Agent-authored text is stripped of control characters; ids are reduced to a safe charset.
 
 import { trimSpace } from '@polyforge/contract/host';
 import { GoRawJSON } from '@polyforge/kernel';
@@ -10,12 +6,11 @@ import type { api, protocol } from '@polyforge/contract/host';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 
-/** Labels of the derived work item state. */
 export const StateQueued = 'queued/preparing';
 export const StateRunning = 'running';
 const maxFieldWidth = 60;
 
-/** A decoded Go map: a Map or a plain object (own keys only). */
+/** m may be a Map or a plain object (own keys only). */
 function mapGet<T>(m: Record<string, T> | ReadonlyMap<string | number, T> | null | undefined, k: string): T | undefined {
   if (!m) return undefined;
   if (m instanceof Map) return m.get(k);
@@ -23,9 +18,8 @@ function mapGet<T>(m: Record<string, T> | ReadonlyMap<string | number, T> | null
 }
 
 /**
- * StateLabel: the one-word state. The hub status of a manual close
- * outranks a stale snapshot; a work item the station holds nothing
- * for yet is queued/preparing — a normal transient, never an error.
+ * The hub status of a manual close outranks a stale snapshot; a work item the station holds nothing for yet is
+ * queued/preparing, a normal transient and never an error.
  */
 export function stateLabel(s: protocol.WatchSnapshot): string {
   const hub = s.hub_status ?? '';
@@ -38,7 +32,7 @@ export function stateLabel(s: protocol.WatchSnapshot): string {
   return clean(ws);
 }
 
-/** FormatOnce: the `pf watch <wi> --once` snapshot for a human; maxEvents ≤ 0 shows every event. */
+/** maxEvents ≤ 0 shows every event. */
 export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: number): string {
   let b = '';
   if ((s.slug ?? '') !== '') b += `work item:  ${safeID(s.slug!)} (${safeID(s.work_item ?? '')})\n`;
@@ -73,8 +67,7 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
       }
       b += `step:       ${line}\n`;
     }
-    // the rewinds the owner's word orders never spend the agents' budget,
-    // and the lane-declared uncounted class keeps its own tally: apart
+    // the rewinds the owner orders never spend the agents' budget, and the lane's uncounted class keeps its own tally
     const rw = ex.rewinds;
     if (rw && ((rw.agent ?? 0) > 0 || (rw.owner ?? 0) > 0 || (rw.uncounted ?? 0) > 0)) {
       let line = `agent ${rw.agent ?? 0}/${rw.max_rewinds ?? 0} (max_rewinds), owner-initiated ${rw.owner ?? 0} (charged to no budget)`;
@@ -102,10 +95,7 @@ export function formatOnce(s: protocol.WatchSnapshot, now: Date, maxEvents: numb
   return b;
 }
 
-/**
- * formatNotes: the run notes block that ends `pf watch <wi> --once` — each note's id, kind, state and title, oldest
- * first; nothing when the work item has none; why when its AIHub could not answer (the snapshot above still stands).
- */
+/** Ends `pf watch <wi> --once`: nothing without notes, the reason when AIHub could not answer (the snapshot still stands). */
 export function formatNotes(list: api.RunNotesList | undefined, failure: string): string {
   if (failure !== '') {
     const reason = [...cleanMultiline(failure).replaceAll('\n', ' ')];
@@ -119,7 +109,7 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
 }
 
 
-/** overrideEventSuffix: an overlay event's inline summary — operator, step, new value; "" for any other kind or an empty body. */
+/** The operator, step and new value of an overlay event; "" for any other kind or an empty body. */
 export function overrideEventSuffix(e: protocol.EventEntry): string {
   if (e.kind !== 'override_set' && e.kind !== 'override_clear') return '';
   if (!(e.body instanceof GoRawJSON)) return '';
@@ -143,7 +133,7 @@ export function overrideEventSuffix(e: protocol.EventEntry): string {
   return ` step=${step} aspect=${aspect} value=${value} by=${operator}`;
 }
 
-/** The age of an RFC 3339 stamp at now in nanoseconds (0 for a future one); null for an empty or unparsable stamp. */
+/** Nanoseconds (0 for a future stamp); null for an empty or unparsable one. */
 function ageSince(ts: string, now: Date): bigint | null {
   const match = /^(\d{4}-\d\d-\d\d)T(\d\d?):(\d\d):(\d\d)(?:[.,](\d+))?(?:Z|([+-])(\d\d):(\d\d))$/.exec(ts);
   if (!match) return null;
@@ -157,7 +147,7 @@ function ageSince(ts: string, now: Date): bigint | null {
   return d > 0n ? d : 0n;
 }
 
-/** FormatAge over whole seconds (Go: int64(d / time.Second)): 45s, 4m12s, 2h05m. */
+/** 45s, 4m12s, 2h05m. */
 function formatAge(secs: bigint): string {
   const s = secs;
   if (s < 60n) return `${s}s`;
@@ -165,17 +155,16 @@ function formatAge(secs: bigint): string {
   return `${s / 3600n}h${String((s % 3600n) / 60n).padStart(2, '0')}m`;
 }
 
-/** FormatAge of a duration in nanoseconds (render.go:180). */
 export function formatAgeNs(ns: bigint): string {
   return formatAge(ns / 1_000_000_000n);
 }
 
-/** A C0/C1 control or DEL (render.go: r < 0x20 || r == 0x7f || 0x80 <= r < 0xa0). */
+/** C0, C1 or DEL. */
 function isControl(cp: number): boolean {
   return cp < 0x20 || cp === 0x7f || (cp >= 0x80 && cp < 0xa0);
 }
 
-/** cleanMultiline: agent text without terminal controls, its lines kept (tabs become spaces). */
+/** Agent text without terminal controls, its lines kept (tabs become spaces). */
 export function cleanMultiline(s: string): string {
   let b = '';
   for (const ch of trimSpace(s.replaceAll('\r\n', '\n'))) {
@@ -187,7 +176,7 @@ export function cleanMultiline(s: string): string {
   return b;
 }
 
-/** clean: one field without control characters, cut at 60 runes ("…" added). */
+/** One field without control characters, cut at 60 characters. */
 export function clean(s: string): string {
   const rs: string[] = [];
   for (const ch of s) if (!isControl(ch.codePointAt(0)!)) rs.push(ch);

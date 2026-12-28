@@ -1,9 +1,4 @@
-// verbs/queue — `pf queue`, `pf cancel`, `pf recall`, `pf remember` and
-// `pf memory` (Go: internal/polyforge/cli/
-// verbs_aihub.go:1006-1924). Each verb parses its flags, runs the local
-// checks before any request (Go's order, so a refusal sends nothing),
-// resolves the Cell at the point Go builds its client, calls the op
-// (ops.ts — the station calls the same ops directly, F1) and renders.
+// Each verb runs its local checks before any request, so a refusal sends nothing.
 
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -45,7 +40,7 @@ async function markLanes(items: WIView[], facts: FactsReader): Promise<void> {
   await markNeedsInteraction(items, (bundle) => laneFor(laneRoots, bundle));
 }
 
-/** The WFC-123 rows of items; null when the station does not answer (its lanes are unknown) or none is. */
+/** null when the station does not answer (its lanes are unknown) or none is missing. */
 async function queueMissingLanes(facts: FactsReader, items: readonly WIView[]): Promise<LaneMissing[] | null> {
   const { laneRoots } = await facts();
   return laneRoots && missingLanes(laneRoots, items);
@@ -57,12 +52,7 @@ const str = (fs: FlagSet, name: string): string => (fs.lookup(name)!.value as un
 const bool = (fs: FlagSet, name: string): boolean => (fs.lookup(name)!.value as unknown as Ref<boolean>).value;
 const int = (fs: FlagSet, name: string): number => (fs.lookup(name)!.value as unknown as Ref<number>).value;
 
-/** The station's facts as Go reads them for the queue marks: GET /status on the Host socket, no Cell named (configDaemon). */
 const cliFacts = (cli: CliContext): FactsReader => () => readHostFacts(cli);
-
-// ---------------------------------------------------------------------------
-// queue
-// ---------------------------------------------------------------------------
 
 const queueVerb: Verb = {
   usage: 'pf queue [--project P] [--status S] [--source SRC] [--bundle L] [--attr <path>=<value>]... [--mine M] [--limit N] [--summary]\n' +
@@ -125,31 +115,28 @@ const queueVerb: Verb = {
       attrs: (fs.lookup('attr')!.value as StringList).items, limit: fs.changed('limit') ? int(fs, 'limit') : undefined, after: str(fs, 'after'),
       mine: fs.changed('mine') ? str(fs, 'mine') : undefined,
     };
-    // local checks ahead of any config resolution or wire call
     queueFilter(input);
     cli.bindProject(project); // --project names its Cell in a shared directory
-    // without --project and --readable: every mapped project, merged
     const merged = project === '' && input.readable !== true;
     if (merged) {
       // in a directory several Cells map, the project-less queue lists every one of them
       const cells = await cli.candidateCells();
       if (cells !== null && cells.length > 1) return queueAcrossCells(cli, cells, input);
     }
-    // the mapping is the routed Cell's (an unreadable one is a loud refusal)
+    // an unreadable mapping is a loud refusal
     const { plan, file } = await cli.routedCellMapping();
     if (merged) {
       // no ambient default project — every mapped project, merged; no mapping at all is a loud refusal
       if (plan.isEmpty()) throw unboundProjectRequired('queue', file);
       return queueMerged(cli, plan, input);
     }
-    // exactly one query: an explicit --project passes through to aihub unvalidated; --readable names no
-    // project and aihub narrows the list to the key
+    // an explicit --project passes through to aihub unvalidated; --readable names no project and aihub narrows the list to the key
     const raw = await queue(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);
       return;
     }
-    // the items segment; a summary row decodes into the same WIView (its content_facts mark it)
+    // a summary row decodes into the same WIView (its content_facts mark it)
     let items: WIView[];
     try {
       items = workItems(text(raw));
@@ -166,13 +153,12 @@ const queueVerb: Verb = {
   },
 };
 
-/** The WFC-123 line under the human queue table. */
 async function renderMissingLanes(cli: CliContext, facts: FactsReader, items: readonly WIView[]): Promise<void> {
   const rows = await queueMissingLanes(facts, items);
   if (rows !== null && rows.length > 0) cli.stdout.write(`\n${missingLanesText(rows)}\n`);
 }
 
-/** The merged --json document over items: each item whole, or with summary its summary row. */
+/** Each item whole, or with summary its summary row. */
 function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boolean): string {
   const rows = items.map(item => {
     if (!summary) return new GoRawJSON(marshal(wire.WIView, item as wire.WIView));
@@ -193,12 +179,7 @@ function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boole
   ]));
 }
 
-/**
- * queueMerged: queue without --project over a non-empty mapping — one
- * presentation of every mapped project's list (PROJECT column; --json one
- * merged items array with lanes_missing, the queued items whose lane this
- * host does not have).
- */
+/** One presentation of every mapped project's list; lanes_missing in --json holds the queued items whose lane this host does not have. */
 async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise<void> {
   const facts = cliFacts(cli);
   const items = await queueItems(await cli.opContext(), m, input, facts);
@@ -212,10 +193,8 @@ async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise
 }
 
 /**
- * queueAcrossCells: queue without --project in a directory several Cells
- * map — each Cell's merged list through its own connection, in Cell order,
- * each row naming its Cell (CELL column, `cell` in --json). A Cell with an
- * empty mapping contributes nothing; a Cell's failure fails the verb.
+ * Each Cell's merged list through its own connection, in Cell order, each row naming its Cell. A Cell with an empty
+ * mapping contributes nothing; a Cell's failure fails the verb.
  */
 async function queueAcrossCells(cli: CliContext, cells: readonly string[], input: QueueInput): Promise<void> {
   const items: WIView[] = [];
@@ -249,10 +228,6 @@ async function queueAcrossCells(cli: CliContext, cells: readonly string[], input
   if (missing.length > 0) cli.stdout.write(`\n${missingLanesText(missing)}\n`);
 }
 
-// ---------------------------------------------------------------------------
-// cancel
-// ---------------------------------------------------------------------------
-
 const cancelVerb: Verb = {
   usage: 'pf cancel <id>',
   setup() {},
@@ -263,10 +238,6 @@ const cancelVerb: Verb = {
     finishRead(cli, raw, source => decode(api.WorkItem, source), (wi) => cli.stdout.write(`cancelled ${wi.slug ?? ''} (status ${wi.status ?? ''})\n`));
   },
 };
-
-// ---------------------------------------------------------------------------
-// recall
-// ---------------------------------------------------------------------------
 
 const recallVerb: Verb = {
   usage: 'pf recall --project P <query> [--any] [--type T] [--tags a,b] [--limit N] [--writer-kind session|step]\n' +
@@ -311,10 +282,6 @@ const recallVerb: Verb = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// remember
-// ---------------------------------------------------------------------------
-
 const rememberVerb: Verb = {
   usage: 'pf remember --project P --type T [--title S] [--visibility V] [--tags a,b] ' +
     '[--work-item ID] [--related id,...] [--idempotency-key K] <content | - (stdin) | @file>',
@@ -334,7 +301,6 @@ const rememberVerb: Verb = {
     const project = str(fs, 'project');
     if (project === '') throw await projectRequired(cli, 'remember', rememberProjectRequired());
     await checkPlacementProject(cli, 'remember', project);
-    // the content: positional text, '-' for stdin, '@file' for a file
     let content: string;
     if (args.length === 1 && args[0] === '-') {
       content = cli.stdin.readAll().toString('utf8');
@@ -343,7 +309,7 @@ const rememberVerb: Verb = {
       try {
         content = readFileSync(isAbsolute(path) ? path : join(cli.cwd, path)).toString('utf8');
       } catch (e) {
-        // Go os.ReadFile: a directory opens and fails on read
+        // a directory opens and fails on read
         const code = (e as NodeJS.ErrnoException).code;
         throw new Error(code === 'EISDIR' ? `read ${path}: is a directory` : `open ${path}: ${errnoText(code)}`, { cause: e });
       }
@@ -361,10 +327,6 @@ const rememberVerb: Verb = {
     });
   },
 };
-
-// ---------------------------------------------------------------------------
-// memory show / redact
-// ---------------------------------------------------------------------------
 
 const memoryVerb: Verb = {
   usage: 'pf memory show <id> [--max-bytes N]\n       pf memory redact <id>',
@@ -390,7 +352,6 @@ const memoryVerb: Verb = {
   },
 };
 
-/** The verbs of this module, by name (C0 interface.md §1.2). */
 export const verbs: Record<string, Verb> = {
   queue: queueVerb,
   cancel: cancelVerb,

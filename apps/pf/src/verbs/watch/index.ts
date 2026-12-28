@@ -1,8 +1,3 @@
-// @polyforge/pf/verbs/watch — the `pf watch` verb module and its ops
-// The kernel loads it only when `pf watch` runs
-// or `pf help watch` asks for its usage; the station side (F1) calls the
-// ops directly with its own OpContext.
-
 import { watch } from './verbs_watch.ts';
 
 export { formatOnce, stateLabel } from './render.ts';

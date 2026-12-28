@@ -1,19 +1,12 @@
-// wi.ts — the work-item cells several verbs render (one copy since
-// CDEDUP; Go: internal/common/api
-// DisplayName, internal/polyforge/cli/render.go waitingText/waitingSplit,
-// internal/polyforge/watcher/render.go LeaseProjectionLine/LeaseKeysText):
-// the display name, the landing-lock wait and the waiting-for list.
-
 import type { api } from '@polyforge/contract/host';
 
 export { displayName } from '@polyforge/workitem';
 
-/** api.LeaseProjection.State values (internal/common/api/landing_lock.go). */
 export const LeaseWaiting = 'waiting';
 export const LeaseStale = 'stale';
 export const LeaseUnavailable = 'unavailable';
 
-/** watcher.LeaseProjectionLine: one ticket's landing-lock projection (Q11); "" when it waits on no lock. */
+/** "" when the ticket waits on no lock. */
 export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): string {
   if (!l) return '';
   switch (l.state) {
@@ -29,7 +22,7 @@ export function leaseProjectionLine(l: api.LeaseProjection | null | undefined): 
   return '';
 }
 
-/** watcher.landingPositions: the 1-based queue positions in key order, "#3", "#1,#3"; "#?" when no key holds a position. */
+/** The 1-based queue positions in key order, "#3", "#1,#3"; "#?" when no key holds a position. */
 function landingPositions(l: api.LeaseProjection): string {
   const out: string[] = [];
   for (const k of l.keys ?? []) {
@@ -40,7 +33,7 @@ function landingPositions(l: api.LeaseProjection): string {
   return out.length === 0 ? '#?' : out.join(',');
 }
 
-/** watcher.LeaseKeysText: "repo (branch)" per lock key, comma separated ("" = none); never a holder. */
+/** "repo (branch)" per lock key, comma separated ("" = none); never a holder. */
 export function leaseKeysText(l: api.LeaseProjection | null | undefined): string {
   if (!l || !l.keys || l.keys.length === 0) return '';
   return l.keys
@@ -52,5 +45,4 @@ export function leaseKeysText(l: api.LeaseProjection | null | undefined): string
     .join(', ');
 }
 
-/** waiting_for's via, the waiting-for text and its split: moved to @polyforge/workitem with the submit checks (one copy). */
 export { waitingSplit, waitingText, waitingViaChild } from '@polyforge/workitem';

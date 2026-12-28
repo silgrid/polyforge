@@ -17,7 +17,7 @@ export const releaseUsage =
   'pf file release confirm <id>\n' +
   'pf file release waive <fix-id> --reason R --until T';
 
-/** The time the gate judges at, as RFC 3339 seconds. */
+/** RFC 3339 in whole seconds. */
 function iso(ms: number): string {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
@@ -138,7 +138,6 @@ async function runWaive(cli: CliContext, args: string[]): Promise<void> {
   finishRead(cli, raw, source => decode(clic.WIView, source), (v) => cli.stdout.write(`已豁免已知红：${displayName(v.slug, v.id)}，到 ${until.value} 为止（只对发版生效）\n`));
 }
 
-/** `pf file release …`. */
 export async function runRelease(cli: CliContext, args: string[]): Promise<void> {
   const [sub, ...rest] = args;
   switch (sub) {

@@ -1,9 +1,5 @@
-// run.ts — one pf invocation (Go:
-// internal/polyforge/cli/cli.go Run, exitCode, renderError,
-// refuseConnectionOverride, warnInheritedConnectionEnv). Exit codes:
-// 0 success; 1 a client-class failure (local validation, a sub-action's
-// flag or argument error, a 4xx answer, a transport failure); 2 a
-// server-class failure (a 5xx answer), an unknown verb, and a parse error
+// One pf invocation. Exit codes: 0 success; 1 a client-class failure (local validation, a sub-action's flag or argument
+// error, a 4xx answer, a transport failure); 2 a server-class failure (a 5xx answer), an unknown verb, and a parse error
 // of the global or the verb's own flag set.
 
 import { withEnv } from '@polyforge/settings';
@@ -17,7 +13,6 @@ import { butlerRefusal, profileFlagRefusal, stepRefusal, taskRefusal } from './s
 import { stepWorkItem, taskProcessID } from '@polyforge/execution';
 import { version, versionJSON } from './version.ts';
 
-/** The process I/O and environment a run sees (the binary: fds 0/1/2, process.env, process.cwd()). */
 export interface RunIO {
   stdin: Reader;
   stdout: Writer;
@@ -27,17 +22,11 @@ export interface RunIO {
   now?: () => Date;
 }
 
-/** Test seams: the verb table (default: the kernel's). */
 export interface RunOptions {
   commands?: readonly Command[];
 }
 
-/**
- * cli.go Run: argv without the program name → the exit code. Every path the
- * invocation derives (config.toml, the data dir, the default daemon socket)
- * comes from io.env, never from the hosting process's
- * environment (settings withEnv; an in-process run reads only what it is given).
- */
+/** Every path derived (config.toml, the data dir, the default daemon socket) comes from io.env, never from the hosting process's environment. */
 export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): Promise<number> {
   return withEnv(io.env, () => runIn(argv, io, opts));
 }
@@ -178,7 +167,6 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
 }
 
 
-/** cli.go renderError: "pf: CODE: detail" / "pf: <message>"; under --json a PfError is its envelope line instead. */
 export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unknown): void {
   const ae = asPfError(err);
   if (ae !== null) {
@@ -194,19 +182,18 @@ export function renderError(cli: Pick<CliContext, 'json' | 'stderr'>, err: unkno
 
 const localRepairVerbs = ['doctor', 'version'];
 
-/** cli.go inheritedConnectionEnv: the retired connection variables set (names only). */
+/** The retired connection variables that are set (names only). */
 function inheritedConnectionEnv(env: RunIO['env']): string[] {
   return ['PF_SERVER', 'PF_API_KEY'].filter((k) => (env[k] ?? '') !== '');
 }
 
-/** cli.go warnInheritedConnectionEnv: the one notice of a local repair verb run under an inherited PF_SERVER/PF_API_KEY. */
 function warnInheritedConnectionEnv(cmd: Command, stderr: Writer, env: RunIO['env']): void {
   const set = inheritedConnectionEnv(env);
   if (set.length === 0 || !localRepairVerbs.includes(cmd.name)) return;
   stderr.write(`pf ${cmd.name}: ignoring the inherited ${set.join(' and ')} — a Cell's connection comes only from its config file, and this local command dials no address from the environment (unset it to silence this notice)\n`);
 }
 
-/** cli.go refuseConnectionOverride: --server/--api-key on every verb, PF_SERVER/PF_API_KEY but on the local repair verbs. */
+/** --server/--api-key are refused on every verb, PF_SERVER/PF_API_KEY on all but the local repair verbs. */
 function refuseConnectionOverride(cmd: Command, server: string, apiKey: string, verbArgs: readonly string[], env: RunIO['env']): Error | null {
   const named: string[] = [];
   if (server !== '') named.push('--server');

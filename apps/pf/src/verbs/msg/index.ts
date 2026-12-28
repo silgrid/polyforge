@@ -143,7 +143,7 @@ const msgVerb: Verb = {
         const left = parseCommandArgs(f, rest);
         if (left.length !== 0) throw new Error('msg list: no positional arguments');
         if (conv.value !== '') {
-          // every cursor and the page size go out exactly as typed (Go int64/int: never through a JS number)
+          // every cursor and the page size go out exactly as typed, never through a JS number
           const raw = await msgMessages(await cli.opContext(), { conversation: conv.value, after: after.value, before: before.value, limit: limit.big });
           finishRead(cli, raw, source => decode(api.MessagePage, source), (p) => renderMessages(cli.stdout, p.messages));
           return;
@@ -221,8 +221,8 @@ const msgVerb: Verb = {
         const seq = f.int64('seq', 0, 'sequence to acknowledge (without it: the newest message)');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1) throw new Error('msg ack: expected exactly one conversation id');
-        // without --seq the newest sequence is read first; an explicit --seq
-        // (0 or negative included) is forwarded unchanged — the server is the one bound enforcer (CORE-400)
+        // Without --seq the newest sequence is read first; an explicit one (0 or negative included) goes out unchanged: the
+        // server alone enforces the bound (CORE-400).
         const a = await msgAck(await cli.opContext(), { conversation: left[0]!, seq: f.changed('seq') ? seq.value : undefined });
         finishLine(cli, a.payload, `acknowledged ${left[0]!} through seq ${String(a.seq)}\n`);
         return;
@@ -247,14 +247,12 @@ const msgVerb: Verb = {
         return;
       }
       default:
-        // the refusal never echoes the typed action: an unknown word must not
-        // read back as if pf offered it (w93: no name-resolution surface)
+        // never echo the typed action: an unknown word must not read back as if pf offered it
         throw new Error(`msg: unknown action (expected ${actions})`);
     }
   },
 };
 
-/** Go msgGroup: `pf msg group create|add|leave|delete`; every answer is the server payload. */
 async function msgGroup(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('msg group: expected create|add|leave|delete');
   const [sub, ...rest] = args as [string, ...string[]];
@@ -301,9 +299,8 @@ interface CellContact {
   cell: string;
 }
 /**
- * In a shared directory, read each candidate Cell's contacts through its own
- * connection (a user id is one Hub's, so the same id in two Cells is two
- * people), every row naming its Cell (a CELL column; `cell` in --json).
+ * Each candidate Cell's contacts are read through its own connection, every row naming its Cell (a CELL column; `cell` in
+ * --json): a user id is one Hub's, so the same id in two Cells is two people.
  */
 async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): Promise<void> {
   const doc: { contacts: CellContact[] } = { contacts: [] };
@@ -405,17 +402,12 @@ const agentVerb: Verb = {
 
 export const verbs = { msg: msgVerb, agent: agentVerb };
 
-/** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
 function list(v: readonly string[] | null | undefined): string {
   return '[' + (v ?? []).join(' ') + ']';
 }
 
 
-/**
- * msgText keeps a remote message on one printable line for the human
- * render (terminal escapes and embedded newlines never reach the
- * operator's terminal; --json still passes the raw text through).
- */
+/** Terminal escapes and embedded newlines must not reach the operator's terminal; --json passes the raw text through. */
 export function msgText(s: string | undefined): string {
   let b = '';
   for (const ch of s ?? '') {
@@ -427,7 +419,6 @@ export function msgText(s: string | undefined): string {
   return b;
 }
 
-/** renderConversations: the conversation list. */
 export function renderConversations(w: Writer, convs: readonly api.Conversation[] | null | undefined): void {
   const cs = convs ?? [];
   let b = `${cs.length} conversation(s)\n`;
@@ -438,7 +429,6 @@ export function renderConversations(w: Writer, convs: readonly api.Conversation[
   w.write(b);
 }
 
-/** renderMembers: one conversation's header, then one "<id>  <display name>" line per member; a group's creator is marked. */
 export function renderMembers(w: Writer, c: api.Conversation): void {
   const title = c.kind === 'group' ? `group ${diagnosticString(msgText(c.name))}` : (c.kind ?? '');
   const members = c.members ?? [];
@@ -453,7 +443,6 @@ export function renderMembers(w: Writer, c: api.Conversation): void {
   w.write(b);
 }
 
-/** renderMessages: "#<seq> <id> <sender>-><conversation>[ about=<wi>]: <text>" per message. */
 export function renderMessages(w: Writer, msgs: readonly api.Message[] | null | undefined): void {
   let b = '';
   for (const m of msgs ?? []) {

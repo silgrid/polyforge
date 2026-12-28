@@ -23,7 +23,7 @@ function requiredProjectFlagErrorIn(file: string): string {
   return `file create: --project is required — there is no default project (polyforge#113); workspaces and their projects are declared in [workspace."<path>"] sections of ${file} (\`pf doctor\` checks the mapping)`;
 }
 
-/** Go inferAcrossCells: the one project several Cells map in the directory, or the required-flag error naming each with its Cell. */
+/** The one project several Cells map in the directory, or the required-flag error naming each with its Cell. */
 function inferAcrossCells(cwd: string, cands: readonly CwdCandidate[]): string {
   const pairs: string[] = [];
   let project = '';
@@ -38,11 +38,8 @@ function inferAcrossCells(cwd: string, cands: readonly CwdCandidate[]): string {
 }
 
 /**
- * Go inferProjectFromCwd: the cwd resolved against the routed Cell's
- * mapping by containment — exactly one containing workspace mapping exactly
- * one project answers; anything else asks for --project (never an ambient
- * pick). A directory several Cells map infers over the union of their
- * projects there.
+ * Exactly one workspace mapping containing the cwd that maps exactly one project answers; anything else asks for
+ * --project, never an ambient pick. A directory several Cells map infers over the union of their projects there.
  */
 export async function inferProjectFromCwd(cli: CliContext): Promise<string> {
   const cwd = cli.cwd;
@@ -79,13 +76,13 @@ export async function inferProjectFromCwd(cli: CliContext): Promise<string> {
   return projects[0]!;
 }
 
-/** A plain-object key set that keeps "__proto__" an own key (Go's map). */
+/** Keeps "__proto__" an own key. */
 function setKey(o: Record<string, unknown>, k: string, v: unknown): void {
   if (k === '__proto__') Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
   else o[k] = v;
 }
 
-/** Go parseAttrValue: the JSON value when the text parses, else the text as a string. */
+/** The JSON value when the text parses, else the text as a string. */
 function parseAttrValue(v: string): unknown {
   try {
     return JSON.parse(v);
@@ -98,7 +95,7 @@ function sameSegments(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((s, i) => s === b[i]);
 }
 
-/** Go pathOverlaps: one path a strict segment-prefix of the other. */
+/** One path a strict segment-prefix of the other. */
 function overlaps(a: readonly string[], b: readonly string[]): boolean {
   const n = Math.min(a.length, b.length);
   if (n === a.length && n === b.length) return false;
@@ -107,11 +104,9 @@ function overlaps(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * A dotted key nests as the path it names (split.origin=X stores
- * {"split":{"origin":"X"}}); paths sharing a prefix merge; a path assigned
- * twice, a path beside its sub-path (an object value included), or an
- * empty segment refuse the whole create — decided on the declared paths
- * alone, before anything is built.
+ * A dotted key nests as the path it names (split.origin=X stores {"split":{"origin":"X"}}); paths sharing a prefix
+ * merge. A path assigned twice, a path beside its sub-path (an object value included), or an empty segment refuses the
+ * whole create, decided on the declared paths before anything is built.
  */
 export function attrsFromFlags(attrs: readonly { key: string; value: string }[]): Record<string, unknown> {
   const segsOf = attrs.map((kv) => {
@@ -149,7 +144,7 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
   });
   return root;
 }
-/** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */
+/** "" when the lane has no steps or requires no acceptance. */
 export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOf>>): string {
   if (lane === null || lane.steps.length === 0 || lane.acceptance === 'none') return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
@@ -162,7 +157,7 @@ export async function readyExempt(cli: CliContext, ctx: OpContext, wi: { id: str
   if (failed !== '') cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${failed}\n`);
 }
 
-/** The created work item's id, decoded from the answer itself (--json runs no human renderer). */
+/** Decoded from the answer itself: --json runs no human renderer. */
 function createdID(raw: RawJSON): { id: string; status: string } {
   try {
     const d = JSON.parse(raw.toString('utf8'));
@@ -173,7 +168,6 @@ function createdID(raw: RawJSON): { id: string; status: string } {
   }
 }
 
-/** `pf file create`: the body from flags or --stdin, placed, checked, filed, rendered; then readied when its lane has nothing to review. */
 export async function runCreate(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file create');
   const project = f.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');

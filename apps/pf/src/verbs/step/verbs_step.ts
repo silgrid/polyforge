@@ -20,7 +20,6 @@ import { recallTypeFilter } from '@polyforge/memory';
 import { plan, readGit, stationClient } from '@polyforge/execution';
 import * as d from '../../transport/daemon.ts';
 
-/** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
   return stationClient(engine)(routes.postStepCall, { body: { verb, args } });
 }
@@ -86,7 +85,7 @@ export const step: Verb = {
   },
 };
 
-/** What a step would run for the checkout that holds the current directory: its files as they are, its commits since --base. */
+/** What a step would run for the checkout around the current directory: its files as they are, its commits since --base. */
 async function sessionPlan(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step plan');
   const base = f.string('base', '', 'the commit the change starts from');
@@ -108,10 +107,9 @@ function deployAnswer(source: string) {
 }
 
 /**
- * `pf step env deploy <env>`: the station deploys the declared environment at this work item's commits and records
- * the outcome on it; the step gets the outcome and the redacted tail only. ok and skipped (this host lacks the
- * values) exit 0, a failed run 1; a shared environment another run holds is asked again until half the call bound,
- * then exit 75. The call itself waits as long as the step's call bound allows: a deploy is answered when it ended.
+ * ok and skipped (this host lacks the values) exit 0, a failed run 1. A shared environment another run holds is asked
+ * again until half the call bound, then exit 75; the call itself waits as long as the step's bound allows, since a deploy
+ * is answered when it ended.
  */
 async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   if (args.length !== 2 || args[0] !== 'deploy' || args[1] === '') throw new Error('step env: expected pf step env deploy <env>');
@@ -146,8 +144,6 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   }
 }
 
-// ---- recall ----------------------------------------------------------------
-
 
 async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step recall');
@@ -170,10 +166,7 @@ async function stepRecall(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-// ---- memory show (Go memoryShowWith over the step's read) --------------------
 
-
-/** ctx.stepReadMemory: one memory of the step's project through its call — the metadata's raw JSON and the body. */
 async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: Buffer; body: Buffer }> {
   const raw = await call(cli, 'memory.show', { id });
   let doc: { meta?: unknown; content?: string } | undefined;
@@ -186,8 +179,6 @@ async function stepReadMemory(cli: CliContext, id: string): Promise<{ meta: Buff
   if (!doc || !(doc.meta instanceof GoRawJSON) || doc.meta.text.length === 0) throw new Error('step memory show: the daemon\'s answer is unreadable');
   return { meta: Buffer.from(doc.meta.text, 'utf8'), body: Buffer.from(doc.content ?? '', 'utf8') };
 }
-
-// ---- remember --------------------------------------------------------------
 
 async function stepRemember(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'step remember');
@@ -209,8 +200,6 @@ async function stepRemember(cli: CliContext, args: string[]): Promise<void> {
   const raw = await call(cli, 'remember', { type: memType.value, title: t, tags: tagList, content });
   finishRead(cli, raw, source => decode(api.Memory, source), (m) => cli.stdout.write(`stored ${m.id ?? ''} (type ${m.type ?? ''}, visibility ${m.visibility ?? ''})\n`));
 }
-
-// ---- hub -------------------------------------------------------------------
 
 function hubWriteAnswer(source: string) {
   const { pending, note } = replyFields(source);
@@ -306,12 +295,12 @@ async function stepHub(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** A repeatable flag's values as Go's []string(list): nil (null) when none was given. */
+/** null when none was given. */
 function listOrNull(l: StringList): string[] | null {
   return l.items.length === 0 ? null : [...l.items];
 }
 
-/** The ops of `pf step hub batch`: a JSON array of writes, each element kept as written; null is the empty list (a recorded no-op). */
+/** Each element is kept as written; null is the empty list (a recorded no-op). */
 function batchOps(raw: GoRawJSON): GoRawJSON | [] {
   const text = raw.text.trim();
   if (text === 'null') return [];
@@ -323,12 +312,9 @@ function batchOps(raw: GoRawJSON): GoRawJSON | [] {
   return raw;
 }
 
-// ---- argument readers --------------------------------------------------------
-
 /**
- * readAtArg: @file reads the file (relative to the cwd), "-" reads stdin
- * (at most 1 MiB), anything else is the text itself when inline is
- * allowed. The text is a Go string (an invalid byte stays one byte).
+ * @file reads the file (relative to the cwd), "-" reads stdin (at most 1 MiB), anything else is the text itself when
+ * inline is allowed. An invalid byte stays one byte of the text.
  */
 export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string, inline: boolean): string {
   if (v === '-') return byteText(cli.stdin.readAll().subarray(0, 1 << 20));
@@ -345,7 +331,7 @@ export function readAtArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, 
   throw new Error(`${what} is @file (or - for stdin), not inline text`);
 }
 
-/** readJSONArg: one JSON document, inline or @file / "-", kept as written. */
+/** One JSON document, inline or @file / "-", kept as written. */
 export function readJSONArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string, v: string): GoRawJSON {
   if (v === '') throw new Error(`${what} is required (JSON, @file or -)`);
   const text = readAtArg(cli, what, v, true);
@@ -357,21 +343,14 @@ export function readJSONArg(cli: Pick<CliContext, 'stdin' | 'cwd'>, what: string
   return new GoRawJSON(text);
 }
 
-// ---- note ------------------------------------------------------------------
-
 const readNote = (source: string) => decode(api.RunNote, source);
 const readNotes = (source: string) => decode(api.RunNotesList, source);
 
-/** One note as a line: id, kind, state, title. */
 function noteLine(n: api.RunNote): string {
   return `${n.id}  ${n.kind}  ${n.state}  ${n.title}\n`;
 }
 
-/**
- * `pf step note --wi <id>` outside a step: a run note of a work item a session claim of this host holds (`pf submit
- * --session`), written through the same AIHub route a step's note takes; the station stamps the time. The wrap marks
- * the notes, so there is no mark here.
- */
+/** `pf step note --wi <id>` outside a step. The wrap marks the notes, so there is no mark here. */
 async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
   const list = args[0] === 'list';
   const f = subFlags(cli, list ? 'step note list' : 'step note');
@@ -403,10 +382,7 @@ async function sessionNote(cli: CliContext, args: string[]): Promise<void> {
   finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) on ${wi.value}\n`));
 }
 
-/**
- * `pf step note`: a note of the step's own work item (the daemon fills in the work item and the time), its list, and
- * the wrap's mark on one. The kind and the mark also take their Chinese names.
- */
+/** The daemon fills in the work item and the time. The kind and the mark also take their Chinese names. */
 async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   if (args[0] === 'list') {
     const f = subFlags(cli, 'step note list');
@@ -442,22 +418,16 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   finishRead(cli, raw, readNote, (n) => cli.stdout.write(`noted ${n.id} (${n.kind}) — go on with your work\n`));
 }
 
-// ---- followup --------------------------------------------------------------
-
 function followupAnswer(source: string) {
   const check = replyFields(source).encode_check;
   return { ...decode(api.FollowupAddResult, source), encode_check: replyString(check) };
 }
 
-/** One ledger item as a line: id, state, times seen, title. */
 function followupLine(f: api.Followup): string {
   return `${f.id}  ${f.state}  seen ${f.occurrences}  ${f.title}\n`;
 }
 
-/**
- * `pf step followup`: the wrap step's report of one item its work item leaves for later (the daemon fills in the work
- * item; another step is refused), and the project's ledger to judge a recurrence against.
- */
+/** The daemon fills in the work item; only the wrap step may report. */
 async function stepFollowup(cli: CliContext, args: string[]): Promise<void> {
   if (args[0] === 'list') {
     const f = subFlags(cli, 'step followup list');

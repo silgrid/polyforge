@@ -6,7 +6,7 @@ import { parseCommandArgs, subFlags, type Writer } from '../../kernel/flag.ts';
 import { emit, orDash, printTable, truncate } from '../../render/index.ts';
 import { readValueOrStdin } from '../../shared/input.ts';
 
-/** The AIHub's own text for a ledger route it lacks (the router's plain-text 404). */
+/** Names the reason when the AIHub lacks the ledger route (the router's plain-text 404). */
 function ledgerAbsent(what: string, e: unknown): unknown {
   const ae = asPfError(e);
   if (ae !== null && ae.code === 'HTTP-404' && !ae.detail.startsWith('{')) {
@@ -23,18 +23,12 @@ async function guarded<T>(what: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// the human face
-// ---------------------------------------------------------------------------
-
-/** The sources cell: the first reporting work item, and how many more. */
 function sourcesCell(f: api.Followup): string {
   const s = f.sources ?? [];
   if (s.length === 0) return '-';
   return s.length === 1 ? s[0]!.slug : `${s[0]!.slug} +${s.length - 1}`;
 }
 
-/** renderFollowups: one page as a table, then the count and the next cursor. */
 export function renderFollowups(w: Writer, page: api.FollowupsList): void {
   const items = page.followups ?? [];
   if (items.length === 0) {
@@ -50,7 +44,6 @@ export function renderFollowups(w: Writer, page: api.FollowupsList): void {
   if ((page.next ?? '') !== '') w.write(`next: --after ${page.next}\n`);
 }
 
-/** renderFollowup: one item's record. */
 export function renderFollowup(w: Writer, f: api.Followup): void {
   w.write(`${f.id}  ${f.state}  ${f.title}\n`);
   w.write(`  fingerprint ${f.fp}; area ${orDash(f.area ?? '')}; severity ${f.severity}; seen ${f.occurrences} time(s)\n`);
@@ -139,7 +132,6 @@ async function runDismiss(cli: CliContext, args: string[]): Promise<void> {
   finishOne(cli, await guarded('file followup dismiss', () => ctx.hub.dismissFollowup(rest[0]!, reason.value)));
 }
 
-/** `pf file followup <action>`. */
 export async function runFollowup(cli: CliContext, args: string[]): Promise<void> {
   const [sub, ...rest] = args;
   switch (sub) {

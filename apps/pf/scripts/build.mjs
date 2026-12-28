@@ -1,18 +1,10 @@
 #!/usr/bin/env node
-// build.mjs — bundles the TS pf CLI into one ESM file, a Bundle's bin/pf.mjs
-// (the Bundle's bin/pf runs it on the release's own Node; CONTRACT appendix
-// I): first line `#!/usr/bin/env node` for a checkout's own use (a Bundle
-// never runs it by that line), node:* left external, the workspace
-// packages bundled from their TypeScript sources (export condition
-// "source"), each lane's verb module included through the kernel's glob
-// import and initialized only when its verb runs. The version and the
-// source commit are stamped like Go's -ldflags -X. The second line opens
-// the license notice of the third-party code bundled (third-party.mjs).
+// build.mjs: bundles the TypeScript pf CLI into one ESM file, a Bundle's bin/pf.mjs (the Bundle's bin/pf runs it on
+// the release's own Node, so the shebang serves a checkout only). It prints the output path and its size.
 //
 //   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
 //
-// Defaults: dist/bin/pf; version $PF_BUILD_VERSION or "dev"; commit
-// $PF_BUILD_COMMIT or "". Prints the output path and its size.
+// Defaults: dist/bin/pf; version $PF_BUILD_VERSION or "dev"; commit $PF_BUILD_COMMIT or "".
 
 import { build } from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -33,7 +25,7 @@ const { values } = parseArgs({
 });
 const outfile = resolve(values.outfile);
 
-// the verb modules present: src/verbs/<dir>/index.ts, each a lazy import (kernel/verbs-index.ts)
+// each verb module as a lazy import, so only the verb that runs is initialized (kernel/verbs-index.ts)
 const verbsDir = join(pkg, 'src', 'verbs');
 const dirs = existsSync(verbsDir) ? readdirSync(verbsDir, { withFileTypes: true }).filter((d) => d.isDirectory() && existsSync(join(verbsDir, d.name, 'index.ts'))).map((d) => d.name).sort() : [];
 const verbsIndex = {
@@ -57,7 +49,6 @@ const result = await build({
   conditions: ['source'],
   alias,
   define: { __PF_VERSION__: JSON.stringify(values.version), __PF_COMMIT__: JSON.stringify(values.commit) },
-  // the shebang, then the license notice of the third-party code bundled (third-party.mjs)
   banner: { js: `#!${values.shebang}\n${notice()}` },
   footer: { js: 'boot();\nawait main(process.argv.slice(2));' },
   minifyWhitespace: true,
