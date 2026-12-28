@@ -17,7 +17,8 @@ with the owner's own words.
 NOT this fragment: a change whose outcome is still open
 (「我觉得 X 有点问题，想改一下」) → `skills/ticket-talk/SKILL.md` first; one
 already spelled out (「把 X 的超时改成 30 秒」) stays here. Machine
-setup or upgrading polyforge itself → `docs/install.md`; cutting a release /
+setup or upgrading Polyforge itself → the Polyforge app and the host's own
+page; cutting a release /
 deploying a version → the release route (`verbs/file.md`, `file release`);
 "run it / submit it" of an existing work item → `verbs/submit.md`.
 
@@ -39,9 +40,19 @@ deploying a version → the release route (`verbs/file.md`, `file release`);
      and `release` are in the lane table (`verbs/file.md`), and `epic` is bound
      only after the owner confirms splitting the work into children.
      Every delivery lane can merge unattended, so
-     work on `docs/concepts.md`'s "never unattended" list is filed `develop` with
-     the content line `confirm_plan: true` (build stops for the owner after its
-     plan; the butler requires the owner's reply before proceeding). A project may carry its own
+     work of these kinds, which must never merge unattended, is filed `develop`
+     with the content line `confirm_plan: true` (build stops for the owner after
+     its plan):
+     - release or deploy work;
+     - schema or data migration;
+     - credentials and the permission surface;
+     - removing features or weakening guarantees the ticket does not name;
+     - security-related changes;
+     - large cross-repo changes.
+
+     Nothing enforces this list: the line in the content is what stops the
+     build. To decide at merge time instead, the owner sets human merge
+     (`workflows.<lane>.step.merge.by = "human"`). A project may carry its own
      bundles — when unsure which fits, recommend one and ask the owner.
    - **Acceptance carrier** — every acceptance criterion is written
      `<criterion> — carried by <step id>`, its proof — the command that
@@ -50,16 +61,15 @@ deploying a version → the release route (`verbs/file.md`, `file release`);
      the carrier (the slot's shape in `verbs/file.md`), the step id taken
      from the chosen
      lane's step table (the `steps:` list of its `LANE.md`; the lane
-     table in `verbs/file.md` names the lanes). A criterion that names no
-     step either drops to the evidence that graph actually runs, recorded as
-     an explicit waiver proposed to the owner, or the ticket moves to a lane
-     whose step table carries it.
+     table in `verbs/file.md` names the lanes). When no step carries a
+     criterion, either the ticket moves to a lane whose step table does, or
+     the owner agrees to go without that check and the `content` says so.
 2. **Deepening check** — for an execution ticket, deepen the ask before
    filing it: a prompt becomes a question a top practitioner would answer.
    Deeper, not bigger — sharpen the existing ask, add no scope. Put the four
    results in the filing proposal and land them in the ticket `content`:
    - **expert gap** — what a top practitioner would do here that the owner
-     did not ask for; it must be backed by the point-② executable references,
+     did not ask for; it must be backed by the raw material of the next point,
      otherwise it is expert theater. Lands in the `content` background.
    - **raw material** — the rawest starting material (log paths, commit ids,
      command output, source files), never a paraphrase or a second-hand
@@ -72,7 +82,8 @@ deploying a version → the release route (`verbs/file.md`, `file release`);
      requester* shows the result is right; it must map to a `falsifiable`
      `verification` check and be carried by a step of the chosen lane's step table
      (the `Acceptance carrier` slot), never a self-certifying "it looks
-     consistent" statement. Points ③ and ④ land in the `content` acceptance.
+     consistent" statement. This point and the one before it land in the `content`
+     acceptance.
    An execution ticket's deepening is present when its `content` carries the
    two sections **gap and oracle** — the gap rides the background, the oracle
    the acceptance. A pure registry / design / tracking
@@ -84,18 +95,18 @@ deploying a version → the release route (`verbs/file.md`, `file release`);
    or tracking ticket. Background goes in `--content`, the clone scope in `--repo`,
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
    results from step 2 land in `--content`.
-4. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
+4. Talk the ticket through with the owner and have its
+   plan reviewed (`skills/ticket-talk/SKILL.md`): your own read-only sub-agent
+   looks for holes, and `pf file review <id>` records the conclusion
+   (`verbs/submit.md` owns its checks and the `## 分析` format). The ticket then
+   waits in `needs_owner` until the owner says 「可以跑」.
+5. `pf submit <id>` (`verbs/submit.md`) — run its placement precheck first:
    resolve the target workspace in Settings › Workspaces (the mapping in
    `config.toml`) and the repo set from the ticket's `repo_inventory` (else the
    project's repos); ask the owner to confirm before submitting when the
    target workspace differs from the session cwd or a repo clone is
    missing under `<workspace>/.repo/<name>` ("this ticket will land in
    X": machine + workspace), and submit only after the owner agrees.
-   Before that submit, talk the ticket through with the owner and have its
-   plan reviewed (`skills/ticket-talk/SKILL.md`): your own read-only sub-agent
-   looks for holes, and `pf file review <id>` records the conclusion
-   (`verbs/submit.md` owns its checks and the `## 分析` format). The ticket then
-   waits in `needs_owner` until the owner says 「可以跑」.
    Then watch and answer its parks (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a
    develop build's parks (after the plan: the owner resumes it in free text

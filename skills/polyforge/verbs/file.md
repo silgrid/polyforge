@@ -1,8 +1,7 @@
 # file — create, edit, comment on or show a work item; manage its dependencies; read and conclude its run notes
 
-Data-plane verb: the `pf` CLI talks HTTP direct to AIHub. The daemon is not
-involved — except by `pf file review`, which the local station checks and
-writes: with no station answering it fails and the ticket is unchanged.
+Data-plane verb (Transport below). `pf file review` is the one the local
+station checks and writes itself.
 
 ## Triggers
 
@@ -31,12 +30,12 @@ pf file dep list <id>
 pf file note list [<id>] [--project P] [--milestone M] [--state S]
 ```
 
-`create` flags: `--project` (REQUIRED — there is no default project
-anymore, polyforge#113; filing places work through the Cell this
+`create` flags: `--project` (without it the working directory decides, see
+`--project` inference below; filing places work through the Cell this
 invocation routes to, so on a bound Cell the value is validated against
 that Cell's project mapping in `config.toml` — and a project with
 no mapping there fails loudly naming the Cell's mapped projects, as
-`pf recall` / `pf remember` do too, owner ruling 2026-10-16; on an
+`pf recall` / `pf remember` do too; on an
 unbound Cell — no mapping at all, polyforge#286, owner ruling 2026-12-01 —
 any `--project` is sent and AIHub decides),
 `--goal` (required, one line ≤500 chars),
@@ -128,23 +127,22 @@ prose it may skip:
 
 - **Lane + reason** — the chosen `--bundle` and one line why; the owner may veto
   or re-route. New development work defaults to `develop`. Every delivery lane
-  can merge unattended, so work on `docs/concepts.md`'s "never
-  unattended" list is filed `develop` with the content line `confirm_plan: true`
-  (its build stops for the owner after the plan, before its first test, and
-  review blocks a first test commit older than the owner's reply). The
+  can merge unattended, so work of a kind that must never merge unattended
+  (the list in `verbs/execute-intent.md`) is filed `develop` with the content
+  line `confirm_plan: true` (its build stops for the owner after the plan,
+  before its first test). The
   selection principles and the never-hand-execute discipline are in
-  `verbs/execute-intent.md`; custom bundles and their authoring are the
-  authority of `docs/bundles.md` (do not restate it).
+  `verbs/execute-intent.md`; writing a custom lane is
+  `skills/lane-authoring/SKILL.md`.
 - **Acceptance carrier** — every acceptance criterion is written
   `<criterion> (proof: <command>, run in <dir>; expect: <result>) — carried by <step id>`:
   its proof — the command that shows the criterion holds, the
   directory that command runs in and the result to expect — rides before the carrier, which stays
   last; the step id is taken from the chosen
   lane's step table (the table is the authority; do not copy a step list into
-  the proposal from memory). A criterion that names no step either drops to
-  the evidence that graph actually runs, recorded in the `content` as an
-  explicit waiver proposed to the owner, or the ticket moves to a lane whose
-  step table carries it.
+  the proposal from memory). When no step of the lane carries a criterion,
+  either the ticket moves to a lane whose step table does, or the owner agrees
+  to go without that check and the `content` says so.
   A registration ticket (no bundle) has no step table and skips this slot.
 
 Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code) happens
@@ -154,10 +152,10 @@ after the session clone sync: SKILL.md session rule 8.
 tell which lane fits, look at `pf workflows list` and `pf workflows show
 <lane>` (each lane's description and its `fits`), recommend one and let the
 owner decide in the talk; the plan review checks `fits` again. Never choose a lane whose step table carries no step for the acceptance criteria:
-a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work on
-`docs/concepts.md`'s "never unattended" list is filed `develop` with the
-content line `confirm_plan: true` (build parks before its first test unless
-the ticket carries an approved plan, and review blocks a build that did not).
+a carrier-less lane is not a cheaper lane, it is the wrong one (see the `Acceptance carrier` slot). Work of a
+kind that must never merge unattended (the list in `verbs/execute-intent.md`)
+is filed `develop` with the content line `confirm_plan: true` (build parks
+before its first test unless the ticket carries an approved plan).
 
 ### Acceptance at creation
 
@@ -276,8 +274,7 @@ body and an optional `reply_to`.
 `pf file followup list|add|claim|dismiss` reads and writes
 the follow-up ledger, an AIHub table of the items delivered work items leave
 for later. When to run which, and the owner-only rule for claiming and
-dismissing, is `verbs/followup.md`; the flags and the refusals are
-`docs/reference/commands.md` (`pf file followup`). A workflow step agent
+dismissing, is `verbs/followup.md`; `pf help file` prints the flags. A workflow step agent
 cannot reach it: the CLI's step guard refuses `file` before any wire call.
 
 ## Run notes (运行记录)
@@ -315,7 +312,7 @@ by hand, `check` judges it, and `confirm` takes it only in `needs_owner`.
   a release past the known red a fix ticket carries, until T (RFC 3339);
   only on the owner's word.
 - Each `## 已定` ruling is marked 【已落地 #N】, 【推迟 → 里程碑 | #N】 or 【照发】
-  (a document left as is); an unmarked one fails item 4.
+  (a document left as is); an unmarked one fails the gate.
 
 ## Dependencies
 
@@ -412,16 +409,13 @@ item with children may bind a bundle.
 
 ### Splitting a ticket into an epic (the owner-confirmed split)
 
-A ticket whose `## 分析` section carries an upgrade recommendation
-(`### 升级 epic 建议`) is split only on the owner's confirmation — the
-recommendation files nothing by itself. A ticket that is merely large is
-not split: the size rule marks it at risk (at least one review rework
-round expected). A split is recommended only on rule ①, or on rule ② when
-the change carries independent parts that can run in parallel — each
-changing its own files, with no interface dependency between them, each
-passing acceptance alone — and the units are exactly those independent
-parts. The owner having confirmed the
-upgrade (and with it the analysis's decomposition — its units, in order;
+A ticket is split only on the owner's confirmation — a recommendation files
+nothing by itself. A ticket that is merely large is not split. Recommend a
+split only when the change carries independent parts that can run in
+parallel — each changing its own files, with no interface dependency between
+them, each passing acceptance alone — and the units are exactly those
+independent parts. The owner having confirmed the
+split (and with it the decomposition — its units, in order;
 a unit's key is its stable identifier in that decomposition, never
 re-derived on a re-run), the session runs this procedure once, serially,
 in one sitting. **A re-run of it files no duplicate**: every unit is
@@ -468,8 +462,8 @@ re-filed.
    the ticket is in preparation and never claimed and no child was claimed
    yet. Every child filed after this points `--parent` at a ticket
    already bound to the epic lane, and every child's claim then reads
-   the epic lane's `children_branch` as its fixed target branch — the
-   order the owner ruled: hold, move, then the rest.
+   the epic lane's `branch` as its fixed target branch — so the
+   order is: hold, move, then the rest.
 4. **The remaining units, check first — then file.** For each
    remaining unit, in the confirmed order:
    - Check: `pf queue --project P --attr split.origin=<id> --attr split.unit=<key>`
@@ -527,7 +521,7 @@ it never changes the request, the exit code or the `--json` stdout.
 | `CORE-400` `PARENT_BUNDLE_FROZEN` | `pf file edit <parent> --bundle …` on a bundle-bound parent one of whose children was already claimed | The parent's lane is fixed once its children started — nothing was changed; keep the bundle, and ask the owner if the lane really must change. |
 | `CORE-409` `CHILD_RUNNING` | `pf file edit <child> --parent ""` on a running child | A running child cannot be detached — wait for its session to end (or pause it), then detach. Nothing was changed. |
 | `CORE-409` `DEPENDENCY_CYCLE` | The new edge would close a loop (B already waits, directly or not, for the other side — a bound parent waits for its unwrapped children, so ordering a parent before its own child counts) | Refused — the order you asked for contradicts an existing one; `pf file dep list` shows the chain. |
-| `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` (the shipped `integrate`) and another work item of the project on it is not done, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still in preparation that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
+| `CORE-409` `OPEN_ON_BUNDLE` | `--bundle` names a lane declaring `exclusive: true` and another work item of the project on it is not done, failed or canceled; `detail` names it and its status | One at a time: nothing was filed. Follow the open one (`pf watch`); one still in preparation that no machine ever claimed is yours to run (`pf submit <wi>`) or drop (`pf cancel <wi>`), as `detail` says. |
 | `DAEMON-409` `REVIEW_CHECKS` | `pf file review`: the ticket fails one or more machine checks; `detail` and `extra.problems` list every one | Nothing was written. Fix each point in the body (`verbs/submit.md`, the plan review) and run the same command again. |
 | `CORE-409` | Create-time conflict (e.g. duplicate) | The state machine refuses this write — read `detail`. |
 | `CORE-410` | PATCH of a terminal work item (done/failed/canceled) | This work item is closed and can no longer be edited — file a new one instead. |

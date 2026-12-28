@@ -158,6 +158,3 @@ any wire call — an unknown action, a missing id.
   `cancel` is a daemon write (refused there), and inside a task even
   `list` / `show` are refused — a task reads memories and watch snapshots
   only.
-- Full detail of the surface (JSON fields, retention layout, guard wording)
-  lives in `docs/reference/commands.md`; this fragment owns the
-  session-operational discipline and the routing decision.
