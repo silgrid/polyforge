@@ -2,24 +2,10 @@
 // plaintext token or a credential.
 
 import { readFile } from 'node:fs/promises';
-import { compact, indent } from '@polyforge/contract/host';
+import { decode, go } from '@polyforge/contract/host';
 import { WrappedError, writeAsync } from '@polyforge/kernel';
 import { responseText } from './target.ts';
-import type { LeaseJournalEntry } from './types.ts';
-
-function readEntry(value: unknown): LeaseJournalEntry {
-  if (value === null) return {};
-  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('expected a lease journal entry');
-  const entry: LeaseJournalEntry = {};
-  for (const [key, v] of Object.entries(value)) {
-    const name = key.toLowerCase();
-    if (name !== 'request_id' && name !== 'kind' && name !== 'key' && name !== 'work_item' && name !== 'cycle') continue;
-    if (v === null) continue;
-    if (typeof v !== 'string') throw new Error(`invalid lease journal ${name}`);
-    entry[name] = v;
-  }
-  return entry;
-}
+import { LeaseJournalEntry } from './types.ts';
 
 export class LeaseJournal {
   readonly path: string;
@@ -70,10 +56,7 @@ export class LeaseJournal {
     const text = responseText(raw);
     if (!/\P{White_Space}/u.test(text)) return [];
     try {
-      const rows = JSON.parse(text);
-      if (rows === null) return [];
-      if (!Array.isArray(rows)) throw new Error('expected a lease journal array');
-      return rows.map(readEntry);
+      return decode(go.slice(LeaseJournalEntry), text) ?? [];
     } catch (e) {
       throw new WrappedError(`aihubclient: lease journal ${this.path} is not JSON: `, e);
     }
@@ -82,7 +65,7 @@ export class LeaseJournal {
   async #write(entries: LeaseJournalEntry[]): Promise<void> {
     const rows = entries.map(({ request_id = '', kind = '', key = '', work_item = '', cycle }) =>
       ({ request_id, kind, key, work_item, cycle: cycle || undefined }));
-    const raw = Buffer.from(indent(compact(JSON.stringify(rows)), '', '  ') + '\n');
+    const raw = Buffer.from(JSON.stringify(rows, null, 2) + '\n');
     await writeAsync(this.path, raw, 0o600);
   }
 }

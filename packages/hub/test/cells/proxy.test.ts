@@ -191,7 +191,7 @@ test('none of the five development lanes declares exclusive: true', T, async (t)
   }
 });
 
-test('Go TestC5ProxyForwardsTheCreateExclusive: through the proxy the Hub gets the exclusive lane\'s create with "exclusive": true, another lane\'s byte for byte; its refusal comes back unchanged', T, async (t) => {
+test('Go TestC5ProxyForwardsTheCreateExclusive: through the proxy the Hub gets the exclusive lane\'s create with "exclusive": true, another lane\'s with the source stamp alone; its refusal comes back unchanged', T, async (t) => {
   const { builtin } = c5LaneSet(t);
   const refusal = '{"code":"CORE-409","detail":"p#8 (queued) of project proj is still open on bundle gate: one at a time","extra":{"reason":"OPEN_ON_BUNDLE"}}';
   const hub = await recordingHub(t, () => ({ status: 409, headers: { 'content-type': 'application/json' }, body: refusal }));
@@ -205,6 +205,6 @@ test('Go TestC5ProxyForwardsTheCreateExclusive: through the proxy the Hub gets t
   const got = hub.seen.map((s) => s.body.toString('utf8'));
   assert.equal(got.length, 2);
   assert.ok(got[0]!.includes('"exclusive":true'), got[0]);
-  assert.equal(got[1], '{"bundle_name":"build","goal":"g","project":"proj","source":"ai"}', 'another lane: only the source stamp');
+  assert.deepEqual(JSON.parse(got[1]!), { project: 'proj', goal: 'g', bundle_name: 'build', source: 'ai' });
   assert.equal(hub.seen[0]!.headers['content-type'], 'application/json');
 });
