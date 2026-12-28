@@ -75,6 +75,8 @@ func world(t *testing.T) string {
 
 func specs(out string) string { return strings.Join(strings.Fields(out), " ") }
 
+// A changed component selects the specs whose imports reach it and the specs that name it; a declared
+// carries: glob selects; the app's own entry does not drag every spec in.
 func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 	dir := world(t)
 	p := "apps/desktop/test/"

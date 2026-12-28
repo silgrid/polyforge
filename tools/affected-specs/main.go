@@ -1,9 +1,11 @@
 // Command affected-specs answers which of the desktop page's Playwright specs a change reaches; -run runs them. The changed paths
 // are the arguments, else git diff <rev> HEAD with -base, else the diff from the merge base with origin's default branch.
 //
-// A path reaches a spec by being it or a runner file, by its carries: declaration, by its import closure, or by a distinctive
-// name the spec's text holds. The closure stops at the page's own entry: a spec that opens the whole app reaches a shared file
-// by its carries: or its name, never by the app's entry importing everything.
+// A path reaches a spec by being it or a runner file, by its carries: declaration, by its import closure, or by name.
+//
+//   - The closure stops at the page's own entry, so a spec that opens the whole app reaches a shared file by its
+//     carries: or its name, never by the app's entry importing everything;
+//   - a name counts only when it is distinctive: a common word would match prose.
 package main
 
 import (

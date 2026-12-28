@@ -121,7 +121,8 @@ tmp, ledger_path, prod_level = sys.argv[1:4]
 today = datetime.datetime.now(datetime.timezone.utc).date()
 red = False
 
-# The production-only audit's severities; the whole-tree audit always counts high and critical.
+# A declared --npm-prod-level names the severities its production-only
+# audit counts; the whole-tree audit always counts high and critical.
 PROD_SEVERITIES = {
     "moderate": ("moderate", "high", "critical"),
     "low": ("low", "moderate", "high", "critical"),
@@ -133,7 +134,7 @@ HINT = {
     "go": "install the Go toolchain",
     "govulncheck": "GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0",
 }
-# As the tools themselves word a network or advisory-service failure.
+# Network and advisory-service failures as the tools themselves word them.
 UNREACHABLE = re.compile(
     r"ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|ECONNRESET|EHOSTUNREACH|"
     r"ENETUNREACH|socket hang up|request to \S+ failed|audit endpoint returned "
@@ -213,7 +214,8 @@ def go_findings(out, err, rc):
         if not f:
             continue
         trace = f.get("trace") or [{}]
-        # Symbol mode: only a finding whose innermost frame names a function is reachable; the others are import-only.
+        # Symbol mode: only a finding whose innermost frame names a function
+        # is reachable; module- and package-level findings are import-only.
         if not trace[0].get("function"):
             continue
         key = (str(f.get("osv", "")), str(trace[0].get("module", "")))
@@ -221,6 +223,7 @@ def go_findings(out, err, rc):
     return found, None
 
 
+# Run every surface's evaluation.
 findings = []  # (surface, advisory, package, detail)
 audited_all = True
 for ln in read("runs").splitlines():
@@ -239,7 +242,9 @@ for ln in read("runs").splitlines():
     out, err = read(i + ".out"), read(i + ".err")
     if kind == "npm":
         found, failure = npm_findings(out, err, SEVERITIES["high"])
-        # its high and critical findings are the whole tree's own; only the tighter ones are new
+        # a declared level: the production-only audit of the same surface,
+        # merged into the whole tree's findings (its high and critical
+        # findings are the same ones; only the tighter ones are new)
         if failure is None and prod_level:
             prod_found, prod_failure = npm_findings(read(i + ".prod.out"), read(i + ".prod.err"), PROD_SEVERITIES[prod_level])
             if prod_failure is not None:
@@ -259,6 +264,7 @@ for ln in read("runs").splitlines():
     say("surface %s: advisories fetched %s from %s" % (name, fetched, src or "npm audit"))
     say("surface %s: audited, %d finding(s) before exemptions" % (name, len(found)))
 
+# The ledger: one exempt= row per exemption; an absent file exempts nothing.
 rows = []  # (line number, advisory, package)
 try:
     with open(ledger_path, "rb") as f:
