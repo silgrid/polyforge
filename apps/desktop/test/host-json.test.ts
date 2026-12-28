@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { HostError, hostJsonFrom, hostText, loginFetch } from '@polyforge/ui/kit/browser';
+import { HttpError } from '@polyforge/contract';
+import { answered, connectionLost, HostError, hostJsonFrom, hostText, loginFetch, sceneRequest } from '@polyforge/ui/kit/browser';
 
 // Every failure is a HostError in the page's words. A write without an answer may have taken effect: its outcome is
 // unknown, never a failure.
@@ -115,4 +116,24 @@ test('the request: same-origin login, no redirect, no cache; a body goes as JSON
   assert.deepEqual([read.method, read.credentials, read.redirect, read.cache, read.body], ['GET', 'same-origin', 'error', 'no-store', undefined]);
   assert.deepEqual([write.method, write.body, write.timeoutMs, new Headers(write.headers).get('content-type'), new Headers(write.headers).get('idempotency-key')],
     ['POST', '{"text":"你好"}', 30_000, 'application/json', 'r-1']);
+});
+
+test('a scene read without an answer is the connection\'s failure; the host\'s refusal, a write and an abort stay their own', { timeout: 10_000 }, async t => {
+  const real = globalThis.fetch;
+  // The page probes a host out of reach until it answers.
+  t.after(() => { globalThis.fetch = real; answered(); });
+  let answer: () => Response = () => { throw new TypeError('Failed to fetch'); };
+  globalThis.fetch = (async () => answer()) as typeof fetch;
+  const ask = (method: 'GET' | 'POST', signal?: AbortSignal) => failure(sceneRequest({ face: 'http', method, path: '/api/lanes', signal }));
+  const offline = await ask('GET');
+  assert.equal(connectionLost(offline), true);
+  assert.equal((offline as Error).message, hostText.offline);
+  assert.equal(connectionLost(await ask('POST')), false);
+  assert.equal(connectionLost(await ask('GET', AbortSignal.abort())), false);
+  answer = () => new Response('<html>Bad Gateway</html>', { status: 502 });
+  assert.equal(connectionLost(await ask('GET')), true);
+  answer = () => Response.json({ error: '主机正在更新。', code: 'busy' }, { status: 503 });
+  const refused = await ask('GET');
+  assert.ok(refused instanceof HttpError);
+  assert.deepEqual([refused.message, refused.status, connectionLost(refused)], ['主机正在更新。', 503, false]);
 });

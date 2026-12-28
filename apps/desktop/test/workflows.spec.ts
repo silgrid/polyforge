@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
+import { outage } from './page-requests.ts';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { viteHarness } from './vite-harness.ts';
@@ -350,6 +351,23 @@ test('a host without a workflow says so and nothing else', async ({ page }) => {
   await page.goto(url);
   await expect(group(page)).toHaveText('还没有工作流。');
   await expect(detail(page)).toHaveCount(0);
+});
+
+test('工作流的列表和详情断网时打开，恢复后自己接着读', async ({ page }) => {
+  await fakeHost(page);
+  const lists = await outage(page, ({ pathname }) => pathname === '/api/lanes' || pathname === '/api/lanes/copies');
+  await lists.during(async () => { await page.goto(url); });
+  const main = page.getByRole('main', { name: '工作流' });
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  lists.restore();
+  await expect(detail(page).getByRole('heading', { name: 'develop' })).toBeVisible({ timeout: 20_000 });
+
+  const reads = await outage(page, ({ pathname }) => pathname === '/api/lanes/read');
+  await reads.during(() => group(page).getByRole('button', { name: /^team-review/ }).click());
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: '重试读取' })).toHaveCount(0);
+  reads.restore();
+  await expect(detail(page).getByRole('region', { name: '工作流说明' })).toBeVisible({ timeout: 20_000 });
 });
 
 test('search, in-place detail without a model chain, built-in without delete, ifHash delete confirmation', async ({ page }) => {
