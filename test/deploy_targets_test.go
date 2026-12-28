@@ -39,6 +39,7 @@ func (d *deployWorld) secondTarget(t *testing.T, old string) string {
 	py := `import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 for t in "work_items memories projects users api_keys machines".split(): c.execute("create table %s(id integer)"%t)
+for col in ("content text", "status text"): c.execute("alter table memories add column " + col)
 c.commit()`
 	if out, err := exec.Command("python3", "-I", "-c", py, filepath.Join(data, "aihub.db")).CombinedOutput(); err != nil {
 		t.Fatalf("sqlite fixture: %v\n%s", err, out)

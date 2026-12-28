@@ -4,7 +4,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 )
@@ -13,25 +12,26 @@ func TestSignVerifyWindowAndReplay(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	now := time.Unix(1_700_000_000, 0)
 	body := []byte(`{"x":1}`)
-	sig := Sign(priv, "POST", "/api/v1/x", body, now.Unix(), "m1", "")
+	nonce := NewNonce()
+	sig := Sign(priv, "POST", "/api/v1/x", body, now.Unix(), "m1", nonce)
 	cache := NewReplayCache()
-	if !Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, cache) {
+	if !Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", nonce, sig, cache) {
 		t.Fatal("valid signature refused")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, cache) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", nonce, sig, cache) {
 		t.Fatal("replay accepted")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()-Window-1, "m1", "", sig, nil) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()-Window-1, "m1", nonce, sig, nil) {
 		t.Fatal("stale timestamp accepted")
 	}
-	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()+Window+1, "m1", "", sig, nil) {
+	if Verify(pub, now, "POST", "/api/v1/x", body, now.Unix()+Window+1, "m1", nonce, sig, nil) {
 		t.Fatal("future timestamp accepted")
 	}
 	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if Verify(otherPub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", "", sig, nil) {
+	if Verify(otherPub, now, "POST", "/api/v1/x", body, now.Unix(), "m1", nonce, sig, nil) {
 		t.Fatal("wrong key accepted")
 	}
-	if Verify(pub, now, "GET", "/api/v1/x", body, now.Unix(), "m1", "", sig, nil) {
+	if Verify(pub, now, "GET", "/api/v1/x", body, now.Unix(), "m1", nonce, sig, nil) {
 		t.Fatal("method mismatch accepted")
 	}
 }
@@ -69,37 +69,7 @@ func TestNonceSeparatesSameSecondRequests(t *testing.T) {
 		t.Fatal("a signature verified under a nonce it was not signed over")
 	}
 	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", s1, nil) {
-		t.Fatal("a nonce signature verified as the five-line form")
-	}
-
-	l1 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", "")
-	if l2 := Sign(priv, "POST", "/api/v1/work-items", body, ts, "m1", ""); l1 != l2 {
-		t.Fatal("the five-line form is not deterministic")
-	}
-	if !Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", l1, cache) {
-		t.Fatal("a five-line signature was refused")
-	}
-	if Verify(pub, now, "POST", "/api/v1/work-items", body, ts, "m1", "", l1, cache) {
-		t.Fatal("a same-second five-line repeat was accepted")
-	}
-}
-
-// They decode to the same bytes and verify, so they are the same cache entry.
-func TestFiveLineReplayIgnoresHexSpelling(t *testing.T) {
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
-	now := time.Unix(1_700_000_000, 0)
-	sig := Sign(priv, "POST", "/p", []byte("x"), now.Unix(), "m1", "")
-	cache := NewReplayCache()
-	if !Verify(pub, now, "POST", "/p", []byte("x"), now.Unix(), "m1", "", sig, cache) {
-		t.Fatal("the signature was refused")
-	}
-	for _, spelled := range []string{strings.ToUpper(sig), " " + sig + "\t", sig[:10] + strings.ToUpper(sig[10:])} {
-		if Verify(pub, now, "POST", "/p", []byte("x"), now.Unix(), "m1", "", spelled, cache) {
-			t.Fatalf("the signature respelled %q was accepted again", spelled)
-		}
-	}
-	if ReplayKey(strings.ToUpper(sig), "") != ReplayKey(sig, "") {
-		t.Fatal("ReplayKey depends on the hex case")
+		t.Fatal("a signature verified without its nonce")
 	}
 }
 
@@ -109,7 +79,7 @@ func TestNonceSpelling(t *testing.T) {
 	good := "0123456789abcdef0123456789abcdef"
 	for _, n := range []string{
 		"0123456789ABCDEF0123456789ABCDEF", // one spelling per value
-		good[:31], good + "0", "0123456789abcdef0123456789abcdeg", " " + good[1:], "\n" + good[1:],
+		"", good[:31], good + "0", "0123456789abcdef0123456789abcdeg", " " + good[1:], "\n" + good[1:],
 	} {
 		if ValidNonce(n) {
 			t.Errorf("ValidNonce(%q) = true", n)
@@ -125,12 +95,6 @@ func TestNonceSpelling(t *testing.T) {
 	if got, want := Canonical("GET", "/p", nil, 7, "m1", good),
 		"GET\n/p\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n7\nm1\n"+good; got != want {
 		t.Fatalf("Canonical = %q, want %q", got, want)
-	}
-	if got, want := ReplayKey("ab", good), "nonce:"+good; got != want {
-		t.Fatalf("ReplayKey with a nonce = %q, want %q", got, want)
-	}
-	if got, want := ReplayKey("ab", ""), "sig:ab"; got != want {
-		t.Fatalf("ReplayKey without a nonce = %q, want %q", got, want)
 	}
 }
 

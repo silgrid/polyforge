@@ -33,7 +33,6 @@ test('machinesign: constants are Go’s', () => {
 
 test('machinesign: Go-signed vectors — same key, canonical string and signature', () => {
   assert.ok(file.sign.length >= 10);
-  assert.ok(file.sign.some((v: { nonce?: string }) => v.nonce) && file.sign.some((v: { nonce?: string }) => !v.nonce), 'both forms are covered');
   for (const v of file.sign) {
     const key = privateKeyFromSeed(Buffer.from(v.seed_hex, 'hex'));
     assert.equal(publicKeyRaw(key).toString('hex'), v.public_hex);
@@ -41,8 +40,8 @@ test('machinesign: Go-signed vectors — same key, canonical string and signatur
     const ts = BigInt(v.timestamp);
     const path = b(v.path_b64);
     const body = b(v.body_b64);
-    assert.equal(canonical(v.method, path, body, ts, v.machine_id, v.nonce ?? '').toString('base64'), v.canonical_b64, `canonical ${v.method}`);
-    assert.equal(sign(key, v.method, path, body, ts, v.machine_id, v.nonce ?? ''), v.signature, `signature ${v.method}`);
+    assert.equal(canonical(v.method, path, body, ts, v.machine_id, v.nonce).toString('base64'), v.canonical_b64, `canonical ${v.method}`);
+    assert.equal(sign(key, v.method, path, body, ts, v.machine_id, v.nonce), v.signature, `signature ${v.method}`);
   }
 });
 

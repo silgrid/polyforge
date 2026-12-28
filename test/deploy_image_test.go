@@ -4,7 +4,7 @@ package test
 // deploy.sh against stubs of gh, docker, ssh, scp, curl and pf on PATH: the "server" is a local temp tree, the registry a
 // directory. Nothing touches a real host, registry or GitHub.
 // A fake image file has four lines: image ID, version, repo digest and layout. The layouts are "aihub" (what deploy/Dockerfile
-// builds), "pf" (a v0.2.x image without /aihub, which deploy.sh refuses) and "junk" (/aihub prints a usage error on stdout).
+// builds) and "junk" (/aihub prints a usage error on stdout).
 // An image can also be named by its ID, as with the real docker. FAKE_RUNIMG_VER changes the version such an image answers in
 // `docker run` alone: a container patched with docker cp differs from its image, and the rollback must not reuse that image.
 import (
@@ -367,6 +367,7 @@ func newDeployWorld(t *testing.T, oldVer string) *deployWorld {
 	py := `import sqlite3,sys
 c=sqlite3.connect(sys.argv[1])
 for t in "work_items memories projects users api_keys machines".split(): c.execute("create table %s(id integer)"%t)
+for col in ("content text", "status text"): c.execute("alter table memories add column " + col)
 c.commit()`
 	if out, err := exec.Command("python3", "-I", "-c", py, filepath.Join(data, "aihub.db")).CombinedOutput(); err != nil {
 		t.Fatalf("sqlite fixture: %v\n%s", err, out)
@@ -508,9 +509,6 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 			t.Errorf("docker log lacks %q\n%s", want, dl)
 		}
 	}
-	if probesPF(dl) {
-		t.Errorf("deploy.sh probes only /aihub, never the v0.2.x /pf:\n%s", dl)
-	}
 	for _, want := range []string{
 		"version v2.2.1 (/aihub -version) -> v2.3.0", "-version = v2.2.1", "-version = v2.3.0",
 		"docker exec aihub /aihub -version   # must print v2.2.1",
@@ -528,31 +526,6 @@ func TestReleaseDeployImagePullSwap(t *testing.T) {
 	if strings.Contains(out, "tools/install.sh") {
 		t.Errorf("a host is never told to re-run an installer:\n%s", out)
 	}
-}
-
-// A v0.2.x image has only /pf, so it answers no `/aihub -version`.
-func TestReleaseDeployRefusesV02xRunningServer(t *testing.T) {
-	d := newDeployWorld(t, "v0.2.4")
-	d.setRunningLayout("pf")
-	d.release("v0.2.4", true, digOld, digOld)
-	d.release("v0.3.0", true, digNew, digNew)
-	out, err := d.run("", "v0.3.0", "--confirm", "v0.3.0")
-	if exitCode(err) != 1 {
-		t.Fatalf("a running v0.2.x AIHub must be refused (exit 1), got %v\n%s", err, out)
-	}
-	for _, want := range []string{
-		"FAILED at step 0",
-		"could not read the running version",
-		"upgrade it with a v0.3.0-dev.31 checkout's deploy.sh first",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output lacks %q\n%s", want, out)
-		}
-	}
-	if dl := d.logOf("log-docker"); probesPF(dl) {
-		t.Errorf("deploy.sh never probes /pf:\n%s", dl)
-	}
-	d.assertNothingMutated("v0.2.4")
 }
 
 func TestReleaseDeployDigestMismatchStopsBeforeServerChange(t *testing.T) {
@@ -638,14 +611,4 @@ func TestDeployRejectsNonCanonicalDigestFile(t *testing.T) {
 			}
 		})
 	}
-}
-
-// probesPF must not match the deploy's own work dir, pf-deploy.*.
-func probesPF(dockerLog string) bool {
-	for _, p := range []string{"/pf aihub", "--entrypoint /pf ", "aihub:/pf "} {
-		if strings.Contains(dockerLog, p) {
-			return true
-		}
-	}
-	return false
 }

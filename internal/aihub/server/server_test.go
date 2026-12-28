@@ -793,9 +793,8 @@ func TestMemorySearchExcerpt(t *testing.T) {
 
 }
 
-// doSigned signs the five-line form without X-PF-Nonce, the one a host older than
-// its AIHub signs, so every test using it pins that the form is still accepted and
-// replay-checked. priv == nil sends no X-PF-* header at all.
+// doSigned draws a fresh nonce; doSignedNonce signs with the caller's, for a replay.
+// priv == nil sends no X-PF-* header at all.
 func (e *srvEnv) doSigned(t *testing.T, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
 	return e.doSignedTo(t, e.ts.URL, method, path, key, machineID, priv, ts, body)
@@ -809,7 +808,7 @@ func (e *srvEnv) doSignedNonce(t *testing.T, method, path, key, machineID string
 // doSignedTo is doSigned against an explicit base URL.
 func (e *srvEnv) doSignedTo(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, body any) (int, []byte) {
 	t.Helper()
-	return e.doSignedWith(t, baseURL, method, path, key, machineID, priv, ts, "", body)
+	return e.doSignedWith(t, baseURL, method, path, key, machineID, priv, ts, machinesign.NewNonce(), body)
 }
 
 func (e *srvEnv) doSignedWith(t *testing.T, baseURL, method, path, key, machineID string, priv ed25519.PrivateKey, ts int64, nonce string, body any) (int, []byte) {

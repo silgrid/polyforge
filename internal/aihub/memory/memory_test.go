@@ -29,7 +29,7 @@ func newEnv(t *testing.T) *env {
 	if _, err := admin.CreateProject(core.CreateProjectRequest{Name: "alpha"}, u.ID); err != nil {
 		t.Fatalf("project: %v", err)
 	}
-	return &env{db: db, store: NewStore(db, t.TempDir()), admin: admin, user: u.ID}
+	return &env{db: db, store: NewStore(db), admin: admin, user: u.ID}
 }
 
 func (e *env) create(t *testing.T, content string) *Entry {
@@ -153,6 +153,41 @@ func TestSearchTypePrefixFilter(t *testing.T) {
 	hits, err = e.store.Search("xylophone", "experience", nil, 10, nil)
 	if err != nil || len(hits) != 1 || hits[0].Type != "experience" {
 		t.Fatalf("bare-type hits = %+v err=%v, want only the bare experience row", hits, err)
+	}
+}
+
+func TestStoredDocumentReplayAndRedact(t *testing.T) {
+	e := newEnv(t)
+	key := "step-summary-1"
+	body := "## Lesson\n\nthe step summary body\n---\nnot frontmatter\n"
+	first, err := e.store.Create(CreateRequest{Project: "alpha", Type: "experience.wrap",
+		Visibility: "project", Content: body, IdempotencyKey: &key}, e.user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := e.store.Content(first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if Body(doc) != body || first.ContentSHA != shaHex(doc) || first.ContentLen != int64(len(doc)) {
+		t.Fatalf("stored document %q does not match the row (%+v)", doc, first)
+	}
+	again, err := e.store.Create(CreateRequest{Project: "alpha", Type: "experience.wrap",
+		Visibility: "project", Content: "a different replayed body", IdempotencyKey: &key}, e.user)
+	if err != nil || again.ID != first.ID || again.ContentSHA != first.ContentSHA {
+		t.Fatalf("replay = %+v (%v), want the original", again, err)
+	}
+	if replayed, err := e.store.Content(again.ID); err != nil || Body(replayed) != body {
+		t.Fatalf("replayed body = %q (%v), want the original", Body(replayed), err)
+	}
+	if err := e.store.Redact(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.store.Content(first.ID); err == nil {
+		t.Fatal("redacted entry served")
+	}
+	if err := e.store.Redact(first.ID); err == nil || err.(*APIError).Code != "MEM-409" {
+		t.Fatalf("second redact = %v, want MEM-409", err)
 	}
 }
 

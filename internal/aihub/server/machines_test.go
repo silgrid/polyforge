@@ -271,13 +271,13 @@ func TestHeartbeatRefreshMatrix(t *testing.T) {
 		t.Fatalf("a bad signature changed live_wi_ids: %q", got)
 	}
 
-	ts := time.Now().Unix()
+	ts, nonce := time.Now().Unix(), machinesign.NewNonce()
 	replayBody := map[string]any{"machine_id": "m-sig", "live_wi_ids": []string{"wi-d"}}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-sig", priv, ts, replayBody); code != http.StatusOK {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-sig", priv, ts, nonce, replayBody); code != http.StatusOK {
 		t.Fatalf("beat to replay = %d %s, want 200", code, body)
 	}
 	live = e.machineRow(t, "m-sig", "live_wi_ids")
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-sig", priv, ts, replayBody); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-sig", priv, ts, nonce, replayBody); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
 		t.Fatalf("replayed beat = %d %s, want 401", code, body)
 	}
 	if got := e.machineRow(t, "m-sig", "live_wi_ids"); got != live {
@@ -456,12 +456,12 @@ func TestReplayQuotaIsPerMachinePerLane(t *testing.T) {
 	}); code != http.StatusOK {
 		t.Fatalf("another machine's beat = %d %s, want 200", code, body)
 	}
-	ts := time.Now().Unix()
+	ts, nonce := time.Now().Unix(), machinesign.NewNonce()
 	replayBody := map[string]any{"machine_id": "m-other", "live_wi_ids": []string{"wi-replay"}}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-other", priv2, ts, replayBody); code != http.StatusOK {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-other", priv2, ts, nonce, replayBody); code != http.StatusOK {
 		t.Fatalf("beat to replay = %d %s", code, body)
 	}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-other", priv2, ts, replayBody); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-other", priv2, ts, nonce, replayBody); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
 		t.Fatalf("replayed beat = %d %s, want 401 %s", code, body, api.ErrAuthUnauthorized)
 	}
 }
@@ -473,20 +473,20 @@ func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 	e := newSrvEnv(t)
 	pub, priv := machineKey(t)
 	e.registerSigned(t, e.key, "m-answers", pub, priv)
-	answer := func(i int, ts int64) (int, []byte) {
-		return e.doSigned(t, "POST", fmt.Sprintf("/api/v1/queries/q_flood_%d/answer", i), e.key, "m-answers", priv, ts,
+	answer := func(i int, ts int64, nonce string) (int, []byte) {
+		return e.doSignedNonce(t, "POST", fmt.Sprintf("/api/v1/queries/q_flood_%d/answer", i), e.key, "m-answers", priv, ts, nonce,
 			map[string]any{"holder_machine": "m-answers"})
 	}
 	// An answer is recorded at verification whatever its query id, so unknown ids
 	// cost what answered relays cost.
-	firstTS := time.Now().Unix()
+	firstTS, firstNonce := time.Now().Unix(), machinesign.NewNonce()
 	full := false
 	for i := 0; i < 2*machinesign.ReplayQuota && !full; i++ {
-		ts := int64(0)
+		ts, nonce := int64(0), machinesign.NewNonce()
 		if i == 0 {
-			ts = firstTS
+			ts, nonce = firstTS, firstNonce
 		}
-		code, body := answer(i, ts)
+		code, body := answer(i, ts, nonce)
 		switch {
 		case code == http.StatusNotFound && errCodeOf(body) == api.ErrCoreNotFound:
 		case code == http.StatusTooManyRequests && errCodeOf(body) == api.ErrCoreTooMany:
@@ -498,18 +498,18 @@ func TestRelayAnswersCannotStarveHeartbeat(t *testing.T) {
 	if !full {
 		t.Fatalf("the answers never reached the quota within %d signed answers", 2*machinesign.ReplayQuota)
 	}
-	if code, body := answer(0, firstTS); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+	if code, body := answer(0, firstTS, firstNonce); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
 		t.Fatalf("a replayed answer at quota = %d %s, want 401 %s", code, body, api.ErrAuthUnauthorized)
 	}
-	ts := time.Now().Unix()
+	ts, nonce := time.Now().Unix(), machinesign.NewNonce()
 	beat := map[string]any{"machine_id": "m-answers", "live_wi_ids": []string{"wi-after-flood"}}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-answers", priv, ts, beat); code != http.StatusOK {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-answers", priv, ts, nonce, beat); code != http.StatusOK {
 		t.Fatalf("the holder's beat after its answers filled = %d %s, want 200", code, body)
 	}
 	if got := e.machineRow(t, "m-answers", "live_wi_ids"); !strings.Contains(got, "wi-after-flood") {
 		t.Fatalf("the accepted beat did not write: live_wi_ids=%q", got)
 	}
-	if code, body := e.doSigned(t, "POST", hbPath, e.key, "m-answers", priv, ts, beat); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
+	if code, body := e.doSignedNonce(t, "POST", hbPath, e.key, "m-answers", priv, ts, nonce, beat); code != http.StatusUnauthorized || errCodeOf(body) != api.ErrAuthUnauthorized {
 		t.Fatalf("a replayed beat = %d %s, want 401 %s", code, body, api.ErrAuthUnauthorized)
 	}
 	if code, body := e.doSigned(t, "GET", "/api/v1/machines/inbox?faces=queries&wait=1ms", e.key, "m-answers", priv, 0, nil); code != http.StatusOK {
@@ -528,7 +528,6 @@ type beatAnswer struct {
 	body []byte
 }
 
-// raceHeartbeats: distinct live_wi_ids keep the signatures distinct.
 func (e *srvEnv) raceHeartbeats(t *testing.T, id string, cs []beatContender) []beatAnswer {
 	t.Helper()
 	start := make(chan struct{})

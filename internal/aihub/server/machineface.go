@@ -27,7 +27,7 @@ type machineAuth struct {
 
 type machineHandler func(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error
 
-// replayLane is the signed-route class whose anti-replay bucket records a signature.
+// replayLane is the signed-route class whose anti-replay bucket records a request.
 // With one bucket per machine, traffic another member induces (answers to its
 // queries, the inbox wakes they cause) could fill the quota the heartbeat needs, and
 // so push a holder stale. The duplicate check loses nothing: a signature covers its
@@ -98,8 +98,8 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	tsRaw := strings.TrimSpace(r.Header.Get(machinesign.HeaderTimestamp))
 	sig := strings.TrimSpace(r.Header.Get(machinesign.HeaderSignature))
 	nonce := strings.TrimSpace(r.Header.Get(machinesign.HeaderNonce))
-	if machineID == "" || tsRaw == "" || sig == "" {
-		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "signed machine request required (X-PF-Machine-ID, X-PF-Timestamp, X-PF-Signature)")
+	if machineID == "" || tsRaw == "" || nonce == "" || sig == "" {
+		return machineAuth{}, core.Fail(api.ErrAuthUnauthorized, "", "signed machine request required (X-PF-Machine-ID, X-PF-Timestamp, X-PF-Nonce, X-PF-Signature)")
 	}
 	ts, err := strconv.ParseInt(tsRaw, 10, 64)
 	if err != nil {
@@ -138,7 +138,7 @@ func (s *Server) verifyMachine(r *http.Request, idn *identity, lane replayLane, 
 	if scope != nil {
 		bucketScope = scope(r, body)
 	}
-	if err := replayVerdict(s.replay.Check(time.Now(), replayBucketScoped(machineID, lane, bucketScope), machinesign.ReplayKey(sig, nonce)), machineID, lane, "machine signature replayed"); err != nil {
+	if err := replayVerdict(s.replay.Check(time.Now(), replayBucketScoped(machineID, lane, bucketScope), nonce), machineID, lane, "machine signature replayed"); err != nil {
 		return machineAuth{}, err
 	}
 	return machineAuth{MachineID: machineID, OperatorID: operatorID}, nil
@@ -159,9 +159,8 @@ func replayVerdict(v machinesign.ReplayVerdict, machineID string, lane replayLan
 	return nil
 }
 
-// heartbeatProof marks a beat with none of the X-PF-* headers as unsigned, which core
-// refuses; a partly signed one is refused here. It verifies against the key the body
-// presents (a first registration, a first bind, a claim), else the row's bound key.
+// heartbeatProof verifies a beat against the key the body presents (a first
+// registration, a first bind, a claim), else the row's bound key.
 //
 // The replay cache is in memory, so an aihub restart reopens one ±300 s window.
 func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHeartbeat, idn *identity) (core.HeartbeatProof, error) {
@@ -169,12 +168,9 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 	tsRaw := strings.TrimSpace(r.Header.Get(machinesign.HeaderTimestamp))
 	sig := strings.TrimSpace(r.Header.Get(machinesign.HeaderSignature))
 	nonce := strings.TrimSpace(r.Header.Get(machinesign.HeaderNonce))
-	if machineID == "" && tsRaw == "" && sig == "" && nonce == "" {
-		return core.HeartbeatProof{CallerID: idn.UserID}, nil
-	}
-	if machineID == "" || tsRaw == "" || sig == "" {
+	if machineID == "" || tsRaw == "" || nonce == "" || sig == "" {
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "",
-			"a signed heartbeat carries X-PF-Machine-ID, X-PF-Timestamp and X-PF-Signature together")
+			"signed heartbeat required (X-PF-Machine-ID, X-PF-Timestamp, X-PF-Nonce, X-PF-Signature)")
 	}
 	if machineID != req.MachineID {
 		return core.HeartbeatProof{}, core.Fail(api.ErrAuthUnauthorized, "",
@@ -211,7 +207,7 @@ func (s *Server) heartbeatProof(r *http.Request, body []byte, req core.MachineHe
 	// eligibility is fixed.
 	return core.HeartbeatProof{CallerID: idn.UserID, Signed: true, KeyB64: expected,
 		Commit: func() error {
-			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), machinesign.ReplayKey(sig, nonce)),
+			return replayVerdict(s.replay.Check(time.Now(), replayBucket(machineID, laneHeartbeat), nonce),
 				machineID, laneHeartbeat, "machine heartbeat signature replayed")
 		}}, nil
 }

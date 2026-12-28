@@ -55,7 +55,7 @@
 #   AIHUB_SERVICE=aihub   LOCK_WAIT_SECS=20
 #   BACKUP_KEEP=3 (verified backups kept on each side; all = never prune; server mode reads <compose dir>/.deploy.keep)
 #   DRAIN_SECS=15 (stop_grace_period; must exceed aihub's own 10s drain)   MAX_DOWNTIME_SECS=20 (warns; > DRAIN_SECS)
-#   UP_WAIT_SECS=120 (fails; covers aihub's one-time memory content migration at its first start)
+#   UP_WAIT_SECS=120 (fails)
 #   AIHUB_DOMAIN= (none: no HTTPS front)   AIHUB_PLAIN_PORT=open (or local; read only with a domain)
 set -eu
 
@@ -1022,8 +1022,7 @@ sql_rollback_phase() {
 }
 
 # copy: a stopped db with a leftover -wal cannot be opened read-only in place, so a copy is.
-# Prints "integrity <result>", "count <table> <n>" per table and "memcontent <n>": memories rows without content ("none" when
-# the db predates memories.content).
+# Prints "integrity <result>" and "count <table> <n>" per table.
 PYCHK='
 import os, shutil, sqlite3, sys, tempfile
 db, mode = sys.argv[1], sys.argv[2]
@@ -1050,10 +1049,6 @@ try:
         if n.startswith("sqlite_") or n.startswith("memory_fts"):
             continue
         print("count", n, c.execute("select count(*) from \"%s\"" % n.replace("\"", "")).fetchone()[0])
-    if "content" in [r[1] for r in c.execute("pragma table_info(memories)")]:
-        print("memcontent", c.execute("select count(*) from memories where content is null").fetchone()[0])
-    else:
-        print("memcontent none")
 finally:
     if tmp:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -1722,7 +1717,7 @@ state="$(dk inspect -f '{{.State.Status}}' "$AIHUB_CONTAINER" 2>/dev/null || tru
 [ "$state" = "running" ] || die "container $AIHUB_CONTAINER is $state, not running - fix the service first, then deploy"
 probe_ctr
 OLDVER="$GOT"
-[ -n "$OLDVER" ] || die "could not read the running version: docker exec $AIHUB_CONTAINER /aihub -version printed no release tag (a v0.2.x AIHub answers /pf aihub -version: upgrade it with a v0.3.0-dev.31 checkout's deploy.sh first); probe output: $PROBE_RAW"
+[ -n "$OLDVER" ] || die "could not read the running version: docker exec $AIHUB_CONTAINER /aihub -version printed no release tag; probe output: $PROBE_RAW"
 note "container: running, version $OLDVER (/aihub -version) -> $TAG"
 if [ -z "$PKG" ]; then
   cf_label="$(dk inspect "$AIHUB_CONTAINER" 2>/dev/null | python3 -I -c 'import json, sys
@@ -1938,20 +1933,16 @@ LC_ALL=C sort -u "$WORK/prune.srv" "$WORK/prune.local" >"$WORK/prune.plan"
 printf '%s' "$CONFIRM_PRUNE" | tr ',' '\n' | grep . >"$WORK/prune.confirmed" || true
 PRUNE_UNCONFIRMED="$(grep -vxF -f "$WORK/prune.confirmed" "$WORK/prune.plan" || true)"
 PRUNE_FLAG="--confirm-prune $(tr '\n' ',' <"$WORK/prune.plan" | sed 's/,$//')"
-# From this version on the AIHub keeps only its newest --backup-keep snapshots. This deploy takes none and deletes none; the
-# plan names those the next database backup on the new version will remove.
-SNAPSHOT_RETENTION_FROM="v0.3.0-dev.30"
-SNAP_LINE=""
-if [ "$(vcmp "$TAG" "$SNAPSHOT_RETENTION_FROM")" != "-1" ]; then
-  snap_keep="$(rssh "grep -o -E -- '--backup-keep[=\" ,]+[0-9]+' '$COMPOSE_FILE'" 2>/dev/null | head -n 1 | sed 's/.*[^0-9]//' || true)"
-  snap_src="the aihub service's --backup-keep in $COMPOSE_FILE"
-  [ -n "$snap_keep" ] || { snap_keep=3; snap_src="the AIHub default"; }
-  snap_gone="$(rssh "find '$AIHUB_DATA/backups' -maxdepth 1 -type f -name 'aihub-*.db' -printf '%f\n' 2>/dev/null" 2>/dev/null \
-    | grep -E '^aihub-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}(\.[0-9]+)?Z\.db$' \
-    | awk '{ t = substr($0, 7, 19); f = substr($0, 26); sub(/Z\.db$/, "", f); sub(/^\./, "", f); if (f == "") f = 0; print t, "0." f, $0 }' \
-    | LC_ALL=C sort -k1,1r -k2,2gr | awk -v k="$snap_keep" 'NR >= k { print $3 }' || true)"
-  SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next database backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
-fi
+# The AIHub keeps only its newest --backup-keep snapshots. This deploy takes none and deletes none; the plan names those the
+# next database backup on the new version will remove.
+snap_keep="$(rssh "grep -o -E -- '--backup-keep[=\" ,]+[0-9]+' '$COMPOSE_FILE'" 2>/dev/null | head -n 1 | sed 's/.*[^0-9]//' || true)"
+snap_src="the aihub service's --backup-keep in $COMPOSE_FILE"
+[ -n "$snap_keep" ] || { snap_keep=3; snap_src="the AIHub default"; }
+snap_gone="$(rssh "find '$AIHUB_DATA/backups' -maxdepth 1 -type f -name 'aihub-*.db' -printf '%f\n' 2>/dev/null" 2>/dev/null \
+  | grep -E '^aihub-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}_[0-9]{2}_[0-9]{2}(\.[0-9]+)?Z\.db$' \
+  | awk '{ t = substr($0, 7, 19); f = substr($0, 26); sub(/Z\.db$/, "", f); sub(/^\./, "", f); if (f == "") f = 0; print t, "0." f, $0 }' \
+  | LC_ALL=C sort -k1,1r -k2,2gr | awk -v k="$snap_keep" 'NR >= k { print $3 }' || true)"
+SNAP_LINE="AIHub snapshots under $AIHUB_DATA/backups that $TAG removes at its next database backup (keeps the newest $snap_keep, $snap_src; this deploy runs none): $(words "$snap_gone")"
 OLDIMG="$IMAGE_REPO:$OLDVER"
 NEWIMG="$IMAGE_REPO:$TAG"
 COMPOSE_BAK="$COMPOSE_FILE.bak-$TS"
@@ -1984,8 +1975,7 @@ cat <<EOF
                      rsync -a $AIHUB_DATA/ -> $SRV_BACKUP/   (pass 1, excluding aihub.db, -wal, -shm, service.lock, bootstrap-admin.key, .verified)
                      python3 sqlite3 backup API: $AIHUB_DATA/aihub.db (ro) -> $SRV_BACKUP/aihub.db ; integrity_check + counts >= baseline
                      rsync -a again (catch-up, files at least as new as the DB)
-4. consistency       every active memories row in the snapshot carries its content or has its memory.md in the backup (otherwise stop, nothing changed);
-                     a snapshot predating memories.content: its memories rows == memory.md files under $SRV_BACKUP/memory (retry up to 2x; still different -> stop)
+4. consistency       every active memories row in the snapshot carries its content (otherwise stop, nothing changed)
 EOF
 if [ -n "$PKG" ]; then
 cat <<EOF
@@ -2042,7 +2032,7 @@ if [ -s "$WORK/prune.plan" ]; then
 else
   echo "   this deploy deletes no backup ($RETAIN_TEXT)"
 fi
-[ -z "$SNAP_LINE" ] || echo "   $SNAP_LINE"
+echo "   $SNAP_LINE"
 echo
 # machine-readable: the Mac app's drill shows these lines
 if [ -n "$SQLTODO" ]; then
@@ -2164,44 +2154,17 @@ note "snapshot row counts (frozen baseline from here):"
 show_counts "$WORK/frozen.counts"
 
 step 4 "consistency: memory content in the snapshot"
-# A memory's document is memories.content. aihub fills a row without it from its memory file at start (a restored old backup),
-# which is fine while the backup holds that file; an ACTIVE row with neither has no copy anywhere, so the deploy stops. Redacted
-# rows are never served. A snapshot that predates the column keeps the documents in <data>/memory/<project>/[_redacted/]<id>/memory.md.
+# A memory's document is memories.content; a redacted row may lack it, as it is never served.
 # shellcheck disable=SC2016
 PYMEM='
-import os, sqlite3, sys
-db, root = sys.argv[1], sys.argv[2]
-c = sqlite3.connect("file:" + db + "?mode=ro", uri=True, timeout=30)
-bad = []
-for mid, rel in c.execute("select id, authority_path from memories where content is null and status = \"active\""):
-    head, _, tail = rel.rpartition("/")
-    places = [rel, head + "/_redacted/" + tail] if rel else []
-    if not any(os.path.isfile(os.path.join(root, p, "memory.md")) for p in places):
-        bad.append(str(mid))
-print(len(bad), " ".join(bad[:20]))
+import sqlite3, sys
+c = sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True, timeout=30)
+bare = [str(r[0]) for r in c.execute("select id from memories where content is null and status = \"active\"")]
+print(len(bare), " ".join(bare[:20]))
 '
-nocontent="$(sed -n 's/^memcontent //p' "$WORK/frozen.counts.raw")"
-if [ "$nocontent" != "none" ]; then
-  note "snapshot memories rows without content: $nocontent (aihub fills them from their memory files at start)"
-  if [ "$nocontent" != 0 ]; then
-    lost="$(printf '%s\n' "$PYMEM" | rssh python3 - "$SRV_BACKUP/aihub.db" "$SRV_BACKUP" 2>&1)" \
-      || die "memory content check of the snapshot failed: $lost"
-    [ "${lost%% *}" = 0 ] || die "${lost%% *} active memories rows have neither content nor a memory.md in the backup (${lost#* }) - aihub cannot fill or serve them; restore their memory.md under $AIHUB_DATA/memory from an older backup and restart aihub (nothing was changed)"
-    note "every active row without content has its memory.md in the backup"
-  fi
-else
-  tries=0
-  while :; do
-    rows="$(awk '$1 == "memories" {print $2}' "$WORK/frozen.counts")"
-    files="$(rssh "find '$SRV_BACKUP/memory' -type f -name memory.md | wc -l" | tr -d ' ')"
-    note "snapshot predates memories.content - memories rows: $rows ; memory.md files in the backup: $files"
-    [ "$rows" = "$files" ] && break
-    tries=$((tries + 1))
-    [ "$tries" -le 2 ] || die "memories rows ($rows) != memory files ($files) after 2 retries - memory is being written during the backup or files are missing; re-run (nothing was changed)"
-    note "mismatch: re-snapshot + catch-up (retry $tries)"
-    snapshot; rsync_pass
-  done
-fi
+bare="$(printf '%s\n' "$PYMEM" | rssh python3 - "$SRV_BACKUP/aihub.db" 2>"$WORK/mem.err")" \
+  || die "memory content check of the snapshot failed: $(cat "$WORK/mem.err")"
+[ "${bare%% *}" = 0 ] || die "${bare%% *} active memories rows have no content (${bare#* }) - the AIHub would never serve them (nothing was changed)"
 note "consistent"
 
 if [ -n "$PKG" ]; then
