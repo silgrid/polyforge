@@ -20,7 +20,8 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
       const started = run.session && guard.ledger(run.wi).findLast(({ change }) =>
         change.kind === 'step.started' && change.session === run.session)?.at;
       return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
-        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false };
+        model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false,
+        public: sessions.butlerPublic({ cell: hub, project: run.lane.project, wi: run.wi }) };
     });
   }
   function statusJobs(): cli.StatusJob[] {

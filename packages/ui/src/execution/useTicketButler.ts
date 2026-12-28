@@ -3,7 +3,7 @@ import { errorText, type Session } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { call } from '@polyforge/ui/kit/browser';
 import { useTopic } from '../kit/index.ts';
-import { readTicketButler, restartButler, type ButlerTicketRead } from './butler-client.ts';
+import { publishButler, readTicketButler, restartButler, type ButlerTicketRead } from './butler-client.ts';
 import type { RunTicketButler } from './RunView.tsx';
 
 export function useTicketButler(cell: string, project: string, wi: string, ticketButler?: RunTicketButler) {
@@ -11,6 +11,7 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
   const [session, setSession] = useState<Session>();
   const [sessionError, setSessionError] = useState<string>();
   const [restarting, setRestarting] = useState<{ busy?: true; error?: string }>({});
+  const [publishError, setPublishError] = useState<string>();
   const { transport, connectionKey } = ticketButler ?? {};
   const controller = useRef<AbortController>(undefined);
   const reload = useCallback(async () => {
@@ -55,5 +56,12 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
       setRestarting({ error: `无法重启票管家：${errorText(error)}` });
     }
   }
-  return { read, running, ended, target, session, sessionError, reload, restart, restarting };
+  async function publish(sessionId: string, shared: boolean) {
+    setPublishError(undefined);
+    try {
+      await publishButler(sessionId, shared);
+      await reload();
+    } catch (error) { setPublishError(`无法更改「公开给队友」：${errorText(error)}`); }
+  }
+  return { read, running, ended, target, session, sessionError, reload, restart, restarting, publish, publishError };
 }

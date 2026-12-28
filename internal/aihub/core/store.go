@@ -147,7 +147,8 @@ CREATE TABLE IF NOT EXISTS message_images (
 
 -- The agent directory: one row per session a host registered, by its
 -- session id. auto_name, the head of the first message, stands in for a
--- name nobody gave; public=0 keeps the row out of a teammate's directory.
+-- name nobody gave, to its owner alone; public=0 keeps the row out of a
+-- teammate's directory.
 -- closed_at: the session is archived or deleted. A ticket's butler has no
 -- row, the work item says where it runs.
 CREATE TABLE IF NOT EXISTS agents (

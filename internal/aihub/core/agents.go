@@ -13,7 +13,7 @@ import (
 
 func agentNameSQL(addr string) string {
 	return `COALESCE(
-		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN a.public=1 OR am.operator_id=?1 THEN a.auto_name ELSE '' END
+		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN am.operator_id=?1 THEN a.auto_name ELSE '' END
 			FROM agents a JOIN machines am ON am.id=a.machine_id
 			WHERE ` + addr + ` LIKE 'agent:%' AND a.id=substr(` + addr + `,7)),
 		(SELECT ap.name || '#' || aw.seq FROM work_items aw JOIN projects ap ON ap.id=aw.project_id
@@ -118,6 +118,8 @@ type AgentFilter struct {
 	Scope      string
 	Limit      int
 	After      string
+
+	PublicButlers []string
 }
 
 func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {
@@ -126,12 +128,16 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 	if f.After != "" && !ok {
 		return nil, Fail(api.ErrCoreBadInput, "", "after must be a next_cursor (got %q)", f.After)
 	}
+	public, err := json.Marshal(append([]string{}, f.PublicButlers...))
+	if err != nil {
+		return nil, err
+	}
 	rows, err := m.db.Query(`WITH dir AS (
 			SELECT 'agent:' || id AS address, '' AS work_item, public, project_ids, machine_id, harness, model, last_active_at, COALESCE(closed_at,'') AS closed_at
 				FROM agents
 			UNION ALL
-			SELECT 'butler:' || w.id, p.name || '#' || w.seq, 1, json_array(w.project_id), w.session_machine, '', '', w.updated_at, ''
-				FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.status IN ('running','wrapping')
+			SELECT 'butler:' || w.id, p.name || '#' || w.seq, w.id IN (SELECT value FROM json_each(?12)), json_array(w.project_id), w.session_machine, '', '', w.updated_at, ''
+				FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.status IN ('running','wrapping') AND w.bundle_name IS NOT 'session'
 		), seen AS (
 			SELECT dir.*, `+agentNameSQL("dir.address")+` AS name, CASE WHEN dir.machine_id GLOB 'm-*' THEN substr(dir.machine_id,3) ELSE dir.machine_id END AS machine_name,
 				u.id AS user_id, u.display_name AS user_name,
@@ -144,7 +150,7 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 		)
 		SELECT address, name, work_item, public, projects, user_id, user_name, machine_id, machine_name, harness, model, last_active_at, closed_at
 		FROM seen
-		WHERE ((user_id=?1 AND ?11='') OR ((user_id=?1 OR public=1) AND projects<>'[]'))
+		WHERE ((user_id=?1 AND ?11='') OR ((user_id=?1 OR public=1 OR ?5<>'') AND projects<>'[]'))
 			AND (?2='' OR (SELECT name FROM projects WHERE id=?2 OR name=?2) IN (SELECT value FROM json_each(projects)))
 			AND (?3='' OR machine_id=?3) AND machine_id<>?4
 			AND (?5='' OR work_item=?5 OR address='butler:' || ?5)
@@ -152,7 +158,7 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 			AND (?7 OR closed_at='')
 			AND (?8='' OR last_active_at<?8 OR (last_active_at=?8 AND address>?9))
 		ORDER BY last_active_at DESC, address LIMIT ?10`,
-		userID, f.Project, f.Machine, f.NotMachine, f.WorkItem, strings.TrimSpace(f.Q), f.Closed, at, address, limit+1, f.Scope)
+		userID, f.Project, f.Machine, f.NotMachine, f.WorkItem, strings.TrimSpace(f.Q), f.Closed, at, address, limit+1, f.Scope, string(public))
 	if err != nil {
 		return nil, err
 	}

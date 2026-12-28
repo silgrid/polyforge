@@ -886,6 +886,38 @@ test('票管家在跑、还没有会话编号：写正在打开，不报打不�
   await expect(composer(page)).toBeEnabled();
 });
 
+test('a ticket butler is made public to teammates, and private again, in the menu of its conversation', async ({ page }) => {
+  const state = world({ wi: 'wi_a', ticket: { public: true } });
+  await openWorld(page, state);
+  const patches: unknown[] = [];
+  page.on('request', request => { if (request.method() === 'PATCH') patches.push([new URL(request.url()).pathname, request.postDataJSON()]); });
+  const more = conversation(page).getByLabel('更多操作', { exact: true }).first();
+  const toggle = conversation(page).getByRole('menuitemcheckbox', { name: '公开给队友', exact: true });
+  for (const shared of [false, true]) {
+    await more.click();
+    await expect(toggle).toBeChecked({ checked: !shared });
+    await toggle.click();
+    await expect(toggle).toBeHidden();
+    await expect.poll(() => patches.at(-1)).toEqual(['/api/sessions/butler-wi_a', { public: shared }]);
+  }
+  await more.click();
+  await expect(toggle).toBeChecked();
+  await themes(page, 'butler-public-menu');
+
+  await page.route('**/api/sessions/butler-wi_a', route => route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 503, json: { error: '主机暂时写不了。' } }) : route.fallback());
+  await toggle.click();
+  await expect(conversation(page).getByRole('alert')).toHaveText('无法更改「公开给队友」：主机暂时写不了。');
+  await more.click();
+  await expect(toggle).toBeChecked();
+  await more.click();
+
+  await butlerIs(page, state, { state: 'starting', sessionId: undefined });
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await more.click();
+  await expect(toggle).toBeDisabled();
+});
+
 test('另一个 AIHub 的同号草稿票有提问：点那一行去工单页，不选中本 AIHub 在跑的那张', async ({ page }) => {
   const state = world(alpha, beta);
   const question = { id: 'q9', at: '2026-12-23T10:00:00Z', slug: 'polyforge#500', title: '另一个 AIHub 的提问', options: [] };

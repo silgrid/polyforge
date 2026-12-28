@@ -17,6 +17,9 @@
     "model": {
       "type": "string"
     },
+    "public": {
+      "type": "boolean"
+    },
     "round": {
       "type": "integer"
     },

@@ -100,7 +100,7 @@ async function liveChanged(core: HubCore): Promise<boolean> {
 
 export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
   return jobs
-    .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? ''].join('\t'))
+    .map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? '', j.public ? 'public' : ''].join('\t'))
     .sort(compareNames)
     .join('\n');
 }

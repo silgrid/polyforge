@@ -119,12 +119,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     agents(profile) {
       const connection = hubs.get(profile);
       if (!connection?.projectsAt) return undefined;
+      const isPublic = service.publicSessions();
       return [...service.store.sessions.values()].flatMap(session => {
         if (session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return [];
         const projects = connection.projectsAt!(session.cwd);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session), model = session.requested?.model;
-        return [{ id: session.id, projects, ...(name && { name }), ...(auto && { auto_name: auto }), ...(session.public && { public: true }),
+        return [{ id: session.id, projects, ...(name && { name }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
           harness: session.harness, ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
           last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
       });
