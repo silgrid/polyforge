@@ -37,6 +37,10 @@ async function runningSession(page: Page, origin = '') {
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await startRun(page);
+}
+
+async function startRun(page: Page) {
   await page.getByRole('button', { name: 'Pi 历史' }).click();
   await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -71,14 +75,13 @@ test('a dropped stream that is back within 2 s shows no bar and no notice in the
 });
 
 test('a long drop shows the one bar at the top after 2 s; 「立即重试」 brings the session back and 「已重新连接」 goes by itself', async ({ page, request }) => {
-  await page.addInitScript(() => {
+  await fakeMacApp(page, undefined, () => {
     const seen: boolean[] = [];
     Object.assign(window, { __reported: seen });
-    Object.defineProperty(window, 'polyforgeClient', { value: {
-      workstations: { reportConnection: (down: boolean) => { seen.push(down); } },
-    } });
+    return { workstations: { reportConnection: (down: boolean) => { seen.push(down); } } };
   });
-  await runningSession(page);
+  await signIn(page);
+  await startRun(page);
   const dropped = await now(page);
   const before = await leases(request);
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
@@ -152,7 +155,7 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
       logs: { supervisor: 'supervisor tail', station: 'station tail', aihub: 'aihub tail' } };
     return {
       version: '0.3.0-test', workstations: { reportConnection: (down: boolean) => { reported.push(down); } },
-      nativeRemote: { available: async () => true, action: async () => ({ ok: true }), update: async () => ({ ok: true }),
+      nativeRemote: { available: async () => true, onCheckProgress: () => () => {}, action: async () => ({ ok: true }), update: async () => ({ ok: true }),
         check: async (_id: string, input: unknown) => { checks.push(input); return { ok: true, status }; } },
     };
   });

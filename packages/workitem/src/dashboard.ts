@@ -1,4 +1,4 @@
-import { object as record, type Service } from '@polyforge/contract';
+import { object as record, validWorkItem, type Service } from '@polyforge/contract';
 import type { api } from '../../contract/index.ts';
 import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
@@ -46,7 +46,6 @@ const projectsKeptMs = 2 * 60_000;
 const listTimeoutMs = 30_000;
 const readTimeoutMs = 15_000;
 const contentCap = 256 * 1024;
-const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 /** as a heartbeat names it: the station's hostname by default, else the configured machine_id */
 const machineId = /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -113,83 +112,43 @@ function keptReads(clock: () => number) {
   };
 }
 
-function matches(value: unknown, pattern: RegExp): value is string {
-  return typeof value === 'string' && pattern.test(value);
-}
+/** A full or a summary row. */
+type ItemRow = api.WorkItem & { session_machine?: string | null; session_started_at?: string | null; waiting_for?: unknown };
 
-/** A full or a summary row; undefined for a malformed one. */
-function rowOf(value: unknown): Row | undefined {
-  const raw = record(value);
-  const project = raw?.project;
-  if (!raw || !isProject(project)) return;
+/** Undefined for a row without an id, a slug or a status. */
+function rowOf(raw: ItemRow): Row | undefined {
+  const { project } = raw;
   const base = workRow(raw, { profile: '', project });
   if (!base) return;
-  const priority = line(raw.priority, Infinity);
-  const reporter = line(raw.reporter, Infinity);
-  const assignee = line(raw.assignee, Infinity);
-  const machine = line(raw.session_machine, Infinity);
   const startedAt = moment(raw.session_started_at);
   const waitingFor = waitingForOf(raw.waiting_for);
-  const lock = raw.landing_lock as Record<string, unknown> | undefined;
-  const lockState = line(lock?.state, Infinity);
-  const positions = Array.isArray(lock?.keys) ? lock.keys.slice(0, 20).flatMap(entry => {
-    const key = entry as Record<string, unknown> | undefined;
-    const repo = line(key?.repo, Infinity);
-    const branch = line(key?.branch, Infinity);
-    const position = count(key?.position);
-    return repo && branch && position ? [{ repo, branch, position }] : [];
-  }) : [];
+  const lock = raw.landing_lock;
   return {
     id: base.id, slug: base.slug, project, goal: base.goal, status: base.status, ...(base.bundle_name ? { bundle: base.bundle_name } : {}),
-    ...(priority ? { priority } : {}), ...(base.createdAt ? { createdAt: base.createdAt } : {}), ...(base.updatedAt ? { updatedAt: base.updatedAt } : {}),
-    ...(reporter ? { reporter } : {}), ...(assignee ? { assignee } : {}), ...(machine ? { machine } : {}), ...(startedAt ? { startedAt } : {}),
-    ...(waitingFor.length ? { waitingFor } : {}), ...(lockState ? { landingLock: { state: lockState, positions } } : {}),
+    ...(raw.priority ? { priority: raw.priority } : {}), ...(base.createdAt ? { createdAt: base.createdAt } : {}), ...(base.updatedAt ? { updatedAt: base.updatedAt } : {}),
+    ...(raw.reporter ? { reporter: raw.reporter } : {}), ...(raw.assignee ? { assignee: raw.assignee } : {}),
+    ...(raw.session_machine ? { machine: raw.session_machine } : {}), ...(startedAt ? { startedAt } : {}), ...(waitingFor.length ? { waitingFor } : {}),
+    ...(lock ? { landingLock: { state: lock.state, positions: (lock.keys ?? []).slice(0, 20).map(({ repo, branch, position }) => ({ repo, branch, position })) } } : {}),
     ...(base.childCount ? { childCount: base.childCount } : {}),
   };
 }
 
-/** Undefined for a malformed one. */
-function liveJobOf(value: api.FleetLiveJob, machine: string): DashboardLiveJob | undefined {
-  const raw = record(value);
-  const project = raw?.project;
-  const wi = line(raw?.wi, Infinity);
-  const state = line(raw?.state, Infinity);
-  if (!raw || !wi || !isProject(project) || !state) return;
-  const slug = line(raw.slug, Infinity) ?? wi;
-  const round = count(raw.round) ?? 0;
-  const effort = line(raw.effort, Infinity);
-  return { wi, slug, project, machine, state, step: line(raw.step, Infinity) ?? '', round, harness: line(raw.harness, Infinity) ?? '',
-    model: line(raw.model, Infinity) ?? '', stepStartedAt: moment(raw.step_started_at) ?? '', throttled: raw.throttled === true,
-    ...(effort ? { effort } : {}) };
-}
+const liveJobOf = (job: api.FleetLiveJob, machine: string): DashboardLiveJob => ({
+  wi: job.wi, slug: job.slug, project: job.project, machine, state: job.state, step: job.step ?? '', round: job.round ?? 0, harness: job.harness ?? '',
+  model: job.model ?? '', stepStartedAt: moment(job.step_started_at) ?? '', throttled: job.throttled, ...(job.effort ? { effort: job.effort } : {}),
+});
 
-/** Undefined when absent or malformed. */
-function slotsOf(value: unknown): DashboardSlots | undefined {
-  const raw = record(value);
-  const [busy, max, pending, tasksBusy, tasksMax] = [raw?.busy, raw?.max, raw?.pending, raw?.tasks_busy, raw?.tasks_max].map(count);
-  return busy === undefined || max === undefined || pending === undefined || tasksBusy === undefined || tasksMax === undefined ? undefined
-    : { busy, max, pending, tasksBusy, tasksMax };
-}
+const slotsOf = (slots: api.MachineLiveSlots): DashboardSlots =>
+  ({ busy: slots.busy, max: slots.max, pending: slots.pending, tasksBusy: slots.tasks_busy, tasksMax: slots.tasks_max });
 
 /** Only an admin's machines carry operator, slots and drain. */
 function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[] } {
-  const machines: DashboardLiveMachine[] = [];
-  const jobs: DashboardLiveJob[] = [];
-  for (const value of Array.isArray(live.machines) ? live.machines : []) {
-    const raw = record(value);
-    const id = line(raw?.machine_id, Infinity);
-    if (!raw || !id) continue;
-    const operator = line(raw.operator_id, Infinity);
-    const slots = slotsOf(raw.slots);
-    const drain = line(raw.drain, Infinity);
-    machines.push({ id, ageSeconds: count(raw.age_seconds) ?? 0, stale: raw.stale === true, ...(operator ? { operator } : {}),
-      ...(slots ? { slots } : {}), ...(slots ? { drain: drain ?? '' } : {}) });
-    for (const job of Array.isArray(raw.jobs) ? raw.jobs : []) {
-      const parsed = liveJobOf(job as api.FleetLiveJob, id);
-      if (parsed) jobs.push(parsed);
-    }
-  }
-  return { machines, jobs };
+  const machines = live.machines ?? [];
+  return {
+    machines: machines.map(({ machine_id: id, age_seconds: ageSeconds, stale, operator_id: operator, slots, drain }) =>
+      ({ id, ageSeconds, stale, ...(operator ? { operator } : {}), ...(slots ? { slots: slotsOf(slots), drain: drain ?? '' } : {}) })),
+    jobs: machines.flatMap(({ machine_id, jobs }) => (jobs ?? []).map(job => liveJobOf(job, machine_id))),
+  };
 }
 
 /** By work item; undefined: the read failed. */
@@ -294,22 +253,10 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       ...(q.project ? { project: q.project } : { readable: true }), summary: q.summary, status: q.status, bundle: q.bundle, limit: q.limit, after: q.after,
       ...(q.mine ? { mine: 'any' } : {}),
     });
-    const raw = result instanceof PfRefusal ? undefined : record(result);
-    // AIHub's Go slice can be null for an empty result, with total 0
-    const items = raw?.items === null && raw.total === 0 ? [] : raw?.items;
-    const next = raw?.next_cursor ?? '';
-    if (Array.isArray(items) && (next === '' || matches(next, pfCursor))) {
-      const seen = new Set<string>();
-      const rows = items.flatMap(value => {
-        const row = rowOf(value);
-        if (!row || seen.has(row.id)) return [];
-        seen.add(row.id);
-        return [row];
-      });
-      return { value: { rows, next } };
-    }
-    return { failure: readFailure(where, '读取工单列表', 'queue', at(profile), listTimeoutMs, result,
-      Array.isArray(items) ? '翻页游标（next_cursor）' : '工单列表（items）') };
+    // AIHub's Go slice is null for an empty result
+    const raw = result instanceof PfRefusal ? undefined : record(result) as { items: ItemRow[] | null; next_cursor?: string } | undefined;
+    if (raw) return { value: { rows: (raw.items ?? []).flatMap(row => rowOf(row) ?? []), next: raw.next_cursor ?? '' } };
+    return { failure: readFailure(where, '读取工单列表', 'queue', at(profile), listTimeoutMs, result, '工单列表（items）') };
   });
 
   /** Summary rows unless `full`. */
@@ -327,7 +274,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const jobs = ops.jobs.flatMap(value => {
       const job = record(value);
       const project = slugProject(job?.slug);
-      if (!job || !matches(job.work_item_id, workItemId) || !project || seen.has(job.work_item_id) ||
+      if (!job || !validWorkItem(job.work_item_id) || !project || seen.has(job.work_item_id) ||
           (job.profile !== undefined && job.profile !== profile)) return [];
       seen.add(job.work_item_id);
       return [{ id: job.work_item_id, slug: job.slug as string, project }];
@@ -439,7 +386,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       const machine = record(value);
       const id = line(machine?.id, 128);
       if (!machine || !id || machine.stale !== true) return [];
-      return [{ id, items: Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(item => matches(item, workItemId)) : [] }];
+      return [{ id, items: Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(validWorkItem) : [] }];
     }) : undefined;
     const stale = staleMachines ? { machines: staleMachines.map(machine => machine.id), items: [...new Set(staleMachines.flatMap(machine => machine.items))] }
       : undefined;
@@ -528,7 +475,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       if (read.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
       throw readError(read.failure, text.itemUnavailable);
     }
-    const row = rowOf(read.value);
+    const row = rowOf(read.value as unknown as ItemRow);
     if (!row) throw readError(readFailure('工单', '读取工单', 'file show', at(target.profile), readTimeoutMs, read.value, '可读的工单记录'), text.itemUnavailable);
     const content = cappedText(read.value.content, contentCap);
     const shown = withJobs(new Map(local.value?.map(job => [job.id, job])), liveByItem(live))(row);
@@ -618,7 +565,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         const mode = line(machine.mode, 64);
         const heartbeatAt = moment(machine.last_heartbeat_at);
         const age = count(machine.heartbeat_age_seconds);
-        const items = Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(item => matches(item, workItemId)).map(item => slugs.get(item) ?? item) : [];
+        const items = Array.isArray(machine.live_wi_ids) ? machine.live_wi_ids.filter(validWorkItem).map(item => slugs.get(item) ?? item) : [];
         return [{ id, ...(operator ? { operator } : {}), ...(role ? { role } : {}), ...(launcher ? { launcher } : {}), ...(version ? { version } : {}),
           ...(mode ? { mode } : {}), ...(heartbeatAt ? { heartbeatAt } : {}), ...(age !== undefined ? { heartbeatAgeSeconds: age } : {}),
           stale: machine.stale === true, items, ...(reported.has(id) ? { live: reported.get(id)! } : {}) }];
@@ -662,10 +609,10 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     if (q.lens !== undefined && !lenses.includes(q.lens as DashboardLens)) throw failure(400, text.lens);
     const lens = (q.lens ?? 'ops') as DashboardLens;
     if (part === 'active' && !statuses.includes(q.status as DashboardStatus)) throw failure(400, text.status);
-    if (q.bundle !== undefined && !matches(q.bundle, bundleName)) throw failure(400, text.bundle);
-    if (q.cursor !== undefined && !matches(q.cursor, pfCursor)) throw failure(400, text.cursor);
-    if ((part === 'item' || part === 'progress') && !matches(q.wi, workItemId)) throw failure(400, text.workItem);
-    if (q.machine !== undefined && !matches(q.machine, machineId)) throw failure(400, text.machine);
+    if (q.bundle !== undefined && !bundleName.test(q.bundle)) throw failure(400, text.bundle);
+    if (q.cursor !== undefined && !pfCursor.test(q.cursor)) throw failure(400, text.cursor);
+    if ((part === 'item' || part === 'progress') && !validWorkItem(q.wi)) throw failure(400, text.workItem);
+    if (q.machine !== undefined && !machineId.test(q.machine)) throw failure(400, text.machine);
     if (part === 'active' && q.status === 'running' && q.cursor !== undefined) throw failure(400, text.cursor);
     verify();
     const found = await target(q.profile, verify);

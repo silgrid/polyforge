@@ -28,11 +28,11 @@ const setResults = (page: Page, results: Record<string, unknown>) =>
 const aihubJob = (page: Page, change: Record<string, unknown> | null) =>
   page.evaluate(value => (window as unknown as { __aihubJob: (change: unknown) => void }).__aihubJob(value), change);
 
-/** The Mac app's bridges. `aihub: false` is an app whose SSH install has no AIHub members. */
-async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub = true }: {
-  hostTargets?: Record<string, unknown>; aihubTargets?: Record<string, unknown>; aihub?: boolean;
+/** The Mac app's bridges. */
+async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {} }: {
+  hostTargets?: Record<string, unknown>; aihubTargets?: Record<string, unknown>;
 } = {}) {
-  await fakeMacApp(page, [office], (_app, { hostTargets, aihubTargets, aihub }) => {
+  await fakeMacApp(page, [office], (_app, { hostTargets, aihubTargets }) => {
     const calls: unknown[][] = [];
     const results: Record<string, unknown> = {};
     Object.assign(window, { __fakeCalls: calls, __fakeResults: results });
@@ -55,30 +55,28 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub 
       targets: async () => { record('targets'); return hostTargets; },
       connect: async (input: unknown) => { record('connect', input); return next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false }); },
       close: async (session: string) => { record('close', session); },
-      ...(aihub && {
-        aihubTargets: async () => { record('aihubTargets'); return { ...saved }; },
-        saveAihubTarget: async (session: string, address: string) => {
-          record('saveAihubTarget', session, address);
-          const target = { host: 'hub.example.test', port: 2222, user: 'root' };
-          saved['https://hub.example.test'] = target;
-          return { ok: true, target };
-        },
-        forgetAihubTarget: async (address: string) => { record('forgetAihubTarget', address); delete saved['https://hub.example.test']; },
-        checkAihubUpgrade: async (address: string) => { record('checkAihubUpgrade', address); return next('checkAihubUpgrade', { ok: false, code: 'remote-failed', message: '?' }); },
-        startAihubUpgrade: async (address: string, input: Record<string, unknown>) => {
-          record('startAihubUpgrade', address, input);
-          if (job && !job.result) return { ok: true, job, attached: true };
-          job = { aihub: address, kind: input.kind, version: input.version, phase: 'connect', lines: [], plan: [], started: Date.now() };
-          notify();
-          return { ok: true, job, attached: false };
-        },
-        aihubUpgradeJob: async (address: string) => { record('aihubUpgradeJob', address); return job; },
-        dismissAihubUpgrade: async (address: string) => { record('dismissAihubUpgrade', address); if (job?.result) { job = null; notify(); } },
-        onAihubUpgrade: (listener: (aihub: string, job: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
-      }),
+      aihubTargets: async () => { record('aihubTargets'); return { ...saved }; },
+      saveAihubTarget: async (session: string, address: string) => {
+        record('saveAihubTarget', session, address);
+        const target = { host: 'hub.example.test', port: 2222, user: 'root' };
+        saved['https://hub.example.test'] = target;
+        return { ok: true, target };
+      },
+      forgetAihubTarget: async (address: string) => { record('forgetAihubTarget', address); delete saved['https://hub.example.test']; },
+      checkAihubUpgrade: async (address: string) => { record('checkAihubUpgrade', address); return next('checkAihubUpgrade', { ok: false, code: 'remote-failed', message: '?' }); },
+      startAihubUpgrade: async (address: string, input: Record<string, unknown>) => {
+        record('startAihubUpgrade', address, input);
+        if (job && !job.result) return { ok: true, job, attached: true };
+        job = { aihub: address, kind: input.kind, version: input.version, phase: 'connect', lines: [], plan: [], started: Date.now() };
+        notify();
+        return { ok: true, job, attached: false };
+      },
+      aihubUpgradeJob: async (address: string) => { record('aihubUpgradeJob', address); return job; },
+      dismissAihubUpgrade: async (address: string) => { record('dismissAihubUpgrade', address); if (job?.result) { job = null; notify(); } },
+      onAihubUpgrade: (listener: (aihub: string, job: unknown) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     };
     return { remoteInstall };
-  }, { hostTargets, aihubTargets, aihub });
+  }, { hostTargets, aihubTargets });
 }
 
 /** Opens 设置 › 连接 on the first of `cells`. */
@@ -97,7 +95,7 @@ const aihubRow = (page: Page, profile: string) => aihubRows(page).filter({ hasTe
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('shown only in the Mac app with the AIHub members, and only on an AIHub whose key is an admin\'s', async ({ page }) => {
+test('shown only in the Mac app, and only on an AIHub whose key is an admin\'s', async ({ page }) => {
   await fakeApp(page);
   await openAihubs(page, [writer, admin]);
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
@@ -112,17 +110,10 @@ test('shown only in the Mac app with the AIHub members, and only on an AIHub who
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);
 });
 
-test('an app before rc.1 (no AIHub members) and a browser show no 「版本与升级」', async ({ page, browser }) => {
-  await fakeApp(page, { aihub: false });
+test('a browser shows no 「版本与升级」', async ({ page }) => {
   await openAihubs(page, [admin]);
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
   await expect(section(page)).toHaveCount(0);
-  const plain = await browser.newPage();
-  try {
-    await openAihubs(plain, [admin]);
-    await expect(settingsTabs(plain)).toHaveText(['项目', '连接', '用户', '高级']);
-    await expect(section(plain)).toHaveCount(0);
-  } finally { await plain.close(); }
 });
 
 test('「设置 SSH 登录…」: a host\'s login on the same server fills it in, the server\'s key is trusted once, the login is saved by AIHub address', async ({ page }, testInfo) => {

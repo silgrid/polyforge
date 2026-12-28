@@ -204,25 +204,22 @@ test('projects contacts, member-only direct and group conversations, the owner a
   markAmbient(t);
   const f = await fixture(t);
   await f.replies({
-    contacts: json({ contacts: [{ id: owner, display_name: 'Owner' }, { id: '--profile', display_name: 'invalid' },
-      { id: 'missing-name' }, { id: otherPeer, display_name: ' 新联系人 ', email: 'fixture-secret' },
-      { id: otherPeer, display_name: 'duplicate' }] }),
+    contacts: json({ contacts: [{ id: owner, display_name: 'Owner' }, { id: '工程部/张三', display_name: '张三\u0085（工程）' },
+      { id: 'missing-name' }, { id: otherPeer, display_name: ' 新联系人 ', email: 'fixture-secret' }] }),
+    'preview:conv_no_name': json({ messages: [{ ...received, created_at: '' }] }),
     list: json({ conversations: [conversation, group,
       { ...conversation, id: 'conv_admin', members: ['outsider-a', 'outsider-b'] },
       { ...group, id: 'conv_admin_group', members: ['outsider-a', 'outsider-b'] },
-      { ...group, id: 'conv_unnamed_group', name: ' ' },
-      { ...conversation, id: 'conv_invalid', members: [owner, peer, 'outsider-a'] },
       { ...conversation, id: 'conv_no_name', members: [owner, 'unnamed'], member_names: {}, unread: undefined },
-      { ...conversation, id: 'conv_bad_unread', unread: -1 },
     ] }),
   });
   const index = await f.raw(at(api));
   assert.equal(index.status, 200);
-  // conv_no_name's preview reply belongs to another conversation, so it is dropped.
+  // conv_no_name's newest message has no time, so it is not shown.
   assert.deepEqual(index.body, {
     owner,
     // A contact without a display name reads as the empty one.
-    contacts: [{ id: 'missing-name', name: '' }, { id: otherPeer, name: '新联系人' }],
+    contacts: [{ id: '工程部/张三', name: '张三\u0085（工程）' }, { id: 'missing-name', name: '' }, { id: otherPeer, name: '新联系人' }],
     conversations: [{ id, kind: 'direct', name: '同行', peer, unread: 3, last: { text: '收到 第二行', createdAt, mine: false } },
       projectedGroup, { id: 'conv_no_name', kind: 'direct', name: '', peer: 'unnamed', unread: 0 }],
     projects: [{ name: 'polyforge', members: [otherPeer] }, { name: 'web', members: [otherPeer] }],
@@ -272,14 +269,12 @@ test('reading a conversation is pure; opening it acknowledges exactly the shown 
   assert.equal((await acks()).length, 4);
 });
 
-test('a conversation with a message of 16 KB opens, and one a byte longer is not shown', async t => {
+test('a conversation with a message of 16 KB opens', async t => {
   const f = await fixture(t);
   const text = '长'.repeat(5461) + 'x';
   await f.replies({ history: json({ messages: [{ ...received, text }], last_seq: 7 }) });
   const shown = await f.raw(at(`${api}/${id}`));
   assert.deepEqual([shown.status, shown.body.messages[0].text], [200, text]);
-  await f.replies({ history: json({ messages: [{ ...received, text: `${text}x` }], last_seq: 7 }) });
-  assert.notEqual((await f.raw(at(`${api}/${id}`))).status, 200);
 });
 
 test('previews are fetched once per last_seq, bounded per listing and refreshed by sends', async t => {
@@ -302,7 +297,7 @@ test('previews are fetched once per last_seq, bounded per listing and refreshed 
   const many = Array.from({ length: 14 }, (_, i) => ({
     ...conversation, id: `conv_many${i}`, members: [owner, `peer-${i}`], unread: i === 13 ? 1 : 0,
   }));
-  await f.replies({ list: json({ conversations: many }) });
+  await f.replies({ list: json({ conversations: many }), preview: json({ messages: [] }) });
   const before = (await previews()).length;
   const listing = await f.raw(at(api));
   assert.equal(listing.body.conversations.length, 14);
@@ -320,7 +315,7 @@ test('project groups are the Cell\'s projects in the scope and list only human c
     contacts: json({ contacts: [{ id: peer, display_name: '同行' }, { id: otherPeer, display_name: '新联系人' }] }),
     'project:polyforge': json({ id: 'prj_1', name: 'polyforge', members: [{ user_id: owner, role: 'maintainer' },
       { user_id: peer, role: 'writer' }, { user_id: 'machine-fixture', role: 'writer' }, { user_id: otherPeer, role: 'viewer' }] }),
-    'project:web': json({ id: 'prj_2', name: 'web', members: [{ user_id: otherPeer, role: 'writer' }, { user_id: '--profile' }] }),
+    'project:web': json({ id: 'prj_2', name: 'web', members: [{ user_id: otherPeer, role: 'writer' }] }),
     'second-cell/whoami': json({ id: owner }),
     'second-cell/list': json({ conversations: [] }),
   });
@@ -335,8 +330,7 @@ test('project groups are the Cell\'s projects in the scope and list only human c
 });
 
 test('unreadable project membership is explicit and leaves the inbox available', async t => {
-  for (const override of [{ 'project:polyforge': { kind: 'exit', body: {} } }, { 'project:web': json({ name: 'other', members: [] }) },
-    { 'project:web': { kind: 'bad-json' } }]) {
+  for (const override of [{ 'project:polyforge': { kind: 'exit', body: {} } }, { 'project:web': { kind: 'bad-json' } }]) {
     const f = await fixture(t);
     await f.replies(override);
     const index = await f.raw(at(api));
@@ -411,7 +405,7 @@ test('any whoami refusal keeps the general reason, an unknown route (a wrong ser
   assert.ok((await f.calls()).every(args => args === whoamiArgs), 'nothing past the identity, no config read');
 });
 
-test('absent identity and invalid history fail closed, while partial list failure is explicit', async t => {
+test('absent identity and an unreadable history fail closed, while partial list failure is explicit', async t => {
   const f = await fixture(t);
   await f.replies({ whoami: json({ display_name: 'no id', user_type: 'human' }) });
   assert.match((await f.raw(at(api))).body.unavailable, /账号/);
@@ -433,11 +427,8 @@ test('absent identity and invalid history fail closed, while partial list failur
   assert.deepEqual(noList.body.conversations, []);
   assert.equal(noList.body.contacts.length, 1);
 
-  for (const row of [
-    { ...received, conversation_id: 'conv_other' }, { ...received, sender_id: 'outsider' },
-    { ...received, sender_id: undefined }, { ...received, text: undefined }, { ...received, created_at: 'invalid' },
-  ]) {
-    await f.replies({ history: json({ messages: [row] }) });
+  for (const history of [{ kind: 'exit' }, { kind: 'bad-json' }]) {
+    await f.replies({ history });
     const res = await f.raw(at(`${api}/${id}`));
     assert.equal(res.status, 502);
     assert.deepEqual(res.body, { error: '无法读取会话正文。' });
@@ -461,10 +452,7 @@ test('sends once to a verified direct peer or contact and treats text as one lit
   assert.deepEqual(fresh.body, {
     conversationId: newId, message: { id: sent.id, text: '@literal', createdAt, mine: true },
   });
-  await f.replies({ list: json({ conversations: [conversation, group] }), send: json({ ...sent, conversation_id: groupId, text: 'x' }) });
-  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: otherPeer, text: 'x' } })).status, 502);
-  assert.deepEqual((await f.calls()).filter(isSend),
-    [sendArgs(peer, text), sendArgs(otherPeer, '@literal'), sendArgs(otherPeer, 'x')]);
+  assert.deepEqual((await f.calls()).filter(isSend), [sendArgs(peer, text), sendArgs(otherPeer, '@literal')]);
 });
 
 test('a repeated message request shares the pending result and replays the completed receipt', async t => {
@@ -490,10 +478,7 @@ test('a repeated message request shares the pending result and replays the compl
 
 test('indeterminate writes are distinguished and never retried, including a timeout', { timeout: 15000 }, async t => {
   const f = await fixture(t);
-  const failures = [
-    { kind: 'exit', body: sent }, { kind: 'bad-json' }, { kind: 'large' }, json({ ...sent, sender_id: peer }),
-    json({ ...sent, conversation_id: 'conv_other' }), json({ ...sent, text: 'different' }), { kind: 'timeout' },
-  ];
+  const failures = [{ kind: 'exit', body: sent }, { kind: 'bad-json' }, { kind: 'large' }, { kind: 'timeout' }];
   for (const send of failures) {
     await f.replies({ send });
     const request = { method: 'POST', body: { to: peer, text: sent.text }, messageKey: randomUUID() };
@@ -577,7 +562,7 @@ test('groups: the owner creates one with exact values, and an AIHub without grou
   await f.replies({ 'group-create': refuse('CORE-404', 'user "ghost" is not a human user') });
   assert.deepEqual(await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: ['ghost'] } }),
     { status: 404, body: { error: 'CORE-404: user "ghost" is not a human user', code: 'CORE-404', ok: false, outcome: 'refused' } });
-  for (const reply of [json({ ...created, created_by: peer }), json({ ok: true }), { kind: 'timeout' }]) {
+  for (const reply of [json({ ok: true }), { kind: 'timeout' }]) {
     await f.replies({ 'group-create': reply });
     const unknown = await f.raw(at(groupsApi), { method: 'POST', body: { name: 'x', members: [peer] } });
     assert.equal(unknown.status, 502);

@@ -38,7 +38,7 @@ const stale = (error: unknown) => error instanceof Error && (error as Error & { 
 export type WizardStage = 'login' | 'connecting' | 'connected';
 
 export type NativeRemoteDialogProps = {
-  bridge: Pick<NativeRemoteBridge, 'action'> & { onCheckProgress?: NativeRemoteBridge['onCheckProgress'] };
+  bridge: Pick<NativeRemoteBridge, 'action' | 'onCheckProgress'>;
   ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from; absent, the fields start empty. */
   initial?: { host: string; port: number; user: string };
@@ -139,7 +139,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   }, [ssh]);
 
   useEffect(() => {
-    const stop = bridge.onCheckProgress?.(event => {
+    const stop = bridge.onCheckProgress(event => {
       if (!mounted.current) return;
       if (event.kind === 'prepare') {
         if (!prepareActive.current) return;
@@ -157,7 +157,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
       const mode = modeRef.current;
       if (mode) setCheckRows(rows => checkRowsItem(rows, mode, event));
     });
-    return () => { stop?.(); };
+    return stop;
   }, [bridge]);
 
   /** Adopts an in-flight install/upgrade record only when it is this visit's own or names a version this session knows. */

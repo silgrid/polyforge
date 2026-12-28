@@ -1,4 +1,4 @@
-import { jobDispatchResult, jobDispatchView } from '@polyforge/contract';
+import { jobDispatchResult } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchView } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
@@ -24,9 +24,7 @@ export function dispatchClient(wi: string, profile: string, workspace: string | 
   return {
     key: JSON.stringify([wi, profile, workspace]),
     async view(signal) {
-      const view = jobDispatchView(await request(`${api}/override?${new URLSearchParams(query)}`, { signal }), wi);
-      if (!view) throw new Error('主机返回了无效的派发设置。');
-      return view;
+      return (await request(`${api}/override?${new URLSearchParams(query)}`, { signal })).view as JobDispatchView;
     },
     async save(step, change) {
       const result = jobDispatchResult(await request(`${api}/override`, { body: { ...query, step, ...change } }));

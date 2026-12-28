@@ -1,4 +1,5 @@
-import { answered, fetchWithLogin, unanswered } from './host-login.ts';
+import { isRecord, record } from '@polyforge/contract';
+import { answered, fetchWithLogin, hostText, unanswered } from './host-login.ts';
 import { hostUnavailableText } from './http-outcome.ts';
 
 // A sent message names each uploaded file as `@.polyforge-attachments/<uuid>-<sanitized name>`.
@@ -45,7 +46,7 @@ export function fileKind(name: string) {
   return extension ? fileKinds[extension] ?? extension.toUpperCase() : '文件';
 }
 
-/** One GET of a session's file route (`path` relative to its working directory): its status and JSON body, {} without one. */
+/** One GET of a session's file route (`path` relative to its working directory): its status and JSON body; a refusal without one has {}. */
 export async function readSessionRoute(sessionId: string, route: 'files' | 'file-preview' | 'file-image' | 'file-search' | 'workspace-search', path: string,
   signal: AbortSignal) {
   let response: Response;
@@ -57,12 +58,14 @@ export async function readSessionRoute(sessionId: string, route: 'files' | 'file
     if (signal.aborted) throw cause;
     throw unanswered(cause);
   }
-  const body: Record<string, unknown> = await response.json().then(value => value && typeof value === 'object' ? value : {}, () => ({}));
+  const read: unknown = await response.json().catch(() => undefined);
+  const body = record(read);
   // A proxy in front of the host that could not reach it answers without the host's reason: no answer either.
   if ((response.status === 502 || response.status === 503 || response.status === 504) && typeof body.error !== 'string') {
     throw unanswered(undefined, hostUnavailableText(response.status));
   }
   answered();
+  if (response.ok && !isRecord(read)) throw new Error(hostText.invalid);
   return { status: response.status, ok: response.ok, body };
 }
 

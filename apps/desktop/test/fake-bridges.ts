@@ -78,7 +78,8 @@ export async function fakeMacApp<A = undefined>(page: Page, rows?: object[], par
     const { workstations, ...own } = part({ rows }, arg) || {};
     Object.assign(window, { polyforgeClient: { setThemeSource() {}, ...own, workstations: {
       list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'key', test: ok,
-      add: async () => ({ ok: true, id: 'r-1111111111111111' }), open: ok, update: ok, remove: ok, signInAgain: ok, ...workstations,
+      add: async () => ({ ok: true, id: 'r-1111111111111111' }), abort: async () => {}, open: ok, localAction: ok, update: ok, remove: ok, signInAgain: ok,
+      reportConnection() {}, ...workstations,
     } } });
   }, part, { given: rows, arg });
 }
@@ -92,6 +93,8 @@ export async function fakeAndroidApp<A = undefined>(page: Page, part?: Part<obje
         win.__pfBack = listener;
         return () => { if (win.__pfBack === listener) win.__pfBack = undefined; };
       },
+      listHosts: async () => [{ id: 'h1', name: location.host, origin: location.origin, current: true, status: 'online' }],
+      switchHost: async () => ({ ok: true }), openHostList() {},
       ...part({}, arg) } });
   }, part, arg);
 }

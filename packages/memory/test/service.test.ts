@@ -33,10 +33,10 @@ test('browse projects only UI fields and propagates cancellation instead of repo
     assert.equal(at.cwd, pair.workspace);
     assert.equal(input.limit, 20);
     if (abort === controller.signal) { controller.abort(); throw abort.reason; }
-    return { items: [{ id: 'mem_a', title: ' first ', content: 'private' }], next_cursor: 'more' };
+    return { items: [{ id: 'mem_a', title: ' first ', type: 'fact', updated_at: 'then', content: 'private' }], next_cursor: 'more' };
   } }, scope);
   assert.deepEqual(await memory(user, { query: query() }, signal), {
-    pair, pairs: [pair], items: [{ id: 'mem_a', title: 'first', project: 'one', type: '', updatedAt: '' }], nextCursor: 'more',
+    pair, pairs: [pair], items: [{ id: 'mem_a', title: 'first', project: 'one', type: 'fact', updatedAt: 'then' }], nextCursor: 'more',
   });
   await assert.rejects(async () => memory(user, { query: query() }, controller.signal), { name: 'AbortError' });
 });

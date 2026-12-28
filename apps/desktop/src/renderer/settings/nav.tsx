@@ -4,7 +4,7 @@ import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, termi
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 import { SettingsHealth } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitIdentity.tsx';
-import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
+import { clientApp } from '../client-workstations.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
 import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, useProjectList } from '@polyforge/ui/hub';
@@ -103,8 +103,7 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       render: ({ props, navigate }) => <SettingsHealth connected={connected(props)} cells={props.cells} navigate={navigate}
         desktopOnly={page => Boolean(navPage(page)?.desktopOnly)}
         readLinuxSandbox={async () => {
-          const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
-          const state = await app?.linuxSandbox?.();
+          const state = await clientApp()?.linuxSandbox?.();
           return state && { restricted: state.restricted, profile: state.profile, command: linuxSandboxCommand(state.template) };
         }} /> },
     // Sections: 'identity', 'account', 'gh'.

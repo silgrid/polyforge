@@ -8,7 +8,7 @@ import { NATIVE_SETUP } from '../launcher/bridge.ts';
 import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
-import { LAUNCHER_NATIVE_CHECK, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
 import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemote, NativeRemoteProgress } from '../shared/native-remote.ts';
@@ -675,7 +675,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     return core.nativeAction(owner, id, input, notify(this.sender, NATIVE_SETUP.checkProgress));
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
-  setup(LAUNCHER_NATIVE_CHECK, true, (owner, hostId, input) => core.savedHostCheck(owner, hostId, input));
+  setup(NATIVE_SETUP.check, true, (owner, hostId, input) => core.savedHostCheck(owner, hostId, input));
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));

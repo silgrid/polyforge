@@ -15,9 +15,6 @@ export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly strin
   connect: ['linux', 'account', 'root', 'owner', 'host-files', 'root-install'],
 };
 
-export const LAUNCHER_NATIVE_CHECK = 'launcher:native-check';
-export const LAUNCHER_WORKSTATIONS_REFRESH = 'launcher:workstations-refresh';
-
 export type HostCheckAction = { action: 'status' } | { action: 'start-host' } | { action: 'close' };
 // port: the page port the user named for an install's preflight; absent, the host picks a free pair itself.
 export type NativeRemoteAction = { action: 'check'; port?: number; full?: boolean; run?: string } | { action: 'poll' | 'check-uninstall' | 'station-log' | 'resume-interrupted' | 'abandon' } |

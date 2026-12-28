@@ -31,16 +31,13 @@ type Loaded =
   | { kind: 'oversized'; size?: number }
   | { kind: 'error'; message: string };
 
-const byteCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-
 /** A refusal the panel explains is not an error. */
 async function readFile(sessionId: string, path: string, image: boolean, signal: AbortSignal): Promise<Loaded> {
   const { ok, status, body } = await readSessionRoute(sessionId, image ? 'file-image' : 'file-preview', path, signal);
-  const size = byteCount(body.size) ? body.size : undefined;
+  const size = body.size as number;
   if (status === 415) return { kind: 'binary', size };
   if (status === 413) return { kind: 'oversized', size };
   if (!ok) return { kind: 'error', message: sessionRouteFailure(status, '文件') };
-  if (size === undefined) return { kind: 'error', message: '主机返回了无效的文件数据。' };
   if (image) return { kind: 'image', mime: body.mime as string, data: body.data as string, size };
   return { kind: 'text', text: body.text as string, truncated: body.truncated as boolean, size,
     version: body.version as string | undefined, writable: body.writable === true };

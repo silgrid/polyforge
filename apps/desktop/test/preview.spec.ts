@@ -882,7 +882,8 @@ test.describe('on a 390 px phone', () => {
     await page.addInitScript(home => {
       if (location.origin !== home || window !== window.top) return;
       const win = window as unknown as Record<string, unknown>;
-      win.polyforgeClient = { platform: 'android', version: 'test', onBack(listener: () => boolean) { win.pressBack = listener; return () => {}; } };
+      win.polyforgeClient = { platform: 'android', version: 'test',
+        listHosts: async () => [], switchHost: async () => ({ ok: true }), openHostList() {}, onBack(listener: () => boolean) { win.pressBack = listener; return () => {}; } };
     }, host);
   }
   /** True when the page handled it. */

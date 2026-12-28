@@ -50,7 +50,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     const key = decodeURIComponent(/^\/api\/v1\/projects\/([^/]+)$/.exec(req.path)?.[1] ?? '');
 
     if (req.method === 'GET' && req.path === '/api/v1/api-keys') {
-      return admin ? ok({ items: [{ id: 'tok_a', user_id: me.id, revoked_at: hub.revoked }] }) : refuse('AUTH-403', 'admin role required');
+      return admin ? ok({ items: [{ id: 'tok_a', user_id: me.id, project_id: null, revoked_at: hub.revoked ?? null }] }) : refuse('AUTH-403', 'admin role required');
     }
     if (req.method === 'DELETE' && req.path === '/api/v1/api-keys/tok_a') {
       if (!admin) return refuse('AUTH-403', 'admin role required');

@@ -11,7 +11,6 @@ const cursorMaxBytes = 1024;
 const bodyMaxBytes = 256 * 1024;
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const memoryId = /^mem_[A-Za-z0-9]{1,124}$/;
-const projectId = /^prj_[A-Za-z0-9]{1,124}$/;
 
 /** The memory route authorizes this tuple (a Pair of the request's scope) before calling the reader. */
 type MemoryScope = Readonly<{ profile: string; project: string; cwd: string }>;
@@ -25,6 +24,8 @@ export type MemoryDetail = MemoryHit & { text: string };
 type MemoryResult<T> = { ok: true; value: T } | { ok: false; reason: 'invalid' | 'unavailable' };
 
 type JsonObject = Record<string, unknown>;
+/** What the page shows of a memory, as the AIHub's search and detail answer it. */
+type MemoryRow = { id: string; title: string | null; type: string; updated_at: string };
 
 function boundedText(value: unknown, maxBytes: number): value is string {
   return typeof value === 'string' && value.length <= maxBytes && !controls.test(value)
@@ -39,14 +40,8 @@ function validCursor(value: unknown): value is string {
   return boundedText(value, cursorMaxBytes) && value.trim() !== '' && !value.startsWith('-');
 }
 
-function text(value: unknown): string {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-function projectHit(row: JsonObject, project: string): MemoryHit | undefined {
-  const id = text(row.id);
-  if (!token(id, 128, memoryId)) return;
-  return { id, title: text(row.title), project, type: text(row.type), updatedAt: text(row.updated_at) };
+function projectHit(row: MemoryRow, project: string): MemoryHit {
+  return { id: row.id, title: row.title?.trim() ?? '', project, type: row.type, updatedAt: row.updated_at };
 }
 
 function capBody(content: string): string {
@@ -68,8 +63,9 @@ export interface MemorySource {
 }
 
 export function createMemoryReader(source: MemorySource) {
-  async function read(call: Promise<unknown>, signal?: AbortSignal) {
-    try { return record(await call); } catch (error) {
+  /** Undefined for a failed read and an answer that is not JSON. */
+  async function read<T>(call: Promise<unknown>, signal?: AbortSignal) {
+    try { return record(await call) as T | undefined; } catch (error) {
       if (signal?.aborted && error === signal.reason) throw error;
       return undefined;
     }
@@ -90,18 +86,12 @@ export function createMemoryReader(source: MemorySource) {
 
       const project = scope.project;
       const limit = query === undefined ? browseLimit : searchLimit;
-      const raw = await read(source.recall(scope, {
+      const raw = await read<{ items: MemoryRow[] | null; next_cursor?: string }>(source.recall(scope, {
         q: query ?? '', limit, after: after ?? '', sort: query === undefined ? 'updated' : '',
       }, signal), signal);
-      if (!raw || !Array.isArray(raw.items)) return { ok: false, reason: 'unavailable' };
-      const items: MemoryHit[] = [];
-      for (const entry of raw.items.slice(0, limit)) {
-        const row = record(entry);
-        const hit = row && projectHit(row, project);
-        if (hit) items.push(hit);
-      }
-      const value: MemoryPage = { items };
-      if (query === undefined && validCursor(raw.next_cursor)) value.nextCursor = raw.next_cursor;
+      if (!raw) return { ok: false, reason: 'unavailable' };
+      const value: MemoryPage = { items: (raw.items ?? []).map(row => projectHit(row, project)) };
+      if (query === undefined && raw.next_cursor) value.nextCursor = raw.next_cursor;
       return { ok: true, value };
     },
 
@@ -110,17 +100,11 @@ export function createMemoryReader(source: MemorySource) {
       // `memory show` takes only an ID: resolve the authorized project name to its ID before the detail's metadata or
       // body leaves the reader.
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
-      const project = await read(source.project(pinned, signal), signal);
-      if (!project || project.name !== pinned.project || !token(project.id, 128, projectId)) {
-        return { ok: false, reason: 'unavailable' };
-      }
-      const raw = await read(source.show(pinned, id, signal), signal);
-      if (!raw || raw.id !== id || raw.project_id !== project.id || typeof raw.content !== 'string') {
-        return { ok: false, reason: 'unavailable' };
-      }
-      const hit = projectHit(raw, pinned.project);
-      if (!hit) return { ok: false, reason: 'unavailable' };
-      return { ok: true, value: { ...hit, text: capBody(raw.content) } };
+      const project = await read<{ id: string }>(source.project(pinned, signal), signal);
+      if (!project) return { ok: false, reason: 'unavailable' };
+      const raw = await read<MemoryRow & { project_id: string; content: string }>(source.show(pinned, id, signal), signal);
+      if (!raw || raw.project_id !== project.id) return { ok: false, reason: 'unavailable' };
+      return { ok: true, value: { ...projectHit(raw, pinned.project), text: capBody(raw.content) } };
     },
   };
 }

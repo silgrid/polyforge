@@ -22,6 +22,8 @@ export function launcherHosts(rows: () => readonly LauncherWorkstation[]): Clien
       update: notFound,
       remove: notFound,
       signInAgain: async () => ({ ok: true }),
+      reportConnection: () => {},
+      localAction: notFound,
     },
     get rows() { return listed(); },
     signingIn: false,

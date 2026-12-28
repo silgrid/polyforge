@@ -12,16 +12,16 @@ const html = (page: Page) => page.locator('html');
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-/** The Mac app's bridge; `glass`: whether this app has glassRail. `window.glassCalls` counts its calls. */
-async function macBridge(page: Page, glass = true) {
-  await page.addInitScript(glass => {
+/** The Mac app's bridge. `window.glassCalls` counts glassRail's calls. */
+async function macBridge(page: Page) {
+  await page.addInitScript(() => {
     const calls = { glassCalls: 0 };
     Object.assign(window, calls, { polyforgeClient: {
       windowChrome: { titleBar: 'inset', trafficLights: { width: 78 }, fullScreen: false, onFullScreenChange: () => () => undefined,
-        ...(glass && { glassRail: () => { (window as unknown as typeof calls).glassCalls++; } }) },
+        glassRail: () => { (window as unknown as typeof calls).glassCalls++; } },
       setThemeSource: () => undefined,
     } });
-  }, glass);
+  });
 }
 const glassCalls = (page: Page) => page.evaluate(() => (window as unknown as { glassCalls: number }).glassCalls);
 
@@ -79,7 +79,7 @@ const desktop = (page: Page, behind: keyof typeof desktops) => sheet(page, `
   html { --material: rgb(246 246 248 / .66); background: linear-gradient(var(--material), var(--material)), ${desktops[behind]} !important; }
   html[data-theme='dark'] { --material: rgb(30 30 33 / .68); }`);
 
-test('a page whose app has glassRail asks once and is see-through behind its sidebar only, folded or not', async ({ page }) => {
+test('a page in the Mac app asks for its glass once and is see-through behind its sidebar only, folded or not', async ({ page }) => {
   await macBridge(page);
   await openHostPage(page);
   await expect(html(page)).toHaveAttribute('data-glass', '');
@@ -94,18 +94,10 @@ test('a page whose app has glassRail asks once and is see-through behind its sid
   expect(await glassCalls(page)).toBe(1);
 });
 
-test('an older app without glassRail, and a browser, are opaque everywhere', async ({ page, browser }) => {
-  await macBridge(page, false);
+test('a browser is opaque everywhere', async ({ page }) => {
   await openHostPage(page);
-  await expect(html(page)).toHaveAttribute('data-titlebar', 'inset');
   await expect(html(page)).not.toHaveAttribute('data-glass');
   expect(await alphas(page, { page: everything(page) })).toEqual({ page: 255 });
-  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
-  const plain = await context.newPage();
-  await openHostPage(plain);
-  await expect(html(plain)).not.toHaveAttribute('data-glass');
-  expect(await alphas(plain, { page: everything(plain) })).toEqual({ page: 255 });
-  await context.close();
 });
 
 test('the sidebar is glass as a column, from 761px, and opaque as the drawer', async ({ page }) => {

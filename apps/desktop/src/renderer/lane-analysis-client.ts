@@ -1,4 +1,3 @@
-import { record } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
 // The host's /api/workflow-analyses (apps/station/src/faces/lane-analysis.ts). Every count is the station's; the page only
@@ -32,16 +31,9 @@ export type AnalysisRow = { id: string; version: string | null; created_at: stri
 /** The AIHub (Cell profile) and the project the station's task runs for. */
 export type AnalysisPlace = { profile: string; project: string };
 
-const states = new Set(['running', 'done', 'failed']);
-const verdicts = new Set(['insufficient', 'none', 'ask']);
-const garbled = () => new Error('主机返回了无法识别的分析数据。');
-
-function analysisOf(value: unknown): LaneAnalysis {
-  const row = record(value);
-  const stats = record(row.stats);
-  if (typeof row.id !== 'string' || !states.has(row.state as string) || !verdicts.has(row.verdict as string) || !record(stats.overall).final) throw garbled();
-  return { ...row, findings: Array.isArray(row.findings) ? row.findings : [], suggestions: Array.isArray(row.suggestions) ? row.suggestions : [],
-    error: typeof row.error === 'string' ? row.error : '' } as LaneAnalysis;
+function analysisOf(value: Record<string, unknown>): LaneAnalysis {
+  const row = value as Omit<LaneAnalysis, 'findings' | 'suggestions' | 'error'> & Partial<LaneAnalysis>;
+  return { ...row, findings: row.findings ?? [], suggestions: row.suggestions ?? [], error: row.error ?? '' };
 }
 
 const placeQuery = (place: AnalysisPlace, extra: Record<string, string> = {}) =>
@@ -57,9 +49,7 @@ export async function readAnalysis(place: AnalysisPlace, id: string, signal?: Ab
 }
 
 export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: AbortSignal): Promise<AnalysisRow[]> {
-  const row = record(await hostJson(`/api/workflow-analyses?${placeQuery(place, { project: place.project, lane })}`, { signal }));
-  if (!Array.isArray(row.analyses)) throw garbled();
-  return row.analyses.map(record).filter(item => typeof item.id === 'string') as AnalysisRow[];
+  return (await hostJson(`/api/workflow-analyses?${placeQuery(place, { project: place.project, lane })}`, { signal })).analyses as AnalysisRow[];
 }
 
 /** Prefilled into the workflow edit session, never sent on its own. */

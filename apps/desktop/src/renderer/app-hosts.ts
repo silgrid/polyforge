@@ -1,9 +1,6 @@
-// The phone app's saved hosts for the toolbar's host switcher. The bridge's three members come together; a browser, a Mac app
-// (client-workstations.ts) and an older phone app have none, and the page then offers no phone host switcher.
-import type { AppHost, AppHostSwitchResult, ClientAppBridge } from '../shared/client-app-bridge.ts';
-
-type HostBridge = Pick<Partial<ClientAppBridge>, 'listHosts' | 'switchHost' | 'openHostList'>;
-const appBridge = (): HostBridge | undefined => (window as Window & { polyforgeClient?: HostBridge }).polyforgeClient;
+// The phone app's saved hosts for the toolbar's host switcher.
+import type { AppHost, AppHostSwitchResult, PhoneHostBridge } from '../shared/client-app-bridge.ts';
+import { clientApp } from './client-workstations.ts';
 
 export type PhoneHosts = {
   /** In the app's own order. */
@@ -14,13 +11,7 @@ export type PhoneHosts = {
   openList(): void;
 };
 
-/** Undefined where there is none. */
-export function phoneHosts(bridge: HostBridge | undefined = appBridge()): PhoneHosts | undefined {
-  const { listHosts, switchHost, openHostList } = bridge ?? {};
-  if (typeof listHosts !== 'function' || typeof switchHost !== 'function' || typeof openHostList !== 'function') return undefined;
-  return {
-    list: () => listHosts.call(bridge),
-    switchTo: id => switchHost.call(bridge, id),
-    openList: () => openHostList.call(bridge),
-  };
+/** Only in the phone app (phoneShell). */
+export function phoneHosts(bridge = clientApp() as PhoneHostBridge): PhoneHosts {
+  return { list: () => bridge.listHosts(), switchTo: id => bridge.switchHost(id), openList: () => bridge.openHostList() };
 }

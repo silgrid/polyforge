@@ -7,6 +7,7 @@ import { isIP } from 'node:net';
 import { dirname } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hubNamePattern, type HubState } from '@polyforge/contract';
+import type { cli } from '@polyforge/contract/host';
 import { conflict, invalid, normalizeServer, save, text, valueOrUndefined } from '@polyforge/settings';
 import type { ConfigFile } from '@polyforge/settings';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
@@ -55,22 +56,16 @@ export type CellRow = {
   heartbeat: 'ok' | 'error' | undefined;
 };
 
-/** Undefined when any row is one this version cannot read. `disabledReason` classifies `execution_disabled`'s text. */
+/** Undefined when the registry was not read. `disabledReason` classifies `execution_disabled`'s text. */
 export function cellsFrom(doc: Data | undefined, disabledReason?: (value: unknown) => 'engine-down' | 'no-workspace' | undefined) {
-  const rows = hubRows(doc);
-  if (!rows || rows.length !== (doc!.profiles as unknown[]).length) return;
-  const cells: CellRow[] = [];
-  for (const { profile: id, state, row } of rows) {
-    const workspaces = row.workspaces === null ? [] : row.workspaces;
-    if (!Array.isArray(workspaces) || !workspaces.every(path => text(path, 4096))) return;
-    cells.push({ id, name: id, state, server: publicAddress(row.server), configPath: valueOrUndefined(row.file, 4096),
-      workspaces, machineId: valueOrUndefined(row.machine_id), running: count(row.running), pending: count(row.pending),
-      limit: count(row.cell_max_concurrent_jobs) ?? 0, effectiveLimit: count(row.max_concurrent) ?? 0,
-      draining: row.draining === true, executionDisabled: Boolean(row.execution_disabled),
+  return hubRows(doc)?.map(({ profile: id, state, row: raw }): CellRow => {
+    const row = raw as unknown as cli.ProfileInfo;
+    return { id, name: id, state, server: publicAddress(row.server), configPath: row.file, workspaces: row.workspaces ?? [],
+      machineId: row.machine_id, running: row.running, pending: row.pending, limit: row.cell_max_concurrent_jobs ?? 0,
+      effectiveLimit: row.max_concurrent ?? 0, draining: row.draining ?? false, executionDisabled: Boolean(row.execution_disabled),
       ...(disabledReason && { executionDisabledReason: disabledReason(row.execution_disabled) }),
-      heartbeat: row.heartbeat === 'ok' ? 'ok' : text(row.heartbeat) ? 'error' : undefined });
-  }
-  return cells;
+      heartbeat: row.heartbeat === 'ok' ? 'ok' : row.heartbeat ? 'error' : undefined };
+  });
 }
 
 function outcome(doc: Data | undefined, key: string) {
