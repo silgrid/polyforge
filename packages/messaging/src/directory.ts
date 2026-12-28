@@ -115,18 +115,6 @@ function uniqueMembers(members: readonly Member[]): Member[] {
   return out;
 }
 
-function dedupeAddress(members: readonly Member[]): Member[] {
-  const out: Member[] = [];
-  const seen = new Set<string>();
-  for (const member of members) {
-    const key = JSON.stringify([member.address, member.role, member.generation, member.dispatch?.step, member.dispatch?.round, member.dispatch?.session]);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(member);
-  }
-  return out;
-}
-
 function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[] {
   const mappings = input.mappings ?? [];
   const executions = input.executions ?? [];
@@ -347,7 +335,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
 }
 
 function uniqueByAddress(members: readonly Member[]): MemberResolution {
-  const unique = dedupeAddress(members);
+  const unique = uniqueMembers(members);
   if (unique.length === 1) return { kind: 'unique', member: publicMember(unique[0]!) };
   if (unique.length > 1) return { kind: 'ambiguous', candidates: unique.map(publicMember) };
   return { kind: 'unavailable', reason: 'not-found' };

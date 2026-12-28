@@ -10,7 +10,7 @@ import { topics } from '@polyforge/events';
 import { candidatePicks, socket } from '@polyforge/contract';
 import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
 import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
-import { PfError } from '@polyforge/kernel';
+import { failure, PfError } from '@polyforge/kernel';
 import { owner, stationServices } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
@@ -997,3 +997,43 @@ test('taking mail at an ACP boundary rechecks the step after pickup', async t =>
   w.station.mailbox.expireDispatch = expire;
   w.station.mailbox.takeForDispatch = take;
 });
+
+for (const [reason, outcome] of [
+  ['claude-steer-not-ready', 'told'], ['claude-self-started', 'told'], ['pi-compacting', 'told'],
+  ['turn-busy', 'told'], ['turn-starting', 'told'], ['lifecycle', 'told'],
+  ['turn-stopping', 'later'], ['turn-ended', 'later'], ['session-busy', 'later'],
+  ['session-stopped', 'stopped'], ['not-running', 'failed'], ['steer-unsupported', 'failed'], [undefined, 'failed'],
+] as const) {
+  test(`a running step that refuses a letter with ${reason ?? 'no reason'}: ${outcome}, whatever the words say`, async t => {
+    const w = await world(t, { hold: turn => turn.step === 'alpha' });
+    const { session } = await go(w, 'alpha');
+    await until(() => w.held.length === 1, 'alpha running');
+    const { sessions, mailbox } = w.station;
+    const send = (text: string) => async () => (await w.sendButler('alpha', text)).id;
+    const answer = (text: string) => async () => (await mailbox.answer({ hub: 'demo', project: 'demo' }, w.guard.get('wi1'), text)).id;
+    const waits = outcome === 'told' || outcome === 'later';
+    for (const [text, write, method, refusal, state, told] of [
+      ['ordinary, thrown', send, 'admit', 'throw', waits || outcome === 'stopped' ? 'pending' : 'failed', outcome === 'told'],
+      ['ordinary, answered', send, 'admit', 'answer', waits || outcome === 'stopped' ? 'pending' : 'failed', waits || outcome === 'stopped'],
+      ['formal, thrown', answer, 'deliver', 'throw', waits ? 'pending' : 'failed', outcome === 'told'],
+    ] as const) {
+      const refused = failure(409, 'session-busy: Session is not running.', { accepted: false, ...(reason && { reason }) });
+      const refuse = t.mock.method(sessions, method, (async () => {
+        if (refusal === 'throw') throw refused;
+        return { outcome: 'refused', reason: reason ?? 'refused', detail: refused.detail };
+      }) as never);
+      const subscribed = t.mock.method(sessions, 'onAvailable', () => () => {});
+      const id = await write(text)();
+      const box = `session:${w.fixed('alpha')}` as const;
+      const status = () => mailbox.pending([box]).some(row => row.message.id === id) ? 'pending' : 'settled';
+      assert.deepEqual([status(), subscribed.mock.callCount() === 1], [state === 'pending' ? 'pending' : 'settled', told], text);
+      refuse.mock.restore();
+      subscribed.mock.restore();
+      for (let i = 0; i < 2; i++) await mailbox.flush(box);
+      assert.equal(w.delivers.filter(row => row.id === session && row.text.includes(text)).length, state === 'pending' ? 1 : 0, `${text}: sent once or never`);
+      if (refusal !== 'throw' || write === answer) continue;
+      assert.equal((await w.butlerBox().inbox()).filter(row => row.id === `failure:${id}`).length, state === 'failed' ? 1 : 0, 'its writer is told of a letter that was not delivered');
+    }
+    for (const held of w.held) held.release();
+  });
+}

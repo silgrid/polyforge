@@ -48,7 +48,6 @@ function realMail(w: ReturnType<typeof world>, order: string[]) {
     bus: { publish() {}, snapshotOf() {}, subscribe() { return () => {}; } } as never,
     projectOf: () => ({ hub: 'test', project: 'p' }),
     members,
-    deliver: async () => undefined,
     admitMail: async ({ address, message }) => {
       const id = address.startsWith('session:') ? address.slice('session:'.length) : '';
       const mem = w.guard.members(w.wi);

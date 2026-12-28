@@ -1,7 +1,7 @@
 # Agent mailboxes
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
-deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
+admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
 resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formalRoute, recordFormal,
 formalState, formalUndelivered, members})`. `agent(session)` names an ordinary
 session and says whether it is archived; undefined is one this host does not have. `members` is the ticket

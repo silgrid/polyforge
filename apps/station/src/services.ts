@@ -6,7 +6,7 @@ import { Slots, ownerAnswers, recordOwnerAnswer, returnedToDraft, ticketOpen, ty
 import { butlerAddress, createDirectory, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createPostOffice } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
-import { readLetter, type HarnessUse } from '@polyforge/contract';
+import { mailWait, readLetter, reasonCode, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
@@ -44,13 +44,6 @@ export interface Connected {
   ownerAnswerRecorded?(wi: string): void;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
-}
-
-function transientMail(error: unknown): string | undefined {
-  const refusal = error instanceof PfError ? error : undefined;
-  const text = `${error instanceof Error ? error.message : String(error)} ${refusal?.detail ?? ''} ${refusal?.extra?.text ?? ''}`;
-  const match = /claude-steer-not-ready|claude-self-started|steer-not-ready|self-started|turn-busy|turn-starting|turn-stopping|turn-ended|session-busy|lifecycle|compacting|not running|换代/i.exec(text);
-  return match?.[0];
 }
 
 function restartResume(guard: Guard, run: Run, message: Message, session: string) {
@@ -371,11 +364,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!scope) throw new PfError('CORE-500', 'Cannot persist the owner answer without its project.');
       return persistFormal({ scope, message, reason });
     },
-    async deliver(input) {
-      const result = await service.deliver(owner, input);
-      return result === 'queued' || (typeof result === 'object' && result.accepted === false && result.deferred)
-        ? 'queued' as const : undefined;
-    },
     async admitMail({ address, message, onBoundary }) {
       const formal = formalOwner(message);
       const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
@@ -450,12 +438,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           if (result === 'queued') return { outcome: 'accepted', queued: true };
           if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : { outcome: 'deferred', reason: result.reason };
           if (result.outcome === 'accepted') return { outcome: 'accepted', queued: true };
-          return { outcome: result.outcome === 'deferred' || transientMail(new Error(result.reason)) ? 'deferred' : 'failed', reason: result.reason };
+          return { outcome: result.outcome === 'deferred' || mailWait(result.reason) ? 'deferred' : 'failed', reason: result.reason };
         } catch (error) {
-          const transient = transientMail(error);
-          if (/not running/i.test(transient ?? '')) return formal ? failed('dispatch-ended') : later('member-not-awake');
-          return transient ? { outcome: 'deferred', reason: transient,
-            wait: /steer-not-ready|self-started|turn-busy|turn-starting|lifecycle|compacting/i.test(transient) }
+          const reason = reasonCode(error), wait = mailWait(reason);
+          if (wait === 'stopped') return formal ? failed('dispatch-ended') : later('member-not-awake');
+          return wait ? { outcome: 'deferred', reason, wait: wait === 'notice' }
             : failed(error instanceof PfError ? error.detail : errorText(error));
         }
       }
@@ -487,7 +474,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source });
         if (result.outcome === 'accepted') {
           try { await result.turn.submitted; } catch (error) {
-            if (/not running/i.test(transientMail(error) ?? '')) return { outcome: 'deferred', reason: 'not-running' };
+            if (mailWait(reasonCode(error)) === 'stopped') return { outcome: 'deferred', reason: 'session-stopped' };
             return { outcome: 'failed', reason: error instanceof PfError ? error.detail : errorText(error) };
           }
           return { outcome: 'accepted' };
@@ -499,7 +486,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         return { outcome: 'failed', reason: result.reason };
       } catch (error) {
         const detail = error instanceof PfError ? error.detail : errorText(error);
-        if (transientMail(error)) return { outcome: 'deferred', reason: detail };
+        if (mailWait(reasonCode(error))) return { outcome: 'deferred', reason: detail };
         return { outcome: 'failed', reason: detail };
       }
     },

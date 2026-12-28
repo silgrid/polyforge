@@ -31,7 +31,7 @@ test('real station scenario: built-in and custom workflows, detail, and deleting
   };
   await seed(factory, 'alpha', '内置 alpha'); await seed(factory, 'beta', '内置 beta'); await seed(custom, 'beta', '本地 beta');
   const scope = { hub: 'team', project: 'lib' }; const bus = createBus();
-  const service = createMailbox({ state: dir, bus, projectOf: () => scope, deliver: async () => { throw Error('unexpected delivery'); } });
+  const service = createMailbox({ state: dir, bus, projectOf: () => scope, admitMail: async () => { throw Error('unexpected delivery'); } });
   const face = scenario({ bus, mailbox: { service, scope }, workflow: { factory, custom } }); const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: dir, PF_STATION_PF: join(dir, 'missing') });
   const adapter = { available: async () => false, start: async () => { throw Error('unexpected session'); } };

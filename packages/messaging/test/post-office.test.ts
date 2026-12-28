@@ -30,7 +30,7 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
   const clock = { ahead: 0, ready: true, busy: false, transcript: new Set<string>(), entering: undefined as Promise<void> | undefined };
   const fixed: LocalAddress = `session:${BUTLER}`;
   const mailbox = createMailbox({
-    state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'red', project: 'other' }), async deliver() {},
+    state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'red', project: 'other' }),
     agent(session) {
       const row = sessions.get(session);
       return row && { ...(row.title && { name: row.title }), ...(row.archived && { gone: true }) };

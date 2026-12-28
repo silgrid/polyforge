@@ -52,7 +52,6 @@ function mailbox(t: TestContext, root: string, guard: Guard, members: () => Memb
       const view = guard.view(session);
       return view ? { step: view.step, round: view.round, session } : undefined;
     },
-    deliver: async () => {},
     admitMail: input => { delivered.push(input.message.text); return { outcome: 'accepted', queued: true }; },
     echoed: () => false,
     recordFormal: () => {},

@@ -3,6 +3,7 @@ import { appendFile, copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { failure } from '@polyforge/kernel';
 import type { Adapter } from '@polyforge/session/service';
 import { topics } from '@polyforge/events';
 import { mailboxEventKinds } from '../../src/events.ts';
@@ -704,3 +705,46 @@ test("an owner's answers to one ticket are kept in the order they came, even whi
   await Promise.all([lost, next]);
   assert.deepEqual(kept(), ['first', 'second', 'fifth'], 'a failed one is refused to its sender and holds up nothing');
 });
+
+for (const [reason, outcome] of [
+  ['claude-steer-not-ready', 'waits'], ['claude-self-started', 'waits'], ['pi-compacting', 'waits'],
+  ['turn-busy', 'waits'], ['turn-starting', 'waits'], ['lifecycle', 'waits'],
+  ['turn-stopping', 'waits'], ['turn-ended', 'waits'], ['session-busy', 'waits'],
+  ['session-stopped', 'waits'], ['not-running', 'fails'], [undefined, 'fails'],
+] as const) {
+  test(`a letter to an ordinary session refused with ${reason ?? 'no reason'} ${outcome}, whatever the words say`, async t => {
+    const state = await mkdtemp(join(tmpdir(), 'station-refused-'));
+    const prompts: string[] = [];
+    const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
+      return { async prompt(text) { prompts.push(text); onEvent({ type: 'agent_start' });
+        onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
+      async abort() {}, close() {} };
+    } };
+    const { sessions, mailbox } = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+    const [reader, writer] = [await sessions.start(owner, { cwd: state, harness: 'pi' }), await sessions.start(owner, { cwd: state, harness: 'pi' })];
+    t.after(async () => {
+      for (const { id } of [reader, writer]) await sessions.stop(owner, { id });
+      await rm(state, { recursive: true, force: true });
+    });
+    const box = mailbox.local({ kind: 'agent', address: `session:${writer.id}` });
+    const refused = failure(409, 'session-busy: Session is not running.', { accepted: false, ...(reason && { reason }) });
+    const gone = Promise.reject(refused);
+    gone.catch(() => {});
+    for (const [text, answer, waits] of [
+      ['thrown', async () => { throw refused; }, outcome === 'waits'],
+      ['refused before it was written', () => ({ outcome: 'accepted', turn: { submitted: gone } }), reason === 'session-stopped'],
+      ...(reason === 'session-busy' || reason === 'lifecycle' ? [['deferred', () => ({ outcome: 'deferred', reason }), true] as const] : []),
+      ...(outcome === 'fails' ? [['answered', () => ({ outcome: 'refused', reason: reason ?? 'refused', detail: refused.detail }), false] as const] : []),
+    ] as const) {
+      const admit = t.mock.method(sessions, 'admit', answer as never);
+      const subscribed = t.mock.method(sessions, 'onAvailable', () => () => {});
+      const sent = await box.send({ to: `session:${reader.id}`, text });
+      assert.deepEqual([sent.state, subscribed.mock.callCount()], waits ? ['pending', 1] : ['failed', 0], text);
+      admit.mock.restore();
+      subscribed.mock.restore();
+      for (let i = 0; i < 2; i++) await mailbox.flush(`session:${reader.id}`);
+      assert.equal(prompts.filter(prompt => prompt.includes(sent.id)).length, waits ? 1 : 0, `${text}: sent once or never`);
+      assert.equal((await box.inbox()).filter(row => row.id === `failure:${sent.id}`).length, waits ? 0 : 1, 'its writer is told of a letter that was not delivered');
+    }
+  });
+}
