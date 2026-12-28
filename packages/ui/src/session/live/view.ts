@@ -12,6 +12,9 @@ export type PaneView = {
   setLoading: Setter<boolean>;
   setPaging: Setter<boolean>;
   setError: Setter<string>;
+  setReady: Setter<boolean>;
+  setStreamError: Setter<string>;
+  setRetrying: Setter<boolean>;
   dispatchTools: Dispatch<ToolAction>;
 };
 
