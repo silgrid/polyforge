@@ -7,11 +7,6 @@
 .native-wizard-row2 input { min-height: 30px; }
 .native-wizard-grow { flex: 1; min-width: 0; }
 .native-wizard-field { display: grid; gap: 4px; min-width: 0; }
-.native-wizard-seg { display: inline-flex; border: var(--hair) solid var(--line-box); border-radius: var(--r8); overflow: hidden; width: max-content; }
-.native-wizard-seg button { height: calc(28px * var(--pf-ui-scale, 1)); padding: 0 14px; border: 0; background: var(--surface);
-  color: var(--text); font: inherit; font-size: calc(13px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.native-wizard-seg button + button { border-inline-start: var(--hair) solid var(--line-soft); }
-.native-wizard-seg button.on { background: var(--blue-bg); color: var(--blue); font-weight: var(--pf-ui-medium); }
 .native-wizard-key > summary, .native-wizard-log > summary { cursor: pointer; color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .native-wizard-key[open] > summary, .native-wizard-log[open] > summary { margin-bottom: 8px; }
 
@@ -47,9 +42,6 @@
 .native-wizard-versions label.on { border-color: var(--blue); background: var(--blue-bg); }
 .native-wizard-versions label:has(input:disabled) { cursor: default; color: var(--muted); background: var(--sub); }
 .native-wizard-versions b { font-weight: var(--pf-ui-medium); font-family: var(--pf-font-mono); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.native-wizard-tag { font-size: calc(11px * var(--pf-ui-scale, 1)); padding: 1px 7px; border-radius: 999px; corner-shape: round;
-  background: var(--green-bg); color: var(--green); }
-.native-wizard-versions label:has(input:disabled) .native-wizard-tag { background: var(--hover); color: var(--muted); }
 .native-wizard-sub { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .native-wizard-progress { height: 6px; border-radius: var(--r4); overflow: hidden; background: var(--hover); }

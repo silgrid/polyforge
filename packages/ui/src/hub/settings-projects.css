@@ -24,7 +24,7 @@
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
 .pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-issue > .desktop-error { flex: 0 1 auto; }
-.pf-projects-picker { order: 1; flex: 1 0 100%; }
+.pf-projects-picker { grid-area: 2 / 1 / auto / -1; }
 .pf-projects-picker:empty { display: none; }
 .pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-projects-results legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
