@@ -642,6 +642,5 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     });
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  const working = () => stepTails.size > 0 || [...jobs.keys()].some(wi => !guard.slots.waitingJobs(hub).includes(wi));
-  return { undelivered, working, start, step, stop, ended, close, release, takeBrief, wake, withSteps };
+  return { undelivered, start, step, stop, ended, close, release, takeBrief, wake, withSteps };
 }

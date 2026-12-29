@@ -832,11 +832,9 @@ test('after a restart the running ticket has its slot back before a queued one g
   guard.slots.resume();
   await setImmediate();
   assert.deepEqual([guard.slots.snapshot().job, guard.slots.waitingJobs('default'), claimed], [1, ['wi_queued'], []]);
-  assert.equal(connection.working(), false);
   await tools.call({ kind: 'user' }, '/run/decide', { wi: 'wi_running', action: 'fail', why: 'over', expect: guard.get('wi_running') });
   await setImmediate();
-  assert.deepEqual([claimed, connection.working()], [['wi_queued'], true]);
+  assert.deepEqual(claimed, ['wi_queued']);
   claim.reject(new Error('fixture'));
   await queued;
-  assert.equal(connection.working(), false);
 });

@@ -69,8 +69,8 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
       project = run?.lane.project ?? item!.project;
       body.wi = run?.wi ?? item!.id;
     }
-    if (path === '/run/start' || path === '/agent/start') {
-      const continuing = path === '/agent/start' && c.held().some(run => run.wi === body.wi);
+    if (path === '/run/start' || path === '/agent/start' || path === '/run/sync' || path === '/run/publish' || path === '/run/merge') {
+      const continuing = path !== '/run/start' && c.held().some(run => run.wi === body.wi);
       c.admission(String(project), continuing);
     }
     if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');

@@ -113,10 +113,7 @@ export function statusRoute(h: HostView): RouteHandler {
 }
 
 function busyHubs(h: HostView) {
-  return h.registry.serving().filter(c => {
-    const conn = h.connection(c);
-    return conn.working() || conn.analysis.tasksHeld() || conn.manual.list().some(s => s.state !== 'paused');
-  }).map(c => c.profile);
+  return h.registry.serving().filter(c => h.connection(c).guard.list().some(run => run.tool)).map(c => c.profile);
 }
 
 function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
@@ -131,7 +128,7 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
     }
     const { running } = h.slots.pause();
     const busy = busyHubs(h);
-    return answerJSON(200, JSON.stringify({ paused, running, idle: !running && busy.length === 0, busyCells: busy }));
+    return answerJSON(200, JSON.stringify({ paused, running, idle: busy.length === 0, busyCells: busy }));
   };
 }
 

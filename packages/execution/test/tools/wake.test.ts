@@ -115,22 +115,6 @@ for (const pick of [
   });
 }
 
-test('a step session that is still starting counts as work', async t => {
-  const w = wakeWorld(t);
-  recorder(w);
-  await w.start();
-  assert.equal(w.tools.working(), false);
-  const { promise, resolve } = Promise.withResolvers<{ id: string }>();
-  let starting = false;
-  w.options.sessions!.start = () => { starting = true; return promise; };
-  const woken = w.tools.wake({ wi: w.wi, step: 'beta', from: 'alpha' });
-  assert.ok(await until(() => starting));
-  assert.deepEqual([w.tools.working(), w.guard.members(w.wi).woken.beta?.live], [true, undefined]);
-  resolve({ id: 'w1' });
-  await woken;
-  assert.equal(w.tools.working(), false);
-});
-
 test('two letters arriving together start one session; the second flushes mail with the not-yet-turn line', async t => {
   const w = wakeWorld(t);
   const rec = recorder(w);

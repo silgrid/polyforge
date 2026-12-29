@@ -1174,8 +1174,8 @@ test('host pause and resume are user-only, host-wide, and leave the work-item pa
   }
 });
 
-test('a paused host is idle between two steps, whatever waits in line; a step, a tool, a woken step and a butler round or handover keep it busy', T, async t => {
-  const hub = await ticketHub(t, ['wi_run', 'wi_line']);
+test('only a running tool keeps a paused host busy: no step, woken step, butler round or handover, background task or ticket worked by hand does, and no new tool starts', T, async t => {
+  const hub = await ticketHub(t, ['wi_run', 'wi_line', 'wi_hand']);
   const { w, c, opened } = await ticketWorld(t, hub);
   const { sessions, slots } = w.services, { guard } = c;
   const prompts = butlerPrompts(t, w), start = sessions.start as Mock<typeof sessions.start>;
@@ -1186,47 +1186,48 @@ test('a paused host is idle between two steps, whatever waits in line; a step, a
   await c.submit('wi_line');
   const pause = async () => (await w.call('POST', '/ops/pause', user())).json();
   const [idle, busy] = [true, false].map(idle => ({ paused: true, running: 0, idle, busyCells: idle ? [] : ['default'] }));
-  await eventually(async () => assert.deepEqual(await pause(), idle));
+  assert.deepEqual(await pause(), idle);
   assert.deepEqual([c.held().length, slots.waitingJobs('default')], [1, ['wi_line']]);
 
   const step = guard.get('wi_run').lane.header.steps.find(({ run }) => run === 'session')!.id;
   await guard.apply('wi_run', { kind: 'step.started', step, session: 'sess_step' });
-  assert.deepEqual(await pause(), busy, 'a step runs');
+  assert.deepEqual(await pause(), idle, 'a step runs');
   await guard.apply('wi_run', { kind: 'step.handed_off', session: 'sess_step' });
-  assert.deepEqual(await pause(), idle);
   await guard.setWoken('wi_run', step, { session: 'sess_woken' });
-  assert.deepEqual(await pause(), busy, 'a woken step answers');
+  assert.deepEqual(await pause(), idle, 'a woken step answers');
   await guard.setWoken('wi_run', step, { session: 'sess_woken', live: false });
-  assert.deepEqual(await pause(), idle);
-  await guard.apply('wi_run', { kind: 'tool.started', tool: 'sync', step: 'sync' });
-  assert.deepEqual(await pause(), busy, 'a tool runs');
-  await guard.apply('wi_run', { kind: 'tool.done', tool: 'sync', result: { status: 'ff' } });
-  assert.deepEqual(await pause(), idle);
+  for (const tool of ['sync', 'publish', 'merge'] as const) {
+    const barred = await w.call('POST', `/run/${tool}`, user(), JSON.stringify({ wi: 'wi_run', heads: {} }));
+    assert.deepEqual([barred.status, barred.json().detail, guard.get('wi_run').tool], [409, 'Host is paused', undefined], barred.text);
+    await guard.apply('wi_run', { kind: 'tool.started', tool, step: tool });
+    assert.deepEqual(await pause(), busy, `${tool} runs`);
+    await guard.apply('wi_run', { kind: 'tool.done', tool, result: { status: 'failed' } });
+    assert.deepEqual(await pause(), idle);
+  }
 
   assert.deepEqual((await w.call('POST', '/ops/resume', user())).json(), { paused: false });
+  await c.manual.claim('wi_hand');
+  await slots.acquire('task', 'tsk_1');
+  assert.deepEqual([c.manual.list().map(row => row.state), await pause()], [['held'], { ...idle, running: 1 }]);
+  slots.release('task', 'tsk_1');
+  await w.call('POST', '/ops/resume', user());
   const round = Promise.withResolvers<void>();
   const turn = t.mock.method(sessions, 'turn', async () => { await round.promise; });
   await t.waitFor(() => assert.equal(turn.mock.callCount(), 1), { timeout: 20_000 });
-  assert.deepEqual(await pause(), busy, 'the butler is in a round');
+  assert.deepEqual(await pause(), idle, 'the butler is in a round');
   round.resolve();
-  await eventually(async () => assert.deepEqual(await pause(), idle));
-  const runtime = sessions.hosts.get('sess_butler')!;
-  sessions.hosts.set('sess_butler', { ...runtime, status: () => ({ running: true }) } as never);
-  assert.deepEqual(await pause(), busy, 'the butler answers a letter outside its wake queue');
-  sessions.hosts.set('sess_butler', runtime);
-  assert.deepEqual(await pause(), idle);
 
   const summary = Promise.withResolvers<void>();
   t.mock.method(sessions, 'contextUsage', () => ({ usedTokens: 1e9, contextWindow: 1e9 }));
-  t.mock.method(sessions, 'lifecycleTurn', () => summary.promise);
+  const handover = t.mock.method(sessions, 'lifecycleTurn', () => summary.promise);
   t.mock.method(sessions.store, 'history', () => ({ messages: [], entryIds: [] }));
   sessions.store.sessions.set('sess_butler', { id: 'sess_butler', butler: { cell: 'default', project: 'p', wi: 'wi_run', generation: 1 } } as never);
   const { lifecycle } = start.mock.calls[0].arguments[1];
   void lifecycle!.ended!({ id: 'sess_butler', token: '', source: 'workflow-system', text: '' });
-  assert.deepEqual(await pause(), busy, 'the butler hands over to its next generation');
+  await eventually(() => assert.equal(handover.mock.callCount(), 1));
+  assert.deepEqual(await pause(), idle, 'the butler hands over to its next generation');
   summary.resolve();
-  await eventually(async () => assert.deepEqual(await pause(), idle));
-  assert.deepEqual([hub.tickets.wi_line.status, slots.waitingJobs('default'), new Set(hub.claims).size], ['ready', ['wi_line'], 1]);
+  assert.deepEqual([hub.tickets.wi_line.status, slots.waitingJobs('default'), new Set(hub.claims).size], ['ready', ['wi_line'], 2]);
 });
 
 test('host and per-hub ceilings reload from their own sections without an ops write route', T, async t => {

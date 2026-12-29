@@ -1,7 +1,6 @@
 import type { LocalCardFacts } from '@polyforge/contract';
 import type { api, cli } from '@polyforge/contract/host';
 import { startsOf, type Run } from '../index.ts';
-import { running } from '../tools/done.ts';
 import { localRunFacts, ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
 import type { ticketMembers } from './members.ts';
@@ -9,13 +8,11 @@ import type { ticketProgress } from './progress.ts';
 
 const active = (run: Run) => run.status === 'active';
 
-export function ticketViews({ c, station, guard, claims, manual, tools, starts, projects }: Link,
+export function ticketViews({ c, station, guard, claims, manual, starts, projects }: Link,
   { quotaWait }: ReturnType<typeof ticketMembers>, { pausedFingerprints, finishFailures }: ReturnType<typeof ticketProgress>) {
   const { profile: hub } = c;
   const { sessions, slots, mailbox } = station;
   const held = () => guard.list().filter(active);
-  const working = () => tools.working() || guard.list().some(run => running(guard, run.wi).length) ||
-    [...projects.tickets.values()].some(rows => [...rows.values()].some(row => row.busy));
   function activityRows() {
     return guard.list().filter(run => active(run) || (run.awaiting === 'owner' && claims.sessionID(run.wi))).map(run => {
       const session = run.session ? sessions.store.sessions.get(run.session) : undefined;
@@ -86,5 +83,5 @@ export function ticketViews({ c, station, guard, claims, manual, tools, starts, 
     for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
     return ids.size;
   }
-  return { held, working, activityRows, questions, statusJobs, cardFacts, submittedJobs, pending };
+  return { held, activityRows, questions, statusJobs, cardFacts, submittedJobs, pending };
 }
