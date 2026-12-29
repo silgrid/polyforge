@@ -194,7 +194,7 @@ async function changeHostPause(cli: CliContext, paused: boolean): Promise<void> 
   if (cli.flagProfile !== '') throw new Error('Host pause and resume take no --profile');
   const raw = await d.hostPause(cli.engineFor('', cli.hostSocket()), paused);
   const line = !paused ? 'Host resumed: accepting new work.' : objectOf(raw)?.idle === true ?
-    'Host paused and idle.' : 'Host paused; already-admitted work is still draining.';
+    'Host paused; no sync, publish or merge is running.' : 'Host paused; a sync, publish or merge is still running.';
   finishLine(cli, raw, line + '\n');
 }
 

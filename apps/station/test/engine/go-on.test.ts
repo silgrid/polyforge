@@ -17,10 +17,22 @@ import { owner, stationServices } from '../../src/services.ts';
 const goOn = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
 // A prompt says what the fake agent does: 「后台」 leaves a background task, 「定时」 a scheduled one, 「提问」 asks, 「答完」 ends the turn.
-function agent(prompts: { id: string; text: string }[]): Adapter {
+type Stall = 'start' | 'prompt';
+function agent(prompts: { id: string; text: string }[], events: Map<string, (event: Record<string, unknown>) => void>, stall?: Stall, stalled?: () => void): Adapter {
   return { available: async () => true, async start({ id, onEvent, onExit }) {
+    events.set(id, onEvent);
+    if (stall === 'start') {
+      stalled!();
+      await delay(500);
+    }
+    const closed = Promise.withResolvers<void>();
     return {
       async prompt(text) {
+        if (stall === 'prompt') {
+          stalled!();
+          await closed.promise;
+          throw new Error('closed');
+        }
         prompts.push({ id, text });
         onEvent({ type: 'agent_start' });
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -29,7 +41,7 @@ function agent(prompts: { id: string; text: string }[]): Adapter {
         if (text.includes('提问：')) onEvent({ type: 'extension_ui_request', id: 'q1', method: 'input', title: '用哪个？' });
         if (text.includes('答完')) onEvent({ type: 'agent_settled' });
       },
-      async deliver() {}, async abort() { onEvent({ type: 'agent_settled', aborted: true }); }, close() { setImmediate(() => onExit()); },
+      async deliver() {}, async abort() { onEvent({ type: 'agent_settled', aborted: true }); }, close() { closed.resolve(); setImmediate(() => onExit()); },
     };
   } };
 }
@@ -56,8 +68,9 @@ async function host(t: TestContext) {
   await writeFile(config, `[hub.default]\nserver = "${hub.url}"\n[workspace."${ws}"]\nname = "ws"\nproject.p.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(dir, 's'), '--machine-id', 'here',
     '--data-dir', join(dir, 'data'), '--workflows-dir', lanes, '--heartbeat-every', '0', '--pi-bin', '/nonexistent/pi', '--git-remote-base', join(dir, 'remote')]);
-  return { ws, async boot(paused: boolean) {
-    const prompts: { id: string; text: string }[] = [], adapter = agent(prompts);
+  return { ws, async boot(paused: boolean, stall?: Stall) {
+    const prompts: { id: string; text: string }[] = [], events = new Map<string, (event: Record<string, unknown>) => void>();
+    const { promise: stalled, resolve } = Promise.withResolvers<void>(), adapter = agent(prompts, events, stall, resolve);
     const services = stationServices({ workspace: ws, state: join(dir, 'state'), adapters: { pi: adapter, claude: adapter, antigravity: adapter } }, undefined, () => {});
     const engine = await createEngine(launch, { cwd: dir, home: dir, env: { HOME: dir, PATH: process.env.PATH }, log() {}, hostPausedOnStart: () => paused }, services);
     void services.reconcile();
@@ -65,7 +78,7 @@ async function host(t: TestContext) {
     let stopping: Promise<unknown> | undefined;
     const stop = () => stopping ??= engine.shutdown('test').then(() => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     later(t, stop);
-    return { services, prompts, stop, c: services.hub('default') as Connection };
+    return { services, prompts, events, stalled, stop, c: services.hub('default') as Connection };
   } };
 }
 
@@ -83,10 +96,15 @@ test('after a pause and a restart each session cut short is told to go on, once'
   await sessions.resume(owner, { id: workflow });
   await say(workflow, '改一下');
   const ids: Record<string, string> = { answering: await session('做吧'), background: await session('后台：答完'), workflow, asking: await session('提问：'),
-    stopped: await session('后台：做吧'), again: await session('做吧'), scheduled: await session('定时：答完'), idle: await session('答完') };
+    stopped: await session('后台：做吧'), again: await session('做吧'), woken: await session('后台：做吧'), scheduled: await session('定时：答完'), idle: await session('答完') };
   await sessions.hosts.get(ids.stopped!)!.abort();
   await sessions.hosts.get(ids.again!)!.abort();
   await say(ids.again!, '接着做');
+  await sessions.hosts.get(ids.woken!)!.abort();
+  first.events.get(ids.woken!)!({ type: 'agent_start' });
+  const step = await sessions.start(owner, { cwd: ws, harness: 'pi', profile: { kind: 'step', env: {} } });
+  await say(step.id, '做这一步');
+  assert.deepEqual([step.dispatch, sessions.hosts.get(step.id)!.status().running], ['step', true]);
   for (const [name, wi] of [['butlerWaiting', 'wi_wait'], ['butlerRunning', 'wi_run']] as const) {
     await first.c.submit(wi);
     await eventually(() => assert.ok(first.prompts.some(({ text }) => text.includes('run.opened') && text.includes(wi)), first.c.starts.failure(wi)));
@@ -100,19 +118,45 @@ test('after a pause and a restart each session cut short is told to go on, once'
   first.services.slots.pause();
   const before = first.prompts.length;
   first.services.leaveGoOn();
+  const cut = ['answering', 'background', 'workflow', 'again', 'woken', 'butlerWaiting'];
+  assert.deepEqual(first.services.mailbox.pending().map(({ address }) => address).sort(), cut.map(name => `session:${ids[name]}`).sort(), 'one letter each, and none for the step session');
+  await sessions.stop(owner, { id: step.id });
   await first.stop();
   assert.equal(first.prompts.length, before, 'nothing is delivered to a session about to stop');
 
   const { services, prompts, c } = await boot(true);
   const told = () => Object.entries(ids).flatMap(([name, id]) => prompts.filter(prompt => prompt.id === id).map(({ text }) => [name, text.includes(goOn)]));
-  const cut = ['answering', 'background', 'workflow', 'again', 'butlerWaiting'].map(name => [name, true]);
-  await eventually(() => assert.deepEqual(told(), cut));
-  for (const [name] of cut) assert.equal(services.sessions.hosts.get(ids[name as string]!)!.status().running, true, `${name} works on it`);
+  const once = cut.map(name => [name, true]);
+  await eventually(() => assert.deepEqual(told(), once));
+  for (const name of cut) assert.equal(services.sessions.hosts.get(ids[name]!)!.status().running, true, `${name} works on it`);
   assert.match(prompts.find(({ id }) => id === ids.answering)!.text, / source=system\]\n/);
   await delay(300);
-  assert.deepEqual(told(), cut, 'no one else is told');
+  assert.deepEqual(told(), once, 'no one else is told');
   services.slots.resume();
-  await eventually(() => assert.deepEqual(told(), [...cut, ['butlerRunning', false]]));
+  await eventually(() => assert.deepEqual(told(), [...once, ['butlerRunning', false]]));
   assert.ok(prompts.find(({ id }) => id === ids.butlerRunning)!.text.includes('run.recovered'));
   assert.equal(c.guard.get('wi_wait').status, 'needs_owner');
 });
+
+for (const [stall, when] of [['start', 'its process was still starting'], ['prompt', 'the letter was being written to it']] as const) {
+  test(`a session is told once when the host stops again while ${when}`, { timeout: 60_000 }, async t => {
+    const { ws, boot } = await host(t);
+    const first = await boot(false);
+    const { id } = await first.services.sessions.start(owner, { cwd: ws, harness: 'pi' });
+    await first.services.sessions.deliver(owner, { id, text: '做吧' });
+    first.services.slots.pause();
+    first.services.leaveGoOn();
+    await first.stop();
+
+    const second = await boot(true, stall);
+    await second.stalled;
+    second.services.leaveGoOn();
+    await second.stop();
+    assert.deepEqual(second.prompts, []);
+
+    const third = await boot(true);
+    await eventually(() => assert.equal(third.prompts.length, 1));
+    await delay(300);
+    assert.deepEqual(third.prompts.map(prompt => [prompt.id, prompt.text.includes(goOn)]), [[id, true]]);
+  });
+}

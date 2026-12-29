@@ -7,6 +7,7 @@ next step of a running work item, and `pf run sync`, `publish` and `merge` are
 refused `DAEMON-409`), not running work, and leaves work items' own pauses alone.
 `pf --json pause --host` answers `{"paused":true,"idle":…,"busyCells":[…]}`:
 exit 0 and `idle: false` mean the host is paused but still busy; wait and repeat.
+Without `--json` it says whether a sync, publish or merge is still running.
 Only a sync, publish or merge the host's own tool runs (`pf run sync`,
 `publish`, `merge`) keeps it busy. Everything else runs on while the host is
 paused, does not keep it busy, and is cut short when the host stops: a step, a

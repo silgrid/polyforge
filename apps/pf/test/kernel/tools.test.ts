@@ -124,17 +124,20 @@ test('a letter to butler prints who really got it, or the typed address when the
 });
 
 test('host drain and watch use aggregate status; resume and cancel route to the local holder', async t => {
-  const st = await fakeStation(r => ({ body: r.path.startsWith('/events') ? '[]' : '{"running":1,"idle":false}' }));
+  let idle = false;
+  const st = await fakeStation(r => ({ body: r.path.startsWith('/events') ? '[]' : JSON.stringify({ running: 1, idle }) }));
   t.after(() => st.close());
   const env = { PF_DAEMON_SOCKET: st.socket, PF_PROFILE: 'blue' };
   const pause = await runPf(['pause', '--host'], env);
-  assert.match(pause.stdout, /still draining/);
+  assert.equal(pause.stdout, 'Host paused; a sync, publish or merge is still running.\n');
+  idle = true;
+  assert.equal((await runPf(['pause', '--host'], env)).stdout, 'Host paused; no sync, publish or merge is running.\n');
   for (const cmd of [['watch', '--host'], ['resume', '--host'], ['resume', 'w'], ['cancel', 'w'], ['watch', '--bus', '--topics', 'host', '--since', 'e:3', '--once']]) {
     const r = await runPf(['--json', ...cmd], env);
     assert.equal(r.code, 0, r.stderr);
   }
-  assert.deepEqual(st.seen.map(r => r.path), ['/ops/pause', '/status', '/ops/resume', '/jobs/w/resume-paused', '/jobs/w/cancel', '/events?topics=host&since=e%3A3&wait=25s']);
-  for (const r of st.seen.slice(0, 3)) assert.equal(r.headers['x-pf-profile'], undefined);
+  assert.deepEqual(st.seen.map(r => r.path), ['/ops/pause', '/ops/pause', '/status', '/ops/resume', '/jobs/w/resume-paused', '/jobs/w/cancel', '/events?topics=host&since=e%3A3&wait=25s']);
+  for (const r of st.seen.slice(0, 4)) assert.equal(r.headers['x-pf-profile'], undefined);
 });
 
 test('submit checks acceptance and analysis against the current header before requesting work', async t => {

@@ -221,7 +221,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function leaveGoOn() {
     for (const [id, host] of service.hosts) {
       const { dispatch, butler } = service.store.sessions.get(id)!;
-      if (!host.cutShort || dispatch || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
+      const undelivered = mailbox.pending([`session:${id}`]).some(({ message }) => message.id.startsWith('go-on:'));
+      if ((!host.cutShort && !undelivered) || dispatch || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
       void mailbox.hold(id);
       mailbox.accept({ id: `go-on:${crypto.randomUUID()}`, from: 'user:owner@localhost', to: `session:${id}`, text: goOnText,
         at: new Date().toISOString(), source: 'system' });

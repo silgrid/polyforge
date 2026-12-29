@@ -218,7 +218,7 @@ async function syncRepo() {
   b.sh(`git init -q --bare -b main /tmp/drill/app.git && git init -q -b main /tmp/drill/seed && cd /tmp/drill/seed && git -c user.name=drill -c user.email=drill@example.invalid commit -q --allow-empty -m seed && git push -q /tmp/drill/app.git main
 cat > /tmp/drill/upload-pack <<'S'
 #!/bin/sh
-while [ -e /tmp/drill/tool-hold ] && kill -0 $PPID 2> /dev/null; do touch /tmp/drill/tool-held; sleep 0.2; done
+while [ -e /tmp/drill/tool-hold ]; do touch /tmp/drill/tool-held; sleep 0.2; done
 exec git-upload-pack "$@"
 S
 chmod 755 /tmp/drill/upload-pack; git config --global remote.origin.uploadpack /tmp/drill/upload-pack`);
@@ -241,7 +241,7 @@ async function forced() {
   v = release(); await start(); check('再点一次照样先等', await hostBusy()); b.sh('rm /tmp/drill/tool-hold'); const d = await follow(); await up();
   check('同步做完后更新自己接着做完，票也自己做完', d.end.status === 'committed' && await version() === v && await until('票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, ...h.times(d.end.op.id) });
   slug = await syncing(); v = release(); await start(); await hostBusy(); await ask('force'); const f = await follow(); await up(); b.sh('rm /tmp/drill/tool-hold');
-  check('电脑端强制继续：更新做完，被停的同步重跑，票做完', f.end.status === 'committed' && await version() === v && await until('强制更新后票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, ...h.times(f.end.op.id) });
+  check('电脑端强制继续：停服务少于 10 秒，更新做完，被停的同步重跑，票做完', f.end.status === 'committed' && h.times(f.end.op.id).stopMs < 10_000 && await version() === v && await until('强制更新后票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, ...h.times(f.end.op.id) });
 }
 function disk() {
   const list = h.releases(), kept = list.filter(x => !x.includes('.dl')).length;
