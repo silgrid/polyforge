@@ -79,7 +79,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 发版与批次
 
-1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。
+1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。发 rc 和正式版前，这一轮再加 `--no-reuse`，整套重跑，不用以前的结果；开发版不要求。
 2. 全 0、没有偶发后推送 F（main）；发 dev 版可以有偶发。
 3. `tools/gate/post.sh F`。
 4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
