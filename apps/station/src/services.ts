@@ -54,6 +54,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     hubs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     onChange() { options.onChange?.(); office.sessionsChanged(); },
+    onHandover(from) { void mailbox.flush(`session:${from}`).catch(error => log(errorText(error))); },
     onBackground(session, task) {
       options.onBackground?.(session, task);
       if (task.status !== 'running' && task.kind !== 'cron') handBack.backgroundEnded(session.id);
@@ -110,7 +111,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, state: options.state, bus, projectOf,
-    agent: sessionNamed,
+    agent: sessionNamed, heir: id => service.store.heir(id),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
     ticketSlug(scope, wi) {
@@ -131,7 +132,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
     } });
-  const projectsFor = (profile: string, session: Session): string[] => session.kind || session.dispatch || session.archived ||
+  const projectsFor = (profile: string, session: Session): string[] => session.kind || session.dispatch ||
+    service.store.sessions.get(service.store.heir(session.id))!.archived ||
     service.store.blank(session) || workspaceState(session.cwd) !== 'active' ? [] : hubs.get(profile)?.projectsAt?.(session.cwd) ?? [];
   const progress = createProgress({ state: options.state, mailbox: () => mailbox, office: () => office, session: sessionNow,
     isPublic: id => service.publicSessions()(service.store.sessions.get(id)!),
@@ -144,8 +146,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return [...service.store.sessions.values()].flatMap(session => {
         const projects = projectsFor(profile, session);
         if (!projects.length) return [];
-        const { name, auto } = calledBy(session), model = session.requested?.model;
-        return [{ id: session.id, projects, ...(name && { name }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
+        const { name, auto } = calledBy(session), model = session.requested?.model, called = session.handedTo ? `${name ?? auto}（已交接）` : name;
+        return [{ id: session.id, projects, ...(called && { name: called }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
           harness: session.harness, ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
           last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
       });

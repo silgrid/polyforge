@@ -37,6 +37,8 @@ export function outbox(state: string, profile: string) {
     sent: (id: string, conversation: string) => put({ sent: id, conversation }),
     failed: (id: string, reason: string) => put({ failed: id, reason }),
     get: (id: string): Readonly<Kept> | undefined => rows().get(id),
+    last: (conversation: string, own: (box: LocalAddress) => boolean) => [...rows().values()]
+      .findLast(({ letter, state }) => state.state === 'sent' && state.conversation === conversation && own(letter.box))?.letter,
     answered: (letter: { id: string; from: string }, by: string, since: string) => [...rows().values()].some(({ letter: { from, to, replyTo, at }, state }) =>
       state.state !== 'failed' && (replyTo === letter.id || (from === by && to === letter.from && at >= since))),
     pending: () => [...rows().values()].filter(row => row.state.state === 'pending').map(row => row.letter),

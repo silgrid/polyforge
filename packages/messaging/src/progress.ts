@@ -12,7 +12,7 @@ type Work = { letter: string; since: string; tools: number; commands: Map<string
 type SessionState = { state: 'busy' | 'awaiting' | 'idle'; since: string };
 export type ProgressPorts = {
   state: string;
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'letter' | 'lettersIn' | 'pending' | 'round' | 'tell' | 'ticketOf'>;
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'letter' | 'now' | 'pending' | 'reached' | 'round' | 'tell' | 'ticketOf'>;
   office(): Pick<PostOffice, 'answered' | 'stopped'>;
   session(id: string): SessionNow | undefined;
   isPublic(id: string): boolean;
@@ -43,7 +43,7 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     if (letter.aihub) return office().answered(letter, id, since);
     const { lastId, state } = mailbox().round(letter.id)!.round;
     return lastId !== letter.id || state === 'done' ||
-      mailbox().lettersIn(letter.from as LocalAddress).some(({ from, source, at }) => from === boxOf(id) && source !== 'system' && at >= since);
+      mailbox().reached(letter.from as LocalAddress).some(({ from, source, at }) => from === boxOf(id) && source !== 'system' && at >= since);
   }
   const leavesHost = (id: string, letter: Message) => letter.sender?.own === true || isPublic(id);
 
@@ -51,7 +51,8 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     const work = works.get(id);
     if (!work) return;
     const letter = mailbox().letter(work.letter, boxOf(id))!;
-    const replaced = [turned?.to, ...mailbox().pending([boxOf(id)]).map(({ message }) => message)].some(next => next?.from === letter.from && asks(next));
+    const writer = ({ from }: Message) => mailbox().now(from as LocalAddress);
+    const replaced = [turned?.to, ...mailbox().pending([boxOf(id)]).map(({ message }) => message)].some(next => next && writer(next) === writer(letter) && asks(next));
     if (!replaced && !mailbox().ticketOf(boxOf(id)) && !settled(letter, id, work.since)) {
       const last = lastSaid(id, work);
       const text = [`你写的信「${cut(letter.text.trim().split('\n', 1)[0]!, 40)}」对方没有回：${work.why ?? (turned ? '它转去做别的事了，没有写回信。' : '它做完了这一轮，没有写回信。')}`,
