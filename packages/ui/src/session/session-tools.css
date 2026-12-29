@@ -132,14 +132,25 @@
 .session-running {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: 4px;
-  margin: 0;
-  padding: 0;
+  gap: 4px 9px;
+  margin: 0 -3px;
+  padding: 0 3px;
+  overflow-x: clip;
   list-style: none;
 }
 
 .session-running > li {
+  position: relative;
   min-width: 0;
+}
+
+/* The line of a row's first task falls in the clipped edge; the 3px keep a focus ring whole. */
+.session-running > li::before {
+  position: absolute;
+  inset-block: 5px;
+  inset-inline-start: -5px;
+  border-inline-start: var(--hair) solid var(--line);
+  content: '';
 }
 
 .session-view .session-running button {
