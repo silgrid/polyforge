@@ -103,9 +103,15 @@ is fine; the chat path is the main road.
 
 - **Install it** with 「初始化 Codex」 in Settings › Harness › Codex, as Claude Code; it takes about
   417 MB, and 0.180.0 is the oldest version that works.
-- **Sign in** with 「开始登录」 on the same page. For a ChatGPT account open the link and enter the device
-  code, after turning device code sign-in on in ChatGPT's security settings; or fill in an API key, billed by
-  use. A sign-in made in a terminal counts too. There is one account and no gateway.
+- **Sign in** with 「开始登录」 on the same page, in one of three ways:
+  - 「打开链接」, for a personal or a company account: open the link and sign in. The browser then stops at a page
+    it cannot open, as it should; copy that page's whole address, paste it into the card and press 「提交」. In a
+    browser on the host's own machine the card turns to 「已登录」 by itself.
+  - 「设备码」: open the page and enter the code. A company account needs its administrator to turn this on; use
+    「打开链接」 when the page sends you to them.
+  - 「API key」: a key from platform.openai.com, billed by use.
+
+  A sign-in made in a terminal counts too. There is one account and no gateway.
 - **Sessions and ticket butlers use your own `~/.codex`**: its configuration, MCP servers and `AGENTS.md`
   apply. Steps and one-shot tasks share only the sign-in.
 - **Commands you allowed in `~/.codex/rules` run without a card**, whatever the session's permission says;

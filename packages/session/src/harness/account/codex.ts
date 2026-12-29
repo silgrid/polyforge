@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { firstAccount } from '@polyforge/contract';
-import type { AccountEntry } from '@polyforge/contract';
+import { firstAccount, harnessFacts } from '@polyforge/contract';
+import type { AccountEntry, SignInWay } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { codexCall, CodexError, type CodexRpc } from '../../codex-rpc.ts';
 import { codexQuota } from '../quota/codex.ts';
@@ -8,6 +8,7 @@ import { savedAccounts, saveAccounts } from './saved.ts';
 import { notFound, unavailable, type AccountProvider, type SignInReport, type SignInRun } from './sign-in.ts';
 
 const name = 'Codex';
+const { ways } = harnessFacts.codex.account || {};
 const readMs = 10_000;
 /** Codex gives a revoked login 10 seconds with OpenAI. */
 const signOutMs = 15_000;
@@ -42,53 +43,70 @@ export function codexProvider(select: () => string | undefined, state: string): 
   };
   const changed = () => saveAccounts(state, 'codex', { ...savedAccounts(state, 'codex'), picked: randomUUID() });
 
-  function signIn(report: SignInReport): SignInRun {
+  function signIn(report: SignInReport, _account: string, way?: SignInWay): SignInRun {
     const binary = installed();
-    const stop = new AbortController(), keyed = new AbortController();
-    let apiKey: string | undefined;
-    const approved = Promise.withResolvers<void>();
-    report.prompt({ input: true, message: '正在取设备码，稍等一下；也可以直接填 API key，点「提交」。' });
+    const stop = new AbortController();
+    const key = Promise.withResolvers<string>(), approved = Promise.withResolvers<void>();
+    for (const { promise } of [key, approved]) promise.catch(() => {});
+    let callback = '', state: string | null, advice = '';
 
+    const call = (run: (rpc: CodexRpc) => Promise<unknown>) => codexCall(binary, run, { signal: stop.signal, timeoutMs: signInMs,
+      onNotify(method, { success, error }) {
+        if (method !== 'account/login/completed') return;
+        if (success) approved.resolve();
+        else approved.reject(new CodexError(0, String(error)));
+      } });
+    async function withLink(rpc: CodexRpc) {
+      const { authUrl } = await rpc.call<{ authUrl: string }>('account/login/start', { type: 'chatgpt' });
+      const { searchParams } = new URL(authUrl);
+      callback = searchParams.get('redirect_uri')!;
+      state = searchParams.get('state');
+      report.prompt({ link: authUrl, input: true, message: '点链接登录。登录后网页会打不开，这是正常的：复制它的整条网址，贴到下面。' });
+      await approved.promise;
+    }
     async function withCode(rpc: CodexRpc) {
+      advice = '可以改选「打开链接」。';
       const { verificationUrl, userCode } = await rpc.call<DeviceCode>('account/login/start', { type: 'chatgptDeviceCode' });
-      if (apiKey === undefined) report.prompt({ link: verificationUrl, code: userCode, input: true, message: '打开链接，输入设备码；或者填 API key，点「提交」。' });
+      advice = '';
+      report.prompt({ link: verificationUrl, code: userCode, message: '打开下面的网页，输入设备码。\n网页要你联系管理员的话，改选「打开链接」。' });
+      await approved.promise;
     }
-    async function run() {
-      try {
-        await codexCall(binary, async rpc => {
-          await withCode(rpc).catch(error => {
-            if (apiKey === undefined) report.prompt({ input: true, message: `拿不到设备码：${words(error)}。可以先在 ChatGPT 的安全设置里打开设备码登录，或在下面填 API key。` });
-          });
-          await approved.promise;
-        }, { signal: AbortSignal.any([stop.signal, keyed.signal]), timeoutMs: signInMs, onNotify(method, { success, error }) {
-          if (method !== 'account/login/completed') return;
-          if (success) approved.resolve();
-          else approved.reject(new CodexError(0, String(error)));
-        } });
-      } catch (error) { if (apiKey === undefined) throw error; }
-      // Codex takes one account request at a time: in the same process the key would wait for OpenAI's device code.
-      if (apiKey !== undefined) {
-        await codexCall(binary, rpc => rpc.call('account/login/start', { type: 'apiKey', apiKey }), { signal: stop.signal, timeoutMs: signInMs });
-      }
+    async function withKey() {
+      report.prompt({ input: true, message: '' });
+      const apiKey = await key.promise;
+      await call(rpc => rpc.call('account/login/start', { type: 'apiKey', apiKey }));
+    }
+    (way === 'key' ? withKey() : call(way === 'code' ? withCode : withLink)).then(() => {
       changed();
-    }
-    run().then(() => report.ended(true), error => {
-      if (error instanceof CodexError) report.fail(`${name} 登录失败：${words(error)}。`);
+      report.ended(true);
+    }).catch(error => {
+      if (error instanceof CodexError) report.fail(`${name} 登录失败：${words(error)}。${advice}`);
       report.ended(false);
     });
     return {
       input(text) {
         if (!text) return false;
-        apiKey = text;
-        keyed.abort();
+        if (way === 'key') key.resolve(text);
+        else {
+          const query = /\?[^#]*/.exec(text)?.[0] ?? '', given = new URLSearchParams(query);
+          if (given.get('state') !== state || !given.has('code') && !given.has('error')) {
+            throw failure(400, '这不是这次登录的网址。请复制登录后停住的那一页的整条网址，再贴一次。');
+          }
+          // Codex reports the login done only once its last page, where this redirects, has been read.
+          fetch(new URL(query, callback), { signal: stop.signal }).then(({ body }) => body?.cancel()).catch(() => {});
+        }
         return true;
       },
-      stop: () => stop.abort(),
+      stop() {
+        stop.abort();
+        key.reject(stop.signal.reason);
+      },
     };
   }
 
   return {
     name,
+    ways,
     async read(signal) {
       const binary = select();
       if (!binary) return unavailable(name);

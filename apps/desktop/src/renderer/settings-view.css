@@ -195,6 +195,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings-account-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-account-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
+.pf-settings-terminal a { font-family: var(--font); }
+.pf-settings .pf-sign-in-ways { padding: 8px 0 2px; }
+.pf-sign-in-ways .pf-inline-control { justify-content: start; }
 .pf-settings-account-code { font-weight: var(--pf-ui-bold); letter-spacing: .08em; user-select: all; }
 .pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
@@ -296,6 +299,9 @@ html:has(> body > #root > .app-shell > .pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; flex-wrap: nowrap; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 auto; justify-content: center; min-height: var(--phone-button); padding-inline: 10px; font-size: inherit; }
+.pf-settings[data-phone] .pf-sign-in-ways .pf-inline-segments { width: 100%; }
+.pf-settings[data-phone] .pf-sign-in-ways .pf-inline-segments label { flex: 1; }
+.pf-settings[data-phone] .pf-settings-account-form input { flex-basis: 100%; }
 /* An iPhone zooms into a field under 16px. */
 .pf-settings[data-phone] .desktop-button { min-height: var(--phone-button); }
 .pf-settings[data-phone] :is(.pf-settings-harness-download, .pf-set-form-keys, .pf-settings-account-form) .desktop-button { min-height: var(--phone-field); }

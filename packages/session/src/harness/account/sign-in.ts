@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { firstAccount, gatewayAccount } from '@polyforge/contract';
-import type { AccountAbility, AccountEntry, AccountGateway, HarnessAccounts, SignInStatus } from '@polyforge/contract';
+import type { AccountAbility, AccountEntry, AccountGateway, HarnessAccounts, SignInStatus, SignInWay } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import type { Data } from '../../errors.ts';
 import type { QuotaSource } from '../quota/index.ts';
@@ -11,7 +11,7 @@ const maxInputBytes = 2048;
 const maxInputs = 4;
 const maxNameLength = 60;
 const retentionMs = 60_000;
-const actionFields = new Map<unknown, readonly string[]>([['start', ['account']], ['sign-out', ['account']], ['cancel', ['id']],
+const actionFields = new Map<unknown, readonly string[]>([['start', ['account', 'way']], ['sign-out', ['account']], ['cancel', ['id']],
   ['input', ['id', 'input']], ['add', ['name']], ['rename', ['account', 'name']], ['enable', ['account']], ['remove', ['account']]]);
 export const defaultSignInTimeoutMs = 10 * 60_000;
 
@@ -35,8 +35,9 @@ export type SeveralAccounts = {
 
 export type AccountProvider = {
   name: string;
+  ways?: readonly SignInWay[];
   read(signal: AbortSignal, ids: string[]): Promise<AccountEntry[]>;
-  signIn(report: SignInReport, account: string): SignInRun;
+  signIn(report: SignInReport, account: string, way?: SignInWay): SignInRun;
   signOut?(signal: AbortSignal, account: string): Promise<void>;
   several?: SeveralAccounts;
   quota?: QuotaSource;
@@ -58,8 +59,8 @@ type Attempt = SignInStatus & {
   inputs: number;
 };
 
-const status = ({ id, state, message, link, code, input }: Attempt): SignInStatus =>
-  ({ id, state, message, ...(link && { link }), ...(code && { code }), ...(input && { input }) });
+const status = ({ id, way, state, message, link, code, input }: Attempt): SignInStatus =>
+  ({ id, ...(way && { way }), state, message, ...(link && { link }), ...(code && { code }), ...(input && { input }) });
 
 function listed(accounts: AccountEntry[], { names, picked }: SavedAccounts,
   unpicked: Awaited<ReturnType<NonNullable<SeveralAccounts['unpicked']>>> | undefined): HarnessAccounts {
@@ -129,7 +130,7 @@ export class HarnessAccountService {
     if (Object.keys(body).some(key => key !== 'action' && !fields.includes(key)) || 'account' in body && !this.provider.several) {
       throw failure(400, `${name} 登录请求包含不支持的字段。`);
     }
-    if (action === 'start') return this.start(owner, this.known(body.account));
+    if (action === 'start') return this.start(owner, this.known(body.account), this.way(body.way));
     if (action === 'sign-out') return this.signOut(this.known(body.account));
     if (this.provider.several && (action === 'add' || action === 'rename' || action === 'enable' || action === 'remove')) {
       return this.change(this.provider.several, action, body);
@@ -165,6 +166,13 @@ export class HarnessAccountService {
     return account;
   }
 
+  private way(asked: unknown): SignInWay | undefined {
+    const { name, ways } = this.provider;
+    const way = asked === undefined ? ways?.[0] : ways?.find(way => way === asked);
+    if (asked !== undefined && !way) throw failure(400, `${name} 不支持这种登录方式。`);
+    return way;
+  }
+
   private async change(several: SeveralAccounts, action: 'add' | Exclude<AccountAbility, 'sign-out'>, body: Data): Promise<HarnessAccounts> {
     const { account, name } = body;
     let id = action === 'enable' && account === gatewayAccount ? gatewayAccount : this.known(account);
@@ -193,7 +201,7 @@ export class HarnessAccountService {
       : id === gatewayAccount ? '还没有可用的网关，请先保存它的地址和密钥。' : '此账号还没有登录。');
   }
 
-  private start(owner: string, account: string): SignInStatus {
+  private start(owner: string, account: string, way?: SignInWay): SignInStatus {
     const { name } = this.provider;
     if (this.signingOut) throw failure(409, `${name} 正在退出登录，暂时不能开始登录。`);
     const current = this.attempt;
@@ -204,7 +212,7 @@ export class HarnessAccountService {
     if (current) this.forget(current);
     const { promise: closed, resolve } = Promise.withResolvers<void>();
     const attempt: Attempt = {
-      id: randomUUID(), account, owner, state: 'running', message: `正在启动 ${name} 登录…`, deadline: Date.now() + this.timeoutMs,
+      id: randomUUID(), account, way, owner, state: 'running', message: `正在启动 ${name} 登录…`, deadline: Date.now() + this.timeoutMs,
       timer: setInterval(() => this.revokeInactive(), Math.max(10, Math.min(1000, this.timeoutMs))).unref(),
       over: false, closed, inputs: 0,
     };
@@ -226,7 +234,7 @@ export class HarnessAccountService {
           } else this.forget(attempt);
           resolve();
         },
-      }, account);
+      }, account, way);
     } catch (error) {
       clearInterval(attempt.timer);
       throw error;

@@ -2,18 +2,24 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { errorText, firstAccount, gatewayAccount, harnessFacts } from '@polyforge/contract';
-import type { AccountAction, AccountEntry, Harness, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
+import type { AccountAction, AccountEntry, Harness, HarnessAccounts, SignInAction, SignInStatus, SignInWay } from '@polyforge/contract';
 import { readAccounts, readSignIn, updateSignIn } from './account-client.ts';
 import { QuotaAge, QuotaIntervalRow, QuotaMeters, useHarnessQuota } from './HarnessQuota.tsx';
-import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, RailMenu, RowForm, SettingBlock, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
+import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, InlineRadio, RailMenu, RowForm, SettingBlock, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { RailMenuItem } from '@polyforge/ui/kit/components';
 import { usePhone } from '../kit/mobile-shell.ts';
 import type { ConnectionUse } from '../models/connection-types.ts';
-import { connectionLost } from '@polyforge/ui/kit/browser';
+import { connectionLost, HostError, outcomeUnknown } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 const stateLabels = { running: '等待你完成授权', done: '登录流程已结束', failed: '登录未完成', cancelled: '登录已取消' };
 const accountLabels = { 'signed-in': '已登录', 'signed-out': '未登录', unavailable: '不可用', unknown: '状态未知' };
+const wayLabels: Record<SignInWay, string> = { link: '打开链接', code: '设备码', key: 'API key' };
+const pastes = {
+  link: { label: '登录后的网址', about: '以 http://127.0.0.1 开头。如果这里自己变成「已登录」，就不用贴。', hint: '粘贴网址' },
+  key: { label: 'API key', about: '在 platform.openai.com 建的 key，按用量计费', hint: '粘贴 API key' },
+  code: { label: '一次性授权输入', about: '按 CLI 提示完成授权，仅在要求输入时提交。', hint: '粘贴授权码' },
+};
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
 const agySwitched = `${switched}换的时候，会话开着的开发服务器会停掉。`;
@@ -41,7 +47,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode;
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
-  const { signOut, ownerOnly, several, apiKey } = facts || { signOut: false, ownerOnly: false, several: false };
+  const { signOut, ownerOnly, several, ways } = facts || { signOut: false, ownerOnly: false, several: false };
   const agy = harness === 'antigravity';
   const enabled = connected && !(ownerOnly && device);
   const [listed, setListed] = useState<HarnessAccounts>();
@@ -52,7 +58,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const [renaming, setRenaming] = useState('');
   const [switchedTo, setSwitchedTo] = useState('');
   const [pending, setPending] = useState(false);
+  const [starting, setStarting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [way, setWay] = useState(ways?.[0]);
   const [accountError, setAccountError] = useState('');
   const [pollError, setPollError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -71,8 +79,11 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   function accept(status: SignInStatus) {
     sessionRef.current = status;
     setSession(status);
+    if (status.way) setWay(status.way);
     if (status.state === 'done') quota.forget();
-    if (status.state !== 'running') refresh(current => current + 1);
+    if (status.state === 'running') return;
+    if (ways) setFailed({ on: '', message: '' });
+    refresh(current => current + 1);
   }
 
   useEffect(() => {
@@ -116,14 +127,21 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       if (signal.aborted || busy.current) return;
       setPollError(false);
       accept(status);
-    } catch {
-      if (!signal.aborted && !busy.current) setPollError(true);
+    } catch (error) {
+      if (signal.aborted || busy.current) return;
+      const gone = error instanceof HostError && error.status === 404;
+      setPollError(!gone);
+      if (!gone) return;
+      sessionRef.current = undefined;
+      setSession(undefined);
+      refresh(current => current + 1);
     }
   }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
 
   async function send(action: SignInAction | AccountAction) {
     busy.current = true;
     setPending(true);
+    setStarting(action.action === 'start');
     setFailed({ on: '', message: '' });
     if (action.action !== 'sign-out') setPollError(false);
     if (action.action === 'start') {
@@ -131,9 +149,11 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       setSession(undefined);
       setSubmitted(false);
       setSigning(action.account ?? firstAccount);
+      setWay(action.way);
     }
     if (action.action === 'input') setSubmitted(true);
     try {
+      if (action.action === 'start' && runningId) await updateSignIn(harness, { action: 'cancel', id: runningId });
       const status = await updateSignIn(harness, action);
       if (!alive.current) {
         if ('id' in status && status.state === 'running') void updateSignIn(harness, { action: 'cancel', id: status.id }).catch(() => {});
@@ -156,12 +176,13 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     if (!enabled || busy.current) return;
     try { await send(action); } catch (error) {
       if (!alive.current) return;
+      if (ways && action.action === 'input' && !outcomeUnknown(error)) setSubmitted(false);
       setFailed({ on, message: action.action === 'input' && error instanceof TypeError ? '无法确认输入是否送达，请刷新。' : errorText(error) });
       refresh(current => current + 1);
     }
   }
   const of = (id: string) => id === firstAccount ? {} : { account: id };
-  const signInTo = (id: string) => command({ action: 'start', ...of(id) }, id);
+  const signInTo = (id: string, next = way) => command({ action: 'start', ...of(id), ...(next && { way: next }) }, id);
   const warnedKey = agy ? agyWarned : gatewayWarned;
   const enable = (id: string) => (agy || id === gatewayAccount) && !warned(warnedKey) ? warning.ask(id)
     : void command({ action: 'enable', account: id }, id);
@@ -184,8 +205,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const rows = accounts.length ? accounts : [unread];
   const many = rows.length > 1 || gateway !== undefined;
   const locked = pending || Boolean(runningId);
+  const signingIn = Boolean(runningId) || pending && starting;
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
-    runningId && !session?.link && !session?.input ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
+    runningId && !session?.link && !session?.input ? '正在等待官方授权链接…' : session && !(ways && (session.state === 'failed' || runningId && way === 'key')) ? stateLabels[session.state] : '';
   const refreshQuota = quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"
     busy={quota.pending} onClick={() => void quota.refresh()} />;
   const quotaError = quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>;
@@ -211,7 +233,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     const without = quota.quota !== undefined && (!quota.quota.supported || figures?.status === 'unavailable');
     const bare = keyed && !figures?.meters.some(({ type }) => type === 'balance');
     const compact = enabled && signedIn && !bare;
-    const small = (many ? compact && without : !compact || without) ? about : apiKey && account.detail;
+    const small = (many ? compact && without : !compact || without) ? about : ways && account.detail;
     const own = signing === id;
     const running = own && runningId;
     const items: RailMenuItem[] = [
@@ -240,7 +262,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
               onClick={() => void command({ action: 'sign-out' }, id)}>退出登录</Button>}
           </>}
           {many && can.includes('enable') && enableButton(id)}
-          {!(many && signedIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
+          {!(many && signedIn) && !(ways && signingIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
             disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login', 'data-tap': 'side' })}
             onClick={() => void signInTo(id)}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>}
           {many && <RailMenu button icon={MoreIcon} label={`${title} 更多操作`} items={items} />}
@@ -255,30 +277,35 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       {compact && !many && interval()}
       {!enabled && <Empty>{ownerOnly ? `请在主机电脑上操作 ${name} 登录` : `当前入口暂未接入 ${name} 登录`}</Empty>}
       {account.reason && <Empty>{account.reason}</Empty>}
+      {ways && own && (signingIn || session?.state === 'failed') && <InlineRadio label="登录方式" layout="bare" className="pf-sign-in-ways" value={way}
+        options={ways.map(value => ({ value, label: wayLabels[value] }))} disabled={!usable || pending}
+        onChange={next => { void signInTo(id, next as SignInWay); return false; }} />}
       {own && progress && <p className="pf-settings-muted" role="status">{progress}</p>}
       {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
-      {said(id, inUse)}
+      {!ways && said(id, inUse)}
       {own && pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
       {own && session?.message && (!submitted || session.state === 'failed') && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} 登录步骤`}>
         {session.message}
-        {session.link && <>{'\n'}<a href={session.link} target="_blank" rel="noreferrer noopener">{session.link}</a></>}
+        {session.link && <>{'\n'}<a href={session.link} target="_blank" rel="noreferrer noopener">{ways ? session.link.split('?')[0] : session.link}</a></>}
         {session.code && <>{'\n设备码：'}<output className="pf-settings-account-code" aria-label="设备码">{session.code}</output></>}
       </pre>}
       {running && signInForm(running)}
+      {ways && said(id, inUse)}
     </section>;
   }
 
   function signInForm(id: string) {
     const canInput = !submitted && Boolean(session?.input);
+    const { label, about, hint } = pastes[way ?? 'code'];
     return <form className="pf-settings-account-form" onSubmit={submit}>
       {canInput && <>
-        <label htmlFor={inputId}>{apiKey ? 'API key' : '一次性授权输入'}</label>
-        <p className="pf-settings-muted">{apiKey ? '在 platform.openai.com 建的 key，按用量计费' : '按 CLI 提示完成授权，仅在要求输入时提交。'}</p>
+        <label htmlFor={inputId}>{label}</label>
+        <p className="pf-settings-muted">{about}</p>
       </>}
       <div className="pf-settings-actions">
         {canInput && <>
-          <input id={inputId} ref={input} type="password" autoComplete="off" spellCheck={false} autoCapitalize="none"
-            placeholder={apiKey ? '粘贴 API key' : '粘贴授权码'} maxLength={2048} required disabled={pending} />
+          <input id={inputId} ref={input} type={way === 'link' ? 'text' : 'password'} autoComplete="off" spellCheck={false} autoCapitalize="none"
+            placeholder={hint} maxLength={2048} required disabled={pending} />
           <Button type="submit" kind="primary" disabled={pending}>提交</Button>
         </>}
         <Button disabled={pending} onClick={() => {

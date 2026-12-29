@@ -605,9 +605,10 @@ initializes or updates it through the shared progress/cancel path; a paired devi
 The harness accounts (`packages/session/src/harness/account/`) are served by
 `GET /api/settings/accounts/{harness}` (`{accounts: [{id, state, credential?, detail?, organization?, reason?, name?,
 inUse?, can?}], gateway?}`, first the harness's own account, `default`), `GET /api/settings/accounts/{harness}/sign-in?id=`
-(`{id, state, message, link?, code?, input?}`) and `POST /api/settings/accounts/{harness}/sign-in`
+(`{id, way?, state, message, link?, code?, input?}`) and `POST /api/settings/accounts/{harness}/sign-in`
 (`{action: 'start' | 'input' | 'cancel' | 'sign-out'}`, at most 4 KiB, the first and the last with an
-`account` where there are several), and drawn by the account block
+`account` where there are several, a `start` with a `way` — `link`, `code` or `key` — where `harnessFacts` lists `ways`:
+the first when none is named, 400 for another; a `start` while the same user's sign-in runs answers that one, in its way), and drawn by the account block
 of 设置 › Harness. The host login and a paired device reach them, a step never does. What each harness
 can do is `account` in `harnessFacts`: one without an account (Pi) or an unknown one is 404, a
 `sign-out` where there is none 400, and a paired device gets 403 on every one of them for an account
@@ -624,8 +625,11 @@ every POST make the sessions read their model catalogs again. Claude Code runs `
 exit status of `agy login --status` (0 signed in, 1 signed out), and runs `agy login --no-browser` and
 `agy logout`, each on the login of one account; the CLIs write their own files under the shared HOME.
 Codex answers `account/read`, `account/login/start` and `account/logout` of a `codex app-server` started for that
-one call. Its sign-in shows the field for an API key at once and the link with the device code when OpenAI gave one;
-either ends it. The key goes to Codex's stdin alone. A finished sign-in or sign-out writes a
+one call. Its sign-in goes one of three ways, and the page cancels one before it starts another. `link`: Codex waits for the
+browser on a port of its own on `127.0.0.1`; a browser elsewhere stops there, and the user pastes the address it stopped at.
+An address without this sign-in's `state`, or without a `code` or an `error`, is 400 and the sign-in goes on; of any other the
+host sends the query alone to the callback Codex gave, and follows it to Codex's last page, which ends the login. `code`: the link
+with the device code. `key`: Codex starts only when the key is there, and gets it on stdin alone. A finished sign-in or sign-out writes a
 new `picked` mark for Codex into `<state>/harness-accounts.json`, so an open session's next prompt starts a new
 process on the new login (「已改用「新的登录」」); there is one account and no other to pick.
 

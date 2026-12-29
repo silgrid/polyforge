@@ -1,4 +1,5 @@
 import { trimSpace } from './whitespace.ts';
+import type { SignInWay } from './harness-account.ts';
 import type { HarnessPicks, ModelRef } from './harness-options.ts';
 
 export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
@@ -18,7 +19,7 @@ export type HarnessFacts = {
   readonly effortFlag: string | null;
   readonly uses: Readonly<Record<HarnessUse, boolean>>;
   readonly install: 'npm' | 'agy' | 'external';
-  readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean; readonly several: boolean; readonly apiKey?: boolean };
+  readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean; readonly several: boolean; readonly ways?: readonly SignInWay[] };
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
   readonly features: {
     readonly fork: boolean;
@@ -49,7 +50,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   },
   codex: {
     displayName: 'Codex', pickerName: 'Codex', command: 'codex', efforts: codexEfforts, effortFlag: null, uses: allUses,
-    install: 'npm', account: { signOut: true, ownerOnly: false, several: false, apiKey: true }, model: { requiresProvider: false, effortTiming: 'catalog' },
+    install: 'npm', account: { signOut: true, ownerOnly: false, several: false, ways: ['link', 'code', 'key'] }, model: { requiresProvider: false, effortTiming: 'catalog' },
     features: { fork: true, resume: true, backgroundTasks: true, subagents: false, usage: true },
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;
