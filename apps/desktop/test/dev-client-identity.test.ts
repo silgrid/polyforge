@@ -1,8 +1,11 @@
 // carries: apps/desktop/scripts/client-identity.mjs, apps/desktop/scripts/package-mac.mjs,
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEV_APP_ID, DEV_PRODUCT_NAME, identityArgs, identityFor, isDevClient, validateAppRelease } from '../scripts/client-identity.mjs';
+import { DEV_APP_ID, DEV_PRODUCT_NAME, identityArgs, identityFor, isDevClient, validateAppRelease, windowsIdentity } from '../scripts/client-identity.mjs';
+import { importOffer } from '../src/main/import-polyforge.ts';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -40,9 +43,27 @@ test('dev-build.sh client hands the dev identity to every packaging path and kee
   }
   const windows = readFileSync(new URL('../scripts/package-windows.mjs', import.meta.url), 'utf8');
   assert.match(windows, /isDevClient\(process\.env\)/);
-  assert.match(windows, /identity = identityFor\(dev, build\)/);
+  assert.match(windows, /identity = windowsIdentity\(dev, \{ name, build \}\)/);
 });
 
+test('neither Windows app is installed in a directory whose path begins with the other one\'s', () => {
+  const names = [false, true].map(dev => windowsIdentity(dev, pkg).extraMetadata.name);
+  assert.equal(names[0].startsWith(names[1]) || names[1].startsWith(names[0]), false, names.join(' '));
+});
+
+test('on Windows the development app offers to import what the released app has saved', async t => {
+  const appData = mkdtempSync(join(tmpdir(), 'pf-windows-identity-'));
+  t.after(() => rmSync(appData, { recursive: true, force: true }));
+  // Electron names userData after productName, or after name without one.
+  const userData = (dev: boolean) => {
+    const { name, productName } = windowsIdentity(dev, pkg).extraMetadata;
+    return join(appData, productName ?? name);
+  };
+  mkdirSync(userData(false));
+  writeFileSync(join(userData(false), 'remote-workstations.json'), '{"schema":1,"workstations":[{}]}');
+  assert.deepEqual(await importOffer({ appData, userData: userData(true), appName: DEV_PRODUCT_NAME }),
+    { available: true, source: userData(false), hosts: 1 });
+});
 
 test('packaging validates channel and development app releases, rejecting other shapes', () => {
   assert.equal(validateAppRelease(undefined, false), undefined);

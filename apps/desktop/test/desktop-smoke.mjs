@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/**, apps/desktop/src/preload/**, apps/desktop/src/launcher/**, apps/desktop/src/shared/client-app-bridge.ts, apps/desktop/src/shared/window-chrome.ts, apps/desktop/src/shared/workstation-install.ts, packages/ui/src/kit/page-bridge.ts, apps/desktop/src/shared/workstation-copy.ts, apps/desktop/electron.vite.config.ts, apps/desktop/package.json, apps/desktop/scripts/package-linux.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { _electron as playwrightElectron, expect } from '@playwright/test';
+import { addFromLauncher, fakeHost, html, openManualForm, quit } from './fake-host.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
 import { bridgeCalls, pageCalls } from './host-page-calls.ts';
 import ssh2 from 'ssh2';
@@ -77,96 +78,11 @@ async function serve(listener, { tls = true, certificate = tlsCert, key: private
   await once(server, 'listening');
   return { server, origin: `${tls ? 'https' : 'http'}://127.0.0.1:${server.address().port}` };
 }
-function html(res, body) {
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>远端页面</title></head><body>${body}</body></html>`);
-}
-function json(res, status, value, headers = {}) {
-  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
-  res.end(JSON.stringify(value));
-}
-function sameOrigin(req, origin) {
-  const origins = req.headersDistinct.origin;
-  if (origins && (origins.length !== 1 || origins[0] !== origin)) return false;
-  const site = req.headers['sec-fetch-site'];
-  if (site === undefined) return true;
-  const read = req.method === 'GET' || req.method === 'HEAD';
-  return read ? site === 'same-origin' || site === 'none' : site === 'same-origin' && !!origins;
-}
-
-async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', body, port, certificate, key } = {}) {
-  const host = { label, key: hostKey, tokens: new Set(), posts: [], pages: [], failures: 0, resetAt: 0, version: 1 };
-  const listener = async (req, res) => {
-    if (req.headers.host !== host.authority) return json(res, 403, { error: '请求的 Host 地址不属于此主机。' });
-    const url = new URL(req.url, host.origin);
-    const token = /(?:^|;\s*)pi_web_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
-    const authenticated = !!token && host.tokens.has(token);
-    if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
-      await host.hold;
-      host.pages.push({ url: req.url, authenticated });
-      if (body) return body(req, res, { authenticated, host });
-      return html(res, `<h1>${label} v${host.version}</h1><p>${authenticated ? '已登录' : '未登录'}</p>`);
-    }
-    if (!url.pathname.startsWith('/api/')) return json(res, 404, { error: 'Not found.' });
-    if (!sameOrigin(req, host.origin)) return json(res, 403, { error: '请求来源不被允许。' });
-    if (url.pathname === '/api/version') return json(res, 200, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
-    if (url.pathname === '/api/whoami') return authenticated ? json(res, 200, { ok: true }) : json(res, 401, { error: '需要登录。' });
-    if (url.pathname !== '/api/web-auth') return json(res, 404, { error: 'Not found.' });
-    if (req.method === 'GET') return json(res, 200, { enabled: true, authenticated });
-    if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed.' });
-    host.posts.push({ origin: req.headers.origin, site: req.headers['sec-fetch-site'], cookie: !!token });
-    const now = Date.now();
-    if (now >= host.resetAt) {
-      host.failures = 0;
-      host.resetAt = now + 60_000;
-    }
-    if (host.failures >= 8) return json(res, 429, { error: 'Too many login attempts.' }, { 'Retry-After': String(Math.ceil((host.resetAt - now) / 1000)) });
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const { password } = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-    if (password !== host.key) {
-      host.failures++;
-      return json(res, 401, { error: 'Incorrect workstation password.' });
-    }
-    if (token) host.tokens.delete(token);
-    const next = randomBytes(32).toString('base64url');
-    host.tokens.add(next);
-    json(res, 200, { ok: true }, { 'Set-Cookie': `pi_web_session=${next}; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200${tls ? '; Secure' : ''}` });
-  };
-  const { server, origin } = await serve((req, res) => { void listener(req, res).catch(() => res.destroy()); },
-    { tls, port, ...(certificate && { certificate }), ...(key && { key }) });
-  host.server = server;
-  host.origin = origin;
-  host.port = server.address().port;
-  host.authority = `${hostName}:${host.port}`;
-  return host;
-}
 
 const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstation', 'forceQuit', 'importOffer', 'importRun', 'importSkip', 'localAction', 'manageWorkstation',
   'nativeSetup', 'onLocalOp', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations', 'openWorkstation', 'refreshWorkstations', 'removeWorkstation', 'testWorkstation',
   'workstations'];
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
-async function openManualForm(launcher) {
-  const dialog = launcher.getByRole('dialog', { name: '添加远程主机' });
-  if (!await dialog.count()) await launcher.getByRole('button', { name: '添加远程主机', exact: true }).click();
-  await dialog.getByRole('tab', { name: '连接已有主机' }).click();
-  await expect(dialog).toBeVisible();
-  return dialog;
-}
-async function addFromLauncher(launcher, name, origin, hostKey) {
-  const dialog = await openManualForm(launcher);
-  await dialog.getByLabel('主机名称', { exact: true }).fill(name);
-  await dialog.getByLabel('主机地址', { exact: true }).fill(origin);
-  await dialog.getByLabel('主机密钥', { exact: true }).fill(hostKey);
-  await dialog.getByRole('button', { name: '添加并打开' }).click();
-  return dialog;
-}
-async function quit(app) {
-  const exited = once(app.process(), 'exit');
-  await app.evaluate(({ app: mainApp }) => { setTimeout(() => mainApp.quit(), 10); });
-  const [code, signal] = await Promise.race([exited, delay(5000, [-1, 'timeout'], { ref: false })]);
-  assert.deepEqual([code, signal], [0, null]);
-}
 async function menu(app, id) {
   await app.evaluate(({ Menu }, itemId) => Menu.getApplicationMenu().getMenuItemById(itemId).click(), id);
 }
@@ -243,7 +159,7 @@ try {
   closedServer.close();
   await once(closedServer, 'close');
   let unavailable = false;
-  const office = await fakeHost('办公室', 'office key ✓', { body: (req, res, { authenticated, host }) => {
+  const office = await fakeHost(serve, '办公室', 'office key ✓', { body: (req, res, { authenticated, host }) => {
     if (unavailable) return res.writeHead(503).end();
     if (req.url === '/app/redirect') return res.writeHead(302, { Location: `${other}/app/` }).end();
     if (req.url === '/app/details') return html(res, '<h1>远端详情</h1><a href="/app/">返回</a>');
@@ -254,11 +170,11 @@ try {
       <a href="${other}/app/">跨源导航</a>
       <a href="/app/redirect">跨源重定向</a>`);
   } });
-  const lab = await fakeHost('实验室', 'lab-key');
-  const spare = await fakeHost('临时', 'spare-key');
-  const limited = await fakeHost('限流', 'limit-key');
-  const mismatched = await fakeHost('错位', 'k', { hostName: 'localhost' });
-  const secure = await fakeHost('加密', 'tls-key', { tls: true });
+  const lab = await fakeHost(serve, '实验室', 'lab-key');
+  const spare = await fakeHost(serve, '临时', 'spare-key');
+  const limited = await fakeHost(serve, '限流', 'limit-key');
+  const mismatched = await fakeHost(serve, '错位', 'k', { hostName: 'localhost' });
+  const secure = await fakeHost(serve, '加密', 'tls-key', { tls: true });
   const userData = join(scratch, 'userdata');
   const officeApp = `${office.origin}/app/`;
   const officePort = Number(new URL(office.origin).port) || 443;
@@ -858,8 +774,8 @@ try {
   const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
   const chain = `${await readFile(own('leaf.pem'), 'utf8')}${await readFile(own('int.pem'), 'utf8')}`;
   const ownKey = await readFile(own('leaf.key'));
-  const plain = await fakeHost('直连测试', 'plain-key');
-  const vault = await fakeHost('保险库', 'vault-key', { tls: true, certificate: chain, key: ownKey });
+  const plain = await fakeHost(serve, '直连测试', 'plain-key');
+  const vault = await fakeHost(serve, '保险库', 'vault-key', { tls: true, certificate: chain, key: ownKey });
   const { DESKTOP_SESSION: _session, XDG_CURRENT_DESKTOP: _desktop, ...plainEnv } = launchOptions.env;
   const netData = join(scratch, 'userdata-net');
   app = await electron.launch({

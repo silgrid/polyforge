@@ -1,0 +1,64 @@
+# The one exception to "no test runs on GitHub": what only a real Windows can show. It gets no secret, and no merge waits for it.
+name: pf windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['apps/desktop/**', 'packages/kernel/**', 'package-lock.json', '.github/workflows/pf-windows.yml']
+  pull_request:
+    paths: ['apps/desktop/**', 'packages/kernel/**', 'package-lock.json', '.github/workflows/pf-windows.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pf-windows-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run package:windows -w polyforge-client
+        env:
+          PF_CLIENT_DEV: "1"
+          PF_APP_RELEASE: 0.3.0-dev.20260101.1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: apps/desktop/release/*.exe
+          retention-days: 7
+  check:
+    needs: package
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
+          path: installer
+      - run: node --conditions=source --test apps/desktop/test/windows-files.test.ts
+      - run: node apps/desktop/test/windows-smoke.mjs installer
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evidence
+          path: .cache/evidence
+          include-hidden-files: true
+          retention-days: 7
