@@ -348,7 +348,8 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   exemption must be current and recorded in `.polyforge/audit-exemptions.conf`.
   A failed tool or unavailable advisory source is not a clean audit.
 - **The local gate.** The repository's full verification runs on a gate
-  host the maintainers control, never in GitHub CI: `tools/gate/gate.sh`,
+  host the maintainers control, never in GitHub CI — `pf-windows.yml`, under
+  "CI" below, is the one exception: `tools/gate/gate.sh`,
   run in a clean checkout of the commit, runs the groups of
   `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint,
   architecture lint and the shipped SQL directory freeze among them), Go units and fast checks
@@ -371,15 +372,25 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the
   result.
-- **CI.** Two GitHub workflows, neither of which runs a test.
+- **CI.** Three GitHub workflows; the first two run no test.
   `.github/workflows/pf-ci.yml`'s one job, `gate-verify`, runs on every
   push to `main`, waits for the commit's signed gate result and is red
   unless it verifies with the pinned key (`tools/gate/release-public.pem`),
   is that commit's, holds every group and has every item 0. It does not
   run on pull requests. `.github/workflows/pf-ticket-ref.yml` runs one
   job, `ticket-ref`, on every pull request's opening, title edit, push and
-  reopening (the section below). Neither releases anything:
-  `tools/release/dev-release.sh` is the only release entry.
+  reopening (the section below).
+  `.github/workflows/pf-windows.yml` runs what only a real Windows can show,
+  and no other check may join it (`TestOnlyTheWindowsWorkflowRunsTests`): a
+  Linux job packages the development installer, then a Windows job runs
+  `apps/desktop/test/windows-files.test.ts` (the app's files on a Windows
+  file system) and `apps/desktop/test/windows-smoke.mjs` (install, use,
+  upgrade and uninstall). It runs on a pull request or a push to `main` that
+  changes `apps/desktop`, `packages/kernel`, `package-lock.json` or the
+  workflow, and by hand (`gh workflow run pf-windows.yml --ref main`). It
+  gets no secret and blocks no merge, but a release carries the Windows app
+  only when the commit it ships has a green run. None of the three releases
+  anything: `tools/release/dev-release.sh` is the only release entry.
 - **The default branch's rules.** `main` cannot be deleted or force-pushed,
   takes changes through pull requests only, merges them as merge commits
   (squash and rebase are off), and requires the `ticket-ref` check; the

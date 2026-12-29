@@ -1,6 +1,6 @@
 # 本地门禁（tools/gate）
 
-仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只在推送 `main` 时核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）。
+仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只在推送 `main` 时核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）；唯一的例外是 `.github/workflows/pf-windows.yml`，它只跑只有 Windows 才能跑的检查。
 
 ```
 tools/gate/run.sh [gate.sh 的参数...]              # 完整档（full_command=bash tools/gate/run.sh）
