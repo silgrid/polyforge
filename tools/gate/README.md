@@ -42,7 +42,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
-- **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--release`，带 `--no-reuse`。
+- **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，改过的 spec 文件名里有字母、数字、`_`、`-`、`.`、`/` 以外的字符（Playwright 把它当正则），那次红的有一条不是写在 `*.spec.ts` 里，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--release`，带 `--no-reuse`。命令带 `--forbid-only`：留着 `.only` 的一轮当场红，不会把没跑的当成上一轮的绿结果。
 - G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；退回串行时浏览器测试也用 8 个 worker（`VERIFY_BROWSER_WORKERS`），和并行时一样。
 - **自测看不到 `apps/desktop/test` 和 `apps/station/test`**，所以只改这两个目录时它用以前的绿结果。要读它们的检查放 `tools/release/test/repo-checks.sh`（Q 每次跑）：放进自测，读某个文件会红，先列目录再逐个检查则是空过，不会红。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。

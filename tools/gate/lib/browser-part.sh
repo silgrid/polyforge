@@ -9,7 +9,8 @@ browser_specs() {
   [[ $from != flaky || ${GATE_RELEASE:-0} == 0 ]] || return 1
   while IFS= read -r f; do
     [[ " $(verify_hits "$f") " == *' test-browser '* ]] || continue
-    [[ $f == apps/desktop/test/*.spec.ts && -f $f ]] || return 1
+    # Playwright reads a file argument as a regular expression.
+    [[ $f =~ ^apps/desktop/test/[A-Za-z0-9_./-]+\.spec\.ts$ && -f $f ]] || return 1
     printf '%s\n' "${f#apps/desktop/}"
   done < <(git diff --no-renames --name-only "$a" "$commit")
   [[ $rc == 0 && $from != flaky ]] || node tools/gate/lib/browser-reds.mjs "$log"

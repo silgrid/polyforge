@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { gateDir, gateRepo, keys, tempDir } from './helpers.mjs';
@@ -41,7 +41,7 @@ test('a red gate, one spec changed: only those two run and the signed record is 
   const green = run(join(state, 'two'));
   assert.equal(green.code, 0, green.log);
   const log = join(state, 'two/g8/verify/test-browser.log');
-  assert.match(read(log), /^> playwright test --reporter=line --output=\S+ test\/changed\.spec\.ts test\/red\.spec\.ts$/m);
+  assert.match(read(log), /^> playwright test --forbid-only --reporter=line --output=\S+ test\/changed\.spec\.ts test\/red\.spec\.ts$/m);
   assert.match(read(join(state, 'two/G8.verify.log')), new RegExp(`^test-browser 只跑 2 个文件：.*其余取自 ${first.slice(0, 12)}`, 'm'));
   assert.deepEqual(rows(second).map((f) => f.slice(0, 2)), rows(first).map((f) => f.slice(0, 2)));
   assert.deepEqual(rows(second).find((f) => f[1] === 'G8.test-browser').slice(2), ['0', log, join(records, `${first}.txt`)]);
@@ -69,13 +69,15 @@ function scaffold(t) {
   for (const name of ['red', 'changed', 'other']) put(spec(name), '1');
   for (const file of ['apps/desktop/test/page-fixture.ts', 'apps/desktop/playwright.config.ts', 'packages/ui/src/page.ts']) put(file, '1');
   let last = commit();
-  return ({ rc = 0, from = 'run', log, change = () => put(spec('changed'), last), release = 0, reuse = 1 } = {}) => {
+  return ({ rc = 0, from = 'run', log, change = () => put(spec('changed'), last), release = 0, reuse = 1, older } = {}) => {
     const lines = join(records, 'browser.log');
     rmSync(lines, { force: true });
     if (log !== undefined) writeFileSync(lines, log);
     const record = join(records, 'last.txt');
-    writeFileSync(record, ['lock\tx', `commit\t${last}`, 'recorded\t2026-01-01T00:00:00Z', 'release\tyes', 'group\tG8\tfp\trun',
-      `item\tG8.test-browser\t${rc}\t${lines}\t${from}`, ''].join('\n'));
+    const write = (file, year, code, source) => writeFileSync(file, ['lock\tx', `commit\t${last}`, `recorded\t${year}-01-01T00:00:00Z`, 'release\tyes',
+      'group\tG8\tfp\trun', `item\tG8.test-browser\t${code}\t${lines}\t${source}`, ''].join('\n'));
+    write(record, 2026, rc, from);
+    if (older) write(join(records, 'older.txt'), 2025, 0, 'run');
     change(put, cwd);
     last = commit();
     const [specs, source] = execFileSync('bash', ['-uo', 'pipefail', '-c', `. "$LIB/verify-items.sh"; . "$LIB/../../gate/lib/browser-part.sh"
@@ -96,6 +98,7 @@ test('runs only the changed specs and the ones red before', (t) => {
     ['one red', { rc: 1, log: redLog('red') }, 'test/changed.spec.ts test/red.spec.ts'],
     ['the changed one red', { rc: 1, log: redLog('changed') }, 'test/changed.spec.ts'],
     ['one red, with --release', { rc: 1, log: redLog('red'), release: 1 }, 'test/changed.spec.ts test/red.spec.ts'],
+    ['one red, an older record green', { rc: 1, log: redLog('red'), older: true }, 'test/changed.spec.ts test/red.spec.ts'],
   ]) {
     const { source, record, ...got } = next(was);
     assert.deepEqual([got.specs, source], [specs, record], name);
@@ -109,6 +112,9 @@ for (const [name, was] of Object.entries({
   'product code changed': { change: (put) => put('packages/ui/src/page.ts', '2') },
   'the Playwright configuration changed': { change: (put) => put('apps/desktop/playwright.config.ts', '2') },
   'a spec was deleted': { change: (put, cwd) => rmSync(join(cwd, spec('other'))) },
+  'a spec was renamed': { change: (put, cwd) => renameSync(join(cwd, spec('other')), join(cwd, spec('renamed'))) },
+  'a changed spec has a name Playwright reads as a pattern': { change: (put) => put(spec('a+b'), '1') },
+  'a red test is declared in a shared file': { rc: 1, log: redLog('red', 'shared').replace('shared.spec.ts', 'shared.ts') },
   'the red run left no log': { rc: 1 },
   'the flaky run left no log': { from: 'flaky' },
   'some test did not run': { rc: 1, log: redLog('red').replace('  12 passed', '  1 did not run\n  11 passed') },
