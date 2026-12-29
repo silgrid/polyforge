@@ -30,7 +30,7 @@ function createStore(client: AgentsClient) {
     async read(lost: () => void) {
       const mine = ++turn;
       try {
-        const { agents, drafts = [] } = await client.agents();
+        const { agents, drafts } = await client.agents();
         if (turn === mine) publish({ agents, drafts });
       } catch (error) {
         if (connectionLost(error)) lost();
@@ -40,7 +40,7 @@ function createStore(client: AgentsClient) {
     async change(input: AgentChange) {
       turn++;
       try {
-        const { agents, drafts = [], saved } = await client.changeAgent(input);
+        const { agents, drafts, saved } = await client.changeAgent(input);
         publish({ agents, drafts });
         return saved;
       } finally { turn++; }

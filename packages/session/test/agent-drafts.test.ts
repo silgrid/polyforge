@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import type { AgentChange, AgentsReply } from '@polyforge/contract';
 import { AGENT_DRAFT_RULES, createAgents, sessions, type Adapter } from '../index.ts';
 import { createAgentDrafts, authoring } from '../src/agent-drafts.ts';
+import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const owner = { kind: 'user' } as const;
 const dev = { name: '开发', note: '改代码', prompt: '你负责改代码。', harness: 'claude' } as const;
@@ -27,7 +28,7 @@ function world(t: TestContext, available: () => Promise<boolean> = async () => t
     write: (id: string, name: 'prompt.md' | 'agent.json', text: string) => writeFileSync(file(id, name), text),
     json: (id: string) => JSON.parse(readFileSync(file(id, 'agent.json'), 'utf8')),
     ensure: (draft: string) => service.ensure(owner, { type: 'ensure_session', draft }),
-    async made() { return (await service.agents.change(owner, { action: 'create', agent: dev })).saved!; },
+    made: () => saveAgent(input => service.agents.change(owner, input), dev),
   };
 }
 const draft = (reply: AgentsReply, id: string) => reply.drafts!.find(row => row.id === id)!;
@@ -72,7 +73,9 @@ test('an agent of one\'s own is edited in one draft and keeps its place; a built
   assert.notEqual(copy.saved, 'review');
   const { name, access, prompt, fresh } = draft(copy, copy.saved!);
   assert.deepEqual([name, access, prompt, fresh], ['代码审查（我的）', 'look', saved(copy, 'review')!.prompt, true]);
-  await assert.rejects(act({ action: 'change', id: 'review', change: { prompt: '改' } }), { detail: '内置的智能体只能改四项设置和公开。' });
+  for (const target of ['review', id]) for (const change of [{ name: '改' }, { note: '改' }, { prompt: '改' }]) {
+    await assert.rejects(act({ action: 'change', id: target, change } as never), { httpStatus: 400, detail: '智能体请求无效。' });
+  }
   await assert.rejects(act({ action: 'draft', id: 'gone' }), { httpStatus: 404 });
 });
 

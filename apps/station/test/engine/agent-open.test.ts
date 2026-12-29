@@ -27,10 +27,10 @@ test('a session starts an agent in its own directory, with the agent\'s prompt a
 });
 
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
-  const { services, agents, session, start } = await agentWorld(t);
+  const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;
-  const { saved } = agents.change({ action: 'create', agent: { name: '写测试', note: '', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' } });
-  const own = rows.get(await start(parent, '--agent', saved!, '--text', '一'))!;
+  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' });
+  const own = rows.get(await start(parent, '--agent', saved, '--text', '一'))!;
   assert.deepEqual([own.harness, own.agent!.name, own.requested], ['claude', '写测试', { model: { id: 'opus' }, effort: 'high' }]);
   const chosen = rows.get(await start(parent, '--agent', '写测试', '--model', 'sonnet', '--effort', 'low', '--text', '二'))!;
   assert.deepEqual(chosen.requested, { model: { id: 'sonnet' }, effort: 'low' });
@@ -41,7 +41,7 @@ test('the agent is found by name or id, what the command names wins, and --harne
 });
 
 test('what cannot start an agent says why, and Antigravity is refused with an agent or without', { timeout: 30_000 }, async t => {
-  const { root, services, agents, session, start, pf } = await agentWorld(t);
+  const { root, services, makeAgent, session, start, pf } = await agentWorld(t);
   const parent = await session(), { store } = services.sessions, before = store.sessions.size;
   const refused = async (from: string | undefined, args: string[], words: RegExp) => {
     const { code, stderr } = await pf(from, ['agent', 'start', ...args]);
@@ -58,7 +58,7 @@ test('what cannot start an agent says why, and Antigravity is refused with an ag
   for (const args of [['--harness', 'antigravity'], ['--agent', '代码审查', '--harness', 'antigravity']]) {
     await refused(parent, [...args, '--text', '看'], /派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。/);
   }
-  const { saved } = agents.change({ action: 'create', agent: { name: '代码审查', note: '', prompt: '另一个。' } });
+  const saved = await makeAgent({ name: '代码审查', prompt: '另一个。' });
   await refused(parent, ['--agent', '代码审查', '--text', '看'], new RegExp(`有几个「代码审查」，写编号。代码审查（review）；代码审查（${saved}）`));
   for (const other of [store.create('pi', root, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } }),
     store.create('pi', root, undefined, { kind: 'butler', butler: { cell: 'default', project: 'p', generation: 1, wi: 'wi_1' } })]) {
@@ -242,8 +242,8 @@ test('the session that edits an agent is on no list, and still starts another ag
 });
 
 test('the command the authoring skill gives for the names in use lists them', { timeout: 30_000 }, async t => {
-  const { session, pf, agents } = await agentWorld(t);
-  agents.change({ action: 'create', agent: { name: '代审', note: '审 PR', prompt: '审。' } });
+  const { session, pf, makeAgent } = await agentWorld(t);
+  await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
   const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
   const [, command] = /先用不带参数的 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
   const { stdout, stderr } = await pf(await session(), command!.split(' '));

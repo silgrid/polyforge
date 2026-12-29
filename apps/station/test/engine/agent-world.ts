@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Router, TokenRegistry } from '@polyforge/identity';
 import { run } from '@polyforge/pf/kernel';
-import { createAgents, type Adapter, type Harness } from '@polyforge/session/host';
+import type { Adapter, Harness } from '@polyforge/session/host';
+import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { listenStation } from '../../src/faces/socket.ts';
@@ -60,7 +61,8 @@ export async function agentWorld(t: TestContext) {
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, live, broken, stuck, pf, agents: createAgents(join(root, 'state')), latest, eventually,
+  return { root, live, broken, stuck, pf, latest, eventually,
+    makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {
       const { id } = await services.sessions.start(owner, { cwd: root, harness });

@@ -179,8 +179,8 @@ const menuScript = buildSync({
     import { useState } from 'react';
     import { AgentMenu, useAgents } from '../../../packages/ui/src/session/agents/index.ts';
     let rows = ['review', 'debug'].map(id => ({ id, builtin: true, name: id, note: '说明 ' + id, prompt: '' }));
-    const client = { reads: 0, async agents() { client.reads++; return { agents: rows }; },
-      async changeAgent({ id }) { rows = [...rows, { id, name: '我的', note: '', prompt: '写', builtin: false }]; return { agents: rows, saved: 'mine' }; } };
+    const client = { reads: 0, async agents() { client.reads++; return { agents: rows, drafts: [] }; },
+      async changeAgent({ id }) { rows = [...rows, { id, name: '我的', note: '', prompt: '写', builtin: false }]; return { agents: rows, drafts: [], saved: 'mine' }; } };
     function Menu() {
       const { agents } = useAgents(client);
       const [anchor, setAnchor] = useState();
