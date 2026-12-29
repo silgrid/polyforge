@@ -66,8 +66,8 @@ verify_item() {
     test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-browser "$client" "${VERIFY_NETNS[@]}" env CLIENT_FIXTURE_PORT=4490 \
-        ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
-        --output="$VERIFY_OUT/test-results" ;;
+        ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --forbid-only --reporter=line \
+        --output="$VERIFY_OUT/test-results" ${VERIFY_BROWSER_SPECS:-} ;;
     test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/station/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
       sub test-e2e-workstation "$client" "${VERIFY_NETNS[@]}" npm run test:e2e:workstation ;;
@@ -162,6 +162,7 @@ env_differs() {
 verify_plan() {
   local commit=$1 src=$2 out=$3 tool rec a name hits rc have diff
   local -A from=() why=()
+  VERIFY_LAST=''
   tool=$(bash "$LIB/toolchain-fingerprint.sh" "$src")
   if [[ ${VERIFY_REUSE:-1} == 0 ]]; then
     for name in "${VERIFY_ITEMS[@]}"; do why[$name]='VERIFY_REUSE=0'; done
@@ -185,6 +186,7 @@ verify_plan() {
         for name in "${VERIFY_ITEMS[@]}"; do : "${why[$name]:=相对 ${a:0:12} 改了判断不了的 ${hits#?}}"; done
         continue
       fi
+      : "${VERIFY_LAST:=$rec}"
       for name in "${VERIFY_ITEMS[@]}"; do
         [[ -z ${from[$name]:-} ]] || continue
         rc=$(gate_record_rc "$rec" "$name")

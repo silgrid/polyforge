@@ -1358,7 +1358,6 @@ ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '
 
 # shellcheck source=repo-checks.sh
 . "$HERE/repo-checks.sh"
-ok '只读仓库文件的几项（repo-checks.sh）' bash "$HERE/repo-checks.sh"
 
 SC=$T/selfcheck
 SCR=$SC/chan
@@ -2365,6 +2364,14 @@ ok 'inputs-reach.mjs：拼出来的路径（join(here, "..", …)）也认：没
   out=$(node "$1" "$2" "$3"); rc=$?
   [[ $rc == 1 && $out == *"site-test: apps/site/data/x.json (named in apps/site/test/build.test.mjs)"* ]]' \
   _ "$HERE/inputs-reach.mjs" "$IR" "$T/inputs-joined.tsv"
+mkdir -p "$IR/apps/desktop/test"
+printf "import { row } from './b.spec.ts';\n" > "$IR/apps/desktop/test/a.spec.ts"
+echo 'export const row = 1;' > "$IR/apps/desktop/test/b.spec.ts"
+printf 'test-browser\tapps/desktop/*\n' > "$T/inputs-spec.tsv"
+ok 'inputs-reach.mjs：一个 spec import 另一个 spec → 报错并指名' bash -c '
+  out=$(node "$1" "$2" "$3"); rc=$?
+  [[ $rc == 1 && $out == *"apps/desktop/test/b.spec.ts (named in apps/desktop/test/a.spec.ts)：spec 被别的文件读到"* ]]' \
+  _ "$HERE/inputs-reach.mjs" "$IR" "$T/inputs-spec.tsv"
 fr_commit() {
   local idx=$T/fr-idx blob tree
   rm -f "$idx"

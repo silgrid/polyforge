@@ -30,24 +30,27 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试 | 每次 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试、发布工具里只读仓库文件的几项（`repo-checks`：`tools/release/test/repo-checks.sh`） | 每次 |
 | G0 | `make build vet fmt xrefs`、AIHub 数据升级失败能退回（`testsql`：带 `aihub_testsql` 编译标记，只有这一项编译它）、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、真 Pi 的会话测试（`real-pi`：netns，模型是本地假服务）、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android |
 | G5 | 原生主机恢复矩阵（`apps/hostop/test/`） | 每次 |
 | G6 | 正式入口黑盒（名单见 `lib/e2e.sh`） | 同 G3 |
-| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（客户端构建标记、页面禁用字样）和发版 verify 的各项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有其余工作区的 typecheck（`apps/desktop`、`apps/station` 由 verify 的 `typecheck`、`service-typecheck` 跑）、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
+| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（客户端构建标记、页面禁用字样）和发版 verify 的各项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有其余工作区的 typecheck（`apps/desktop`、`apps/station` 由 verify 的 `typecheck`、`service-typecheck` 跑）、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包） | 整棵树相同；否则 verify 和包单测各按项复用 |
+| KIT | 发布工具自测（`tools/release/test/run-tests.sh`，临时配置），跑的时候 `apps/desktop/test`、`apps/station/test` 用空目录盖住 | 去掉这两个目录 |
 | SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
+- **只跑改过的 spec**（`lib/browser-part.sh`）：`G8.test-browser` 要重跑时，先看最新的一份工具链相同、改动判断得了的记录。从那次到现在，它的输入里只有 `apps/desktop/test/` 的 `*.spec.ts` 变了，就只跑变了的文件和那次红过的文件（整个文件跑），其余用那次的结果；`G8.verify.log` 里有一行「test-browser 只跑 N 个文件：…」。那次红的是哪几个，从它的日志读。下面任何一种都全跑：产品代码、共用夹具或 `playwright.config.ts` 变了，删了或改名了 spec，改过的 spec 文件名里有字母、数字、`_`、`-`、`.`、`/` 以外的字符（Playwright 把它当正则），那次红的有一条不是写在 `*.spec.ts` 里，那次是红的或偶发而日志不在了、说不清每条都跑过或没有红的，那次是偶发而这次带 `--release`，带 `--no-reuse`。命令带 `--forbid-only`：留着 `.only` 的一轮当场红，不会把没跑的当成上一轮的绿结果。
 - G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）；退回串行时浏览器测试也用 8 个 worker（`VERIFY_BROWSER_WORKERS`），和并行时一样。
+- **自测看不到 `apps/desktop/test` 和 `apps/station/test`**，所以只改这两个目录时它用以前的绿结果。要读它们的检查放 `tools/release/test/repo-checks.sh`（Q 每次跑）：放进自测，读某个文件会红，先列目录再逐个检查则是空过，不会红。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - `G8.unit-packages` 是展开入口：`lib/packages.mjs` 自己列出有 `test:unit` 的工作区，去掉 `apps/desktop`、`apps/station`（verify 的项跑它们）。它用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项。
 - `packages/contract/test/reach.test.ts` 只在 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
 - `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
-- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU），之后各 `lane` 同时跑：G2、G3→G6→G5、G8.verify→G8.unit-packages、G8.typecheck-all→G8.release-selftest；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
+- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU），之后各 `lane` 同时跑：G2、G3→G6→G5、G8.verify→G8.unit-packages、G8.typecheck-all→KIT；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
 
 ## 偶发：红的测试单独复跑
 
@@ -59,11 +62,12 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 日志不能说明这一项的每条测试都跑过时也算真红，不复跑：取不出测试名、Playwright 报 `did not run`（串行文件里红的那条之后的测试）、`a && b` 的后半段没跑、Go 包编译失败、panic 或没跑到自己的 `FAIL` 行就退出。
 - 所有项的复跑合计最多 15 分钟（`lib/rerun.sh` 的 `GATE_RERUN_LIMIT`；步骤里一条命令的窗口约 29 分钟，门禁本身约 11 分钟）：到点就结束还在跑的，没跑完的项都算真红，写明「复跑没在 15 分钟内跑完」。
 
-普通门禁放行偶发，`--release` 一条都不收：退出 1，核对也不通过。只有发 dev 版（`X.Y.Z-dev.日期.N`）时，发布工具的 preflight 用 `result.mjs verify --release --allow-flaky` 核对，单单放行偶发，其他要求不变；rc 和正式版照旧拒绝。来源 `flaky` 会一直带着：普通门禁整组复用时仍写 `flaky`；`--release` 的整组复用、verify 和包单测的按项复用都不取它，重跑。其余的项红了就是红。
+普通门禁放行偶发，`--release` 一条都不收：退出 1，核对也不通过。只有发 dev 版（`X.Y.Z-dev.日期.N`）时，发布工具的 preflight 用 `result.mjs verify --release --allow-flaky` 核对，单单放行偶发，其他要求不变；rc 和正式版照旧拒绝。来源 `flaky` 会一直带着：普通门禁整组复用时仍写 `flaky`；`--release` 的整组复用、verify 和包单测的按项复用都不取它，重跑。例外是浏览器测试：普通门禁里可以只跑改过的和红过的 spec（见「复用」），来源仍记 `flaky`，这一轮全绿或真红都一样；`--release` 整项重跑。标记要整项重跑一遍全绿才摘掉。其余的项红了就是红。
 
 ## 记录与签名结果
 
 - 记录 `gate-records/<提交>.txt`（`lib/record.sh`）：`commit`、工具链与环境行、`recorded`、`work`、`release yes|no`、每组一行 `group <组> <指纹> <run|来源记录>`、每项一行 `item <组.项> <退出码> <日志> <run|flaky|来源记录> [包指纹]`（只有 `G8.unit-<包>` 带末列）。发版 verify 按项复用其中 `G8.<verify 项名>`（`tools/release/lib/verify-items.sh` 的 `verify_plan`）。
+- 来源是记录，一般指这一项整个取自那份记录，它在那里是 0。`G8.test-browser` 多一种情况：这一轮只跑了一部分 spec，其余取自那份记录。这时那份记录里它可能是红的；这一轮自己红了，退出码不是 0，来源也还是那份记录。分得出来：日志是这一轮自己的，开头 `> playwright test` 那一行写着跑了哪些文件。
 - 签名结果 `gate-records/<提交>.result`（`result.mjs`）：纯文本 payload 加最后一行 `signature <base64>`（对 payload 字节的 Ed25519 签名，发版签名私钥）。payload 第一行是类型标记 `polyforge-gate-result/1`，之后是 commit、recorded、release、工具链与环境行的 sha256（不带本机路径）、node/npm/go 版本、每组来源、每项退出码与来源、`result pass|fail`。发版信封只收 JSON 对象的 payload，所以两种签名互相冒充不了（`test/result.test.mjs` 两个方向都测）。
 - 核对（`result.mjs verify`，CI 与发版 preflight 同一段代码）：签名对钉住的公钥、标记对、commit 是这个提交、`groups.tsv` 列的组都在（`--release` 时 release 组也要在，且 `release yes`）、每项都是 0（`--release` 时没有一项的来源是 `flaky`，发 dev 版除外）。
 - 公钥钉在 `release-public.pem`（发版签名公钥，key id `dev-1a312310322d2bf5`；测试核对它与客户端钉的、发布工具的 `DEV_KEY_ID` 一致）。
@@ -75,7 +79,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 发版与批次
 
-1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。
+1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。发 rc 和正式版前，这一轮再加 `--no-reuse`，整套重跑，不用以前的结果；开发版不要求。
 2. 全 0、没有偶发后推送 F（main）；发 dev 版可以有偶发。
 3. `tools/gate/post.sh F`。
 4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
@@ -83,4 +87,4 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 ## 其他文件
 
 - `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`sql-frozen.sh`、`station-env.mjs`）。
-- `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）、偶发复跑（小仓库里跑整个 gate.sh，假的验收测试）、run.sh 建票（假 pf）。
+- `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）、偶发复跑（小仓库里跑整个 gate.sh，假的验收测试）、只跑改过的 spec（同样的小仓库，假的 Playwright）、run.sh 建票（假 pf）。

@@ -62,6 +62,9 @@ for (const [check, [cwd, globs]] of Object.entries(checks)) {
         if (directory && [file, cwd].some(own => own.startsWith(`${path}/`))) continue;
         seen++;
         if (!isInput(check, directory ? `${path}/x` : path)) misses.push(`${check}: ${path}${directory ? '/' : ''} (named in ${file}) is not one of its inputs`);
+        if (check === 'test-browser' && path !== file && path.endsWith('.spec.ts')) {
+          misses.push(`${check}: ${path} (named in ${file})：spec 被别的文件读到，只跑改过的 spec 会漏`);
+        }
         if (!directory && path.startsWith('apps/') && /\.(c|m)?[jt]sx?$/.test(path)) todo.push(path);
       }
     }

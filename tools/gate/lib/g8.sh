@@ -10,6 +10,8 @@ export VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8}
 . tools/release/lib/env-settings.sh
 # shellcheck source=../../release/lib/common.sh
 . tools/release/lib/common.sh
+# shellcheck source=browser-part.sh
+. tools/gate/lib/browser-part.sh
 commit=$(git rev-parse HEAD) || exit 1
 g=$GATE_OUT/g8
 rm -rf "$g" && mkdir -p "$g/source" "$g/verify" || exit 1
@@ -27,8 +29,16 @@ VERIFY_OUT=$g/verify
 : > "$VERIFY_OUT/exit-codes.tsv"
 verify_plan "$commit" "$g/source" "$g/plan.tsv"
 verify_plan_apply "$g/plan.tsv"
+browser=run
+if [[ " ${VERIFY_TO_RUN[*]} " == *' test-browser '* ]] && specs=$(browser_specs "$commit" | sort -u) && [[ -n $specs ]]; then
+  VERIFY_BROWSER_SPECS=${specs//$'\n'/ }
+  browser=$(browser_from)
+  echo "test-browser 只跑 $(wc -l <<< "$specs") 个文件：$VERIFY_BROWSER_SPECS（其余取自 $(sed -n 's/^commit\t//p' "$VERIFY_LAST" | cut -c1-12)）"
+fi
 (( ${#VERIFY_TO_RUN[@]} == 0 )) || verify_items_run "$g/source" "$g" "${VERIFY_TO_RUN[@]}"
 for name in "${VERIFY_ITEMS[@]}"; do
-  awk -F '\t' -v s="$name" '$1 == s { rc = $2; lg = $5; from = $6 } END { printf "%s\t%s\t%s\t%s\n", s, (rc == "" ? 1 : rc), lg, (from == "" ? "run" : from) }' \
+  ran=run
+  [[ $name != test-browser ]] || ran=$browser
+  awk -F '\t' -v s="$name" -v ran="$ran" '$1 == s { rc = $2; lg = $5; from = $6 } END { printf "%s\t%s\t%s\t%s\n", s, (rc == "" ? 1 : rc), lg, (from == "" || from == "run" ? ran : from) }' \
     "$VERIFY_OUT/exit-codes.tsv" >> "$GATE_ITEMS"
 done

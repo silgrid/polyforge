@@ -316,12 +316,13 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   - The rule checks, each selected by the paths that can turn it red:
     `tools/gate/quick.sh` runs the items of the local gate's quick group
     (`Q` in `tools/gate/groups.tsv`) that a change reaches by the table's
-    `paths` rows, and a `scoped_command=` each the format of the butler
-    handbooks and the lanes, and the release kit's cases that only read
-    files (`tools/release/test/repo-checks.sh`: the check inputs, the
-    `release_check=` lines, the generated release order). They belong to
-    the scoped tier, not the fast one. A new `Q` item needs its `paths`
-    row: the gate and `quick.sh` refuse a table without it.
+    `paths` rows, among them the release kit's cases that only read files
+    (`tools/release/test/repo-checks.sh`: the check inputs, the
+    `release_check=` lines, the generated release order), and a
+    `scoped_command=` each the format of the butler handbooks and the
+    lanes. They belong to the scoped tier, not the fast one. A new `Q`
+    item needs its `paths` row: the gate and `quick.sh` refuse a table
+    without it.
   - `scoped_command=apps/*,packages/*,tsconfig*.json|npm run typecheck`
     type-checks every workspace when an app, a package or a root tsconfig
     changes: a changed shared type is red in the package that uses it, not
@@ -355,12 +356,15 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   (`G0`), dependency audit (`AU`), Go acceptance (`G2`),
   the guard crash matrix, eleven real restarts and remaining kill -9 checks
   (`G3`), native recovery (`G5`), production entry (`G6`),
-  release verification, reachability and package units (`G8`), and scenario
+  release verification, reachability and package units (`G8`), the release
+  kit's own tests (`KIT`), and scenario
   replay (`SC` for releases or changes to execution, the handbook or
   scenarios). A red scenario blocks release unless the owner explicitly
   authorizes it in their own words. Groups that allow reuse take
   earlier green results on the same inputs and toolchain; package units
-  include their transitive architecture dependencies. A red browser,
+  include their transitive architecture dependencies. When only browser
+  specs changed since the last record, the browser item runs the changed
+  specs and the ones red in it, and takes the rest from it. A red browser,
   service, unit or acceptance test is rerun alone 20 times in the same run:
   if it passes every time, its item is recorded as `flaky` and an ordinary
   gate passes; a `--release` gate refuses it, and so does the check of the
