@@ -3,7 +3,7 @@ import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type 
 import { connectionLost, failedText, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { isBuiltin, pendingSave } from '../index.ts';
-import { improvementPrompt, type Suggestion } from './lane-analysis-client.ts';
+import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
 import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { WorkflowDetail, entryVersion, type DetailState } from './workflow-detail.tsx';
 import { WorkflowEditor, type EnsureWorkflowSession, type RegisterUnsaved, type RenderWorkflowSession, type WorkflowEditorPlace } from './workflow-editor.tsx';
@@ -185,7 +185,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     }
   }
 
-  async function improve(suggestions: Suggestion[]) {
+  async function askInCopy(prompt: string) {
     if (!client || readOnly || !selectedEntry || !ensureSession || !addToDraft) return;
     const entry = selectedEntry;
     setAnalysisName(undefined);
@@ -196,11 +196,11 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
         ? await client.openCopy({ kind: 'clone', name: freshName(`${entry.name}-copy`), source: entry.name })
         : await client.openCopy({ kind: 'edit', name: entry.name, source: entry.name });
       const session = await ensureSession({ id: copy.id, harness: 'pi' });
-      addToDraft(session.id, improvementPrompt(suggestions));
+      addToDraft(session.id, prompt);
       reload();
       openEditor(copy.id, copy.name ?? entry.name);
     } catch (error) {
-      setPageError(failedText('无法按建议打开编辑副本', error));
+      setPageError(failedText('无法打开编辑副本', error));
     } finally { setImproving(false); }
   }
 
@@ -255,7 +255,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   return <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
     <div className={`work-content wf-content${editing ? ' wf-content-editor' : ''}`}>
       {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
-      {improving && <p className="wf-muted" role="status">正在按建议打开编辑副本…</p>}
+      {improving && <p className="wf-muted" role="status">正在打开编辑副本…</p>}
       {!client ? <EmptyState actions={configure && <Button onClick={configure.run}>{configure.label}</Button>}>{blocked}</EmptyState>
         : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId}
               harness={editing.harness} sessionShare={sessionShare} onSessionShare={onSessionShare}
@@ -264,7 +264,8 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                 selectSaved(read);
                 closeEditor();
               }}
-              onDiscarded={closeEditor} onBack={closeEditor} />
+              onDiscarded={closeEditor} onBack={closeEditor}
+              onAskTrial={addToDraft && ((sessionId, trial) => addToDraft(sessionId, trialPrompt(trial)))} />
           : <>
             <header className="work-page-head wf-head">
               <h1>工作流</h1>
@@ -338,6 +339,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
                   reread();
                 }}
                 onAnalyze={() => setAnalysisName(selectedEntry.name)} onEdit={() => void editEntry(selectedEntry.name)}
+                onAskTrial={ensureSession && addToDraft ? trial => void askInCopy(trialPrompt(trial)) : undefined}
                 onClone={() => openEntryDialog('clone', selectedEntry.name)} onDelete={deleteEntry}/>
                 : null}
             </div>
@@ -346,7 +348,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
     {client && <>
       {analysisName && places.length > 0 && <LaneAnalysisDialog lane={analysisName} places={places} readOnly={readOnly} client={client}
         onClose={() => setAnalysisName(undefined)}
-        onImprove={!readOnly && ensureSession && addToDraft ? (_place, suggestions) => { void improve(suggestions); } : undefined}/>}
+        onImprove={!readOnly && ensureSession && addToDraft ? (_place, suggestions) => { void askInCopy(improvementPrompt(suggestions)); } : undefined}/>}
       {choosingProject && <Dialog title="选择项目" size="small" onClose={() => setChoosingProject(false)}
         footer={<Button onClick={() => setChoosingProject(false)}>取消</Button>}>
         <div className="wf-project-choices">

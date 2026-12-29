@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText, type Harness, type LaneClient, type LaneRead, type Session } from '@polyforge/contract';
+import { errorText, type Harness, type LaneClient, type LaneRead, type LaneTrial, type Session } from '@polyforge/contract';
 import { WorkflowCopyEditor } from '../index.ts';
 import { BackIcon, Button, SidebarResize } from '@polyforge/ui/kit/components';
 
@@ -14,11 +14,12 @@ const columnMin = 360;
 const dividerWidth = 17;
 
 export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensureSession, renderSession,
-  sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack }: {
+  sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack, onAskTrial }: {
   copyId: string; title?: string; harness: Harness; registerUnsaved: RegisterUnsaved;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
+  onAskTrial?: (sessionId: string, trial: LaneTrial) => void;
 }) {
   const [state, setState] = useState<{ busy: boolean; session?: Session; error?: string }>({ busy: true });
   const [sessionBusy, setSessionBusy] = useState(false);
@@ -45,6 +46,7 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
     });
     return () => { active = false; };
   }, [copyId, harness]);
+  const session = state.session;
   const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
   const onDiscardedRef = useRef(onDiscarded); onDiscardedRef.current = onDiscarded;
   const body = useRef<HTMLDivElement>(null);
@@ -77,7 +79,8 @@ export function WorkflowEditor({ copyId, title, harness, registerUnsaved, ensure
       <article className="wf-editor-main" aria-label="编辑内容">
         {client ? <WorkflowCopyEditor client={client} copyId={copyId} busy={sessionBusy}
           onDirty={dirty => { copyDirtyRef.current = dirty; }} onRunning={() => setStatusTick(value => value + 1)}
-          onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()} />
+          onSaved={read => onSavedRef.current?.(read)} onDiscarded={() => onDiscardedRef.current?.()}
+          onAskTrial={session && onAskTrial && (trial => onAskTrial(session.id, trial))} />
           : <p className="wf-muted" role="status">副本编辑器不可用。</p>}
       </article>
     </div>

@@ -946,6 +946,7 @@ test('copy editor locks while session busy, rereads after, handles conflicts lat
   expect(await page.evaluate(() => { const event = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; })).toBe(true);
   await expect(summary).toBeDisabled();
   await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await expect(editor(page).getByRole('button', { name: '试跑', exact: true })).toBeDisabled();
   const beforeReads = copyReads;
   await setStatus(page, { running: false }, 'settled');
   await expect(editor(page).getByText('无未保存改动')).toBeVisible();
