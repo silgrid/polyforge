@@ -1,20 +1,23 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { Session } from '@polyforge/contract';
-import { pickerRows, readableTitle } from './pane-picker.ts';
+import { pickerGroups, pickerRows, readableTitle } from './pane-picker.ts';
+import type { PickerPlace } from './pane-picker.ts';
 import type { MenuWorkspace } from './PanePicker.tsx';
 
-const searchedFrom = 9;
+const listed = 10;
 const edge = 8, gap = 6;
 const lowScreen = 320;
 
-export function SessionPickPopover({ anchor, title, count, more, rows, last, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
+export function SessionPickPopover({ anchor, title, count, more, rows, last, empty, describe, place, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
   count?: number; more?: () => void;
   rows: Session[];
   last?: string;
   empty: string;
   describe: (row: Session) => string;
+  place: (row: Session) => PickerPlace;
   workspaces: MenuWorkspace[] | undefined;
   disabled: boolean;
   notes?: ReactNode;
@@ -23,6 +26,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, last, emp
 }) {
   const [wish, setWish] = useState('');
   const [term, setTerm] = useState('');
+  const [shown, setShown] = useState<Record<string, number>>({});
   const [starting, setStarting] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const latestClose = useRef(onClose);
@@ -85,7 +89,8 @@ export function SessionPickPopover({ anchor, title, count, more, rows, last, emp
   const choice = (key: string, name: string, note: string, run: () => void, tip = name) => <button key={key} type="button" data-choice className="shell-button" title={tip}
     onClick={run}><strong>{name}</strong><small>{note}</small></button>;
   const asks = count === undefined ? '想说什么' : '想怎么处理';
-  const live = pickerRows(rows, term, describe).live.sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  const live = pickerRows(rows, term, describe).live, before = live.find(row => row.id === last);
+  const groups = pickerGroups(live, place).map(group => ({ ...group, rows: group.rows.filter(row => row !== before) })).filter(group => group.rows.length);
   const start = () => { if (workspaces?.length === 1) onCreate(workspaces[0]!.path, wish); else setStarting(true); };
   return <div ref={popup} popover="auto" role="dialog" aria-label={title} tabIndex={-1} className="session-pick" onKeyDown={onKeyDown}
     onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') latestClose.current(); }}>
@@ -97,9 +102,21 @@ export function SessionPickPopover({ anchor, title, count, more, rows, last, emp
       {count !== undefined && <div className="session-pick-head"><span>带上 {count} 条消息</span>{more && <button type="button" className="shell-button" onClick={more}>再选几条</button>}</div>}
       <input aria-label={asks} placeholder={`${asks}（可以不填）`} value={wish} onChange={event => setWish(event.target.value)} />
       <h3>{title}</h3>
-      {rows.length >= searchedFrom && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => setTerm(event.target.value)} />}
+      {rows.length > 0 && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => { setTerm(event.target.value); setShown({}); }} />}
       <div className="session-pick-rows" data-many={live.length > 2 || undefined}>
-        {live.map(row => choice(row.id, readableTitle(row.title), `${row.id === last ? '上次 · ' : ''}${describe(row)}`, () => onOpen(row, wish), row.title))}
+        {before && choice(before.id, readableTitle(before.title), `上次 · ${describe(before)}`, () => onOpen(before, wish), before.title)}
+        {groups.map(({ key, name, rows: all }) => {
+          const most = shown[key] ?? listed;
+          return <section key={key} aria-label={name}>
+            <h4><span>{name}</span><small>{all.length}</small></h4>
+            {all.slice(0, most).map(row => choice(row.id, readableTitle(row.title), place(row).note, () => onOpen(row, wish), row.title))}
+            {all.length > most && <button type="button" data-choice className="shell-button session-pick-more" onClick={event => {
+              const above = event.currentTarget.previousElementSibling!;
+              flushSync(() => setShown({ ...shown, [key]: most + listed }));
+              (above.nextElementSibling as HTMLElement).focus();
+            }}><span aria-hidden="true">…</span><small>还有 {all.length - most} 个</small></button>}
+          </section>;
+        })}
         {!live.length && <p>{rows.length ? '没有匹配的会话' : empty}</p>}
       </div>
       <button type="button" data-choice className="shell-button session-pick-new" disabled={disabled || !workspaces} onClick={start}><span aria-hidden="true">＋</span>新建会话</button>

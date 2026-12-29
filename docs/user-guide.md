@@ -372,7 +372,8 @@ direct chats and in groups:
   「取消」, and the message you send names it.
 - **@AI** has one of your sessions draft a reply. Pick a session or start a new
   one, say how to answer if you like, or take more messages along with
-  「再选几条」. The session you last picked in this chat comes first, marked
+  「再选几条」. The sessions are grouped by workspace, ten of each at first;
+  「…」 lists ten more. The session you last picked in this chat comes first, marked
   「上次」. The messages go into that session at once, as if you had typed
   them there, and you stay in the chat.
 
