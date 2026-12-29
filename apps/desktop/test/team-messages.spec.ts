@@ -893,6 +893,35 @@ test('the inbox reads again every 15 seconds while the page is visible: a new me
   await expect(thread(page).getByText('回归报告已上传。', { exact: true })).toBeVisible();
 });
 
+test('a list the 15-second read could not get stays as it was, and the next good read updates it; 刷新 says it is unavailable', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page, { origin });
+  await toggle(page).click();
+  await openRow(page, '陈嘉');
+  const listReads = () => calls.filter(call => call.method === 'GET' && call.path === endpoint).length;
+  const poll = async () => {
+    const before = listReads();
+    const answered = page.waitForResponse(response => new URL(response.url()).pathname === endpoint);
+    await page.clock.fastForward(15_000);
+    await answered;
+    expect(listReads()).toBeGreaterThan(before);
+  };
+  index.find(item => item.id === zhouId)!.unread = 3;
+  unavailable = '无法读取团队会话。';
+  await poll();
+  await poll();
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
+  await expect(panel(page).getByText(unavailable)).toHaveCount(0);
+  await expect(row(page, '陈嘉')).toHaveAttribute('aria-pressed', 'true');
+  unavailable = undefined;
+  await poll();
+  await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
+  unavailable = '无法读取团队会话。';
+  await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+  await expect(panel(page).getByRole('status')).toHaveText(unavailable);
+});
+
 test('the reply box continues a Markdown list on Enter and an empty item ends it', async ({ page }) => {
   await signIn(page, { origin });
   await toggle(page).click();
