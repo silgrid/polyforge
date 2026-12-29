@@ -25,7 +25,7 @@ import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
 import { agentPromptDirty } from '@polyforge/ui/session/agents';
-import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, StartedSessions, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
+import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -140,7 +140,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
-    activity, started, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
+    activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
@@ -278,7 +278,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
               onManageConnections={() => openSettings('models', { harness: row.harness === 'unknown' ? 'pi' : row.harness, section: 'auth' })}
-              started={started.has(row.id) && <StartedSessions rows={started.get(row.id)!} activity={activity} onOpen={opened => openSession(opened, pane.id)} />}
               onOpenSession={opened => openSession(opened, pane.id)}
               onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>

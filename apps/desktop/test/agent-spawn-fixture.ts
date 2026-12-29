@@ -7,7 +7,8 @@ const letter = (id: string, from: string, name: string, words: string) =>
   text('user', letterText({ id, from: `session:${from}`, source: 'agent', sender: { own: true, name } }, words));
 const findings = '有一个要改的问题：重试 3 次以后没有结束，页面会一直转圈。';
 
-export function spawnWorld({ testing = 'running', archived = [], stuck = false }: { testing?: 'running' | 'awaiting' | 'done'; archived?: string[]; stuck?: boolean } = {}) {
+export function spawnWorld({ testing = 'running', reviewing = false, archived = [], stuck = false }:
+  { testing?: 'running' | 'awaiting' | 'done'; reviewing?: boolean; archived?: string[]; stuck?: boolean } = {}) {
   const session = (id: string, name: string, harness: string, context: object[], more: object = {}) => ({ id, name, harness, cwd: '/fixture/work', context, ...more });
   const now = Date.now();
   return {
@@ -19,9 +20,9 @@ export function spawnWorld({ testing = 'running', archived = [], stuck = false }
       session(parent, '修登录超时', 'claude', [text('user', '让 Pi 的代码审查看一下这次改动，再让 Codex 在手机宽度下把测试跑一遍'),
         text('assistant', '两个都派出去了，它们做完会自己来信。'), letter('result:letter-1', review, '看登录超时的改动', findings), text('assistant', '代码审查回来了，我现在改这一处。')]),
       session(review, '看登录超时的改动', 'pi', [letter('letter-1', parent, '修登录超时', '看登录超时的改动：git diff main。'), text('assistant', findings)],
-        { startedBy: parent, agent: { id: 'review', name: '代码审查' } }),
+        { startedBy: parent, agent: { id: 'review', name: '代码审查' }, stuck, running: reviewing }),
       session(tests, '手机宽度跑测试', 'codex', [letter('letter-2', parent, '修登录超时', '手机宽度跑测试：npm test -- login --width 390。')],
-        { startedBy: parent, stuck, running: testing === 'running', awaiting: testing === 'awaiting' }),
+        { startedBy: parent, running: testing === 'running', awaiting: testing === 'awaiting' }),
       session('price', '价格表支持多币种', 'claude', [text('user', '价格表支持多币种')]),
     ],
     lastMessageAt: { [parent]: now - 2 * minute, [review]: now - 3 * minute, [tests]: now - minute, price: now - 190 * minute },

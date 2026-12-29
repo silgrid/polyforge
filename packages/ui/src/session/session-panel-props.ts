@@ -33,7 +33,6 @@ export type SessionPanelProps = {
   onManageConnections?: () => void;
   onLetterLeft?: (signal: string) => void;
   onNewSession?: () => void;
-  started?: ReactNode;
   onOpenSession?: (row: Session) => void;
   readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
   record?: boolean;
