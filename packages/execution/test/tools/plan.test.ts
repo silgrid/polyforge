@@ -316,7 +316,7 @@ test('a workflow-reference doc change carries the reference test in the light pl
   save(w.repo, 'docs/reference/workflow-contract.md', '# reference changed\n');
   commit(w.repo);
   const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
-  assert.ok(out.commands.some(c => c.argv[2] === 'node --conditions=source --import=./tools/unit-env.mjs --test packages/workflow/test/reference.test.ts apps/station/test/engine/step-env.test.ts'), JSON.stringify(out.commands));
+  assert.ok(out.commands.some(c => c.argv[2] === 'node --conditions=source --import=./tools/unit-env.mjs --test packages/workflow/test/reference.test.ts apps/station/test/engine/step-env.test.ts packages/execution/test/trial/builtin.test.ts'), JSON.stringify(out.commands));
 });
 
 test('a leftover micro_path key is only diagnosed as ignored and does not force the full plan', async t => {
