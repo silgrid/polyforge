@@ -56,7 +56,7 @@ import type { PanelProps } from './session-panel-props.ts';
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
-export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
+export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onLetterLeft, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo }: PanelProps) {
   const { id } = session;
@@ -211,7 +211,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
   const [answering, setAnswering] = useState(false);
-  const canCompose = !answering && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+  const [preparing, setPreparing] = useState(false);
+  const canCompose = !answering && !preparing && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   const free = !pending && !queuedMessages.length;
@@ -276,6 +277,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (text.length > messageLimit) {
       setError('消息超过 100,000 字符，请缩短草稿或移除记忆引用。');
       return;
+    }
+    if (onBeforeSend) {
+      setPreparing(true);
+      const refused = await onBeforeSend();
+      setPreparing(false);
+      if (refused) setError(refused);
+      if (refused || !api.current) return;
     }
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
     const requestId = randomUuid();

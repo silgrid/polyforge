@@ -3,6 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { candidateHarnesses, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
@@ -380,7 +381,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
-  let agents, agentSerial;
+  let agents, agentSerial, agentDrafts;
   let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -450,6 +451,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
     agentSerial = 0;
+    agentDrafts = structuredClone(options.agentDrafts ?? []).map(row => ({ name: '', note: '', prompt: '', ...row }));
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -658,6 +660,60 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     emit(row.id, { type: 'agent_end' });
     emit(row.id, { type: 'agent_settled', aborted });
     emit(row.id, { type: 'prompt_done', aborted });
+  }
+
+  const agentPicks = (row, { harness, model, effort, access }) => {
+    const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = row;
+    return { ...rest, ...(harness && { harness }), ...(model && { model }), ...(effort && { effort }), ...(access && { access }) };
+  };
+  const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
+  function draftView(draft) {
+    const { fresh, problem, ...content } = draft;
+    const saved = agents.find(row => row.id === draft.id);
+    if (problem) {
+      const { builtin: _builtin, ...shown } = saved ?? { id: draft.id, name: '未命名', note: '' };
+      return { ...shown, prompt: draft.prompt, ...(fresh && { fresh }), problem };
+    }
+    const base = saved ?? { id: draft.id, builtin: false, name: '', note: '', prompt: '' };
+    return { ...content, ...(fresh && { fresh }), ...(isDeepStrictEqual({ ...content, builtin: false }, base) && { untouched: true }) };
+  }
+  const agentsReply = saved => ({ agents, drafts: agentDrafts.map(draftView), ...(saved && { saved }) });
+  function changeDraft(input) {
+    if (input.action === 'draft') {
+      const source = agents.find(row => row.id === input.id);
+      if (input.id !== undefined && !source) return [{ error: '这个智能体已经不在了。' }, 404];
+      const own = source && !source.builtin;
+      const open = agentDrafts.find(row => own ? row.id === source.id : !source && row.fresh && draftView(row).untouched);
+      if (open) return [agentsReply(open.id)];
+      const { builtin: _builtin, ...content } = structuredClone(source ?? { name: '', note: '', prompt: '' });
+      const draft = own ? content : { ...content, ...(source && { name: `${source.name}（我的）` }), id: `agent-${++agentSerial}`, fresh: true };
+      agentDrafts.push(draft);
+      return [agentsReply(draft.id)];
+    }
+    const at = agentDrafts.findIndex(row => row.id === input.id);
+    if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
+    if (input.action === 'draft-change') {
+      if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
+      agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks) : { ...agentDrafts[at], ...input.change };
+      return [agentsReply()];
+    }
+    const { fresh, problem, ...content } = agentDrafts[at];
+    if (input.action === 'draft-drop') {
+      const session = draftSession(input.id);
+      if (session) rows.delete(session.id);
+      agentDrafts.splice(at, 1);
+      return [agentsReply()];
+    }
+    if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
+    if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
+    if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
+    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id);
+    if (place < 0) agents.push(made);
+    else agents[place] = made;
+    const session = draftSession(input.id);
+    agentDrafts.splice(at, 1);
+    if (session) session.archived = true;
+    return [agentsReply(made.id)];
   }
 
   const matchSpace = cwd => spaces.list.filter(item => insideOf(cwd, item.path)).sort((a, b) => b.path.length - a.path.length)[0]?.path;
@@ -962,6 +1018,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         codex.outside(input.event);
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/agent-draft' && method === 'POST') {
+        const at = agentDrafts.findIndex(row => row.id === input?.id), row = draftSession(input?.id);
+        if (at < 0 || !row) return json(response, { error: 'Fixture draft not found' }, 404);
+        agentDrafts[at] = { ...agentDrafts[at], ...input.draft };
+        const call = { toolCallId: `draft-${++next}`, toolName: 'Edit' };
+        emit(row.id, { type: 'tool_execution_start', ...call, args: { file_path: 'prompt.md' } });
+        emit(row.id, { type: 'tool_execution_end', ...call, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1088,7 +1153,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname.startsWith('/api/')) {
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
-          ...(input?.type === 'ensure_session' ? { agent: input.agent } : {}),
+          ...(input?.type === 'ensure_session' ? { agent: input.agent, draft: input.draft } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) {
@@ -1204,24 +1269,23 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         const codexAnswer = codex.route(method, pathname, searchParams, input);
         if (codexAnswer) return json(response, ...codexAnswer);
         if (pathname === '/api/settings/agents') {
-          if (method === 'GET') return json(response, { agents });
-          if (input.action === 'create') {
-            const made = { ...input.agent, id: `agent-${++agentSerial}`, builtin: false };
-            agents.push(made);
-            return json(response, { agents, saved: made.id });
-          }
+          if (method === 'GET') return json(response, agentsReply());
+          if (input.action.startsWith('draft')) return json(response, ...changeDraft(input));
           const at = agents.findIndex(row => row.id === input.id);
           if (at < 0) return json(response, { error: '这个智能体已经不在了。' }, 404);
-          const { picks, ...change } = input.change ?? {};
-          if (agents[at].builtin && (input.action === 'delete' || ['name', 'note', 'prompt'].some(key => key in change))) {
-            return json(response, { error: '内置的智能体只能改四项设置和公开。' }, 400);
+          if (agents[at].builtin && input.action === 'delete') return json(response, { error: '内置的智能体不能删除。' }, 400);
+          const draft = agentDrafts.findIndex(row => row.id === input.id);
+          if (input.action === 'delete') {
+            if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
+            agents.splice(at, 1);
+          } else {
+            const { picks, public: shared } = input.change;
+            if (!picks && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
+            const edit = row => picks ? agentPicks(row, picks) : { ...row, public: shared };
+            agents[at] = edit(agents[at]);
+            if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = edit(agentDrafts[draft]);
           }
-          if (input.action === 'delete') agents.splice(at, 1);
-          else if (picks) {
-            const { harness, model, effort, access, ...rest } = agents[at];
-            agents[at] = { ...rest, ...picks };
-          } else Object.assign(agents[at], change);
-          return json(response, { agents });
+          return json(response, agentsReply());
         }
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
@@ -1266,7 +1330,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             row.lastMessageAt = Date.now();
           }
           return json(response, {
-            sessions: [...rows.values()].filter(row => !row.kind)
+            sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy }) => ({ id, cwd, harness, agent, startedBy,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && { blank: true }),
@@ -1274,8 +1338,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
-            runningSessionIds: [...rows.values()].filter(row => !row.kind && row.running).map(row => row.id),
-            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && row.awaiting).map(row => row.id),
+            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.running).map(row => row.id),
+            awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.awaiting).map(row => row.id),
           });
         }
         if (pathname === '/api/lanes' && method === 'GET') {
@@ -1328,6 +1392,19 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           rows.set(id, { id, harness: input.harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness: input.harness, cwd });
+        }
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && input.draft !== undefined) {
+          if (!agentDrafts.some(row => row.id === input.draft)) return json(response, { error: '这份草稿已经不在了。' }, 404);
+          let row = draftSession(input.draft);
+          if (!row) {
+            const harness = candidateHarnesses.filter(id => id !== 'antigravity').find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
+            if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+            const now = Date.now();
+            row = { id: `draft-session-${++next}`, harness, draft: input.draft, agent: { id: 'authoring', name: '编辑智能体' },
+              cwd: `/fixture/data/agent-drafts/${input.draft}`, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false };
+            rows.set(row.id, row);
+          }
+          return json(response, { success: true, sessionId: row.id, harness: row.harness, cwd: row.cwd, agent: row.agent });
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.agent !== undefined || candidateHarnesses.includes(input.harness))) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);

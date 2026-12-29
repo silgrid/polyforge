@@ -40,6 +40,7 @@ pf agent start --agent <name> --text <task|@file> [--harness H] [--model M] [--e
 pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
 pf agent stop <address|name>
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
+pf agent draft <directory>
 pf agent self
 pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
 pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
@@ -220,6 +221,18 @@ off or record hub writes until it is dispatched — refusals say 「还没轮到
 <current>；先用 pf msg send 说」. A tool step (sync, publish, merge) stops all awake members
 before it starts. `pf run stop` stops them too, but only for that moment: later mail, and
 letters already queued, wake them again; pause or park the ticket to keep them stopped.
+
+## Handing over an agent to save (`pf agent draft`)
+
+`pf agent draft <directory>` puts a new agent (智能体) on the 「智能体」 page as a draft; the user reads
+it there and saves it. The directory holds `prompt.md` (the whole prompt) and `agent.json` (`name`,
+`note`, and optionally `harness`, `model`, `effort`, `access`, `public`); what goes into them is the
+`agent-authoring` skill's.
+
+- It never saves and never changes a saved agent: each call adds a new draft.
+- A file that is missing or a value that is not allowed (a name over 60 characters, an unknown
+  permission) is refused with what is wrong, exit 1, and no draft is made.
+- For the host's user and their sessions; a step or a ticket butler cannot call it.
 
 ## Chats between people
 

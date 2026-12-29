@@ -1,5 +1,7 @@
 // carries: apps/station/src/engine/routes.ts packages/session/src/service/pages.ts packages/messaging/src/mailbox/index.ts
 import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { presets } from '@polyforge/session/host';
@@ -25,10 +27,10 @@ test('a session starts an agent in its own directory, with the agent\'s prompt a
 });
 
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
-  const { services, agents, session, start } = await agentWorld(t);
+  const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;
-  const { saved } = agents.change({ action: 'create', agent: { name: '写测试', note: '', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' } });
-  const own = rows.get(await start(parent, '--agent', saved!, '--text', '一'))!;
+  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' });
+  const own = rows.get(await start(parent, '--agent', saved, '--text', '一'))!;
   assert.deepEqual([own.harness, own.agent!.name, own.requested], ['claude', '写测试', { model: { id: 'opus' }, effort: 'high' }]);
   const chosen = rows.get(await start(parent, '--agent', '写测试', '--model', 'sonnet', '--effort', 'low', '--text', '二'))!;
   assert.deepEqual(chosen.requested, { model: { id: 'sonnet' }, effort: 'low' });
@@ -39,7 +41,7 @@ test('the agent is found by name or id, what the command names wins, and --harne
 });
 
 test('what cannot start an agent says why, and Antigravity is refused with an agent or without', { timeout: 30_000 }, async t => {
-  const { root, services, agents, session, start, pf } = await agentWorld(t);
+  const { root, services, makeAgent, session, start, pf } = await agentWorld(t);
   const parent = await session(), { store } = services.sessions, before = store.sessions.size;
   const refused = async (from: string | undefined, args: string[], words: RegExp) => {
     const { code, stderr } = await pf(from, ['agent', 'start', ...args]);
@@ -56,7 +58,7 @@ test('what cannot start an agent says why, and Antigravity is refused with an ag
   for (const args of [['--harness', 'antigravity'], ['--agent', '代码审查', '--harness', 'antigravity']]) {
     await refused(parent, [...args, '--text', '看'], /派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。/);
   }
-  const { saved } = agents.change({ action: 'create', agent: { name: '代码审查', note: '', prompt: '另一个。' } });
+  const saved = await makeAgent({ name: '代码审查', prompt: '另一个。' });
   await refused(parent, ['--agent', '代码审查', '--text', '看'], new RegExp(`有几个「代码审查」，写编号。代码审查（review）；代码审查（${saved}）`));
   for (const other of [store.create('pi', root, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } }),
     store.create('pi', root, undefined, { kind: 'butler', butler: { cell: 'default', project: 'p', generation: 1, wi: 'wi_1' } })]) {
@@ -73,7 +75,9 @@ test('a session whose harness does not start keeps its place, and the command sa
   const { code, stderr } = await pf(parent, ['agent', 'start', '--harness', 'codex', '--text', '跑测试']);
   assert.notEqual(code, 0);
   assert.match(stderr, /会话开了，任务没送进去：.*Could not start the session runtime/);
-  assert.deepEqual(services.sessions.rows(owner).sessions.map(row => [row.harness, row.startedBy]), [['codex', parent], ['claude', undefined]]);
+  const rows = services.sessions.rows(owner).sessions;
+  assert.deepEqual(new Map(rows.map(row => [row.harness, row.startedBy])), new Map([['codex', parent], ['claude', undefined]]));
+  assert.equal(rows.length, 2);
 });
 
 test('a started session is held to the stricter of both permissions and shares what its starter shares', { timeout: 30_000 }, async t => {
@@ -201,4 +205,49 @@ test('deleting a session keeps the ones it started, whose answer goes to the own
   const next = await restart();
   await delay(100);
   assert.deepEqual(next.mailbox.lettersIn('user:owner@localhost').map(({ text }) => text), ['没有问题。']);
+});
+
+test('a session hands over an agent as a draft; what is wrong is refused, and a terminal can do it too', { timeout: 30_000 }, async t => {
+  const { root, services, session, pf } = await agentWorld(t);
+  const dir = join(root, 'scratch', 'daishen');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'prompt.md'), '你负责审查。');
+  await writeFile(join(dir, 'agent.json'), '{"name": "代审", "access": "root"}');
+  const parent = await session(), bad = await pf(parent, ['agent', 'draft', './scratch/daishen']);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /没有这个权限档：root。/);
+  assert.deepEqual(services.sessions.agents.read().drafts, []);
+  await writeFile(join(dir, 'agent.json'), '{"name": "代审", "access": "look"}');
+  for (const from of [parent, undefined]) {
+    const { code, stdout, stderr } = await pf(from, ['agent', 'draft', './scratch/daishen']);
+    assert.equal(code, 0, stderr);
+    assert.match(stdout, /^草稿已放好：代审。/);
+  }
+  assert.deepEqual(services.sessions.agents.read().drafts!.map(({ name, prompt, access, fresh }) => [name, prompt, access, fresh]),
+    Array(2).fill(['代审', '你负责审查。', 'look', true]));
+});
+
+test('the session that edits an agent is on no list, and still starts another agent and hears its answer', { timeout: 30_000 }, async t => {
+  const { services, session, start, latest, results, eventually, pf } = await agentWorld(t);
+  const parent = await session(), { sessions } = services;
+  const { saved: draft } = await sessions.agents.change(owner, { action: 'draft' });
+  const { sessionId: editing } = await sessions.ensure(owner, { type: 'ensure_session', draft }) as { sessionId: string };
+  await sessions.command(owner, { session: sessions.store.sessions.get(editing)!, input: { type: 'prompt', message: '帮我写一个' }, images: [],
+    verify() {}, admitWrite() {} });
+  const { stdout } = await pf(parent, ['agent', 'list']);
+  assert.deepEqual([stdout.includes(parent), stdout.includes(editing)], [true, false]);
+  latest(editing).settle();
+  const child = await start(editing, '--agent', '代码审查', '--text', '看一遍');
+  latest(child).say('没有问题。');
+  latest(child).settle();
+  await eventually(() => assert.deepEqual(results(editing), ['没有问题。']));
+});
+
+test('the command the authoring skill gives for the names in use lists them', { timeout: 30_000 }, async t => {
+  const { session, pf, makeAgent } = await agentWorld(t);
+  await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
+  const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
+  const [, command] = /先用不带参数的 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
+  const { stdout, stderr } = await pf(await session(), command!.split(' '));
+  for (const name of ['代码审查', '代审']) assert.ok((stdout + stderr).includes(name), stdout + stderr);
 });

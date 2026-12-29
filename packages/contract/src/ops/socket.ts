@@ -20,6 +20,7 @@ export const socket = {
   agentSelf: op('socket', 'GET /agent/self', ['user', 'step', 'butler']),
   agentOpen: op('socket', 'POST /agent/open', user),
   agentStop: op('socket', 'POST /agent/stop', user),
+  agentDraft: op('socket', 'POST /agent/draft', user),
   agentList: op('socket', 'GET /agent/list', ['user', 'step', 'butler']),
   agentShow: op('socket', 'GET /agent/show', ['user', 'step', 'butler']),
   msgLocalSend: op('socket', 'POST /msg/local/send', ['user', 'step', 'butler']),

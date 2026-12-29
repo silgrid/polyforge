@@ -113,7 +113,9 @@ below as a blocking finding.
     one document at a time: a document the change affects is modified in
     the same commit, one it does not gets an explicit none with the reason.
     How a `pf` command is used, its flags and error codes →
-    `skills/polyforge/verbs/<verb>.md`, the one place that says it, and for
+    `skills/polyforge/verbs/<verb>.md`, the one place that says it, with
+    `skills/agent-authoring/SKILL.md` for a command it puts into an agent's
+    prompt, and for
     `pf run`, `pf step` and `pf aihub` `docs/reference/commands.md`, which only
     indexes the rest; conf and config keys →
     `docs/reference/config.md`; a step's or skill's behavior →

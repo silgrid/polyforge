@@ -3,7 +3,7 @@ import { createBus, topics } from '@polyforge/events';
 import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createHandBack, createPostOffice, createProgress, type SessionNow } from '@polyforge/messaging/host';
-import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
+import { editsAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
@@ -205,7 +205,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {
     const places = new Map<string, { workspace?: string; state: ReturnType<typeof workspaceState> }>();
-    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session)).map(session => {
+    const sessionRows = [...service.store.sessions.values()].filter(session => !service.store.blank(session) && !editsAgent(session)).map(session => {
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: options.workspaces?.of(session.cwd), state: workspaceState(session.cwd) });
       const { workspace, state } = place;

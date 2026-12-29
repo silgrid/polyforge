@@ -95,7 +95,7 @@ function fixture() {
     const match = /^\/api\/agent\/([\w-]+)(?:\/(lease))?$/.exec(url.pathname);
     assert.ok(match && init?.signal, `Unexpected mock request: ${url}`);
     const [, id, endpoint] = match;
-    assert.ok(sessionIds.includes(id) || id === 'step-1' || [...workflows.values()].includes(id));
+    assert.ok(sessionIds.includes(id) || id === 'step-1' || id === 'draft-session' || [...workflows.values()].includes(id));
     assert.equal(init.method, 'POST');
     if (endpoint === 'lease') {
       const refused = await mock.statusResponse(id);
@@ -692,6 +692,26 @@ test('a Step session outside the list allows history, status, watch and reading 
     rejected(reply, /会话不在当前主机的列表中/);
   }
   assert.equal(commands.length, before);
+});
+
+test('the editing session of an agent draft takes messages and stop without being listed', async t => {
+  const { ws, connect, streams, mock } = fixture();
+  t.after(() => ws.close());
+  const key = await connect(), id = 'draft-session';
+  mock.forwarded = path => path === '/api/agent/new'
+    ? Response.json({ success: true, sessionId: id, harness: 'pi', cwd: '/fixture/data/agent-drafts/d1' })
+    : path === `/api/agent/${id}` ? Response.json({ success: true }) : undefined;
+  const made = await ws.call('agentDraftSession', { key, draft: 'd1' });
+  assert.ok(made.ok);
+  assert.equal(made.value.id, id);
+  assert.deepEqual(await ws.call('watch', { key, id, watch: 'draft-view' }), watched);
+  await settle();
+  streams[0].emit('draft-view', connected(id, false));
+  await settle();
+  mock.statusResponse = () => Response.json({ success: true, running: false, awaiting: false });
+  assert.deepEqual(await ws.call('send', { key, id, watch: 'draft-view', text: '帮我写一个' }), watched);
+  mock.statusResponse = () => Response.json({ success: true, running: true, awaiting: false });
+  assert.deepEqual(await ws.call('stop', { key, id }), { ok: true, value: 'requested' });
 });
 
 test('a workflow session ensured by this page allows interactive actions; fork, unensured ids and Step stay refused', async t => {
