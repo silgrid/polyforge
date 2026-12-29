@@ -389,7 +389,30 @@ test('a sub-agent is one card that ends with its last words; its approvals name 
   assert.equal(s.runtime.permissionsBusy!(), false);
   assert.deepEqual(of(s.events, 'tool_execution_start').map(({ toolCallId, toolName, args }) => [toolCallId, toolName, args]), [['a1', 'Agent', { description: 'probe' }]]);
   assert.deepEqual(of(s.events, 'subagent_update').at(-1)!.agent, { status: 'completed', toolCount: 1, tools: [], background: true, agentId: 'child', result: '子代理做完了' });
-  assert.deepEqual(texts(s.events).slice(1), [['assistant', '等它']]);
+  const at = s.events.findIndex(event => event.type === 'agent_settled') + 1;
+  assert.deepEqual(texts(s.events.slice(0, at)).slice(1), [['assistant', '等它']]);
+  assert.deepEqual(of(s.events, 'background_task').map(({ taskId, kind, label, status, toolCallId }) => [taskId, kind, label, status, toolCallId]),
+    ['running', 'running', 'completed'].map(status => ['child', 'agent', 'probe', status, 'a1']));
+  await s.settled(at);
+  const [[role, told], reply] = texts(s.events.slice(at)) as [string[], string[]];
+  assert.equal(role, 'custom');
+  assert.match(told!, /^Background agent `child` completed: probe\nduration \d+\.\ds\n\n子代理做完了$/);
+  assert.deepEqual(reply, ['assistant', `收到：${told}`], 'Codex starts no turn of its own for it');
+});
+
+test('a sub-agent that ends inside a turn is told after it, unless Codex called the model again or the user stopped it', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const spawn = started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' });
+  const over = (status = 'completed') => note('turn/completed', { threadId: 'child', turn: { id: 'k', status } });
+  await s.say([spawn, called, over(), called, ...says('子代理说过了')]);
+  await s.say([spawn, called, over('interrupted')]);
+  assert.equal((await h.sent('turn/start')).length, 2);
+  const from = s.events.length;
+  await s.say([spawn, called, ...says('等它'), over(), called]);
+  await s.settled(s.events.findIndex((event, at) => at >= from && event.type === 'agent_settled') + 1);
+  assert.deepEqual(texts(s.events.slice(from)).map(([role]) => role), ['user', 'assistant', 'custom', 'assistant']);
+  assert.equal((await h.sent('turn/steer')).length, 0);
 });
 
 test('the sub-agent of an older model has the same card', T, async t => {

@@ -91,7 +91,9 @@ export class SessionHost {
   private commandRead?: KeptRead<SessionCommand[]>;
   private forkLock?: { changed: boolean };
   closed = false;
-  private stopped = false;
+  stopped = false;
+  /** Who opened the running turn, or the last one: the id of the message sent, `own` for the harness itself. */
+  opener?: string;
   private exiting = false;
   private readonly listeners = new Set<Listener>();
   readonly epoch = randomUUID();
@@ -149,6 +151,8 @@ export class SessionHost {
     return { running, awaitingInput, interrupted: !running && this.session.inFlight, ...(contextUsage ? { contextUsage } : {}),
       ...(usageStats ? { usageStats } : {}), ...(this.working ? { background: this.working } : {}) };
   }
+
+  get gone(): boolean { return !this.slot || this.slot.retiring === true; }
 
   get held(): boolean { return this.holds().length > 0; }
 
@@ -210,12 +214,12 @@ export class SessionHost {
     };
   }
 
-  async stopFor(action: '删除' | '归档' | '注销'): Promise<void> {
+  async stopFor(action: '删除' | '归档' | '注销' | '停下'): Promise<void> {
     if (this.forkLock) throw refused(409, `会话正在创建分支，请稍后再${action}。`);
     if (this.controlling || this.delivering) throw refused(409, `会话正在处理另一条命令，请稍后再${action}。`);
     const slot = this.slot;
     if (!slot) return;
-    await this.stop(slot, `${action === '注销' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止，未${action}。`));
+    await this.stop(slot, `${action === '注销' ? '工作空间' : '会话'}已${action}，本轮已停止。`, refused(504, `会话没能在 10 秒内停止${action === '停下' ? '' : `，未${action}`}。`));
   }
 
   private catalog(): Promise<Catalog | null> {
@@ -452,6 +456,7 @@ export class SessionHost {
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
     this.stopped = false;
+    this.opener = input.sendId;
     this.store.update(this.session, { inFlight: true });
     const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
@@ -524,6 +529,7 @@ export class SessionHost {
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
     stopFailure = failure(502, 'The runtime did not stop.', { accepted: false })): Promise<void> {
     const exited = this.exitOf(slot, stopFailure);
+    this.stopped = true;
     this.interrupt(slot, message);
     await exited;
   }
@@ -847,6 +853,7 @@ export class SessionHost {
         case 'agent_start':
           if (!this.turn?.started) {
             this.stopped = false;
+            this.opener = 'own';
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
             this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), source: 'user' };
@@ -1021,7 +1028,8 @@ export class SessionHost {
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
-    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined);
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined,
+      this.session.startedBy === undefined ? undefined : this.opener);
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];

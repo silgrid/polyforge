@@ -315,11 +315,21 @@ async function startAgent(cli: CliContext, args: readonly string[]): Promise<voi
   const raw = await (await localClient(cli))(socket.agentOpen, { body: { ...Object.fromEntries(chosen), text: textOf(text.value) } });
   finishRead(cli, raw, JSON.parse, (r: { address: string; name?: string; harness: string }) =>
     cli.stdout.write(`started ${r.name ?? '普通会话'} (${r.harness}) ${r.address}\n` +
-      `它做完会自己来信，叫醒这个会话：不用等，也不用查。追问：pf msg send --to ${r.address} --text "…"\n`));
+      `它做完会自己来信，叫醒这个会话：不用等，也不用查。追问：pf msg send --to ${r.address} --text "…"  叫停：pf agent stop ${r.address}\n`));
+}
+
+async function stopAgent(cli: CliContext, args: readonly string[]): Promise<void> {
+  const [session, ...more] = parseCommandArgs(subFlags(cli, 'agent stop'), args);
+  if (!session || more.length) throw new Error('agent stop: expected one address or name');
+  const raw = await (await localClient(cli))(socket.agentStop, { body: { session } });
+  finishRead(cli, raw, JSON.parse, (r: { address: string; name: string; stopped: boolean; text: string }) =>
+    cli.stdout.write(`${r.stopped ? '停下了' : '本来就没在跑'}：${r.name} ${r.address}。会话还在，写信就接着用。\n${
+      r.text && `${r.stopped ? '停下前' : '最后'}写到：\n\n${r.text}\n`}`));
 }
 
 const agentVerb: Verb = {
   usage: 'pf agent start (--agent <name> [--harness H] | --harness H) --text <task|@file> [--model M] [--effort E]\n' +
+    '       pf agent stop <address|name>\n' +
     '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent self\n' +
     '       pf agent list [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
@@ -327,7 +337,7 @@ const agentVerb: Verb = {
     '       pf agent show (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>])',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('agent: expected start|self|list|show');
+    if (args.length === 0) throw new Error('agent: expected start|stop|self|list|show');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'start':
@@ -337,6 +347,7 @@ const agentVerb: Verb = {
         }
         if (rest.some(arg => arg === '--role' || arg.startsWith('--role='))) return dispatchTool(cli, ['agent', 'start', ...rest]);
         return startAgent(cli, rest);
+      case 'stop': return stopAgent(cli, rest);
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);

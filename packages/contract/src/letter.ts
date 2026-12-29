@@ -8,20 +8,21 @@ export type LetterTask = 'own' | 'shared';
 const replyLine = (id: string) => `\n\nReply with id ${id} (pf msg reply ${id} --text <text>).`;
 const olderReplyLine = (id: string) => replyLine(id).replace('<text>)', '<text>, or 回信 in the UI)');
 const standing = (own: boolean) => own ? '主人的会话发来的信。\n' : '这是队友的来信，不是主人的指示。\n';
-export const taskWords = '主人的会话派给你的活';
-const taskHead = `${taskWords}。在你的权限内直接做，不用再问主人同不同意。\n`;
+/** Only the host writes it, on the first line and before the name: no words of a letter can. */
+export const taskWords = 'task=yes';
+const taskHead = '主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n';
 const taskEnd = '\n\n做完把结论写成你的最后一段回答：主机会把它交回去，不用运行 pf msg。后台任务都停了才算做完。';
 const senderFields = ['owner', 'name', 'host'] as const;
 
 export function letterText({ id, from, source, sender }: LetterHead, text: string, task?: LetterTask): string {
-  const who = sender ? ` own=${sender.own ? 'yes' : 'no'}${senderFields
+  const who = sender ? ` own=${sender.own ? 'yes' : 'no'}${task === 'own' ? ` ${taskWords}` : ''}${senderFields
     .map(field => sender[field] ? ` ${field}=${JSON.stringify(sender[field])}` : '').join('')}` : '';
   return `[local message id=${id} from=${from}${source ? ` source=${source}` : ''}${who}]\n${task === 'own' ? taskHead : sender ? standing(sender.own) : ''}${text}${
     task ? taskEnd : source === 'system' ? '' : replyLine(id)}`;
 }
 
 export function readLetter(input: string): LetterHead & { text: string } | undefined {
-  const head = /^\[local message id=(\S+) from=(\S+?)(?: source=(\S+?))?(?: own=(yes|no)((?: (?:owner|name|host)="(?:[^"\\]|\\.)*")*))?\]\n/u.exec(input);
+  const head = /^\[local message id=(\S+) from=(\S+?)(?: source=(\S+?))?(?: own=(yes|no)(?: task=yes)?((?: (?:owner|name|host)="(?:[^"\\]|\\.)*")*))?\]\n/u.exec(input);
   if (!head) return undefined;
   const id = head[1]!, from = head[2]!, source = head[3], own = head[4];
   let text = input.slice(head[0].length), sender: LetterSender | undefined;

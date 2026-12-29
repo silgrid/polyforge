@@ -83,7 +83,8 @@ export type MessageProjection = {
   provider?: string;
 };
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[] };
-type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string } | { tool: ToolProjection });
+/** `opener`: on the answers of a session another one started, who opened the turn. */
+type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
@@ -365,12 +366,12 @@ export class SessionStore {
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string): boolean {
+  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string, opener?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
     if (!message) return false;
     this.appendEntry(id, { id: entryId, message, ...(at ? { at } : {}),
-      ...(requestId && message.role === 'user' ? { requestId } : {}) });
+      ...(requestId && message.role === 'user' ? { requestId } : {}), ...(opener && message.role === 'assistant' ? { opener } : {}) });
     return true;
   }
 
@@ -512,6 +513,21 @@ export class SessionStore {
     this.messageCounts.forget(this.historyFile(id));
     this.prepared.delete(id);
     return kept.some(row => 'message' in row && row.message.role === 'user');
+  }
+
+  /** What was answered since a message came, in the turns whose opener is known; nothing when the message is not there. */
+  answersSince(id: string, requestId: string): { opener: string; text: string }[] {
+    const answers: { opener: string; text: string }[] = [], since = Buffer.from(`"requestId":${JSON.stringify(requestId)}`), marked = Buffer.from('"opener":');
+    let found = false;
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      if (!line.includes(since) && !line.includes(marked)) return;
+      const row = parseRow(line);
+      if (!('message' in row)) return;
+      if (row.requestId === requestId) return !(found = true);
+      const text = row.opener ? row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() : '';
+      if (text) answers.unshift({ opener: row.opener!, text });
+    }));
+    return found ? answers : [];
   }
 
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {
