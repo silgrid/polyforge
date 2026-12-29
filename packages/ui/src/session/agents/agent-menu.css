@@ -1,0 +1,6 @@
+.pane-new-session-menu.agent-menu { width: 260px; }
+.agent-menu hr { flex: none; width: calc(100% - 8px); margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
+.agent-menu h3 { margin: 0; padding: 4px 7px 2px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.agent-menu [role='group'] { display: grid; flex: none; }
+.agent-menu > p { flex: none; margin: 0; padding: 5px 7px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+@media (pointer: coarse) { .agent-menu .shell-button { min-height: 44px; } }
