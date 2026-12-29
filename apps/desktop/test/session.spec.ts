@@ -175,7 +175,7 @@ test.describe('composer facts', () => {
     await meter.click();
     await expect(detail.locator('.session-context-subtitle')).toHaveText('Pi');
     await expect(detail).toContainText('发送消息并收到回复后显示用量。');
-    await expect(detail.locator('.session-context-section')).toHaveCount(0);
+    await expect(detail.locator('.session-context-section')).toHaveText(['这个会话交接给新会话']);
     await page.keyboard.press('Escape');
 
     const report = { type: 'context_usage', usedTokens: 1_000, stats: { autoCompact: false, totals: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } } };

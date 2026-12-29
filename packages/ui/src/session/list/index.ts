@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
-import type { Connection, HarnessPicks, Session, SessionList, SessionStart, SubagentWorktreeState, Transport } from '@polyforge/contract';
-import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import { call, hostBackground, placeError } from '@polyforge/ui/kit/browser';
+import type { Connection, Harness, HarnessPicks, Session, SessionList, SessionStart, SubagentWorktreeState, Transport } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, randomUuid } from '@polyforge/contract';
+import { call, hostBackground, hostJson, placeError } from '@polyforge/ui/kit/browser';
 import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
@@ -251,6 +251,15 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     void refresh(key);
   }
 
+  async function handOver(session: Session, pane: number, text: string, harness?: Harness) {
+    if (!connection) return;
+    const { key } = connection;
+    const { sessionId } = await hostJson(`/api/agent/${encodeURIComponent(session.id)}`,
+      { method: 'POST', body: { type: 'handover', text, ...(harness && { harness }) }, requestId: randomUuid(), timeoutMs: 125_000 });
+    const next = (await readList(key))?.sessions.find(row => row.id === sessionId);
+    if (next) onForked(next, pane);
+  }
+
   async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},
     replaces?: string) {
     if (!connection || createInFlight.current) return;
@@ -314,6 +323,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
 
   return { created, creating, listError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, refreshList, takeList, patchSession, renameSession,
-    archiving, askArchive, setArchived, archiveSession, publishSession, pinSession, reload, eraseSession, recordFork, forkFrom,
+    archiving, askArchive, setArchived, archiveSession, publishSession, pinSession, reload, eraseSession, recordFork, forkFrom, handOver,
     startSession, deleteUnused, setListError, reset };
 }

@@ -98,8 +98,8 @@ export function runsWorld(count = 1) {
   return {
     empty: true, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' }, archived: ['done'], sessions: [
       { id: 'parent', name: '修登录超时', harness: 'claude', cwd },
-      { id: 'idle', name: '看价格表的改动', harness: 'pi', cwd: '/fixture', agent },
-      { id: 'busy', name: '看登录超时的改动', harness: 'codex', cwd, agent, running: true, startedBy: 'parent' },
+      { id: 'idle', name: '看价格表的改动', harness: 'pi', cwd: '/fixture', agent, age: { rounds: 46, worked: 200 * minute, bytes: 12 * 1024 ** 2 } },
+      { id: 'busy', name: '看登录超时的改动', harness: 'codex', cwd, agent, running: true, startedBy: 'parent', age: { rounds: 2, worked: 6 * minute } },
       { id: 'waits', name: '看重试的改动', harness: 'claude', cwd: '/fixture/site', agent, running: true, awaiting: true },
       { id: 'done', name: '看说明书', harness: 'claude', cwd, agent },
       { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more],

@@ -5,6 +5,7 @@ import type { Session } from '@polyforge/contract';
 import { Button, ErrorDetail, useAction } from '@polyforge/ui/kit/components';
 import { relativeTime, useNow } from '../../../kit/session-time.ts';
 import { byLatest } from '../../model/session-groups.ts';
+import { ageFacts } from '../../session-age.ts';
 import { workText } from '../../session-activity.ts';
 import type { SessionActivity } from '../../session-activity.ts';
 
@@ -25,7 +26,7 @@ export function AgentRuns({ agent, rows, running, activity, place, renderRow, on
     return from ? `「${from.title}」` : '已删除的会话';
   };
   const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), place(row), harnessLabel(row.harness),
-    row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now),
+    row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ name, value, named }) => named ? `${name} ${value}` : value),
     row.startedBy && `由${starter(row.startedBy)}派出`].filter(Boolean).join(' · ');
   return <section className="agents-runs" aria-label="用它开的会话"><h2>用它开的会话</h2>
     {stopping.error && <ErrorDetail className="desktop-form-error">{stopping.error}</ErrorDetail>}

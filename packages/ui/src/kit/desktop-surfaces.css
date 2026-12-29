@@ -165,6 +165,9 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   border-radius: var(--r8);
 }
 .desktop-field textarea { resize: vertical; }
+@media (max-width: 700px) and (pointer: coarse) {
+  .desktop-dialog .desktop-field select { min-height: 36px; }
+}
 .desktop-field-hint { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-field-error { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .desktop-action-feedback { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0;

@@ -4,7 +4,7 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { candidateHarnesses, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
+import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 import { createCodex } from './codex-fixture.mjs';
@@ -1154,6 +1154,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(input?.type === 'ensure_session' ? { agent: input.agent, draft: input.draft } : {}),
+          ...(input?.type === 'handover' ? { text: input.text } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) {
@@ -1598,6 +1599,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             { name: 'skill:polyforge', description: '把自然语言路由到 pf 动词', source: 'skill' },
             { name: 'skill:dataviz', description: 'Charts that read as one system', source: 'skill' },
           ] });
+        }
+        if (input?.type === 'handover') {
+          const name = row.name ?? row.context[0].content[0].text, at = Date.now();
+          const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, lastMessageAt: at, counted: 1, seenAt: at, running: false,
+            context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
+          rows.set(next.id, next);
+          Object.assign(row, { archived: true, handedTo: next.id });
+          return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {
           if (loseAnswer) {

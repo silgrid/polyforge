@@ -48,9 +48,15 @@ export function StartedItem({ row, activity, running, onOpen, onStop }: StartedW
   </li>;
 }
 
-export function StartedBy({ id, connection, onOpen }: { id: string; connection: Connection; onOpen?: (row: Session) => void }) {
-  const parent = connection.list.sessions.find(row => row.id === id);
-  return <div className="session-started-by"><SessionIcon name="spark" />
-    <span>{parent ? `由「${parent.title}」${parent.archived ? '（已归档）派出' : '派出，做完把结论交回去'}` : '由已删除的会话派出'}</span>
-    {parent && onOpen && <button type="button" className="session-link" onClick={() => onOpen(parent)}>回到那个会话</button>}</div>;
+export function RelatedSession({ session: { id, startedBy, handedTo }, connection, onOpen }: { session: Session; connection: Connection; onOpen?: (row: Session) => void }) {
+  const { sessions } = connection.list;
+  const other = sessions.find(row => handedTo ? row.id === handedTo : startedBy ? row.id === startedBy : row.handedTo === id);
+  if (!other && !startedBy) return null;
+  const [text, back] = !other ? ['由已删除的会话派出']
+    : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
+    : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
+    : [`从「${other.title}」交接来`, '看原来的会话'];
+  return <div className="session-started-by"><SessionIcon name={startedBy ? 'spark' : 'flow'} />
+    <span title={text}>{text}</span>
+    {other && onOpen && <button type="button" className="session-link" onClick={() => onOpen(other)}>{back}</button>}</div>;
 }

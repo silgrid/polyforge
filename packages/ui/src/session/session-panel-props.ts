@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Connection, Session, Transport } from '@polyforge/contract';
+import type { Connection, Harness, Session, Transport } from '@polyforge/contract';
 import type { HarnessChoice } from '../models/model-controls.tsx';
 import type { ComposerState } from './composer-state.ts';
 
@@ -26,6 +26,7 @@ export type SessionPanelProps = {
   onBeforeSend?: () => Promise<string | undefined>;
   onFork?: (entryId: string) => Promise<void>;
   fork?: ForkAttempt;
+  onHandover?: (text: string, harness?: Harness) => Promise<void>;
   onForgetFork?: () => void;
   sendKey?: 'enter' | 'modifier';
   showThinking?: boolean;

@@ -2,12 +2,12 @@ import type { FormEvent } from 'react';
 import { AwaitedLetters } from './AwaitedLetters.tsx';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
+import { HandoverDialog, HandoverNotice } from './Handover.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import { runningWork } from './session-running.ts';
-import { useStartedWork } from './StartedSessions.tsx';
 import { call } from '../kit/transport.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { ModelControls } from '../models/model-controls.tsx';
@@ -31,10 +31,9 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
-    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark } = pane;
+    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
-  const started = useStartedWork(session.id, connection);
   const onGone = () => (input.current ?? summaryToggle.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onOpenSession={onOpenSession}
     onStopSession={async ({ id }) => { await call(transport, 'stop', { key: connection.key, id }); onActivity?.(); }} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
@@ -67,6 +66,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
+        {handover && <HandoverNotice handover={handover} />}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
           工作空间「{readOnly.workspace}」{readOnly.removedWorkspaceLabel}，此会话只读：可以查看、复制消息，或另起新会话继续。
@@ -113,7 +113,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canOperate || forkPhase === 'submitting'} />}
-              <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} />
+              <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} age={session.age} handover={handover} />
             </>}>
             {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} count={letterCount} onRemove={removeLetter} />}
             {mentions && mentions.length > 0 && <ul className="session-references" aria-label="要联系的会话">
@@ -135,6 +135,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
       </form>}
       {noModels && <p className="session-composer-hint" role="status">暂无可用模型。
         {onManageConnections && <button type="button" className="session-link" onClick={onManageConnections}>管理连接</button>}</p>}
+      {handover?.note !== undefined && <HandoverDialog handover={handover} />}
     </div></div>;
 }
 

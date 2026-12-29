@@ -453,10 +453,10 @@ const lines = (page: Page) => runs(page).getByRole('listitem');
 test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
   await open(page, runsWorld());
   await expect(lines(page)).toContainText([
-    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出/,
-    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前/, /^看说明书已归档 · work · Claude Code · 10分钟前/, /^旧的 1空闲/]);
+    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出/,
+    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · Claude Code · 10分钟前/, /^旧的 1空闲/]);
   await expect(lines(page).nth(1).getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription('在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出');
+    .toHaveAccessibleDescription('在跑 · work · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出');
   const [settings, sessions, prompt] = await Promise.all([detail(page).getByRole('switch'), runs(page), detail(page).getByRole('region', { name: '提示词' })]
     .map(async part => (await part.boundingBox())!.y));
   expect(settings).toBeLessThan(sessions!);
@@ -492,7 +492,7 @@ test('a session with a new message says so to a screen reader', async ({ page })
     await route.fulfill({ response: reply, json: { ...body, sessions: body.sessions.map((row: { id: string }) => row.id === 'idle' ? { ...row, seenAt: 1 } : row) } });
   });
   await page.reload();
-  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 有新消息');
+  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
 });
 
 test('ten sessions are listed until 显示全部, and an agent without one says so', async ({ page }) => {

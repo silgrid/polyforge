@@ -6,7 +6,8 @@ import { signIn } from './page-fixture.ts';
 
 const editTitle = '从此处编辑，此会话内创建分支';
 const forkTitle = '新会话，从此处创建独立副本';
-const backgroundWhy = '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。';
+const backgroundWhy = '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。';
+const running = (action: string) => `这一轮还在运行：等它结束或先停止，再${action}。`;
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const editButton = (page: Page) => thread(page).getByRole('article').filter({ hasText: '历史提问' }).getByRole('button', { name: '从此处编辑' });
 
@@ -61,9 +62,10 @@ export async function lockedActionsSayWhy(page: Page, request: APIRequestContext
   const composer = page.getByRole('textbox', { name: '消息', exact: true });
   const post = async (path: string, data: object) =>
     expect((await request.post(`/__fixture/${path}`, { data: { id: 'seed-pi', ...data } })).ok(), path).toBe(true);
-  const locked = async (why: string, targets: Locator[]) => {
+  const locked = async (words: string | ((action: string) => string), targets: Locator[]) => {
     await reveal(row);
     for (const target of targets) {
+      const why = typeof words === 'string' ? words : words(target === fork ? '新开会话' : '从此处编辑');
       await expect(target).toHaveAttribute('title', why);
       await expect(target).toHaveAttribute('aria-disabled', 'true');
       for (const press of presses) {
@@ -89,7 +91,7 @@ export async function lockedActionsSayWhy(page: Page, request: APIRequestContext
     }
   };
 
-  await locked('在等你答复，先答复再试。', [edit, fork]);
+  await locked(action => `会话在等你答复：答复后再${action}。`, [edit, fork]);
   awaiting = false;
   await post('drop', {});
   await free([[edit, editTitle], [fork, forkTitle]]);
@@ -97,11 +99,11 @@ export async function lockedActionsSayWhy(page: Page, request: APIRequestContext
   await composer.fill('起一个后台任务');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
-  await locked('正在回答，答完再试。', [edit, fork]);
+  await locked(running, [edit, fork]);
   await post('drop', { failures: 99 });
   await locked('连接断了，连上后再试。', [edit, fork]);
   await post('drop', {});
-  await expect(edit).toHaveAttribute('title', '正在回答，答完再试。', { timeout: 20_000 });
+  await expect(edit).toHaveAttribute('title', running('从此处编辑'), { timeout: 20_000 });
   const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() };
   await post('background', { task });
   await post('release', {});
@@ -119,7 +121,7 @@ export async function lockedActionsSayWhy(page: Page, request: APIRequestContext
 }
 
 export async function refusedEditSaysWhy(page: Page, request: APIRequestContext) {
-  const why = '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。';
+  const why = backgroundWhy;
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.editOf === undefined ? route.fallback()
     : route.fulfill({ status: 409, json: { error: why, accepted: false, reason: 'background-work' } }));
   await open(page, request);

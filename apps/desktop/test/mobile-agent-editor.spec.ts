@@ -65,6 +65,9 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   await expect(lines).toHaveCount(5);
   await runs.scrollIntoViewIfNeeded();
   await expect(lines.nth(1)).toContainText('由「修登录超时」派出');
+  const facts = lines.nth(1).locator('.shell-session-meta');
+  await expect(facts).toContainText('跑了 6 分钟 · 2 轮');
+  expect(await facts.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   for (const name of ['看登录超时的改动', '看重试的改动']) await lines.getByRole('button', { name: `停止会话 ${name}` }).click();
   await expect(lines.getByRole('button', { name: /^停止/ })).toHaveCount(0);

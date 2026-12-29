@@ -1501,9 +1501,7 @@
 
 .session-started-by > span {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .session-view .session-started-by > .session-link {
@@ -2190,6 +2188,29 @@
   color: var(--muted);
 }
 
+.session-context-detail .session-handover-button {
+  min-height: 36px;
+  margin-top: 8px;
+  padding: 5px 10px;
+  border: var(--hair) solid var(--line);
+}
+
+.session-handover-button[aria-disabled],
+.session-notice .session-link[aria-disabled] {
+  opacity: .55;
+}
+
+.session-notice.session-handover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.session-handover-timers {
+  margin: 0;
+  color: var(--amber);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
 .session-actions > button {
   min-height: 28px;
   padding: 3px 8px;
@@ -2633,6 +2654,12 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
 .session-message[data-from] .session-message-body:has(> .session-input-raw) {
   max-height: none;
 }
+.session-handover-note {
+  --folded-height: 260px;
+}
+.session-message[data-role='user'] .session-message-body:has(> .session-handover-note) {
+  max-height: none;
+}
 .session-input-raw {
   max-height: min(60dvh, 480px);
   margin: 8px 0 0;
@@ -2647,5 +2674,8 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
 @media (max-width: 700px) {
   .session-view .session-input-more, .session-message[data-from][data-actions-shown] .session-message-actions .session-plain {
     min-height: 44px;
+  }
+  .session-view .session-notice-action > .session-link {
+    min-height: 36px;
   }
 }
