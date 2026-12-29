@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -223,6 +224,101 @@ func TestDeleteProjectCrashReplay(t *testing.T) {
 		t.Fatalf("the replay left the bare repo %s (stat err %v)", repo, err)
 	}
 	e.srv.ReplayDeletedRepos()
+}
+
+func TestClosedTicketRepos(t *testing.T) {
+	e := newSrvEnv(t)
+	queued := func(goal string) string {
+		t.Helper()
+		id, _ := deleteQueuedWI(t, e, "alpha", goal)
+		return id
+	}
+	claimed := func(goal string) string {
+		t.Helper()
+		id := queued(goal)
+		claimOn(t, e, id, "m-del", "del-"+id)
+		return id
+	}
+	repo := func(id string) string { return filepath.Join(e.dataDir, "git", id+".git") }
+	closedDaysAgo := func(id string, days int) {
+		t.Helper()
+		at := time.Now().UTC().AddDate(0, 0, -days).Format(time.RFC3339Nano)
+		if _, err := e.db.Exec(`UPDATE work_items SET closed_at=? WHERE id=?`, at, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	done := deleteTerminalWI(t, e, "alpha", "done 15 days ago")
+	failed := claimed("failed 15 days ago")
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+failed+"/session-end", e.key,
+		map[string]string{"session_id": "del-" + failed, "status": api.StatusFailed}, nil); code != http.StatusOK {
+		t.Fatalf("fail %s: %d %s", failed, code, raw)
+	}
+	canceled := queued("canceled 15 days ago")
+	if err := e.srv.Git.EnsureBare(canceled); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+canceled+"/cancel", e.key, nil, nil); code != http.StatusOK {
+		t.Fatalf("cancel %s: %d %s", canceled, code, raw)
+	}
+	recent := deleteTerminalWI(t, e, "alpha", "done 13 days ago")
+	open := claimed("still open")
+	due := map[string]string{done: api.StatusDone, failed: api.StatusFailed, canceled: api.StatusCanceled}
+	for id := range due {
+		closedDaysAgo(id, 15)
+	}
+	closedDaysAgo(recent, 13)
+
+	if code, raw := e.do(t, "POST", "/api/v1/work-items/"+done+"/comments", e.key,
+		map[string]string{"body": "kept"}, nil); code != http.StatusCreated {
+		t.Fatalf("comment: %d %s", code, raw)
+	}
+	var mem struct {
+		ID string `json:"id"`
+	}
+	if code, raw := e.do(t, "POST", "/api/v1/memories", e.key, map[string]any{"project": "alpha", "type": "fact.note",
+		"title": "kept", "content": "kept", "visibility": "project", "work_item_id": done}, &mem); code != http.StatusCreated {
+		t.Fatalf("memory: %d %s", code, raw)
+	}
+	for _, id := range []string{done, failed, canceled, recent, open} {
+		if _, err := os.Stat(repo(id)); err != nil {
+			t.Fatalf("the fixture has no repo for %s: %v", id, err)
+		}
+	}
+
+	logged := captureLog(t)
+	e.srv.RemoveClosedRepos()
+
+	for id, status := range due {
+		if _, err := os.Stat(repo(id)); !os.IsNotExist(err) {
+			t.Errorf("the repo of a ticket %s 15 days ago is still there (stat err %v)", status, err)
+		}
+		var wi struct {
+			Status string `json:"status"`
+		}
+		if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != http.StatusOK || wi.Status != status {
+			t.Errorf("the %s ticket itself changed: %d %s", status, code, raw)
+		}
+	}
+	for _, id := range []string{recent, open} {
+		if _, err := os.Stat(repo(id)); err != nil {
+			t.Errorf("a repo not due was removed: %v", err)
+		}
+	}
+	if list := w284GetComments(t, e, e.key, done, ""); len(list) != 1 {
+		t.Errorf("comments after the removal: %+v, want the one written", list)
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/memories/"+mem.ID, e.key, nil, nil); code != http.StatusOK {
+		t.Errorf("the ticket's memory is gone: %d %s", code, raw)
+	}
+	if !strings.Contains(logged.String(), "closed tickets' repos: removed 3\n") {
+		t.Errorf("the removal logged %q, want the count 3", logged)
+	}
+	logged.Reset()
+	e.srv.RemoveClosedRepos()
+	if logged.Len() != 0 {
+		t.Errorf("a pass with nothing to remove logged %q", logged)
+	}
 }
 
 func deleteCount(t *testing.T, e *srvEnv, q string) int {

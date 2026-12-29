@@ -465,10 +465,16 @@ opening the store for service. Damage refuses startup with
 the marker after closing SQLite. The deployed shared AIHub does not opt
 in.
 
-## `pf aihub` upkeep — the repos' weekly gc
+## `pf aihub` upkeep — closed tickets' repos and the weekly gc
 
 A running AIHub server looks after its bare repos on its own disk:
 
+- **Closed tickets' repos.** A work item's bare repo is deleted
+  14 days after its ticket closes (done, canceled or failed), by the next
+  janitor pass (below), before that pass's gc. The ticket, its comments,
+  memories and chat images stay; the repo cannot be brought back. A pass
+  that deleted any logs how many; a repo it could not delete is logged and
+  tried again on the next pass.
 - **The bare repos' gc.** Every work item's bare repo (`git/<wi>.git`)
   gets a full `git gc` at least once a week. The janitor runs a pass every
   `--git-janitor-period` (default `1h`); each pass takes the repos whose

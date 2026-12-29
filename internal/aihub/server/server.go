@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1879,5 +1880,26 @@ func (s *Server) ReplayDeletedRepos() {
 	}
 	if failed := s.removeRepos(ids); len(failed) > 0 {
 		log.Printf("server: deleted-repo replay: removing %s failed (the next start retries)", strings.Join(failed, ", "))
+	}
+}
+
+const closedRepoKeep = 14 * 24 * time.Hour
+
+func (s *Server) RemoveClosedRepos() {
+	ids, err := s.Admin.WorkItemIDsClosedBefore(time.Now().Add(-closedRepoKeep))
+	if err != nil {
+		log.Printf("server: closed tickets' repos: %v", err)
+		return
+	}
+	ids = slices.DeleteFunc(ids, func(id string) bool {
+		_, err := os.Stat(s.Git.RepoDir(id))
+		return os.IsNotExist(err)
+	})
+	failed := s.removeRepos(ids)
+	if n := len(ids) - len(failed); n > 0 {
+		log.Printf("server: closed tickets' repos: removed %d", n)
+	}
+	if len(failed) > 0 {
+		log.Printf("server: closed tickets' repos: removing %s failed (the next pass retries)", strings.Join(failed, ", "))
 	}
 }

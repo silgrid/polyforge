@@ -319,8 +319,9 @@ running until a maintainer/admin `force-end-session` — the accepted recovery. 
 ### 4.2 Process and data dir <!-- §4.2 -->
 
 `internal/aihub/main.go` (`pf aihub`) flags: `-data-dir` (default `/var/lib/polyforge/aihub`), `-listen` (`:8420`),
-`-git-janitor-period` (1h, the janitor's pass: a full `git gc` of each bare repo once a week, one repo at a
-time, 10 min bound, `git/janitor.go`), `-backup-keep` (3, the `backups/aihub-<ts>.db` snapshots kept after
+`-git-janitor-period` (1h, the janitor's pass: it first deletes each bare repo 14 days after its ticket closes,
+`server.go` `RemoveClosedRepos`, then runs a full `git gc` of each bare repo once a week, one repo at a time,
+10 min bound, `git/janitor.go`), `-backup-keep` (3, the `backups/aihub-<ts>.db` snapshots kept after
 each backup), `-machines-stale-after` (5m), `-version`. The HTTP server comes from `server.NewHTTPServer` (`server/httpserver.go`) with three
 **constant** pressure bounds — `ReadHeaderTimeout` 10s, `IdleTimeout` 25s, `MaxHeaderBytes` 64 KiB — and
 no flag/config/env can change them (registerFlags registers exactly the six flags above); there is

@@ -179,7 +179,7 @@ func TestGCOnceFullGCPacksASmallRepo(t *testing.T) {
 	}
 	sizeBefore := objectBytes(t, repo)
 
-	j := NewJanitor(mgr, time.Hour)
+	j := NewJanitor(mgr, time.Hour, func() {})
 	start := time.Now().Add(-time.Second)
 	var err error
 	logged := captureLog(t, func() { err = j.GCOnce() })
@@ -224,13 +224,45 @@ func TestGCOnceFullGCPacksASmallRepo(t *testing.T) {
 	}
 }
 
+func TestGCOnceRemovesClosedReposFirst(t *testing.T) {
+	requireGitBin(t)
+	mgr := newJanitorManager(t)
+	closed := ensureRepo(t, mgr, "wi_a_closed")
+	seedLooseHistory(t, closed, 5)
+	open := ensureRepo(t, mgr, "wi_b_open")
+	seedLooseHistory(t, open, 5)
+
+	j := NewJanitor(mgr, time.Hour, func() {
+		if err := os.RemoveAll(closed); err != nil {
+			t.Error(err)
+		}
+	})
+	var err error
+	logged := captureLog(t, func() { err = j.GCOnce() })
+	if err != nil {
+		t.Fatalf("GCOnce: %v", err)
+	}
+	if _, err := os.Stat(closed); !os.IsNotExist(err) {
+		t.Fatalf("the pass left the closed ticket's repo (stat err %v)", err)
+	}
+	if strings.Contains(logged, "wi_a_closed") {
+		t.Fatalf("the pass gc'd the closed ticket's repo instead of removing it first: %q", logged)
+	}
+	if _, _, ok := loggedSizes(logged, "wi_b_open.git"); !ok || len(looseObjects(t, open)) != 0 {
+		t.Fatalf("the same pass did not gc the repo that stays: %q", logged)
+	}
+	if logged = captureLog(t, func() { err = j.GCOnce() }); err != nil || logged != "" {
+		t.Fatalf("second GCOnce: err %v, logged %q, want silence", err, logged)
+	}
+}
+
 func TestGCOnceMissingRootIsNoop(t *testing.T) {
 	requireGitBin(t)
 	mgr := newJanitorManager(t)
 	if err := os.RemoveAll(mgr.Root); err != nil {
 		t.Fatalf("remove git root: %v", err)
 	}
-	if err := NewJanitor(mgr, time.Minute).GCOnce(); err != nil {
+	if err := NewJanitor(mgr, time.Minute, func() {}).GCOnce(); err != nil {
 		t.Fatalf("GCOnce on missing root: %v, want nil", err)
 	}
 }
@@ -276,7 +308,7 @@ func TestGCOnceSpreadsTheWeekOldestFirst(t *testing.T) {
 			writeGCMarker(t, repos[id], at)
 		}
 	}
-	j := NewJanitor(mgr, 48*time.Hour)
+	j := NewJanitor(mgr, 48*time.Hour, func() {})
 	pass := func() string {
 		t.Helper()
 		var err error
@@ -366,7 +398,7 @@ func TestGCOnceTimeoutKillsTheGroupAndTheNextRepoStillRuns(t *testing.T) {
 	seedLooseHistory(t, fast, 20)
 	sentinel, pidFile := slowGitWrapper(t, "wi_a_slow.git")
 
-	j := NewJanitor(mgr, FullGCEvery)
+	j := NewJanitor(mgr, FullGCEvery, func() {})
 	j.Timeout = time.Second
 	start := time.Now()
 	var err error
@@ -415,7 +447,7 @@ func TestGCOnceAFailedRepoWaitsBehindTheOthers(t *testing.T) {
 		seedLooseHistory(t, ensureRepo(t, mgr, id), 5)
 	}
 	slowGitWrapper(t, "wi_a_slow.git")
-	j := NewJanitor(mgr, time.Hour)
+	j := NewJanitor(mgr, time.Hour, func() {})
 	j.Timeout = time.Second
 	var order []string
 	for i := 0; i < 4; i++ {
@@ -445,7 +477,7 @@ func TestStopKillsAnInFlightGC(t *testing.T) {
 	log.SetOutput(&buf)
 	defer log.SetOutput(os.Stderr)
 
-	j := NewJanitor(mgr, 20*time.Millisecond)
+	j := NewJanitor(mgr, 20*time.Millisecond, func() {})
 	j.Start()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
@@ -545,7 +577,7 @@ func TestFullGCWithConcurrentPushesLosesNoCommit(t *testing.T) {
 	case <-done:
 		t.Fatalf("the pusher stopped before its first push: %+v", results)
 	}
-	j := NewJanitor(e.mgr, time.Hour)
+	j := NewJanitor(e.mgr, time.Hour, func() {})
 	var gcErr error
 	gcStart := time.Now()
 	logged := captureLog(t, func() { gcErr = j.GCOnce() })
@@ -595,7 +627,7 @@ func TestGCOnceLeavesGitsOwnGCLockAlone(t *testing.T) {
 	if err := os.WriteFile(lock, []byte(fmt.Sprintf("%d %s", os.Getpid(), host)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	j := NewJanitor(mgr, time.Hour)
+	j := NewJanitor(mgr, time.Hour, func() {})
 	logged := captureLog(t, func() {
 		if err := j.GCOnce(); err != nil {
 			t.Errorf("GCOnce: %v", err)
