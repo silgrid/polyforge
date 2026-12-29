@@ -5,7 +5,7 @@ import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import type { AgentContact } from '@polyforge/ui/workitem/dashboard';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
 import { firstUsable } from '@polyforge/ui/models';
-import { readQuoted } from '@polyforge/ui/session/model';
+import { agentsKey, agentsLabel, readQuoted } from '@polyforge/ui/session/model';
 import { SessionPicker, SessionPickPopover } from '@polyforge/ui/session/pane';
 import { workspaceTags, type HandedLetter, type useDesktop } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
@@ -85,8 +85,14 @@ export function useChatAsking(state: Desktop): { ask: (ask: ChatAsk) => void; po
 function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Workspace) => boolean = () => true) {
   const now = useNow();
   const workspaces = state.registered.filter(row => !row.disabled && usable(row));
+  const when = (row: Session) => row.lastMessageAt === undefined ? '' : relativeTime(row.lastMessageAt, now);
+  const words = (...parts: string[]) => parts.filter(Boolean).join(' · ');
   return { workspaces, props: {
-    describe: (row: Session) => [state.placeLabel(state.placed(row)), row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now)].filter(Boolean).join(' · '),
+    describe: (row: Session) => words(state.placeLabel(state.placed(row)), when(row)),
+    place: (row: Session) => {
+      const at = state.placed(row), label = state.placeLabel(at), name = at.agent ? agentsLabel : at.workspace ? label : '对话';
+      return { key: at.agent ? agentsKey : at.workspace ?? '', name, note: words(label === name ? '' : label, when(row)) };
+    },
     workspaces: state.workspaceIndex && workspaces.map(item => ({ path: item.path, name: item.name, projects: workspaceTags(item, state.workspaceIndex) })),
     onAddWorkspace: () => { onClose(); state.openSettings('workspaces'); }, onClose,
   } };
