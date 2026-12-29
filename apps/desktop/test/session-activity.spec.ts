@@ -126,7 +126,7 @@ test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page 
     await control(page, 'emit', { id, text: `${text}的回复` });
   };
   const waits = async (text: string) => {
-    await expect(selected(page).locator('.session-state')).toHaveText('等待权限或输入');
+    await expect(selected(page).locator('.session-state')).toHaveText('待你确认');
     await expect(selected(page).getByRole('region', { name: '会话历史' })).toContainText(`${text}的回复`);
     await expect(card.locator('.session-dialog-source')).toHaveText('子 Agent「跑页面测试」');
     await marks(page, '活动丁', 'awaiting');
@@ -163,7 +163,7 @@ test('a sub-agent\'s box stays once the main turn ends, is stopped, or the page 
 
   await asked('第三轮');
   await selected(page).getByRole('button', { name: '停止', exact: true }).click();
-  await expect(selected(page).locator('.session-state')).toHaveText('等待权限或输入');
+  await expect(selected(page).locator('.session-state')).toHaveText('待你确认');
   await expect(selected(page).getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
   await allow();
 

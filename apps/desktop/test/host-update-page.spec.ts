@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/reload-place.ts
+// carries: apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/refresh-ask.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/reload-place.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fakeMacApp } from './fake-bridges.ts';
@@ -162,7 +162,7 @@ test('newer host waits for the update: one that goes back does not refresh, the 
   await expect.poll(() => host.loads, slow).toBe(loads + 1);
 });
 
-test('newer host keeps an unsent message', async ({ page }) => {
+test('newer host keeps an unsent message: 手动刷新 says what goes, 取消 keeps it, 仍要刷新 refreshes once', async ({ page }) => {
   test.setTimeout(90_000);
   await fakeHostUpdate(page);
   const host = await replaceableHost(page);
@@ -174,9 +174,34 @@ test('newer host keeps an unsent message', async ({ page }) => {
   await restartHost(page, () => { host.version = newer; });
   await expect(summary(page)).toHaveText('主机已更新。', slow);
   await expect(blocked(page)).toHaveText('以下内容影响刷新：会话输入，未刷新，请手动刷新。');
-  await expect(updating(page).getByRole('button', { name: '手动刷新', exact: true })).toBeVisible();
+  const refresh = updating(page).getByRole('button', { name: '手动刷新', exact: true });
+  await expect(refresh).toBeVisible();
   await expect(box).toHaveValue('没发出的一句');
   expect(host.loads).toBe(loads);
+
+  const asked: string[] = [];
+  page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.accept(); });
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  await refresh.click();
+  await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+  if (shots) await page.screenshot({ path: `${shots}/refresh-ask-1440.png`, animations: 'disabled' });
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(box).toHaveValue('没发出的一句');
+  expect(host.loads).toBe(loads);
+  await refresh.click();
+  await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
+  await expect.poll(() => host.loads, slow).toBe(loads + 1);
+  await expect(box).toHaveValue('', slow);
+  await expect(page.locator('.native-host-update-card')).toHaveCount(0);
+
+  await box.fill('又写了一句');
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; });
+  await expect(blocked(page)).toBeVisible(slow);
+  await box.fill('');
+  await refresh.click();
+  await expect.poll(() => host.loads, slow).toBe(loads + 2);
+  expect(asked).toEqual([]);
 });
 
 test('newer host held once follows the next update and refreshes once', async ({ page }) => {

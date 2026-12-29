@@ -1258,8 +1258,10 @@ export class SessionHost {
 
   private validateAnswer(dialog: Dialog, input: Data): Data {
     if (input.cancelled === true) return { cancelled: true };
-    const { method, options, questions } = dialog.event;
-    if (method === 'confirm' && typeof input.confirmed === 'boolean') return { confirmed: input.confirmed };
+    const { method, options, questions, always } = dialog.event;
+    if (method === 'confirm' && typeof input.confirmed === 'boolean') {
+      return { confirmed: input.confirmed, ...(input.always === true && always !== undefined && { always: true }) };
+    }
     if (typeof input.value === 'string' && input.value.length <= 100_000 &&
         (method === 'input' || method === 'editor' || (method === 'select' && Array.isArray(options) && options.includes(input.value)))) {
       return { value: input.value };

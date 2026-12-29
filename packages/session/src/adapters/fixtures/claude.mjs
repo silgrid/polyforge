@@ -55,7 +55,7 @@ const rulesArg = args.indexOf('--append-system-prompt');
 assert.equal(args.lastIndexOf('--append-system-prompt'), rulesArg);
 if (disallowArg !== -1) assert.equal(args[disallowArg], '--disallowedTools=Agent,Workflow');
 const stepMode = args.includes('--disable-slash-commands');
-const valueOptions = ['--setting-sources', '--tools', '--allowedTools', '--permission-prompts', '--permission-prompt-tool', '--strict-mcp-config'];
+const valueOptions = ['--append-subagent-system-prompt', '--setting-sources', '--tools', '--allowedTools', '--permission-prompts', '--permission-prompt-tool', '--strict-mcp-config'];
 const flagOptions = ['--safe-mode', '--disable-slash-commands'];
 const optionIndices = new Set([
   ...[modelArg, effortArg, permissionArg, settingsArg, agentsArg, rulesArg].filter(index => index !== -1).flatMap(index => [index, index + 1]),
@@ -906,6 +906,11 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     }
     if (prompt.startsWith('agents ')) {
       agentsThatAsk(JSON.parse(prompt.slice(7)));
+      continue;
+    }
+    if (prompt.startsWith('tool ')) {
+      pending = `native-${turn}`;
+      emit({ type: 'control_request', request_id: pending, request: { subtype: 'can_use_tool', tool_use_id: `tool-${turn}`, ...JSON.parse(prompt.slice(5)) } });
       continue;
     }
     if (['approve', 'suppress', 'withdraw', 'unsafe-suggestion', 'question', 'subagent-approve'].includes(prompt)) {

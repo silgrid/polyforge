@@ -1,14 +1,14 @@
-import { useContext, useState } from 'react';
+import { useContext } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
-import { prepareRefresh, reloadAnyway } from '../refresh-check.ts';
+import { useRefreshAsk } from '../refresh-ask.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { deletedKey, directoryKey, directoryLabel, groupKey, workspaceKey } from '@polyforge/ui/session/model';
 import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '../RailFlyout.tsx';
-import { BackIcon, ConfirmDialog } from '@polyforge/ui/kit/components';
+import { BackIcon } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import brandMark from '../pwa/favicon.svg';
 import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
@@ -27,12 +27,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, archiveSession, publishSession, reload, pulledRefresh, listPull, newSession } = state;
   const feedback = useContext(FeedbackContext);
-  const [losing, setLosing] = useState<readonly string[]>();
-  async function refreshPage() {
-    const ready = await prepareRefresh();
-    if (ready.ok) location.reload();
-    else setLosing(ready.parts);
-  }
+  const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[], readOnly = false) {
     return rows.map(row => <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
@@ -107,9 +102,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
                 <small className="shell-brand-version">{workstationSettings.bundleVersion}</small>}</div></> }} />
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}
         {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
-          onClick={() => void refreshPage()}><Icon name="refresh" /></button>}</div>
-      {losing && <ConfirmDialog title="刷新页面？" message={`还没发出或保存，刷新后会丢：${losing.join('、')}。`} confirmLabel="仍要刷新" danger
-        onCancel={() => setLosing(undefined)} onConfirm={reloadAnyway} />}
+          onClick={() => void askRefresh()}><Icon name="refresh" /></button>}</div>
+      {refreshDialog}
       {railFolded && <div className="shell-fold-strip">
         <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
           <div className="shell-flyout-head"><span>polyforge</span></div>

@@ -46,6 +46,7 @@ export interface AcpPolicy {
   sessionParams?(input: RuntimeInput): Record<string, unknown> | undefined;
   defaultMode?: string;
   permission?(ctx: AcpPermissionContext): AcpPermissionDecision;
+  command?(toolCall: Record<string, unknown>): string;
 }
 
 export interface AcpCatalogSession {
@@ -87,6 +88,7 @@ type Approval = {
   id: string;
   requestId: AcpId;
   options: Map<string, string>;
+  offered: AcpPermissionOption[];
   timer: ReturnType<typeof setTimeout>;
   turn: Turn;
 };
@@ -519,12 +521,15 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const id = `acp-permission:${randomUUID()}`;
     const expiresAt = Date.now() + permissionTimeout;
     const approval: Approval = {
-      id, requestId: message.id, options: optionMap, turn,
+      id, requestId: message.id, options: optionMap, offered: parsedOptions, turn,
       timer: setTimeout(() => { void settleApproval(approval, 'cancelled').catch(() => {}); }, permissionTimeout),
     };
     approval.timer.unref();
     approvals.set(id, approval);
-    emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
+    const always = parsedOptions.some(o => o.kind === 'allow_always');
+    const plain = pick('allow_once') && pick('reject_once') && parsedOptions.length === (always ? 3 : 2);
+    emit({ type: 'extension_ui_request', id, title: `ACP 请求使用 ${subject}`, expiresAt, ...(plain
+      ? { method: 'confirm', message: options.policy?.command?.(toolCall) ?? '', ...(always && { always: '总是允许' }) } : { method: 'select', options: labels }) });
   }
 
   function turnFailed(current: Turn, error: string): void {
@@ -806,7 +811,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         return;
       }
       const label = typeof value.value === 'string' ? value.value : '';
-      const optionId = approval.options.get(label);
+      const kind = value.confirmed !== true ? 'reject_once' : value.always === true ? 'allow_always' : 'allow_once';
+      const optionId = typeof value.confirmed === 'boolean' ? approval.offered.find(option => option.kind === kind)?.optionId : approval.options.get(label);
       if (!optionId) throw new Error('Invalid ACP permission option');
       await settleApproval(approval, optionId);
     },

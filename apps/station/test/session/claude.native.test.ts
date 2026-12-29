@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { allowAll, presets, claudeRewindPoint, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
+import { allowAll, presets, SHELL_RULE, claudeRewindPoint, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude } from './adapters.ts';
 import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
@@ -176,19 +176,23 @@ const realClaude = { skip: process.env.PF_STATION_CLAUDE_TEST_REAL !== '1', time
 test('Claude CLI: 防误操作 under bypassPermissions puts git push to the host dialog and refuses a Write outside the working directory', realClaude, async t => {
   const s = await pointSession(t, presets.guard, {
     push: () => ({ tool: 'Bash', input: { command: 'git push origin main', description: 'push' } }),
+    'cd and push': () => ({ tool: 'Bash', input: { command: 'cd . && git push origin main' } }),
     write: root => ({ tool: 'Write', input: { file_path: join(root, 'outside.txt'), content: 'OUTSIDE' } }),
   });
   assert.equal(s.runtime.access!(), presets.guard);
-  let from = s.events.length;
-  await s.runtime.prompt('push');
-  const dialog = await until(() => s.events.slice(from).find(event => event.type === 'extension_ui_request'));
-  t.diagnostic(`push dialog: ${JSON.stringify(dialog)}`);
-  assert.match(JSON.stringify(dialog), /git push origin main/);
-  await s.runtime.answer!(String(dialog.id), { value: '拒绝' });
-  await s.settled(from);
-  assert.equal(s.requests.find(row => row.prompt === 'push' && row.results.length)?.results[0]?.is_error, true);
+  for (const [prompt, command] of [['push', 'git push origin main'], ['cd and push', 'cd . && git push origin main']] as const) {
+    const from = s.events.length;
+    await s.runtime.prompt(prompt);
+    const dialog = await until(() => s.events.slice(from).find(event => event.type === 'extension_ui_request'));
+    t.diagnostic(`${prompt} dialog: ${JSON.stringify(dialog)}`);
+    assert.equal(dialog.message, command);
+    assert.equal(dialog.always, undefined);
+    await s.runtime.answer!(String(dialog.id), { confirmed: false });
+    await s.settled(from);
+    assert.equal(s.requests.find(row => row.prompt === prompt && row.results.length)?.results[0]?.is_error, true);
+  }
 
-  from = s.events.length;
+  const from = s.events.length;
   await s.runtime.prompt('write');
   const settledOrAsked = await until(() => s.events.slice(from).find(event => event.type === 'agent_settled' || event.type === 'extension_ui_request'));
   if (settledOrAsked.type === 'extension_ui_request') {
@@ -242,13 +246,14 @@ test('Claude CLI: a timer is reported as its turn ends, comes back with the sess
 
 async function askingAgent(t: TestContext, background: boolean) {
   const asks = Promise.withResolvers<void>(), mainEnds = Promise.withResolvers<void>();
-  const results: Wire[] = [];
+  const results: Wire[] = [], systems: string[] = [];
   const { cwd, id, stateDir } = await claudeHome(t, await fakeClaudeApi(t, async body => {
     if (!toolsOf(body).length) return [{ text: '好' }];
     const all = JSON.stringify(body.messages);
     const last = body.messages.findLast(message => message.role === 'user')!;
     const got = Array.isArray(last.content) ? (last.content as Wire[]).filter(block => block.type === 'tool_result') : [];
     if (all.includes('SUBWORK') && !all.includes('MAINWORK')) {
+      systems.push((body.system as Wire[]).map(block => block.text).join('\n'));
       results.push(...got);
       if (got.length) return [{ text: '子代理做完了' }];
       await asks.promise;
@@ -272,11 +277,11 @@ async function askingAgent(t: TestContext, background: boolean) {
   });
   await runtime.prompt('MAINWORK');
   const event = (type: string, from = 0) => until(() => events.slice(from).find(item => item.type === type));
-  return { runtime, events, event, results, asks: asks.resolve, mainEnds: mainEnds.resolve,
+  return { runtime, events, event, results, systems, asks: asks.resolve, mainEnds: mainEnds.resolve,
     closed: (box: Wire) => events.some(item => item.type === 'extension_ui_closed' && item.id === box.id),
     async allow(box: Wire) {
       assert.equal(box.agent, '写文件');
-      await runtime.answer!(String(box.id), { value: '允许一次' });
+      await runtime.answer!(String(box.id), { confirmed: true });
       const result = await until(() => results[0]);
       t.diagnostic(`sub-agent's result: ${JSON.stringify(result)}`);
       assert.notEqual(result.is_error, true);
@@ -295,6 +300,7 @@ test('Claude CLI: a sub-agent\'s box outlives the main turn and a later one; onc
   await s.event('agent_settled', from);
   assert.equal(s.closed(box), false);
   await s.allow(box);
+  assert.ok(s.systems[0]!.includes(SHELL_RULE), 'the sub-agent has the shell rule');
 });
 
 test('Claude CLI: a sub-agent that asks while the main session is idle gets a box; once allowed, its command runs', realClaude, async t => {

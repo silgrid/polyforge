@@ -70,8 +70,8 @@ test('on a phone a sub-agent\'s box and its amber mark stay after the turn ends,
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('跑一下检查');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await shows(page, info, 'Claude 历史', 'running');
-  await fixture(request, 'dialog', { id: 'seed-claude', dialog: { id: 'agent-asks', method: 'select', title: 'claude 请求使用 Bash\nnpm test',
-    options: ['允许一次', '拒绝'], agent: '跑页面测试' } });
+  await fixture(request, 'dialog', { id: 'seed-claude', dialog: { id: 'agent-asks', method: 'confirm', title: 'claude 请求使用 Bash',
+    message: 'npm test', agent: '跑页面测试' } });
   await page.clock.runFor(5_000);
   await shows(page, info, 'Claude 历史', 'awaiting');
   const card = page.locator('fieldset.session-dialog');

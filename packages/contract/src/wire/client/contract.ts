@@ -84,14 +84,14 @@ export type History = { messages: Message[]; tools: HistoryTool[]; notices?: His
 export type HistoryTurn = { entryId: string; text: string; requestId?: string };
 export type Lease = { running: boolean; awaiting: boolean; contextUsage?: ContextUsage; background?: number };
 export type Dialog = { id: string; title: string; expiresAt?: number; agent?: string } & (
-  | { method: 'confirm'; message: string }
+  | { method: 'confirm'; message: string; note?: string; always?: string }
   | { method: 'select'; options: string[] }
   | { method: 'input'; placeholder?: string }
   | { method: 'editor'; prefill?: string }
   | { method: 'questions'; questions: AskedQuestion[] }
 );
 export type AskedQuestion = { question: string; header?: string; multiSelect?: true; options: { label: string; description?: string }[] };
-export type Answer = { confirmed: boolean } | { value: string } | { answers: string[] } | { cancelled: true };
+export type Answer = { confirmed: boolean; always?: true } | { value: string } | { answers: string[] } | { cancelled: true };
 export type Availability = 'available' | 'unavailable' | 'unknown';
 export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };

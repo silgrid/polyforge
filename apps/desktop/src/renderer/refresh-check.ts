@@ -24,9 +24,9 @@ const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p
 export type RefreshReady = { ok: true } | { ok: false; reason: string; parts: string[] };
 
 let leaving = false;
-export function reloadAnyway() {
+export function reloadAnyway(reload: () => void) {
   leaving = true;
-  location.reload();
+  reload();
 }
 
 // A phone app's page never asks: the app switches hosts by loading the next one here.

@@ -23,7 +23,7 @@ async function session(t: TestContext, onKilled?: () => void) {
   const store = new SessionStore(state);
   const { id } = store.create('claude', workspace);
   const starts: RuntimeInput[] = [];
-  const answers: string[] = [];
+  const answers: unknown[] = [];
   const adapter: Adapter = {
     available: async () => true,
     async start(input) {
@@ -34,7 +34,7 @@ async function session(t: TestContext, onKilled?: () => void) {
           input.onEvent({ type: 'message_end', message: { role: 'user', content: text } });
         },
         async abort() { input.onEvent({ type: 'agent_settled', aborted: true }); },
-        async answer(id) { answers.push(id); },
+        async answer(id, value) { answers.push([id, value]); },
         close() {},
       };
     },
@@ -129,17 +129,26 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
 
 test('a sub-agent\'s input request stays open past the turn and is still answered; the main agent\'s closes with it', async t => {
   const { host, answers, emit } = await session(t);
-  const ask = (id: string, agent?: string) => emit({ type: 'extension_ui_request', id, method: 'select', title: 'Bash',
-    options: ['允许一次', '拒绝'], ...(agent && { agent }) });
+  const ask = (id: string, agent?: string) => emit({ type: 'extension_ui_request', id, method: 'confirm', title: 'Bash',
+    message: 'npm test', ...(agent && { agent }) });
   ask('from-agent', '跑页面测试');
   ask('from-main');
   emit({ type: 'agent_settled' });
   const open: Event[] = [];
   host.subscribe(event => { if (event.type === 'extension_ui_request') open.push(event); })();
   assert.deepEqual([host.status().running, host.status().awaitingInput, open.map(event => event.agent)], [false, true, ['跑页面测试']]);
-  await host.answer(String(open[0]!.id), { value: '允许一次' });
-  assert.deepEqual(answers, ['from-agent']);
+  await host.answer(String(open[0]!.id), { confirmed: true });
+  assert.deepEqual(answers, [['from-agent', { confirmed: true }]]);
   assert.equal(host.status().awaitingInput, false);
+});
+
+test('an answer allows for the whole session only where the approval offers it', async t => {
+  const { host, events, answers, emit } = await session(t);
+  for (const always of ['本会话都允许', undefined]) {
+    emit({ type: 'extension_ui_request', id: always ?? 'once', method: 'confirm', title: 'Bash', message: 'npm test', ...(always && { always }) });
+    await host.answer(String(events.at(-1)!.id), { confirmed: true, always: true });
+  }
+  assert.deepEqual(answers, [['本会话都允许', { confirmed: true, always: true }], ['once', { confirmed: true }]]);
 });
 
 test('message time, queue previews and context usage reach history, events, lease and restart', async t => {

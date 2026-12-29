@@ -17,7 +17,7 @@ import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './cla
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { withUserBin } from '@polyforge/kernel';
-import { sessionRules } from './session-rules.ts';
+import { sessionRules, SHELL_RULE } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
@@ -32,9 +32,9 @@ const permissionTimeout = 30 * 60_000;
 const receiptTimeout = 5000;
 const mcpQuestions = 30;
 const maxFrame = 32 * 1024 * 1024;
-const allowOnce = '允许一次';
-const allowSession = '本会话内总是允许';
-const deny = '拒绝';
+const allowSession = '本会话都允许';
+const unsure = "Claude Code can't be sure it read this command";
+const unsureNote = 'Claude Code 看不准这条命令，不能排除它会删东西。请看清命令再决定，看不懂就拒绝。';
 
 function summaryUsage(version: unknown): boolean {
   const match = typeof version === 'string' ? /^(\d+)\.(\d+)\.(\d+)$/.exec(version) : null;
@@ -108,7 +108,7 @@ function toolResult(content: unknown): unknown {
   return boundToolResult({ content: blocks }, () => blocks.map(block => block.text));
 }
 
-function sessionUpdates(request: Frame): Frame[] {
+function sessionUpdates(request: Frame, native: boolean): Frame[] {
   if (request.suppress_always_allow_rule === true || !Array.isArray(request.permission_suggestions)) return [];
   const updates: Frame[] = [];
   for (const raw of request.permission_suggestions as unknown[]) {
@@ -120,7 +120,7 @@ function sessionUpdates(request: Frame): Frame[] {
             (rule.ruleContent === undefined || typeof rule.ruleContent === 'string');
         })) {
       updates.push({ type: 'addRules', behavior: 'allow', rules: update.rules, destination: 'session' });
-    } else if (update.type === 'addDirectories' && Array.isArray(update.directories) && update.directories.length &&
+    } else if (native && update.type === 'addDirectories' && Array.isArray(update.directories) && update.directories.length &&
         update.directories.every(path => typeof path === 'string' && !!path)) {
       updates.push({ type: 'addDirectories', directories: update.directories, destination: 'session' });
     } else {
@@ -130,27 +130,27 @@ function sessionUpdates(request: Frame): Frame[] {
   return updates;
 }
 
-function approvalTitle(request: Frame, input: Frame): string {
+function approvalText(request: Frame, input: Frame): { title: string; note?: string; message: string } {
   const summary = request.tool_name === 'Bash' && typeof input.command === 'string' ? input.command
     : typeof input.file_path === 'string' ? input.file_path : JSON.stringify(input);
-  return [...new Set([
-    `claude 请求使用 ${String(request.tool_name)}`,
-    request.title,
-    request.description,
-    typeof request.decision_reason === 'string' ? request.decision_reason : record(request.decision_reason).reason,
-    summary === '{}' ? undefined : summary,
-  ].filter((part): part is string => typeof part === 'string' && !!part.trim()))]
-    .map(part => part.length > 400 ? `${part.slice(0, 399)}…` : part)
-    .join('\n');
+  const message = summary === '{}' ? '' : summary;
+  const oneLine = message.replace(/\s+/g, ' ').trim();
+  const reason = typeof request.decision_reason === 'string' ? request.decision_reason : record(request.decision_reason).reason;
+  const parts = [request.title, request.description, typeof reason === 'string' && reason.startsWith(unsure) ? unsureNote : reason]
+    .filter((part): part is string => typeof part === 'string' && !!part.trim())
+    // Without a description Claude sends the start of the command, its whitespace collapsed.
+    .filter(part => !oneLine.startsWith(part.replace(/…$/, '')));
+  const note = [...new Set(parts)].join('\n');
+  return { title: `claude 请求使用 ${String(request.tool_name)}`, ...(note && { note }), message };
 }
 
 type Approval = {
   nativeId: string;
   toolUseId: unknown;
+  request: Frame;
   outlivesTurn: boolean;
   agent?: string;
   input: Frame;
-  title: string;
   updates: Frame[];
   questions?: AskedQuestion[];
   dialogId?: string;
@@ -189,7 +189,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     ...claudeOptionArgs(input.requested),
     ...withClaudeSettings(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
       ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
-      '--append-system-prompt', sessionRules(input.kind),
+      '--append-system-prompt', sessionRules(input.kind), '--append-subagent-system-prompt', SHELL_RULE,
       ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
       ...account.mcpArgs,
     ], account.settings),
@@ -543,7 +543,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     approval.dialogId = id;
     const base = { type: 'extension_ui_request', id, ...(approval.expiresAt !== undefined && { expiresAt: approval.expiresAt }), ...(approval.agent && { agent: approval.agent }) };
     emit(approval.questions ? { ...base, method: 'questions', title: '', questions: approval.questions }
-      : { ...base, method: 'select', title: approval.title, options: [allowOnce, ...(approval.updates.length ? [allowSession] : []), deny] });
+      : { ...base, method: 'confirm', ...approvalText(approval.request, approval.input), ...(approval.updates.length && { always: allowSession }) });
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
@@ -558,7 +558,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     const approval: Approval = {
       nativeId, toolUseId: request.tool_use_id, outlivesTurn,
       ...(agentId && { agent: background.agentName(agentId) ?? agentId }),
-      input: request.input, title: approvalTitle(request, request.input), updates: native ? sessionUpdates(request) : [],
+      input: request.input, request, updates: sessionUpdates(request, native),
       ...(ask && { questions: ask }),
     };
     if (!outlivesTurn) {
@@ -925,13 +925,9 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         return decide(approval, { behavior: 'allow', decisionClassification: 'user_temporary',
           updatedInput: { ...approval.input, answers: Object.fromEntries(approval.questions.map(({ question }, index) => [question, answers[index]])) } });
       }
-      const selected = value.value as string;
-      if (selected === deny) return refuse(approval, 'The user denied this in Workstation');
-      if (selected === allowOnce) return decide(approval, { behavior: 'allow', updatedInput: approval.input, decisionClassification: 'user_temporary' });
-      if (selected === allowSession && approval.updates.length) return decide(approval, {
-        behavior: 'allow', updatedInput: approval.input, updatedPermissions: approval.updates, decisionClassification: 'user_permanent',
-      });
-      throw new Error('Invalid Claude permission option');
+      if (value.confirmed !== true) return refuse(approval, 'The user denied this in Workstation');
+      return decide(approval, { behavior: 'allow', updatedInput: approval.input,
+        ...(value.always === true ? { updatedPermissions: approval.updates, decisionClassification: 'user_permanent' } : { decisionClassification: 'user_temporary' }) });
     },
     async close() { close(); await frames.exited; },
   };

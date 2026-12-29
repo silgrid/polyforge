@@ -141,8 +141,9 @@ function dialogRequest(event: Record<string, unknown>): Dialog | undefined {
   const base = { id: event.id, title: event.title, expiresAt: event.expiresAt as number | undefined, ...(agent && { agent }) };
   switch (event.method) {
     case 'confirm':
-      if (typeof event.message === 'string') return { ...base, method: 'confirm', message: event.message };
-      return;
+      if (typeof event.message !== 'string') return;
+      return { ...base, method: 'confirm', message: event.message, ...(typeof event.note === 'string' && { note: event.note }),
+        ...(typeof event.always === 'string' && { always: event.always }) };
     case 'select':
       if (Array.isArray(event.options) && event.options.every(option => typeof option === 'string')) {
         return { ...base, method: 'select', options: event.options as string[] };
