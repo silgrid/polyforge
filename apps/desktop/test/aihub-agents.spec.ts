@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workitem/dashboard/*, packages/contract/src/contract/agent-directory.ts, packages/contract/src/agent-name.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/session/SessionPickPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx
+// carries: packages/ui/src/workitem/dashboard/*, packages/contract/src/contract/agent-directory.ts, packages/contract/src/agent-name.ts, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/session/SessionPickPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { agentRows, dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
@@ -19,7 +19,7 @@ const heads = (page: Page) => table(page).locator('.dash-group');
 const range = (page: Page, name: RegExp) => dash(page).getByRole('group', { name: '范围' }).getByRole('button', { name });
 const grouping = (page: Page) => dash(page).getByRole('combobox', { name: '分组' });
 const project = (page: Page) => dash(page).getByRole('combobox', { name: '项目' });
-const pager = (page: Page) => dash(page).locator('.dash-pager');
+const pager = (page: Page) => dash(page).locator('.pf-pager');
 async function expectNumbers(page: Page, active: string, butlers: string, hosts: string) {
   for (const [name, value] of [['近 1 小时活跃', active], ['在跑的票管家', butlers], ['有 Agent 的主机', hosts]] as const) {
     await expect(dash(page).getByRole('region', { name, exact: true }).locator('.dash-metric-value'), name).toHaveText(value);

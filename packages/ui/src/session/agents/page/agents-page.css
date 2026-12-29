@@ -37,7 +37,7 @@
 .agents-runs .shell-session-item { flex: 1; }
 .agents-runs .shell-session-meta { white-space: normal; }
 .agents-runs > .desktop-form-error { margin-bottom: 6px; }
-.agents-runs > .desktop-button { margin-top: 6px; }
+.agents-runs > .pf-pager { margin-top: 8px; }
 
 .agents-detail .pf-inline-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agents-note { margin: 0; overflow-wrap: anywhere; }

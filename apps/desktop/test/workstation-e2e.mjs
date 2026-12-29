@@ -1299,7 +1299,7 @@ async function run() {
     const dashList = dash.getByRole('table', { name: '执行列表', exact: true });
     const dashRows = dashList.locator('tbody tr:not(.dash-group)');
     const dashStatus = name => dash.getByRole('group', { name: '状态', exact: true }).getByRole('button', { name });
-    const pager = dash.locator('.dash-pager');
+    const pager = dash.locator('.pf-pager');
     const dashSettings = page.getByRole('dialog', { name: '设置', exact: true });
     const dashSettingsAt = dashSettings.getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
     const dashSettingsTab = dashSettings.getByRole('tablist').locator('[aria-selected="true"]');

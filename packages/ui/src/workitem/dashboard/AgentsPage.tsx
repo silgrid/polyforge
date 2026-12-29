@@ -1,9 +1,9 @@
 import { agentName, agentPlace, agentStateWords } from '@polyforge/contract';
 import type { DashboardAgents } from '@polyforge/contract/host';
-import { Button } from '@polyforge/ui/kit/components';
+import { Pager } from '@polyforge/ui/kit/components';
 import { HostError, relativeTime } from '@polyforge/ui/kit/browser';
 import { perPage } from './ActivePage.tsx';
-import { countText, modelText, rangeText } from './model.ts';
+import { countText, modelText } from './model.ts';
 import { GapNote, Loading, Metric, ReadError } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
 
@@ -79,11 +79,8 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
       })}
     </table> : <p className="dash-empty">{open.length ? <>近 24 小时没有活跃的 agent。 <button type="button" className="dash-link" onClick={() => onView({ ...view, all: true })}>看全部</button></>
       : project ? '这个项目里没有 agent。' : '这个 AIHub 上还没有 agent。会话的工作空间绑上它的项目后，会出现在这里。'}</p>}</div>
-    {shown.length > 0 && <div className="dash-pager">
-      <span>{rangeText(page, onPage.length, perPage, countText(shown.length, all && capped))}</span>
-      <Button size="small" disabled={page === 0} onClick={() => turn(page - 1)}>上一页</Button>
-      <Button size="small" disabled={(page + 1) * perPage >= shown.length} onClick={() => turn(page + 1)}>下一页</Button>
-    </div>}
+    {shown.length > 0 && <Pager page={page} shown={onPage.length} perPage={perPage} total={countText(shown.length, all && capped)}
+      more={(page + 1) * perPage < shown.length} onTurn={turn} />}
     {capped && <p className="dash-foot">只读了最近活动的 1000 个，「全部」和这两个数可能不全。</p>}
   </div>;
 }

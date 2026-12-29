@@ -1,0 +1,2 @@
+.pf-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-pager > span { margin-inline-end: auto; }
