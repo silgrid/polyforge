@@ -52,13 +52,13 @@ async function setup(t: TestContext) {
   const session = store.create('codex', cwd);
   let rows = 0;
 
-  async function open(access: Access = allowAll, { id = session.id, resumeAt }: { id?: string; resumeAt?: string } = {}) {
+  async function open(access: Access = allowAll, { id = session.id, resumeAt, agentPrompt }: { id?: string; resumeAt?: string; agentPrompt?: string } = {}) {
     const events: Row[] = [];
     let answer: Row | undefined = { confirmed: true };
     const stateDir = store.runtimeDir(id);
     await mkdir(stateDir, { recursive: true });
     const exit = Promise.withResolvers<Error | undefined>();
-    const runtime = await adapter.start({ id, cwd, stateDir, access, resumeAt, onExit: exit.resolve, onEvent: event => {
+    const runtime = await adapter.start({ id, cwd, stateDir, access, resumeAt, agentPrompt, onExit: exit.resolve, onEvent: event => {
       events.push(event);
       if (event.type === 'extension_ui_request' && answer) void runtime.answer!(event.id as string, answer);
     } });
@@ -85,6 +85,25 @@ async function setup(t: TestContext) {
   }
   return { root, cwd, home, binary, config, skills, adapter, store, session, open, requests };
 }
+
+test("Codex: an agent's prompt reaches the model once, after the rules, on every turn and after a restart", T, async t => {
+  const h = await setup(t), agentPrompt = '你负责审查代码，只看不改。\n\n标记：苹果-7';
+  let s = await h.open(presets.look, { agentPrompt });
+  await s.say('一');
+  await s.say('二');
+  await s.runtime.close();
+  s = await h.open(presets.look, { agentPrompt });
+  await s.say('三');
+  const turns = h.requests.filter(request => usersOf(request).some(text => /^[一二三]$/.test(text)));
+  assert.equal(turns.length, 3);
+  for (const request of turns) {
+    assert.equal(count(request, '标记：苹果-7'), 1);
+    const sent = JSON.stringify(request);
+    assert.ok(sent.indexOf(rules) >= 0 && sent.indexOf(rules) < sent.indexOf('标记：苹果-7'));
+  }
+  assert.deepEqual((await s.say(add('new.txt'))).ends.map(([, failed]) => failed), [true]);
+});
+
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 
 test('Codex: a session goes on after a kill, from its first message and in a fork, with the rules in it once, after a compaction too', T, async t => {

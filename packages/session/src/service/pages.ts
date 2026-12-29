@@ -1,9 +1,9 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, candidateHarnesses, harnessFacts, harnessLabel, matchWorkspace, reloadable } from '@polyforge/contract';
+import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, type Agent } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
-import { presets, type PresetId } from '../access/index.ts';
+import { allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -46,7 +46,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const seenSince = new Map<string, number>();
-  const named = ({ agent }: Session) => agent && { agent: { id: agent.id, name: agent.name } };
+  const named = ({ agent, startedBy }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }) });
 
   function rows(_principal: Principal) {
     const root = workspaceRoot(), isPublic = publicSessions();
@@ -76,11 +76,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
-  async function agentStart(id: unknown) {
-    const agent = agents.read().find(row => row.id === id);
+  async function agentStart(agent: Agent | undefined) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
     let harness: Harness | undefined;
-    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses.filter(item => item !== 'antigravity' && item !== 'codex')) {
+    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses.filter(item => item !== 'antigravity')) {
       if (await harnessAvailable(candidate)) { harness = candidate; break; }
     }
     if (!harness) {
@@ -98,7 +97,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function harnessStart(harness: Harness, replaces: unknown) {
     const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
-    if (replaced?.agent && (harness === 'antigravity' || harness === 'codex')) {
+    if (replaced?.agent && harness === 'antigravity') {
       throw refused(409, `智能体的会话不能换成 ${harnessLabel(harness)}。`);
     }
     if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
@@ -115,9 +114,37 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(403, '会话只能建在工作空间或主机根目录。');
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(input.agent);
+    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(agents.read().find(row => row.id === input.agent));
     const created = store.create(harness, cwd, start);
     return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
+  }
+
+  function agentNamed(wanted: unknown): Agent {
+    const all = agents.read(), found = all.filter(({ id, name }) => id === wanted || name === wanted);
+    if (found.length === 1) return found[0]!;
+    if (found.length) throw refused(409, `有几个「${wanted}」，写编号。${found.map(({ id, name }) => `${name}（${id}）`).join('；')}`);
+    throw refused(404, `${wanted === undefined ? '写明 --agent 或 --harness' : `没有智能体「${wanted}」`}。现在有：${
+      all.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}`);
+  }
+
+  /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
+  async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, text }: Record<string, unknown>) {
+    const parent = store.sessions.get(id)!;
+    if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
+    if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
+    if (harness === 'antigravity') throw refused(400, '派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。');
+    const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
+    const { harness: on, start } = agent
+      ? await agentStart(!harness || harness === agent.harness ? agent : { ...agent, harness, model: undefined, effort: undefined })
+      : await harnessStart(harness!, undefined);
+    const chosen = model === undefined ? undefined : candidatePicksOf({ harness: on, model: String(model), effort: '' })?.requested.model;
+    const picks = readPicks({ model: chosen, effort }, on);
+    if (!picks || (model !== undefined && !chosen)) throw refused(400, '模型或 Effort 写得不对。');
+    const child = store.create(on, parent.cwd, { ...start, ...((chosen || effort !== undefined) && { requested: { ...(!chosen && start.requested), ...picks } }),
+      access: strictest(start.access ?? allowAll, parent.access ?? allowAll), public: parent.public ?? false, startedBy: id });
+    const title = Array.from(String(text).trim().split(/[。：；！？\n]/u)[0]!).slice(0, 40).join('').trim();
+    if (title) store.update(child, { title });
+    return child;
   }
 
   function removeUnused(_principal: Principal, { id }: Ref) {
@@ -154,9 +181,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
         throw refused(409, '工作流已删除，归档会话不能恢复。', { ok: false, outcome: 'refused' });
       }
       if (input.archived && !item.archived) {
-        store.update(item, { archived: true });
-        try { await hostOf(item.id)?.stopFor('归档'); }
-        catch (error) { store.update(item, { archived: undefined }); throw error; }
+        for (const row of [item, ...[...store.sessions.values()].filter(row => row.startedBy === item.id && !row.archived)]) {
+          store.update(row, { archived: true });
+          try { await hostOf(row.id)?.stopFor('归档'); }
+          catch (error) { store.update(row, { archived: undefined }); throw error; }
+        }
       } else if (!input.archived && item.archived) store.update(item, { archived: undefined });
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
@@ -367,6 +396,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { busyHolds, stopInside, rows, ensure, removeUnused, patch, erase, background, worktrees, command,
+  return { busyHolds, stopInside, rows, ensure, startFrom, removeUnused, patch, erase, background, worktrees, command,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

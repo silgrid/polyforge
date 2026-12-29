@@ -2,7 +2,7 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
-import { createDrafts, createPostOffice } from '@polyforge/messaging/host';
+import { createDrafts, createHandBack, createPostOffice } from '@polyforge/messaging/host';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -43,22 +43,34 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const words = (firstMessage ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
-  function sessionNamed(id: string): { name?: string; gone?: true } | undefined {
+  function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {
     const session = service.store.sessions.get(id);
     if (!session) return undefined;
     const { name, auto } = calledBy(session), called = name ?? auto;
-    return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }) };
+    return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }),
+      ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
   const { viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules } = ticketMail({
     hubs, cellFor, service: () => service, mailbox: () => mailbox, workspaceState, protocolOf, log });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
-    onChange() { options.onChange?.(); office.sessionsChanged(); }, stayRound: options.stayRound ?? stayRound,
+    onChange() { options.onChange?.(); office.sessionsChanged(); },
+    onBackground(session, task) {
+      options.onBackground?.(session, task);
+      // A harness may start a turn of its own to report the work that ended; that turn hands back instead.
+      if (session.startedBy && task.status !== 'running') setTimeout(() => { if (!service.hosts.get(session.id)?.closed) handBack(session.id); }, 2_000).unref();
+    }, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
     publish(topic, kind, data) {
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
-        if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
+        if (data.type === 'prompt_error') stopped.set(id, `出错停下了：${String(data.errorMessage)}`);
+        if (data.type === 'agent_start') stopped.delete(id);
+        if (data.type === 'agent_settled' || data.type === 'prompt_done') {
+          if (data.aborted && !stopped.has(id)) stopped.set(id, '被停止了，没做完。');
+          handBack(id);
+          queueMicrotask(() => recheckForSession(id));
+        }
         return;
       }
       bus.publish(topic, kind, data);
@@ -91,6 +103,19 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         break;
       }
     } });
+  const stopped = new Map<string, string>();
+  const handBack = createHandBack({ log, mailbox: () => mailbox, session(id) {
+    const session = service.store.sessions.get(id), status = service.hosts.get(id)?.status();
+    if (!session?.startedBy || service.store.sessions.get(session.startedBy)?.archived) return undefined;
+    const why = stopped.get(id) ?? (session.inFlight && !status?.running ? '主机中途退出，没做完。' : undefined);
+    const said = service.store.history(id, 200).messages.reduceRight<{ text?: string; over?: true }>((found, row) => {
+      if (found.over || found.text || !('role' in row)) return found;
+      if (row.role === 'user') return { over: true };
+      const text = row.role === 'assistant' ? row.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() : '';
+      return text ? { text } : found;
+    }, {}).text;
+    return { startedBy: session.startedBy, busy: Boolean(status?.running || status?.background), ...(said && { said }), ...(why && { stopped: why }) };
+  } });
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -217,6 +242,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
   }
+  /** What a stop left unanswered. A session with a letter still to come answers in the turn that letter opens. */
+  async function catchUp() {
+    await reconcile();
+    for (const { id } of service.store.sessions.values()) if (!mailbox.pending([`session:${id}`]).length) handBack(id);
+  }
   /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
   function leaveGoOn() {
     for (const [id, host] of service.hosts) {
@@ -228,7 +258,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         at: new Date().toISOString(), source: 'system' });
     }
   }
-  return { leaveGoOn, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
+  return { catchUp, leaveGoOn, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
     bus, sessions: service, slots, mailbox, directory, office, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },

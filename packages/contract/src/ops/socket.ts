@@ -18,6 +18,7 @@ export const socket = {
   msgInbox: op('socket', 'GET /msg/inbox', owner),
   msgAck: op('socket', 'POST /msg/ack', owner),
   agentSelf: op('socket', 'GET /agent/self', ['user', 'step', 'butler']),
+  agentOpen: op('socket', 'POST /agent/open', user),
   agentList: op('socket', 'GET /agent/list', ['user', 'step', 'butler']),
   agentShow: op('socket', 'GET /agent/show', ['user', 'step', 'butler']),
   msgLocalSend: op('socket', 'POST /msg/local/send', ['user', 'step', 'butler']),

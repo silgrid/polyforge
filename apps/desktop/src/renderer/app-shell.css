@@ -486,3 +486,9 @@
 .shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 999px; corner-shape: round;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+
+.shell-started { min-width: 0; margin-inline-start: 8px; }
+.shell-started-toggle { width: 100%; gap: 4px; min-height: 22px; padding-block: 1px; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
+.shell-started-toggle .shell-icon { width: 10px; height: 10px; }
+.shell-started > .shell-directory-rows { margin-inline-start: 4px; }
+@media (any-pointer: coarse) { .shell-started-toggle { min-height: 36px; } }
