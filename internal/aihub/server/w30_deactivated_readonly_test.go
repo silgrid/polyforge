@@ -103,6 +103,8 @@ func TestDeactivatedReadOnlyMatrix(t *testing.T) {
 		{"create wi", "POST", "/api/v1/work-items", map[string]string{"project": "frozen", "goal": "nope"}},
 		{"patch wi", "PATCH", "/api/v1/work-items/" + queued, map[string]string{"priority": "high"}},
 		{"comment", "POST", "/api/v1/work-items/" + wrapped + "/comments", map[string]string{"body": "nope"}},
+		{"comment on a wi", "POST", "/api/v1/work-items/" + wrapped + "/thread", map[string]string{"body": "nope"}},
+		{"comment on a memory", "POST", "/api/v1/memories/" + memID + "/thread", map[string]string{"body": "nope"}},
 		{"claim", "POST", "/api/v1/work-items/" + queued + "/claim", map[string]string{"session_id": sess}},
 		{"attach", "POST", "/api/v1/work-items/" + queued + "/session-attach", map[string]string{"session_id": sess}},
 		{"session-end", "POST", "/api/v1/work-items/" + queued + "/session-end", map[string]string{"session_id": sess, "status": "done"}},

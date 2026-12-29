@@ -127,7 +127,7 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   blocker. Fix the body and run the same command again.
 - **Then it writes** the ticket's components and whether the change is
   foundational (AIHub schedules by both), and last the `## 方案审查` section
-  together with the status: `结论：通过` → `needs_owner`, with a comment
+  together with the status: `结论：通过` → `needs_owner`, with an auto record
   carrying the three lines and 「等你确认」; `结论：改后通过` or `结论：退回` →
   `draft` (the command says 「审查没过」 and still exits 0). A run cut off
   half-way is run again, after at most 300 seconds.

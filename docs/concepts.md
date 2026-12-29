@@ -449,7 +449,8 @@ arrives either way.
 
 ### Decision feed
 
-Read the ticket comments for decisions and evidence IDs. Use `pf watch`
+Read a ticket's automatic records for decisions and evidence IDs; its comments are
+what people write to each other, and a running step does not see them. Use `pf watch`
 for current progress. An agent mailbox addresses a concrete session or a bound
 butler across harnesses; ordinary mail keeps `user:owner@localhost` separate from
 the formal `owner` decision box. A ticket's butler can ask the owner and park the

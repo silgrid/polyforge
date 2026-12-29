@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 113 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 113;
+/** The 115 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 115;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1666,6 +1666,38 @@ export interface SlackTokens {
 export const SlackTokens: GoType<SlackTokens> = go.struct("api.SlackTokens", () => [
   go.field("bot_token", go.string),
   go.field("app_token", go.string),
+]);
+
+/** api.ThreadComment (conformance/schema/api/ThreadComment.schema.json) */
+export interface ThreadComment {
+  id: string; // ID string
+  author: string; // Author string
+  author_name: string; // AuthorName string
+  ai_drafted?: boolean; // AIDrafted bool
+  body: string; // Body string
+  reply_to?: string; // ReplyTo string
+  created_at: string; // CreatedAt string
+}
+export const ThreadComment: GoType<ThreadComment> = go.struct("api.ThreadComment", () => [
+  go.field("id", go.string),
+  go.field("author", go.string),
+  go.field("author_name", go.string),
+  go.field("ai_drafted", go.bool, 'omitempty'),
+  go.field("body", go.string),
+  go.field("reply_to", go.string, 'omitempty'),
+  go.field("created_at", go.string),
+]);
+
+/** api.ThreadCommentRequest (conformance/schema/api/ThreadCommentRequest.schema.json) */
+export interface ThreadCommentRequest {
+  body: string; // Body string
+  reply_to?: string; // ReplyTo string
+  ai_drafted?: boolean; // AIDrafted bool
+}
+export const ThreadCommentRequest: GoType<ThreadCommentRequest> = go.struct("api.ThreadCommentRequest", () => [
+  go.field("body", go.string),
+  go.field("reply_to", go.string, 'omitempty'),
+  go.field("ai_drafted", go.bool, 'omitempty'),
 ]);
 
 /** api.TransitionRequest (conformance/schema/api/TransitionRequest.schema.json) */

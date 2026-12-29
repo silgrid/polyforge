@@ -414,6 +414,7 @@ export interface WIView {
   clean_pause?: boolean;
   waiting_for?: api.WaitingBlocker[] | null;
   comments: api.Comment[] | null;
+  thread?: api.ThreadComment[] | null;
   acceptance_missing?: boolean;
   analysis_missing?: boolean;
   child_failed?: boolean;
@@ -451,6 +452,7 @@ export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("clean_pause", go.bool, 'omitempty'),
   go.field("waiting_for", go.slice(api.WaitingBlocker), 'omitempty'),
   go.field("comments", go.slice(api.Comment)),
+  go.field("thread", go.slice(api.ThreadComment), 'omitempty'),
   go.field("acceptance_missing", go.bool, 'omitempty'),
   go.field("analysis_missing", go.bool, 'omitempty'),
   go.field("child_failed", go.bool, 'omitempty'),

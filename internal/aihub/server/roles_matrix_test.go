@@ -179,7 +179,7 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 			var f cellFix
 			switch d.Door {
 			case "create":
-			case "patch", "claim", "cancel":
+			case "patch", "comment", "claim", "cancel":
 				f.wi = create(creatorOf(c), name, true)
 			case "wrap":
 				f.wi = create(creatorOf(c), name, false)
@@ -235,6 +235,8 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				method, path, body = "POST", "/api/v1/work-items", map[string]any{"project": "alpha", "goal": "roles create " + c}
 			case "patch":
 				method, path, body = "PATCH", "/api/v1/work-items/"+f.wi, map[string]any{"goal": "roles edited"}
+			case "comment":
+				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/thread", map[string]any{"body": "roles comment"}
 			case "claim":
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/claim", map[string]any{"session_id": strings.Repeat("e5", 16), "machine_id": ""}
 			case "cancel":

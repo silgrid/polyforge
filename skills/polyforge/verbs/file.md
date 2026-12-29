@@ -237,33 +237,34 @@ AIHub (choosing one moves no running ticket). Any other host's claim is refused
 host is offline the work item waits. A user with no machine holds nothing: any host takes their work items.
 
 `show` takes exactly one id (or slug) and renders the detail record, its
-comment thread and its dependency block, and a `landing:` line while the ticket
+comments, its auto records and its dependency block, and a `landing:` line while the ticket
 waits for the landing lock (`verbs/queue.md`).
 
-## Comments (追加式评论)
+## Comments (评论)
 
-`pf file comment <id> --body TEXT [--reply-to COMMENT]` appends one comment
-to a work item. `--body` takes the text, `-` reads stdin and `@file` reads a
-file. A comment carries its author (the caller), a server-assigned time, the
-body and an optional `reply_to`.
+`pf file comment <id> --body TEXT [--reply-to COMMENT]` writes one comment on
+a work item, under the name of the person whose session runs it and marked
+AI-drafted. `--body` takes the text, `-` reads stdin and `@file` reads a file.
 
-- **Append-only.** There is no edit verb and no delete verb and no endpoint
-  for either; the comment list only grows. Two people commenting on the same
-  ticket both persist — neither overwrites the other, unlike `--content`,
-  which replaces the whole body. A threaded discussion with the reply
-  relation is exactly what `reply_to` is for; there is no other thread
-  concept.
-- **`reply_to` stays on the same ticket.** It must name a comment that
-  already exists on the SAME work item. A missing id or an id from another
-  work item is refused (`CORE-404`) and nothing is written.
+- **Whom it tells.** The work item's executor and the author of the comment it
+  replies to each get a team message with the text, never the writer, and only
+  people who can read the work item. A running step does not see comments.
+- **No edit, no delete.** Two people commenting on the same ticket both
+  persist, unlike `--content`, which replaces the whole body.
+- **Auto records are apart.** What the workflow writes on a ticket — each step's
+  decision, a passed plan review, a failed predecessor — is its automatic
+  records: they tell nobody and take no `--reply-to`. The comments from before
+  this split are all there. A ticket butler's `pf file comment` writes one too.
+- **`reply_to` stays on the same ticket.** It must name a comment (`cmt_…`) of
+  the SAME work item, else `CORE-404` and nothing is written.
 - **Who can comment.** The same principals that can run `pf file edit`: an
   authenticated aihub user with the writer (or maintainer, or admin) role on
   the work item's project. A caller with no relationship to the project gets
   the missing-work-item answer; a viewer gets `AUTH-403`.
-- **Read side.** `pf file show` renders the thread (id, server time, author,
-  body and `reply_to`); `GET /api/v1/work-items/{id}?include=events` carries
-  the same rows as the `comments` field. Messages anchored with
-  `pf msg send --about-wi` are NOT part of this list (see `message.md`).
+- **Read side.** `pf file show` lists `comments:` (id, server time, author,
+  `reply_to`, body) and after them `auto records:`; `--json` has them as
+  `thread` and `comments`. Messages anchored with
+  `pf msg send --about-wi` are in neither list (see `message.md`).
 - **Event history.** `pf file show <id> --events` adds the ticket's AIHub
   events (filed, claimed, paused, ended with its status and note, canceled,
   closed, attrs written…): `--json` keeps them in `attrs.events` (`id`,
@@ -337,7 +338,7 @@ below), so aihub refuses it as a blocker. B
 stays unclaimed — out of the ready queue, its claim refused — until A is
 **done**. A failed or canceled A never releases B: in the transaction
 that closes A that way (or that moves B into ready while A is so), AIHub
-moves a ready B to `needs_owner` with a comment naming the three ways on —
+moves a ready B to `needs_owner` with an auto record naming the three ways on —
 remove the edge and confirm B again, cancel B, or change its plan. When
 only the order mattered, remove the edge (`pf file dep rm A B`) and B
 becomes claimable once ready; there is no `--force`. Done
@@ -495,8 +496,8 @@ re-filed.
 `--json`: the server's record raw (`comment` answers the stored comment
 row). Human mode renders the work item detail view: `slug (id)`, status,
 project, goal, milestone, labels, bundle, assignee, waiting, waiting-for,
-created (and closed when terminal); `show` adds the comment thread and the
-dependency block, and `comment` prints the appended comment's id, author,
+created (and closed when terminal); `show` adds the comments, the auto records and
+the dependency block, and `comment` prints the stored comment's id, author,
 server time, `reply_to` and body. `dep add|rm|list` print the dependency view
 (`--json`: the server's `{blocking, blocked_by}` raw).
 
@@ -516,7 +517,8 @@ it never changes the request, the exit code or the `--json` stdout.
 | `CORE-400` (dependency) | An edge across two projects, or a work item depending on itself | Dependencies stay inside one project; name a work item of the same project. |
 | `CORE-400` `BLOCKER_STILL_BLOCKS` | `pf file edit <id> --bundle ""` (unbind) on a work item that still blocks others (`detail` names them) | Without a bundle it runs nothing, so nothing would release them — remove those edges first (`pf file dep rm`), or rebind to another bundle instead (allowed). |
 | `CORE-400` `BLOCKER_NOT_EXECUTABLE` | The blocker (`--after` / the first `dep add` argument) has no bundle: a registration ticket (an unbound parent included) | It runs nothing (it closes only by a hand `pf wrap`) — name the execution ticket that does the work, or bind a bundle to it first (`pf file edit <id> --bundle NAME`). |
-| `CORE-404` | Unknown or invisible work item id, unknown project; `dep rm` of an edge that does not exist; `comment --reply-to` naming no comment on THIS work item (missing, or on another ticket) | No such work item (or you cannot see it) — check the `wi_` id or slug and the project name; for `--reply-to`, reply only to a comment on the same ticket (`pf file show` lists the ids). Nothing is written. |
+| `CORE-422` | A comment carries secret-shaped text | Nothing was written or sent — take the secret out and comment again. |
+| `CORE-404` | Unknown or invisible work item id, unknown project; `dep rm` of an edge that does not exist; `comment --reply-to` naming no comment on THIS work item (missing, on another ticket, or an auto record) | No such work item (or you cannot see it) — check the `wi_` id or slug and the project name; for `--reply-to`, reply only to one listed under `comments:` of the same ticket (`pf file show`); an auto record takes no reply. Nothing is written. |
 | `CORE-400` `PARENT_BUNDLE_FROZEN` | `pf file edit <parent> --bundle …` on a bundle-bound parent one of whose children was already claimed | The parent's lane is fixed once its children started — nothing was changed; keep the bundle, and ask the owner if the lane really must change. |
 | `CORE-409` `CHILD_RUNNING` | `pf file edit <child> --parent ""` on a running child | A running child cannot be detached — wait for its session to end (or pause it), then detach. Nothing was changed. |
 | `CORE-409` `DEPENDENCY_CYCLE` | The new edge would close a loop (B already waits, directly or not, for the other side — a bound parent waits for its unwrapped children, so ordering a parent before its own child counts) | Refused — the order you asked for contradicts an existing one; `pf file dep list` shows the chain. |

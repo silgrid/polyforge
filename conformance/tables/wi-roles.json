@@ -14,6 +14,11 @@
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
     },
     {
+      "door": "comment",
+      "what": "write a comment under it",
+      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
+    },
+    {
       "door": "claim",
       "what": "take a ready work item to running (a host's daemon or a session claim)",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}

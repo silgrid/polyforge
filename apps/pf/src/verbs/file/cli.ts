@@ -5,19 +5,20 @@ import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
-import type { RawJSON } from '@polyforge/execution';
+import { isButler, type RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
 import {
-  fileAnalysisConfirm, fileComment, fileDepAdd, fileDepList,
+  fileAnalysisConfirm, fileAutoRecord, fileComment, fileDepAdd, fileDepList,
   fileDepRm, fileEdit, fileShow, reasonErr,
 } from '@polyforge/workitem';
 import { runCreate, readyExempt } from './create.ts';
 import { runNote } from './note.ts';
 import { releaseUsage, runRelease } from './release.ts';
 import { followupUsage, runFollowup } from './followup.ts';
+import { renderComment, renderThreadComment } from '../../shared/thread.ts';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
-import { type DepsView, readDeps, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
+import { type DepsView, readDeps, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../../shared/response.ts';
 
 export const fileUsage =
@@ -47,13 +48,15 @@ export const fileUsage =
   'Dependencies are edges inside one project, `blocks` by default: the\n' +
   'blocked work item is not claimed until every blocker is DONE. A blocker\n' +
   'must be an execution ticket (bundle bound). A failed or canceled\n' +
-  'blocker sends a ready ticket to needs_owner, with a comment naming the\n' +
-  'ways on (remove the edge, cancel, or change the plan). --kind names the\n' +
+  'blocker sends a ready ticket to needs_owner, with an auto record naming\n' +
+  'the ways on (remove the edge, cancel, or change the plan). --kind names the\n' +
   'other kinds, which hold nothing back: fixes ("B fixes the red A\n' +
   'brought in"), follows_up ("B follows up A"), supersedes, related.\n' +
   '--after and --relation are atomic: a bad entry creates nothing.\n\n' +
-  'Comments are append-only: each carries author, server time, body and an\n' +
-  'optional reply_to on the SAME work item. There is no edit and no delete.\n\n' +
+  'Comments are what people write; one written here is marked AI-drafted and\n' +
+  'tells the ticket\'s executor and the author it replies to. show lists them\n' +
+  'apart from the auto records the workflow writes, which take no reply. A\n' +
+  'ticket butler\'s comment is an auto record. There is no edit and no delete.\n\n' +
   'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
   'a finding — each kept on its work item. The wrap marks each one\n' +
   'handled, follow_up or dropped; nobody concludes a note afterwards.\n' +
@@ -250,12 +253,18 @@ async function runComment(cli: CliContext, args: string[]): Promise<void> {
   const ref = rest[0]!;
   cli.bindRef(ref);
   if (!body.isSet) throw new Error('file comment: --body is required');
-  const req: api.AddCommentRequest = { body: readValueOrStdin(cli, body.val) };
-  if (replyTo.isSet) req.reply_to = replyTo.val;
-  const raw = await fileComment(await cli.opContext(), { ref, req });
-  finishRead(cli, raw, source => decode(api.Comment, source), (c) => {
+  const req = { body: readValueOrStdin(cli, body.val), ...(replyTo.isSet && { reply_to: replyTo.val }) };
+  const ctx = await cli.opContext();
+  if (isButler(cli.env)) {
+    finishRead(cli, await fileAutoRecord(ctx, { ref, req }), source => decode(api.Comment, source), (c) => {
+      cli.stdout.write('\n');
+      renderComment(cli.stdout, c, c.author);
+    });
+    return;
+  }
+  finishRead(cli, await fileComment(ctx, { ref, req: { ...req, ai_drafted: true } }), source => decode(api.ThreadComment, source), (c) => {
     cli.stdout.write('\n');
-    renderComment(cli.stdout, c);
+    renderThreadComment(cli.stdout, c);
   });
 }
 

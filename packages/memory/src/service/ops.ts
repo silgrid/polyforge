@@ -1,4 +1,4 @@
-import { decode, ERROR_CODES, go, trimSpace, type GoType, type Op, type WorkContext } from '@polyforge/contract/host';
+import { api, decode, ERROR_CODES, go, trimSpace, type GoType, type Op, type WorkContext } from '@polyforge/contract/host';
 import { diagnosticString, PfError, WrappedError, type GoRawJSON } from '@polyforge/kernel';
 import { socket } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
@@ -157,6 +157,7 @@ export interface MemoryMetaView {
   visibility?: string;
   updated_at?: string;
   content_len?: number;
+  thread?: api.ThreadComment[] | null;
 }
 const MemoryMetaView: GoType<MemoryMetaView> = go.struct('memoryMeta', () => [
   go.field('id', go.string),
@@ -169,6 +170,7 @@ const MemoryMetaView: GoType<MemoryMetaView> = go.struct('memoryMeta', () => [
   go.field('visibility', go.string),
   go.field('updated_at', go.string),
   go.field('content_len', go.int),
+  go.field('thread', go.slice(api.ThreadComment)),
 ]);
 
 const byteOrder = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b));
@@ -192,13 +194,19 @@ export function memoryWriterLine(kind: string | null | undefined, details: GoRaw
 
 export const defaultMemoryShowCap = 262144;
 
-export function redactRefusal(taskID: string): PfError {
-  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf memory redact refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) only; redaction is a human session's write (PF_TASK_ID=${taskID} is set — unset it if this is not a task)`);
+export function memoryWriteRefusal(action: 'redact' | 'comment', taskID: string): PfError {
+  const what = action === 'redact' ? 'redaction' : 'a comment';
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf memory ${action} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`) only; ${what} is a human session's write (PF_TASK_ID=${taskID} is set — unset it if this is not a task)`);
 }
 
 export const memoryRedact: MemoryOp<{ id: string }, RawJSON | null> = async (ctx, input) => {
-  if (ctx.identity.task !== '') throw redactRefusal(ctx.env.PF_TASK_ID ?? '');
+  if (ctx.identity.task !== '') throw memoryWriteRefusal('redact', ctx.env.PF_TASK_ID ?? '');
   const id = encodeURIComponent(input.id).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
     .replace(/%(?:24|26|2B|3A|3D|40)/g, decodeURIComponent);
   return ctx.hub.doRaw('POST', '/api/v1/memories/' + id + '/redact');
+};
+
+export const memoryComment: MemoryOp<{ id: string; req: api.ThreadCommentRequest }, RawJSON | null> = async (ctx, { id, req }) => {
+  if (ctx.identity.task !== '') throw memoryWriteRefusal('comment', ctx.env.PF_TASK_ID ?? '');
+  return ctx.hub.commentMemory(id, req);
 };

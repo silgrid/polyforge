@@ -34,6 +34,10 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
+  s.hub('POST', '/api/v1/work-items/{wi}/thread', req => {
+    const { body, reply_to, ...rest } = req.json();
+    return answer(req, 'file comment', '', ['file', 'comment', req.path.split('/')[4]!, body, reply_to ?? '', JSON.stringify(rest)]);
+  });
   s.hub('GET', '/api/v1/work-items/{wi}/dependencies', () => ok(replies.dependencies?.json ?? { blocking: [], blocked_by: [] }));
   s.hub('GET', '/api/v1/notes', req => answer(req, 'notes', '', ['notes']));
   s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {

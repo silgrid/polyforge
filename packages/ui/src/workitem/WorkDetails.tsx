@@ -2,7 +2,6 @@ import { sessionLane } from '@polyforge/contract';
 import type { NoteKind, WorkComment, WorkNote } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
-import { plainLines } from '../kit/plain-lines.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { ListNote, type ListNoteProps } from '../kit/ReadFailure.tsx';
 
@@ -10,27 +9,14 @@ export const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote class
 
 export const WorkBody = ({ content }: { content: string }) => <FoldedMarkdown className="work-body" text={content} />;
 
-function excerpt(body: string) {
-  const first = plainLines(body)[0] ?? '';
-  return first.length > 80 ? `${first.slice(0, 79)}…` : first;
-}
-
-export function WorkComments({ comments }: { comments: readonly WorkComment[] }) {
-  const byId = new Map(comments.map(comment => [comment.id, comment]));
-  return <section className="work-card work-comments" aria-label="评论">
-    <header><h2>评论</h2><small>{comments.length}</small></header>
-    <ol>{comments.map(comment => {
-      const target = comment.replyTo !== undefined ? byId.get(comment.replyTo) : undefined;
-      return <li key={comment.id} className="work-comment" aria-label={`${comment.author || '未署名'}的评论`}>
-        <div className="work-comment-head"><strong>{comment.author || '未署名'}</strong>
-          <time dateTime={comment.createdAt}>{dateMinute(comment.createdAt)}</time></div>
-        {comment.replyTo !== undefined && <p className="work-comment-reply">{target
-          ? <>回复 <strong>{target.author || '未署名'}</strong>（{dateMinute(target.createdAt)}）：{excerpt(target.body)}</>
-          : '回复一条较早的评论'}</p>}
-        <SafeSessionMarkdown text={comment.body} />
-      </li>;
-    })}</ol>
-  </section>;
+export function WorkAutoRecords({ comments }: { comments: readonly WorkComment[] }) {
+  return <details className="work-card work-auto-records" aria-label="自动记录">
+    <summary className="pf-disclosure"><h2>自动记录</h2><small>{comments.length}</small></summary>
+    <ol>{comments.map(comment => <li key={comment.id} className="work-auto-record">
+      <time dateTime={comment.createdAt}>{dateMinute(comment.createdAt)}</time>
+      <SafeSessionMarkdown text={comment.body} />
+    </li>)}</ol>
+  </details>;
 }
 
 const kindLabels: Record<NoteKind, string> = {
