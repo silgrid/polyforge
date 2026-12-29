@@ -169,15 +169,15 @@ test('the name and the line below it keep their titles, are written by Enter or 
   for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
   await box(page, '名字').fill('审 PR ');
   await box(page, '名字').press('Enter');
-  await expect.poll(() => sent).toEqual([change({ name: '审 PR' })]);
+  await expect.poll(() => sent).toEqual([change({ name: '审 PR ' })]);
   await box(page, '一句说明').fill('审完就回信');
   const written = page.waitForResponse(response => response.request().postDataJSON()?.change?.note === '审完就回信');
   await box(page, '提示词').click();
   await (await written).finished();
-  await expect.poll(() => sent).toEqual([change({ name: '审 PR' }), change({ note: '审完就回信' })]);
+  await expect.poll(() => sent).toEqual([change({ name: '审 PR ' }), change({ note: '审完就回信' })]);
   await box(page, '名字').fill('不要了');
   await box(page, '名字').press('Escape');
-  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await expect(box(page, '名字')).toHaveValue('审 PR ');
   await box(page, '名字').fill('');
   await expect(head(page, '保存')).toBeDisabled();
   await box(page, '名字').press('Escape');
@@ -365,6 +365,28 @@ test('保存 waits for all that was typed, and nothing can be typed until the ho
   await expect(detail(page).getByText('先说结论。')).toBeVisible();
 });
 
+test('a space at the end of a name or a line stays while it is typed, however slow the host, and is not saved', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  for (const [name, key] of [['名字', 'name'], ['一句说明', 'note']] as const) {
+    const writing = await hold(page, 'draft-change');
+    await box(page, '提示词').fill(`先写${name}。`);
+    await expect.poll(() => Boolean(writing.route)).toBe(true);
+    await box(page, name).fill('');
+    await page.keyboard.type('审 ');
+    const written = page.waitForResponse(response => key in (response.request().postDataJSON()?.change ?? {}));
+    await writing.route!.fallback();
+    await (await written).finished();
+    await page.keyboard.type('PR');
+    await expect(box(page, name)).toHaveValue('审 PR');
+    await page.keyboard.type(' ');
+  }
+  await head(page, '保存').click();
+  await expect(detail(page).getByRole('heading', { name: '审 PR' })).toBeVisible();
+  const { agents } = await (await page.request.get('/api/settings/agents')).json();
+  expect(agents.at(-1)).toMatchObject({ name: '审 PR', note: '审 PR' });
+});
+
 test('保存 does not save when the text cannot be written, and the text stays, also when the file is read again', async ({ page }) => {
   await open(page, drafted);
   await resume(page);
@@ -461,6 +483,16 @@ test('a session whose turn is over has nothing to stop, also when a sub-agent of
   const asking = lines(page).filter({ hasText: '看价格表的改动' });
   await expect(asking).toContainText('待确认');
   await expect(asking.getByRole('button', { name: /^停止/ })).toHaveCount(0);
+});
+
+test('a session with a new message says so to a screen reader', async ({ page }) => {
+  await open(page, runsWorld());
+  await page.route('**/api/sessions', async route => {
+    const reply = await route.fetch(), body = await reply.json();
+    await route.fulfill({ response: reply, json: { ...body, sessions: body.sessions.map((row: { id: string }) => row.id === 'idle' ? { ...row, seenAt: 1 } : row) } });
+  });
+  await page.reload();
+  await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 有新消息');
 });
 
 test('ten sessions are listed until 显示全部, and an agent without one says so', async ({ page }) => {

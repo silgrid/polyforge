@@ -21,7 +21,7 @@ export type AgentEditorProps = {
   sessionShare?: number; onSessionShare: (share: number) => void;
 };
 
-export const draftName = ({ name }: AgentDraft) => name || '未命名';
+export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
 export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDefaults, publicSessions, ensureSession, renderSession,
