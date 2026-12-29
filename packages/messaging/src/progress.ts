@@ -96,7 +96,7 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     }
   }
 
-  const lastSaid = (id: string, work: Work) => work.said ??= lastWords(said([{ id: work.letter }], session(id)!));
+  const lastSaid = (id: string, work: Work) => work.said ??= lastWords(said([{ id: work.letter }], session(id)!)[0]!);
   function progressOf(id: string, work: Work): AgentProgress {
     const { since, tools, commands } = work, now = states.get(id), last = lastSaid(id, work), command = [...commands.values()].sort()[0];
     return { ...(now?.state === 'awaiting' ? { state: 'awaiting', since: now.since } : { state: 'working', since }), tools,

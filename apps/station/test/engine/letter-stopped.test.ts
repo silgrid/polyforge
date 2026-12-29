@@ -181,3 +181,14 @@ test('a started task tells nothing', { timeout }, async t => {
   await delay(100);
   assert.deepEqual(w.notices(a), []);
 });
+
+test('a started session its starter stops says so to another writer, right after its background work ended too', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), c = await w.session('claude', '第三个'), id = await w.start(a, '--harness', 'claude', '--text', '看改动');
+  w.latest(id).settle();
+  await w.write(c, id, '顺便看注册');
+  w.latest(id).background('running');
+  w.latest(id).settle();
+  w.latest(id).background('completed');
+  assert.equal((await w.pf(a, ['agent', 'stop', id])).code, 0);
+  assert.deepEqual(w.notices(c).map(text => /对方没有回：(.*)/.exec(text)![1]), ['被停止了，没做完。']);
+});

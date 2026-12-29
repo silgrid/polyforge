@@ -99,13 +99,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       }
     } });
   function sessionNow(id: string): SessionNow | undefined {
-    const { store, hosts } = service, known = store.sessions.get(id), host = hosts.get(id), status = host?.status();
-    return known && { startedBy: known.startedBy, away: known.startedBy !== undefined && store.sessions.get(known.startedBy)?.archived === true,
-      running: status?.running === true, awaiting: status?.awaitingInput === true, background: Boolean(status?.background), closed: host?.closed === true,
-      gone: host?.gone !== false, stopped: host?.stopped === true, opener: host?.opener, answers: since => store.answersSince(id, since) };
+    const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
+    const host = hosts.get(id), status = host?.status();
+    return known && { away: starter?.archived === true, running: status?.running === true, awaiting: status?.awaitingInput === true,
+      background: Boolean(status?.background), closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
+      opener: host?.opener, answers: since => store.answersSince(id, since) };
   }
   const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress });
-  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -161,6 +161,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { butler } = connection.guard.members(wi);
       return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });
+  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
       const session = service.store.sessions.get(id);

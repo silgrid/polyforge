@@ -515,19 +515,18 @@ export class SessionStore {
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }
 
-  /** What was answered since a message came, in the turns whose opener is known; nothing when the message is not there. */
+  /** What was answered since a message came, in the turns whose opener is known. */
   answersSince(id: string, requestId: string): { opener: string; text: string }[] {
     const answers: { opener: string; text: string }[] = [], since = Buffer.from(`"requestId":${JSON.stringify(requestId)}`), marked = Buffer.from('"opener":');
-    let found = false;
     withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
       if (!line.includes(since) && !line.includes(marked)) return;
       const row = parseRow(line);
       if (!('message' in row)) return;
-      if (row.requestId === requestId) return !(found = true);
+      if (row.requestId === requestId) return false;
       const text = row.opener ? row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() : '';
       if (text) answers.unshift({ opener: row.opener!, text });
     }));
-    return found ? answers : [];
+    return answers;
   }
 
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {

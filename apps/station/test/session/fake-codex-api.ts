@@ -12,7 +12,7 @@ export const said = (item: Item) => (item.content ?? []).map(part => part.text ?
 export const usersOf = ({ input }: Request) => input.filter(item => item.type === 'message' && item.role === 'user').map(said);
 
 /** A model that runs the code after `JS:` and then repeats what came back, over 4 seconds after `JS:// slow`;
- *  after `AGENT` it hands the look to a sub-agent, which takes 2 seconds; it answers anything else with the words it got. */
+ *  after `AGENT` it hands the look to a sub-agent, which takes 2 seconds, and after `AGENT wait` waits as long; it answers anything else with the words it got. */
 export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; requests: Request[] }> {
   const requests: Request[] = [];
   const server = createServer(async (req, res) => {
@@ -28,8 +28,8 @@ export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; 
     const event = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     event('response.created', { response: { id } });
     const child = JSON.stringify(body.input.at(-1)).includes('NEW_TASK');
-    if (child) await pause(2000);
-    if (output === undefined && asked === 'AGENT') {
+    if (child || (asked === 'AGENT wait' && output !== undefined)) await pause(2000);
+    if (output === undefined && asked.startsWith('AGENT')) {
       event('response.output_item.done', { item: { type: 'function_call', id: `fc_${id}`, call_id: `call_${id}`, namespace: 'collaboration', name: 'spawn_agent',
         arguments: JSON.stringify({ task_name: 'probe', message: '看一下', fork_turns: 'none' }) } });
     } else if (output === undefined && asked.startsWith('JS:')) {
