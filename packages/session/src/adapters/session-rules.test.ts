@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { CODEX_SESSION_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -21,6 +21,15 @@ test('the session rules say to ask the user with the question tool', { timeout: 
   assert.match(rule, /a decision or an authorization only the user can give, ask with your question tool/);
   assert.match(rule, /AskUserQuestion in Claude Code, ask_question in Pi/);
   assert.match(rule, /go on with the answer in this session; do not write a hand-off and stop/);
+});
+
+test('Codex, which has no question tool, is told to write the question in its reply; every other rule is the same', { timeout: 5_000 }, () => {
+  const [codex, others] = [CODEX_SESSION_RULES, SESSION_RULES].map(rules => rules.split(/\n(?=\d\. )/));
+  assert.deepEqual(codex!.toSpliced(5, 1), others!.toSpliced(5, 1));
+  const rule = codex![5]!.replace(/\s+/g, ' ');
+  assert.match(rule, /^5\. .*write the question in your reply, its options one to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop/);
+  assert.doesNotMatch(rule, /tool/);
+  assert.equal(sessionRules('workflow', '只看不改', CODEX_SESSION_RULES), sessionRules('workflow', '只看不改').replace(SESSION_RULES, CODEX_SESSION_RULES));
 });
 
 test('the session rules end with the shell rule', { timeout: 5_000 }, () => {

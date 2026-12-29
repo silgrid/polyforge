@@ -1,6 +1,6 @@
-// carries: packages/session/src/fork.ts packages/session/src/adapters/claude-fork.ts
+// carries: packages/session/src/fork.ts packages/session/src/adapters/claude-fork.ts packages/session/src/adapters/codex-threads.ts
 import assert from 'node:assert/strict';
-import fs, { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import fs, { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,4 +99,63 @@ test('a message after a stop, a steer or /compact is still found: the page and C
   }
   const branch = await forkSession(store, pi, 'after', () => {});
   assert.deepEqual(store.history(branch.id, 50).messages, store.history(pi.id, 50).messages.slice(0, 2));
+});
+
+test('Codex goes on from any message that opened a turn, the first too; a message put into a turn is refused', { timeout: 20_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-fork-')));
+  const saved = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
+  process.env.HOME = root;
+  delete process.env.CODEX_HOME;
+  t.after(async () => {
+    for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    await rm(root, { recursive: true, force: true });
+  });
+  const binary = join(root, 'codex.mjs'), kept = join(root, '.codex', 'threads.json');
+  await Promise.all([mkdir(join(root, 'state')), mkdir(join(root, '.codex')), copyFile(new URL('../src/adapters/fixtures/codex.mjs', import.meta.url), binary)]);
+  await chmod(binary, 0o700);
+  const asked = (...content: object[]) => ({ type: 'userMessage', id: 'u', clientId: null, content });
+  const text = (value: string) => ({ type: 'text', text: value, text_elements: [] });
+  const turns = [
+    { id: 't1', items: [asked(text('go on')), asked(text('插一句'))] },
+    { id: 't2', items: [{ type: 'contextCompaction', id: 'c' }] },
+    { id: 't3', items: [asked(text('看图'), { type: 'image', imageRef: 'x' })] },
+    { id: 't4', items: [asked(text('Background task `b` completed'))] },
+    ...Array.from({ length: 20 }, (_, index) => ({ id: `m${index}`, items: [asked(text(`第 ${index} 问`))] })),
+    { id: 't5', items: [asked(text('插一句'))] },
+  ];
+  await writeFile(kept, JSON.stringify({ source: { turns } }));
+  const threads = async () => JSON.parse(await readFile(kept, 'utf8')) as Record<string, { from?: string; turns: { id: string }[] }>;
+  const store = new SessionStore(join(root, 'state'));
+  const session = store.create('codex', '/work');
+  const rows: [string, string, object[]][] = [['first', 'user', [text('go on')]], ['steer', 'user', [text('插一句')]], ['a1', 'assistant', [text('答')]],
+    ['compact', 'user', [text('/compact')]], ['image', 'user', [text('看图'), { type: 'image' }]], ['a2', 'assistant', [text('答')]],
+    ...Array.from({ length: 20 }, (_, index): [string, string, object[]] => [`n${index}`, 'user', [text(`第 ${index} 问`)]]), ['last', 'user', [text('插一句')]]];
+  for (const [id, role, content] of rows) store.append(session.id, { role, content }, id);
+  const point = async (row: string) => (await rewindSession(store, session, row, 'edited', binary)).resumeAt;
+  await assert.rejects(point('first'), /这条消息不能续写/, 'a session that never ran has no thread');
+  const runtime = store.runtimeDir(session.id);
+  await mkdir(runtime, { recursive: true });
+  await writeFile(join(runtime, 'codex-session.json'), JSON.stringify({ version: 1, threadId: 'source' }));
+
+  assert.deepEqual([await point('first'), await point('image'), await point('last')], ['t1', 't3', 't5']);
+  for (const row of ['steer', 'compact']) {
+    await assert.rejects(point(row), /这条消息不能续写/);
+    await assert.rejects(forkSession(store, session, row, () => {}, binary), /这条消息不能续写/);
+  }
+  const history = (id: string) => store.history(id, 100).messages;
+  const mapped = async (id: string) => (JSON.parse(await readFile(join(store.runtimeDir(id), 'codex-session.json'), 'utf8')) as { threadId: string }).threadId;
+  const branch = await forkSession(store, session, 'image', () => {}, binary);
+  const { from, turns: copied } = (await threads())[await mapped(branch.id)]!;
+  assert.deepEqual([from, copied.map(({ id }) => id)], ['source', ['t1', 't2']]);
+  assert.deepEqual(history(branch.id), history(session.id).slice(0, 4));
+  const fresh = await forkSession(store, session, 'first', () => {}, binary);
+  assert.deepEqual(history(fresh.id), []);
+  await assert.rejects(mapped(fresh.id), { code: 'ENOENT' }, 'nothing before the first message: a new thread');
+
+  const before = Object.keys(await threads());
+  let checks = 0;
+  await assert.rejects(forkSession(store, session, 'image', () => { if (++checks > 1) throw new Error('moved on'); }, binary), /moved on/);
+  assert.deepEqual(Object.keys(await threads()), before, 'a fork that is not kept leaves no thread');
+  await writeFile(kept, '{}');
+  await assert.rejects(point('first'), /cannot be safely forked/);
 });

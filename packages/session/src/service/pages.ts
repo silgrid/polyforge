@@ -6,6 +6,7 @@ import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Ses
 import { presets, type PresetId } from '../access/index.ts';
 import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
+import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
 import { claudeBackgroundTranscript } from '../claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../pi-background.ts';
@@ -23,6 +24,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
   const agents = createAgents(options.state);
+  const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
@@ -78,7 +80,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const agent = agents.read().find(row => row.id === id);
     if (!agent) throw refused(404, '这个智能体已经不在了。');
     let harness: Harness | undefined;
-    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses.filter(item => item !== 'antigravity')) {
+    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses.filter(item => item !== 'antigravity' && item !== 'codex')) {
       if (await harnessAvailable(candidate)) { harness = candidate; break; }
     }
     if (!harness) {
@@ -96,7 +98,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function harnessStart(harness: Harness, replaces: unknown) {
     const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
-    if (replaced?.agent && harness === 'antigravity') throw refused(409, '智能体的会话不能换成 Antigravity。');
+    if (replaced?.agent && (harness === 'antigravity' || harness === 'codex')) {
+      throw refused(409, `智能体的会话不能换成 ${harnessLabel(harness)}。`);
+    }
     if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
     return { harness, start: { ...options.initialOptions?.(harness), ...(replaced && { public: replaced.public ?? false }),
       ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }) } };
@@ -189,6 +193,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
     }
     const transcript = item.harness === 'claude' ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path : undefined;
+    const thread = item.harness === 'codex' ? await codexThread(store.runtimeDir(id)) : undefined;
     if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
     if (transcript) {
@@ -199,6 +204,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
     drop(id);
     if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
+    // Codex keeps a thread that a fork still reads from.
+    const binary = thread && await codexBinary();
+    if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
     return { ok: true, sessionId: id };
   }
 
@@ -209,7 +217,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const { session, task: taskId, part, method, verify, body } = call;
     const { id } = session;
     requireWorkflowHostSession(_principal, session);
-    if (session.harness === 'claude' && (part === 'output' || part === 'transcript' || part === 'stop' || part === 'detach')) {
+    if ((session.harness === 'claude' && (part === 'transcript' || part === 'detach')) ||
+        ((session.harness === 'claude' || session.harness === 'codex') && (part === 'output' || part === 'stop'))) {
       if (part === 'detach') {
         if (method !== 'POST') throw refused(405, 'Method not allowed.');
         verify();
@@ -312,10 +321,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support fork.`, { accepted: false });
         const { entryId } = input;
         if (!validId(entryId)) throw refused(400, 'Invalid fork point.', { accepted: false });
-        const pending = host.fork(forkVerify => forkSession(store, session, entryId as string, () => {
+        const pending = host.fork(async forkVerify => forkSession(store, session, entryId as string, () => {
           verify();
           forkVerify();
-        }));
+        }, await codexBinary()));
         options.onFork?.(pending);
         const child = await pending;
         return { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd };
@@ -331,7 +340,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
           if (!validId(input.editOf) || input.streamingBehavior !== undefined) throw refused(400, 'Invalid message to edit from.', { accepted: false });
           const rowId = input.editOf;
-          await host.edit(message, images, rowId, () => rewindSession(store, session, rowId, message), verify, sendId);
+          await host.edit(message, images, rowId, async () => rewindSession(store, session, rowId, message, await codexBinary()), verify, sendId);
         } else if (input.streamingBehavior === undefined) {
           const result = await admit({ id: session.id, text: message, images, ...(sendId ? { sendId } : {}), source: 'user' });
           if (result.outcome === 'deferred') throw admissionDeferredFailure(result);

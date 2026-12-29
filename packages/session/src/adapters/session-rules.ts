@@ -4,6 +4,17 @@ export const SHELL_RULE = [
   'refused, do not reword it or delete some other way.',
 ].join('\n');
 
+const askWithTool = [
+  '5. When you need a decision or an authorization only the user can give, ask with your question tool (AskUserQuestion in',
+  '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. A ticket',
+  '   butler asks the way its handbook says.',
+].join('\n');
+const askInReply = [
+  '5. When you need a decision or an authorization only the user can give, write the question in your reply, its options one',
+  '   to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop. A',
+  '   ticket butler asks the way its handbook says.',
+].join('\n');
+
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
@@ -23,12 +34,12 @@ export const SESSION_RULES = [
   '   a secret or something private. Once a matter you started by letter has its result, mark it with',
   '   `pf msg done <message id>`. Keep a letter, and a chat reply the user asks you to draft, short: the conclusion in one',
   '   sentence, then the points as a list, the details as a link or a number.',
-  '5. When you need a decision or an authorization only the user can give, ask with your question tool (AskUserQuestion in',
-  '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. A ticket',
-  '   butler asks the way its handbook says.',
+  askWithTool,
   `6. ${SHELL_RULE.replaceAll('\n', '\n   ')}`,
 ].join('\n');
 
+/** Codex has no question tool to ask with. */
+export const CODEX_SESSION_RULES = SESSION_RULES.replace(askWithTool, askInReply);
 
 export const WORKFLOW_RULES = [
   'Workflow editing session rules from the Polyforge host:',
@@ -41,7 +52,7 @@ export const WORKFLOW_RULES = [
 ].join('\n');
 
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
-export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string): string {
-  const rules = kind === 'workflow' ? `${SESSION_RULES}\n\n${WORKFLOW_RULES}` : SESSION_RULES;
+export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES): string {
+  const rules = kind === 'workflow' ? `${session}\n\n${WORKFLOW_RULES}` : session;
   return agentPrompt ? `${rules}\n\nThe user opened this session with an agent. The agent's instructions:\n${agentPrompt}` : rules;
 }
