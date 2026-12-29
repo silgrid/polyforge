@@ -62,6 +62,12 @@ const projectText = {
   manageRepos: '只有项目维护者或管理员能管理仓库。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
 };
+const noJira = { cloud_id: '', site_url: '', jira_id: '', jira_key: '', jira_name: '', type_id: '', type_name: '', done_id: '', done_name: '' };
+const jiraProjects = [
+  { cloud_id: 'cloud-1', site_url: 'https://example.atlassian.net', jira_id: '10000', jira_key: 'PLAT', jira_name: '平台组' },
+  { cloud_id: 'cloud-1', site_url: 'https://example.atlassian.net', jira_id: '10001', jira_key: 'OPS', jira_name: '运维' },
+];
+const jiraOptions = { types: [{ id: '1', name: 'Task' }, { id: '2', name: 'Bug' }], done: [{ id: '41', name: 'Done' }, { id: '42', name: '已关闭' }] };
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
 function createProjectsHub(options = {}, created) {
@@ -126,6 +132,13 @@ function createProjectsHub(options = {}, created) {
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       return send(response, { users: found.slice(0, 20).map(row => ({ id: row.id, displayName: row.name })), total: found.length });
     }
+    if (pathname === '/api/settings/projects/jira' && method === 'GET') {
+      return send(response, { ...noJira, ...visible(cell).find(item => item.name === searchParams.get('project')).jira });
+    }
+    if (pathname === '/api/settings/projects/jira/choices' && method === 'GET') {
+      if (cell.jira?.down) return send(response, { error: cell.jira.down }, 409);
+      return send(response, searchParams.has('jira') ? jiraOptions : { projects: jiraProjects });
+    }
     if (pathname !== '/api/settings/projects' || method !== 'POST') return send(response, { error: 'Unsupported fixture projects endpoint' }, 404);
     const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
     if (request.headers.origin !== own) return refuse(response, 403, '请求须来自本主机页面。');
@@ -153,6 +166,10 @@ function createProjectsHub(options = {}, created) {
     if (!project) return refuse(response, 404, '项目或用户不存在，请刷新后重试。', { code: 'CORE-404' });
     if (input.action?.startsWith('repo-')) return repoWrite(response, cell, project, input);
     if (!manages(cell, project)) return refuse(response, 403, projectText.manage, { code: 'AUTH-403', detail: 'AUTH-403: managing members needs the project maintainer role or admin' });
+    if (input.action === 'jira-set' || input.action === 'jira-unset') {
+      project.jira = input.jira;
+      return send(response, { ok: true });
+    }
     if (input.action === 'max-running') {
       const value = input.maxRunning;
       if (!Number.isSafeInteger(value) || value < 1 || value > 1000) return refuse(response, 400, '最大并发须为 1–1000 的整数。', { field: 'maxRunning' });
@@ -213,6 +230,7 @@ function createProjectsHub(options = {}, created) {
   }
 
   let keySerial = 0;
+  let jiraLinks = 0;
   const issued = [];
   const machines = { machines: [{ id: 'station-a', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' },
     { id: 'station-b', stale: true, last_heartbeat_at: '2026-12-15T12:00:00Z' }], primary_machine_id: 'station-a',
@@ -232,6 +250,7 @@ function createProjectsHub(options = {}, created) {
       if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
       if (searchParams.get('view') === 'machines') return send(response, machines);
       if (searchParams.get('view') === 'slack') return send(response, { connected: false, online: false, bound: false, ...cell.slack });
+      if (searchParams.get('view') === 'jira') return send(response, { connected: false, ...cell.jira });
       if (!admin) return send(response, notAdmin, 403);
       if (searchParams.get('view') === 'keys') return send(response, { keys: issued });
       return send(response, { users: users.map(userRow), total: users.length });
@@ -249,6 +268,11 @@ function createProjectsHub(options = {}, created) {
       cell.slack.bound = false;
       return send(response, { ok: true });
     }
+    if (input.action === 'jira-link') return send(response, { ok: true, url: `https://auth.atlassian.com/authorize?state=${++jiraLinks}` });
+    if (input.action === 'jira-unlink') {
+      delete cell.jira.name;
+      return send(response, { ok: true });
+    }
     if (!admin) return refuse(response, 403, notAdmin.error, notAdmin);
     if (failure) {
       const { status, ...body } = failure;
@@ -261,6 +285,15 @@ function createProjectsHub(options = {}, created) {
     }
     if (input.action === 'slack-disconnect') {
       delete cell.slack;
+      return send(response, { ok: true });
+    }
+    if (input.action === 'jira-connect') {
+      cell.jira = { ...cell.jira, connected: true, url: input.url, client_id: input.clientId,
+        ...cell.jira?.name && { broken: cell.jira.client_id !== input.clientId } };
+      return send(response, { ok: true });
+    }
+    if (input.action === 'jira-disconnect') {
+      delete cell.jira;
       return send(response, { ok: true });
     }
     if (input.action === 'revoke') {
@@ -311,6 +344,7 @@ function createProjectsHub(options = {}, created) {
   function mutate(input) {
     if (input.fail) failure = input.fail;
     if (input.slack) Object.assign(cells.find(cell => cell.profile === input.profile), { slack: input.slack });
+    if (input.jira) Object.assign(cells.find(cell => cell.profile === input.profile), { jira: input.jira });
     const project = cells.find(cell => cell.profile === input.profile)?.projects.find(item => item.name === input.project);
     if (project && input.members) project.members = input.members.map(([id, role]) => ({ id, role }));
     if (project && input.repos) project.repos = structuredClone(input.repos);

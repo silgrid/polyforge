@@ -646,6 +646,40 @@ export class AihubClient {
     return this.#raw('DELETE', '/api/v1/slack/bind');
   }
 
+  jiraStatus(): Promise<api.JiraStatus> {
+    return this.#typed(api.JiraStatus, 'GET', '/api/v1/jira');
+  }
+  connectJira(req: api.JiraApp): Promise<Buffer | null> {
+    return this.#raw('PUT', '/api/v1/jira', new GoTypedBody(api.JiraApp, req));
+  }
+  disconnectJira(): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/jira');
+  }
+  linkJira(): Promise<api.JiraLink> {
+    return this.#typed(api.JiraLink, 'POST', '/api/v1/jira/link');
+  }
+  unlinkJira(): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/jira/link');
+  }
+  jiraProjects(): Promise<api.JiraProjects> {
+    return this.#typed(api.JiraProjects, 'GET', '/api/v1/jira/projects');
+  }
+  jiraOptions(cloudID: string, jiraID: string): Promise<api.JiraOptions> {
+    return this.#typed(api.JiraOptions, 'GET', '/api/v1/jira/projects/' + p(cloudID) + '/' + p(jiraID));
+  }
+  projectJira(idOrName: string): Promise<api.ProjectJira> {
+    return this.#typed(api.ProjectJira, 'GET', '/api/v1/projects/' + p(idOrName) + '/jira');
+  }
+  setProjectJira(idOrName: string, req: api.ProjectJira): Promise<Buffer | null> {
+    return this.#raw('PUT', '/api/v1/projects/' + p(idOrName) + '/jira', new GoTypedBody(api.ProjectJira, req));
+  }
+  unsetProjectJira(idOrName: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/projects/' + p(idOrName) + '/jira');
+  }
+  workItemJira(idOrSlug: string): Promise<Buffer | null> {
+    return this.#raw('GET', '/api/v1/work-items/' + wi(idOrSlug) + '/jira');
+  }
+
   createUser(req: api.UserCreateRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/users', new GoTypedBody(api.UserCreateRequest, req));
   }

@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import type {
-  AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
+  AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
   RowLive,
 } from '@polyforge/contract';
 import type { DashboardAgents } from '@polyforge/contract/host';
@@ -94,6 +94,7 @@ export type DashState = {
   rows: Record<DashboardStatus, Row[]>;
   agents: DashboardAgents['agents'];
   agentsCapped?: true;
+  jira?: DashboardItem['item']['jira'];
 };
 
 export function dashState(options: Partial<DashState> = {}): DashState {
@@ -217,7 +218,7 @@ export async function routeDashboard(page: Page, state: DashState) {
       case '/api/dashboard/live': return send(liveOfState(state, url));
       case '/api/dashboard/item': {
         const row = all.find(item => item.id === url.searchParams.get('wi'));
-        return row ? send({ profile: 'default', readAt: new Date().toISOString(), item: { ...row, content: `「${row.goal}」的工单正文。` } })
+        return row ? send({ profile: 'default', readAt: new Date().toISOString(), item: { ...row, content: `「${row.goal}」的工单正文。`, ...state.jira && { jira: state.jira } } })
           : route.fulfill({ status: 404, json: { error: '此密钥不能读取这张工单。' } });
       }
       case '/api/dashboard/progress': {

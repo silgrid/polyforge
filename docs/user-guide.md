@@ -247,6 +247,28 @@ The butler follows the frozen develop lane:
 
 For a custom flow see [authoring a bundle](bundles.md).
 
+## Your tickets in Jira
+
+Once your AIHub is connected to Jira, you connected your own account and the
+project has a Jira project ([Connect a team's Jira](install.md#connect-a-teams-jira)),
+every ticket you file from then on gets an issue there within seconds, also one
+your session files for you. Older tickets, those of people who did not connect
+and those a ticket butler files are not written.
+
+- The issue holds the title, the three-line brief and a link back. Title, brief and
+  status follow the ticket: 草稿, 等你确认 and 就绪 are Jira's "To Do", a finished, canceled
+  or failed ticket is "Done", everything between is "In Progress".
+- An issue you move by hand in Jira stays where you put it until the ticket
+  moves to another of the three. A text you changed there is replaced when the brief changes.
+- What people write under the ticket becomes comments in Jira, each by its writer, a reply with
+  「回复 ＜name＞：」 on top. Nothing goes there of someone who did not connect or from before they connected, nor
+  the automatic records.
+- The ticket's details show the issue's key; press it to open Jira. When something could not
+  be written the reason stands there, and the AIHub tries again by itself every 10 minutes.
+- Nothing comes back from Jira by itself. Tell your session that the issue has news: it reads
+  it with your Jira login (`pf file jira <ticket>`), says what differs, and
+  changes the ticket once you agree.
+
 ## Memory
 
 Memory is a core pillar of daily use: the project's lessons live in aihub, not

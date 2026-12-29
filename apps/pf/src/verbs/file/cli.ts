@@ -6,10 +6,10 @@ import type { CliContext } from '../../kernel/context.ts';
 import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { isButler, type RawJSON } from '@polyforge/execution';
-import { finishRead } from '../../render/index.ts';
+import { finishRead, out } from '../../render/index.ts';
 import {
   fileAnalysisConfirm, fileAutoRecord, fileComment, fileDepAdd, fileDepList,
-  fileDepRm, fileEdit, fileShow, reasonErr,
+  fileDepRm, fileEdit, fileJira, fileShow, reasonErr,
 } from '@polyforge/workitem';
 import { runCreate, readyExempt } from './create.ts';
 import { runNote } from './note.ts';
@@ -26,6 +26,7 @@ export const fileUsage =
   'pf file edit <id> [flags] | --stdin\n' +
   'pf file comment <id> --body TEXT [--reply-to COMMENT]\n' +
   'pf file show <id> [--events]\n' +
+  'pf file jira <id>\n' +
   'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
@@ -57,6 +58,8 @@ export const fileUsage =
   'tells the ticket\'s executor and the author it replies to. show lists them\n' +
   'apart from the auto records the workflow writes, which take no reply. A\n' +
   'ticket butler\'s comment is an auto record. There is no edit and no delete.\n\n' +
+  'jira prints, as JSON, what the ticket\'s Jira issue holds now, its last 50\n' +
+  'comments included. It reads with your own Jira login and writes nothing.\n\n' +
   'Run notes are what steps recorded while they ran — a choice, a doubt,\n' +
   'a finding — each kept on its work item. The wrap marks each one\n' +
   'handled, follow_up or dropped; nobody concludes a note afterwards.\n' +
@@ -292,7 +295,15 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-const actions = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
+async function runJira(cli: CliContext, args: string[]): Promise<void> {
+  const rest = parseCommandArgs(subFlags(cli, 'file jira'), args);
+  if (rest.length !== 1) throw new Error('file jira: expected exactly one work item id');
+  const ref = rest[0]!;
+  cli.bindRef(ref);
+  out(cli, await fileJira(await cli.opContext(), { ref }));
+}
+
+const actions = 'create|edit|comment|show|jira|dep|review|analysis|followup|note|release';
 
 export const fileVerb: Verb = {
   usage: fileUsage,
@@ -309,6 +320,8 @@ export const fileVerb: Verb = {
         return runComment(cli, rest);
       case 'show':
         return runShow(cli, rest);
+      case 'jira':
+        return runJira(cli, rest);
       case 'dep':
         return runDep(cli, rest);
       case 'review':

@@ -542,6 +542,98 @@ Before connecting, know that:
   workspace, and clears them when the new Token is of another one. With a new
   app in the same workspace, everybody gets the first private message again.
 
+## Connect a team's Jira
+
+An AIHub writes its people's new tickets to Jira Cloud, each with the login of
+the person who filed it. It writes one way: what changes in Jira does not come
+back by itself. Jira Server and Data Center are not supported.
+
+Read this first:
+
+- **The AIHub needs an HTTPS address** that opens without a certificate warning
+  in the browser of everyone who connects
+  ([set one up](reference/release.md#domain-and-https-域名与-https)). Atlassian sends
+  the browser back to it, and every issue links to it. An AIHub built into a host has none and
+  cannot connect. Whether Atlassian accepts an IP address in place of a domain is not verified.
+- **The AIHub's server must reach** `auth.atlassian.com` and `api.atlassian.com`.
+- **Atlassian does not approve of this kind of registration.** It wants one app that all
+  customers share, not one app for each team, and says so for private apps too. The change was
+  due by December 31, 2025, and apps that do not follow "may lose access to our platform in the
+  future" ([Atlassian's guidance](https://www.atlassian.com/blog/developer/building-secure-and-scalable-integrations-our-guidance-for-third-party-apps)).
+  If that happens the sync stops; the tickets in Polyforge are not affected.
+
+### Register the app
+
+An AIHub admin does this once. Any Atlassian account will do. The steps follow Atlassian's
+[OAuth 2.0 (3LO) page](https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/);
+we have not yet clicked through them for Polyforge, so a label may differ.
+
+1. On a computer, open Polyforge's Settings › AIHub › the AIHub › **连接**. In **Jira**, fill
+   **AIHub 的地址** with the HTTPS address, then copy **回调地址**. It looks like
+   `https://aihub.example.com/api/v1/jira/callback`.
+2. Open <https://developer.atlassian.com/console/myapps/> and sign in. Choose
+   **Create › OAuth 2.0 integration**, type a name such as `Polyforge`, accept the terms and
+   press **Create**. If it asks for a grant type, choose the account-level one: a
+   resource-level login reaches only the Jira sites the person picks.
+3. In the left menu choose **Permissions**. Next to **Jira API** press **Add**, then **Configure**.
+   On the **Classic scopes** tab add these three and save: `read:jira-work`, `write:jira-work`, `read:jira-user`.
+4. In the left menu choose **Authorization**. Next to **OAuth 2.0 (3LO)** press **Add** or
+   **Configure**, paste the callback address into **Callback URL** and press **Save changes**.
+5. In the left menu choose **Distribution**, press **Edit**, turn on **Sharing** and save.
+   Without it only you can connect. The form may also ask for a vendor name, a privacy policy
+   address and whether the app stores personal data. The AIHub keeps each person's Jira name and
+   login, and Polyforge does not use Atlassian's personal data reporting API. Which answers the
+   form needs is not verified.
+6. In the left menu choose **Settings** and copy the **Client ID** and the **Secret**.
+7. Back in Polyforge, fill in **Client ID** and **Client Secret** and press **连接**.
+
+### Everyone connects their own Jira
+
+1. In the same place press **连接我的 Jira**, then **去 Jira 授权**, within 10 minutes. Atlassian
+   warns that it has not reviewed the app. Pick the Jira site and accept.
+2. The page then says which Jira name was connected to which Polyforge user. Go back to
+   Polyforge: your Jira name is there.
+3. A project maintainer who has connected opens the project's settings › 概况 › **Jira** and picks the Jira
+   project, the issue type and, if the automatic choice is not right, the status for finished
+   tickets. A project with none picked is not synced.
+
+You need the right to browse the Jira project and to create, edit and move issues in it. When
+Atlassian refuses everybody but the admins, a Jira admin has turned on
+**Block user apps**: Atlassian Administration › **Apps › Sites** › the site › **Connected apps ›
+Settings**.
+
+What the app may do:
+
+| Permission | Used for |
+| --- | --- |
+| `read:jira-work` | List projects, issue types and statuses; read an issue and its comments |
+| `write:jira-work` | Create an issue, change its title and text, move it to another status, comment on it |
+| `read:jira-user` | Read your own name in Jira |
+| `offline_access` (asked for when you connect, not in the console) | Keep working after the first hour |
+
+Before connecting, know that:
+
+- **What is stored in Jira:** a ticket's title, its three-line brief (做什么, 为什么, 做完后), its status and a
+  link with its project and number, and the comments people write on it, each under its writer's
+  name if they connected. Everyone who can see the Jira project can read them, and the AIHub
+  cannot take them back. The rest of the ticket, its automatic records and pictures are not sent.
+- **The link opens without a login** and shows only the ticket's number and where to search for
+  it. It does not say whether the ticket exists.
+- **What is stored on the AIHub:** the Client Secret and everybody's login, in `jira.json` in its data directory.
+  The file is in no snapshot and no deploy backup. After a restore by hand, an admin fills in
+  the app again and everybody connects again. An upgrade that fails and goes back by itself
+  leaves the file alone.
+- A login not used for 90 days expires, and one whose access was taken away at Atlassian ends within
+  an hour. Settings and the person's tickets then say so. Connect again, and what was missed is written.
+- When Jira refuses a single call, for example because a right is missing, only that ticket waits: it shows
+  Jira's words and the AIHub tries again in 10 minutes. A mistyped Client Secret shows on tickets
+  as `Unauthorized`: fill in the right one with **更换**. Nobody has to connect again.
+- To add a Jira site to your login, connect again and pick it: **断开**, then **连接我的 Jira**.
+- **断开** starts over: tickets filed until you connect again are not written later. An admin's
+  **断开** does that for everybody. An admin who changes the Client ID makes everybody connect again; what was missed is written.
+- A company workflow that asks for a field, such as a resolution, when an issue is closed refuses the last
+  move. The ticket says why, and the AIHub tries again every 10 minutes.
+
 ## Dependency-audit tools
 
 A machine that runs the full verification bar outside a container (a

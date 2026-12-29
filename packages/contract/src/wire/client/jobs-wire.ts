@@ -77,11 +77,14 @@ export type WorkRow = {
   brief?: TicketBrief;
   review?: TicketReview;
   blockerParked?: string[];
+  jira?: WorkJira;
   comments?: WorkComment[];
   thread?: ThreadComment[];
   notes?: WorkNote[];
   notesError?: string;
 };
+/** All empty while the issue is being filed; `error` says why it could not be filed, or with a `key` why the last change did not reach it. */
+export type WorkJira = { key: string; url: string; error: string };
 export type WorkNote = {
   id: string; kind: NoteKind; state: string; title: string; notedAt: string; body?: string; evidence?: string; step?: string; round?: number;
   markReason?: string;

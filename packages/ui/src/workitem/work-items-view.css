@@ -74,6 +74,9 @@
 .work-fields > div { display: flex; gap: 5px; min-width: 0; }
 .work-fields dt { flex: none; }
 .work-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.work-fields > .work-jira { flex: 1 0 100%; }
+.work-jira a { color: var(--blue); }
+.work-jira a + span { margin-inline-start: 8px; }
 .work-prose { white-space: pre-wrap; }
 .work-body { --folded-height: min(55dvh, 520px); }
 .work-callout {

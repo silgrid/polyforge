@@ -41,6 +41,7 @@ var snapshotSkip = map[string]bool{
 	dbFile + "-journal": true,
 	// A restored copy must not connect as the app the original still is.
 	server.SlackFile: true,
+	server.JiraFile:  true,
 }
 
 // git never rewrites one in place, so a hard link is a true copy.

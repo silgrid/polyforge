@@ -23,6 +23,8 @@ const usersText = {
   invalid: '用户信息不符合 AIHub 的要求。',
   slackNotAdmin: '只有 AIHub 管理员能接上或断开 Slack。',
   slackUnread: '无法读取 Slack 的状态。',
+  jiraNotAdmin: '只有 AIHub 管理员能接上或断开 Jira。',
+  jiraUnread: '无法读取 Jira 的状态。',
 } as const;
 
 type Verify = () => void;
@@ -38,7 +40,8 @@ function failure(result: PfRefusal, write: boolean, denied: string = usersText.n
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
     const text = result.code === 'AUTH-403' ? denied : result.code === 'CORE-404' ? usersText.missing
-      : result.code === 'CORE-400' ? result.extra?.reason === 'SLACK_TOKEN' ? result.detail : usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
+      : result.extra?.reason === 'SLACK_TOKEN' || result.extra?.reason === 'JIRA' ? result.detail
+      : result.code === 'CORE-400' ? usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
     return rejected(result, text, { write, extra });
   }
   return rejected(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
@@ -64,7 +67,15 @@ function writeInput(value: unknown): UserWrite {
     if (Object.keys(input).length !== 4 || typeof botToken !== 'string' || typeof appToken !== 'string') throw refusedInput('请填写两个 Token。');
     return { action: 'slack-connect', profile: input.profile, botToken, appToken };
   }
-  if (input.action === 'slack-disconnect' || input.action === 'slack-code' || input.action === 'slack-unbind') {
+  if (input.action === 'jira-connect') {
+    const { url, clientId, clientSecret } = input;
+    if (Object.keys(input).length !== 5 || typeof url !== 'string' || typeof clientId !== 'string' || typeof clientSecret !== 'string') {
+      throw refusedInput('请填写 AIHub 的地址、Client ID 和 Client Secret。');
+    }
+    return { action: 'jira-connect', profile: input.profile, url, clientId, clientSecret };
+  }
+  if (input.action === 'slack-disconnect' || input.action === 'slack-code' || input.action === 'slack-unbind'
+    || input.action === 'jira-disconnect' || input.action === 'jira-link' || input.action === 'jira-unlink') {
     if (Object.keys(input).length !== 2) throw refusedInput('请求字段无效。');
     return { action: input.action, profile: input.profile };
   }
@@ -148,6 +159,13 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
     return { ...result };
   }
 
+  async function jira(profile: string, verify: Verify): Promise<Data> {
+    const result = await settled(pf.hub('jira', { profile, cwd }, ctx => ctx.hub.jiraStatus(), { timeoutMs: readTimeoutMs }));
+    verify();
+    if (result instanceof PfRefusal) throw rejected(result, usersText.jiraUnread, { write: false, extra: { detail: result.reason() } });
+    return { ...result };
+  }
+
   async function write(input: UserWrite, verify: Verify): Promise<Data> {
     if (writing.has(input.profile)) throw problem(409, usersText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
@@ -162,6 +180,16 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
           return {};
         }, { timeoutMs: writeTimeoutMs }));
         if (result instanceof PfRefusal) throw failure(result, true, usersText.slackNotAdmin);
+        return { ok: true, ...result };
+      }
+      if (input.action === 'jira-connect' || input.action === 'jira-disconnect' || input.action === 'jira-link' || input.action === 'jira-unlink') {
+        const result = await settled(pf.hub(input.action, at, async ({ hub }): Promise<Data> => {
+          if (input.action === 'jira-link') return { ...await hub.linkJira() };
+          if (input.action === 'jira-connect') await hub.connectJira({ url: input.url, client_id: input.clientId, client_secret: input.clientSecret });
+          else await (input.action === 'jira-unlink' ? hub.unlinkJira() : hub.disconnectJira());
+          return {};
+        }, { timeoutMs: writeTimeoutMs }));
+        if (result instanceof PfRefusal) throw failure(result, true, usersText.jiraNotAdmin);
         return { ok: true, ...result };
       }
       if (input.action === 'primary' || input.action === 'revoke') {
@@ -196,6 +224,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       if (input.view === 'keys') return keys(profile, input.verify);
       if (input.view === 'machines') return machines(profile, input.verify);
       if (input.view === 'slack') return slack(profile, input.verify);
+      if (input.view === 'jira') return jira(profile, input.verify);
       throw problem(400, '查询参数无效。');
     },
     write: (_p: Principal, input: Change, _signal: AbortSignal) => write(writeInput(input.body), input.verify),

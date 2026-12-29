@@ -64,6 +64,7 @@ type WIView struct {
 	RepoInventory []RepoDecl       `json:"repo_inventory,omitempty"`
 	WaitingFor    []WaitingBlocker `json:"waiting_for,omitempty"`
 	Comments      []api.Comment    `json:"comments"`
+	Jira          *api.JiraIssue   `json:"jira,omitempty"`
 	inv           string
 }
 

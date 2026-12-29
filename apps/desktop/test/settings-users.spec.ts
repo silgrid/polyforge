@@ -147,7 +147,7 @@ test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
   const lists: string[] = [];
   page.on('request', request => {
     const url = new URL(request.url());
-    if (url.pathname === '/api/settings/users/list' && url.searchParams.get('view') !== 'slack') lists.push(request.url());
+    if (url.pathname === '/api/settings/users/list' && !['slack', 'jira'].includes(url.searchParams.get('view') ?? '')) lists.push(request.url());
   });
   await aihubRow(page, 'team').click();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');

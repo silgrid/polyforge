@@ -386,6 +386,54 @@ CREATE TABLE IF NOT EXISTS thread_comments (
 CREATE INDEX IF NOT EXISTS idx_thread_comments_wi ON thread_comments(work_item_id, seq) WHERE work_item_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_thread_comments_memory ON thread_comments(memory_id, seq) WHERE memory_id IS NOT NULL;
 
+-- Who connected their Jira; the tokens are in the data directory's jira.json.
+-- Only work items filed after since are synced; broken: Jira refuses the login.
+CREATE TABLE IF NOT EXISTS jira_users (
+  user_id TEXT PRIMARY KEY REFERENCES users(id),
+  name    TEXT NOT NULL,
+  since   TEXT NOT NULL,
+  broken  INTEGER NOT NULL DEFAULT 0 CHECK (broken IN (0,1))
+);
+-- The Jira project a project's work items go to; done_id '' leaves the done
+-- status to the first transition that reaches one.
+CREATE TABLE IF NOT EXISTS jira_projects (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  cloud_id   TEXT NOT NULL,
+  site_url   TEXT NOT NULL,
+  jira_id    TEXT NOT NULL,
+  jira_key   TEXT NOT NULL,
+  jira_name  TEXT NOT NULL,
+  type_id    TEXT NOT NULL,
+  type_name  TEXT NOT NULL,
+  done_id    TEXT NOT NULL DEFAULT '',
+  done_name  TEXT NOT NULL DEFAULT '',
+  since      TEXT NOT NULL
+);
+-- A work item's issue: jira_id is <cloud_id>/<jira project id>, issue_id is ''
+-- until Jira answered; title, body and category are what was last written
+-- there, seen the updated_at they were compared with.
+CREATE TABLE IF NOT EXISTS jira_issues (
+  work_item_id TEXT PRIMARY KEY REFERENCES work_items(id) ON DELETE CASCADE,
+  jira_id      TEXT NOT NULL,
+  issue_id     TEXT NOT NULL DEFAULT '',
+  issue_key    TEXT NOT NULL DEFAULT '',
+  url          TEXT NOT NULL DEFAULT '',
+  title        TEXT NOT NULL DEFAULT '',
+  body         TEXT NOT NULL DEFAULT '',
+  category     TEXT NOT NULL DEFAULT '',
+  seen         TEXT NOT NULL DEFAULT '',
+  retry_at     TEXT NOT NULL DEFAULT '',
+  error        TEXT NOT NULL DEFAULT ''
+);
+
+-- What became of a person's comment on its way to Jira; no row: not tried.
+CREATE TABLE IF NOT EXISTS jira_comments (
+  comment_id TEXT PRIMARY KEY REFERENCES thread_comments(id) ON DELETE CASCADE,
+  sent       INTEGER NOT NULL DEFAULT 0 CHECK (sent IN (0,1)),
+  retry_at   TEXT NOT NULL DEFAULT '',
+  error      TEXT NOT NULL DEFAULT ''
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   mem_id UNINDEXED, body,
   tokenize='trigram'

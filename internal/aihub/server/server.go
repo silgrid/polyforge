@@ -35,6 +35,7 @@ type Server struct {
 	Followups    *core.FollowupManager
 	RunSummaries *core.RunSummaryManager
 	Slack        *core.SlackManager
+	Jira         *core.JiraManager
 
 	StaleAfter time.Duration
 
@@ -44,6 +45,7 @@ type Server struct {
 	mail    *mailWakes
 	live    *liveTable
 	slack   *slackLink
+	jira    *jiraLink
 
 	mux *http.ServeMux
 }
@@ -64,12 +66,14 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		Followups:    core.NewFollowupManager(db),
 		RunSummaries: core.NewRunSummaryManager(db),
 		Slack:        core.NewSlackManager(db),
+		Jira:         core.NewJiraManager(db),
 		pending:      newQueryRegistry(),
 		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:       machinesign.NewReplayCache(),
 		mail:         newMailWakes(inboxMailQuota, machinesign.ReplayTTL),
 		live:         newLiveTable(),
 		slack:        newSlackLink(),
+		jira:         newJiraLink(dataDir),
 	}
 	s.WIs.SetLeases(s.Leases)
 	s.Messages.DataDir = dataDir
@@ -100,6 +104,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))
 	m.HandleFunc("POST /api/v1/work-items/{id}/comments", s.auth(s.hAddWIComment))
 	m.HandleFunc("POST /api/v1/work-items/{id}/thread", s.auth(s.hCommentWI))
+	m.HandleFunc("GET /api/v1/work-items/{id}/jira", s.auth(s.hReadWIJira))
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
@@ -144,6 +149,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/v1/conversations/{id}/slack", s.auth(s.hGroupSlack))
 	s.agentMailRoutes(m)
 	s.slackRoutes(m)
+	s.jiraRoutes(m)
 	m.HandleFunc("GET /api/v1/alerts", s.auth(s.hListAlerts))
 	m.HandleFunc("POST /api/v1/alerts", s.authAdmin(s.hOpenAlert))
 	m.HandleFunc("POST /api/v1/alerts/{id}/clear", s.authAdmin(s.hClearAlert))

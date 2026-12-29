@@ -1194,7 +1194,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
         const { facts } = await localFacts(cell);
         const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
-        return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}), ...noteFields,
+        return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}),
+          ...(value?.jira ? { jira: value.jira } : {}), ...noteFields,
           ...(stopped ? { stopped } : {}),
           displayStatus, ...(displayReason ? { displayReason } : {}) } };
       }

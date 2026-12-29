@@ -203,3 +203,23 @@ test('a phone saves neither its sub-page nor its lens, and a computer\'s saved o
   expect([state.dashboardTab, state.dashboardLens]).toEqual(['pools', 'ops']);
   expect(new Set(lenses)).toEqual(new Set(['mine']));
 });
+
+test('a phone\'s detail says why the Jira issue was not written, within the screen @phone-390-only', async ({ page }, info) => {
+  const url = 'https://example.atlassian.net/browse/PLAT-128';
+  const state = dashState({ jira: { key: 'PLAT-128', url, error: '没有直接到「完成」类的流转' } });
+  await openInApp(page, state);
+  await tabs(page).getByRole('button', { name: '我的工单', exact: true }).click();
+  for (const [name, jira, text] of [
+    ['not-written', state.jira, 'PLAT-128 ↗没写进去：没有直接到「完成」类的流转。会自动再试。'],
+    ['not-filed', { key: '', url: '', error: '张三的 Jira 登录失效了，要他在设置里重新连接' }, '还没建成：张三的 Jira 登录失效了，要他在设置里重新连接。'],
+    ['filing', { key: '', url: '', error: '' }, '正在建…'],
+    ['filed', { key: 'PLAT-128', url, error: '' }, 'PLAT-128 ↗'],
+  ] as const) {
+    state.jira = jira;
+    await cards(page).first().getByRole('button').click();
+    await expect(dash(page).locator('.dash-fields div').filter({ hasText: /^Jira/ }).locator('dd')).toHaveText(text);
+    await noOverflow(page);
+    await page.screenshot({ path: info.outputPath(`dash-jira-${name}-390.png`) });
+    await dash(page).getByRole('button', { name: '返回列表' }).click();
+  }
+});

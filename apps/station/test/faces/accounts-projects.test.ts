@@ -297,6 +297,36 @@ test('pf failures: a daemon or pf that cannot answer, a write whose outcome is u
   assert.equal((await f.raw(api, { method: 'DELETE' })).status, 405);
 });
 
+test('a project\'s Jira: a member reads it, a maintainer picks from their own Jira, sets it and stops it, and Jira\'s refusal is shown as said', async t => {
+  const plat = { cloud_id: 'cloud-1', site_url: 'https://example.atlassian.net', jira_id: '10000', jira_key: 'PLAT', jira_name: '平台组' };
+  const f = await fixture(t, { cells: registryRows(['public', 'serving']), hubs: { public: hub('usr_zhang', { jiraProject: plat }) } });
+  const read = (path: string) => f.get(`${api}/jira${path}`);
+  const none = { cloud_id: '', site_url: '', jira_id: '', jira_key: '', jira_name: '', type_id: '', type_name: '', done_id: '', done_name: '' };
+  assert.deepEqual((await read('?profile=public&project=polyforge')).body, none);
+  assert.equal((await read('?profile=public&project=secret')).status, 404);
+  assert.deepEqual((await read('/choices?profile=public')).body, { projects: [plat] });
+  assert.deepEqual((await read('/choices?profile=public&jira=cloud-1/10000')).body, { types: [{ id: '10001', name: 'Task' }], done: [{ id: '41', name: 'Done' }] });
+  assert.equal((await f.calls()).at(-1)!.request, 'GET /api/v1/jira/projects/cloud-1/10000');
+  assert.equal((await read('/choices?profile=public&jira=cloud-1')).status, 400);
+
+  const jira = { ...plat, type_id: '10001', type_name: 'Task', done_id: '', done_name: '' };
+  const set = { action: 'jira-set', profile: 'public', project: 'polyforge', jira };
+  assert.deepEqual((await f.post(set)).body, { ok: true });
+  assert.deepEqual((await f.calls()).at(-1), { profile: 'public', request: 'PUT /api/v1/projects/polyforge/jira', body: jira });
+  assert.deepEqual((await read('?profile=public&project=polyforge')).body, jira);
+  for (const wrong of [{ ...jira, type_id: 1 }, { ...jira, note: 'x' }, undefined]) assert.equal((await f.post({ ...set, jira: wrong })).status, 400);
+  assert.deepEqual((await f.post({ action: 'jira-unset', profile: 'public', project: 'polyforge' })).body, { ok: true });
+  assert.equal((await f.calls()).at(-1)!.request, 'DELETE /api/v1/projects/polyforge/jira');
+  const denied = await f.post({ ...set, project: 'workbench' });
+  assert.deepEqual([denied.status, denied.body.error], [403, '只有项目维护者或管理员能改 Jira 的设置。']);
+
+  await f.change(world => { world.faults = { 'public/jira': { refuse: 'CORE-409', detail: '先在设置里连接你的 Jira', extra: { reason: 'JIRA' } } }; });
+  const unread = await read('/choices?profile=public');
+  assert.deepEqual([unread.status, unread.body.error], [409, '先在设置里连接你的 Jira']);
+  const refused = await f.post(set);
+  assert.deepEqual([refused.status, refused.body.error, refused.body.outcome], [409, '先在设置里连接你的 Jira', 'refused']);
+});
+
 test('one project write per Cell at a time; a login that ends during a write leaves its outcome unknown', async t => {
   const f = await fixture(t, { cells: registryRows(['public', 'serving'], ['other', 'serving']), hubs: { public: hub('usr_zhang'), other: hub('usr_admin') } });
   await f.change(world => { world.faults = { 'public/members-add': { wait: 'release' } }; });

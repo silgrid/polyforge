@@ -9,10 +9,15 @@ export type UserWrite =
   | { action: 'revoke'; profile: string; id: string }
   | { action: 'primary'; profile: string; machine: string }
   | { action: 'slack-connect'; profile: string; botToken: string; appToken: string }
-  | { action: 'slack-disconnect'; profile: string } | { action: 'slack-code'; profile: string } | { action: 'slack-unbind'; profile: string };
+  | { action: 'slack-disconnect'; profile: string } | { action: 'slack-code'; profile: string } | { action: 'slack-unbind'; profile: string }
+  | { action: 'jira-connect'; profile: string; url: string; clientId: string; clientSecret: string }
+  | { action: 'jira-disconnect'; profile: string } | { action: 'jira-link'; profile: string } | { action: 'jira-unlink'; profile: string };
 
 /** `connected`: this AIHub has a Slack app; `online`: it is reached now, else `reason` says why once known; `bound`: the reader's own account is. */
 export type SlackState = { connected: boolean; workspace?: string; online: boolean; reason?: string; bound: boolean };
+
+/** `name`: the reader's own name in Jira, absent until linked; `broken`: that login has expired. */
+export type JiraState = { connected: boolean; url?: string; client_id?: string; name?: string; broken?: boolean };
 
 export type UsersCell = {
   profile: string; builtin?: true; server?: string;

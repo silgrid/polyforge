@@ -1,4 +1,5 @@
 .pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control .pf-inline-select { width: 170px; }
+.pf-settings .pf-project-page .pf-project-jira .pf-set-row-control .pf-inline-select { width: 300px; }
 .pf-settings .pf-projects-head.pf-set-row { min-height: 28px; justify-content: space-between; padding-block: 0; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-projects-head > :last-child { width: 170px; }
 .pf-settings .pf-projects-search { margin-inline-start: auto; }

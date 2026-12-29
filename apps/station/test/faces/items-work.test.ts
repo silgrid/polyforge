@@ -728,6 +728,17 @@ test("a page's comment on a ticket reaches the AIHub's thread as the owner's own
   assert.equal((await f.calls()).filter(([, verb]) => verb === 'comment').length, sent);
 });
 
+test('a detail carries its Jira issue as the AIHub gives it; a ticket that is not synced has none', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const read = async (extra: Record<string, unknown>) => {
+    await f.replies({ 'file show': { json: { ...row, ...extra } } });
+    return (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item;
+  };
+  const jira = { key: 'PLAT-128', url: 'https://example.atlassian.net/browse/PLAT-128', error: '没有直接到「完成」类的流转' };
+  assert.deepEqual((await read({ jira })).jira, jira);
+  assert.equal('jira' in await read({}), false);
+});
+
 test('a parked detail says when, on which host and why the ticket last stopped, in the reads it already makes', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const event = (type: string, minute: number, payload: Record<string, unknown>) => ({ id: minute, created_at: `2026-12-05T14:${minute}:00Z`, type, payload });

@@ -130,6 +130,8 @@ const http = [
     'GET|POST /api/settings/projects',
     'GET /api/settings/projects/detail',
     'GET /api/settings/projects/users',
+    'GET /api/settings/projects/jira',
+    'GET /api/settings/projects/jira/choices',
     'GET|POST /api/settings/users',
     'GET /api/settings/users/list',
     'GET|PATCH /api/workspaces',

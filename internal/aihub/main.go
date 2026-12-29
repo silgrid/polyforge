@@ -207,6 +207,7 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var tasks sync.WaitGroup
 	tasks.Go(func() { srv.SweepMail(tasksCtx) })
 	tasks.Go(func() { srv.RunSlack(tasksCtx) })
+	tasks.Go(func() { srv.RunJira(tasksCtx) })
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

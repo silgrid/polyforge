@@ -1,3 +1,4 @@
+import type { WorkJira } from './wire/client/jobs-wire.ts';
 import type { ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectsMe } from './projects.ts';
 
 export type DashboardLens = 'ops' | 'mine';
@@ -66,7 +67,7 @@ export type DashboardActive = DashboardGap & {
   capped?: true;
 };
 
-export type DashboardItem = { profile: string; readAt: string; item: Row & { content?: string } };
+export type DashboardItem = { profile: string; readAt: string; item: Row & { content?: string; jira?: WorkJira } };
 
 export type DashboardProjectDetail = DashboardGap & {
   profile: string; readAt: string; project: DashboardProject; members: ProjectMemberRow[]; repos: ProjectRepoRow[]; recent?: Row[];

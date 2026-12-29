@@ -24,6 +24,10 @@ export type ProjectDetail = {
   issue?: ProjectsIssue;
 };
 export type ProjectUser = { id: string; displayName: string };
+export type JiraProject = { cloud_id: string; site_url: string; jira_id: string; jira_key: string; jira_name: string };
+export type JiraOptions = { types: { id: string; name: string }[]; done: { id: string; name: string }[] };
+/** `jira_id` '' is not synced; `done_id` '' is the status AIHub picks. */
+export type ProjectJira = JiraProject & { type_id: string; type_name: string; done_id: string; done_name: string };
 export type ProjectWrite =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
@@ -32,7 +36,9 @@ export type ProjectWrite =
   | { action: 'repo-add'; profile: string; project: string; name: string; url: string; description?: string }
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url: string }
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; description: string; wasDescription: string }
-  | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
+  | { action: 'repo-remove'; profile: string; project: string; name: string; was: string }
+  | { action: 'jira-set'; profile: string; project: string; jira: ProjectJira }
+  | { action: 'jira-unset'; profile: string; project: string };
 
 /** AIHub's own rule: internal/aihub/core/admin.go. */
 export const newProjectName = /^[a-z0-9][a-z0-9-_]{0,39}$/;
