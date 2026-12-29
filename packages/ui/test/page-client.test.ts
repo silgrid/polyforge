@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PageClient, pageFetch } from '@polyforge/ui/kit/requests';
+import { HttpError, PageClient, pageFetch } from '@polyforge/ui/kit/requests';
 
 test('page requests carry the declared method, escaped segments, repeated filters and cancellation', async () => {
   const signal = new AbortController().signal;
@@ -28,4 +28,37 @@ test('a read back to a turn has 65 seconds, any other history read 25', async ()
   await client.history('s', 'row-9', undefined, 'row-2');
   assert.deepEqual(calls, [['/api/sessions/s?tail=50', 25_000], ['/api/sessions/s/context?tail=50&before=row-9', 25_000],
     ['/api/sessions/s/context?tail=50&before=row-9&from=row-2', 65_000]]);
+});
+
+test('an agent session is asked for without a harness and takes the one the host chose', async () => {
+  const bodies: unknown[] = [];
+  const agent = { id: 'review', name: '代码审查' };
+  const client = new PageClient(async ({ body }) => {
+    bodies.push(body);
+    return Response.json({ success: true, sessionId: 's1', harness: 'pi', agent });
+  });
+  const session = await client.create({ agent: 'review' }, '/work');
+  assert.equal(session.harness, 'pi');
+  assert.deepEqual(session.agent, agent);
+  assert.deepEqual(JSON.parse(JSON.stringify(bodies)), [{ type: 'ensure_session', agent: 'review', cwd: '/work' }]);
+  await assert.rejects(client.create('claude', '/work'), /主机未确认新会话/);
+});
+
+test('a refused agent session says what the host said, and a listed session keeps its agent', async () => {
+  const refusing = new PageClient(async () => { throw new HttpError('主机请求失败（HTTP 409）：没有可用的 Harness', 409, { error: '没有可用的 Harness' }); });
+  await assert.rejects(refusing.create({ agent: 'review' }, '/work'), { message: '没有可用的 Harness' });
+  const agent = { id: 'review', name: '代码审查' };
+  const listing = new PageClient(async () => Response.json({ sessions: [{ id: 's1', cwd: '/work', harness: 'pi', agent }, { id: 's2', cwd: '/work', harness: 'pi' }] }));
+  assert.deepEqual((await listing.list()).sessions.map(row => row.agent), [agent, undefined]);
+});
+
+test('agents are read and changed at one address', async () => {
+  const calls: unknown[] = [];
+  const client = new PageClient(async ({ method, path, body }) => {
+    calls.push([method, path, body]);
+    return Response.json({ agents: [], saved: 'a1' });
+  });
+  await client.agents();
+  assert.equal((await client.changeAgent({ action: 'delete', id: 'a1' })).saved, 'a1');
+  assert.deepEqual(calls, [['GET', '/api/settings/agents', undefined], ['POST', '/api/settings/agents', { action: 'delete', id: 'a1' }]]);
 });

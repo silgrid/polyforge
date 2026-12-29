@@ -15,6 +15,10 @@ export const pageHarnesses = {
   read: op('http', 'GET /api/harnesses', login),
   write: op('http', 'POST /api/harnesses', login),
 };
+export const pageAgents = {
+  read: op('http', 'GET /api/settings/agents', login),
+  write: op('http', 'POST /api/settings/agents', login),
+};
 export const pageWorkspaces = {
   read: op('http', 'GET /api/workspaces', login),
   patch: op('http', 'PATCH /api/workspaces', login),
@@ -145,6 +149,8 @@ export const httpOps = [
   op('http', 'POST /api/settings/subagents/types', login),
   op('http', 'GET /api/settings/session-defaults', login),
   op('http', 'POST /api/settings/session-defaults', login),
+  pageAgents.read,
+  pageAgents.write,
   op('http', 'GET /api/settings/accounts/{harness}', login),
   op('http', 'GET /api/settings/accounts/{harness}/sign-in', login),
   op('http', 'POST /api/settings/accounts/{harness}/sign-in', login),

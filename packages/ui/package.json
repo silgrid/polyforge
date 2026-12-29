@@ -12,6 +12,8 @@
     ".": "./src/index.ts",
     "./kit": "./src/kit/index.ts",
     "./session/account": "./src/session/account/index.ts",
+    "./session/agents": "./src/session/agents/index.ts",
+    "./session/agents/page": "./src/session/agents/page/index.ts",
     "./session/connection": "./src/session/connection/index.ts",
     "./session/list": "./src/session/list/index.ts",
     "./settings": "./src/settings/index.ts",

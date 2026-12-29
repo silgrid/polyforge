@@ -41,6 +41,8 @@ export type Forward<A extends Action> = {
 };
 
 export const forwards: { [A in Action]?: Forward<A> } = {
+  agents: { session: false, sameHost: true, run: api => api.agents() },
+  changeAgent: { session: false, sameHost: true, run: (api, { input }) => api.changeAgent(input) },
   jobs: { session: false, sameHost: true, run: api => api.jobs() },
   jobDispatch: { session: false, sameHost: true, run: (api, { wi, profile }) => api.jobDispatch(wi, profile) },
   jobOverride: { session: false, sameHost: true,

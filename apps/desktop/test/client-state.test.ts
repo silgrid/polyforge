@@ -53,6 +53,7 @@ test('only known, valid saved values are taken', () => {
     dataWorkspace: '/workspace/polyforge', sessionHideRules: ['Execute', 'execute', 'Review'], showFilteredSessions: true, sessionRecentDays: 30,
   });
   assert.deepEqual(decodeClientState({ conversationPanel: 'debug', memoryPanel: 'debug' }), { conversationPanel: 'debug', memoryPanel: 'debug' });
+  assert.deepEqual(decodeClientState({ agentsPanel: 'files' }), { agentsPanel: 'files' });
   assert.deepEqual(decodeClientState({ dataWorkspace: 'relative', sessionRecentDays: 400, showFilteredSessions: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 1.5 }), {});
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });

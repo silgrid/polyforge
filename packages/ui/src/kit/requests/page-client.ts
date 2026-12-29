@@ -1,5 +1,5 @@
 import {
-  client, pageAgent, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces, laneOps,
+  client, pageAgent, pageAgents, pageButler, pageHarnesses, pageJobs, pageSessions, pageStream, pageWorkspaces, laneOps,
   contextUsage, harnessChange, parseHarnessOptions, sessionCommands, isCandidateHarness, AnswerLost,
   CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused, jobDetail, jobDispatchResult,
   jobDispatchView, jobList, jobRefusal, backgroundOutput, backgroundTranscript, historyNotice, historyTool, message,
@@ -11,6 +11,7 @@ import type {
   Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, HistoryTurn, ImageAttachment,
   JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList,
   BackgroundOutput, BackgroundTranscript, SubagentWorktreeState, BindingResult, ProjectCandidates, WorkspaceBinding,
+  AgentChange, AgentsReply,
 } from '@polyforge/contract';
 
 const string = (value: unknown) => typeof value === 'string' ? value : '';
@@ -134,16 +135,17 @@ export class PageClient {
   async list(): Promise<SessionList> {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
-        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean }[];
+        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean;
+        agent?: Session['agent'] }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, messageCount, seenAt, pinnedAt, blank }): Session => ({ id, title: name || '未命名会话', cwd,
+      lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
-      ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }) }));
+      ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
       background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }
@@ -300,12 +302,26 @@ export class PageClient {
       ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }
 
-  async create(harness: Harness, cwd: string, replaces?: string): Promise<Session> {
-    const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', harness, cwd, replaces } });
-    if (response.success !== true || !validId(response.sessionId) || response.harness !== harness) {
+  async agents(): Promise<AgentsReply> {
+    try { return await this.json(pageAgents.read) as AgentsReply; }
+    catch (error) { throw workspaceRefusal(error); }
+  }
+
+  async changeAgent(input: AgentChange): Promise<AgentsReply> {
+    try { return await this.json(pageAgents.write, { body: input }) as AgentsReply; }
+    catch (error) { throw workspaceRefusal(error); }
+  }
+
+  async create(start: Harness | { agent: string }, cwd: string, replaces?: string): Promise<Session> {
+    const plain = typeof start === 'string';
+    const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...(plain ? { harness: start } : start), cwd, replaces } })
+      .catch((error: unknown) => { throw plain ? error : workspaceRefusal(error); });
+    const { sessionId, harness, agent } = response;
+    if (response.success !== true || !validId(sessionId) || !isCandidateHarness(harness) || (plain && harness !== start)) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
-    return { id: response.sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false, blank: true };
+    return { id: sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false, blank: true,
+      ...(agent !== undefined && { agent: agent as Session['agent'] }) };
   }
 
 

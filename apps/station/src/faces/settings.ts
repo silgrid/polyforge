@@ -134,6 +134,10 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
   }
 
+  async function agents(): Promise<never> {
+    throw new HttpError(501, 'Agents are not available yet.');
+  }
+
   async function settingsPage(call: PageCall) {
     const { req, res, url, origin, verify } = call;
     const method = call.operation.method;
@@ -176,6 +180,8 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     'POST /api/settings/subagents/types': types,
     'GET /api/settings/session-defaults': defaults,
     'POST /api/settings/session-defaults': defaults,
+    'GET /api/settings/agents': agents,
+    'POST /api/settings/agents': agents,
     'GET /api/settings': settingsPage,
     'POST /api/settings/config': settingsPage,
     'GET /api/client-state': statePage,

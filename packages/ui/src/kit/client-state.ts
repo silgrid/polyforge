@@ -37,6 +37,7 @@ export type ClientState = ShellPreferences & {
   workItemsPanel?: SidePanelChoice;
   workflowsPanel?: SidePanelChoice;
   dashboardPanel?: SidePanelChoice;
+  agentsPanel?: SidePanelChoice;
   dashboardAihub?: string;
   dashboardTab?: DashboardTab;
   dashboardLens?: DashboardLens;
@@ -75,7 +76,7 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   }
   const share = saved.workflowSessionShare;
   if (typeof share === 'number' && share > 0 && share < 1) result.workflowSessionShare = share;
-  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel'] as const) {
+  for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel', 'agentsPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
   if (isRecord(saved.paneLayout)) result.paneLayout = saved.paneLayout;
