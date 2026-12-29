@@ -183,7 +183,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     }
   }
   const of = (id: string) => id === firstAccount ? {} : { account: id };
-  const signInTo = (id: string, next = way) => command({ action: 'start', ...of(id), ...(next && { way: next }) }, id);
+  const signInTo = (id: string, next = signing === id ? way : ways?.[0]) => command({ action: 'start', ...of(id), ...(next && { way: next }) }, id);
   const warnedKey = agy ? agyWarned : gatewayWarned;
   const enable = (id: string) => (agy || id === gatewayAccount) && !warned(warnedKey) ? warning.ask(id)
     : void command({ action: 'enable', account: id }, id);
@@ -263,7 +263,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
               onClick={() => void command({ action: 'sign-out' }, id)}>退出登录</Button>}
           </>}
           {many && can.includes('enable') && enableButton(id)}
-          {!(many && signedIn) && !(ways && signingIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
+          {!(many && signedIn) && !(ways && own && signingIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
             disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login', 'data-tap': 'side' })}
             onClick={() => void signInTo(id)}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>}
           {many && <RailMenu button icon={MoreIcon} label={`${title} 更多操作`} items={items} />}
@@ -340,7 +340,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       </div>
       {gatewayUse?.note}
     </section>}
-    {!agy ? connections?.(gatewayUse, adding) : adding && (phone ? <SettingBlock>{adding}</SettingBlock> : <div className="pf-add-bar">{adding}</div>)}
+    {!agy && !ways ? connections?.(gatewayUse, adding) : adding && (phone ? <SettingBlock>{adding}</SettingBlock> : <div className="pf-add-bar">{adding}</div>)}
     </div>
     {apart && <div className="pf-set-card pf-set-block pf-settings-account pf-quota-shared">{interval(refreshQuota)}{quotaError}</div>}
     <ConfirmActionDialog action={removing} title={`移除「${nameOf(removing.subject)}」？`} confirmLabel="移除" points={['只从列表里摘掉，不退出登录，也不删数据。', '想再用它，要重新添加并登录。']}

@@ -1,4 +1,5 @@
 import type { QuotaMeter } from '@polyforge/contract';
+import { codexAccountEnv } from '../../codex-account.ts';
 import { codexCall, type CodexLimits } from '../../codex-rpc.ts';
 import type { QuotaSource } from './index.ts';
 
@@ -27,11 +28,11 @@ export function codexMeters({ rateLimits, rateLimitsByLimitId }: RateLimits): Qu
 
 export const codexQuota = (select: () => string | undefined): QuotaSource => ({
   interval: 60,
-  async read({ credential }, { signal }) {
+  async read({ id, credential }, { signal }) {
     if (credential !== 'login') return undefined;
     const binary = select();
     if (!binary) throw new Error('The command is not installed.');
     return codexMeters(await codexCall(binary, rpc => rpc.call<RateLimits>('account/rateLimits/read', { excludeResetCreditDetails: true }),
-      { signal, timeoutMs: readMs }));
+      { signal, timeoutMs: readMs, env: codexAccountEnv(id) }));
   },
 });

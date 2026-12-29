@@ -11,26 +11,34 @@ export const codexModels = [
   { id: 'gpt-6.1-luna', name: 'GPT-6.1 Luna', efforts: ['low', 'medium', 'high'] },
 ];
 
-/** `ready` says whether Codex is installed; options: account 'chatgpt' | 'api-key', noCode (why there is no device code), models (null: unreadable). */
-export function createCodex({ account, noCode, models = codexModels } = {}, ready) {
+/** `ready` says whether Codex is installed; options: account 'chatgpt' | 'api-key', others (more accounts, { id, name, account, organization }), noCode (why there is no device code), models (null: unreadable). */
+export function createCodex({ account, others = [], noCode, models = codexModels } = {}, ready) {
   let signIn;
   let serial = 0;
   let interval = 60;
   const picks = new Map();
   const at = ms => new Date(Date.now() + ms).toISOString();
 
-  const accounts = () => ({ accounts: [{ id: 'default', ...(!ready() ? { state: 'unavailable', reason: '主机未找到可用的 Codex。' }
-    : !account ? { state: 'signed-out' }
-    : account === 'api-key' ? { state: 'signed-in', credential: 'api-key' }
-    : { state: 'signed-in', credential: 'login', detail: 'me@example.com · Plus' }) }] });
-  const quota = () => ({ supported: true, interval, ...(interval && { nextAt: at(interval * 60_000) }), accounts: !account ? {} : { default: account === 'api-key'
-    ? { status: 'unavailable', checkedAt: at(0), meters: [] }
+  const rows = [{ id: 'default', name: '默认账号', account }, ...others];
+  let inUse = 'default';
+  const row = (id = 'default') => rows.find(row => row.id === id);
+  const accounts = () => ({ accounts: rows.map(({ id, name, account, organization }) => {
+    const used = id === inUse, signedIn = ready() && account !== undefined;
+    return { id, name, ...(!ready() ? { state: 'unavailable', reason: '主机未找到可用的 Codex。' }
+      : !account ? { state: 'signed-out' }
+      : account === 'api-key' ? { state: 'signed-in', credential: 'api-key' }
+      : { state: 'signed-in', credential: 'login', detail: 'me@example.com · Plus', ...(organization && { organization }) }), ...(used && { inUse }),
+    can: [...(!used && signedIn ? ['enable'] : []), 'rename', ...(signedIn && (!used || rows.length === 1) ? ['sign-out'] : []), ...(!used && id !== 'default' ? ['remove'] : [])] };
+  }) });
+  const figures = ({ id, account }) => account === 'api-key' ? { status: 'unavailable', checkedAt: at(0), meters: [] }
     : { status: 'ok', checkedAt: at(0), dataAt: at(0), meters: [
-      { type: 'limit', id: 'primary', label: '5 小时', usedPercent: 12, resetsAt: at(3 * 3_600_000) },
-      { type: 'limit', id: 'secondary', label: '每周', usedPercent: 34, resetsAt: at(4 * 86_400_000) }] } } });
-  const settle = (state, message, next = account) => {
-    signIn = { id: signIn.id, way: signIn.way, state, message };
-    account = next;
+      { type: 'limit', id: 'primary', label: '5 小时', usedPercent: id === 'default' ? 12 : 3, resetsAt: at(3 * 3_600_000) },
+      { type: 'limit', id: 'secondary', label: '每周', usedPercent: id === 'default' ? 34 : 8, resetsAt: at(4 * 86_400_000) }] };
+  const quota = () => ({ supported: true, interval, ...(interval && { nextAt: at(interval * 60_000) }),
+    accounts: Object.fromEntries(rows.filter(({ account }) => account).map(row => [row.id, figures(row)])) });
+  const settle = (state, message, next) => {
+    signIn = { id: signIn.id, way: signIn.way, state, message, account: signIn.account };
+    if (next) row(signIn.account).account = next;
     return signIn;
   };
   const refuse = (error, status = 409) => [{ error }, status];
@@ -44,25 +52,30 @@ export function createCodex({ account, noCode, models = codexModels } = {}, read
     if (state === 'running') Object.assign(signIn, prompts[way]);
     return [signIn];
   }
-  function act({ action, id, way, input }) {
+  function act({ action, id, way, input, account, name }) {
     const running = signIn?.state === 'running';
     if (action === 'start') {
       if (!ready()) return refuse('主机未找到可用的 Codex。', 503);
-      if (!running) signIn = { id: `codex-login-${++serial}`, way, state: 'running', ...(way === 'key' ? { message: '', input: true } : { message: '正在启动 Codex 登录…' }) };
+      if (!running) signIn = { id: `codex-login-${++serial}`, way, account, state: 'running', ...(way === 'key' ? { message: '', input: true } : { message: '正在启动 Codex 登录…' }) };
       return [signIn];
     }
     if (action === 'sign-out') {
       if (running) return refuse('另一次 Codex 登录仍在进行。');
-      account = undefined;
+      row(account).account = undefined;
       return [accounts()];
     }
+    if (action === 'add') rows.push({ id: `new-${rows.length}`, name, organization: '某某公司' });
+    if (action === 'rename') row(account).name = name;
+    if (action === 'enable') inUse = account;
+    if (action === 'remove') rows.splice(rows.indexOf(row(account)), 1);
+    if (['add', 'rename', 'enable', 'remove'].includes(action)) return [accounts()];
     if (!signIn || signIn.id !== id) return refuse('未找到此次 Codex 登录。', 404);
     if (action === 'cancel') return [running ? settle('cancelled', '已取消 Codex 登录。') : signIn];
     if (!running || signIn.submitted) return refuse('Codex 当前不接受登录输入。');
     if (signIn.way === 'link' && !/[?&](code|error)=.*&state=fixture$/.test(input)) {
       return refuse('这不是这次登录的网址。请复制登录后停住的那一页的整条网址，再贴一次。', 400);
     }
-    const answer = { id, way: signIn.way, state: 'running', message: '已提交，正在等待 Codex。' };
+    const answer = { id, way: signIn.way, account: signIn.account, state: 'running', message: '已提交，正在等待 Codex。' };
     signIn = { ...answer, submitted: input };
     return [answer];
   }

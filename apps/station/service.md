@@ -630,10 +630,10 @@ browser on a port of its own on `127.0.0.1`; a browser elsewhere stops there, an
 An address without this sign-in's `state`, or without a `code` or an `error`, is 400 and the sign-in goes on; of any other the
 host sends the query alone to the callback Codex gave, and follows it to Codex's last page, which ends the login. `code`: the link
 with the device code. `key`: Codex starts only when the key is there, and gets it on stdin alone. A finished sign-in or sign-out writes a
-new `picked` mark for Codex into `<state>/harness-accounts.json`, so an open session's next prompt starts a new
-process on the new login (「已改用「新的登录」」); there is one account and no other to pick.
+new mark for that account (`marks` in `<state>/harness-accounts.json`), so the next prompt of an open session on it starts a new
+process on the new login (「已改用「新的登录」」, or the account's name where there are several).
 
-Claude Code and Antigravity can have further accounts (`several` in `harnessFacts`): the same POST takes `{action: 'add',
+Claude Code, Antigravity and Codex can have further accounts (`several` in `harnessFacts`): the same POST takes `{action: 'add',
 name}`, `{action: 'rename', account, name}`, `{action: 'enable', account}` and `{action: 'remove', account}`,
 answers with the accounts, a new one last, and gives any other harness 400. `<state>/harness-accounts.json`
 (0600) holds the names and the one picked. A further account of Claude Code is a `CLAUDE_CONFIG_DIR` of its own,
@@ -642,10 +642,16 @@ plugins, settings and the like are links to `~/.claude`. One of Antigravity is a
 `~/.gemini/polyforge-<id>/` (0700), named by `--app_data_dir polyforge-<id>` before the subcommand of every `agy`
 run on it: its login is its own, `conversations/`, `brain/`, `conversation_summaries.db` and `settings.json` are
 links to the default account's `~/.gemini/antigravity-cli/`. agy does not document that option; it was tried on
-1.6.1 and 1.6.4, hence the minimum. `can` lists what each row takes now, anything else is
+1.6.1 and 1.6.4, hence the minimum. One of Codex is a `CODEX_HOME` of its own, `~/.codex/polyforge-<id>/` (0700), with
+`CODEX_SQLITE_HOME=~/.codex`: `auth.json` and `.credentials.json` (the web sign-ins to MCP servers, which Codex refuses
+as a link) are its own, the history, `config.toml`, `AGENTS.md`, skills, plugins, rules, `hooks.json`, `agents/` and the
+like are links to `~/.codex`, and so is the database by that variable. Codex keeps its trust in a hook by path, so each
+account trusts it once. It lies inside `~/.codex` because Codex records the path a session
+was begun under: with that directory gone the session no longer opens. Forking and deleting always run on `~/.codex`.
+`can` lists what each row takes now, anything else is
 409: the one in use is neither signed out nor removed, `default` is never removed, only a signed-in one is
-enabled, and a removal takes it off the list and leaves its files and its login. Antigravity's `default` can be
-signed out of while it is the only one. `gateway`, which Antigravity has none of, is Claude Code's configuration as
+enabled, and a removal takes it off the list and leaves its files and its login. The `default` of Antigravity
+and Codex can be signed out of while it is the only one. `gateway`, which those two have none of, is Claude Code's configuration as
 it is: the saved gateway, enabled once its key is there, or, `manual`, a sign-in in the settings file or the
 host's environment by hand. Enabled (`account: 'gateway'`), and until one was picked, a launch puts nothing
 over it, and `inUse` follows a `claude auth status` without the `--settings`.
@@ -657,7 +663,8 @@ prompt closes that process, resumes the conversation in a new one and is precede
 so. Antigravity does not report background work: its prompt switches whatever a session still runs, and a
 development server it left running stops with the old process. Its conversation is resumed by the same id
 (`session/resume`); when that is refused the row stands, the prompt fails with agy's own words and is not sent
-again, and the session goes on once the former account is enabled again. Nothing is stopped or told when an
+again, and the session goes on once the former account is enabled again. Codex resumes the same thread
+(`thread/resume`); a turn OpenAI then refuses shows its own words after that row, in the same way. Nothing is stopped or told when an
 account is enabled, except a step or ticket butler that waits for the allowance of the account before: it is told to
 go on at once, on this one. The host itself never changes the account in use.
 
@@ -680,7 +687,7 @@ last result are `<state>/harness-quota.json` (0600), without anything else a com
 Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory, on each account's own login, and reads the
 `usage_report` of its answer; an account that uses a key — an API key, a gateway's token, a
 `setup-token` one — runs nothing and is `unavailable`, as is an answer without a report. Antigravity (every hour by default) runs
-`agy usage --json`, on each account's own login too. Codex (every hour by default) answers `account/rateLimits/read`; with an API key there is no quota. None sends a prompt to a model or reads a credential file.
+`agy usage --json`, on each account's own login too. Codex (every hour by default) answers `account/rateLimits/read`; on each account's own login too; with an API key there is no quota. None sends a prompt to a model or reads a credential file.
 
 Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions — interactive sessions including the butler,
@@ -725,8 +732,8 @@ mounting or switching 设置 › Harness sends zero agy account, login, install 
 Codex runs as `codex app-server` (`packages/session/src/codex-rpc.ts`, `packages/session/src/adapters/codex.ts`), JSON
 lines on its stdin and stdout, one process a session, started with `cli_auth_credentials_store="file"`. The command is
 the installed one, or `PF_STATION_CODEX`; a `CODEX_HOME` of the station's own environment is not passed on. Sessions and
-the butler use `~/.codex` as it is. Steps and tasks get `CODEX_HOME=<state>/codex-step` (0700): a `config.toml` the host
-writes at each start, and `auth.json` and `auth.lock` as links to `~/.codex`, so they share the sign-in and nothing else;
+the butler use the directory of the account in use, `~/.codex` for the default one. Steps and tasks get `CODEX_HOME=<state>/codex-step` (0700): a `config.toml` the host
+writes at each start, and `auth.json` and `auth.lock` as links to those of the account in use, so they share its sign-in and nothing else;
 Codex keeps the threads of steps there, a task's are not kept. The thread of a session is `codex-session.json`
 (`{version: 1, threadId}`) in its runtime directory; deleting the session deletes the thread too, unless a fork still
 reads from it. A turn runs with the sandbox off. Under a permission that limits anything Codex asks before each command,

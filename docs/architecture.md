@@ -224,9 +224,10 @@ the one judgement it shares with Antigravity. Every thread and turn says that th
 automatic review in the user's own configuration does not answer instead. Commands that `~/.codex/rules`
 allows are not asked about.
 
-Sessions and the butler run on `~/.codex`. Steps and tasks run on `<state>/codex-step`, which holds one fixed
-configuration and links to the `auth.json` and `auth.lock` of `~/.codex`: no skills, no MCP servers and no
-instructions of the user's, one sign-in for all. A command that outlives its turn runs on in the
+Sessions and the butler run on the account in use: `~/.codex`, or `~/.codex/polyforge-<id>`, which has a sign-in of its
+own and links to the history, settings and skills of `~/.codex`. Steps and tasks run on `<state>/codex-step`, which holds
+one fixed configuration and links to the `auth.json` and `auth.lock` of the account in use: no skills, no MCP servers and
+no instructions of the user's. A command that outlives its turn runs on in the
 background; Codex starts no turn when it ends, so the adapter tells it the exit code and the last output.
 
 ## Session input

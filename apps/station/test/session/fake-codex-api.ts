@@ -6,7 +6,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { later } from '../../../../test/fixtures/teardown.ts';
 
 export type Item = { type: string; role?: string; content?: { text?: string }[]; output?: unknown };
-export type Request = { model: string; instructions?: string; input: Item[]; reasoning?: { effort?: string } };
+export type Request = { model: string; instructions?: string; input: Item[]; reasoning?: { effort?: string }; authorization?: string | undefined };
 
 export const said = (item: Item) => (item.content ?? []).map(part => part.text ?? '').join('');
 export const usersOf = ({ input }: Request) => input.filter(item => item.type === 'message' && item.role === 'user').map(said);
@@ -18,7 +18,7 @@ export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; 
     let raw = '';
     for await (const chunk of req.setEncoding('utf8')) raw += chunk;
     if (req.method !== 'POST' || !req.url?.endsWith('/responses')) return void res.writeHead(404).end('{}');
-    const body = JSON.parse(raw) as Request;
+    const body: Request = { ...JSON.parse(raw), authorization: req.headers.authorization };
     const id = String(requests.push(body));
     const last = body.input.findLastIndex(item => item.type === 'message' && item.role === 'user');
     const asked = said(body.input[last]!);

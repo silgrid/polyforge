@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { firstAccount } from '@polyforge/contract';
 import { write } from '@polyforge/kernel';
 
-export type SavedAccounts = { names: Record<string, string>; picked?: string | undefined };
+export type SavedAccounts = { names: Record<string, string>; picked?: string | undefined; marks?: Record<string, string> };
 
 const fileOf = (state: string) => join(state, 'harness-accounts.json');
 const load = (state: string): Record<string, SavedAccounts | undefined> =>

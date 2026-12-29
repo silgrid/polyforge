@@ -88,7 +88,7 @@ function approvalCard(method: string, params: CodexParams, item: CodexItem | und
 const readModels = async (call: <T>(method: string) => Promise<T>) => (await call<{ data: ModelRow[] }>('model/list')).data;
 const effortsOf = (row: ModelRow) => codexEfforts.filter(level => row.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === level));
 
-async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime, 'account'>> {
+async function start(input: RuntimeInput, binary: string, accountEnv: Record<string, string>): Promise<Omit<Runtime, 'account'>> {
   const { dispatch } = input;
   const access = input.access ?? allowAll;
   if (!sameAccess(access, allowAll)) input.authorizePermissionApplication?.();
@@ -98,7 +98,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
   if (input.resumeAt !== undefined && !threadId) throw new Error('A truncating resume needs a Codex thread');
 
   const env = dispatch ? launchEnvironment('codex', dispatch, process.env)
-    : launchEnvironment('codex', { kind: 'interactive', env: { ...input.env, [sessionMarker]: input.id } }, withUserBin(process.env));
+    : launchEnvironment('codex', { kind: 'interactive', env: { ...input.env, ...accountEnv, [sessionMarker]: input.id } }, withUserBin(process.env));
   const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : [])];
   const child = spawn(binary, args, { cwd: input.cwd, env, detached: true, stdio: 'pipe' });
   const stop = groupStopper(child);
@@ -540,15 +540,15 @@ export function createCodexAdapter(select: () => string | undefined, state: stri
     async catalog(): Promise<Catalog | null> {
       const binary = select();
       if (!binary) return null;
-      const rows = await codexCall(binary, rpc => readModels(rpc.call), { timeoutMs: 20_000 });
+      const rows = await codexCall(binary, rpc => readModels(rpc.call), { timeoutMs: 20_000, env: codexAccount(state).env });
       const chosen = rows.find(({ isDefault }) => isDefault);
       return { models: rows.map(row => ({ id: row.model, name: row.displayName, efforts: effortsOf(row) })), ...(chosen && { defaultModel: { id: chosen.model } }) };
     },
     async start(input) {
       const binary = select();
       if (!binary) throw new Error('Codex executable not found.');
-      const { key } = codexAccount(state);
-      return { ...await start(input, binary), account: key };
+      const { key, env } = codexAccount(state);
+      return { ...await start(input, binary, env), account: key };
     },
   };
 }

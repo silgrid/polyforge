@@ -1,11 +1,11 @@
-import { randomUUID } from 'node:crypto';
-import { firstAccount, harnessFacts } from '@polyforge/contract';
+import { harnessFacts } from '@polyforge/contract';
 import type { AccountEntry, SignInWay } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
+import { codexAccountEnv, codexAccounts, createCodexAccountDir, markCodexLogin } from '../../codex-account.ts';
 import { codexCall, CodexError, type CodexRpc } from '../../codex-rpc.ts';
 import { codexQuota } from '../quota/codex.ts';
-import { savedAccounts, saveAccounts } from './saved.ts';
-import { notFound, unavailable, type AccountProvider, type SignInReport, type SignInRun } from './sign-in.ts';
+import { saveAccounts } from './saved.ts';
+import { notFound, type AccountProvider, type SignInReport, type SignInRun } from './sign-in.ts';
 
 const name = 'Codex';
 const { ways } = harnessFacts.codex.account || {};
@@ -15,7 +15,7 @@ const signOutMs = 15_000;
 /** As long as OpenAI keeps a device code. */
 const signInMs = 15 * 60_000;
 
-type Account = { type: 'chatgpt'; email: string | null; planType: string } | { type: string };
+type Account = { type: 'chatgpt'; email: string | null; planType: string; workspaceName?: string | null } | { type: string };
 type DeviceCode = { verificationUrl: string; userCode: string };
 
 /** As Codex itself names them. */
@@ -30,7 +30,7 @@ function entry(account: Account | null): Omit<AccountEntry, 'id'> {
   if (!account) return { state: 'signed-out' };
   if (!('email' in account)) return { state: 'signed-in', credential: account.type === 'apiKey' ? 'api-key' : 'other' };
   const detail = [account.email, plans[account.planType] ?? account.planType].filter(Boolean).join(' · ');
-  return { state: 'signed-in', credential: 'login', ...(detail && { detail }) };
+  return { state: 'signed-in', credential: 'login', ...(detail && { detail }), ...(account.workspaceName && { organization: account.workspaceName }) };
 }
 
 const words = (error: Error) => error.message.replace(/\.$/, '');
@@ -41,16 +41,15 @@ export function codexProvider(select: () => string | undefined, state: string): 
     if (!binary) throw failure(503, notFound(name));
     return binary;
   };
-  const changed = () => saveAccounts(state, 'codex', { ...savedAccounts(state, 'codex'), picked: randomUUID() });
 
-  function signIn(report: SignInReport, _account: string, way?: SignInWay): SignInRun {
+  function signIn(report: SignInReport, id: string, way?: SignInWay): SignInRun {
     const binary = installed();
     const stop = new AbortController();
     const key = Promise.withResolvers<string>(), approved = Promise.withResolvers<void>();
     for (const { promise } of [key, approved]) promise.catch(() => {});
-    let callback = '', state: string | null, advice = '';
+    let callback = '', expected: string | null, advice = '';
 
-    const call = (run: (rpc: CodexRpc) => Promise<unknown>) => codexCall(binary, run, { signal: stop.signal, timeoutMs: signInMs,
+    const call = (run: (rpc: CodexRpc) => Promise<unknown>) => codexCall(binary, run, { signal: stop.signal, timeoutMs: signInMs, env: codexAccountEnv(id),
       onNotify(method, { success, error }) {
         if (method !== 'account/login/completed') return;
         if (success) approved.resolve();
@@ -60,7 +59,7 @@ export function codexProvider(select: () => string | undefined, state: string): 
       const { authUrl } = await rpc.call<{ authUrl: string }>('account/login/start', { type: 'chatgpt' });
       const { searchParams } = new URL(authUrl);
       callback = searchParams.get('redirect_uri')!;
-      state = searchParams.get('state');
+      expected = searchParams.get('state');
       report.prompt({ link: authUrl, input: true, message: '点链接登录。登录后网页会打不开，这是正常的：复制它的整条网址，贴到下面。' });
       await approved.promise;
     }
@@ -77,7 +76,7 @@ export function codexProvider(select: () => string | undefined, state: string): 
       await call(rpc => rpc.call('account/login/start', { type: 'apiKey', apiKey }));
     }
     (way === 'key' ? withKey() : call(way === 'code' ? withCode : withLink)).then(() => {
-      changed();
+      markCodexLogin(state, id);
       report.ended(true);
     }).catch(error => {
       if (error instanceof CodexError) report.fail(`${name} 登录失败：${words(error)}。${advice}`);
@@ -89,7 +88,7 @@ export function codexProvider(select: () => string | undefined, state: string): 
         if (way === 'key') key.resolve(text);
         else {
           const query = /\?[^#]*/.exec(text)?.[0] ?? '', given = new URLSearchParams(query);
-          if (given.get('state') !== state || !given.has('code') && !given.has('error')) {
+          if (given.get('state') !== expected || !given.has('code') && !given.has('error')) {
             throw failure(400, '这不是这次登录的网址。请复制登录后停住的那一页的整条网址，再贴一次。');
           }
           // Codex reports the login done only once its last page, where this redirects, has been read.
@@ -107,20 +106,28 @@ export function codexProvider(select: () => string | undefined, state: string): 
   return {
     name,
     ways,
-    async read(signal) {
+    async read(signal, ids) {
       const binary = select();
-      if (!binary) return unavailable(name);
-      try {
-        const { account } = await codexCall(binary, rpc => rpc.call<{ account: Account | null }>('account/read'), { signal, timeoutMs: readMs });
-        return [{ id: firstAccount, ...entry(account) }];
-      } catch { return [{ id: firstAccount, state: 'unknown', reason: `无法读取 ${name} 账号状态。` }]; }
+      return Promise.all(ids.map(async id => {
+        if (!binary) return { id, state: 'unavailable', reason: notFound(name) };
+        try {
+          const { account } = await codexCall(binary, rpc => rpc.call<{ account: Account | null }>('account/read'),
+            { signal, timeoutMs: readMs, env: codexAccountEnv(id) });
+          return { id, ...entry(account) };
+        } catch { return { id, state: 'unknown', reason: `无法读取 ${name} 账号状态。` }; }
+      }));
     },
     signIn,
-    async signOut(signal) {
+    async signOut(signal, id) {
       const binary = installed();
-      try { await codexCall(binary, rpc => rpc.call('account/logout'), { signal, timeoutMs: signOutMs }); }
+      try { await codexCall(binary, rpc => rpc.call('account/logout'), { signal, timeoutMs: signOutMs, env: codexAccountEnv(id) }); }
       catch { throw failure(502, `无法退出 ${name} 登录。`); }
-      changed();
+      markCodexLogin(state, id);
+    },
+    several: {
+      load: () => codexAccounts(state),
+      save: accounts => saveAccounts(state, 'codex', accounts),
+      create: createCodexAccountDir,
     },
     quota: codexQuota(select),
   };

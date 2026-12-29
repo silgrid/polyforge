@@ -144,11 +144,12 @@ const callback = ({ link }: SignInStatus) => {
   const asked = new URL(link!).searchParams;
   return { back: asked.get('redirect_uri')!, state: asked.get('state')! };
 };
-const signedIn = [{ id: 'default', state: 'signed-in', credential: 'login', detail: 'me@example.com · Plus' }];
+const only = (account: object, ...can: string[]) => [{ id: 'default', name: '默认账号', ...account, inUse: true, can: ['rename', ...can] }];
+const signedIn = only({ state: 'signed-in', credential: 'login', detail: 'me@example.com · Plus' }, 'sign-out');
 
 test('a link: the pasted address ends the sign-in on Codex\'s own page, whatever site it names', T, async t => {
   const h = await setup(t);
-  assert.deepEqual(await h.list(), [{ id: 'default', state: 'signed-out' }]);
+  assert.deepEqual(await h.list(), only({ state: 'signed-out' }));
   const before = codexAccount(h.state);
   let visits = 0;
   const elsewhere = createServer(socket => { visits++; socket.destroy(); });
@@ -220,7 +221,7 @@ test('an API key starts Codex only once it is there, and is said nowhere', T, as
   assert.deepEqual(submitted, { id, way: 'key', state: 'running', message: '已提交，正在等待 Codex。' });
   await assert.rejects(h.input(id, key), { httpStatus: 409 });
   said.push(submitted, await h.until(id, over), await h.list());
-  assert.deepEqual(await h.list(), [{ id: 'default', state: 'signed-in', credential: 'api-key' }]);
+  assert.deepEqual(await h.list(), only({ state: 'signed-in', credential: 'api-key' }, 'sign-out'));
   said.push(await h.act({ action: 'sign-out' }), await readFile(join(h.state, 'harness-accounts.json'), 'utf8'));
   assert.doesNotMatch(JSON.stringify(said), /sk-fixture/);
 });
@@ -244,7 +245,7 @@ test('a refusal is told in Codex\'s own words, changes no login, and the next at
   await fails('code', 'device code login is not enabled。可以改选「打开链接」。', { mode: 'no-code' });
   await fails('code', 'device auth timed out after 15 minutes。', { then: () => h.set('web', 'device auth timed out after 15 minutes') });
   await fails('key', 'API key login is disabled. Use ChatGPT login instead。', { mode: 'no-key', then: ({ id }) => h.input(id, key) });
-  assert.equal(codexAccount(h.state).key, 'default');
+  assert.equal(codexAccount(h.state).key, 'default:');
 });
 
 test('a cancel has ended the Codex before another way starts its own, also while that still waits for OpenAI', T, async t => {
@@ -278,7 +279,7 @@ test('a cancel and a timeout end each way and leave no process', T, async t => {
   assert.deepEqual(await late.until(slow, over), { id: slow, way: 'link', state: 'failed', message: 'Codex 登录超时。' });
   while (late.accounts.busy) await delay(10);
   assert.deepEqual(await late.processes(), [false]);
-  assert.equal(codexAccount(h.state).key, 'default');
+  assert.equal(codexAccount(h.state).key, 'default:');
 });
 
 test('a login made in a terminal is read as it is; what cannot be read is unknown, and no Codex is no login', T, async t => {
@@ -288,17 +289,18 @@ test('a login made in a terminal is read as it is; what cannot be read is unknow
   for (const [account, expected] of [
     [{ type: 'chatgpt', email: null, planType: 'unknown' }, { credential: 'login' }],
     [{ type: 'chatgpt', email: 'a@example.com', planType: 'new_plan' }, { credential: 'login', detail: 'a@example.com · new_plan' }],
+    [{ type: 'chatgpt', email: 'a@example.com', planType: 'plus', workspaceName: 'Team' }, { credential: 'login', detail: 'a@example.com · Plus', organization: 'Team' }],
     [{ type: 'amazonBedrock' }, { credential: 'other' }],
   ] as const) {
     await auth(account);
-    assert.deepEqual(await h.list(), [{ id: 'default', state: 'signed-in', ...expected }]);
+    assert.deepEqual(await h.list(), only({ state: 'signed-in', ...expected }, 'sign-out'));
   }
   await h.set('mode', 'broken');
-  assert.deepEqual(await h.list(), [{ id: 'default', state: 'unknown', reason: '无法读取 Codex 账号状态。' }]);
+  assert.deepEqual(await h.list(), only({ state: 'unknown', reason: '无法读取 Codex 账号状态。' }));
   const none = createHarnessAccounts(accountProviders(() => undefined, h.state), () => true);
   later(t, () => none.close());
-  assert.deepEqual(await none.list('codex'), { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Codex。' }] });
-  for (const action of ['start', 'sign-out']) await assert.rejects(none.act('codex', 'owner', { action }), { httpStatus: 503 });
+  assert.deepEqual(await none.list('codex'), { accounts: only({ state: 'unavailable', reason: '主机未找到可用的 Codex。' }) });
+  for (const [action, httpStatus] of [['start', 503], ['sign-out', 409]]) await assert.rejects(none.act('codex', 'owner', { action }), { httpStatus });
 });
 
 test('after a sign-in or a sign-out, an open session\'s next message starts a new process and says so', T, async t => {
@@ -322,7 +324,7 @@ test('after a sign-in or a sign-out, an open session\'s next message starts a ne
   const resumed = ['thread/start', 'thread/resume'];
   assert.deepEqual([await say('three'), await say('four'), notes()], [resumed, resumed, ['已改用「新的登录」']]);
   const { accounts } = await h.act({ action: 'sign-out' }) as HarnessAccounts;
-  assert.deepEqual(accounts, [{ id: 'default', state: 'signed-out' }]);
+  assert.deepEqual(accounts, only({ state: 'signed-out' }));
   assert.equal(existsSync(join(h.home, '.codex', 'auth.json')), false);
   assert.deepEqual(await say('five'), [...resumed, 'thread/resume']);
 });

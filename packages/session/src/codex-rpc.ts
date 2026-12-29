@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readlink, rename, symlink } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { groupStopper, writeAsync } from '@polyforge/kernel';
+import { codexAccount, codexHome } from './codex-account.ts';
 import { launchEnvironment } from './driver.ts';
 import { attachAcp, type AcpRequestOptions, type HarnessProcess, type Stdio, type StdioOptions } from './frame/index.ts';
 
@@ -39,8 +39,6 @@ const exitMs = 2000;
 const setting = (key: string, value: string) => ['-c', `${key}=${value}`];
 export const codexNoWebSearch = setting('web_search', '"disabled"');
 
-export const codexHome = () => join(homedir(), '.codex');
-
 const stepConfig = `project_doc_max_bytes = 0
 
 [skills]
@@ -57,12 +55,12 @@ async function link(target: string, path: string): Promise<void> {
   await rename(next, path);
 }
 
-/** Steps and tasks share the sign-in of ~/.codex and nothing else; Codex writes and locks through the two links. */
+/** Steps and tasks share the sign-in of the account in use and nothing else; Codex writes and locks through the two links. */
 export async function codexStepHome(state: string): Promise<string> {
-  const dir = join(state, 'codex-step');
+  const dir = join(state, 'codex-step'), { home } = codexAccount(state);
   for (const path of [dir, codexHome()]) await mkdir(path, { recursive: true, mode: 0o700 });
   await writeAsync(join(dir, 'config.toml'), Buffer.from(stepConfig), 0o600);
-  for (const name of ['auth.json', 'auth.lock']) await link(join(codexHome(), name), join(dir, name));
+  for (const name of ['auth.json', 'auth.lock']) await link(join(home, name), join(dir, name));
   return dir;
 }
 
@@ -98,12 +96,12 @@ export async function codexHandshake(rpc: CodexRpc, options?: AcpRequestOptions)
   await rpc.notify('initialized');
 }
 
-export async function codexCall<T>(binary: string, run: (rpc: CodexRpc) => Promise<T>, { signal, timeoutMs, home, onNotify }: {
-  signal?: AbortSignal; timeoutMs: number; home?: string; onNotify?: CodexHandlers['onNotify'];
+export async function codexCall<T>(binary: string, run: (rpc: CodexRpc) => Promise<T>, { signal, timeoutMs, env, onNotify }: {
+  signal?: AbortSignal; timeoutMs: number; env?: Record<string, string>; onNotify?: CodexHandlers['onNotify'];
 }): Promise<T> {
   signal?.throwIfAborted();
   const child = spawn(binary, codexArgs(), { detached: true, stdio: 'pipe',
-    env: launchEnvironment('codex', { kind: 'interactive', ...(home && { env: { CODEX_HOME: home } }) }, process.env) });
+    env: launchEnvironment('codex', { kind: 'interactive', ...(env && { env }) }, process.env) });
   const stop = groupStopper(child);
   const rpc = attachCodex(child, { onNotify });
   const ended = rpc.exited.then(({ code, stderrTail }) => { throw new Error(`Codex exited (${code})${stderrTail && `: ${stderrTail}`}`); });

@@ -113,7 +113,7 @@ async function commands(t: TestContext, script: string) {
 import { appendFileSync, readdirSync } from 'node:fs';
 const log = ${JSON.stringify(log)};
 appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), files: readdirSync('.'),
-  password: process.env.PF_STATION_PASSWORD, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE, configDir: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
+  password: process.env.PF_STATION_PASSWORD, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE, codexHome: process.env.CODEX_HOME, configDir: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
 ${script}
 `, { mode: 0o700 });
   const env: Record<string, string> = { HOME: home, TMPDIR: tmp, PF_STATION_PASSWORD: 'fixture-secret' };
@@ -173,7 +173,7 @@ createInterface({ input: process.stdin }).on('line', line => {
   appendFileSync(log, JSON.stringify({ method, params }) + '\\n');
   process.stdout.write(JSON.stringify({ id, ...(method === 'initialize' ? { result: {} } : ${JSON.stringify(last)}) }) + '\\n');
 }).on('close', () => process.exit());`;
-  const { codex, calls } = await commands(t, answering({ result: limits }));
+  const { codex, calls, root } = await commands(t, answering({ result: limits }));
   for (const credential of ['api-key', 'other'] as const) {
     assert.equal(await codex.read({ ...account, credential }, { signal: signal(), known: true }), undefined);
   }
@@ -181,6 +181,8 @@ createInterface({ input: process.stdin }).on('line', line => {
   assert.deepEqual(await codex.read(account, { signal: signal(), known: false }),
     [{ type: 'limit', id: 'codex:primary', label: '5 小时', usedPercent: 12 }]);
   assert.deepEqual((await calls()).at(-1), { method: 'account/rateLimits/read', params: { excludeResetCreditDetails: true } });
+  await codex.read({ ...account, id: 'b' }, { signal: signal(), known: false });
+  assert.deepEqual((await calls()).filter(call => call.args).map(call => call.codexHome), [undefined, join(root, 'home', '.codex', 'polyforge-b')]);
   assert.equal(codex.interval, 60);
   const refused = await commands(t, answering({ error: { code: -32603, message: 'failed to fetch codex rate limits' } }));
   await assert.rejects(refused.codex.read(account, { signal: signal(), known: false }), /failed to fetch/);

@@ -266,7 +266,8 @@ daemon allow-list or Pi/Claude environments. Interactive sessions, the butler
 and steps run on the Antigravity account in use without copying tokens, and the shared
 HOME exposes `~/.gemini/AGENTS.md` and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
 tool restriction is verified.
-Codex has one account, signed in through a link, a device code or an API key; `cli_auth_credentials_store` and the
+Each Codex account is signed in through a link, a device code or an API key; `cli_auth_credentials_store`, the
+`CODEX_HOME` and `CODEX_SQLITE_HOME` of a further account and the
 step directory's configuration are the host's own and no configuration keys either.
 How often the host queries an account's quota (`GET`/`POST` of its `/quota`: off, 30 or
 60 minutes, for each harness on each host) is no configuration key either: it is picked under
