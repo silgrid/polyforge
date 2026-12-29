@@ -4,7 +4,7 @@ import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
-  DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
+  DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive, WorkJira,
 } from '@polyforge/contract';
 import { isProfile, isProject, scopePairs } from '@polyforge/workspace';
 import { type Data, type ReadAt, type WorkReads } from './service.ts';
@@ -456,7 +456,8 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     if (!row) throw readError(readFailure('工单', '读取工单', 'file show', at(target.profile), readTimeoutMs, read.value, '可读的工单记录'), text.itemUnavailable);
     const content = cappedText(read.value.content, contentCap);
     const shown = withJobs(new Map(local.value?.map(job => [job.id, job])), liveByItem(live))(row);
-    return { profile: target.profile, readAt: new Date(now()).toISOString(), item: { ...shown, ...(content !== undefined ? { content } : {}) } };
+    return { profile: target.profile, readAt: new Date(now()).toISOString(), item: { ...shown, ...(content !== undefined ? { content } : {}),
+      ...(read.value.jira ? { jira: read.value.jira as WorkJira } : {}) } };
   }
 
   async function progress(target: Target, wi: string, verify: Verify): Promise<Data> {

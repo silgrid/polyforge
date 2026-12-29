@@ -99,7 +99,7 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
 function query(call: PageCall, ...allowed: string[]) {
   const params = call.url.searchParams;
   queryKeys(params, allowed);
-  return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), verify: () => verifyRefusal(call.verify) };
+  return { profile: params.get('profile'), project: params.get('project'), q: params.get('q'), view: params.get('view'), jira: params.get('jira'), verify: () => verifyRefusal(call.verify) };
 }
 
 export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub>): PageBindings {
@@ -122,6 +122,8 @@ export function hubPages(pf: Pf, cwd: string, builtin?: () => Promise<DefaultHub
     'POST /api/settings/projects': change(projects.write, 32 * 1024),
     'GET /api/settings/projects/detail': page(projects.detail, call => query(call, 'profile', 'project')),
     'GET /api/settings/projects/users': page(projects.search, call => query(call, 'profile', 'q')),
+    'GET /api/settings/projects/jira': page(projects.jira, call => query(call, 'profile', 'project')),
+    'GET /api/settings/projects/jira/choices': page(projects.jiraChoices, call => query(call, 'profile', 'jira')),
     'GET /api/settings/users': page(users.access, call => query(call)),
     'POST /api/settings/users': change(users.write, 8 * 1024),
     'GET /api/settings/users/list': page(users.list, call => query(call, 'profile', 'view')),

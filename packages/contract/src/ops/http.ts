@@ -160,6 +160,8 @@ export const httpOps = [
   op('http', 'POST /api/settings/projects', login),
   op('http', 'GET /api/settings/projects/detail', login),
   op('http', 'GET /api/settings/projects/users', login),
+  op('http', 'GET /api/settings/projects/jira', login),
+  op('http', 'GET /api/settings/projects/jira/choices', login),
   op('http', 'GET /api/settings/users', login),
   op('http', 'POST /api/settings/users', login),
   op('http', 'GET /api/settings/users/list', login),

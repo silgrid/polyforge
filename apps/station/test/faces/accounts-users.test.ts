@@ -170,6 +170,31 @@ test('anybody reads the Slack of an AIHub, takes a code and unbinds; only an adm
   assert.deepEqual(await slack('team'), { connected: false, online: false, bound: false });
 });
 
+test('anybody reads the Jira of an AIHub, links their own and unlinks it; only an admin connects or disconnects it', async t => {
+  const broken = { connected: true, url: 'https://hub.example.com', client_id: 'app-1', name: '张三', broken: true };
+  const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: { team: hub('usr_admin'), public: hub('usr_zhang', { jira: broken }) } });
+  const jira = async (profile: string) => (await f.get(`${api}/list?profile=${profile}&view=jira`)).body;
+  assert.deepEqual([await jira('team'), await jira('public')], [{ connected: false }, broken]);
+  assert.deepEqual((await f.post({ action: 'jira-link', profile: 'public' })).body, { ok: true, url: 'https://auth.atlassian.com/authorize?state=1' });
+  assert.deepEqual((await f.post({ action: 'jira-unlink', profile: 'public' })).body, { ok: true });
+  assert.equal(f.hubs.calls().at(-1)!.request, 'DELETE /api/v1/jira/link');
+  const app = { url: 'https://hub.example.com', clientId: 'app-1', clientSecret: 'jira-secret' };
+  for (const change of [{ action: 'jira-connect', ...app }, { action: 'jira-disconnect' }]) {
+    const denied = await f.post({ profile: 'public', ...change });
+    assert.deepEqual([denied.status, denied.body.error, denied.body.outcome], [403, '只有 AIHub 管理员能接上或断开 Jira。', 'refused']);
+    assert.equal((await f.post({ profile: 'team', ...change }, {})).status, 403);
+  }
+  assert.deepEqual((await f.post({ action: 'jira-connect', profile: 'team', ...app })).body, { ok: true });
+  assert.deepEqual(f.hubs.calls().at(-1), { profile: 'team', request: 'PUT /api/v1/jira',
+    body: { url: 'https://hub.example.com', client_id: 'app-1', client_secret: 'jira-secret' } });
+  assert.deepEqual((await f.post({ action: 'jira-disconnect', profile: 'team' })).body, { ok: true });
+  assert.equal(f.hubs.calls().at(-1)!.request, 'DELETE /api/v1/jira');
+  for (const extra of [{ clientSecret: 7 }, { note: 1 }]) assert.equal((await f.post({ action: 'jira-connect', profile: 'team', ...app, ...extra })).status, 400);
+  f.hubs.world.faults = { 'team/jira': { refuse: 'CORE-409', detail: '连不上 Jira', extra: { reason: 'JIRA' } } };
+  const refused = await f.post({ action: 'jira-link', profile: 'team' });
+  assert.deepEqual([refused.status, refused.body.error, refused.body.outcome], [409, '连不上 Jira', 'refused']);
+});
+
 test('a Slack Token never reaches a log or an error', async t => {
   const said: string[] = [];
   for (const stream of [process.stdout, process.stderr]) {

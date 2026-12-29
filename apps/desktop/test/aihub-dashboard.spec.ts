@@ -584,3 +584,31 @@ test('停着的票在别的主机上，也能读一次进度', async ({ page }) 
   await detail.getByRole('button', { name: '读取一次进度' }).click();
   await expect(detail.locator('.dash-steps li').first()).toBeVisible();
 });
+
+test('a work item\'s detail names its Jira issue, or why it is not filed or not written; one that is not synced says nothing of Jira', async ({ page }, info) => {
+  const detail = dash(page).getByRole('region', { name: '工单详情' });
+  const jira = detail.locator('dl div').filter({ hasText: /^Jira/ });
+  const open = async (state?: DashState) => {
+    await openDashboard(page, state);
+    await tab(page, '执行').click();
+    await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
+    await list(page).getByRole('row', { name: /#286/ }).getByRole('button').click();
+    await expect(detail).toContainText('的工单正文。');
+  };
+  await open();
+  await expect(jira).toHaveCount(0);
+  const url = 'https://example.atlassian.net/browse/PLAT-128';
+  for (const [name, value, text] of [
+    ['filed', { key: 'PLAT-128', url, error: '' }, 'PLAT-128 ↗'],
+    ['filing', { key: '', url: '', error: '' }, '正在建…'],
+    ['not-filed', { key: '', url: '', error: '张三的 Jira 登录失效了，要他在设置里重新连接' }, '还没建成：张三的 Jira 登录失效了，要他在设置里重新连接。'],
+    ['not-written', { key: 'PLAT-128', url, error: '没有直接到「完成」类的流转' }, 'PLAT-128 ↗没写进去：没有直接到「完成」类的流转。会自动再试。'],
+  ] as const) {
+    await open(dashState({ jira: value }));
+    await expect(jira.locator('dd')).toHaveText(text);
+    await expect(jira.getByRole('link')).toHaveCount(value.key ? 1 : 0);
+    await page.screenshot({ path: info.outputPath(`dash-jira-${name}.png`) });
+  }
+  await expect(jira.getByRole('link')).toHaveAttribute('href', url);
+  await expect(jira.getByRole('link')).toHaveAttribute('target', '_blank');
+});

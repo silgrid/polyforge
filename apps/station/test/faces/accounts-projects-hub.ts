@@ -6,6 +6,8 @@ import type { FakeReply, FakeRequest, FakeStation } from '../station-fake.ts';
 
 type World = Record<string, any>;
 
+const noJira = { cloud_id: '', site_url: '', jira_id: '', jira_key: '', jira_name: '', type_id: '', type_name: '', done_id: '', done_name: '' };
+
 export type HubCall = { profile: string; request: string; body?: any };
 
 export function projectsHub(dir: string, world: World): FakeStation & { world: World; calls(): HubCall[] } {
@@ -71,6 +73,23 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       if (req.method === 'POST') return ok({ code: '482913' });
       hub.bound = false;
       return ok({ ok: true });
+    }
+    if (req.path === '/api/v1/jira' || req.path === '/api/v1/jira/link') {
+      if (req.method === 'GET') return ok({ connected: false, ...hub.jira });
+      if (req.path === '/api/v1/jira' && !admin) return refuse('AUTH-403', 'admin role required');
+      return faulted(req.profile, 'jira', () => ok(req.method === 'POST' ? { url: 'https://auth.atlassian.com/authorize?state=1' } : { ok: true }));
+    }
+    if (req.path.startsWith('/api/v1/jira/projects')) {
+      return faulted(req.profile, 'jira', () => ok(req.path === '/api/v1/jira/projects' ? { projects: [hub.jiraProject] }
+        : { types: [{ id: '10001', name: 'Task' }], done: [{ id: '41', name: 'Done' }] }));
+    }
+    const jiraOf = /^\/api\/v1\/projects\/([^/]+)\/jira$/.exec(req.path)?.[1];
+    if (jiraOf) {
+      const project = find(jiraOf);
+      if (!readable(project)) return refuse('CORE-404', `project ${jiraOf} not found`);
+      if (req.method === 'GET') return ok({ ...noJira, ...project.jira });
+      if (!manages(project)) return refuse('AUTH-403', 'maintainer required');
+      return faulted(req.profile, 'jira', () => { project.jira = body; return ok({ ok: true }); });
     }
     if (req.method === 'GET' && req.path === '/api/v1/me') {
       return faulted(req.profile, 'whoami', () => ok({ id: me.id, primary_machine_id: hub.primary, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
