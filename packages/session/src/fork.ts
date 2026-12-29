@@ -1,15 +1,15 @@
-import { readFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeForkEntries, claudeRewindPoint, forkClaudeSession, readClaudeConversation,
   type ClaudeConversation } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
-import { namedBy, object as record } from '@polyforge/contract';
+import { namedBy } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 
-import { projectMessage, spoken } from './store.ts';
-import type { MessageProjection, Session, SessionStore } from './store.ts';
+import { spoken } from './store.ts';
+import type { Session, SessionStore } from './store.ts';
 
 function anchorMissing(): PfError {
-  return failure(404, 'Fork point was not found on the active branch.', { accepted: false });
+  return failure(404, '这条消息不能续写：它是「/」命令，或已不在当前对话里。', { accepted: false });
 }
 
 function nativeError(error: unknown): unknown {
@@ -19,7 +19,7 @@ function nativeError(error: unknown): unknown {
   }
   if (error instanceof ClaudeForkError) {
     if (error.code === 'invalid-entry' || error.code === 'invalid-input') return anchorMissing();
-    if (error.code === 'invalid-transcript' || error.code === 'unsafe-prefix') {
+    if (error.code === 'invalid-transcript') {
       return failure(409, 'Session transcript cannot be safely forked.', { accepted: false });
     }
   }
@@ -39,11 +39,15 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
       anchors = claudeForkEntries(claude).map(({ entryId, content }) => ({ entryId, ...forkPreview(content) }));
     }
   } catch (error) { throw nativeError(error); }
-  if (anchors.length < prompts.length || prompts.some((message, index) => {
+  // A page command such as /compact has no native prompt of its own; the prompts after it still do.
+  let at = -1, next = 0;
+  for (const message of prompts) {
     const { text, imageCount } = forkPreview(spoken(message));
-    return anchors[index].text !== text || anchors[index].imageCount !== imageCount;
-  })) throw anchorMissing();
-  return { entryId: anchors[prompts.length - 1].entryId, claude };
+    at = anchors.findIndex((anchor, index) => index >= next && anchor.text === text && anchor.imageCount === imageCount);
+    if (at >= 0) next = at + 1;
+  }
+  if (at < 0) throw anchorMissing();
+  return { entryId: anchors[at].entryId, claude };
 }
 
 export async function rewindSession(store: SessionStore, session: Session, rowId: string, text: string): Promise<{ resumeAt?: string }> {
@@ -54,7 +58,7 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
     rewindPiSession(source, entryId);
   } catch (error) {
     if (error instanceof ClaudeForkError && error.code === 'unsafe-prefix') {
-      throw failure(409, 'Claude 无法从这条消息续写（首条消息、压缩前的消息或未结束的工具调用），请用「新会话」。', { accepted: false });
+      throw failure(409, 'Claude 无法从这条消息续写（首条消息或压缩前的消息），请用「新会话」。', { accepted: false });
     }
     throw nativeError(error);
   }
@@ -78,12 +82,8 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
         return text === anchor.text && imageCount === anchor.imageCount;
       });
     } else {
-      const anchors = claudeForkEntries(claude);
-      const at = anchors.findIndex(anchor => anchor.entryId === entryId);
       ({ transcriptPath } = await forkClaudeSession(source, child, entryId, claude));
-      const prefix = transcriptPath ? await claudePrefix(transcriptPath, anchors.slice(0, at)) : [];
-      const content = JSON.stringify(anchors[at].content);
-      history = store.forkHistory(session.id, prefix, message => JSON.stringify(message.content) === content);
+      history = transcriptPath ? store.historyBefore(session.id, rowId) : [];
     }
     verify();
     return child.publish(history, session.id);
@@ -92,21 +92,4 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
     finally { child.discard(); }
     throw nativeError(error);
   }
-}
-
-async function claudePrefix(path: string, anchors: { entryId: string; content: MessageProjection['content'] }[]): Promise<MessageProjection[]> {
-  const users = new Map(anchors.map(({ entryId, content }) => [entryId, content]));
-  const history: MessageProjection[] = [];
-  for (const line of (await readFile(path, 'utf8')).trimEnd().split('\n')) {
-    const frame = record(JSON.parse(line));
-    if (frame?.type === 'user' && typeof frame.uuid === 'string') {
-      const content = users.get(frame.uuid);
-      if (content) history.push({ role: 'user', content });
-    } else if (frame?.type === 'assistant') {
-      const message = projectMessage(frame.message);
-      const content = message?.content.filter(block => block.type === 'text');
-      if (content?.length) history.push({ role: 'assistant', content });
-    }
-  }
-  return history;
 }

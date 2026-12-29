@@ -53,7 +53,7 @@ export { createPiExtensions } from './src/pi-extensions.ts';
 export { reasons as policyReasons } from './src/pi-extensions/policy/policy.ts';
 export type { PiExtensionStatus } from './src/pi-extensions.ts';
 export { listPiForkAnchors, rewindPiSession } from './src/adapters/pi-fork.ts';
-export { claudeRewindPoint, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
+export { claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
 export { SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './src/adapters/session-rules.ts';
 export { workflowAccess } from './src/workflow.ts';
 export { projectNotice } from './src/store.ts';

@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { allowAll, presets, SHELL_RULE, claudeRewindPoint, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
+import { allowAll, presets, SHELL_RULE, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude } from './adapters.ts';
 import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
@@ -348,4 +348,46 @@ test('Claude CLI: the built-in subagent types it reports are the ones the settin
   }
   const listed = typesSnapshot(readTypes(home), null, () => ({ kind: 'native' })).builtins.claude;
   assert.deepEqual(names.sort(), listed.map(item => item.name).sort());
+});
+
+test('Claude CLI: a rewind and a fork after parallel calls and a failing hook send every call with its result', realClaude, async t => {
+  const requests: Wire[][] = [];
+  const { id, cwd, home, stateDir } = await claudeHome(t, await fakeClaudeApi(t, body => {
+    requests.push(body.messages);
+    const last = body.messages.findLast(message => message.role === 'user')!;
+    if (toolsOf(body).length && text(last) === 'work') return ['one', 'two', 'three'].map(word => ({ tool: 'Bash', input: {
+      command: `echo ${word}`, description: word } }));
+    return [{ text: '好' }];
+  }));
+  await mkdir(join(home, '.claude'), { recursive: true });
+  await writeFile(join(home, '.claude', 'settings.json'), JSON.stringify({ hooks: {
+    PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'exit 1' }] }] } }));
+  const say = async (session: string, prompts: string[], resumeAt?: string) => {
+    const events: Wire[] = [];
+    const exited = Promise.withResolvers<void>();
+    const runtime = await claude.start({ id: session, cwd, stateDir, access: undefined, ...(resumeAt ? { resumeAt } : {}),
+      onEvent: event => events.push(event), onExit: () => exited.resolve() });
+    for (const prompt of prompts) {
+      const from = events.length;
+      await runtime.prompt(prompt);
+      await until(() => events.slice(from).find(event => event.type === 'agent_settled'));
+    }
+    runtime.close();
+    await exited.promise;
+    return requests.findLast(messages => messages.some(message => text(message).includes(prompts.at(-1)!)))!;
+  };
+  const pairs = (messages: Wire[]) => {
+    const blocks = messages.flatMap(message => Array.isArray(message.content) ? message.content as Wire[] : []);
+    return { calls: blocks.filter(block => block.type === 'tool_use').map(block => block.id),
+      results: blocks.filter(block => block.type === 'tool_result').map(block => block.tool_use_id).sort() };
+  };
+  const live = pairs(await say(id, ['start', 'work', 'after']));
+  assert.equal(live.calls.length, 3);
+  assert.deepEqual(live.results, [...live.calls].sort());
+  const source = { id, cwd, stateDir };
+  const { entryId } = (await listClaudeForkEntries(source)).at(-1)!;
+  const child = { id: randomUUID() };
+  await forkClaudeSession(source, child, entryId);
+  assert.deepEqual(pairs(await say(child.id, ['forked'])), live);
+  assert.deepEqual(pairs(await say(id, ['edited'], await claudeRewindPoint(source, entryId))), live);
 });

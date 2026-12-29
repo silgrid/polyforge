@@ -452,6 +452,11 @@ export class SessionStore {
     return nativePrefix.map(message => ({ id: randomUUID(), message }));
   }
 
+  historyBefore(id: string, rowId: string): Entry[] {
+    const rows = this.historyRows(id);
+    return rows.slice(0, rows.findIndex(row => row.id === rowId));
+  }
+
   private historyRows(id: string): Entry[] {
     let data: Buffer;
     try { data = readFileSync(this.historyFile(id)); }
