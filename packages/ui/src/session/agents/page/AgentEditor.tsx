@@ -10,6 +10,7 @@ import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
 const promptRest = 500;
+const unwritten = (error: unknown) => `没存上：${errorText(error)}`;
 type Edit = Extract<AgentChange, { action: 'draft-change' }>['change'];
 
 export type AgentSessionPane = (session: Session, wiring: {
@@ -36,12 +37,18 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
   const [failed, setFailed] = useState<{ field: DraftField; text: string }>();
   const saving = useAction();
   const closed = useClosed();
+  const latest = useRef(draft);
+  latest.current = draft;
   const last = useRef<Promise<unknown>>(Promise.resolve());
   const flushing = useRef<Promise<boolean>>(undefined);
   const rest = useRef<ReturnType<typeof setTimeout>>(undefined);
 
+  function fail(error: unknown): never {
+    if (closed.current) toast(`「${draftName(latest.current)}」${unwritten(error)}`, { tone: 'error' });
+    throw error;
+  }
   function write(edit: Edit) {
-    const sent = last.current.then(() => change({ action: 'draft-change', id, change: edit }));
+    const sent = last.current.then(() => change({ action: 'draft-change', id, change: edit })).catch(fail);
     last.current = sent.catch(() => undefined);
     return sent;
   }
@@ -52,22 +59,20 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
     try {
       await writeHeld(id, (next, text) => {
         field = next;
-        if (next === 'prompt' && text.length > promptLimit) throw new Error(`提示词最多 ${promptLimit} 字，现在 ${text.length} 字。`);
+        if (next === 'prompt' && text.length > promptLimit) fail(new Error(`提示词最多 ${promptLimit} 字，现在 ${text.length} 字。`));
         return write({ [next]: text } as Edit);
       });
       await last.current;
       setFailed(undefined);
       return true;
     } catch (error) {
-      const text = `没存上：${errorText(error)}`;
-      setFailed({ field, text });
-      if (closed.current) toast(`「${draftName(draft)}」${text}`, { tone: 'error' });
+      setFailed({ field, text: unwritten(error) });
       return false;
     }
   }
 
   useEffect(() => { ensureSession(id).then(row => setSession({ row }), error => setSession({ error: errorText(error) })); }, [id]);
-  useEffect(() => { if (busy) void flush(); }, [busy]);
+  useEffect(() => { if (busy) void flush(); else reload(); }, [busy]);
   useEffect(() => () => { void flush(); }, []);
 
   const save = () => void saving.run(async () => {
@@ -79,8 +84,8 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
   });
   const error = (name: DraftField) => unsaved && failed?.field === name && <ErrorDetail className="desktop-form-error">{failed.text}</ErrorDetail>;
   const line = (name: 'name' | 'note', label: string, maxLength: number) => <section><h2>{label}</h2>
-    <input {...field(name, label)} placeholder={label} maxLength={maxLength} autoComplete="off" onKeyDown={({ key, nativeEvent }) => {
-      if (nativeEvent.isComposing) return;
+    <input {...field(name, label)} placeholder={label} maxLength={maxLength} autoComplete="off" onKeyDown={({ key, keyCode, nativeEvent }) => {
+      if (nativeEvent.isComposing || keyCode === 229) return;
       if (key === 'Enter') void flush();
       if (key === 'Escape') takeTextBack(id, name);
     }} />
@@ -107,7 +112,7 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
           : session.error ? <ErrorDetail className="desktop-form-error">{session.error}</ErrorDetail>
           : <p className="agents-empty" role="status">正在打开会话…</p>}
       </aside>}
-      main={<article className="agents-detail pf-inline-scope" aria-label="智能体内容" inert={busy}>
+      main={<article className="agents-detail pf-inline-scope" aria-label="智能体内容" inert={busy || saving.busy}>
         {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
           : <>{line('name', '名字', 60)}{line('note', '一句说明', 120)}</>}
         <section><h2>提示词</h2>

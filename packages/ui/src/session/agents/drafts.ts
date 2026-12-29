@@ -43,17 +43,14 @@ export function dropReplaced(drafts: readonly AgentDraft[]) {
 }
 
 export async function writeHeld(id: string, write: (field: DraftField, text: string) => Promise<unknown>) {
-  for (const field of ['name', 'note', 'prompt'] as const) {
-    const key = keyOf(id, field);
-    for (let row; (row = held.get(key));) {
-      const { text, known } = row, sent = field === 'prompt' ? text : text.trim();
-      held.set(key, { ...row, known: [...known, sent] });
-      await write(field, sent);
-      const now = held.get(key);
-      if (now?.text === text) held.delete(key);
-      else if (now) held.set(key, { ...now, known: [sent] });
-      tell();
-    }
+  for (let row; (row = [...held.values()].find(row => row.id === id));) {
+    const { field, text, known } = row, key = keyOf(id, field), sent = field === 'prompt' ? text : text.trim();
+    held.set(key, { ...row, known: [...known, sent] });
+    await write(field, sent);
+    const now = held.get(key);
+    if (now?.text === text) held.delete(key);
+    else if (now) held.set(key, { ...now, known: [sent] });
+    tell();
   }
 }
 

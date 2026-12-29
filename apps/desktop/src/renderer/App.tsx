@@ -349,7 +349,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered.filter(item => !item.disabled)}
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
             publicSessions={workstationSettings.publicSessions === true}
-            sessions={{ rows: all, activity, place: groupLabel, renderRow: (row, place) => <ListedSession state={state} row={row} place={place} />,
+            sessions={{ rows: all, running: connection?.list.running ?? [], activity, place: groupLabel, renderRow: (row, summary) => <ListedSession state={state} row={row} summary={summary} />,
               onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); } }}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
             ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}

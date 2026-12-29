@@ -24,6 +24,14 @@ const finish = async (page: Page) => {
   await expect(content(page)).not.toHaveAttribute('inert');
 };
 const drafts = async (page: Page) => (await (await page.request.get('/api/settings/agents')).json()).drafts;
+const hold = async (page: Page, action: string) => {
+  const held: { route?: Route } = {};
+  await page.route('**/api/settings/agents', route => {
+    if (held.route || route.request().postDataJSON()?.action !== action) return route.fallback();
+    held.route = route;
+  });
+  return held;
+};
 const change = (value: object, id = 'reviewer') => ({ action: 'draft-change', id, change: value });
 
 test('a new agent opens beside a conversation the user starts, can be written by hand, and is selected once saved', async ({ page }) => {
@@ -163,7 +171,9 @@ test('the name and the line below it keep their titles, are written by Enter or 
   await box(page, '名字').press('Enter');
   await expect.poll(() => sent).toEqual([change({ name: '审 PR' })]);
   await box(page, '一句说明').fill('审完就回信');
+  const written = page.waitForResponse(response => response.request().postDataJSON()?.change?.note === '审完就回信');
   await box(page, '提示词').click();
+  await (await written).finished();
   await expect.poll(() => sent).toEqual([change({ name: '审 PR' }), change({ note: '审完就回信' })]);
   await box(page, '名字').fill('不要了');
   await box(page, '名字').press('Escape');
@@ -309,6 +319,112 @@ test('without a Harness the conversation says why, and the content is still writ
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('what the AI wrote while the page was away is there on the way back, and typing adds to it', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '写长一点');
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { prompt: 'AI 在你离开时写的全文。' } });
+  await fixture(page, 'release', { id: 'chat' });
+  await resume(page);
+  await expect(box(page, '提示词')).toHaveValue('AI 在你离开时写的全文。');
+  await box(page, '提示词').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('我加一句。');
+  await expect.poll(async () => (await drafts(page))[0].prompt).toBe('AI 在你离开时写的全文。我加一句。');
+});
+
+test('a turn that ends while the connection is down unlocks the content as the AI left it', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '写长一点');
+  await fixture(page, 'mute', { id: 'chat' });
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { prompt: 'AI 在断线时写的全文。' } });
+  await fixture(page, 'release', { id: 'chat' });
+  await fixture(page, 'drop', {});
+  await expect(content(page)).not.toHaveAttribute('inert', { timeout: 15_000 });
+  await expect(box(page, '提示词')).toHaveValue('AI 在断线时写的全文。');
+});
+
+test('保存 waits for all that was typed, and nothing can be typed until the host answers', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const writing = await hold(page, 'draft-change'), saving = await hold(page, 'draft-save');
+  await box(page, '提示词').fill('先说结论。');
+  await expect.poll(() => Boolean(writing.route)).toBe(true);
+  await box(page, '名字').fill('审 PR');
+  await head(page, '保存').click();
+  await expect(content(page)).toHaveAttribute('inert');
+  expect(saving.route).toBeUndefined();
+  await writing.route!.fallback();
+  await expect.poll(() => Boolean(saving.route)).toBe(true);
+  await expect(content(page)).toHaveAttribute('inert');
+  await saving.route!.fallback();
+  await expect(detail(page).getByRole('heading', { name: '审 PR' })).toBeVisible();
+  await expect(detail(page).getByText('先说结论。')).toBeVisible();
+});
+
+test('保存 does not save when the text cannot be written, and the text stays, also when the file is read again', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '先看看');
+  await finish(page);
+  const sent = changes(page);
+  await refuseWrites(page);
+  await box(page, '提示词').fill('写不进去的。');
+  await head(page, '保存').click();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(content(page)).not.toHaveAttribute('inert');
+  expect(sent.filter(({ action }) => action === 'draft-save')).toEqual([]);
+  await fixture(page, 'emit', { id: 'chat', event: { type: 'agent_start' } });
+  await locked(page);
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { note: 'AI 改的说明' } });
+  await expect(box(page, '一句说明')).toHaveValue('AI 改的说明');
+  await expect(box(page, '提示词')).toHaveValue('写不进去的。');
+});
+
+test('a name typed while the prompt is being written is written before the message goes', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const said = prompts(page), writing = await hold(page, 'draft-change');
+  await box(page, '提示词').fill('先说结论。');
+  await expect.poll(() => Boolean(writing.route)).toBe(true);
+  const naming = await hold(page, 'draft-change');
+  await box(page, '名字').fill('审 PR');
+  await message(page).fill('看看名字');
+  await message(page).press('Enter');
+  await writing.route!.fallback();
+  await expect.poll(() => naming.route?.request().postDataJSON()).toEqual(change({ name: '审 PR' }));
+  expect(said).toEqual([]);
+  await naming.route!.fallback();
+  await expect.poll(() => said).toEqual(['看看名字']);
+});
+
+test('what could not be written says so after leaving, by the name the agent has now: a setting as well as text', async ({ page }) => {
+  await open(page);
+  await main(page).getByRole('button', { name: '新建智能体' }).click();
+  await expect(message(page)).toBeVisible();
+  await box(page, '名字').fill('检查接口');
+  await box(page, '名字').press('Enter');
+  await expect.poll(async () => (await drafts(page))[0].name).toBe('检查接口');
+  const setting = await hold(page, 'draft-change');
+  await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+  await expect.poll(() => Boolean(setting.route)).toBe(true);
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+  await setting.route!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await expect(page.locator('.desktop-toast')).toHaveText('「检查接口」没存上：主机没有回应。');
+});
+
+test('Esc that ends the choice of a Chinese character leaves the name as typed', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await box(page, '名字').fill('审 PR');
+  await box(page, '名字').evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true })));
+  await expect(box(page, '名字')).toHaveValue('审 PR');
+});
+
 const runs = (page: Page) => detail(page).getByRole('region', { name: '用它开的会话' });
 const lines = (page: Page) => runs(page).getByRole('listitem');
 
@@ -317,14 +433,17 @@ test('an agent lists the sessions opened with it: at work first, then the latest
   await expect(lines(page)).toContainText([
     /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出/,
     /^看价格表的改动空闲 · 对话 · Pi · 5分钟前/, /^看说明书已归档 · work · Claude Code · 10分钟前/, /^旧的 1空闲/]);
-  await expect(lines(page).getByRole('button', { name: '停止' })).toHaveCount(1);
+  await expect(lines(page).nth(1).getByRole('button', { name: '看登录超时的改动 Codex' }))
+    .toHaveAccessibleDescription('在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出');
   const [settings, sessions, prompt] = await Promise.all([detail(page).getByRole('switch'), runs(page), detail(page).getByRole('region', { name: '提示词' })]
     .map(async part => (await part.boundingBox())!.y));
   expect(settings).toBeLessThan(sessions!);
   expect(sessions).toBeLessThan(prompt!);
-  await lines(page).nth(1).getByRole('button', { name: '停止' }).click();
+  await lines(page).getByRole('button', { name: '停止会话 看登录超时的改动' }).click();
   await expect(lines(page).filter({ hasText: '看登录超时的改动' })).toContainText('空闲');
-  await expect(lines(page).getByRole('button', { name: '停止' })).toHaveCount(0);
+  await lines(page).getByRole('button', { name: '停止会话 看重试的改动' }).click();
+  await expect(lines(page).filter({ hasText: '看重试的改动' })).toContainText('空闲');
+  await expect(lines(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
 
   await lines(page).filter({ hasText: '看价格表的改动' }).hover();
   await lines(page).getByLabel('看价格表的改动 会话菜单').first().click();
@@ -333,6 +452,15 @@ test('an agent lists the sessions opened with it: at work first, then the latest
   await lines(page).filter({ hasText: '看重试的改动' }).getByRole('button', { name: '看重试的改动 Claude Code' }).click();
   await expect(main(page)).toHaveCount(0);
   await expect(page.getByRole('main', { name: '当前会话' })).toContainText('看重试的改动');
+});
+
+test('a session whose turn is over has nothing to stop, also when a sub-agent of it asks', async ({ page }) => {
+  await open(page, runsWorld());
+  await fixture(page, 'dialog', { id: 'idle', dialog: { id: 'ask', method: 'confirm', title: '运行这条命令？', agent: { id: 'sub', name: '查价格' } } });
+  await page.reload();
+  const asking = lines(page).filter({ hasText: '看价格表的改动' });
+  await expect(asking).toContainText('待确认');
+  await expect(asking.getByRole('button', { name: /^停止/ })).toHaveCount(0);
 });
 
 test('ten sessions are listed until 显示全部, and an agent without one says so', async ({ page }) => {

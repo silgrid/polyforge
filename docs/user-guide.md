@@ -154,6 +154,7 @@ to any other.
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
@@ -171,7 +172,7 @@ session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
-  go to one, or to stop one that runs. On top of a started session, 「回到那个会话」 leads back.
+  go to one, or to stop one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
 - **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
 - **Permissions** are the agent's, never wider than those of the session that started it. One that is public
   to teammates hands on less: what it starts asks you before it changes anything.

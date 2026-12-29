@@ -66,8 +66,8 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   await runs.scrollIntoViewIfNeeded();
   await expect(lines.nth(1)).toContainText('由「修登录超时」派出');
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-  await lines.nth(1).getByRole('button', { name: '停止' }).click();
-  await expect(lines.getByRole('button', { name: '停止' })).toHaveCount(0);
+  for (const name of ['看登录超时的改动', '看重试的改动']) await lines.getByRole('button', { name: `停止会话 ${name}` }).click();
+  await expect(lines.getByRole('button', { name: /^停止/ })).toHaveCount(0);
   await lines.getByLabel('看价格表的改动 会话菜单').first().click();
   await page.getByRole('menuitem', { name: '归档' }).click();
   await expect(lines.filter({ hasText: '看价格表的改动' })).toContainText('已归档');
