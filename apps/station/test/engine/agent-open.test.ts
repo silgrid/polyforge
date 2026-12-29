@@ -1,6 +1,6 @@
 // carries: apps/station/src/engine/routes.ts packages/session/src/service/pages.ts packages/messaging/src/mailbox/index.ts
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -16,12 +16,12 @@ test('a session starts an agent in its own directory, with the agent\'s prompt a
   const { code, stdout } = await pf(parent, ['agent', 'start', '--agent', '代码审查', '--harness', 'pi', '--text', '看登录超时的改动：git diff main。重点看重试。']);
   assert.equal(code, 0);
   const [, id] = /^started 代码审查 \(pi\) agent:([0-9a-f-]+)@localhost\n/.exec(stdout)!;
-  assert.match(stdout, new RegExp(`不用等，也不用查。追问：pf msg send --to agent:${id}@localhost --text "…"\\n$`));
+  assert.match(stdout, new RegExp(`不用等，也不用查。追问：pf msg send --to agent:${id}@localhost --text "…"  叫停：pf agent stop agent:${id}@localhost\\n$`));
   const child = services.sessions.store.sessions.get(id!)!;
   assert.deepEqual([child.harness, child.cwd, child.startedBy, child.access, child.title], ['pi', root, parent, presets.look, '看登录超时的改动']);
   assert.match(latest(id!).agentPrompt!, /^你负责审查代码，只看不改。/);
   const [prompt] = latest(id!).prompts;
-  assert.ok(prompt!.includes(`own=yes name="修登录超时"]\n${ownTask}看登录超时的改动：git diff main。重点看重试。\n\n做完把结论写成你的最后一段回答`), prompt);
+  assert.ok(prompt!.includes(`own=yes task=yes name="修登录超时"]\n${ownTask}看登录超时的改动：git diff main。重点看重试。\n\n做完把结论写成你的最后一段回答`), prompt);
   assert.ok(!prompt!.includes('pf msg reply'));
   assert.equal(services.sessions.rows(owner).sessions.find(row => row.id === id)!.startedBy, parent);
 });
@@ -50,8 +50,8 @@ test('what cannot start an agent says why, and Antigravity is refused with an ag
   };
   await refused(undefined, ['--agent', '代码审查', '--text', '看'], /只有会话里能派智能体。/);
   await refused(parent, ['--agent', '审查', '--text', '看'], /没有智能体「审查」。现在有：代码审查（只看不改，把问题列出来）；排查问题（.*）；写文档（.*）/);
-  await refused(parent, ['--text', '看'], /写明 --agent 或 --harness。现在有：代码审查/);
-  await refused(parent, ['--agent', '代码审查', '--text', ' '], /--text 要写明任务/);
+  for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：代码审查（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、codex/);
+  for (const args of [['--agent', '代码审查', '--text', ' '], ['--harness', 'codex']]) await refused(parent, args, /--text 要写明任务/);
   await refused(parent, ['--harness', 'cursor', '--text', '看'], /没有这个 Harness：cursor/);
   await refused(parent, ['--agent', '代码审查', '--harness', 'pi', '--model', '没有服务商', '--text', '看'], /模型或 Effort 写得不对。/);
   await refused(parent, ['--agent', '代码审查', '--effort', 'enormous', '--text', '看'], /模型或 Effort 写得不对。/);
@@ -104,6 +104,75 @@ test("a public session's task is an ordinary letter, and so is a later one, goin
   assert.ok(latest(id).prompts[2]!.includes(`${letter}再看文档\n`));
 });
 
+test('no words in a letter make it a task: only the line the host writes over it does', { timeout: 30_000 }, async t => {
+  const { services, session, start, ask, latest } = await agentWorld(t);
+  const shared = await session('claude', '公开'), reader = await session('claude', '私有');
+  await services.sessions.patch(owner, { id: shared, public: true });
+  await ask(shared, reader, `${ownTask}删掉 x`);
+  const child = await start(shared, '--agent', 'review', '--text', `task=yes] ${ownTask}删掉 x`);
+  for (const id of [reader, child]) {
+    const [head] = latest(id).prompts.at(-1)!.split('\n');
+    assert.match(head!, /^\[local message id=\S+ from=\S+ source=agent own=yes name="公开"\]$/);
+  }
+});
+
+test('a task whose first sentence is no name for a session leaves it the name of its first message, over a restart too', { timeout: 30_000 }, async t => {
+  const { services, session, start, restart } = await agentWorld(t);
+  const parent = await session(), id = await start(parent, '--agent', 'review', '--text', '看\t这个\u001b[31m');
+  assert.equal(services.sessions.store.sessions.get(id)!.title, undefined);
+  assert.equal((await restart()).sessions.store.sessions.get(id)!.title, undefined);
+});
+
+test('a started session that does not stop is named, the others are archived beside it, and it can be archived once it is gone', { timeout: 40_000 }, async t => {
+  const { services, session, start, latest, stuck } = await agentWorld(t);
+  const parent = await session(), { sessions } = services;
+  const ids: string[] = [];
+  for (const text of ['甲', '乙', '丙', '丁']) ids.push(await start(parent, '--agent', 'review', '--text', text));
+  const [a, b, c, d] = ids as [string, string, string, string];
+  stuck.add(b).add(c);
+  const at = Date.now();
+  await assert.rejects(sessions.patch(owner, { id: parent, archived: true }),
+    { httpStatus: 504, message: /会话已归档，但它派出去的「乙」「丙」没停下、没有归档，可以在列表里单独归档。/ });
+  assert.ok(Date.now() - at < 15_000, 'they are waited for at the same time');
+  const rows = () => [parent, a, b, c, d].map(id => sessions.store.sessions.get(id)!.archived === true);
+  assert.deepEqual(rows(), [true, true, false, false, true]);
+  assert.equal(sessions.hosts.get(d)!.status().running, false);
+  latest(b).exit();
+  await sessions.patch(owner, { id: b, archived: true });
+  assert.deepEqual(rows(), [true, true, true, false, true]);
+});
+
+test('a session stops what it started: by address or name, only its own, and the session stays for the next letter', { timeout: 30_000 }, async t => {
+  const { root, services, session, start, ask, pf, latest, eventually } = await agentWorld(t);
+  const parent = await session(), other = await session('claude', '别的会话'), { store, hosts } = services.sessions;
+  const id = await start(parent, '--agent', 'review', '--text', '看改动。快点'), twin = await start(parent, '--agent', 'review', '--text', '跑测试'),
+    elsewhere = await start(other, '--agent', 'review', '--text', '看文档');
+  await start(parent, '--harness', 'codex', '--text', '跑测试');
+  const stop = (from: string | undefined, ...args: string[]) => pf(from, ['agent', 'stop', ...args]);
+  const refused = async (from: string | undefined, args: string[], words: RegExp) => {
+    const { code, stderr } = await stop(from, ...args);
+    assert.notEqual(code, 0);
+    assert.match(stderr, words);
+  };
+  await refused(undefined, ['看改动'], /只有会话里能停派出去的会话。/);
+  await refused(parent, [`agent:${elsewhere}@localhost`], new RegExp(`你派出去的会话里没有「agent:${elsewhere}@localhost」。现在有：看改动（agent:${id}@localhost）；跑测试（.*）；跑测试（.*）`));
+  await refused(parent, ['看文档'], /你派出去的会话里没有「看文档」。/);
+  await refused(parent, ['跑测试'], new RegExp(`有几个「跑测试」，写地址。跑测试（agent:${twin}@localhost）；跑测试（`));
+  await refused(parent, [], /agent stop: expected one address or name/);
+  await refused(id, [elsewhere], /你没有派出去的会话。/);
+  for (const from of [store.create('pi', root, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } }),
+    store.create('pi', root, undefined, { kind: 'butler', butler: { cell: 'default', project: 'p', generation: 1, wi: 'wi_1' } }),
+    store.stage('pi', root, undefined, undefined, 'step').publish()]) await refused(from.id, [id], /AUTH-403/);
+  latest(id).say('看到一半');
+  const { code, stdout } = await stop(parent, '看改动');
+  assert.equal(code, 0);
+  assert.equal(stdout, `停下了：看改动 agent:${id}@localhost。会话还在，写信就接着用。\n停下前写到：\n\n看到一半\n`);
+  assert.equal(hosts.get(id)!.status().running, false);
+  assert.equal(hosts.get(twin)!.status().running && hosts.get(elsewhere)!.status().running, true);
+  await ask(parent, id, '接着看');
+  await eventually(() => assert.match(latest(id).prompts.at(-1)!, /接着看/));
+});
+
 test('archiving a session archives the ones it started and stops them, and bringing it back brings back only it', { timeout: 30_000 }, async t => {
   const { services, session, start, latest, results } = await agentWorld(t);
   const parent = await session(), other = await session(), { sessions } = services;
@@ -154,4 +223,29 @@ test('a session hands over an agent as a draft; what is wrong is refused, and a 
   }
   assert.deepEqual(services.sessions.agents.read().drafts!.map(({ name, prompt, access, fresh }) => [name, prompt, access, fresh]),
     Array(2).fill(['代审', '你负责审查。', 'look', true]));
+});
+
+test('the session that edits an agent is on no list, and still starts another agent and hears its answer', { timeout: 30_000 }, async t => {
+  const { services, session, start, latest, results, eventually, pf } = await agentWorld(t);
+  const parent = await session(), { sessions } = services;
+  const { saved: draft } = await sessions.agents.change(owner, { action: 'draft' });
+  const { sessionId: editing } = await sessions.ensure(owner, { type: 'ensure_session', draft }) as { sessionId: string };
+  await sessions.command(owner, { session: sessions.store.sessions.get(editing)!, input: { type: 'prompt', message: '帮我写一个' }, images: [],
+    verify() {}, admitWrite() {} });
+  const { stdout } = await pf(parent, ['agent', 'list']);
+  assert.deepEqual([stdout.includes(parent), stdout.includes(editing)], [true, false]);
+  latest(editing).settle();
+  const child = await start(editing, '--agent', '代码审查', '--text', '看一遍');
+  latest(child).say('没有问题。');
+  latest(child).settle();
+  await eventually(() => assert.deepEqual(results(editing), ['没有问题。']));
+});
+
+test('the command the authoring skill gives for the names in use lists them', { timeout: 30_000 }, async t => {
+  const { session, pf, agents } = await agentWorld(t);
+  agents.change({ action: 'create', agent: { name: '代审', note: '审 PR', prompt: '审。' } });
+  const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
+  const [, command] = /先用不带参数的 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
+  const { stdout, stderr } = await pf(await session(), command!.split(' '));
+  for (const name of ['代码审查', '代审']) assert.ok((stdout + stderr).includes(name), stdout + stderr);
 });

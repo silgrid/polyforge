@@ -1,4 +1,4 @@
-import type { FormEvent, ReactNode } from 'react';
+import type { FormEvent } from 'react';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
@@ -6,6 +6,8 @@ import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 import { runningWork } from './session-running.ts';
+import { useStartedWork } from './StartedSessions.tsx';
+import { call } from '../kit/transport.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { ModelControls } from '../models/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
@@ -14,14 +16,14 @@ import type { useSessionPane } from './useSessionPane.tsx';
 import type { Message, History } from '@polyforge/contract';
 import { continuation, excerpt, messageLimit } from './composer-state.ts';
 import { pastedFiles } from '../kit/image-attachments.ts';
-import { type SessionLocation, forkUnknownText } from './session-panel-props.ts';
+import { type PanelProps, type SessionLocation, forkUnknownText } from './session-panel-props.ts';
 import { sentAttachments } from '../kit/session-upload.ts';
 import { ownWords, readQuoted } from './quoted-message.ts';
 import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
-export function Composer({ state: pane, started }: { state: Pane; started?: ReactNode }) {
+export function Composer({ state: pane, panel: { transport, connection, onActivity, onOpenSession } }: { state: Pane; panel: PanelProps }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
@@ -31,7 +33,9 @@ export function Composer({ state: pane, started }: { state: Pane; started?: Reac
     elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
-  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
+  const started = useStartedWork(session.id, connection);
+  const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onOpenSession={onOpenSession}
+    onStopSession={async ({ id }) => { await call(transport, 'stop', { key: connection.key, id }); onActivity?.(); }} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
     reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
     onGone={() => (input.current ?? summaryToggle.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true })} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
@@ -76,7 +80,6 @@ export function Composer({ state: pane, started }: { state: Pane; started?: Reac
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
-        {started}
         {background}
         {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}

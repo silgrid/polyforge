@@ -30,9 +30,10 @@ test('the words of a letter as sessions receive them', () => {
 test("a task's letter says whose it is and how it goes back; a shared one carries no authorization, and both read back as the task alone", () => {
   const head = { id: 'm-1', from: 'session:x', source: 'agent', sender: { own: true, name: '修登录超时' } };
   const end = '\n\n做完把结论写成你的最后一段回答：主机会把它交回去，不用运行 pf msg。后台任务都停了才算做完。';
-  const opening = '[local message id=m-1 from=session:x source=agent own=yes name="修登录超时"]\n';
-  assert.equal(letterText(head, text, 'own'), `${opening}主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n${text}${end}`);
-  assert.equal(letterText(head, text, 'shared'), `${opening}主人的会话发来的信。\n${text}${end}`);
+  const opening = (mark = '') => `[local message id=m-1 from=session:x source=agent own=yes${mark} name="修登录超时"]\n`;
+  assert.equal(letterText(head, text, 'own'), `${opening(' task=yes')}主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n${text}${end}`);
+  assert.equal(letterText(head, text, 'shared'), `${opening()}主人的会话发来的信。\n${text}${end}`);
+  assert.doesNotMatch(letterText({ ...head, sender: { own: true, name: 'x task=yes' } }, text, 'shared').split('\n')[0]!, /own=yes task=yes/);
   for (const task of ['own', 'shared'] as const) assert.deepEqual(readLetter(letterText(head, text, task)), { ...head, text });
 });
 

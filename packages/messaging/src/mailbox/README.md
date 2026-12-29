@@ -65,10 +65,13 @@ owner questions read. Other tickets stay untouched.
 
 A letter to a session its writer started (`agent().startedBy`) is a task: it is stored with
 `task`, `own` or, when the writer is public to teammates at that moment, `shared`. An
-`own` task opens with the owner's authorization (`taskWords`), a `shared` one as any letter
-of the owner's sessions does; both end by saying that the host takes the last answer back.
-`src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
-`result:<task id>`, unless the session answered that letter itself.
+`own` task has `task=yes` (`taskWords`) in its letterhead, which only the host writes and by
+which the session knows it, and opens with the owner's authorization; a `shared` one opens as
+any letter of the owner's sessions does. Both end by saying that the host takes the last answer
+back. `src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
+`result:<task id>`, for every task not answered yet, unless the session answered that letter
+itself. Which turns work on a letter is decided there in one place (`worksOn`). When the starter
+stops the session, the reply is stored as read and wakes nobody.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { spawnWorld } from './agent-spawn-fixture.ts';
@@ -29,10 +29,10 @@ test('on a phone the started sessions open from the drawer and from above the me
   await back.click();
   await expect(from).toHaveCount(0);
 
-  await page.locator('.session-meta').getByRole('button', { name: '派出 2 个 · 1 个在跑' }).click();
-  const started = page.getByRole('list', { name: '派出去的会话' }).getByRole('button');
-  await expect(started).toHaveText(['手机宽度跑测试Codex在跑', '看登录超时的改动代码审查 · Pi已交回']);
-  await tappable(started.first());
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).click();
+  const started = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('button');
+  await expect(started).toHaveText(['手机宽度跑测试Codex在跑', '停止']);
+  for (const target of [started.first(), started.last()]) await tappable(target);
   await fits(page);
   await started.first().click();
   await expect(from).toBeVisible();
