@@ -1,3 +1,4 @@
 .wf-graph-scroll{overflow-x:auto;max-width:100%;border:var(--hair) solid var(--line);border-radius:var(--r8);padding:8px 6px;background:var(--sub)}.wf-graph-scroll svg{display:block;margin:auto;font-family:var(--pf-font-mono);color:var(--text)}.wf-graph-scroll svg text{fill:currentColor}.wf-graph-box{fill:var(--surface);stroke:color-mix(in srgb,var(--blue) 45%,var(--surface))}
+.wf-graph-node[data-trial=reached] text:last-of-type{fill:var(--green)}.wf-graph-node[data-trial=stopped] text:last-of-type{fill:var(--red)}.wf-graph-node[data-trial=stopped] .wf-graph-box{stroke:var(--red);stroke-width:2}.wf-graph-node[data-trial=unreached]{opacity:.4}
 .wf-graph-mark{fill:var(--blue)}.wf-graph-edge,.wf-graph-back{fill:none;stroke:var(--blue);stroke-width:1.4}.wf-graph-back{stroke:var(--amber)}
 .wf-graph-scroll>small{display:block;color:var(--muted);font-size:calc(12px * var(--pf-ui-scale, 1));margin-top:4px}
