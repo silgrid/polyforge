@@ -5,6 +5,7 @@ import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
 import { connectionRecoveries, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { Button } from '@polyforge/ui/kit/components';
 import { hostReplaced } from './host-version.ts';
+import { useRefreshAsk } from './refresh-ask.tsx';
 import { prepareRefresh } from './refresh-check.ts';
 import './native-host-update-card.css';
 
@@ -100,6 +101,7 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
   const terminalRef = useRef(false); const pollBusyRef = useRef(false); const checkRef = useRef<symbol | null>(null); const opIdRef = useRef('');
   const reloadRef = useRef(reloadPage);
   reloadRef.current = reloadPage;
+  const { askRefresh, refreshDialog } = useRefreshAsk(reloadPage);
   const running = active(progress);
 
   async function requestRefresh(scope: number) {
@@ -202,8 +204,8 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
   const shown = candidate && candidate.version !== hidden ? candidate : null;
   const mark = marks[progress ? progress.interrupted ? 'interrupted' : refreshBlocked ? 'blocked' : progress.status : shown ? 'offer' : ''];
   useEffect(() => { onMark?.(mark); return () => onMark?.(undefined); }, [onMark, mark]);
-  return <NativeHostUpdateCard key={hostKey ?? ''} candidate={shown} progress={progress}
-    refreshBlocked={refreshBlocked} onRefresh={() => void requestRefresh(scopeRef.current)} onLater={() => {
+  return <><NativeHostUpdateCard key={hostKey ?? ''} candidate={shown} progress={progress}
+    refreshBlocked={refreshBlocked} onRefresh={() => void askRefresh()} onLater={() => {
       if (progress) { setProgress(null); setCandidate(null); }
       else setHidden(candidate?.version);
     }} onUpgrade={async () => {
@@ -218,5 +220,5 @@ export function NativeHostUpdate({ bridge, hostKey, onMark, reloadPage = () => w
       autoStoppedRef.current = false;
       setRefreshBlocked(undefined);
       setProgress({ status: 'running', events: [], op: { id: '', kind: 'upgrade' } });
-    }} />;
+    }} />{refreshDialog}</>;
 }
