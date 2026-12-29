@@ -1454,7 +1454,7 @@
   flex: 1;
   align-items: center;
   gap: 5px;
-  min-width: 0;
+  min-width: 13px;
 }
 
 .session-meta:not([data-place]) > .session-state + * {
@@ -1542,6 +1542,52 @@
 
 .session-view .session-background:is(:hover, [aria-expanded='true']) {
   filter: brightness(.96);
+}
+
+.session-awaited {
+  min-width: 0;
+}
+
+.session-awaited > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-awaited-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 10px;
+  list-style: none;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-awaited-list > li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.session-awaited-list > li + li {
+  padding-top: 10px;
+  border-top: var(--hair) solid var(--line);
+}
+
+.session-awaited-list strong {
+  font-weight: var(--pf-ui-medium);
+}
+
+.session-awaited-list small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-awaited-list .agent-progress {
+  grid-column: 1 / -1;
 }
 
 .session-feedback-confirm {

@@ -3,6 +3,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { agentRoundGroups, errorText } from '@polyforge/contract';
 import type { AgentIndex, AgentNotice, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { useReadAgain } from '../kit/after-outage.ts';
+import { AgentProgressLine } from '../kit/AgentProgressLine.tsx';
+import { partyName, roundStates } from '../kit/agent-party.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { useBackLayer, usePhone } from '../kit/mobile-shell.ts';
@@ -13,7 +15,7 @@ import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
-import { asksOwner, openable, partyName, roundParties, roundStates, shortName, type TakenRound } from './agent-round.ts';
+import { asksOwner, openable, roundParties, shortName, type TakenRound } from './agent-round.ts';
 import { roundsAt, withLastRounds } from './last-rounds.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
@@ -209,7 +211,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
   useEffect(() => {
     const { rows, total } = (placed.current && data?.groups[placed.current]) ?? {};
     if (listed || !open || !rows || rows.length < total!) return;
-    setChosen(current => current && current !== reminders && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined } : current);
+    setChosen(current => current && current !== reminders && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined, progress: undefined } : current);
   }, [rounds.answers]);
   useEffect(() => {
     if (hub) setChosen(current => current && current !== reminders && current.profile === hub ? current : undefined);
@@ -257,7 +259,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
       if (target.draft) await endDraft(target.id);
       else await hostJson(at(target, '/done'), { method: 'POST', body: { done }, signal: new AbortController().signal, timeoutMs: 30_000 });
       if (!closed.current) setChosen(current => current && current !== reminders && roundKey(current) === roundKey(target)
-        ? { ...target, state: done ? 'done' : undefined } : current);
+        ? { ...target, state: done ? 'done' : undefined, progress: undefined } : current);
       if (done) placed.current = 'done';
       rounds.moved(target, done);
       rounds.reload();
@@ -271,7 +273,8 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
     <strong>{plainTitle(row.title)}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
     <span className="agent-round-line"><small>{roundParties(row)}</small>
       {!hub && hubs.length > 0 && row.profile && <span className="agent-round-hub" title={hubName(row.profile)}>{hubName(row.profile)}</span>}
-      <RoundState state={row.state} taken={rounds.taken.by(row)} /></span></button>);
+      <RoundState state={row.state} taken={rounds.taken.by(row)} /></span>
+    {row.progress && <AgentProgressLine progress={row.progress} />}</button>);
   const end = (group: AgentRoundGroup) => {
     const { total, rows: { length } } = data!.groups[group]!;
     if (length >= Math.min(total, maxRows)) return null;
@@ -313,6 +316,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
               <FoldedMarkdown text={letter.text} asWritten />
               {letter.undelivered && <p className="agent-undelivered">{round.profile ? '这封信 7 天没有送到，不再送了。' : '这封信没有送到。'}</p>}
             </li>)}</ol></WorkRefs.Provider>}
+            {letters && round.progress && <div className="agent-round-progress"><AgentProgressLine progress={round.progress} whole /></div>}
             {read?.error ? <p className="team-messages-note" role="alert">{read.error}</p>
               : !letters && <p className="team-messages-note" role="status">正在读取…</p>}
           </div>

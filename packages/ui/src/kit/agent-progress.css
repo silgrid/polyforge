@@ -1,0 +1,7 @@
+.agent-progress { display: block; min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.agent-progress:is([data-state='awaiting'], [data-state='lost']) > :first-child { color: var(--amber); }
+.agent-progress > :first-child > span { white-space: nowrap; }
+.agent-said { margin-inline-start: 6px; }
+.agent-progress > .agent-said { color: var(--text); }
+.agent-progress[data-whole] { font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; white-space: normal; }
+.agent-progress[data-whole] > .agent-said { display: block; margin: 2px 0 0; }
