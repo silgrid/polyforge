@@ -17,7 +17,7 @@ assert.equal(process.platform, 'win32', 'This smoke installs the Windows app: ru
 delete process.env.PSModulePath;
 
 const { APPDATA, LOCALAPPDATA } = process.env;
-const installDir = join(LOCALAPPDATA, 'Programs', 'polyforge-client-dev');
+const installDir = join(LOCALAPPDATA, 'Programs', 'polyforge-dev-client');
 const executablePath = join(installDir, `${DEV_PRODUCT_NAME}.exe`);
 const shortcut = join(APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${DEV_PRODUCT_NAME}.lnk`);
 const userData = join(APPDATA, DEV_PRODUCT_NAME);

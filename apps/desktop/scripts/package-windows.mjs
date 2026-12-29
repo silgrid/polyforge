@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { identityFor, isDevClient, validateAppRelease } from './client-identity.mjs';
+import { isDevClient, validateAppRelease, windowsIdentity } from './client-identity.mjs';
 
 process.chdir(fileURLToPath(new URL('../', import.meta.url)));
 const require = createRequire(import.meta.url);
@@ -16,7 +16,7 @@ WineVmManager.prototype.exec = installer => UninstallerReader.exec(installer, `$
 const { name, version, build } = JSON.parse(readFileSync('package.json', 'utf8'));
 const dev = isDevClient(process.env);
 const release = validateAppRelease(process.env.PF_APP_RELEASE, dev) ?? version;
-const identity = identityFor(dev, build);
+const identity = windowsIdentity(dev, { name, build });
 const out = resolve(build.directories.output);
 const filename = `${name}_${version}_windows_amd64.exe`;
 mkdirSync(out, { recursive: true });
@@ -28,8 +28,6 @@ try {
     publish: 'never', targets: Platform.WINDOWS.createTarget('nsis', Arch.x64),
     config: {
       ...identity, npmRebuild: false, directories: { output: stage },
-      // The install directory is named after `name`: without its own, the development client would replace the released one.
-      ...(dev && { extraMetadata: { name: `${name}-dev`, productName: identity.productName } }),
       win: { extraResources: [{ from: join(stage, 'release.json'), to: 'release.json' }] },
       nsis: { artifactName: filename, uninstallDisplayName: `${identity.productName} ${release}` },
     },

@@ -33,3 +33,9 @@ export function identityArgs(dev) {
 export function identityFor(dev, build) {
   return dev ? { appId: DEV_APP_ID, productName: DEV_PRODUCT_NAME } : { appId: build.appId, productName: build.productName };
 }
+
+/** The installer closes every program whose path begins with its install directory, `name`: neither app's may begin with the other's. */
+export function windowsIdentity(dev, { name, build }) {
+  const identity = identityFor(dev, build);
+  return { ...identity, extraMetadata: { name: dev ? 'polyforge-dev-client' : name, productName: identity.productName } };
+}
