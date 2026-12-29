@@ -68,15 +68,15 @@ func (t *liveTable) snapshot(dropAfter time.Duration) (map[string]liveEntry, tim
 
 func (t *liveTable) publicButlers(dropAfter time.Duration) []string {
 	entries, _ := t.snapshot(dropAfter)
-	var wis []string
-	for _, e := range entries {
+	var butlers []string
+	for machine, e := range entries {
 		for _, j := range e.live.Jobs {
 			if j.Public {
-				wis = append(wis, j.WI)
+				butlers = append(butlers, core.ButlerOn(machine, j.WI))
 			}
 		}
 	}
-	return wis
+	return butlers
 }
 
 func checkLive(live *api.MachineLive) (time.Time, error) {

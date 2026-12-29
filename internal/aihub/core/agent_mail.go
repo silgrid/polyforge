@@ -478,7 +478,7 @@ func (m *MessageManager) ListRounds(callerID, state string, before int64, limit 
 			r.to_person=?1
 				OR EXISTS (SELECT 1 FROM agents a WHERE r.to_agent='`+api.AgentAddress+`'||a.id AND a.public=1
 					AND EXISTS (`+sharedProjectsSQL("a.project_ids", "?1", "r.to_person")+`))
-				OR EXISTS (SELECT 1 FROM work_items w JOIN json_each(?5) p ON p.value=w.id WHERE r.to_agent='`+api.ButlerAddress+`'||w.id
+				OR EXISTS (SELECT 1 FROM work_items w JOIN json_each(?5) p ON p.value=`+butlerOnSQL+` WHERE r.to_agent='`+api.ButlerAddress+`'||w.id
 					AND EXISTS (`+sharedProjectsSQL("json_array(w.project_id)", "?1", "r.to_person")+`))
 		FROM (SELECT * FROM rounds
 			WHERE (?2='' OR ?2=CASE WHEN state IN ('pending','done') THEN state ELSE 'open' END) AND (?3<=0 OR last_seq<?3)

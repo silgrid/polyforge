@@ -150,6 +150,24 @@ func TestButlersProgressFollowsItsTicketsSharing(t *testing.T) {
 	}
 }
 
+func TestOnlyTheTicketsHostSaysItsButlerIsPublic(t *testing.T) {
+	e, a, b := mailPeople(t)
+	id, key := memberUser(t, e, "carol", "writer")
+	c := newMailHost(t, e, id, key, "m-c")
+	a.reports(t, "sa")
+	wi := newRunningWI(t, e, "m-b")
+	letter := a.writes(t, "agent:sa", "butler:"+wi, "look")
+	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b", "live": api.MachineLive{AsOf: since,
+		Jobs: []api.MachineLiveJob{{WI: wi, State: "running"}}, Letters: []api.LetterProgress{working(letter)}}}, nil)
+	c.runs(t, since, api.MachineLiveJob{WI: wi, State: "running", Public: true})
+	if got := a.round(t, letter.ConversationID).Progress; got != nil {
+		t.Fatalf("another host's word shows %+v", got)
+	}
+	if got := a.directory(t, "q=bob"); got != "" {
+		t.Fatalf("another host's word lists %q", got)
+	}
+}
+
 func TestFleetLiveCarriesNoProgress(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
