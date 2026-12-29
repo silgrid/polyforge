@@ -24,7 +24,6 @@ const usersText = {
   slackNotAdmin: '只有 AIHub 管理员能接上或断开 Slack。',
   slackUnread: '无法读取 Slack 的状态。',
   jiraNotAdmin: '只有 AIHub 管理员能接上或断开 Jira。',
-  jiraInvalid: 'AIHub 不收这几项，请核对地址、Client ID 和 Client Secret。',
   jiraUnread: '无法读取 Jira 的状态。',
 } as const;
 
@@ -37,12 +36,12 @@ function userOf(row: api.User): AihubUser {
   };
 }
 
-function failure(result: PfRefusal, write: boolean, denied: string = usersText.notAdmin, invalid: string = usersText.invalid) {
+function failure(result: PfRefusal, write: boolean, denied: string = usersText.notAdmin) {
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
     const text = result.code === 'AUTH-403' ? denied : result.code === 'CORE-404' ? usersText.missing
       : result.extra?.reason === 'SLACK_TOKEN' || result.extra?.reason === 'JIRA' ? result.detail
-      : result.code === 'CORE-400' ? invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
+      : result.code === 'CORE-400' ? usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
     return rejected(result, text, { write, extra });
   }
   return rejected(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
@@ -190,7 +189,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
           else await (input.action === 'jira-unlink' ? hub.unlinkJira() : hub.disconnectJira());
           return {};
         }, { timeoutMs: writeTimeoutMs }));
-        if (result instanceof PfRefusal) throw failure(result, true, usersText.jiraNotAdmin, usersText.jiraInvalid);
+        if (result instanceof PfRefusal) throw failure(result, true, usersText.jiraNotAdmin);
         return { ok: true, ...result };
       }
       if (input.action === 'primary' || input.action === 'revoke') {

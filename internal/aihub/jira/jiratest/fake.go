@@ -372,7 +372,7 @@ func (f *Fake) token(raw []byte) reply {
 	}
 	who, ok := from[key]
 	if !ok || f.revoked[who.name] {
-		return reply{403, map[string]string{"error": "invalid_grant", "error_description": "Unknown or invalid refresh token."}}
+		return reply{403, map[string]string{"error": "unauthorized_client", "error_description": "refresh_token is invalid"}}
 	}
 	delete(from, key)
 	n := f.next()

@@ -98,6 +98,8 @@ test('a member goes to Jira to connect, reads their name back, disconnects, and 
   await expect(go).toHaveAttribute('target', '_blank');
   await expect(jira).toContainText('授权完回到这里就好，10 分钟内有效。');
   await settings(page).screenshot({ path: testInfo.outputPath('member-link.png') });
+  await jira.getByRole('button', { name: '重新拿一个', exact: true }).click();
+  await expect(go).toHaveAttribute('href', 'https://auth.atlassian.com/authorize?state=2');
   await change(page, mine);
   await expect(jira).toContainText('张三');
   await expect(go).toHaveCount(0);
@@ -147,6 +149,11 @@ test('a maintainer picks the Jira project, the type and the status for done, and
   await project.selectOption({ label: 'example.atlassian.net › 平台组 (PLAT)' });
   await expect(type).toHaveValue('1');
   await expect(done).toHaveValue('42');
+  await project.selectOption({ label: 'example.atlassian.net › 运维 (OPS)' });
+  sent = saved();
+  await type.selectOption({ label: 'Task' });
+  expect((await sent).postDataJSON().jira).toEqual({ ...plat, jira_id: '10001', jira_key: 'OPS', jira_name: '运维' });
+  await expect(done).toHaveValue('');
   sent = saved();
   await stop.click();
   expect((await sent).postDataJSON()).toEqual({ action: 'jira-unset', profile: 'team', project: 'polyforge' });

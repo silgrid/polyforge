@@ -74,20 +74,22 @@ function MyAccount({ profile, jira, link, onLink, onUnlinked }: {
   profile: string; jira: JiraState; link?: string; onLink: (link: string) => void; onUnlinked: () => void;
 }) {
   const action = useSettingsAction();
+  const take = () => void action.run(async () => onLink(await linkJira(profile)));
   const label = <span>我的 Jira</span>;
   if (jira.name && !jira.broken) return <SettingRow label={label} error={action.error}>
     <span className="pf-set-value">{jira.name}</span>
     <Button size="small" disabled={action.pending} onClick={() => void action.run(async () => { await unlinkJira(profile); onUnlinked(); })}>断开</Button>
   </SettingRow>;
   if (link) return <>
-    <SettingRow label={label}>
+    <SettingRow label={label} error={action.error}>
       <a className="desktop-button" data-kind="primary" data-size="small" href={link} target="_blank" rel="noreferrer">去 Jira 授权 ↗</a>
+      <Button size="small" disabled={action.pending} onClick={take}>重新拿一个</Button>
     </SettingRow>
     <SettingBlock><p className="pf-settings-muted" role="note">授权完回到这里就好，10 分钟内有效。</p></SettingBlock>
   </>;
   return <SettingRow label={label} error={action.error}>
     {jira.broken && <span className="pf-set-value">登录失效了，重新连接后会补上。</span>}
-    <Button size="small" disabled={action.pending} onClick={() => void action.run(async () => onLink(await linkJira(profile)))}>
+    <Button size="small" disabled={action.pending} onClick={take}>
       {jira.broken ? '重新连接' : '连接我的 Jira'}</Button>
   </SettingRow>;
 }

@@ -230,6 +230,7 @@ function createProjectsHub(options = {}, created) {
   }
 
   let keySerial = 0;
+  let jiraLinks = 0;
   const issued = [];
   const machines = { machines: [{ id: 'station-a', stale: false, last_heartbeat_at: '2026-12-28T12:00:00Z' },
     { id: 'station-b', stale: true, last_heartbeat_at: '2026-12-15T12:00:00Z' }], primary_machine_id: 'station-a',
@@ -267,7 +268,7 @@ function createProjectsHub(options = {}, created) {
       cell.slack.bound = false;
       return send(response, { ok: true });
     }
-    if (input.action === 'jira-link') return send(response, { ok: true, url: 'https://auth.atlassian.com/authorize?state=1' });
+    if (input.action === 'jira-link') return send(response, { ok: true, url: `https://auth.atlassian.com/authorize?state=${++jiraLinks}` });
     if (input.action === 'jira-unlink') {
       delete cell.jira.name;
       return send(response, { ok: true });
