@@ -122,7 +122,7 @@ test('login shows only the official URL, accepts one private code, refreshes sta
   assert.deepEqual(asked, { id: first.id, state: 'running', message: '请打开 Antigravity 官方链接，把授权码粘贴到这里。', link, input: true });
   assert.doesNotMatch(JSON.stringify(asked), /fixture-secret|evil\.test|access_token/);
   for (const invalid of ['line\nnext', '\x03', 'a'.repeat(2049)]) {
-    await assert.rejects(() => account.action('owner', { action: 'input', id: first.id, input: invalid }), /授权码须为一行可打印字符/);
+    await assert.rejects(() => account.action('owner', { action: 'input', id: first.id, input: invalid }), /输入须为一行可打印字符/);
   }
   await writeFile(join(fx.root, 'state'), 'signed-in\n');
   await assert.rejects(() => account.action('owner', { action: 'sign-out' }), /另一次 Antigravity 登录仍在进行/);
