@@ -1,4 +1,4 @@
-import { letterText, OwnerLocalAddress, parseAddress, type AgentHubAddress, type AgentLocalAddress, type ButlerHubAddress, type LetterSender,
+import { letterText, OwnerLocalAddress, parseAddress, type AgentHubAddress, type AgentLocalAddress, type ButlerHubAddress, type LetterSender, type LetterTask,
   type MemberNarrowing, type UserHubAddress } from '@polyforge/contract';
 
 export type Project = { hub: string; project: string };
@@ -44,6 +44,7 @@ export type Message = Content & {
   toName?: string;
   was?: { address: LocalAddress; name?: string };
   toStep?: true;
+  task?: LetterTask;
   aihub?: string;
   conversation?: string;
 };
@@ -51,7 +52,7 @@ export type Query = { since?: string; unread?: boolean };
 
 export function deliveryText(message: Message): string {
   if (formalOwner(message)) return message.text;
-  return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, message.text);
+  return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, message.text, message.task);
 }
 export interface Mailbox {
   send(from: LocalAddress, to: LocalAddress, content: Content): Promise<{ id: string; to: LocalAddress }>;
@@ -77,6 +78,8 @@ export type LocalSendInput = Content & {
   inputId?: string;
   by?: string;
   at?: string;
+  /** Stored as delivered and read: it wakes nobody. */
+  read?: true;
 };
 export type LocalSendResult = { id: string; state: MessageState; from: LocalAddress; to: LocalAddress };
 export type LocalMessageStatus = {

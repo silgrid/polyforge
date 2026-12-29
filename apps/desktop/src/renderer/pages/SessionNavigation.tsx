@@ -1,4 +1,4 @@
-import { Fragment, useContext } from 'react';
+import { Fragment, useContext, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
@@ -6,7 +6,7 @@ import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
-import { SessionRow } from '@polyforge/ui/session/pane';
+import { SessionRow, startedSummary, startedWith } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -22,7 +22,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
@@ -30,16 +30,28 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
-  function renderSessionRows(rows: Session[], readOnly = false) {
+  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
+  function renderSessionRows(rows: Session[], readOnly = false, under = false): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <SessionRow row={row} place={row.agent && placeLabel(row)} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
+      <SessionRow row={row} place={under ? startedWith(row) : row.agent && placeLabel(row)} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
         onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
           ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
           : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
             onPublish: shared => void publishSession(row, shared), onPin: pinned => void pinSession(row, pinned),
             onDelete: () => erasure.ask(row) }} />
+      {!term && started.has(row.id) && renderStarted(row.id, started.get(row.id)!)}
     </Fragment>);
+  }
+
+  function renderStarted(id: string, rows: Session[]) {
+    const open = unfolded.get(id) ?? (onConversationPage && rows.some(row => row.id === session?.id));
+    return <div className="shell-started">
+      <button type="button" className="shell-button shell-started-toggle" aria-expanded={open}
+        onClick={() => setUnfolded(current => new Map(current).set(id, !open))}>
+        <Icon name={open ? 'chevron' : 'arrow'} />{startedSummary(rows, activity)}</button>
+      {open && <div className="shell-directory-rows">{renderSessionRows(rows, false, true)}</div>}
+    </div>;
   }
 
   const pageLinks = <>

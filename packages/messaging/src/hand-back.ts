@@ -1,0 +1,148 @@
+import { errorText } from '@polyforge/kernel';
+import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
+
+export type StartedSession = {
+  running: boolean; background: boolean;
+  /** Its starter takes no letter now. */
+  away: boolean;
+  /** The host is going down. */
+  closed: boolean;
+  /** Its harness process is gone or on its way out. */
+  gone: boolean;
+  /** Somebody stopped it, rather than it failing. */
+  stopped: boolean;
+  /** Who opened the running turn, or the last one: the id of a letter, `own` for the harness itself, nothing for the user. */
+  opener?: string;
+  /** What was answered since a letter came, each with the opener of its turn. */
+  answers(since: string): { opener: string; text: string }[];
+};
+/** `why`: what cut a task off, by the id of its letter. */
+type State = { why: Map<string, string>; error?: string; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
+
+const stoppedWords = '被停止了，没做完。';
+const afterBackgroundMs = 2_000;
+
+/** Whether a turn works on these letters: one of them opened it, or the word to go on after an update, or the harness itself, to report work that
+ *  ended. A turn the user or another letter opened does not, whatever is said in it; words put into a running turn leave it what it is. */
+const worksOn = (letters: readonly Pick<Message, 'id'>[], opener: string | undefined) =>
+  opener === 'own' || opener?.startsWith('go-on:') === true || letters.some(({ id }) => id === opener);
+
+const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停下前写到：\n\n${words}`}` : words || '做完了，没有写结论。';
+
+/** Replies to the tasks of the sessions other sessions started. The reply is keyed by the last letter it answers, so a letter is answered once. */
+export function createHandBack({ mailbox, session, log }: {
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy'>; session(id: string): StartedSession | undefined; log(line: string): void;
+}) {
+  const states = new Map<string, State>();
+  const stateOf = (id: string) => states.get(id) ?? states.set(id, { why: new Map() }).get(id)!;
+  const boxOf = (id: string): LocalAddress => `session:${id}`;
+
+  const tasksOf = (id: string) => mailbox().lettersIn(boxOf(id)).filter(row => row.task && row.status === 'delivered');
+  function unanswered(id: string): Message[] {
+    const tasks = tasksOf(id);
+    return tasks.slice(tasks.findLastIndex(row => mailbox().repliedBy(boxOf(id), row.id)) + 1);
+  }
+  function cutOff(id: string, why: string): void {
+    const task = unanswered(id).at(-1);
+    if (task) stateOf(id).why.set(task.id, why);
+  }
+
+  /** The last answer; to several tasks at once, the last one to each and the last one of the turns that went on after it. */
+  function said(tasks: Message[], child: StartedSession): string[] {
+    const last = tasks.map((): { own?: string; after?: string } => ({}));
+    let at = 0;
+    for (const { opener, text } of tasks.length ? child.answers(tasks[0]!.id) : []) {
+      const task = tasks.findIndex(({ id }) => id === opener);
+      if (task >= 0) last[at = task]!.own = text;
+      else if (worksOn(tasks, opener)) last[at]!.after = text;
+    }
+    return last.map(({ own, after }) => tasks.length > 1 ? [own, after].filter(Boolean).join('\n\n') : after ?? own ?? '');
+  }
+
+  function result(tasks: Message[], child: StartedSession, why: State['why']): string {
+    const words = said(tasks, child);
+    if (tasks.length === 1) return report(words[0]!, why.get(tasks[0]!.id));
+    if (!tasks.some(({ id }) => why.has(id))) return report(words.filter(Boolean).join('\n\n'));
+    return tasks.map(({ id }, at) => `第 ${at + 1} 件：${report(words[at]!, why.get(id))}`).join('\n\n');
+  }
+
+  const reply = (id: string, { id: asked }: Message, text: string, read?: true) =>
+    mailbox().local({ kind: 'agent', address: boxOf(id) }).reply(asked, { text, inputId: `result:${asked}`, ...(read && { read }) });
+
+  /** Does nothing while the answer may still come: work goes on, a wait runs, or the word to go on is still to be delivered. */
+  function attempt(id: string): void {
+    const child = session(id);
+    if (!child || child.away || child.running || child.background) return;
+    const { why, timer, halting } = stateOf(id);
+    if (timer || halting) return;
+    const tasks = unanswered(id), asked = tasks.at(-1);
+    if (!asked || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
+    reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+  }
+
+  /** A harness may open a turn of its own to report the background work that ended; then that turn hands back. */
+  function later(id: string): void {
+    const state = stateOf(id);
+    clearTimeout(state.timer);
+    state.timer = setTimeout(() => {
+      state.timer = undefined;
+      const child = session(id);
+      if (child?.running) state.ended = true;
+      else if (child && !child.closed) attempt(id);
+    }, afterBackgroundMs).unref();
+  }
+
+  return {
+    attempt,
+    /** The host died in the middle of a turn. */
+    cut(id: string): void { cutOff(id, '主机中途退出，没做完。'); },
+    row(id: string, event: Record<string, unknown>): void {
+      const child = session(id);
+      if (!child) return;
+      const state = stateOf(id), { type, aborted } = event, { opener } = child;
+      if (type === 'agent_start' || (event.message as { role?: string } | undefined)?.role === 'assistant') state.error = undefined;
+      if (type === 'prompt_error') state.error = String(event.errorMessage);
+      if (type === 'message_end' && child.running && state.why.size) {
+        const tasks = unanswered(id);
+        if (opener?.startsWith('go-on:')) state.why.clear();
+        else if (tasks.length && worksOn(tasks, opener)) state.why.delete(tasks.at(-1)!.id);
+      }
+      if (type !== 'agent_settled' && type !== 'prompt_done') return;
+      const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
+      state.error = undefined;
+      if (failed && worksOn(unanswered(id), opener)) cutOff(id, failed);
+      if (state.ended) {
+        state.ended = false;
+        later(id);
+      } else attempt(id);
+    },
+    backgroundEnded(id: string): void {
+      const child = session(id);
+      if (!child || child.closed) return;
+      if (child.running) stateOf(id).ended = true;
+      else if (child.gone) {
+        cutOff(id, child.stopped ? stoppedWords : '出错停下了：它的进程退出了，后台任务没做完。');
+        queueMicrotask(() => attempt(id));
+      } else later(id);
+    },
+    /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
+    async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string }> {
+      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background || state.timer !== undefined;
+      const tasks = unanswered(id), asked = tasks.at(-1);
+      state.halting = true;
+      try {
+        if (stopped) {
+          await halt();
+          if (asked) state.why.set(asked.id, stoppedWords);
+        }
+        clearTimeout(state.timer);
+        state.timer = undefined;
+        if (asked) await reply(id, asked, result(tasks, child, state.why), true);
+        return { stopped, text: said(asked ? tasks : tasksOf(id).slice(-1), child).filter(Boolean).join('\n\n') };
+      } finally {
+        state.halting = false;
+        attempt(id);
+      }
+    },
+  };
+}

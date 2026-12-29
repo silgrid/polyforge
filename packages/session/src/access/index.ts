@@ -44,6 +44,7 @@ export {
   normalizeAction,
   canonicalActions,
   normalize,
+  strictest,
   sameActions,
   sameAccess,
   presetOf,

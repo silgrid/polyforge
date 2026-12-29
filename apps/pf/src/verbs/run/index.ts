@@ -8,7 +8,7 @@ import { callBoundMs, maxCallMs } from '../../kernel/stepctx.ts';
 import type { CommandInput, ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
-const textOf = (value: string) => value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
+export const textOf = (value: string) => value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value;
 function parse(args: string[], strings: string[] = [], flags: string[] = []) {
   const options: Record<string, { type: 'string' | 'boolean'; multiple?: boolean }> = {};
   for (const key of strings) options[key.slice(2)] = { type: 'string', multiple: ['--evidence', '--option'].includes(key) };

@@ -169,6 +169,17 @@
   text-align: start;
 }
 
+.session-running-started {
+  display: flex;
+}
+
+.session-view .session-running-started > button + button {
+  flex: none;
+  width: auto;
+  gap: 4px;
+  color: var(--muted);
+}
+
 .session-view .session-running button:not(:disabled):hover {
   background: var(--hover);
 }

@@ -221,6 +221,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
+  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个会话也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
@@ -271,12 +272,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
-                current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity' && option.id !== 'codex') : harnessOptions,
+                current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity') : harnessOptions,
                 busy: creating,
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
               onManageConnections={() => openSettings('models', { harness: row.harness === 'unknown' ? 'pi' : row.harness, section: 'auth' })}
+              onOpenSession={opened => openSession(opened, pane.id)}
               onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
@@ -475,9 +477,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </>} />}
     {archiving.subject && connection && <ConfirmActionDialog action={archiving} title="归档会话？" confirmLabel="归档" danger={false}
       onConfirm={({ row }) => setArchived(row, true)} body={<>
-        <p>归档「{archiving.subject.row.title}」会停掉{archiving.subject.stops.length
-          ? `：${archiving.subject.stops.join('、')}` : '它还在跑的东西，定时任务也会停'}。</p>
+        <p>归档「{archiving.subject.row.title}」{archiving.subject.stops.length ? `会停掉：${archiving.subject.stops.join('、')}。`
+          : archiving.subject.timers ? '会停掉它还在跑的东西，定时任务也会停。' : `，${archivesStarted}`}</p>
         {archiving.subject.timers && <p>取消归档后再发一句话，循环的定时任务会接着跑。</p>}
+        {archiving.subject.started > 0 && (archiving.subject.stops.length > 0 || archiving.subject.timers) && <p>{archivesStarted}</p>}
       </>} />}
     <ConfirmActionDialog action={closing} title="关掉这个会话？" confirmLabel="关掉" onConfirm={closeBlank}
       body={<p>还没发出或保存的内容会丢掉。</p>} />

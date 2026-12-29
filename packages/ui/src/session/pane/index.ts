@@ -9,5 +9,6 @@ export { forkUnknownText, type ForkAttempt, type GoTo, type ToolEnd } from '../s
 export { unsentSteering } from '../SessionRunningDetail.tsx';
 export { SessionPickPopover } from '../SessionPickPopover.tsx';
 export { SessionPopover, type SessionPopoverProps } from '../SessionPopover.tsx';
+export { startedSummary, startedWith } from '../StartedSessions.tsx';
 export { TicketWordsContext } from '../TicketInput.tsx';
 export type { TicketWords } from '../ticket-input.ts';

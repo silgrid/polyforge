@@ -8,7 +8,7 @@ import { claudeModelName, connectionName } from '../../../models/index.ts';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 
 const follow: SettingsChoice = { value: '', label: '跟随主机设置' };
-const harnesses = ['claude', 'pi'] as const;
+const harnesses = ['claude', 'pi', 'codex'] as const;
 const valueOf = ({ id, provider }: ModelRef) => JSON.stringify(provider ? { id, provider } : { id });
 const nameOf = (name: string, provider?: string, providerName?: string) =>
   provider ? `${name} · ${connectionName(provider, providerName)}` : name;

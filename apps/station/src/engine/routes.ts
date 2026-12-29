@@ -9,6 +9,7 @@ import { paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
 import { formalParty, stationLocalContext, stationSessionID } from '../local.ts';
 import { record, type Data } from '../http.ts';
+import { owner } from '../services.ts';
 import type { StationServices } from '../services.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
@@ -79,6 +80,23 @@ export const executionRoutes = [
     [socket.msgLocalDone, 'done'],
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
+  hostRoute(socket.agentOpen, async ({ services, body, req }) => {
+    const id = stationSessionID(services, req.headers);
+    if (id === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体。');
+    const text = String(body.text ?? ''), child = await services.sessions.startFrom(owner, id, { ...body, text });
+    const letter = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).send({ to: `session:${child.id}`, text });
+    if (letter.state === 'failed') {
+      const { reason } = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).status(letter.id);
+      throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
+    }
+    return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
+  }),
+  hostRoute(socket.agentStop, async ({ services, body, req }) => {
+    const id = stationSessionID(services, req.headers);
+    if (id === undefined) throw new PfError('AUTH-403', '只有会话里能停派出去的会话。');
+    const child = services.sessions.startedNamed(id, String(body.session));
+    return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
+  }),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {
     const { id, state } = services.drafts.write(stationSessionID(services, req.headers), body);
     return { id, state };
