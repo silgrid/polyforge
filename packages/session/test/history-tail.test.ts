@@ -134,7 +134,7 @@ test('a row cut short by a crash is left out of every read and dropped before th
 test('turns lists every user message and nothing else', async t => {
   const { store, id, file } = await fixture(t);
   assert.deepEqual(store.turns(id), []);
-  const long = '长'.repeat(400);
+  const long = '长'.repeat(900);
   const rows: Row[] = [say('u1', 'user', '第一问', { at: 1_700_000_000_000, requestId: 'req-1' }),
     say('a1', 'assistant', '答复里写着 "message":{"role":"user"'),
     call('t1', 'key-1'), call('t2', 'key-1', { output: '{"message":{"role":"user","content":[]}}' }),
@@ -146,7 +146,7 @@ test('turns lists every user message and nothing else', async t => {
   await writeFile(file, rows.map(line).join(''));
   await appendFile(file, '{"id":"torn","message":{"role":"user","content":[');
   assert.deepEqual(store.turns(id), [{ entryId: 'u1', text: '第一问', requestId: 'req-1' }, { entryId: 'u2', text: '插一句' }, { entryId: 'u3', text: '' },
-    { entryId: 'u4', text: '看图\n再说' }, { entryId: 'u5', text: '长'.repeat(300) }]);
+    { entryId: 'u4', text: '看图\n再说' }, { entryId: 'u5', text: '长'.repeat(800) }]);
 });
 
 test('a page reads back to a given row', async t => {

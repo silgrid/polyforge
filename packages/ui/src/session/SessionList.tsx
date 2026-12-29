@@ -43,7 +43,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       edit: user && editable ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
       fork: user && forkable ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
     const targetId = `${turnPrefix}-${key}`;
-    if (message.role === 'user' && (ticketInputs || readLetter(message.text)?.source === 'system')) return <TicketInputRow key={key} {...row} targetId={targetId} members={members} />;
+    if (message.role === 'user' && (ticketInputs || readLetter(message.text))) return <TicketInputRow key={key} {...row} ticket={ticketInputs} targetId={targetId} members={members} quietTime={quiet?.has(message)} />;
     return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;
   }, [catalogModels, editable, editing, fork, forkable, id, members, messageActions, quiet, ticketInputs, turnPrefix, turnTarget]);

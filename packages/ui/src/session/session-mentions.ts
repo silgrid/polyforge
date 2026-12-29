@@ -43,6 +43,15 @@ export const mentionText = (name: string) => `@${name.replace(/["\s]+/g, ' ').tr
 export const addMention = (mentions: readonly SessionMention[] = [], { address, profile, name, place }: SessionMention): SessionMention[] =>
   mentions.some(item => item.address === address) ? [...mentions] : [...mentions, { address, ...(profile && { profile }), name, place }];
 
+const mentionRow = '- .+（.+），地址 \\S+?：用 `pf (?:--profile \\S+ )?msg send --to \\S+ --text "要说的话"` 联系，回信会送到本会话。';
+/** A turn's text is cut to its first 800 characters, which can end inside the list. */
+export const mentionsCut = new RegExp(`(?:^|\\n\\n)${mentionMark}\\n${mentionRow}\\n[\\s\\S]*$`, 'u');
+export const mentionsAtEnd = new RegExp(`(?:^|\\n\\n)${mentionMark}\\n(${mentionRow}(?:\\n${mentionRow})*)$`, 'u');
+
+export const readMentions = (rows: string): SessionMention[] =>
+  [...rows.matchAll(/^- (.+)（(.+)），地址 (\S+?)：用 `pf (?:--profile (\S+) )?/gmu)]
+    .map(([, name, place, address, profile]) => ({ address: address!, ...(profile && { profile }), name: name!, place: place! }));
+
 export function mentionBlock(mentions: readonly SessionMention[]): string {
   if (!mentions.length) return '';
   return [mentionMark, ...mentions.map(({ name, place, address, profile }) =>

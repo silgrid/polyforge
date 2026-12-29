@@ -17,6 +17,7 @@ const paths = {
   locate: 'M6 12a6 6 0 1 0 12 0 6 6 0 1 0-12 0M12 2v4m0 12v4M2 12h4m12 0h4',
   warning: 'M12 3 2 20h20zm0 7v4m0 3v.01',
   prompt: 'M3 4h18v13H9l-6 4zm4 5h10m-10 4h7',
+  letter: 'M3 6h18v12H3zm0 1 9 6 9-6',
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',
   document: 'M6 3h8l4 4v14H6zm8 0v4h4M9 13h6m-6 4h4',
   tick: 'M4 12.5 9 17.5 20 6.5',

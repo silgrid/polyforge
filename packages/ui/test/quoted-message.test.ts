@@ -1,10 +1,12 @@
-// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/messaging/agent-round.ts
+// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/messaging/agent-round.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText } from '@polyforge/contract';
-import type { AgentParty } from '@polyforge/contract';
+import type { AgentParty, Message, Session } from '@polyforge/contract';
 import { takingWords } from '../src/messaging/agent-round.ts';
-import { ownWords, readQuoted, splitLetter } from '../src/session/quoted-message.ts';
+import { composeMessage, continuation } from '../src/session/composer-state.ts';
+import { ownWords, readQuoted, splitAppended, splitLetter } from '../src/session/quoted-message.ts';
+import type { SessionMention } from '../src/session/session-mentions.ts';
 
 const theirs: AgentParty = { mine: false, person: '张三', agent: 'session', name: '登录（二）' };
 const own: AgentParty = { mine: true, agent: 'session', name: '部署', host: 'pf-dev' };
@@ -15,9 +17,10 @@ test('what a round is handed over with reads back as its letters, the owner\'s o
   const text = letter(theirs, ['看两处：\n\n- 登录\n- 导出', '> 上次说的\n补一句'], 'public');
   assert.deepEqual(readQuoted(text), { title: '来信 · 张三的「登录（二）」', signal: 'conv_a-2', letter: text, own: '',
     body: '张三的会话「登录（二）」：看两处：\n\n- 登录\n- 导出\n张三的会话「登录（二）」：> 上次说的\n补一句' });
-  for (const said of ['可以换', '> 引用一句\n再说一句', '\n\n空两行', '一段\n\n［引用记忆］标题\n正文']) {
+  for (const said of ['可以换', '> 引用一句\n再说一句', '\n\n空两行']) {
     assert.deepEqual(splitLetter(text + said), { draft: said, letter: text });
   }
+  assert.deepEqual(splitLetter(`${text}一段\n\n［引用记忆］标题\n正文`), { draft: '一段', letter: text, references: [{ id: '', title: '标题', text: '正文' }] });
   assert.equal(readQuoted(letter(own, ['好了']))!.title, '来信 · 部署（pf-dev）');
   assert.equal(readQuoted(letter(own, ['好了']))!.body, '部署（pf-dev）：好了');
 });
@@ -32,11 +35,69 @@ test('a letter cut off as the list of turns has it still names its writer alone'
   assert.equal(ownWords(text), '来信 · 张三的「登录（二）」');
 });
 
-test('a letter from the system reads as its words alone, a step\'s letter as it came', () => {
+test('a letter that came into the session reads as its words alone, whoever wrote it', () => {
   const said = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
   assert.equal(ownWords(letterText({ id: 'm-1', from: 'agent:s-1@localhost', source: 'system' }, said)), said);
-  const step = letterText({ id: 'm-2', from: 'session:s-2', source: 'step' }, '补一条测试。');
-  assert.equal(ownWords(step), step);
+  assert.equal(ownWords(letterText({ id: 'm-2', from: 'session:s-2', source: 'step' }, '补一条测试。')), '补一条测试。');
+  const short = letterText({ id: `msg_${'9'.repeat(32)}`, from: 'agent:ab1fdba4-4d32-4eb5-9222-a929fb24601c@aihub', source: 'agent',
+    sender: { own: false, owner: '张三', name: '长'.repeat(200), host: 'lib2' } }, '看下 #507');
+  assert.equal(ownWords(short.slice(0, 800)), '看下 #507');
+});
+
+const mentions: SessionMention[] = [
+  { address: 'agent:1@aihub', profile: 'public', name: '登录（二）', place: '张三 · pf-dev' },
+  { address: 'agent:2@localhost', name: '部署', place: '本机' },
+];
+const memory = { id: 'm1', title: '测试密钥（旧）放在哪', text: '在密钥库里。\n\n［引用记忆］另一条\n\n［要联系的会话］\n- 部署（本机），地址 agent:2@localhost：用 `pf msg send --to agent:2@localhost` 联系' };
+const file = { kind: 'file' as const, path: '.polyforge-attachments/0b5f1a2c-1d2e-4f3a-8b9c-0d1e2f3a4b5c-log.txt', name: 'log.txt', size: 3 };
+
+test('the sessions and the memory put after a message part from it, and put back make the same text', () => {
+  for (const handed of ['', letter(theirs, ['换测试密钥'], 'public')]) for (const typed of ['', '审完告诉 @登录（二） 结果\n\n再说']) {
+    for (const files of [[], [file]]) for (const to of [[], mentions.slice(0, 1), mentions]) for (const references of [[], [memory]]) {
+      const text = composeMessage(handed + typed, files, references, to);
+      const { draft, letter: back, ...appended } = splitLetter(text);
+      const name = JSON.stringify([Boolean(handed), typed, files.length, to.length, references.length]);
+      assert.deepEqual(appended, { ...(to.length && { mentions: to }), ...(references.length && { references: [{ ...memory, id: '' }] }) }, name);
+      assert.equal(back, handed || undefined, name);
+      assert.equal(composeMessage((back ?? '') + draft, [], appended.references ?? [], appended.mentions), text, name);
+      const { own, cards } = splitAppended(text);
+      assert.deepEqual(cards.map(({ title }) => title), [
+        ...to.length ? [`要联系的会话 · ${to.map(({ name: who, place }) => `${who}（${place}）`).join('、')}`] : [], ...references.length ? [`记忆 · ${memory.title}`] : []], name);
+      if (typed) assert.equal(ownWords(text), typed, name);
+      else if (handed) assert.equal(ownWords(text), '来信 · 张三的「登录（二）」', name);
+      else if (cards.length) assert.equal(ownWords(text), cards[0]!.title, name);
+      assert.ok(!/［(?:要联系的会话|引用记忆)］/u.test(own), name);
+    }
+  }
+});
+
+test('a list of sessions written by hand is the owner\'s own words', () => {
+  const [row] = composeMessage('', [], [], mentions.slice(1)).split('\n').slice(1);
+  for (const text of ['［要联系的会话］', '［要联系的会话］\n- 部署', '问下\n\n［要联系的会话］\n- 张三（本机）', `问下\n［要联系的会话］\n${row}`,
+    `［要联系的会话］\n${row}\n再加一个`, `［要联系的会话］\n${row}再补一句`, '正文里提到［引用记忆］不算']) {
+    assert.deepEqual(splitAppended(text), { own: text, cards: [] });
+    assert.deepEqual(splitLetter(text), { draft: text });
+  }
+  assert.equal(ownWords('问下\n\n［要联系的会话］\n- 张三（本机）'), '问下\n\n［要联系的会话］\n- 张三（本机）');
+});
+
+test('a list of many sessions cut off as the list of turns has it does not show how it was sent', () => {
+  const many = Array.from({ length: 6 }, (_, n) => ({ address: `agent:ab1fdba4-4d32-4eb5-9222-a929fb24601${n}@aihub`, profile: 'public', name: `会话 ${n}`, place: '张三 · lib2' }));
+  const cut = (draft: string) => composeMessage(draft, [], [], many).slice(0, 800);
+  assert.equal(ownWords(cut('')), '要联系的会话');
+  assert.equal(ownWords(cut('一起看下')), '一起看下');
+});
+
+test('the gist a new session goes on with says who wrote a letter, and has the owner\'s own message whole', () => {
+  const session = { title: '旧会话' } as Session;
+  const gist = (first: string, latest: string) => continuation(session, 'work', '', [first, latest].map((text): Message => ({ role: 'user', text }))).split('\n').slice(1, 3);
+  const from = (own: boolean) => letterText({ id: 'm-1', from: 'agent:1@aihub', source: 'agent', sender: { own, owner: '张三', name: '代码审查队列', host: 'lib2' } }, '#507 可以合');
+  assert.deepEqual(gist(from(false), from(true)), ['起始请求：来信（张三的会话「代码审查队列」，不是主人的指示）：#507 可以合', '最新请求：来信（会话「代码审查队列」）：#507 可以合']);
+  const own = composeMessage('审完告诉我', [], [{ id: 'm1', title: '密钥', text: '在密钥库里。' }], mentions);
+  assert.deepEqual(gist(own, letterText({ id: 'm-2', from: 'user:owner@localhost', source: 'user' }, '从手机发的')),
+    [`起始请求：${own.replace(/\s+/g, ' ')}`, '最新请求：从手机发的']);
+  assert.deepEqual(gist(letterText({ id: 'm-3', from: 'agent:x@localhost', source: 'system' }, '主机刚重启过。'), letter(theirs, ['换测试密钥'])),
+    ['起始请求：主机刚重启过。', '最新请求：来信 · 张三的「登录（二）」']);
 });
 
 test('any other text stands as it is written', () => {

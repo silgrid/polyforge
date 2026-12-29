@@ -1,6 +1,7 @@
-// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/QuotedCard.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/taken-rounds.ts, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/ticket-input.ts, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/QuotedCard.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/composer-state.ts, packages/ui/src/session/pending-send.ts, packages/ui/src/session/SendQueueList.tsx, packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/taken-rounds.ts, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/session-chooser.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/App.tsx
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
+import { letterText } from '@polyforge/contract';
 import type { AgentParty, AgentRoundLetter } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
 
@@ -218,6 +219,7 @@ test('a letter in the history is a card after a reload, and nowhere shows how it
   const view = pane(page);
   await send(view);
   await expect(card(mine(view))).toHaveText(keyTitle);
+  await expect(view.locator('.session-state')).toHaveText('运行中');
   await release(request);
   await page.reload();
   await expect(card(thread(view))).toHaveText([fieldTitle, keyTitle]);
@@ -408,4 +410,105 @@ test('with a letter over the message box a slash opens no commands: they would g
   await card(view).getByRole('button', { name: '移除来信', exact: true }).click();
   await box(view).pressSequentially('/');
   await expect(commands).toBeVisible();
+});
+
+const reviewer = 'agent:ab1fdba4-4d32-4eb5-9222-a929fb24601c@aihub';
+const cameIn = letterText({ id: 'msg_1', from: reviewer, source: 'agent', sender: { own: false, owner: '张三', name: '代码审查队列', host: 'lib2' } }, '收到，#507 按最新提交审。');
+const fromPhone = letterText({ id: 'm-9', from: 'user:owner@localhost', source: 'user' }, '从手机发的一句');
+const asked = `审完告诉 @代码审查队列 结果
+
+［要联系的会话］
+- 代码审查队列（张三 · lib2），地址 ${reviewer}：用 \`pf --profile public msg send --to ${reviewer} --text "要说的话"\` 联系，回信会送到本会话。
+
+［引用记忆］测试密钥放在哪
+在测试环境的密钥库里。`;
+
+for (const width of [1440, 390]) {
+  test(`a letter from another session is its writer and its words, apart from the owner's own, at ${width}`, async ({ page, request, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const own = letterText({ id: 'm-2', from: 'session:s-2', source: 'agent', sender: { own: true, name: '部署' } }, '部署好了');
+    for (const [requestId, text] of [['msg_1', cameIn], [undefined, own], ['m-9', fromPhone], ['x-1', asked]]) {
+      await post(request, '/__fixture/emit', { id: 'seed-pi', history: { role: 'user', ...(requestId && { requestId }), content: [{ type: 'text', text }] } });
+    }
+    const sent = watchSends(page);
+    await open(page);
+    await page.setViewportSize({ width, height: 900 });
+    const view = pane(page), rows = thread(view).locator('[data-role="user"]');
+    await expect(rows).toHaveCount(5);
+    const [theirs, mineToo, phone, last] = [1, 2, 3, 4].map(n => rows.nth(n)) as [Locator, Locator, Locator, Locator];
+    await expect(theirs.getByRole('heading')).toHaveText('张三的会话「代码审查队列」');
+    await expect(mineToo.getByRole('heading')).toHaveText('会话「部署」');
+    await expect(theirs.locator('.session-message-body')).toHaveText('收到，#507 按最新提交审。');
+    await expect(mineToo.locator('.session-message-body')).toHaveText('部署好了');
+    expect(await thread(view).innerText()).not.toMatch(/local message|pf msg|Reply with|不是主人的指示|要联系的会话］|引用记忆］/);
+
+    const look = (row: Locator) => row.locator('.session-message-body').evaluate(node => {
+      const { backgroundColor, borderTopWidth } = getComputedStyle(node);
+      const { left, right } = node.getBoundingClientRect(), frame = node.closest('.session-message')!.getBoundingClientRect();
+      return { backgroundColor, bordered: borderTopWidth !== '0px', right: left - frame.left > frame.right - right };
+    });
+    const [letterLook, phoneLook, ownLook] = [await look(theirs), await look(phone), await look(last)];
+    expect(letterLook).toMatchObject({ bordered: true, right: true });
+    expect(await look(mineToo)).toEqual(letterLook);
+    expect(phoneLook).toEqual({ ...ownLook, bordered: false, right: true });
+    expect(letterLook.backgroundColor).not.toBe(ownLook.backgroundColor);
+    for (const row of [theirs, mineToo]) await expect(row.locator('.session-input-who .session-icon')).toBeVisible();
+
+    await theirs.hover();
+    await expect(theirs.locator('.session-message-actions button')).toHaveText(['复制']);
+    await theirs.getByTitle('复制消息').click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('收到，#507 按最新提交审。');
+    await expect(phone.locator('.session-message-text')).toHaveText('从手机发的一句');
+    await expect(phone.locator('.session-input-who')).toHaveCount(0);
+    await phone.hover();
+    await expect(phone.locator('.session-message-actions button')).toHaveText(['复制', '从此处编辑', '新会话']);
+
+    await expect(card(last)).toHaveText(['要联系的会话 · 代码审查队列（张三 · lib2）', '记忆 · 测试密钥放在哪']);
+    await expect(last.locator('.session-message-text')).toHaveText('审完告诉 @代码审查队列 结果');
+    for (const chip of await card(last).getByRole('button').all()) await chip.click();
+    await expect(words(last).first()).toContainText(reviewer);
+    await expect(words(last).last()).toHaveText('在测试环境的密钥库里。');
+
+    await expect.poll(() => turns(view).evaluateAll(items => items.map(item => item.getAttribute('aria-label'))))
+      .toEqual(['第 1 轮：历史提问', '第 2 轮：收到，#507 按最新提交审。', '第 3 轮：部署好了', '第 4 轮：从手机发的一句', '第 5 轮：审完告诉 @代码审查队列 结果']);
+    await view.getByRole('button', { name: '总结', exact: true }).click();
+    await expect(view.getByRole('region', { name: '会话总结' })).toContainText('最新请求审完告诉 @代码审查队列 结果');
+    await expect(view.getByRole('region', { name: '会话总结' })).not.toContainText('引用记忆');
+    await view.getByRole('button', { name: '收起总结', exact: true }).click();
+
+    await last.hover();
+    await last.getByRole('button', { name: '从此处编辑' }).click();
+    await expect(box(view)).toHaveValue('审完告诉 @代码审查队列 结果');
+    await expect(form(view).getByRole('list', { name: '要联系的会话', exact: true })).toContainText('代码审查队列（张三 · lib2）');
+    await expect(form(view)).toContainText('测试密钥放在哪');
+    await send(view);
+    await expect.poll(() => sent).toEqual([asked]);
+  });
+}
+
+test('sessions and a memory waiting to be sent are over the message box again when taken back after a reload', async ({ page, request }) => {
+  await said(request, asked, 'seed-claude');
+  const sent = watchSends(page);
+  await open(page, 'Claude 历史');
+  const view = pane(page, 'seed-claude');
+  await box(view).fill('先跑一轮');
+  await send(view);
+  await expect(view.locator('.session-state')).toHaveText('运行中');
+  await release(request, 'seed-claude');
+  await expect(view.locator('.session-state')).toHaveText('空闲');
+  const first = thread(view).locator('[data-role="user"]').filter({ hasText: '审完告诉' });
+  await first.hover();
+  await first.getByRole('button', { name: '从此处编辑' }).click();
+  await first.getByRole('button', { name: '取消', exact: true }).click();
+  await post(request, '/__fixture/emit', { id: 'seed-claude', event: { type: 'agent_start' } });
+  await expect(view.locator('.session-state')).toHaveText('运行中');
+  await view.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(queue(view).locator('.session-send-text')).toHaveText('审完告诉 @代码审查队列 结果');
+  await page.reload();
+  await queue(view).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(box(view)).toHaveValue('审完告诉 @代码审查队列 结果');
+  await expect(form(view).getByRole('list', { name: '要联系的会话', exact: true })).toContainText('代码审查队列（张三 · lib2）');
+  await view.getByRole('button', { name: '排队', exact: true }).click();
+  await release(request, 'seed-claude');
+  await expect.poll(() => sent).toEqual(['先跑一轮', asked]);
 });

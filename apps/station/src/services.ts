@@ -4,7 +4,7 @@ import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, typ
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createPostOffice } from '@polyforge/messaging/host';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
-import { readLetter, type HarnessUse } from '@polyforge/contract';
+import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
@@ -40,7 +40,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return 'active';
   };
   function calledBy({ title, firstMessage }: Session): { name?: string; auto?: string } {
-    const words = (readLetter(firstMessage ?? '')?.text ?? firstMessage ?? '').replace(/\s+/gu, ' ').trim();
+    const words = (firstMessage ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
   function sessionNamed(id: string): { name?: string; gone?: true } | undefined {

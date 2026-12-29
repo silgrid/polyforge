@@ -513,6 +513,10 @@ folded. 「只看没完的」 leaves out 已归档. A round opens with all its l
 the session. What waits in 待处理 counts as unread, as do the system reminders
 at the top (tickets that have not started, letters that did not arrive).
 
+In the session itself such a letter stands on the right in a bordered bubble
+with an envelope: who wrote it, and its words alone. A session you have not
+named that a letter opened takes its name from the letter's words.
+
 Without an AIHub the tab still shows this host's own rounds. A paired phone
 shows the rounds over AIHub only. Letters between a ticket's steps are on the
 ticket, not here.

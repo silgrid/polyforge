@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, firstWords, isCandidateHarness, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, firstWords, isCandidateHarness, namedBy, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -165,7 +165,7 @@ const userMark = Buffer.from('"message":{"role":"user"');
 const noticeMark = Buffer.from('"message":{"role":"notice"');
 const roundOpener = (row: Entry) => 'message' in row && (row.message.role === 'user' ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
-const turnTextLimit = 300;
+const turnTextLimit = 800;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
 function toolKeyOf(line: Buffer): string | undefined {
   const at = line.indexOf(toolKeyMark);
@@ -241,7 +241,12 @@ export class SessionStore {
       if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
       if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
       if (value.pinnedAt !== undefined && !(Number.isSafeInteger(value.pinnedAt) && (value.pinnedAt as number) > 0)) delete value.pinnedAt;
-      this.sessions.set(entry.name, value as Session);
+      const session = value as Session;
+      // Older hosts stored the letter as it was sent for a name; delete once no such session is left.
+      if (session.firstMessage?.startsWith('[local message id=')) {
+        session.firstMessage = namedBy(this.turns(session.id).find(({ text }) => text)?.text ?? session.firstMessage);
+      }
+      this.sessions.set(session.id, session);
     }
     for (const [kind, { found, failed }] of leftovers) {
       if (found) process.stdout.write(`Removed ${found - failed} of ${found} leftover session ${kind} directories.\n`);

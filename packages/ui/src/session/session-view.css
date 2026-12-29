@@ -2478,7 +2478,12 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.session-input-who > time {
+.session-input-who > .session-icon {
+  width: 14px;
+  height: 14px;
+  margin-inline-end: -3px;
+}
+.session-input-who > :is(time, .session-icon) {
   flex: none;
 }
 .session-message[data-from] .session-message-body {
@@ -2487,7 +2492,8 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
   background: var(--sub);
 }
 .session-message[data-from='other'] .session-message-body {
-  background: var(--blue-bg);
+  border: var(--hair) solid var(--line-box);
+  background: var(--surface);
 }
 .session-message[data-from='you']:not([data-editing]) .session-message-body {
   background: color-mix(in srgb, var(--blue) 16%, var(--surface));
