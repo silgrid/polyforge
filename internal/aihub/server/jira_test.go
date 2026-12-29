@@ -275,7 +275,7 @@ func TestJiraLinkIsUsedOnce(t *testing.T) {
 	}
 	refused("the state of a refusal", state, over)
 	state = e.state(t, zhang)
-	if page := e.callback(t, state, "wrong"); !strings.Contains(page, "refresh_token is invalid") {
+	if page := e.callback(t, state, "wrong"); !strings.Contains(page, "Unknown or invalid refresh token") {
 		t.Fatalf("a wrong code: %s", page)
 	}
 	if page := e.callback(t, e.state(t, zhang), e.fake.Person("李四")); !strings.Contains(page, "没有能用的 Jira 站点") {
@@ -386,16 +386,22 @@ func TestJiraRefreshesOnlyAnExpiredToken(t *testing.T) {
 	if got := e.did(); got != "token" {
 		t.Fatalf("an expired token: %q, want one refresh", got)
 	}
-	for _, status := range []int{403, 401} {
-		e.wait(2 * time.Hour)
-		e.fake.Fault(func(jiratest.Call) *jiratest.Answer { return &jiratest.Answer{Status: status, Body: "{}"} })
-		if _, err := e.srv.jiraLogin(context.Background(), zhang); err == nil || !e.status(t, key).Broken {
-			t.Fatalf("a refresh refused with %d: %v, want a broken login", status, err)
+	e.wait(2 * time.Hour)
+	for body, status := range map[string]int{`{"error":"access_denied","error_description":"Unauthorized"}`: 401, `{"message":"Forbidden"}`: 403, `{"error":"invalid_grant"}`: 400} {
+		e.fake.Fault(func(jiratest.Call) *jiratest.Answer { return &jiratest.Answer{Status: status, Body: body} })
+		if _, err := e.srv.jiraLogin(context.Background(), zhang); err == nil || e.status(t, key).Broken {
+			t.Fatalf("a refresh answered %d %s: %v, want a failure that keeps the login", status, body, err)
 		}
-		e.fake.Heal()
-		e.link(t, key, "张三")
-		if e.status(t, key).Broken {
-			t.Fatal("still broken after connecting again")
-		}
+	}
+	e.fake.Heal()
+	login()
+	e.fake.Revoke("张三")
+	e.wait(2 * time.Hour)
+	if _, err := e.srv.jiraLogin(context.Background(), zhang); err == nil || !e.status(t, key).Broken {
+		t.Fatalf("a revoked login: %v, want it broken", err)
+	}
+	e.link(t, key, "张三")
+	if e.status(t, key).Broken {
+		t.Fatal("still broken after connecting again")
 	}
 }

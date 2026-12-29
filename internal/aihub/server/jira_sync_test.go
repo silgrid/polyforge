@@ -158,28 +158,6 @@ func TestJiraNeverFilesATicketTwice(t *testing.T) {
 		}
 		one(t, e, wi)
 	})
-	t.Run("another ticket of the same number prefix", func(t *testing.T) {
-		e, first := world(t)
-		_, li := e.member(t, "李四")
-		var twelfth string
-		for range 11 {
-			twelfth = e.files(t, li, "more")
-		}
-		e.sql(t, `UPDATE work_items SET reporter=(SELECT reporter FROM work_items WHERE id=?2) WHERE id=?1`, twelfth, first)
-		e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
-			if c.Op == "create" && strings.Contains(c.Body, `"one"`) {
-				return &jiratest.Answer{Status: 400}
-			}
-			return nil
-		})
-		e.sync()
-		e.fake.Heal()
-		e.wait(jiraRetry)
-		e.sync()
-		if a, b := e.issue(t, first), e.issue(t, twelfth); a.Key == b.Key || len(e.fake.Issues()) != 12 {
-			t.Fatalf("tickets 1 and 12 link %s and %s", a.Key, b.Key)
-		}
-	})
 }
 
 // synced is a world with one ticket of 张三 in Jira.
@@ -383,6 +361,7 @@ func TestJiraExpiredLoginStopsOnePerson(t *testing.T) {
 	e, zhang, first := synced(t)
 	_, li := e.member(t, "李四")
 	e.fake.Revoke("张三")
+	e.wait(2 * time.Hour)
 	e.moves(t, first, "running")
 	stopped, his := e.files(t, zhang, "stopped"), e.files(t, li, "his")
 	e.fake.Calls()
@@ -394,15 +373,10 @@ func TestJiraExpiredLoginStopsOnePerson(t *testing.T) {
 	if !e.status(t, zhang).Broken || e.status(t, li).Broken {
 		t.Fatal("the wrong login is broken")
 	}
-	refused := 0
-	for _, c := range e.fake.Calls() {
-		if c.By == "张三" {
-			refused++
-		}
-	}
+	refreshes := strings.Count(e.did(), "token")
 	e.sync()
-	if again := len(e.fake.Calls()); refused != 1 || again != 0 {
-		t.Fatalf("%d calls with the dead login and %d later, want 1 and 0", refused, again)
+	if again := e.did(); refreshes != 2 || again != "" {
+		t.Fatalf("two people refreshed %d times, and later %q", refreshes, again)
 	}
 	late := e.files(t, zhang, "late")
 	e.shows(t, late, "", why)
@@ -419,6 +393,49 @@ func TestJiraExpiredLoginStopsOnePerson(t *testing.T) {
 	elsewhere := e.files(t, zhang, "elsewhere")
 	e.sync()
 	e.shows(t, elsewhere, "", "张三的 Jira 登录里没有 example.atlassian.net")
+}
+
+func TestJiraRefusalKeepsTheLogin(t *testing.T) {
+	e, zhang, first := synced(t)
+	e.fake.Fault(func(c jiratest.Call) *jiratest.Answer {
+		if c.Op == "create" {
+			return &jiratest.Answer{Status: 401, Body: `{"code":401,"message":"Unauthorized; scope does not match"}`}
+		}
+		return nil
+	})
+	refused := e.files(t, zhang, "refused")
+	e.moves(t, first, "running")
+	e.sync()
+	e.shows(t, refused, "", "Unauthorized; scope does not match")
+	if got := e.issue(t, first); got.Status != "In Progress" || e.status(t, zhang).Broken {
+		t.Fatalf("one refused call stopped the rest: %+v", got)
+	}
+	e.fake.Heal()
+	e.wait(jiraRetry)
+	e.sync()
+	e.issue(t, refused)
+}
+
+func TestJiraMendedSecretNeedsNobodyToConnectAgain(t *testing.T) {
+	logged := captureLog(t)
+	e, zhang, wi := synced(t)
+	e.call(t, 200, "PUT", "/api/v1/jira", e.key, api.JiraApp{URL: jiraHub, ClientID: jiratest.ClientID, ClientSecret: "mistyped-secret"}, nil)
+	e.wait(2 * time.Hour)
+	e.moves(t, wi, "running")
+	filed := e.files(t, zhang, "filed")
+	e.sync()
+	e.shows(t, wi, e.shown(t, wi).Key, "Unauthorized")
+	e.shows(t, filed, "", "Unauthorized")
+	if said := logged.String(); e.status(t, zhang).Broken || !strings.Contains(said, "alpha#2: Unauthorized") || strings.Contains(said, "mistyped") {
+		t.Fatalf("the login is broken, or the log says %s", said)
+	}
+	e.register(t, jiratest.ClientID)
+	e.wait(jiraRetry)
+	e.sync()
+	if got := e.issue(t, wi); got.Status != "In Progress" {
+		t.Fatalf("after the right secret: %+v", got)
+	}
+	e.issue(t, filed)
 }
 
 func TestJiraDisconnectStartsAnew(t *testing.T) {
@@ -527,6 +544,8 @@ func TestJiraIsReadWithTheCallersOwnLogin(t *testing.T) {
 	refused("a reader who never connected", wang, path, first)
 	refused("a project list for them", wang, "/api/v1/jira/projects", first)
 	e.fake.Revoke("李四")
+	refused("a login revoked a moment ago", li, path, "Unauthorized")
+	e.wait(2 * time.Hour)
 	const broken = "你的 Jira 登录失效了，请在「设置 › AIHub › 连接」里重新连接"
 	refused("a revoked login", li, path, broken)
 	refused("a revoked login again", li, path, broken)

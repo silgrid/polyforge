@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/aihub/jira"
@@ -82,26 +83,18 @@ func (s *Server) hJiraProjects(w http.ResponseWriter, r *http.Request, idn *iden
 func (s *Server) hJiraOptions(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var out api.JiraOptions
 	project := r.PathValue("id")
-	if err := s.asJira(r.Context(), idn.UserID, "你", r.PathValue("cloud"), "", func(c *jira.Client) error {
+	if err := s.asJira(r.Context(), idn.UserID, "你", r.PathValue("cloud"), "这个站点", func(c *jira.Client) error {
 		types, err := c.Types(r.Context(), project)
 		if err != nil {
 			return err
 		}
 		done, err := c.DoneStatuses(r.Context(), project)
-		out = api.JiraOptions{Types: jiraOptions(types), Done: jiraOptions(done)}
+		out = api.JiraOptions{Types: types, Done: done}
 		return err
 	}); err != nil {
 		return jiraRefusal(err)
 	}
 	return reply(w, http.StatusOK, out)
-}
-
-func jiraOptions(list []jira.Option) []api.JiraOption {
-	out := []api.JiraOption{}
-	for _, o := range list {
-		out = append(out, api.JiraOption(o))
-	}
-	return out
 }
 
 // hReadWIJira reads the issue with the caller's own login, and only reads.
@@ -121,7 +114,8 @@ func (s *Server) hReadWIJira(w http.ResponseWriter, r *http.Request, idn *identi
 		return jiraRefusal(jiraSays("这张票没有对应的 Jira 任务"))
 	}
 	out := api.JiraContent{Key: ref.Key, URL: ref.URL}
-	if err := s.asJira(r.Context(), idn.UserID, "你", ref.CloudID, ref.URL, func(c *jira.Client) error {
+	site, _, _ := strings.Cut(ref.URL, "/browse/")
+	if err := s.asJira(r.Context(), idn.UserID, "你", ref.CloudID, site, func(c *jira.Client) error {
 		return readJira(r.Context(), c, ref.IssueID, &out)
 	}); err != nil {
 		return jiraRefusal(err)

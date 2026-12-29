@@ -622,8 +622,12 @@ Before connecting, know that:
   The file is in no snapshot and no deploy backup. After a restore by hand, an admin fills in
   the app again and everybody connects again. An upgrade that fails and goes back by itself
   leaves the file alone.
-- A login not used for 90 days expires. Settings and the person's tickets then say so. Connect again, and
-  what was missed is written.
+- A login not used for 90 days expires, and one whose access was taken away at Atlassian ends within
+  an hour. Settings and the person's tickets then say so. Connect again, and what was missed is written.
+- When Jira refuses a single call, for example because a right is missing, only that ticket waits: it shows
+  Jira's words and the AIHub tries again in 10 minutes. A mistyped Client Secret shows on tickets
+  as `Unauthorized`: fill in the right one with **更换**. Nobody has to connect again.
+- To add a Jira site to your login, connect again and pick it: **断开**, then **连接我的 Jira**.
 - **断开** starts over: tickets filed until you connect again are not written later. An admin's
   **断开** does that for everybody. An admin who changes the Client ID makes everybody connect again; what was missed is written.
 - A company workflow that asks for a field, such as a resolution, when an issue is closed refuses the last

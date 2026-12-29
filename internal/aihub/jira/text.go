@@ -5,7 +5,8 @@ import "strings"
 // Body is an issue's description: Text line by line, then Label as a link to URL.
 type Body struct{ Text, Label, URL string }
 
-func (b Body) doc() map[string]any {
+// Doc is the body in Atlassian's document format.
+func (b Body) Doc() map[string]any {
 	var lines []any
 	if b.Text != "" {
 		for line := range strings.SplitSeq(b.Text, "\n") {
@@ -27,27 +28,4 @@ func paragraph(text string, marks ...any) map[string]any {
 		content = append(content, node)
 	}
 	return map[string]any{"type": "paragraph", "content": content}
-}
-
-type node struct {
-	Marks []struct {
-		Attrs struct {
-			Href string `json:"href"`
-		} `json:"attrs"`
-	} `json:"marks"`
-	Content []node `json:"content"`
-}
-
-func (n node) linksTo(url string) bool {
-	for _, m := range n.Marks {
-		if m.Attrs.Href == url {
-			return true
-		}
-	}
-	for _, c := range n.Content {
-		if c.linksTo(url) {
-			return true
-		}
-	}
-	return false
 }

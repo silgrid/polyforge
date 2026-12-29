@@ -2,10 +2,14 @@ package jira
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
+
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // The keys of the three categories every Jira status belongs to.
@@ -57,51 +61,46 @@ func (c *Client) Projects(ctx context.Context) ([]Project, error) {
 	}
 }
 
-type Option struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
 // Types is the project's issue types without subtasks.
-func (c *Client) Types(ctx context.Context, project string) ([]Option, error) {
+func (c *Client) Types(ctx context.Context, project string) ([]api.JiraOption, error) {
 	var out struct {
 		Types []struct {
-			Option
+			api.JiraOption
 			Subtask bool `json:"subtask"`
 		} `json:"issueTypes"`
 	}
 	if err := c.call(ctx, http.MethodGet, "/3/issue/createmeta/"+url.PathEscape(project)+"/issuetypes", nil, &out); err != nil {
 		return nil, err
 	}
-	types := []Option{}
+	types := []api.JiraOption{}
 	for _, t := range out.Types {
 		if !t.Subtask {
-			types = append(types, t.Option)
+			types = append(types, t.JiraOption)
 		}
 	}
 	return types, nil
 }
 
 type status struct {
-	Option
+	api.JiraOption
 	Category struct {
 		Key string `json:"key"`
 	} `json:"statusCategory"`
 }
 
 // DoneStatuses is the project's statuses that count as done, each once.
-func (c *Client) DoneStatuses(ctx context.Context, project string) ([]Option, error) {
+func (c *Client) DoneStatuses(ctx context.Context, project string) ([]api.JiraOption, error) {
 	var byType []struct {
 		Statuses []status `json:"statuses"`
 	}
 	if err := c.call(ctx, http.MethodGet, "/3/project/"+url.PathEscape(project)+"/statuses", nil, &byType); err != nil {
 		return nil, err
 	}
-	done := []Option{}
+	done := []api.JiraOption{}
 	for _, t := range byType {
 		for _, s := range t.Statuses {
-			if s.Category.Key == Done && !slices.Contains(done, s.Option) {
-				done = append(done, s.Option)
+			if s.Category.Key == Done && !slices.Contains(done, s.JiraOption) {
+				done = append(done, s.JiraOption)
 			}
 		}
 	}
@@ -121,18 +120,20 @@ type Issue struct {
 func (c *Client) Create(ctx context.Context, d Draft) (out Issue, err error) {
 	id := func(v string) map[string]string { return map[string]string{"id": v} }
 	err = c.call(ctx, http.MethodPost, "/3/issue", map[string]any{"fields": map[string]any{
-		"project": id(d.Project), "issuetype": id(d.Type), "summary": d.Title, "description": d.Body.doc()}}, &out)
+		"project": id(d.Project), "issuetype": id(d.Type), "summary": d.Title, "description": d.Body.Doc()}}, &out)
 	return out, err
 }
 
 type Found struct {
 	Issue
 	Fields struct {
-		Description node `json:"description"`
+		Description json.RawMessage `json:"description"`
 	} `json:"fields"`
 }
 
-func (f Found) LinksTo(url string) bool { return f.Fields.Description.linksTo(url) }
+func (f Found) LinksTo(url string) bool {
+	return strings.Contains(string(f.Fields.Description), `"`+url+`"`)
+}
 
 // Mine is the 50 issues the person created last in the project.
 func (c *Client) Mine(ctx context.Context, project string) ([]Found, error) {
@@ -144,20 +145,8 @@ func (c *Client) Mine(ctx context.Context, project string) ([]Found, error) {
 	return out.Issues, err
 }
 
-// Change is what an edit writes; nil leaves a field alone.
-type Change struct {
-	Title *string
-	Body  *Body
-}
-
-func (c *Client) Edit(ctx context.Context, issue string, ch Change) error {
-	fields := map[string]any{}
-	if ch.Title != nil {
-		fields["summary"] = *ch.Title
-	}
-	if ch.Body != nil {
-		fields["description"] = ch.Body.doc()
-	}
+// Edit writes the named fields and leaves the others alone.
+func (c *Client) Edit(ctx context.Context, issue string, fields map[string]any) error {
 	return c.call(ctx, http.MethodPut, "/3/issue/"+url.PathEscape(issue), map[string]any{"fields": fields}, nil)
 }
 
@@ -210,12 +199,12 @@ func (c *Client) Move(ctx context.Context, issue, transition string) error {
 // Content is an issue as version 2 of the API answers it, where every text is plain. Its zero person or priority is none.
 type Content struct {
 	Fields struct {
-		Title    string `json:"summary"`
-		Body     string `json:"description"`
-		Status   Option `json:"status"`
-		Assignee person `json:"assignee"`
-		Priority Option `json:"priority"`
-		Updated  string `json:"updated"`
+		Title    string         `json:"summary"`
+		Body     string         `json:"description"`
+		Status   api.JiraOption `json:"status"`
+		Assignee person         `json:"assignee"`
+		Priority api.JiraOption `json:"priority"`
+		Updated  string         `json:"updated"`
 	} `json:"fields"`
 }
 

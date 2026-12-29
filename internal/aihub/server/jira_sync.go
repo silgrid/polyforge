@@ -22,16 +22,7 @@ const (
 
 // RunJira writes what changed to Jira, until ctx ends.
 func (s *Server) RunJira(ctx context.Context) {
-	tick := time.NewTicker(jiraEvery)
-	defer tick.Stop()
-	for {
-		s.syncJira(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
+	repeat(ctx, jiraEvery, s.syncJira)
 }
 
 // syncJira is one round. A work item that fails waits by itself; one whose reporter has to connect again waits for that.
@@ -90,15 +81,15 @@ func (s *Server) writeJira(ctx context.Context, base string, t *core.JiraTicket)
 				return err
 			}
 		}
-		var change jira.Change
+		changed := map[string]any{}
 		if t.Issue.Title != title {
-			change.Title = &title
+			changed["summary"] = title
 		}
 		if t.Issue.Body != jiraText(body) {
-			change.Body = &body
+			changed["description"] = body.Doc()
 		}
-		if change != (jira.Change{}) {
-			if err := c.Edit(ctx, t.Issue.ID, change); err != nil {
+		if len(changed) > 0 {
+			if err := c.Edit(ctx, t.Issue.ID, changed); err != nil {
 				return err
 			}
 			t.Issue.Title, t.Issue.Body = title, jiraText(body)

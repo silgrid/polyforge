@@ -9,7 +9,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,11 +41,6 @@ type jiraLogin struct {
 	Sites   []jira.Site `json:"sites"`
 }
 
-type jiraState struct {
-	user  string
-	until time.Time
-}
-
 type jiraLink struct {
 	authURL, apiURL string
 	now             func() time.Time
@@ -56,7 +50,7 @@ type jiraLink struct {
 	mu     sync.Mutex
 	loaded bool
 	file   *jiraFile
-	states map[string]jiraState
+	states map[string]oneTime
 }
 
 // jiraSays is an error in the reader's own words.
@@ -83,7 +77,7 @@ func jiraWhy(err error) string {
 }
 
 func newJiraLink(dataDir string) *jiraLink {
-	return &jiraLink{authURL: jira.AuthURL, apiURL: jira.APIURL, now: time.Now, path: filepath.Join(dataDir, JiraFile), states: map[string]jiraState{}}
+	return &jiraLink{authURL: jira.AuthURL, apiURL: jira.APIURL, now: time.Now, path: filepath.Join(dataDir, JiraFile), states: map[string]oneTime{}}
 }
 
 func (s *Server) jiraRoutes(m *http.ServeMux) {
@@ -106,16 +100,8 @@ func (l *jiraLink) open() (*jiraFile, error) {
 	if l.loaded {
 		return l.file, nil
 	}
-	raw, err := os.ReadFile(l.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		l.loaded = true
-		return nil, nil
-	}
+	f, err := readJSON[jiraFile](l.path)
 	if err != nil {
-		return nil, err
-	}
-	f := &jiraFile{}
-	if err := json.Unmarshal(raw, f); err != nil {
 		return nil, err
 	}
 	l.loaded, l.file = true, f
@@ -210,8 +196,8 @@ func (s *Server) hLinkJira(w http.ResponseWriter, r *http.Request, idn *identity
 		return jiraRefusal(jiraSays("这个 AIHub 还没有接上 Jira"))
 	}
 	now := l.now()
-	maps.DeleteFunc(l.states, func(_ string, st jiraState) bool { return !now.Before(st.until) })
-	l.states[state] = jiraState{user: idn.UserID, until: now.Add(jiraStateTTL)}
+	maps.DeleteFunc(l.states, func(_ string, st oneTime) bool { return !now.Before(st.until) })
+	l.states[state] = oneTime{user: idn.UserID, until: now.Add(jiraStateTTL)}
 	return reply(w, http.StatusOK, api.JiraLink{URL: l.app(f).AuthorizeURL(state)})
 }
 
@@ -343,7 +329,7 @@ func (s *Server) jiraLogin(ctx context.Context, userID string) (jiraLogin, error
 		return login, nil
 	}
 	token, err := l.app(f).Refresh(context.WithoutCancel(ctx), login.Refresh)
-	if jira.LoginRefused(err, true) {
+	if jira.LoginExpired(err) {
 		return jiraLogin{}, errors.Join(errJiraBroken, s.Jira.Break(userID))
 	}
 	if err != nil {
@@ -354,33 +340,16 @@ func (s *Server) jiraLogin(ctx context.Context, userID string) (jiraLogin, error
 	return login, l.save(f)
 }
 
-// asJira runs do with userID's login on one site. A 401 breaks the login, unless it was renewed meanwhile.
+// asJira runs do with userID's login on one site.
 func (s *Server) asJira(ctx context.Context, userID, whose, cloud, siteURL string, do func(*jira.Client) error) error {
 	login, err := s.jiraLogin(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if !slices.ContainsFunc(login.Sites, func(site jira.Site) bool { return site.ID == cloud }) {
-		return jiraSays(whose + "的 Jira 登录里没有 " + jiraHost(siteURL))
+		return jiraSays(whose + "的 Jira 登录里没有 " + strings.TrimPrefix(siteURL, "https://"))
 	}
-	err = do(&jira.Client{APIURL: s.jira.apiURL, Cloud: cloud, Token: login.Access})
-	if !jira.LoginRefused(err, false) {
-		return err
-	}
-	s.jira.mu.Lock()
-	defer s.jira.mu.Unlock()
-	if s.jira.file != nil && s.jira.file.Logins[userID].Access != login.Access {
-		return err
-	}
-	return errors.Join(errJiraBroken, s.Jira.Break(userID))
-}
-
-func jiraHost(at string) string {
-	u, err := url.Parse(at)
-	if err != nil || u.Host == "" {
-		return "这个站点"
-	}
-	return u.Host
+	return do(&jira.Client{APIURL: s.jira.apiURL, Cloud: cloud, Token: login.Access})
 }
 
 var plainPageHTML = template.Must(template.New("").Parse(`<!doctype html>

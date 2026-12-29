@@ -30,6 +30,7 @@ type Issue struct {
 	// Status is a name of Statuses.
 	Status  string
 	Moves   int
+	doc     json.RawMessage
 	deleted bool
 }
 
@@ -350,7 +351,7 @@ func (f *Fake) token(raw []byte) reply {
 	}
 	who, ok := from[key]
 	if !ok || f.revoked[who.name] {
-		return reply{403, map[string]string{"error": "unauthorized_client", "error_description": "refresh_token is invalid"}}
+		return reply{403, map[string]string{"error": "invalid_grant", "error_description": "Unknown or invalid refresh token."}}
 	}
 	delete(from, key)
 	n := f.next()
@@ -386,7 +387,7 @@ func (f *Fake) write(issue *Issue, raw []byte, ok int) reply {
 	var body struct {
 		Fields struct {
 			Summary     *string
-			Description *node
+			Description json.RawMessage
 		}
 	}
 	_ = json.Unmarshal(raw, &body)
@@ -396,8 +397,11 @@ func (f *Fake) write(issue *Issue, raw []byte, ok int) reply {
 		}
 		issue.Title = *title
 	}
-	if doc := body.Fields.Description; doc != nil {
+	if raw := body.Fields.Description; raw != nil {
+		var doc node
+		_ = json.Unmarshal(raw, &doc)
 		var lines []string
+		issue.doc = raw
 		issue.Links = nil
 		for _, p := range doc.Content {
 			line := ""
@@ -433,12 +437,7 @@ func (f *Fake) search(cloud, by string, raw []byte) reply {
 		if i.deleted || i.Cloud != cloud || body.JQL != "project = "+i.Project+" AND creator = currentUser() ORDER BY created DESC" || i.By != by {
 			continue
 		}
-		var content []any
-		for _, link := range i.Links {
-			content = append(content, map[string]any{"type": "paragraph", "content": []any{map[string]any{
-				"type": "text", "text": "link", "marks": []any{map[string]any{"type": "link", "attrs": map[string]string{"href": link}}}}}})
-		}
-		found = append(found, map[string]any{"id": i.ID, "key": i.Key, "fields": map[string]any{"description": map[string]any{"type": "doc", "content": content}}})
+		found = append(found, map[string]any{"id": i.ID, "key": i.Key, "fields": map[string]any{"description": i.doc}})
 	}
 	return reply{200, map[string]any{"issues": found[:min(len(found), 50)]}}
 }

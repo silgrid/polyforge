@@ -113,7 +113,7 @@ func TestTextGoesOutAsWritten(t *testing.T) {
 	if got.Title != "*标题* {code}" || got.Body != text+"\nalpha#8" || !slices.Equal(got.Links, []string{"https://hub.example.com/t/alpha/8"}) || made.ID != got.ID {
 		t.Fatalf("Jira holds %+v", got)
 	}
-	if err := c.Edit(ctx, made.ID, jira.Change{Body: &jira.Body{Label: "alpha#8", URL: "https://hub.example.com/t/alpha/8"}}); err != nil {
+	if err := c.Edit(ctx, made.ID, map[string]any{"description": jira.Body{Label: "alpha#8", URL: "https://hub.example.com/t/alpha/8"}.Doc()}); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.Issue(made.Key); got.Title != "*标题* {code}" || got.Body != "alpha#8" {

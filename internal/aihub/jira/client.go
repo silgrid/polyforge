@@ -25,7 +25,9 @@ const (
 // Error is a call Jira refused, in its own words.
 type Error struct {
 	Status int
-	Words  string
+	// Code is the login's own name of the refusal, "" from any other call.
+	Code  string
+	Words string
 	// Wait is how long a 429 asks to wait.
 	Wait time.Duration
 }
@@ -123,9 +125,11 @@ func refusal(resp *http.Response) error {
 		Messages    []string          `json:"errorMessages"`
 		Errors      map[string]string `json:"errors"`
 		Message     string            `json:"message"`
+		Code        string            `json:"error"`
 		Description string            `json:"error_description"`
 	}
 	_ = json.NewDecoder(resp.Body).Decode(&said)
+	out.Code = said.Code
 	words := said.Messages
 	for _, field := range slices.Sorted(maps.Keys(said.Errors)) {
 		words = append(words, field+"："+said.Errors[field])
@@ -143,8 +147,8 @@ func refusal(resp *http.Response) error {
 	return out
 }
 
-// LoginRefused is whether the person has to log in again: then a refresh answers 403 or 401, any other call 401.
-func LoginRefused(err error, refresh bool) bool {
+// LoginExpired is whether err refuses a refresh token for good. Atlassian answers an app's own wrong secret otherwise.
+func LoginExpired(err error) bool {
 	var refused *Error
-	return errors.As(err, &refused) && (refused.Status == http.StatusUnauthorized || refresh && refused.Status == http.StatusForbidden)
+	return errors.As(err, &refused) && refused.Status == http.StatusForbidden && refused.Code == "invalid_grant"
 }

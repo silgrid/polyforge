@@ -45,7 +45,8 @@ type slackConfig struct {
 	Team     slack.Workspace `json:"workspace"`
 }
 
-type slackCode struct {
+// oneTime is whom a code given out stands for, until it runs out.
+type oneTime struct {
 	user  string
 	until time.Time
 }
@@ -58,12 +59,12 @@ type slackLink struct {
 	mu     sync.Mutex
 	online bool
 	reason string
-	codes  map[string]slackCode
+	codes  map[string]oneTime
 	held   map[string]time.Time
 }
 
 func newSlackLink() *slackLink {
-	return &slackLink{url: slack.API, now: time.Now, changed: make(chan struct{}, 1), codes: map[string]slackCode{}, held: map[string]time.Time{}}
+	return &slackLink{url: slack.API, now: time.Now, changed: make(chan struct{}, 1), codes: map[string]oneTime{}, held: map[string]time.Time{}}
 }
 
 func (s *Server) slackRoutes(m *http.ServeMux) {
@@ -152,15 +153,20 @@ func (s *Server) hUnbindSlack(w http.ResponseWriter, r *http.Request, idn *ident
 }
 
 func (s *Server) slackConfig() (*slackConfig, error) {
-	raw, err := os.ReadFile(filepath.Join(s.DataDir, SlackFile))
+	return readJSON[slackConfig](filepath.Join(s.DataDir, SlackFile))
+}
+
+// readJSON is the file at path, nil when there is none.
+func readJSON[T any](path string) (*T, error) {
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var cfg slackConfig
-	return &cfg, json.Unmarshal(raw, &cfg)
+	out := new(T)
+	return out, json.Unmarshal(raw, out)
 }
 
 func (s *Server) slackClient(cfg slackConfig) *slack.Client {
@@ -185,12 +191,12 @@ func (l *slackLink) newCode(user string) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	maps.DeleteFunc(l.codes, func(_ string, c slackCode) bool { return !now.Before(c.until) })
+	maps.DeleteFunc(l.codes, func(_ string, c oneTime) bool { return !now.Before(c.until) })
 	for {
 		n, _ := rand.Int(rand.Reader, big.NewInt(900_000))
 		code := strconv.FormatInt(n.Int64()+100_000, 10)
 		if _, used := l.codes[code]; !used {
-			l.codes[code] = slackCode{user: user, until: now.Add(slackCodeTTL)}
+			l.codes[code] = oneTime{user: user, until: now.Add(slackCodeTTL)}
 			return code
 		}
 	}
@@ -230,19 +236,22 @@ func (s *Server) restartSlack() {
 func (s *Server) RunSlack(ctx context.Context) {
 	var tasks sync.WaitGroup
 	tasks.Go(func() { s.receiveSlack(ctx) })
-	tasks.Go(func() {
-		tick := time.NewTicker(slackEvery)
-		defer tick.Stop()
-		for {
-			s.sendSlack(ctx)
-			select {
-			case <-ctx.Done():
-				return
-			case <-tick.C:
-			}
-		}
-	})
+	tasks.Go(func() { repeat(ctx, slackEvery, s.sendSlack) })
 	tasks.Wait()
+}
+
+// repeat runs do now and then at every tick, until ctx ends.
+func repeat(ctx context.Context, every time.Duration, do func(context.Context)) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		do(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 func (s *Server) receiveSlack(ctx context.Context) {
