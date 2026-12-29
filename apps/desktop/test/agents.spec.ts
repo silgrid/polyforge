@@ -105,7 +105,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   const picks = (value: object) => ({ action: 'change', id: 'notes', change: { picks: value } });
   await row(page, '整理发布说明').click();
   await expect(picked(page, 'Harness')).toHaveText('Claude Code');
-  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi']);
+  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi', 'Codex']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);

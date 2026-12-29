@@ -8,6 +8,7 @@ import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { EmptyState } from '../kit/ui/index.ts';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
+import { StartedBy } from './StartedSessions.tsx';
 import { emptyComposer, type ComposerState } from './composer-state.ts';
 import type { PanelProps, SessionPanelProps } from './session-panel-props.ts';
 import { useSessionPane } from './useSessionPane.tsx';
@@ -47,8 +48,9 @@ function SessionBody(props: WithEnd<PanelProps>) {
   return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}
     data-keyboard-slide={landmark === 'main' ? '' : undefined}>
     <Title className="session-sr-only">{session.title}</Title>
+    {session.startedBy && <StartedBy id={session.startedBy} connection={props.connection} onOpen={props.onOpenSession} />}
     <SessionList state={state} end={props.transcriptEnd} />
     {props.beforeComposer}
-    <Composer state={state} />
+    <Composer state={state} started={props.started} />
   </Root></ShowThinking.Provider>;
 }

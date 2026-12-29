@@ -385,14 +385,15 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const selected = panes.find(pane => pane.id === layout.selected);
   const shownTab = selected?.tabs.find(row => row.id === selected.active);
   const session = isSessionTab(shownTab) ? shownTab : undefined;
-  const sessionPlace = session && placed(session);
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const term = filter.trim().toLowerCase();
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, groupKeys, shownCount,
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, groupKeys, shownCount, started,
     filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
+  const listedPlace = (row: Session) => placed(all.find(({ id }) => id === row.startedBy && started.has(id)) ?? row);
+  const sessionPlace = session && listedPlace(session);
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
@@ -702,7 +703,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   function revealInNavigation(row: Session) {
-    const place = placed(row);
+    const place = listedPlace(row);
     const key = groupKey(place);
     if (key) setExpandedGroup(key);
     else setGeneralExpanded(true);
@@ -808,7 +809,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,

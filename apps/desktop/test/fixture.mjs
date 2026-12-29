@@ -1334,13 +1334,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && id !== 'codex' && ready(id));
+          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && ready(id));
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
           const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
-          if (agent && (harness === 'antigravity' || harness === 'codex')) {
+          if (agent && harness === 'antigravity') {
             return json(response, { error: `智能体的会话不能换成 ${harnessLabel(harness)}。` }, 409);
           }
           const id = `fixture-${++next}`;
@@ -1448,6 +1448,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
+            if (row.archived) for (const started of rows.values()) if (started.startedBy === id) {
+              if (started.running || started.awaiting) end(started, true);
+              started.archived = true;
+            }
           } else if (keys[0] === 'public') row.public = input.public === true;
           else if (keys[0] === 'pinned') row.pinnedAt = input.pinned ? row.pinnedAt ?? Date.now() : undefined;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));

@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
@@ -21,7 +21,7 @@ import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
-export function Composer({ state: pane }: { state: Pane }) {
+export function Composer({ state: pane, started }: { state: Pane; started?: ReactNode }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
@@ -76,6 +76,7 @@ export function Composer({ state: pane }: { state: Pane }) {
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
+        {started}
         {background}
         {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}

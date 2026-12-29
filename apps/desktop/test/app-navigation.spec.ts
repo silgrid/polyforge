@@ -1580,7 +1580,7 @@ test('智能体 lists its pinned sessions first, is searched by the agent, and s
 });
 
 test('an unused session of an agent changes its Harness within its agent, never to Antigravity', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready' },
+  expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready', codex: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   const requests = newSessions(page);
   await signIn(page);
@@ -1588,11 +1588,15 @@ test('an unused session of an agent changes its Harness within its agent, never 
   await pick(page, '代码审查');
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText([/^pi/, /^Claude Code/]);
+  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText([/^pi/, /^Claude Code/, /^Codex/]);
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
-  await say(page, 'fixture-2', '审查设置页');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Codex', exact: true }).click();
+  await say(page, 'fixture-3', '审查设置页');
   await expect(agentRow(page, '审查设置页').locator('.shell-session-meta')).toHaveText('代码审查 · work');
-  expect(requests.at(-1)).toEqual({ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' });
+  expect(requests.slice(-2)).toEqual([{ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' },
+    { type: 'ensure_session', harness: 'codex', cwd: '/fixture/work', replaces: 'fixture-2' }]);
 });
 
 test('with only Antigravity installed a session of an agent does not open, and a toast says why', async ({ page, request }) => {

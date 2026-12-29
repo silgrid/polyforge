@@ -42,7 +42,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   const erasing = erasure.busy;
   const [erasingWorktrees, setErasingWorktrees] = useState<{ id: string; rows: readonly SubagentWorktreeState[] }>();
   const [removeWorktrees, setRemoveWorktrees] = useState(false);
-  const archiving = useConfirmAction<{ row: Session; stops: string[]; timers: boolean }>();
+  const archiving = useConfirmAction<{ row: Session; stops: string[]; timers: boolean; started: number }>();
   const request = useRef(0);
 
   function takeList(key: string, result: SessionList) {
@@ -113,6 +113,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { title, blank: undefined });
   }
 
+  const startedFrom = (row: Session, { list }: Connection) => list.sessions.filter(item => item.startedBy === row.id && !item.archived);
+
   async function setArchived(row: Session, archived: boolean) {
     if (!connection) return;
     const key = connection.key;
@@ -122,7 +124,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       if (currentConnectionKey.current !== key) return;
       throw error;
     }
-    if (currentConnectionKey.current === key) patchSession(key, row.id, { archived });
+    if (currentConnectionKey.current !== key) return;
+    for (const { id } of [row, ...archived ? startedFrom(row, connection) : []]) patchSession(key, id, { archived });
   }
 
   async function archiveSession(row: Session, archived: boolean) {
@@ -136,7 +139,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   function askArchive(row: Session) {
     if (!connection) return;
     const { live, sessions } = hostBackground();
-    if (!live) return archiving.ask({ row, stops: [], timers: true });
+    const started = startedFrom(row, connection);
+    if (!live) return archiving.ask({ row, stops: [], timers: true, started: started.length });
     const awaiting = connection.list.awaiting.includes(row.id);
     const tasks = sessions.get(row.id) ?? [];
     const agents = tasks.filter(task => task.kind === 'agent').length;
@@ -149,7 +153,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       others > 0 && `${others} 个后台任务`,
       timers > 0 && `${timers} 个定时任务`,
     ].filter(item => item !== false);
-    if (stops.length) archiving.ask({ row, stops, timers: timers > 0 });
+    const atWork = ({ id }: Session) => connection.list.awaiting.includes(id) || connection.list.running.includes(id) || sessions.has(id);
+    if (stops.length || started.some(atWork)) archiving.ask({ row, stops, timers: timers > 0, started: started.length });
     else void archiveSession(row, true);
   }
 
