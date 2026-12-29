@@ -5,8 +5,9 @@ import { useRefreshAsk } from '../refresh-ask.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
-import { deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
+import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
 import { SessionRow } from '@polyforge/ui/session/pane';
+import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
@@ -19,20 +20,20 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   const { restoring, layout, filter, setFilter, erasure, setShowArchived, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    askArchive, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession } = state;
+    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    askArchive, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, placeLabel } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[], readOnly = false) {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <SessionRow row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
+      <SessionRow row={row} place={row.agent && placeLabel(row)} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
         onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
           ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
           : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
@@ -48,6 +49,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       onClick={showMemory}><Icon name="folder" /><span className="shell-rail-label">记忆</span></button>
     <button className="shell-button shell-workflows-nav" aria-current={workflowsOpen ? 'page' : undefined}
       onClick={showWorkflows}><Icon name="flow" /><span className="shell-rail-label">工作流</span></button>
+    <button className="shell-button shell-agents-nav" aria-current={agentsOpen ? 'page' : undefined}
+      onClick={showAgents}><Icon name="agent" /><span className="shell-rail-label">{agentsLabel}</span></button>
     <button className="shell-button shell-aihub-nav" aria-current={aihubOpen ? 'page' : undefined}
       onClick={showDashboard}><Icon name="grid" /><span className="shell-rail-label">AIHub</span></button>
   </>;
@@ -59,7 +62,20 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   </>;
   const filterField = <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
     value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
-  const workspaceGroupsView = <section className="shell-workspace-groups" aria-label="工作空间">
+  const agentsExpanded = Boolean(term) || openGroup === agentsKey;
+  const workspaceGroupsView = (close?: () => void) => <section className="shell-workspace-groups" aria-label="工作空间">
+    {connection && (!term || agentRows.length > 0) && <section className="shell-directory shell-workspace">
+      <div className="shell-directory-head">
+        <button type="button" className="shell-button shell-directory-toggle" aria-expanded={agentsExpanded}
+          data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => toggleGroup(agentsKey)}>
+          <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
+            <small className="shell-workspace-tags">智能体的会话都在这里</small></span>
+          <small className="shell-group-count">{agentRows.length}</small>
+        </button>
+      </div>
+      {agentsExpanded && <div className="shell-directory-rows">{agentRows.length ? renderSessionRows(agentRows)
+        : <p className="shell-list-note shell-group-empty">还没有智能体的会话。点工作空间的加号就能开一个。</p>}</div>}
+    </section>}
     {workspaceGroups.map(({ path, rows, workspace }) => {
       const key = workspaceKey(path);
       const expanded = Boolean(term) || key === openGroup;
@@ -67,7 +83,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       return <section className="shell-directory shell-workspace" key={key}>
         <div className="shell-directory-head">
           <button type="button" className="shell-button shell-directory-toggle" aria-expanded={expanded}
-            data-current={onConversationPage && sessionPlace?.workspace === path} title={path} onClick={() => toggleGroup(key)}>
+            data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={path} onClick={() => toggleGroup(key)}>
             <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{name}</span>
               <small className="shell-workspace-tags">{workspaceTags(workspace, workspaceIndex)}</small></span>
             <small className="shell-group-count">{rows.length}</small>
@@ -78,8 +94,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
             { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
             { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
           ]} />}
-          <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
-            onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
+          <NewSession state={state} pane={layout.selected} cwd={path} onChosen={close}>{start => <button className="shell-button shell-icon-button"
+            aria-label={`在 ${name} 新建会话`} aria-haspopup="menu" disabled={!canCreate} onClick={start}><Icon name="plus" /></button>}</NewSession>
         </div>
         {expanded && <div className="shell-directory-rows">{rows.length ? renderSessionRows(rows)
           : <p className="shell-list-note shell-group-empty">暂无会话</p>}</div>}
@@ -88,8 +104,8 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     {connection && !term && !workspaceGroups.length && workspaceIndex &&
       <p className="shell-list-note shell-group-empty">暂无工作空间</p>}
   </section>;
-  const generalNew = <button className="shell-button shell-icon-button" aria-label="新建对话" title="在主机根目录中创建会话"
-    disabled={!canCreate} onClick={() => newSession(layout.selected, root)}><Icon name="plus" /></button>;
+  const generalNew = (close?: () => void) => <NewSession state={state} pane={layout.selected} cwd={root} onChosen={close}>{start => <button className="shell-button shell-icon-button"
+    aria-label="新建对话" title="在主机根目录中创建会话" aria-haspopup="menu" disabled={!canCreate} onClick={start}><Icon name="plus" /></button>}</NewSession>;
   const generalRowsView = <div className="shell-directory-rows shell-general-rows">{renderSessionRows(generalRows)}
     {connection && !term && !generalRows.length && <p className="shell-list-note shell-group-empty">暂无对话</p>}</div>;
   return <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
@@ -111,12 +127,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
         <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
           <div className="shell-flyout-head"><span>polyforge</span></div>
           <div className="shell-rail-links" onClick={close}>{pageLinks}</div></>}</RailFlyout>
-        <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{() => <>
+        <RailFlyout label="工作空间" icon={<Icon name="workspace" />}>{close => <>
           <div className="shell-flyout-head"><span>工作空间</span>{workspaceTools}</div>
           {showFilter && filterField}
-          <div className="shell-flyout-list">{workspaceGroupsView}</div></>}</RailFlyout>
-        <RailFlyout label="对话" icon={<Icon name="session" />}>{() => <>
-          <div className="shell-flyout-head"><span>对话</span>{generalNew}</div>
+          <div className="shell-flyout-list">{workspaceGroupsView(close)}</div></>}</RailFlyout>
+        <RailFlyout label="对话" icon={<Icon name="session" />}>{close => <>
+          <div className="shell-flyout-head"><span>对话</span>{generalNew(close)}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
       <section className="shell-fold-section shell-polyforge-card" aria-label="polyforge">
@@ -154,12 +170,12 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
           </section>)}
           {!archivedGroups.length && <p className="shell-list-note">没有匹配的已归档会话</p>}
         </section> : <>
-        {workspacesOpen && workspaceGroupsView}
+        {workspacesOpen && workspaceGroupsView()}
         <section className="shell-directory shell-general-group">
           <div className="shell-directory-head">
             <button className="shell-button shell-directory-toggle" aria-expanded={generalOpen}
               onClick={() => setGeneralExpanded(!generalExpanded)}><Icon name={generalOpen ? 'chevron' : 'arrow'} /><span>对话</span></button>
-            {generalNew}
+            {generalNew()}
           </div>
           {generalOpen && generalRowsView}
         </section>

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session, Workspace } from '@polyforge/contract';
-import { groupSessions } from '../src/session/model/session-groups.ts';
+import { agentsKey, groupSessions, placeLabel } from '../src/session/model/session-groups.ts';
 
 const row = (id: string, fields: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/w/a', harness: 'pi', archived: false, workspace: '/w/a', general: false, lastMessageAt: 1, ...fields,
@@ -12,6 +12,7 @@ const workspaces: Workspace[] = [
 ];
 const group = (sessions: Session[], { rules = [], term = '', inUse = [], days = 0 }: { rules?: string[]; term?: string; inUse?: string[]; days?: number } = {}) =>
   groupSessions({ sessions, workspaces, filter: { rules, showFiltered: false, days }, inUse: new Set(inUse), term });
+const talk = { workspace: null, general: true, cwd: '/w' };
 const ids = (rows: readonly Session[]) => rows.map(item => item.id);
 
 test('each session is listed at its place, the latest message first', () => {
@@ -25,7 +26,8 @@ test('each session is listed at its place, the latest message first', () => {
   assert.deepEqual(ids(groups.generalRows), ['talk']);
   assert.deepEqual([...groups.directoryRows].map(([cwd, rows]) => [cwd, ids(rows)]), [['/tmp/x', ['loose']]]);
   assert.deepEqual([...groups.deletedRows].map(([name, rows]) => [name, ids(rows)]), [['Gone', ['gone']]]);
-  assert.deepEqual(groups.groupKeys, ['w:/w/a', 'd:/tmp/x', 'x:Gone']);
+  assert.deepEqual(groups.agentRows, []);
+  assert.deepEqual(groups.groupKeys, ['w:/w/a', 'd:/tmp/x', 'x:Gone', agentsKey]);
   assert.equal(groups.shownCount, 7);
 });
 
@@ -65,7 +67,6 @@ test('a search lists only the groups it matches', () => {
 });
 
 test('pinned sessions come first in their group, the earliest pin on top, whatever their latest message', () => {
-  const talk = { workspace: null, general: true, cwd: '/w' };
   const sessions = [
     row('second', { lastMessageAt: 9, pinnedAt: 20 }), row('new', { lastMessageAt: 8 }), row('first', { lastMessageAt: 2, pinnedAt: 10 }), row('old', { lastMessageAt: 1 }),
     row('talk new', { ...talk, lastMessageAt: 5 }), row('talk pinned', { ...talk, lastMessageAt: 3, pinnedAt: 30 }),
@@ -98,4 +99,50 @@ test('a pin counts for nothing in 已归档 and in a deregistered workspace', ()
   assert.deepEqual(ids(groups.archivedGroups[0].rows), ['archived new', 'archived old']);
   assert.deepEqual(ids(groups.deletedRows.get('Gone')!), ['gone new', 'gone old']);
   assert.equal(groups.agedCount, 1);
+});
+
+const review = { agent: { id: 'review', name: '代码审查' } }, docs = { agent: { id: 'docs', name: '写文档' } };
+
+test('a session of an agent is listed under 智能体 only, the pinned first', () => {
+  const groups = group([row('plain'), row('old', { ...review, lastMessageAt: 1 }), row('new', { ...review, lastMessageAt: 5 }),
+    row('talk', talk), row('talk of docs', { ...talk, ...docs, lastMessageAt: 3 }), row('pinned', { ...docs, lastMessageAt: 1, pinnedAt: 1 }),
+    row('loose', { ...review, workspace: null, cwd: '/tmp/x', lastMessageAt: 2 }), row('blank', { ...review, blank: true })]);
+  assert.deepEqual(ids(groups.agentRows), ['pinned', 'new', 'talk of docs', 'loose', 'old']);
+  assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['plain']);
+  assert.deepEqual(ids(groups.generalRows), ['talk']);
+  assert.equal(groups.directoryRows.size, 0);
+  assert.deepEqual(groups.groupKeys, ['w:/w/a', agentsKey]);
+  assert.equal(groups.shownCount, 7);
+  assert.equal(groups.pickable.length, 7);
+});
+
+test('an archived session of an agent is under 智能体 in 已归档, one of a deregistered workspace stays in that workspace', () => {
+  const gone = { workspace: null, cwd: '/w/gone', deletedWorkspace: 'Gone' };
+  const groups = group([row('kept', review), row('archived', { archived: true }), row('archived review', { ...review, archived: true, lastMessageAt: 3 }),
+    row('archived docs', { ...talk, ...docs, archived: true, lastMessageAt: 2 }), row('gone', { ...gone, ...review })]);
+  assert.deepEqual(ids(groups.agentRows), ['kept']);
+  assert.deepEqual(ids(groups.deletedRows.get('Gone')!), ['gone']);
+  assert.deepEqual(groups.archivedGroups.map(item => [item.key, item.label, ids(item.rows)]),
+    [[agentsKey, '智能体', ['archived review', 'archived docs']], ['w:/w/a', 'A', ['archived']]]);
+});
+
+test('a session of an agent in a disabled workspace is not listed', () => {
+  const groups = group([row('off', { ...review, workspace: '/w/off' }), row('off archived', { ...review, workspace: '/w/off', archived: true })]);
+  assert.deepEqual(groups.agentRows, []);
+  assert.deepEqual([groups.pickable.length, groups.archivedCount], [0, 0]);
+});
+
+test('a search finds the sessions of an agent by its name, and leaves 智能体 out when none matches', () => {
+  const sessions = [row('one', review), row('two', docs), row('plain')];
+  const found = group(sessions, { term: '代码审查' });
+  assert.deepEqual(ids(found.agentRows), ['one']);
+  assert.deepEqual(found.groupKeys, [agentsKey]);
+  assert.deepEqual(group(sessions, { term: 'plain' }).groupKeys, ['w:/w/a']);
+});
+
+test('the place of a session names its agent and workspace, or the agent alone outside any workspace', () => {
+  assert.equal(placeLabel(row('one', review), workspaces), '代码审查 · A');
+  assert.equal(placeLabel(row('two', { ...talk, ...docs }), workspaces), '写文档');
+  assert.equal(placeLabel(row('plain'), workspaces), 'A');
+  assert.equal(placeLabel(row('talk', talk), workspaces), '对话');
 });

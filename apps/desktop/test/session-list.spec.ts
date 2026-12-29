@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -291,7 +292,7 @@ test('every group lists the latest message first, the 已归档 list too; a new 
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['Pi 历史', '未知会话', 'Claude 历史'], { timeout: 12_000 });
-  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '新建对话', exact: true }));
   const pane = page.locator('.conversation-pane[data-selected="true"]');
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('第一句话');
   await expect(titles('.shell-general-rows')).toHaveText(['闲聊乙', '闲聊甲']);

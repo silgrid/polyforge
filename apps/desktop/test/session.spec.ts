@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**
 import { test, expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { plainSession } from './new-session.ts';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
 type TraceEntry = { type?: string; answer?: unknown };
@@ -204,7 +205,7 @@ test('connected empty workstation keeps the desktop shell and starts a general c
   await page.getByRole('button', { name: '运行态', exact: true }).click();
   await expect(jobs).toBeVisible();
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
-  await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
+  await plainSession(page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }));
   expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
@@ -258,7 +259,7 @@ test('desktop session tabs open and close without starting idle runtimes', async
 
 test('a Claude turn recovers history and SSE without replaying the prompt', async ({ page, request }) => {
   await connect(page);
-  await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
+  await plainSession(page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }));
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
   await page.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: /^Claude Code/ }).click();
@@ -649,7 +650,7 @@ test('a Harness being updated still starts new sessions: an update is no install
   } })).ok()).toBe(true);
   await connect(page);
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
-  await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
+  await plainSession(page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }));
   expect((await created).postDataJSON()).toEqual({ type: 'ensure_session', cwd: '/fixture', harness: 'pi' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });

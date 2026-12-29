@@ -1,7 +1,7 @@
 import type {
   BackgroundTask, BindingConflict, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
   SubagentWorktree,
-  ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
+  ModelRef, ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
 } from '../../index.ts';
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 import type { CardGroupValue, CardRetry, CardStatusValue, QuotaWait, WorkItemDisplayStatus } from '../../card-status.ts';
@@ -42,7 +42,16 @@ export type Session = {
   pinnedAt?: number;
   kind?: 'workflow';
   blank?: boolean;
+  agent?: { id: string; name: string };
 };
+export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };
+export type AgentPicks = { harness?: 'claude' | 'pi'; model?: ModelRef; effort?: string; access?: string };
+export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; public?: boolean } & AgentPicks;
+export type AgentChange =
+  | { action: 'create'; agent: Omit<Agent, 'id' | 'builtin'> }
+  | { action: 'change'; id: string; change: { name: string } | { note: string } | { prompt: string } | { public: boolean } | { picks: AgentPicks } }
+  | { action: 'delete'; id: string };
+export type AgentsReply = { agents: Agent[]; saved?: string };
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
 export type ProjectCandidates =
@@ -193,7 +202,9 @@ type Operations = {
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
-  create: [{ key: string; harness: Harness; cwd: string; replaces?: string }, Session];
+  create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session];
+  agents: [{ key: string }, AgentsReply];
+  changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   deleteSession: [{ key: string; id: string }, void];

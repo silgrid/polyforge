@@ -28,11 +28,13 @@ test('the host words each preset for its harness: name, strength tag (none on �
     ['allow-all', '全部放行', undefined, '直接改文件、运行命令和联网。'],
     ['ask', '按需确认', '软约束', '改文件、运行命令或联网前先问你（按 Claude 原生规则）。'],
     ['guard', '防误操作', '软约束', '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。'],
+    ['look', '只看', '软约束', '不能改文件，可以运行命令；命令也能改文件，这个拦不住。'],
   ]);
   assert.deepEqual(words('pi'), [
     ['allow-all', '全部放行', undefined, '直接改文件、运行命令。'],
     ['ask', '按需确认', '软约束', '改文件、运行命令前先问你。'],
     ['guard', '防误操作', '软约束', '只在项目内改文件，直接运行命令；push、删除类命令先问你；只管文件工具和直接写出的命令，经脚本间接执行的拦不住。'],
+    ['look', '只看', '软约束', '不能改文件，可以运行命令；命令也能改文件，这个拦不住。'],
   ]);
   const custom: Access = { ...allowAll, autonomy: 'ask', files: 'workspace', network: 'off' };
   assert.deepEqual(permissionChoice('pi', custom), { id: 'custom', label: '自定义', tag: '软约束',
@@ -49,7 +51,7 @@ test('a point is refused by the host; 全部放行 never; no capability starts �
   assert.equal(permissionRefusal(presets.guard, host), 'Not here.');
   const table = permissionPresets('claude', host);
   assert.deepEqual(table.map(row => [row.id, row.available, row.reason]), [
-    ['allow-all', true, undefined], ['ask', true, undefined], ['guard', false, 'Not here.'],
+    ['allow-all', true, undefined], ['ask', true, undefined], ['guard', false, 'Not here.'], ['look', true, undefined],
   ]);
   assert.deepEqual(table[2].strengths, { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' });
   assert.deepEqual(permissionPresets('pi', host)[2].strengths,

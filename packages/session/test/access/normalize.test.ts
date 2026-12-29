@@ -12,8 +12,9 @@ test('the presets are auth-model §1.2 table, the same on every harness', T, () 
     'allow-all': { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] },
     ask: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] },
     guard: { autonomy: 'full', files: 'workspace', network: 'open', confirm: ['push', 'destructive'], deny: [] },
+    look: { autonomy: 'full', files: 'read-only', network: 'open', confirm: [], deny: [] },
   };
-  assert.deepEqual(presetIds, ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(presetIds, ['allow-all', 'ask', 'guard', 'look']);
   assert.deepEqual(presets, want);
   assert.equal(presets['allow-all'], allowAll);
   for (const id of presetIds) assert.ok(Object.isFrozen(presets[id]), id);

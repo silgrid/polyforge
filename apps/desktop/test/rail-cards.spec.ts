@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
-const pages = ['工单入口', '记忆', '工作流', 'AIHub'];
+const pages = ['工单入口', '记忆', '工作流', '智能体', 'AIHub'];
 
 test.use({ viewport: { width: 1280, height: 800 } });
 test.beforeEach(async ({ request }) => {
@@ -22,7 +22,7 @@ async function savedState(page: Page) {
 
 const left = async (locator: Locator) => (await locator.boundingBox())!.x;
 
-test('the polyforge card holds the four pages, open at first; folded it stays folded over a reload, kept in the host\'s state', async ({ page }) => {
+test('the polyforge card holds the five pages, open at first; folded it stays folded over a reload, kept in the host\'s state', async ({ page }) => {
   await signIn(page);
   const card = rail(page).getByRole('region', { name: 'polyforge', exact: true });
   const toggle = card.getByRole('button', { name: 'polyforge', exact: true });

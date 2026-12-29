@@ -29,7 +29,7 @@ export interface StepAccess {
   readonly deny?: readonly Action[];
 }
 
-export type PresetId = 'allow-all' | 'ask' | 'guard';
+export type PresetId = 'allow-all' | 'ask' | 'guard' | 'look';
 
 export type Strength = 'native' | 'extension';
 

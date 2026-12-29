@@ -3,7 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
+import { candidateHarnesses, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
 
@@ -18,6 +18,13 @@ const seeds = [
   { id: 'seed-unknown', harness: 'other', name: '未知会话', context: [assistant('未知引擎历史')] },
 ];
 const baseRows = structuredClone(seeds);
+
+const builtinAgents = [
+  { id: 'review', builtin: true, name: '代码审查', note: '只看不改，把问题列出来', access: 'look',
+    prompt: '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件，再看改动前后的代码和测试。\n2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。\n3. 每个问题写清楚在哪个文件哪一行、什么情况下会出错、建议怎么改。\n4. 没有问题就直接说没有，不要凑数。\n\n不要修改、新建或删除文件，命令只用来查看。' },
+  { id: 'debug', builtin: true, name: '排查问题', note: '查清原因，不改代码', access: 'look', prompt: '你负责查清问题的原因，不改代码。' },
+  { id: 'docs', builtin: true, name: '写文档', note: '按现有代码写说明', prompt: '你负责写文档。先读代码，再写说明。' },
+];
 
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
@@ -372,6 +379,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let projectsHub;
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
+  let agents, agentSerial;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
@@ -438,6 +446,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     })) : undefined;
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
+    agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
+    agentSerial = 0;
     reject = options.reject ?? false;
     deleteRefusals = options.deleteRefusals ?? 0;
     background = new Map();
@@ -1072,6 +1082,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       if (pathname.startsWith('/api/')) {
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
+          ...(input?.type === 'ensure_session' ? { agent: input.agent } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) {
@@ -1184,6 +1195,26 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } });
         }
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
+        if (pathname === '/api/settings/agents') {
+          if (method === 'GET') return json(response, { agents });
+          if (input.action === 'create') {
+            const made = { ...input.agent, id: `agent-${++agentSerial}`, builtin: false };
+            agents.push(made);
+            return json(response, { agents, saved: made.id });
+          }
+          const at = agents.findIndex(row => row.id === input.id);
+          if (at < 0) return json(response, { error: '这个智能体已经不在了。' }, 404);
+          const { picks, ...change } = input.change ?? {};
+          if (agents[at].builtin && (input.action === 'delete' || ['name', 'note', 'prompt'].some(key => key in change))) {
+            return json(response, { error: '内置的智能体只能改四项设置和公开。' }, 400);
+          }
+          if (input.action === 'delete') agents.splice(at, 1);
+          else if (picks) {
+            const { harness, model, effort, access, ...rest } = agents[at];
+            agents[at] = { ...rest, ...picks };
+          } else Object.assign(agents[at], change);
+          return json(response, { agents });
+        }
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
           decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
@@ -1228,7 +1259,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt }) => ({ id, cwd, harness,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent }) => ({ id, cwd, harness, agent,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
@@ -1290,16 +1321,22 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness: input.harness, cwd });
         }
-        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && ['claude', 'pi', 'antigravity'].includes(input.harness)) {
+        if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && (input.agent !== undefined || candidateHarnesses.includes(input.harness))) {
           if (disabledAt(input.cwd)) return json(response, { error: '工作空间已停用，请先在「设置 → 工作空间」启用。' }, 409);
-          const installed = harnesses?.get(input.harness);
-          if (installed && installed.state !== 'ready' && installed.updateStatus !== 'updating') {
-            return json(response, { error: 'Fixture harness is not ready' }, 409);
+          const chosen = agents.find(row => row.id === input.agent);
+          if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
+          const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
+          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && ready(id));
+          if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
+          if (!ready(harness)) {
+            return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
+          const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
+          if (agent && harness === 'antigravity') return json(response, { error: '智能体的会话不能换成 Antigravity。' }, 409);
           const id = `fixture-${++next}`;
           const now = Date.now();
-          rows.set(id, { id, harness: input.harness, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
-          return json(response, { success: true, sessionId: id, harness: input.harness });
+          rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
+          return json(response, { success: true, sessionId: id, harness, agent });
         }
         if (streamRoute(response, method, pathname, input)) return;
         const [, owner, taskId, part] = /^\/api\/sessions\/([^/]+)\/background\/([^/]+)\/(output|stop|detach|steer|transcript|worktree)$/.exec(pathname) ?? [];

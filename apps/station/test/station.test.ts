@@ -126,9 +126,9 @@ async function setup(t: TestContext) {
   return { root, workspace, state, web, config };
 }
 
-async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter) {
+async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter, antigravity?: Adapter) {
   const cleanups = teardowns.get(t)!;
-  const station = createStation({ config, adapters: { pi: adapter, claude } });
+  const station = createStation({ config, adapters: { pi: adapter, claude, ...(antigravity && { antigravity }) } });
   station.server.listen(0, '127.0.0.1');
   cleanups.push(() => station.close());
   await once(station.server, 'listening');
@@ -314,7 +314,7 @@ test('session permissions take a point or null, word each preset for the harness
   assert.equal((await post(id, { access: { ...presets.ask, enforce: 'soft' } })).status, 400);
   assert.equal((await post(id, { access: presets.ask, active: true })).status, 400);
   const initial = await jsonOf(await get(raw, id, cookie));
-  assert.deepEqual(startable(initial), ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(startable(initial), ['allow-all', 'ask', 'guard', 'look']);
   assert.equal(initial.requested.id, 'allow-all');
   assert.equal(initial.active, null);
   assert.equal(initial.reason, undefined);
@@ -386,7 +386,7 @@ test('an idle runtime that needs a restart releases its old permission profile b
   const set = (access: Access | null) => raw(path, {
     method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ access }),
   });
-  const readOnly: Access = { ...allowAll, files: 'read-only' };
+  const readOnly: Access = { ...allowAll, files: 'read-only', deny: ['push'] };
   assert.equal((await set(presets.guard)).status, 200);
   assert.equal((await resume(raw, id, cookie)).status, 200);
   assert.equal((await jsonOf(await get())).active.id, 'guard');
@@ -3076,4 +3076,110 @@ test('history images: a session serves its own images by name to a logged-in pag
   await api.deleteSessionWithHistory(id);
   assert.equal(existsSync(join(state, 'sessions', id)), false);
   assert.equal((await raw(url, { headers: { cookie } })).status, 404);
+});
+
+const agentPrompt = '把上一版到现在的改动整理成发布说明。';
+
+test('an agent opens a session with its own settings and the host\'s for the rest, and the rows name it without its prompt', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter);
+  assert.equal((await raw('/api/settings/agents')).status, 401);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  const model = { provider: 'fixture', id: 'pi-standard' };
+  await writeFile(join(state, 'session-defaults.json'), JSON.stringify({
+    pi: { requested: { model, effort: 'high' }, access: presets.guard }, claude: { requested: { model: { id: 'opus' }, effort: 'max' } },
+  }));
+  const open = async (agent: string) => {
+    const { id, harness, agent: named } = await api.create({ agent }, workspace);
+    const { requested, access, public: shared } = JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
+    return { id, harness, named, saved: { requested, access, public: shared } };
+  };
+  const own = async (picks: object) => (await api.changeAgent({ action: 'create',
+    agent: { name: '发布说明', note: '', prompt: agentPrompt, ...picks } })).saved!;
+
+  const docs = await open('docs');
+  assert.deepEqual([docs.harness, docs.named], ['pi', { id: 'docs', name: '写文档' }]);
+  assert.deepEqual(docs.saved, { requested: { model, effort: 'high' }, access: presets.guard, public: 'host' });
+  assert.deepEqual((await open('review')).saved, { requested: { model, effort: 'high' }, access: presets.look, public: 'host' });
+  const picked = await open(await own({ harness: 'claude', model: { id: 'sonnet' }, access: 'ask', public: true }));
+  assert.equal(picked.harness, 'claude');
+  assert.deepEqual(picked.saved, { requested: { model: { id: 'sonnet' } }, access: presets.ask, public: true });
+  assert.deepEqual((await open(await own({ harness: 'claude', effort: 'low', public: false }))).saved,
+    { requested: { model: { id: 'opus' }, effort: 'low' }, access: undefined, public: false });
+  assert.deepEqual((await open(await own({ harness: 'pi', model, effort: 'low', access: 'allow-all' }))).saved,
+    { requested: { model, effort: 'low' }, access: undefined, public: 'host' });
+  await assert.rejects(api.create({ agent: 'missing' }, workspace), { status: 404, message: '这个智能体已经不在了。' });
+
+  const plain = await jsonOf(await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: workspace }));
+  assert.equal('agent' in plain, false);
+  const listed = await (await raw('/api/sessions', { headers: { cookie } })).text();
+  const rows = (JSON.parse(listed).sessions as { id: string; agent?: object }[]);
+  assert.deepEqual(rows.find(row => row.id === picked.id)!.agent, picked.named);
+  assert.equal('agent' in rows.find(row => row.id === plain.sessionId)!, false);
+  assert.equal(listed.includes(agentPrompt), false);
+});
+
+test('an agent\'s session starts on a Harness that is ready, never Antigravity, and says which one is missing', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const missing = () => fakeAdapter({ available: false }).adapter;
+  const { api, close } = await serve(t, config, missing(), missing(), fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  await assert.rejects(api.create({ agent: 'review' }, workspace), { status: 409, message: '没有可用的 Harness，请先在设置中安装' });
+  await api.changeAgent({ action: 'change', id: 'docs', change: { picks: { harness: 'claude' } } });
+  await assert.rejects(api.create({ agent: 'docs' }, workspace), { status: 409, message: 'Claude Code 尚未就绪，请查看模型设置中的安装状态。' });
+  assert.equal((await api.list()).sessions.length, 0);
+  await close();
+
+  const second = await serve(t, config, missing(), fakeAdapter().adapter);
+  await second.api.authenticate(authorization);
+  assert.equal((await second.api.create({ agent: 'review' }, workspace)).harness, 'claude');
+  const damaged = '{"own": [';
+  await writeFile(join(state, 'agents.json'), damaged);
+  const message = `智能体的文件读不出来，没有改动它：${join(state, 'agents.json')}`;
+  await assert.rejects(second.api.agents(), { message });
+  await assert.rejects(second.api.create({ agent: 'review' }, workspace), { message });
+  await second.api.create('claude', workspace);
+  assert.equal(await readFile(join(state, 'agents.json'), 'utf8'), damaged);
+});
+
+test('an agent\'s session keeps the name, prompt and permission it was opened with, on another Harness and after a restart too', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const first = await serve(t, config, fakeAdapter().adapter, fakeAdapter().adapter, fakeAdapter().adapter);
+  await first.api.authenticate(authorization);
+  const { saved } = await first.api.changeAgent({ action: 'create',
+    agent: { name: '发布说明', note: '', prompt: agentPrompt, harness: 'pi', access: 'look', public: false } });
+  const agent = { id: saved!, name: '发布说明' };
+  const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
+  await writeFile(join(state, 'session-defaults.json'), JSON.stringify({ claude: { requested: { model: { id: 'opus' }, effort: 'max' }, access: presets.ask } }));
+  const { id } = await first.api.create({ agent: agent.id }, workspace);
+  await first.api.changeAgent({ action: 'change', id: agent.id, change: { name: '改过的名字' } });
+  await first.api.changeAgent({ action: 'change', id: agent.id, change: { prompt: '改过的提示词' } });
+  await first.api.changeAgent({ action: 'change', id: agent.id, change: { picks: {} } });
+  await first.api.changeAgent({ action: 'delete', id: agent.id });
+
+  const moved = await first.api.create('claude', workspace, id);
+  assert.deepEqual([moved.harness, moved.agent], ['claude', agent]);
+  const { requested, access, public: shared, agent: kept } = await meta(moved.id);
+  assert.deepEqual({ requested, access, public: shared, kept },
+    { requested: { model: { id: 'opus' }, effort: 'max' }, access: presets.look, public: false, kept: { ...agent, prompt: agentPrompt } });
+  const cookie = await stationCookie(first.raw);
+  const refused = await postAgent(first.raw, 'new', cookie, { type: 'ensure_session', harness: 'antigravity', cwd: workspace, replaces: id });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: '智能体的会话不能换成 Antigravity。' }]);
+
+  const plain = await first.api.create('pi', workspace);
+  await first.api.updateSession(plain.id, { public: false });
+  const swapped = await meta((await first.api.create('claude', workspace, plain.id)).id);
+  assert.deepEqual([swapped.access, swapped.public, swapped.agent], [presets.ask, false, undefined]);
+
+  await first.close();
+  const claude = fakeAdapter(), pi = fakeAdapter();
+  claude.adapter.accessCapability = pi.adapter.accessCapability = async () => ({ refusal: () => undefined });
+  const { api, raw } = await serve(t, config, pi.adapter, claude.adapter);
+  await api.authenticate(authorization);
+  assert.deepEqual((await api.list()).sessions.find(row => row.id === id)!.agent, agent);
+  const again = await stationCookie(raw);
+  assert.equal((await resume(raw, id, again)).status, 200);
+  assert.equal((await resume(raw, plain.id, again)).status, 200);
+  assert.deepEqual(pi.calls.starts.map(input => input.agentPrompt), [agentPrompt, undefined]);
 });

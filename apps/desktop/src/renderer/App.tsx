@@ -4,6 +4,7 @@ import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contrac
 import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
+import { NewSession } from './NewSession.tsx';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { ConnectionBar } from './ConnectionBar.tsx';
 import './lazy-styles.ts?of=./settings/AddHostDialog.tsx';
@@ -22,6 +23,8 @@ import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
+import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
+import { agentPromptDirty } from '@polyforge/ui/session/agents';
 import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
@@ -38,7 +41,7 @@ import { WorkRefs } from '@polyforge/ui/kit/components';
 import { letterLeft, TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
-import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
@@ -74,6 +77,7 @@ const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => 
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowPage = lazyView(() => import('@polyforge/ui/workflow/page').then(module => module.WorkflowPage), pageState('工作流'));
+const AgentsPage = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.AgentsPage), pageState('智能体'));
 const DashboardView = lazyView(() => import('@polyforge/ui/workitem/dashboard').then(module => module.DashboardView), pageState('AIHub 大盘'));
 const FileExplorer = lazyView(() => import('@polyforge/ui/files').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -111,6 +115,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
+    const offAgents = registerRefreshParticipant({ id: '智能体提示词', dirty: agentPromptDirty });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => [...composerRef.current?.sessions.values() ?? []].some(unsentContent) });
     const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
       const { live, sessions } = hostBackground();
@@ -120,7 +125,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     } });
     const offDrafts = unsentKinds.map(kind =>
       registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
-    return () => { offFiles(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
+    return () => { offFiles(); offAgents(); offComposer(); offSteering(); for (const off of offDrafts) off(); };
   }, []);
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
@@ -132,11 +137,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
     toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
-    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
+    onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
-    removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
+    removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
-    settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
+    settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
@@ -266,7 +271,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
-                current: row.harness, options: harnessOptions, busy: creating,
+                current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity') : harnessOptions, busy: creating,
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}
@@ -277,11 +282,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
                 {panes.length === 1 && restoring && <p role="status">正在检查主机登录状态…</p>}
                 <div className="pane-empty-actions">
-                  <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
+                  <NewSession state={state} pane={pane.id}>{start => <Button kind="primary" size="small" className="pane-empty-choose"
+                    icon={<Icon name={connection ? 'plus' : 'settings'} />}
                     disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
-                    onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
+                    onClick={event => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : start(event)}>
                     {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
-                  </Button>
+                  </Button>}</NewSession>
                   {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
                     workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
                       path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
@@ -330,6 +336,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
             renderSession={(session, _copyId, onBusy, statusTick) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
               updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} statusTick={statusTick} onBusy={onBusy}
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
+        </div>}
+        {agentsOpen && <div className="shell-center-page">
+          {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered.filter(item => !item.disabled)}
+            harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
+            publicSessions={workstationSettings.publicSessions === true}
+            onStart={(agent, cwd = root) => newSession(layout.selected, cwd, undefined, { agent })} />
+            : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
+              {dataBlocked}</EmptyState>}
         </div>}
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
@@ -415,8 +429,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" size="large" onClose={() => setDialog(undefined)}
-      footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
-      <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
+      footer={<NewSession state={state} pane={dialogPane.current}>{start =>
+        <Button kind="primary" disabled={!canCreate} onClick={start}>新建会话</Button>}</NewSession>}>
+      <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${placeLabel(row)} · ${harnessLabel(row.harness)}`}
         status={row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
           return owner >= 0 && panes[owner].id !== dialogPane.current ? `已在窗格 ${owner + 1} 打开` : undefined;

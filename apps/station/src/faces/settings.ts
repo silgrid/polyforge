@@ -1,6 +1,6 @@
 import type { createHarnesses } from '@polyforge/host/host';
 import { authorize } from '@polyforge/identity';
-import { isHarness, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions, type createHarnessMcp,
+import { isHarness, maxAgentRequestBytes, maxInstructionsRequestBytes, type Adapter, type createAgents, type createHarnessInstructions, type createHarnessMcp,
   type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/host';
 import { maxClientStateRequestBytes, maxHarnessEnvRequestBytes, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
   type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/host';
@@ -9,7 +9,7 @@ import type { createSettingsService } from '../settings/settings-service.ts';
 import { selectPage } from './http.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults, settings,
+export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults, agents, settings,
   clientState, native, catalogsChanged }: {
   harnesses: ReturnType<typeof createHarnesses>;
   pi: Adapter;
@@ -19,6 +19,7 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
   harnessInstructions: ReturnType<typeof createHarnessInstructions>;
   subagentSettings: ReturnType<typeof createSubagentSettings>;
   sessionDefaults: Pick<ReturnType<typeof createSessionDefaults>, 'read' | 'write'>;
+  agents: ReturnType<typeof createAgents>;
   settings: ReturnType<typeof createSettingsService>;
   clientState: ReturnType<typeof createClientState>;
   native: boolean;
@@ -134,6 +135,15 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     return json(res, 200, catalogsChanged(await sessionDefaults.write(body, verify)));
   }
 
+  async function agentsPage(call: PageCall) {
+    const { req, res, url, verify } = call;
+    if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
+    if (call.operation.method === 'GET') return json(res, 200, { agents: agents.read() });
+    const body = await readJson(req, maxAgentRequestBytes);
+    verify();
+    return json(res, 200, agents.change(body));
+  }
+
   async function settingsPage(call: PageCall) {
     const { req, res, url, origin, verify } = call;
     const method = call.operation.method;
@@ -176,6 +186,8 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
     'POST /api/settings/subagents/types': types,
     'GET /api/settings/session-defaults': defaults,
     'POST /api/settings/session-defaults': defaults,
+    'GET /api/settings/agents': agentsPage,
+    'POST /api/settings/agents': agentsPage,
     'GET /api/settings': settingsPage,
     'POST /api/settings/config': settingsPage,
     'GET /api/client-state': statePage,

@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { allowAll, presets, SHELL_RULE, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries, readTypes, typesSnapshot, type Access, type Runtime } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude } from './adapters.ts';
+import { agentPromptEverywhere, type Sent } from './agent-prompt.ts';
 import { fakeClaudeApi, toolsOf, type Block, type Wire } from './fake-claude-api.ts';
 
 async function until<T>(find: () => T | undefined): Promise<T> {
@@ -390,4 +391,13 @@ test('Claude CLI: a rewind and a fork after parallel calls and a failing hook se
   await forkClaudeSession(source, child, entryId);
   assert.deepEqual(pairs(await say(child.id, ['forked'])), live);
   assert.deepEqual(pairs(await say(id, ['edited'], await claudeRewindPoint(source, entryId))), live);
+});
+
+test("Claude CLI: an agent's prompt reaches the model once, after the session rules, in every start, and 只看 has no tool that edits files", realClaude, async t => {
+  const sent: Sent[] = [];
+  const { root, cwd } = await claudeHome(t, await fakeClaudeApi(t, body => {
+    sent.push({ system: (body.system as { text: string }[]).map(block => block.text).join('\n'), tools: toolsOf(body), text: JSON.stringify(body.messages) });
+    return [{ text: '好' }];
+  }));
+  await agentPromptEverywhere(t, 'claude', { state: root, cwd, sent, writers: ['Edit', 'Write', 'NotebookEdit'] });
 });

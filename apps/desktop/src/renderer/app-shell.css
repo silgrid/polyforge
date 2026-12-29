@@ -272,8 +272,8 @@
 .shell-rail-links .shell-button { padding-inline-start: 15px; }
 .app-shell[data-phone] .shell-polyforge-card { margin-bottom: 0; padding-block: 2px; }
 .app-shell[data-phone] .shell-rail-links { display: flex; flex-wrap: wrap; gap: 0; }
-.app-shell[data-phone] .shell-rail-links .shell-button { flex: 1 0 clamp(25%, (3em + 20px - 25%) * 999, 50%); justify-content: center;
-  gap: 4px; min-height: 36px; padding-inline: 0; white-space: nowrap; }
+.app-shell[data-phone] .shell-rail-links .shell-button { flex: 1 0 clamp(20%, (3em + 8px - 20%) * 999, 33%); flex-direction: column;
+  justify-content: center; gap: 2px; min-height: 44px; padding: 4px 0; line-height: 1.2; white-space: nowrap; }
 :is(.shell-workspace, .shell-directory-section .shell-directory, .shell-deleted-section .shell-directory) > .shell-directory-head > .shell-directory-toggle {
   padding-inline-start: 15px; }
 .shell-workspace > .shell-directory-rows { margin-inline-start: 17px; }
@@ -467,8 +467,8 @@
   .shell-rail { padding-bottom: var(--pf-safe-bottom); }
   .shell-rail .shell-button { min-height: 36px; }
   .shell-rail .shell-icon-button { width: 44px; }
-  .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) .shell-button { min-height: 32px; }
-  :is(.shell-rail, .pf-settings, .run-conv-tools) .shell-group-popover .shell-button { min-height: 44px; }
+  .shell-rail :is(.shell-projects-heading, .shell-general-group > .shell-directory-head) > .shell-button { min-height: 32px; }
+  :is(.shell-rail, .pf-settings, .run-conv-tools) :is(.shell-group-popover, .agent-menu) .shell-button { min-height: 44px; }
   .shell-rail :is(.shell-session-row, .shell-workspace .shell-directory-toggle) { padding-block: 2px; }
   .shell-rail :is(.shell-session-text, .shell-workspace-label) { line-height: 1.15; }
   .shell-rail .shell-session-text { gap: 2px; }

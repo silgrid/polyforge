@@ -143,13 +143,15 @@ export class Workstation {
       return this.connection.openTerminal(state.host, input as Input<'openTerminal'>);
     }
     if (action === 'create') {
-      const harness = input.harness as Harness;
-      const installation = state.host.harnesses?.find(row => row.id === harness);
-      if (installation && !harnessUsable(installation)) {
-        throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
+      const { cwd, replaces, harness, agent } = input as Input<'create'>;
+      if (harness) {
+        const installation = state.host.harnesses?.find(row => row.id === harness);
+        if (installation && !harnessUsable(installation)) {
+          throw new Error(`${harnessLabel(installation.id)} 尚未就绪，请查看模型设置中的安装状态。`);
+        }
+        this.requireHarness(state, harness);
       }
-      this.requireHarness(state, harness);
-      const session = await state.api.create(harness, (input.cwd as string).trim(), input.replaces as string | undefined);
+      const session = await state.api.create(harness ?? { agent }, cwd.trim(), replaces);
       state.sessions.set(session.id, session);
       return session;
     }
@@ -255,7 +257,8 @@ export class Workstation {
         const lease = await state.api.status(session.id);
         if (this.active !== state) throw hostSwitched();
         if (lease.running || lease.awaiting) throw new Error('会话当前不空闲，请等到会话空闲后再创建分支。');
-        const forked = await state.api.fork(session.id, input.entryId as string, session.harness);
+        const forked = { ...await state.api.fork(session.id, input.entryId as string, session.harness),
+          ...(session.agent && { agent: session.agent }) };
         if (this.active === state) state.sessions.set(forked.id, forked);
         return forked;
       } finally { this.forking.delete(forkKey); }

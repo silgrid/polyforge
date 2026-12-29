@@ -26,6 +26,8 @@ test('Claude session goldens: the presets', T, () => {
     guard: { permissionMode: 'bypassPermissions',
       permissions: { blockWritesOutsideWorkingDirectories: true, ask: guardAsk },
       args: [...dev30ClaudeNoProfile, '--settings', guardSettings] },
+    look: { permissionMode: 'bypassPermissions', permissions: { deny: ['Edit', 'Write', 'NotebookEdit'] },
+      args: [...dev30ClaudeNoProfile, '--settings', '{"permissions":{"deny":["Edit","Write","NotebookEdit"]}}'] },
   };
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compileClaudeSession(presets[id as PresetId]), golden, id);
 });
@@ -70,6 +72,7 @@ test('Pi session goldens: the presets', T, () => {
       files: 'workspace', writeRoots: [cwd],
       confirm: [{ action: 'push', globs: actionGlobs.push }, { action: 'destructive', globs: actionGlobs.destructive }],
     }) },
+    look: { tools: ['read', 'bash', 'grep', 'find', 'ls', 'ask_question'], policy: policy({ files: 'read-only', writeRoots: [] }) },
   };
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compilePiSession(presets[id as PresetId], { cwd }), golden, id);
   assert.deepEqual(piSessionTools, dev30PiNativeTools);

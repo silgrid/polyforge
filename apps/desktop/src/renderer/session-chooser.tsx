@@ -5,7 +5,7 @@ import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import type { AgentContact } from '@polyforge/ui/workitem/dashboard';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
 import { firstUsable } from '@polyforge/ui/models';
-import { readQuoted } from '@polyforge/ui/session/model';
+import { agentsKey, agentsLabel, readQuoted } from '@polyforge/ui/session/model';
 import { SessionPicker, SessionPickPopover } from '@polyforge/ui/session/pane';
 import { workspaceTags, type HandedLetter, type useDesktop } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
@@ -46,7 +46,7 @@ export function SessionChooser({ state, title, rows, empty, create, before, afte
   return <Dialog title={title} size="large" className="ticket-chat" onClose={onClose} footer={create}>
     {before}
     <SessionPicker rows={rows} empty={empty} removedWorkspaceTitle={state.removedWorkspaceTitle} icon={Icon}
-      describe={row => `${state.groupLabel(state.placed(row))} · ${harnessLabel(row.harness)}`}
+      describe={row => `${state.placeLabel(state.placed(row))} · ${harnessLabel(row.harness)}`}
       status={row => {
         const at = state.panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
         return at >= 0 ? `已在窗格 ${at + 1} 打开` : undefined;
@@ -88,10 +88,10 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   const when = (row: Session) => row.lastMessageAt === undefined ? '' : relativeTime(row.lastMessageAt, now);
   const words = (...parts: string[]) => parts.filter(Boolean).join(' · ');
   return { workspaces, props: {
-    describe: (row: Session) => words(state.groupLabel(state.placed(row)), when(row)),
+    describe: (row: Session) => words(state.placeLabel(state.placed(row)), when(row)),
     place: (row: Session) => {
-      const at = state.placed(row), label = state.groupLabel(at), name = at.workspace ? label : '对话';
-      return { key: at.workspace ?? '', name, note: words(label === name ? '' : label, when(row)) };
+      const at = state.placed(row), label = state.placeLabel(at), name = at.agent ? agentsLabel : at.workspace ? label : '对话';
+      return { key: at.agent ? agentsKey : at.workspace ?? '', name, note: words(label === name ? '' : label, when(row)) };
     },
     workspaces: state.workspaceIndex && workspaces.map(item => ({ path: item.path, name: item.name, projects: workspaceTags(item, state.workspaceIndex) })),
     onAddWorkspace: () => { onClose(); state.openSettings('workspaces'); }, onClose,

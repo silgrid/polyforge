@@ -121,6 +121,7 @@ const http = [
     'GET|POST /api/settings/subagents',
     'POST /api/settings/subagents/types',
     'GET|POST /api/settings/session-defaults',
+    'GET|POST /api/settings/agents',
     'GET /api/settings/accounts/{harness}',
     'GET|POST /api/settings/accounts/{harness}/sign-in',
     'GET|POST /api/settings/accounts/{harness}/quota',

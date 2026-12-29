@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
-import type { Connection, Harness, HarnessPicks, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
+import type { Connection, HarnessPicks, Session, SessionList, SessionStart, SubagentWorktreeState, Transport } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { call, hostBackground, placeError } from '@polyforge/ui/kit/browser';
 import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
@@ -242,7 +242,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     void refresh(key);
   }
 
-  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},
+  async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},
     replaces?: string) {
     if (!connection || createInFlight.current) return;
     const key = connection.key;
@@ -252,7 +252,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     let followUp: void | Promise<void>;
     let row: Session;
     try {
-      row = { ...await call(transport, 'create', { key, cwd, harness, ...(replaces && { replaces }) }), title: cwd === root ? '新对话' : '新会话' };
+      row = { ...await call(transport, 'create', { key, cwd, ...start, ...(replaces && { replaces }) }), title: cwd === root ? '新对话' : '新会话' };
       if (currentConnectionKey.current !== key) return;
       setCreated(current => [row, ...current]);
       followUp = run(row, key);

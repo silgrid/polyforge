@@ -40,9 +40,10 @@ import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
-import { hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
+import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
+import { useAgents, type AgentsClient } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
-import { directoryLabel, groupKey, groupLabel, groupSessions, removedWorkspaceLabel, workspaceKey } from '@polyforge/ui/session/model';
+import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, placeLabel, removedWorkspaceLabel, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
@@ -52,7 +53,7 @@ import { sendQueue } from '@polyforge/ui/session/model';
 export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount' | 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
-  aihub: 'dashboardPanel' } as const satisfies
+  agents: 'agentsPanel', aihub: 'dashboardPanel' } as const satisfies
   Record<CenterPage, keyof ClientState>;
 
 type Drawer = SidePanelChoice;
@@ -190,7 +191,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const webTabOpeners = useRef(new Map<string, string>());
   const drawers: Partial<Record<CenterPage, Drawer>> = {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
-    workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
+    workflows: clientState.workflowsPanel, agents: clientState.agentsPanel, aihub: clientState.dashboardPanel,
   };
   const [centerPage, setCenterPage] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
   useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }) });
@@ -278,12 +279,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const memoryOpen = centerPage === 'memory';
   const workItemsOpen = centerPage === 'work-items';
   const workflowsOpen = centerPage === 'workflows';
+  const agentsOpen = centerPage === 'agents';
   const aihubOpen = centerPage === 'aihub';
   const conversationPanel = drawers.conversation ?? (viewport > 1000 ? 'jobs' : 'closed');
   const savedPanel: Drawer = onConversationPage ? conversationPanel
     : memoryOpen ? drawers.memory ?? (viewport > 1000 && conversationPanel !== 'jobs' ? conversationPanel : 'closed')
       : workItemsOpen ? drawers['work-items'] ?? 'closed' : workflowsOpen ? drawers.workflows ?? 'closed'
-        : drawers.aihub ?? 'closed';
+        : agentsOpen ? drawers.agents ?? 'closed' : drawers.aihub ?? 'closed';
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
   const butlers = useButlers(Boolean(connection));
@@ -388,7 +390,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const term = filter.trim().toLowerCase();
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, groupKeys, shownCount,
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, groupKeys, shownCount,
     filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
   const archiveOpen = showArchived && archivedCount > 0;
@@ -408,7 +410,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
   const debugVersions = { host: workstationSettings.bundleVersion, client: clientApp()?.version };
-  const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings));
+  const sessionDefaults = useWorkstationSessionDefaults(settingsScope, Boolean(settings) || agentsOpen);
+  const agentsClient = useMemo<AgentsClient | undefined>(() => settingsScope ? {
+    agents: () => call(transport, 'agents', { key: settingsScope }),
+    changeAgent: input => call(transport, 'changeAgent', { key: settingsScope, input }),
+  } : undefined, [transport, settingsScope]);
+  useAgents(agentsClient);
   const managedConnections = useWorkstationConnections(settingsScope, Boolean(settings));
   const usersAccess = useUsersAccess(settingsScope, Boolean(connection) && Boolean(settings));
   const connections = managedConnections.rows;
@@ -656,6 +663,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setCenterPage('workflows');
   }
 
+  function showAgents() {
+    setDialog(undefined);
+    setMobileNav(false);
+    setCenterPage('agents');
+  }
+
   function showDashboard() {
     setMobileNav(false);
     setCenterPage('aihub');
@@ -692,7 +705,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const key = groupKey(place);
     if (key) setExpandedGroup(key);
     else setGeneralExpanded(true);
-    if (place.workspace) setWorkspacesExpanded(true);
+    if (place.workspace || key === agentsKey) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
@@ -732,7 +745,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   function continueSession(pane: number, draft: string) {
     if (!connection || !startHarness) return;
     setCenterPage('conversation');
-    void startSession(root, startHarness, (row, key) => {
+    void startSession(root, { harness: startHarness }, (row, key) => {
       setGeneralExpanded(true);
       focusNewSession.current = row.id;
       dispatchPanes({ type: 'open', row, pane, fallbackToSelected: true });
@@ -740,7 +753,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
+  function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string,
+    first?: { harness: Harness; requested: HarnessPicks; agent?: undefined } | { agent: string; harness?: undefined; requested?: undefined },
     opened?: (row: Session) => void, letter?: HandedLetter) {
     if (!connection || harnessSetup.loading) return;
     setCenterPage('conversation');
@@ -753,12 +767,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       openSettings('models', { section: 'install' });
       return;
     }
-    void startSession(cwd, harness, (row, key) => {
+    void startSession(cwd, first?.agent ? { agent: first.agent } : { harness }, (row, key) => {
       if (draft || letter) updateSessionComposer(key, row.id, current => ({ ...current, ...letter, draft: draft ?? '' }));
       opened?.(row);
-      if (cwd === root) setGeneralExpanded(true);
-      else setExpandedGroup(groupKey(placed(row)));
-      if (placed(row).workspace) setWorkspacesExpanded(true);
+      revealInNavigation(row);
       focusNewSession.current = row.id;
       dispatchPanes({ type: 'open', row, pane, fallbackToSelected: true });
     }, first?.requested);
@@ -768,13 +780,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const harness = first?.harness ?? startHarness;
     if (!harness) return void toast('没有可用的 Harness，请先在设置中安装');
     let made: Session | undefined;
-    await startSession(cwd, harness, row => { made = row; }, first?.requested);
+    await startSession(cwd, { harness }, row => { made = row; }, first?.requested);
     if (made) await renameSession(made, name).catch(error => toast(`新会话没有改名：${errorText(error)}`, { tone: 'error' }));
     return made;
   }
 
   function switchHarness(previous: Session, pane: number, harness: Harness) {
-    void startSession(previous.cwd, harness, (row, key) => {
+    void startSession(previous.cwd, { harness }, (row, key) => {
       dispatchPanes({ type: 'replace', id: previous.id, row, pane });
       sessionReplaced(previous.id, row.id);
       focusNewSession.current = row.id;
@@ -793,12 +805,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   return { restoring, layout, filter, setFilter, dialog, erasure, archiving, setShowArchived, settings, phone, clientState, clientStore,
     generalExpanded, setGeneralExpanded, workspacesExpanded, setWorkspacesExpanded, showFilter, setShowFilter, listError,
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
-    workflowsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
+    workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, workspaceGroups, openGroup,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
+    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     askArchive, setArchived, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
@@ -809,9 +821,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
-    setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
+    setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
-    groupLabel: (row: Session) => groupLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
+    groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,

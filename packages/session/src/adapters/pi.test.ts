@@ -89,7 +89,7 @@ test('without a permission profile Pi runs natively: skills load, the shell tool
   configDirs: [] }]);
 });
 
-test('a workflow session appends the workflow contract notice beside the host session rules', { timeout: 5_000 }, async t => {
+test('a workflow session appends the workflow contract notice beside the host session rules, an agent\'s session its prompt, in one argument', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
   const log = join(dir, 'args.jsonl');
   const old = process.env.PF_STATION_PI_FIXTURE_ARGS;
@@ -101,11 +101,15 @@ test('a workflow session appends the workflow contract notice beside the host se
   const runtime = await pi.start({ ...input, kind: 'workflow' });
   runtime.close();
   assert.equal(await exit, undefined);
-  const { args } = JSON.parse((await readFile(log, 'utf8')).trim());
-  const at = args.indexOf('--append-system-prompt');
-  assert.equal(args[at + 1], sessionRules('workflow'));
-  assert.ok(args[at + 1]!.includes(SESSION_RULES) && args[at + 1]!.includes(WORKFLOW_RULES));
-  assert.equal(args.lastIndexOf('--append-system-prompt'), at);
+  (await pi.start({ ...input, agentPrompt: '只看不改。' })).close();
+  const launches = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[]);
+  const appended = launches.map(args => {
+    const at = args.indexOf('--append-system-prompt');
+    assert.equal(args.lastIndexOf('--append-system-prompt'), at);
+    return args[at + 1]!;
+  });
+  assert.deepEqual(appended, [sessionRules('workflow'), sessionRules(undefined, '只看不改。')]);
+  assert.ok(appended[0]!.includes(SESSION_RULES) && appended[0]!.includes(WORKFLOW_RULES));
 });
 
 test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION for what its tools start', { timeout: 5_000 }, async t => {
