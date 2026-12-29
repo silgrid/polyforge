@@ -130,7 +130,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
   }
 
-  const handOver = handover({ store, hostOf, hostFor, drop, calledOf, moved: options.onHandover,
+  const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
     deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
 
   function agentNamed(wanted: unknown): Agent {
@@ -396,7 +396,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       case 'handover': {
         const { text, harness = session.harness } = input;
-        if (session.kind || session.dispatch) throw refused(400, '此会话不能交接。', { accepted: false });
+        if (session.kind) throw refused(400, '此会话不能交接。', { accepted: false });
         if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
         const pending = handOver(session, text, harness);
         options.onFork?.(pending);

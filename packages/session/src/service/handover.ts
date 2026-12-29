@@ -1,20 +1,16 @@
 import { childUnfinishedText, handoverText } from '@polyforge/contract';
 import { errorText, failure } from '@polyforge/kernel';
-import type { SessionHost } from '../host.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
+import type { Turns } from './turns.ts';
 
-export function handover({ store, hostOf, hostFor, deliver, drop, calledOf, picksOn, moved }: {
-  store: SessionStore; hostOf(id: string): SessionHost | undefined; hostFor(session: Session): SessionHost;
-  deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; drop(id: string): void; calledOf(session: Session): string;
+export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf, picksOn, moved }: Pick<Turns, 'hostFor' | 'sessionBusy' | 'drop'> & {
+  store: SessionStore; deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; calledOf(session: Session): string;
   picksOn(harness: Harness, replaces: string): Promise<SessionInitialOptions>; moved?(from: string): void;
 }) {
   return async (old: Session, text: string, harness: Harness): Promise<Session> => {
     const { requested, access, agent, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
     const host = hostFor(old), started = [...store.sessions.values()].filter(row => row.startedBy === old.id);
-    const atWork = started.find(({ id }) => {
-      const status = hostOf(id)?.status();
-      return status?.running || status?.awaitingInput || status?.background;
-    });
+    const atWork = started.find(({ id }) => sessionBusy(id));
     const why = old.archived ? '会话已归档，不能交接。' : host.stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
     if (why) throw failure(409, why, { accepted: false });
     const next = await host.fork(async verify => {

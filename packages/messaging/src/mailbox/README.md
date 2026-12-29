@@ -30,9 +30,10 @@ reviving archived objects, and an unresolved logical butler stays pending.
 `now(address)` is a box by that rule, and every comparison of a letter's writer or reader with a session goes
 through it: letters to the old address are stored in the new box, the new session answers, follows and closes
 the matters of the old one, and a round shows it as the party. Nothing already delivered moves. What still
-waits in an old box is put into the new one by `flush` of the old address and by `recover()`; a letter over
-AIHub keeps the box it came for (`first`), under which it is given back. `reached(address)` lists the letters
-of the new box and the old ones together, to tell whether an answer came.
+waits in an old box is put into the new one by `flush` of the old address and by `recover()`, with its done
+mark, and the old box takes it again should the handover be undone. A letter over AIHub that nobody read is
+given back under the address that last wrote in its matter, else the box it came for (`first`).
+`reached(address)` lists the letters of the new box and the old ones together, to tell whether an answer came.
 
 Hand the sessions' `session.row` frames, which are not on the bus, to `service.sessionRow(sessionId, event)`: only a user
 `message_end` whose `requestId` matches a stored input confirms delivery, setting

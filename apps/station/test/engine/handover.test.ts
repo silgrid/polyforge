@@ -72,9 +72,26 @@ test('a session at work refuses and says why', T, async t => {
   settle(old);
   await assert.rejects(handOver(old), /后台任务还在运行，交接会结束它们：等它们结束或先停止，再交接。/);
   w.latest(old).busy = false;
-  await w.start(old, '--harness', 'claude', '--text', '看登录超时的改动');
-  await assert.rejects(handOver(old), /派出去的「看登录超时的改动」还没做完，等它交回结论再交接。/);
+  const child = w.latest(await w.start(old, '--harness', 'claude', '--text', '看登录超时的改动')), unfinished = /派出去的「看登录超时的改动」还没做完，等它交回结论再交接。/;
+  await assert.rejects(handOver(old), unfinished);
+  child.raw({ type: 'extension_ui_request', id: 'two', method: 'confirm', title: '可以吗', message: '改文件' });
+  await assert.rejects(handOver(old), unfinished);
+  child.raw({ type: 'extension_ui_closed', id: 'two' });
+  child.background('running');
+  child.settle();
+  await assert.rejects(handOver(old), unfinished);
   assert.equal(count(), 2);
+});
+
+test('only an ordinary session is handed over by hand', T, async t => {
+  const { w, count, handOver } = await world(t), { sessions } = w.services;
+  const butler = await sessions.start(owner, { cwd: w.root, harness: 'pi', profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 't' } },
+    butler: { cell: 'demo', project: 'fixture', wi: 'wi_1', generation: 1 } });
+  const workflow = sessions.store.create('pi', w.root, undefined, { kind: 'workflow', workflow: { id: 'wf_1' } }), step = sessions.store.stage('pi', w.root, undefined, undefined, 'step').publish();
+  const before = count();
+  for (const { id } of [butler, workflow]) await assert.rejects(handOver(id), /此会话不能交接。/);
+  await assert.rejects(handOver(step.id), /Session profile required/);
+  assert.equal(count(), before);
 });
 
 test('a new session that does not start leaves the old one as it was', T, async t => {
@@ -105,12 +122,50 @@ test('a restart before the archive leaves the old one ready for another try', T,
 });
 
 test('a letter that comes meanwhile goes to the new session', T, async t => {
-  const { w, old, settle, handOver, heard } = await world(t), other = await w.session('pi', '别的事');
-  const going = handOver(old), letter = w.ask(other, old, '这封带走'), next = await going;
-  await letter;
+  const { w, old, settle, handOver, heard } = await world(t), other = await w.session('pi', '别的事'), { promise, resolve } = Promise.withResolvers<void>();
+  w.slow.set('claude', promise);
+  const going = handOver(old);
+  await w.ask(other, old, '这封带走');
+  assert.equal(w.services.mailbox.pending([`session:${old}`]).length, 1);
+  resolve();
+  const next = await going;
   settle(next);
   await heard(next, '这封带走');
   assert.equal(w.latest(old)?.prompts.some(prompt => prompt.includes('这封带走')) ?? false, false);
+  assert.deepEqual(w.services.mailbox.lettersIn('user:owner@localhost'), []);
+});
+
+test('a letter that comes at any moment of a handover is heard once, by the new session', T, async t => {
+  const { w, old, settle, handOver, heard } = await world(t), other = await w.session('pi', '别的事');
+  let from = old;
+  for (let moment = 0; moment < 40; moment++) {
+    const going = handOver(from);
+    for (let i = 0; i < moment; i++) await null;
+    const letter = w.services.mailbox.local({ kind: 'agent', address: `session:${other}` }).send({ to: `session:${from}`, text: `第 ${moment} 封。` });
+    const next = await going;
+    await letter;
+    settle(next);
+    await heard(next, `第 ${moment} 封。`);
+    assert.deepEqual(w.live.filter(({ prompts }) => prompts.some(prompt => prompt.includes(`第 ${moment} 封。`))).map(({ id }) => id), [next]);
+    settle(next);
+    from = next;
+  }
+});
+
+test('a round the old session runs meanwhile calls the handover off, and its letters stay', T, async t => {
+  const { w, old, row, count, settle, handOver, heard } = await world(t), other = await w.session('pi', '别的事'), { promise, resolve } = Promise.withResolvers<void>();
+  await w.services.sessions.deliver(owner, { id: old, text: '改一下' });
+  settle(old);
+  w.slow.set('claude', promise);
+  const going = handOver(old);
+  await w.ask(other, old, '这封留下');
+  w.latest(old).turn();
+  w.latest(old).say('定时任务跑了一轮。');
+  resolve();
+  await assert.rejects(going, /会话正在处理另一条命令，请稍后再试。/);
+  assert.deepEqual([count(), row(old).archived], [2, undefined]);
+  settle(old);
+  await heard(old, '这封留下');
 });
 
 test('a started session answers the new one with this answer alone', T, async t => {
