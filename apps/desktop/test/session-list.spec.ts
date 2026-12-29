@@ -1,6 +1,7 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-reload.ts, packages/ui/src/session/live/link.ts, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts, packages/ui/src/session/model/session-groups.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-reload.ts, packages/ui/src/session/live/link.ts, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/quoted-message.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
+import { letterText } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
@@ -583,3 +584,33 @@ test('an Antigravity session has no reload, in its menu or among its commands', 
   await expect(commands).toContainText(['/compact', '/model', '/new', '/review']);
   await expect(commands.filter({ hasText: '/reload' })).toHaveCount(0);
 });
+
+for (const [label, size] of [['a wide window', { width: 1280, height: 860 }], ['a phone\'s width', { width: 390, height: 844 }]] as const) {
+  test(`a letter from the system is a notice of the system's, not words of the owner's, in ${label}`, async ({ page, request }) => {
+    await page.setViewportSize(size);
+    await start(page, request);
+    const words = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
+    for (const history of [
+      { role: 'user', requestId: 'go-on', timestamp: Date.now(),
+        content: [{ type: 'text', text: letterText({ id: 'go-on', from: 'agent:seed-claude@localhost', source: 'system' }, words) }] },
+      { role: 'assistant', content: [{ type: 'text', text: '接着做第二步。' }] },
+    ]) expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', history } })).ok()).toBe(true);
+    const phone = size.width === 390;
+    if (phone) await page.getByRole('button', { name: /^会话导航/ }).click();
+    await row(page, 'Claude 历史 Claude Code').click();
+    const said = (text: string) => thread(page).locator('.session-message[data-role="user"]').filter({ hasText: text });
+    const notice = said('主机刚重启过'), typed = said('Claude 历史问题');
+    await expect(notice.getByRole('heading')).toHaveText('系统 · 通知');
+    await expect(notice.locator('time')).toHaveText(/^\d\d:\d\d$/);
+    await expect(notice.locator('.session-message-body')).toHaveText(words);
+    await expect(typed.getByRole('button', { name: '从此处编辑', includeHidden: true })).toHaveCount(1);
+    await expect(notice.getByRole('button', { includeHidden: true })).toHaveText(['复制']);
+    await expect(thread(page)).not.toContainText('local message');
+    await expect(page.getByRole('navigation', { name: '会话轮次', includeHidden: true }).getByRole('button', { includeHidden: true }).last())
+      .toHaveAttribute('aria-label', `第 2 轮：${words}`);
+    const [body, column] = [(await notice.locator('.session-message-body').boundingBox())!, (await thread(page).boundingBox())!];
+    expect(body.x).toBeGreaterThanOrEqual(column.x);
+    expect(body.x + body.width).toBeLessThanOrEqual(column.x + column.width);
+    if (process.env.SESSION_NOTICE_SHOTS) await page.screenshot({ path: `${process.env.SESSION_NOTICE_SHOTS}/notice-${size.width}.png`, animations: 'disabled' });
+  });
+}

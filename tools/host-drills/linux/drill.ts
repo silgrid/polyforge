@@ -38,15 +38,14 @@ const pf = (script: string) => b.sh(`cd /workspace/w1 && ${script.replaceAll('$P
 const ticket = (slug: string) => JSON.parse(pf(`$PF --json file show '${slug}'`)) as { id: string; status: string };
 const run = (slug: string) => JSON.parse(pf(`$PF --json run show '${slug}'`));
 let chat = '', tickets = 0;
-function newTicket() {
-  pf(`$PF --json file create --project workstation --goal 演练工单 --bundle drillwork --content '## 验收
+function newTicket(lane = 'drillwork') {
+  pf(`$PF --json file create --project workstation --goal 演练工单 --bundle ${lane} --content '## 验收
 - AC1 做完。
 ' >/dev/null && $PF submit 'workstation#${tickets + 1}' --allow-no-acceptance >/dev/null`);
   return `workstation#${++tickets}`;
 }
 async function until(what: string, ok: () => boolean | Promise<boolean>, limit = 30_000) { for (const end = Date.now() + limit; Date.now() < end; await sleep(300)) { try { if (await ok()) return true; } catch {} } check(what, false, '等不到'); return false; }
 const history = async (id = chat) => JSON.stringify((await get(`/api/sessions/${id}`)).body);
-const stepPid = () => b.dx(['pgrep', '-f', 'local/bin/pi .*--session-id']).stdout.trim().split('\n');
 
 async function installOld() {
   const url = channel.plain(OLD, o.old!), sha256 = L.sha256(o.old!), offer = { version: OLD, sha256, url };
@@ -63,7 +62,7 @@ async function installOld() {
   b.sh(`mkdir -p ${h.home}/.local/bin ${h.state}/engine/custom-workflows; mkdir -p /tmp/drill`); b.sh(`mkdir -p /workspace/w1 && chown ${user} /workspace/w1 && chown ${user} /tmp/drill`, 'root');
   execFileSync('docker', ['cp', '-q', join(L.here, 'inside/pi'), `${name}:${h.home}/.local/bin/pi`]);
   execFileSync('docker', ['cp', '-q', join(L.here, 'inside/killat.cjs'), `${name}:/tmp/killat.cjs`]);
-  execFileSync('docker', ['cp', '-q', join(L.here, 'inside/lane/drillwork'), `${name}:${h.state}/engine/custom-workflows/drillwork`]);
+  for (const lane of ['drillwork', 'drillsync']) execFileSync('docker', ['cp', '-q', join(L.here, 'inside/lane', lane), `${name}:${h.state}/engine/custom-workflows/${lane}`]);
   b.sh(`chown -R ${user} ${h.home}/.local/bin/pi ${h.state}/engine/custom-workflows; chmod 755 ${h.home}/.local/bin/pi; chmod 644 /tmp/killat.cjs`, 'root');
   b.sh(`cat >> ${h.state}/config/config.toml <<'T'\n\n[host]\ndefault_models = ["pi:fixture/drill"]\n\n[workspace."/workspace/w1"]\nname = "w1"\n\n[workspace."/workspace/w1".project.workstation]\nhub = "default"\nT`);
   await restartStation(); await until('工作空间接上', () => pf('$PF watch --host').includes('/workspace/w1'));
@@ -196,30 +195,53 @@ async function killed() {
   }
   await dataKept('几次中断续跑后');
 }
+const waiting = '等正在同步、合并或发布的票做完…';
+const stepStarts = () => b.sh('cat /tmp/drill/pi.jsonl').split('\n').map(l => JSON.parse(l)).filter(x => x.role === 'step' && x.start).map(x => x.start as string);
 async function busy() {
   b.sh('rm -f /tmp/drill/step-go /tmp/drill/chat-go'); const slug = newTicket(); await until('步骤在跑', () => run(slug).awaiting === 'session');
   await post(`/api/agent/${chat}`, { type: 'prompt', message: 'HOLD 正在跑的这一轮' }); await until('会话在跑', async () => (await history()).includes('HOLD'));
-  let v = release(); const from = await version(), pids = stepPid();
-  const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); await sleep(26_000); over = true; await seen;
-  let p = await progress(); check('有步骤在跑：更新停在「等待空闲」，服务不停', p.status === 'running' && p.events.at(-1).detail === 'host-busy' && await version() === from && tab.texts.at(-1) === '等待空闲…', { 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-等待空闲.png'));
-  check('等的时候步骤和会话都没被动', JSON.stringify(stepPid()) === JSON.stringify(pids) && run(slug).awaiting === 'session', { 进程: pids.length });
-  const other = (await pc2.must({ action: 'poll' })).progress;
-  await pc2.must({ action: 'request', request: 'cancel', target: { id: other.busy.id, attempt: other.busy.attempt }, other: { kind: 'upgrade', client: 'page' } });
-  const c = await follow(); await sleep(3000); check('电脑端结束等待中的更新：主机照旧，步骤接着跑', c.end.status === 'rolled-back' && await version() === from && run(slug).awaiting === 'session' && JSON.stringify(stepPid()) === JSON.stringify(pids), { 结果: c.end.status, 同一版还提示: await candidate() }); await tab.close();
-  v = release(); const outage = L.watchOutage(origin); await start(); await sleep(12_000); check('再点一次照样先等', (await progress()).events.at(-1).detail === 'host-busy');
-  b.sh('touch /tmp/drill/step-go'); const d = await follow(), out = await outage(); await up();
-  check('步骤交接后更新自己接着做完，票在更新后自己做完', d.end.status === 'committed' && await version() === v && await until('票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, 页面断开秒: out, ...h.times(d.end.op.id) });
-  const said = await history(), row = JSON.stringify((await get('/api/sessions')).body); check('正在跑的会话那一轮被停下，会话和话都在', said.includes('HOLD 正在跑的这一轮') && row.includes(chat), { 有答完的话: said.includes('这一轮做完了') });
-  b.sh('touch /tmp/drill/chat-go'); const answers = said.split('收到。').length, r = await post(`/api/agent/${chat}`, { type: 'prompt', message: '接着说' }); check('会话更新后能接着用', r.status === 200 && await until('会话接着答', async () => (await history()).split('收到。').length > answers), r.status);
+  const v = release(), starts = stepStarts(), answers = (await history()).split('收到。').length, outage = L.watchOutage(origin), t = Date.now();
+  const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); const { end } = await follow(), out = await outage(); over = true; await seen; await up();
+  check('有步骤和会话在跑：点了就升级，不等', end.status === 'committed' && await version() === v && !end.events.some((e: any) => e.detail === 'host-busy') && !tab.texts.includes(waiting), { 总秒数: ((Date.now() - t) / 1000).toFixed(0), 页面断开秒: out, ...h.times(end.op.id), 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-在忙时更新.png')); await tab.close();
+  const resumed = await until('步骤续开', () => stepStarts().length > starts.length); check('被打断的步骤用原来的会话续开', resumed && stepStarts().length === starts.length + 1 && stepStarts().at(-1) === starts.at(-1), stepStarts().slice(-2));
+  b.sh('touch /tmp/drill/step-go'); check('票自己接着做完', await until('票做完', () => ticket(slug).status === 'done', 90_000), ticket(slug).status);
+  const notices = (x: string) => x.split('主机刚重启过').length - 1, talk = async () => JSON.stringify((await get(`/api/sessions/${chat}`)).body.context);
+  const said = async () => { const x = await talk(); return x.includes('HOLD 正在跑的这一轮') && notices(x) === 1 && x.split('收到。').length === answers + 1; };
+  check('会话收到一句通知，自己接着答', await until('会话接着做', said), { 通知数: notices(await talk()) });
+  b.sh('touch /tmp/drill/chat-go'); const r = await post(`/api/agent/${chat}`, { type: 'prompt', message: '接着说' }); check('会话更新后能接着用', r.status === 200 && await until('会话接着答', async () => (await history()).split('收到。').length === answers + 2), r.status);
   b.sh('rm -f /tmp/drill/step-go'); const two = newTicket(); await until('第二张票的步骤在跑', () => run(two).awaiting === 'session'); pf(`$PF pause '${two}'`); await sleep(3000);
-  v = release(); const t = Date.now(); await start(); const e = await follow(); await up(); check('票暂停着时更新直接做完，票还在', e.end.status === 'committed' && await version() === v && ticket(two).status !== 'done', { 秒: ((Date.now() - t) / 1000).toFixed(0), 票: ticket(two).status });
+  const w = release(), t2 = Date.now(); await start(); const e = await follow(); await up(); check('票暂停着时更新直接做完，票还在', e.end.status === 'committed' && await version() === w && ticket(two).status !== 'done', { 秒: ((Date.now() - t2) / 1000).toFixed(0), 票: ticket(two).status });
   b.sh('touch /tmp/drill/step-go'); pf(`$PF resume '${two}'`); check('更新后恢复这张票，步骤接着做完', await until('第二张票做完', () => ticket(two).status === 'done', 60_000), ticket(two).status);
 }
+// The fetch of `pf run sync` waits in the remote's upload-pack while /tmp/drill/tool-hold exists.
+async function syncRepo() {
+  b.sh(`git init -q --bare -b main /tmp/drill/app.git && git init -q -b main /tmp/drill/seed && cd /tmp/drill/seed && git -c user.name=drill -c user.email=drill@example.invalid commit -q --allow-empty -m seed && git push -q /tmp/drill/app.git main
+cat > /tmp/drill/upload-pack <<'S'
+#!/bin/sh
+while [ -e /tmp/drill/tool-hold ]; do touch /tmp/drill/tool-held; sleep 0.2; done
+exec git-upload-pack "$@"
+S
+chmod 755 /tmp/drill/upload-pack; git config --global remote.origin.uploadpack /tmp/drill/upload-pack`);
+  const added = await post('/api/settings/projects', { action: 'repo-add', profile: 'default', project: 'workstation', name: 'app', url: 'file:///tmp/drill/app.git' });
+  if (added.status !== 200) throw new Error('项目里加不了仓库 ' + JSON.stringify(added));
+}
+async function syncing() {
+  b.sh('rm -f /tmp/drill/step-go /tmp/drill/tool-held'); const slug = newTicket('drillsync'); await until('步骤在跑', () => run(slug).awaiting === 'session');
+  b.sh('touch /tmp/drill/tool-hold /tmp/drill/step-go'); await until('票在同步', () => run(slug).awaiting === 'tool' && b.dx(['test', '-e', '/tmp/drill/tool-held']).code === 0); return slug;
+}
+const hostBusy = () => until('在等同步做完', async () => (await progress())?.events.at(-1)?.detail === 'host-busy');
+async function ask(request: 'cancel' | 'force') {
+  const other = (await pc2.must({ action: 'poll' })).progress; await pc2.must({ action: 'request', request, target: { id: other.busy.id, attempt: other.busy.attempt }, other: { kind: 'upgrade', client: 'page' } });
+}
 async function forced() {
-  b.sh('rm -f /tmp/drill/step-go'); const slug = newTicket(); await until('步骤在跑', () => run(slug).awaiting === 'session'); const v = release(); await start(); await until('在等空闲', async () => (await progress())?.events.at(-1)?.detail === 'host-busy');
-  const other = (await pc2.must({ action: 'poll' })).progress; await pc2.must({ action: 'request', request: 'force', target: { id: other.busy.id, attempt: other.busy.attempt }, other: { kind: 'upgrade', client: 'page' } });
-  const f = await follow(); await up(); b.sh('touch /tmp/drill/step-go'); const ok = await until('强制更新后票做完', () => ticket(slug).status === 'done', 90_000);
-  check('电脑端强制继续：更新做完，被停的步骤续开并做完', f.end.status === 'committed' && await version() === v && ok, { 票: ticket(slug).status, ...h.times(f.end.op.id) });
+  await syncRepo(); let slug = await syncing(), v = release(); const from = await version();
+  const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); await hostBusy(); await sleep(10_000); over = true; await seen;
+  const p = await progress(); check('票在同步：更新等它做完，服务不停', p.status === 'running' && p.events.at(-1).detail === 'host-busy' && await version() === from && run(slug).awaiting === 'tool' && tab.texts.at(-1) === waiting, { 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '9-等同步做完.png'));
+  await ask('cancel'); const c = await follow(); await sleep(3000); check('电脑端结束等待中的更新：主机照旧，同步接着跑', c.end.status === 'rolled-back' && await version() === from && run(slug).awaiting === 'tool', { 结果: c.end.status, 同一版还提示: await candidate() }); await tab.close();
+  v = release(); await start(); check('再点一次照样先等', await hostBusy()); b.sh('rm /tmp/drill/tool-hold'); const d = await follow(); await up();
+  check('同步做完后更新自己接着做完，票也自己做完', d.end.status === 'committed' && await version() === v && await until('票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, ...h.times(d.end.op.id) });
+  slug = await syncing(); v = release(); await start(); await hostBusy(); await ask('force'); const f = await follow(); await up(); b.sh('rm /tmp/drill/tool-hold');
+  check('电脑端强制继续：停服务少于 10 秒，更新做完，被停的同步重跑，票做完', f.end.status === 'committed' && h.times(f.end.op.id).stopMs < 10_000 && await version() === v && await until('强制更新后票做完', () => ticket(slug).status === 'done', 90_000), { 票: ticket(slug).status, ...h.times(f.end.op.id) });
 }
 function disk() {
   const list = h.releases(), kept = list.filter(x => !x.includes('.dl')).length;

@@ -310,9 +310,12 @@ running, the host wakes it once with `run.stuck`. If the step, round and state
 have still not moved, the host parks the ticket with a question to the owner.
 A ticket that queues for the landing lock is left out: the grant wakes its butler.
 
-A paused host (`pf pause --host`, an upgrade) refuses the next step with
-`Host is paused`. The butler ends its turn there: no park, no question, no
-rework. The step that runs goes on, its `--heavy` commands too. Until the host
+A paused host (`pf pause --host`, an upgrade) refuses the next step, and
+`pf run sync`, `publish` and `merge`, with `Host is paused`. The butler ends its
+turn there: no park, no question, no rework. The step that runs goes on, its
+`--heavy` commands too, but the host does not wait for it: an upgrade interrupts
+it, and the butler resumes it afterwards. Only a sync, publish or merge that
+already runs is waited for. Until the host
 goes on, only `step.stalled`, `step.overtime`, `step.model_wait` and
 `member.failed` wake the butler; then every ticket that waits for its butler
 wakes it once with `run.recovered`.

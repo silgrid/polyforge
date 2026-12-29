@@ -73,6 +73,7 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
   function close(): Promise<void> {
     clearTimeout(retry);
     return closing ??= (async () => {
+      if (pages.services.slots.snapshot().paused || maintenance(config.state)) pages.services.leaveGoOn();
       await starting;
       try { await current?.shutdown('the station is stopping'); }
       finally { await pages.close(); }

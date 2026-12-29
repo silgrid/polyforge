@@ -1,3 +1,4 @@
+import { readLetter } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 
 export type QuotedMessage = { title: string; body: string; own: string; letter?: string; signal?: string };
@@ -25,6 +26,8 @@ export function splitLetter(text: string): { draft: string; letter?: string } {
 }
 
 export function ownWords(text: string): string {
+  const letter = readLetter(text);
+  if (letter?.source === 'system') return letter.text;
   const quoted = readQuoted(text);
   return quoted ? sentAttachments(quoted.own).text || quoted.title : text;
 }

@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { HostUpdateProgress } from '@polyforge/contract';
-import { later, stop } from '../../../test/fixtures/teardown.ts';
+import { eventually, later, stop } from '../../../test/fixtures/teardown.ts';
 import { updateChannel } from '../../../test/fixtures/update-channel.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
@@ -71,22 +71,23 @@ async function nativeHost(t: TestContext) {
   execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
   execFileSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', join(release, 'bin/pf.mjs'), '--version', version]);
   await writeFile(join(release, 'bin/pf'), '#!/bin/sh\nexec "${0%/*}/../runtime/bin/node" "${0%/*}/pf.mjs" "$@"\n', { mode: 0o755 });
-  const start = async () => {
+  const start = async (engine = true) => {
     const child = spawn(join(current, 'runtime/bin/node'), [join(current, 'station/station.mjs')], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
     later(t, () => stop(child));
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', data => { output += data; });
     const until = Date.now() + 30_000;
     for (;;) {
-      const status = await call(socket, '/status').catch(() => undefined);
+      const status = engine ? await call(socket, '/status').catch(() => undefined)
+        : await fetch(`http://127.0.0.1:${env.PF_STATION_PORT}/api/version`).then(async res => ({ status: res.status, body: await res.text() }), () => undefined);
       if (status?.status === 200) { assert.equal(JSON.parse(status.body).version, version); break; }
       assert.ok(child.exitCode === null && Date.now() < until, `native station did not serve its ordinary HOME socket: ${output}`);
       await delay(50);
     }
-    return async () => {
+    return async (signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM') => {
       const exited = once(child, 'exit');
-      child.kill('SIGTERM');
-      assert.deepEqual(await exited, [0, null], output);
+      child.kill(signal);
+      assert.deepEqual(await exited, signal === 'SIGTERM' ? [0, null] : [null, signal], output);
     };
   };
   return { dir, install, release, config, state, current, home, ws, socket, env, start };
@@ -215,4 +216,80 @@ test('a download in flight does not hold the station\'s exit', async t => {
   }
   await Promise.race([end(), delay(5_000, undefined, { ref: false }).then(() => assert.fail('the station still runs 5 s after SIGTERM'))]);
   assert.deepEqual(await readdir(join(release, '../.dl')), []);
+});
+
+test('a session goes on after an update and after the way back; not after a stop without a pause, nor a crash', async t => {
+  const { dir, config, state, ws, socket, env, start } = await nativeHost(t);
+  const log = join(dir, 'claude.log'), claude = join(dir, 'claude'), record = join(state, 'host/host-op.json');
+  await writeFile(claude, `#!/bin/sh\nPF_STATION_CLAUDE_FIXTURE_LOG='${log}' exec '${process.execPath}' '${join(repo, 'packages/session/src/adapters/fixtures/claude.mjs')}' "$@"\n`, { mode: 0o755 });
+  Object.assign(env, { PF_STATION_CLAUDE: claude });
+  const base = `http://127.0.0.1:${env.PF_STATION_PORT}`;
+  let headers: Record<string, string> = {};
+  const post = async (path: string, body: unknown) => {
+    const res = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', origin: base, ...headers }, body: JSON.stringify(body) });
+    assert.equal(res.status, 200, `${path}: ${await res.clone().text()}`);
+    return res;
+  };
+  const boot = async (engine = true) => {
+    const end = await start(engine);
+    headers = {};
+    headers = { cookie: (await post('/api/web-auth', { password: fixtureKey })).headers.get('set-cookie')!.split(';', 1)[0] };
+    return end;
+  };
+  const prompts = async () => {
+    const rows = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const session = new Map(rows.filter(row => row.kind === 'launch').map(({ pid, args }) => [pid, args.at(-1)]));
+    return rows.filter(row => row.frame?.type === 'user').map(row => ({ id: session.get(row.pid), text: row.frame.message.content as string }));
+  };
+  const count = async (id: string, words: string) => (await prompts()).filter(prompt => prompt.id === id && prompt.text.includes(words)).length;
+  let held = 0;
+  const hold = async (id: string) => {
+    await eventually(() => post(`/api/agent/${id}`, { type: 'prompt', message: 'hold' }));
+    held++;
+    await eventually(async () => assert.equal(await count(id, 'hold'), held));
+  };
+  const session = async () => (await (await post('/api/agent/new', { type: 'ensure_session', harness: 'claude', cwd: ws })).json() as { sessionId: string }).sessionId;
+  const told = (...times: number[]) => eventually(async () => assert.deepEqual(await Promise.all([busy, idle].map(id => count(id, '主机刚重启过'))), times));
+
+  let end = await boot();
+  const idle = await session(), busy = await session();
+  await post(`/api/agent/${idle}`, { type: 'prompt', message: 'hi' });
+  await eventually(async () => assert.equal(await count(idle, 'hi'), 1));
+  await hold(busy);
+  await writeFile(record, JSON.stringify({ v: 1, id: 'op_fixture', kind: 'upgrade', phase: 'running', step: 'stop' }));
+  await end();
+  end = await boot();
+  await told(1, 0);
+  await hold(busy);
+  await end();
+  await rm(record);
+  end = await boot();
+  await told(2, 0);
+
+  await hold(busy);
+  await end();
+  end = await boot();
+  await hold(busy);
+  assert.equal((await call(socket, '/ops/pause', 'POST')).status, 200);
+  await end('SIGKILL');
+
+  const file = join(config, 'config.toml'), kept = await readFile(file, 'utf8');
+  await writeFile(file, `${kept}[workspace."${join(dir, 'gone')}"]\nname = "gone"\n[workspace."${join(dir, 'gone')}".project.gone]\nhub = "default"\n`);
+  await writeFile(record, JSON.stringify({ v: 1, id: 'op_fixture', kind: 'upgrade', phase: 'running', step: 'health' }));
+  end = await boot(false);
+  await assert.rejects(call(socket, '/status'), 'the engine did not start');
+  await hold(busy);
+  await told(2, 0);
+  await end();
+  await writeFile(file, kept);
+  await rm(record);
+  end = await boot();
+  await told(3, 0);
+
+  await hold(busy);
+  assert.equal((await call(socket, '/ops/pause', 'POST')).status, 200);
+  await end();
+  end = await boot();
+  await told(4, 0);
+  await end();
 });

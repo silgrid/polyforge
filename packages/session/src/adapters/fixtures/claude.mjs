@@ -797,6 +797,12 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     assert.equal(typeof prompt, 'string');
+    if (prompt === 'hold') {
+      mkdirSync(project, { recursive: true });
+      appendFileSync(transcript, `${JSON.stringify({ cwd: process.cwd(), sessionId: id, uuid: promptUuid, parentUuid: history.at(-1)?.uuid ?? null, type: 'user',
+        message: { role: 'user', content: prompt } })}\n`);
+      continue;
+    }
     if (prompt === 'exit') {
       process.stderr.write('fixture stderr: invalid credential\n');
       process.exitCode = 17;

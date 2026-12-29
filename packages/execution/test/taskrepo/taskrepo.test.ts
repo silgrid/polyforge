@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { cloneRepo, git, names } from '../../src/taskrepo/index.ts';
+import { cloneRepo, git, gitStderr, names, runGit } from '../../src/taskrepo/index.ts';
 
 test('TestNamesAreTheRepoDirectories', { timeout: 10_000 }, async (t) => {
   const dir = tempDir(t);
@@ -113,6 +113,21 @@ test('TestGitIsHardened', { timeout: 60_000, skip: gitMissing && 'git not instal
 const gitStartsAllowed = new Set([
   'packages/execution/src/taskrepo/taskrepo.ts run',
 ]);
+
+test('a canceled git takes its child processes with it', { timeout: 60_000, skip: gitMissing && 'git not installed' }, async t => {
+  const dir = tempDir(t), held = path.join(dir, 'held'), script = path.join(dir, 'upload-pack');
+  fs.writeFileSync(script, `#!/bin/sh\necho $$ > '${held}.new'\nmv '${held}.new' '${held}'\nsleep 20\n`, { mode: 0o755 });
+  await runGit(dir, { error: gitStderr }, 'init', '-q');
+  const stop = new AbortController();
+  const fetching = runGit(dir, { signal: stop.signal, error: gitStderr }, 'fetch', `--upload-pack=${script}`, dir);
+  fetching.catch(() => {});
+  while (!fs.existsSync(held)) await new Promise(resolve => setTimeout(resolve, 20));
+  const child = Number(fs.readFileSync(held, 'utf8')), at = Date.now();
+  stop.abort();
+  await assert.rejects(fetching);
+  assert.ok(Date.now() - at < 4_000, `the canceled fetch took ${Date.now() - at} ms`);
+  assert.throws(() => process.kill(child, 0), { code: 'ESRCH' });
+});
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
