@@ -8,7 +8,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { extractDmg, walk } from './client-package-check.mjs';
+import { extractDmg, extractInstaller, walk } from './client-package-check.mjs';
 
 const message = error => error instanceof Error ? error.message : String(error);
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -117,6 +117,15 @@ export function linuxClientDigest(file) {
       return data;
     });
     return digestOf('linux-client', entries);
+  } finally { rmSync(work, { recursive: true, force: true }); }
+}
+
+export function windowsClientDigest(installer) {
+  const work = mkdtempSync(join(tmpdir(), 'pf-digest-windows-'));
+  try {
+    const entries = treeEntries(extractInstaller(installer, work), (path, data) =>
+      path === 'resources/release.json' ? releaseJsonDigest(data, ['version']) : data);
+    return digestOf('windows-client', entries);
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
@@ -314,13 +323,14 @@ function main(args) {
   const argc = parsed.positionals.length;
   const badArity = argc !== (series === 'android' ? 3 : 2);
   if (!file || badArity) {
-    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT | aihub FILE [--source DIR]');
+    console.error('usage: content-digest.mjs native-host TAR | linux-client TAR.GZ | windows-client EXE | mac-app DMG [--dmg-tools DIR] | android APK SNAPSHOT | aihub FILE [--source DIR]');
     return 2;
   }
   try {
     let digest;
     if (series === 'native-host') digest = hostTarDigest(file);
     else if (series === 'linux-client') digest = linuxClientDigest(file);
+    else if (series === 'windows-client') digest = windowsClientDigest(file);
     else if (series === 'mac-app') digest = macAppDigest(file, { dmgTools: parsed.values['dmg-tools'] });
     else if (series === 'android') digest = androidDigest(file, snapshot);
     else if (series === 'aihub') digest = aihubDigest(file, { source: parsed.values.source || defaultAihubSource() });

@@ -28,7 +28,7 @@ test('the local dev client gets its own appId, productName and Electron userData
   assert.equal(isDevClient({ PF_CLIENT_DEV: '1' }), true);
 });
 
-test('dev-build.sh client hands the dev identity to both packaging paths and keeps the artifact names', () => {
+test('dev-build.sh client hands the dev identity to every packaging path and keeps the artifact names', () => {
   const script = readFileSync(new URL('../../../tools/dev-build.sh', import.meta.url), 'utf8');
   assert.match(script, /pkg_env=\([^)]*"PF_CLIENT_DEV=1"/);
   for (const command of ['mac', 'linux']) assert.ok(script.includes(`npm run package:${command}`), command);
@@ -38,6 +38,9 @@ test('dev-build.sh client hands the dev identity to both packaging paths and kee
     assert.match(source, /isDevClient\(process\.env\)/, file);
     assert.match(source, /identityArgs\(dev\)/, file);
   }
+  const windows = readFileSync(new URL('../scripts/package-windows.mjs', import.meta.url), 'utf8');
+  assert.match(windows, /isDevClient\(process\.env\)/);
+  assert.match(windows, /identity = identityFor\(dev, build\)/);
 });
 
 
