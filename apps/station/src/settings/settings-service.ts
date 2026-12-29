@@ -65,7 +65,7 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
   }
 }
 
-export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude, catalogAgy, piConnectionNames, engineIssue, onCellsChanged, onSharingChanged }: {
+export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude, catalogAgy, catalogCodex, piConnectionNames, engineIssue, onCellsChanged, onSharingChanged }: {
   pf: Pf; cwd: string; state: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
   catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined;
@@ -108,10 +108,11 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
   }
 
   async function read() {
-    const [cellRead, versionRead, piResult, claudeResult, agyResult, piAuthorizations] = await Promise.all([
+    const [cellRead, versionRead, piResult, claudeResult, agyResult, codexResult, piAuthorizations] = await Promise.all([
       settled(registry()), settled(pfVersion()), readPi(cwd, selectPi()),
       Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null),
-      Promise.resolve().then(() => catalogAgy?.(cwd) ?? null).catch(() => null), readPiAuthorizations(),
+      Promise.resolve().then(() => catalogAgy?.(cwd) ?? null).catch(() => null),
+      Promise.resolve().then(() => catalogCodex?.(cwd) ?? null).catch(() => null), readPiAuthorizations(),
     ]);
     const doc = cellRead instanceof PfRefusal ? undefined : cellRead;
     const config = snapshots();
@@ -127,8 +128,10 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
     const piModels = catalog?.models;
     const claudeModels = publicClaudeModels(claudeResult);
     const agyModels = publicClaudeModels(agyResult);
-    const harnessCatalogs = piModels || claudeModels || agyModels ? {
+    const codexModels = publicClaudeModels(codexResult);
+    const harnessCatalogs = piModels || claudeModels || agyModels || codexModels ? {
       ...(piModels && { pi: piModels }), ...(claudeModels && { claude: claudeModels }), ...(agyModels && { antigravity: agyModels }),
+      ...(codexModels && { codex: codexModels }),
     } : undefined;
     const issues = {
       engine: engineIssue?.(), cells: cells ? undefined : '无法读取 AIHub 列表。',
@@ -137,6 +140,7 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
       version: version ? undefined : '无法读取 Polyforge 版本。',
       models: piModels ? '模型来自 Pi 目录，可用性需单独核验。' : '无法读取 Pi 模型目录。',
       agyModels: agyModels ? undefined : '无法读取 Antigravity 模型目录。',
+      codexModels: codexModels ? undefined : '无法读取 Codex 模型目录。',
     };
     const failure = (what: string, read: unknown, op: string, timeout: number, shape: string) => {
       const { reason, detail } = failureReport([readFailure(what, `读取 ${what}`, op, { cwd }, timeout, read, shape)], `无法读取${what}。`, 'settings');

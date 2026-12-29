@@ -1,3 +1,4 @@
+import type { Harness } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 
 export type DoctorStatus = 'pass' | 'fail' | 'warn' | 'skip';
@@ -15,7 +16,7 @@ const tailscaleStates = ['unavailable', 'signed-out', 'not-running', 'no-certifi
   'serve-unavailable', 'serve-not-ready', 'serving'] as const;
 export type TailscaleHealth = typeof tailscaleStates[number];
 export type HarnessNodeHealth = { node?: string; version?: string; npm?: string; error?: string;
-  requirements: { harness: 'pi' | 'claude'; range: string; ok?: boolean }[] };
+  requirements: { harness: Harness; range: string; ok?: boolean }[] };
 export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
 export type HealthRun = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;

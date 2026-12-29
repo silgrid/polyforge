@@ -27,7 +27,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
   }
 
   const models = (harness && harnessCatalogs?.[harness]) ?? [];
-  const defaults = sessionDefaults?.find(row => harness ? row.harness === harness : row.harness !== 'antigravity' && row.permission?.presets.length);
+  const defaults = sessionDefaults?.find(row => harness ? row.harness === harness : harnesses.some(id => id === row.harness) && row.permission?.presets.length);
   const effortsOf = (value?: string) => !harness ? []
     : value ? models.find(row => valueOf(row) === value)?.efforts?.filter(level => harnessEfforts[harness].includes(level)) ?? []
       : defaults?.effortOptions?.flatMap(option => option.value || []) ?? [];

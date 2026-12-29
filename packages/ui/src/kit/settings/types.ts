@@ -65,7 +65,7 @@ export type SettingsCapacity = {
   cpus: number; memoryMiB: number;
   rows: readonly { key: SettingsCapacityKey; value: number | null; default: number }[];
 };
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'agyModels' | 'skill' | 'engine', string>>;
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'agyModels' | 'codexModels' | 'skill' | 'engine', string>>;
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 
 export type UsersAccessRead = { data?: UsersAccess; loading: boolean; error?: string; refresh: () => void };

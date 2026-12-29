@@ -148,6 +148,20 @@ test('projects the Antigravity model catalog in the same public shape without se
   assert.doesNotMatch(JSON.stringify(data), /fixture-secret|resolvedModel/);
 });
 
+test('projects the Codex model catalog with its efforts, and says so when it cannot be read', async context => {
+  const { cwd } = await setup(context);
+  let catalog: { models: { id: string; name: string; efforts: string[]; resolvedModel?: string }[] } | null = { models: [
+    { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'high'], resolvedModel: 'fixture-secret' }] };
+  const service = createSettingsService({ pf: offlinePf(), cwd, state: cwd, selectPi: () => undefined, catalogCodex: async () => catalog });
+  const data = await service.read(verify);
+  assert.deepEqual(data.harnessCatalogs, { codex: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'high'] }] });
+  assert.equal(data.issues.codexModels, undefined);
+  catalog = null;
+  const unread = await service.read(verify);
+  assert.equal(unread.harnessCatalogs, undefined);
+  assert.equal(unread.issues.codexModels, '无法读取 Codex 模型目录。');
+});
+
 test('edits host step and stall timeouts with section CAS and confirms the normalized readback', async context => {
   const { service, trace, hostFile } = await setup(context);
   const step = { kind: 'host-timeout', key: 'step_timeout', value: '45m', expected: null };
