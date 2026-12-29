@@ -25,7 +25,7 @@ type Turn = { id?: string; token?: string; own?: boolean; compact?: boolean; sto
 type Command = { line: string; output: string; bytes: number; startedAt: number; left?: boolean; background?: boolean; stopped?: boolean; over?: boolean;
   ended?: { item: CodexItem; at: number; called?: boolean } };
 type Agent = { toolCallId: string; name: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string;
-  ended?: { called?: boolean } };
+  turnId?: string; ended?: { called?: boolean } };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
@@ -302,7 +302,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     if (method === 'item/started' && item?.type === 'fileChange') items.set(item.id, item);
     if (method === 'turn/completed') settleThread(agentThread);
     if (!agent) return;
-    if (method === 'turn/started') agent.status = 'running';
+    if (method === 'turn/started') Object.assign(agent, { status: 'running', turnId: (params.turn as { id: string }).id });
     else if (method === 'turn/completed') agent.status = finals[(params.turn as { status: keyof typeof finals }).status];
     else if (method === 'item/completed' && item?.type === 'agentMessage') agent.result = item.text as string;
     else if (method === 'item/completed' && callsOf(item!).length) agent.toolCount++;
@@ -531,6 +531,9 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
       // Codex refuses to interrupt a turn it has accepted but not begun.
       await current.begun.promise;
       if (turn !== current || closing) return;
+      for (const [agentThread, { status, turnId }] of agents) {
+        if (status === 'running' && turnId) void rpc.call('turn/interrupt', { threadId: agentThread, turnId }, { timeoutMs: answerMs }).catch(() => {});
+      }
       await rpc.call('turn/interrupt', { threadId, turnId: current.id }, { timeoutMs: answerMs }).catch((error: unknown) => {
         if (turn !== current) return;
         fail(error);
