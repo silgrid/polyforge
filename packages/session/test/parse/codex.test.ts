@@ -71,6 +71,8 @@ test('an error carries its status in front, where a page and the watchdog look f
   assert.deepEqual(read('signed out', 'unauthorized', 'log in'), { message: '401: signed out\nlog in' });
   assert.deepEqual(read('odd', { httpConnectionFailed: { httpStatusCode: null } }), { message: 'odd' });
   assert.deepEqual(read('odd', null), { message: 'odd' });
+  for (const kind of ['apiKeySpendLimitExceeded', 'projectSpendLimitExceeded', 'organizationSpendLimitExceeded']) assert.deepEqual(read('cap', kind), { message: '402: cap' });
+  assert.deepEqual(read('bad', 'badRequest'), { message: '400: bad' });
   assert.deepEqual(read('no more', 'usageLimitExceeded'), { message: '402: no more' }, 'no time to wait for');
   const at = Math.floor(Date.now() / 1000) + 3600, window = { usedPercent: 100, windowDurationMins: 300 };
   failures.limits({ primary: { ...window, resetsAt: at }, secondary: { ...window, resetsAt: at + 60 } });

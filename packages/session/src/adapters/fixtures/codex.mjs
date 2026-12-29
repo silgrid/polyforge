@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// A Codex that speaks from a script: a prompt that is a JSON list is played step by step, any other is answered 收到.
+// A Codex that speaks from a script: a prompt that is a JSON list is played step by step, `die` kills it before the turn begins,
+// any other is answered 收到.
 // Steps: { note, params } and { ask, params } are sent with the turn's ids; { wait } holds until that method was called;
 // { end, error } ends the turn, and the steps after it are played once it is over.
 import { randomUUID } from 'node:crypto';
@@ -47,7 +48,10 @@ async function play(threadId, turnId, steps) {
     if (turn?.id === turnId) turn = undefined;
     send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status, error, items: [] } } });
   };
-  turn.stop = () => end('interrupted');
+  turn.stop = () => {
+    send({ method: 'thread/tokenUsage/updated', params: { threadId, turnId, tokenUsage } });
+    end('interrupted');
+  };
   for (const step of steps) {
     if (step.note) send({ method: step.note, params: { threadId, turnId, ...step.params } });
     if (step.ask) {
@@ -68,12 +72,14 @@ async function play(threadId, turnId, steps) {
 }
 
 const usage = { totalTokens: 310, inputTokens: 300, cachedInputTokens: 100, outputTokens: 10 };
+const tokenUsage = { total: usage, last: usage, modelContextWindow: 1000 };
 
 function begin(threadId, input) {
   const id = randomUUID();
   turn = { id, threadId };
   keep(threadId, thread => thread.turns.push({ id, status: 'completed', items: [] }));
   setImmediate(() => {
+    if (input?.[0].text === 'die') process.kill(process.pid, 'SIGKILL');
     send({ method: 'turn/started', params: { threadId, turn: { id, status: 'inProgress', items: [] } } });
     if (!input) {
       const item = { type: 'contextCompaction', id: randomUUID() };
@@ -83,7 +89,7 @@ function begin(threadId, input) {
     const text = input.map(block => block.text ?? '').join('');
     void play(threadId, id, text.startsWith('[') ? JSON.parse(text)
       : [{ note: 'item/completed', params: { item: { type: 'agentMessage', id: randomUUID(), text: `收到：${text.slice(0, 200)}` } } },
-        { note: 'thread/tokenUsage/updated', params: { tokenUsage: { total: usage, last: usage, modelContextWindow: 1000 } } }]);
+        { note: 'thread/tokenUsage/updated', params: { tokenUsage } }]);
   });
   return id;
 }

@@ -22,7 +22,8 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 
 type Frame = Record<string, unknown>;
 type Turn = { id?: string; token?: string; own?: boolean; compact?: boolean; stopping?: boolean; begun: PromiseWithResolvers<void> };
-type Command = { line: string; output: string; bytes: number; startedAt: number; left?: boolean; background?: boolean; stopped?: boolean; over?: boolean };
+type Command = { line: string; output: string; bytes: number; startedAt: number; left?: boolean; background?: boolean; stopped?: boolean; over?: boolean;
+  ended?: { item: CodexItem; at: number; called?: boolean } };
 type Agent = { toolCallId: string; name: string; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
@@ -130,6 +131,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
       clearTimeout(stopTimer);
       const error = failure ?? (!closing && (code !== 0 || turn) ? new Error(`Codex exited (${signal || code})`) : undefined);
       closing = true;
+      turn?.begun.resolve();
       if (started) input.onExit(error, dispatch ? stderrTail : undefined);
     },
   });
@@ -190,14 +192,15 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     settleThread(threadId!);
     for (const [id, command] of commands) {
       if (command.background) continue;
-      if (current.stopping && !command.left) {
-        endCall({ id, name: 'Bash', args: undefined }, [{ type: 'text', text: '已停止' }], true);
+      if (current.stopping && (command.ended || !command.left)) {
         commands.delete(id);
+        if (command.ended) continue;
+        endCall({ id, name: 'Bash', args: undefined }, [{ type: 'text', text: '已停止' }], true);
         void terminate(id).catch(() => {});
         continue;
       }
       command.background = true;
-      endCall({ id, name: 'Bash', args: undefined }, [{ type: 'text', text: '命令转到后台继续运行。' }], false);
+      if (!command.ended) endCall({ id, name: 'Bash', args: undefined }, [{ type: 'text', text: '命令转到后台继续运行。' }], false);
       reportCommand(id, command, 'running');
     }
     if (error && status === 'failed') {
@@ -209,6 +212,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     steers.clear();
     emit(markTurn({ type: 'agent_settled', aborted: status === 'interrupted' }, current.token));
     current.begun.resolve();
+    for (const [id, command] of commands) if (command.ended && !command.over) commandEnded(id, command, command.ended.item, command.ended.at);
     tell();
   }
 
@@ -237,7 +241,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     emit({ type: 'background_task', taskId: id, kind: 'bash', label: command.line, status, startedAt: command.startedAt, detail: 'output', toolCallId: id });
   }
 
-  function commandEnded(id: string, command: Command, item: CodexItem): void {
+  function commandEnded(id: string, command: Command, item: CodexItem, at = Date.now()): void {
     command.over = true;
     command.output = ((item.aggregatedOutput as string | null) ?? command.output).slice(-keptOutput);
     command.bytes = Math.max(command.bytes, Buffer.byteLength(command.output));
@@ -246,7 +250,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     const over = [...commands].filter(([, { over }]) => over);
     if (over.length > keptCommands) commands.delete(over[0]![0]);
     if (command.stopped) return;
-    const seconds = ((Date.now() - command.startedAt) / 1000).toFixed(1);
+    const seconds = ((at - command.startedAt) / 1000).toFixed(1);
     ended = [...ended, `Background task \`${id}\` ${status}\ncommand: ${oneLine(command.line)}${item.exitCode === null ? '' : ` · exit code ${item.exitCode}`}`
       + ` · duration ${seconds}s\n\n${command.output.slice(-toldOutput)}`];
     tell();
@@ -297,7 +301,8 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
   }
 
   function itemStarted(item: CodexItem): void {
-    if (item.type !== 'userMessage') for (const command of commands.values()) command.left = true;
+    // Codex tells the model of a command that ended in this turn when it calls it again.
+    if (item.type !== 'userMessage') for (const [id, { ended, background }] of commands) if (ended?.called && !background) commands.delete(id);
     if (item.type === 'agentMessage') return startReply();
     if (item.type === 'reasoning') return update('thinking_start');
     if (item.type === 'subAgentActivity' && item.kind === 'started') return openAgent(item.id, item.agentThreadId as string, agentName(item.agentPath as string));
@@ -339,7 +344,8 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     const command = commands.get(item.id);
     if (command?.background) return commandEnded(item.id, command, item);
     if (item.type === 'commandExecution' && !command) return;
-    commands.delete(item.id);
+    if (command?.left) command.ended = { item, at: Date.now() };
+    else commands.delete(item.id);
     const calls = callsOf(item);
     if (item.type === 'webSearch') { endReply(); calls.forEach(startCall); }
     items.delete(item.id);
@@ -390,7 +396,13 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
         startReply();
         return update('thinking_delta', { delta: params.delta });
       case 'item/commandExecution/outputDelta': return commandOutput(params.itemId as string, params.delta as string);
-      case 'thread/tokenUsage/updated': return showUsage(params.tokenUsage as Parameters<typeof showUsage>[0]);
+      // It comes once the tools the model called have answered, or when a stop cuts them off: a command still open is left to run, or cut off.
+      case 'thread/tokenUsage/updated':
+        for (const command of commands.values()) {
+          if (command.ended) command.ended.called = true;
+          else if (!turn?.stopping) command.left = true;
+        }
+        return showUsage(params.tokenUsage as Parameters<typeof showUsage>[0]);
       case 'error': {
         const [, attempt, maxAttempts] = params.willRetry ? /(\d+)\/(\d+)/.exec((params.error as CodexTurnError).message) ?? [] : [];
         if (!attempt) return;
@@ -493,7 +505,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
       current.stopping = true;
       // Codex refuses to interrupt a turn it has accepted but not begun.
       await current.begun.promise;
-      if (turn !== current) return;
+      if (turn !== current || closing) return;
       await rpc.call('turn/interrupt', { threadId, turnId: current.id }, { timeoutMs: answerMs }).catch((error: unknown) => {
         if (turn !== current) return;
         fail(error);

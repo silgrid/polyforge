@@ -56,7 +56,7 @@ test('按需确认: looking around is not asked about; whatever else runs or wri
     ['sed -n 1,5p a', 'read'], ['find . -name x -type f', 'listFiles']] as const) assert.equal(decide(written, type), 'allow', written);
   for (const written of ['make', 'cat a > b', 'git push']) assert.equal(decide(written, 'unknown'), 'confirm', written);
   for (const [written, type] of [['ls | xargs rm', 'listFiles'], ['find . -delete', 'listFiles'], ['cat a | tee b', 'read'],
-    ['cat a | sort -o b', 'read'], ['grep -r x . | uniq - out.txt', 'search']] as const) assert.equal(decide(written, type), 'confirm', `${written}: Codex calls it ${type}`);
+    ['cat a | sort -o b', 'read'], ['cat a | sort -uo b', 'read'], ['rg --pre ./x foo .', 'search'], ['rg --hostname-bin=./x foo .', 'search'], ['grep -r x . | uniq - out.txt', 'search']] as const) assert.equal(decide(written, type), 'confirm', `${written}: Codex calls it ${type}`);
   assert.equal(codexDecision(file, patch(change('/work/proj/a.ts')), guard), 'confirm');
   assert.equal(codexDecision(mcp, undefined, guard), 'confirm');
   assert.equal(codexDecision(command('make'), undefined, session(presets.ask, true)), 'deny');

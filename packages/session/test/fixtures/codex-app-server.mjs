@@ -60,6 +60,12 @@ const scenarios = {
     await pause(Number(ms));
     event('item/completed', { turnId, item: shell('slow', 'make', { status: 'completed', exitCode: 0 }) });
   },
+  async released(turnId) {
+    event('item/started', { turnId, item: shell('long', 'make all') });
+    usage(100);
+    event('item/completed', { turnId, item: shell('long', 'make all', { status: 'failed', exitCode: 3, aggregatedOutput: 'broken\n' }) });
+    say(turnId, 'it is still running');
+  },
   async background(turnId, ms) {
     event('item/started', { turnId, item: shell('long', 'make all') });
     setTimeout(() => event('item/completed', { turnId, item: shell('long', 'make all', { status: 'failed', exitCode: 3, aggregatedOutput: 'broken\n' }) }), Number(ms));

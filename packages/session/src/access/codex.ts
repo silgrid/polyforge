@@ -32,7 +32,7 @@ export function codexCommand(shown: string): string {
 }
 
 const views = /^(?:cd|ls|cat|head|tail|wc|cut|tr|nl|sort|grep|rg|find|sed -n [\d,$]+p)(?: |$)/;
-const changes = /^(?:find .*-(?:delete|exec|ok|fprint|fls)|sort .*-(?:o|-o))/s;
+const changes = /^(?:find .*-(?:delete|exec|ok|fprint|fls)|sort .*-(?:[A-Za-z]*o|-o)|rg .*--(?:pre|hostname-bin))/s;
 
 /** Codex's own classes leave out what a pipe goes on to: `ls | xargs rm` is a list, `cat a | tee b` a read. */
 function readOnly(command: string, actions: CommandAsk['commandActions']): boolean {

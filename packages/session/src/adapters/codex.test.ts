@@ -21,6 +21,9 @@ const command = (id: string, line: string, more: Row = {}) => ({ type: 'commandE
 const started = (item: Row) => note('item/started', { item });
 const ended = (item: Row, more: Row = {}) => note('item/completed', { item: { ...item, status: 'completed', ...more } });
 const output = (itemId: string, delta: string) => note('item/commandExecution/outputDelta', { itemId, delta });
+const tokens = { totalTokens: 310, inputTokens: 300, cachedInputTokens: 100, outputTokens: 10 };
+/** Codex tells the usage of a model call once the tools it called have answered. */
+const called = note('thread/tokenUsage/updated', { tokenUsage: { total: tokens, last: tokens, modelContextWindow: 1000 } });
 const says = (text: string, id = randomUUID()) => [started({ type: 'agentMessage', id, text: '' }),
   ...[...text].map(delta => note('item/agentMessage/delta', { itemId: id, delta })), ended({ type: 'agentMessage', id, text })];
 
@@ -167,6 +170,19 @@ test('each of the three approvals is a card: allowed once, for the session, or r
   assert.deepEqual((await h.log()).filter(line => line.result?.decision).at(-1)!.result, { decision: 'acceptForSession' });
 });
 
+test('a stop with a card open closes the card, refuses what it asked for and leaves the session free', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch({ access: presets.ask });
+  const push = command('c1', 'git push');
+  await s.runtime.prompt(JSON.stringify([started(push), { ask: 'item/commandExecution/requestApproval',
+    params: { itemId: 'c1', command: push.command, commandActions: push.commandActions } }, { wait: 60_000 }]));
+  const card = await s.until(event => event.type === 'extension_ui_request');
+  await s.runtime.abort();
+  assert.equal((await s.settled()).aborted, true);
+  assert.deepEqual(of(s.events, 'extension_ui_closed').map(event => event.id), [card.id]);
+  assert.equal(s.runtime.options!().busy, false);
+});
+
 test('防误操作 lets an ordinary command run, asks before a push, and refuses a change outside the workspace', T, async t => {
   const h = await setup(t);
   const s = await h.launch({ access: presets.guard });
@@ -224,6 +240,16 @@ test('a stop asked before Codex began the turn still stops it', T, async t => {
   const prompt = s.runtime.prompt(JSON.stringify([{ wait: 'turn/interrupt' }]));
   await Promise.all([prompt, s.runtime.abort()]);
   assert.equal((await s.settled()).aborted, true);
+});
+
+test('a stop ends too when Codex dies before it began the turn', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const prompt = s.runtime.prompt('die');
+  await s.runtime.abort();
+  await prompt.catch(() => {});
+  assert.match(String(await s.exit), /Codex exited \(SIGKILL\)/);
+  assert.deepEqual(await h.sent('turn/interrupt'), []);
 });
 
 const longRun = (line = 'npm run build', id = 'sleeper') => command(id, line);
@@ -287,7 +313,7 @@ test('a stop ends the command Codex was waiting for and leaves the one already i
   const h = await setup(t);
   const s = await h.launch();
   const left = command('left', 'npm run dev'), waited = longRun('sleep 60');
-  await s.runtime.prompt(JSON.stringify([started(left), started(waited), { wait: 'turn/interrupt' }, { wait: 'thread/backgroundTerminals/terminate' },
+  await s.runtime.prompt(JSON.stringify([started(left), called, started(waited), { wait: 'turn/interrupt' }, { wait: 'thread/backgroundTerminals/terminate' },
     ended(waited, { status: 'failed' })]));
   await s.until(event => event.type === 'tool_execution_start' && event.toolCallId === 'sleeper');
   await s.runtime.abort();
@@ -296,6 +322,41 @@ test('a stop ends the command Codex was waiting for and leaves the one already i
   while (!(await h.sent('thread/backgroundTerminals/terminate')).length) await pause(5);
   assert.deepEqual(texts(await s.say('下一句')).at(-1), ['assistant', '收到：下一句']);
   assert.equal((await h.sent('turn/start')).length, 2);
+});
+
+test('a stop ends every command the model runs side by side, and the session then stays silent', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const [one, two] = [command('one', 'sleep 25'), command('two', 'sleep 26')];
+  await s.runtime.prompt(JSON.stringify([started(one), started(two), { wait: 'turn/interrupt' }, ended(one, { status: 'failed' }), ended(two, { status: 'failed' })]));
+  await s.until(event => event.type === 'tool_execution_start' && event.toolCallId === 'two');
+  await s.runtime.abort();
+  await s.settled();
+  assert.deepEqual(of(s.events, 'background_task'), []);
+  assert.deepEqual(of(s.events, 'tool_execution_end').map(event => [event.toolCallId, event.result.content[0].text]), [['one', '已停止'], ['two', '已停止']]);
+  await s.say('下一句');
+  assert.equal((await h.sent('turn/start')).length, 2);
+});
+
+test('a command that ends while the model says its last words is told once the turn is over; one the model heard of itself is not', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const build = longRun();
+  const over = ended(build, { status: 'failed', exitCode: 7, aggregatedOutput: 'broken\n' });
+  await s.say([started(build), called, over, ...says('还在跑'), called]);
+  await s.settled(s.events.findIndex(event => event.type === 'agent_settled') + 1);
+  assert.deepEqual(s.events.map(event => event.type === 'background_task' ? event.status : event.type).filter(type => /^(running|failed|agent_)/.test(type)),
+    ['agent_start', 'running', 'agent_settled', 'failed', 'agent_start', 'agent_settled'], 'the turn ends with the command still in the background');
+  const [, told] = await h.sent('turn/start');
+  assert.match(told.input[0].text, /^Background task `sleeper` failed\ncommand: npm run build · exit code 7 · duration \d+\.\ds\n\nbroken\n$/);
+  assert.deepEqual(of(s.events, 'tool_execution_end').map(event => event.result.content[0].text), ['Exit code 7\nbroken\n'], 'its card ends once');
+
+  await s.say([started(build), called, over, called, ...says('失败了'), called]);
+  const stopped = s.runtime.prompt(JSON.stringify([started(build), called, over, { wait: 'turn/interrupt' }]));
+  await s.until(event => event.type === 'tool_execution_end', s.events.length);
+  await Promise.all([stopped, s.runtime.abort()]);
+  await s.say('下一句');
+  assert.equal((await h.sent('turn/start')).length, 5);
 });
 
 test('a turn Codex begins by itself is a round of its own', T, async t => {

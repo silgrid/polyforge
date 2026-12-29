@@ -83,6 +83,16 @@ test('a step whose turn ends with a command in the background waits for it, and 
   assert.deepEqual(h.ended, ['ended_without_result']);
 });
 
+test('a step is told of a command that ended while the model said its last words, and ends after that', T, async t => {
+  const h = await setup(t);
+  const id = await h.start();
+  await h.say(id, 'released');
+  await h.until(() => h.ended.length > 0, 'end of the step');
+  const [, told, ...more] = await h.heard();
+  assert.match(told!, /^Background task `long` failed\n/);
+  assert.deepEqual([more, h.ended], [[], ['ended_without_result']]);
+});
+
 test('a background command past the tool limit does not end a step at work in a later turn; one it waits for does', T, async t => {
   const h = await setup(t, { toolWindowMs: 400, silenceWindowMs: 5000 });
   const id = await h.start();

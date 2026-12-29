@@ -146,6 +146,11 @@ test('Codex: each permission asks the host as it says, though the user\'s own co
   const tool = await s.say(echo);
   assert.deepEqual([tool.asked.map(({ title, message, always }) => [title, message, always]), tool.ends],
     [[['Codex 请求使用 MCP 工具', 'probe · echo\n{"s":"hi"}', undefined]], [['mcp__probe__echo', false]]]);
+  await writeFile(join(h.cwd, 'x'), '#!/bin/sh\ntouch by-rg\n', { mode: 0o700 });
+  for (const hidden of ['cat x | sort -uo by-sort', 'rg --pre ./x foo .']) {
+    assert.deepEqual((await s.say(run(hidden), { confirmed: false })).asked.map(({ message }) => message), [hidden]);
+  }
+  await rm(join(h.cwd, 'x'));
   assert.equal((await s.say(run('touch always'), { confirmed: true, always: true })).asked.length, 1);
   assert.equal((await s.say(run('touch always'))).asked.length, 0);
   assert.deepEqual((await readdir(h.cwd)).sort(), ['always', 'free', 'new.txt']);
@@ -194,6 +199,28 @@ test('Codex: a background command is stopped without a word; one that ends tells
   assert.equal(await s.exit, undefined);
   await pause(500);
   assert.equal(gone(left.pid), true);
+});
+
+test('Codex: a stop ends the commands run side by side; a command that ends while the model says its last words is told to it', T, async t => {
+  const h = await setup(t);
+  const s = await h.open();
+  const sleep = (seconds: number) => `tools.exec_command(${JSON.stringify({ cmd: `echo $$ > pid-${seconds}; sleep ${seconds}`, yield_time_ms: 30_000 })})`;
+  await s.runtime.prompt(`JS:await Promise.all([${sleep(25)}, ${sleep(26)}])`);
+  await s.until(() => s.events.filter(event => event.type === 'tool_execution_start').length === 2);
+  const pids = async () => Promise.all([25, 26].map(async seconds => Number(await readFile(join(h.cwd, `pid-${seconds}`), 'utf8').catch(() => 0))));
+  while ((await pids()).some(pid => !pid)) await pause(50);
+  await s.runtime.abort();
+  await s.until(event => event.type === 'agent_settled');
+  assert.deepEqual(s.events.filter(event => event.type === 'background_task'), []);
+  for (const deadline = Date.now() + 5000; (await pids()).some(pid => !gone(pid));) {
+    assert.ok(Date.now() < deadline, 'both are gone');
+    await pause(50);
+  }
+  const from = s.events.length, asked = h.requests.length;
+  await s.say(`JS:// slow\n${run('sleep 3; echo LAST-LINE; exit 7', 1000).slice(3)}`);
+  await s.until(event => event.type === 'agent_settled', s.events.findIndex((event, at) => at > from && event.type === 'background_task' && event.status === 'failed'));
+  assert.equal(h.requests.length, asked + 3);
+  assert.match(usersOf(h.requests.at(-1)!).at(-1)!, /^Background task `.*` failed\ncommand: .* · exit code 7 · duration [\d.]+s\n\nLAST-LINE\n$/);
 });
 
 test('Codex: a step is told of no skill and none of the user\'s own rules; a task runs its turn and commands, and is refused a file change', T, async t => {
