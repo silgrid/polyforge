@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/HarnessEnv.tsx, packages/ui/src/settings/settings/HarnessInstructions.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/session/agents/page/AgentPicks.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/codex-fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { defaultPermission } from './permission-views.ts';
 import { shot } from './run-world.ts';
@@ -111,7 +112,7 @@ test('a model list Codex does not give is said to be Codex\'s', async ({ page })
 test('a Codex session has an Effort to pick, an Antigravity one still none', async ({ page }) => {
   await reset(page, { harnesses: installed, workspaces });
   await signIn(page);
-  await page.getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await plainSession(page.getByRole('button', { name: '在 work 新建会话', exact: true }));
   const pane = page.locator('.conversation-pane[data-selected="true"]');
   const harness = pane.getByRole('button', { name: '选择 Harness', exact: true });
   const effort = pane.getByRole('button', { name: '选择 Effort', exact: true });
