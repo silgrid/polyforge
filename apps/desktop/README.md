@@ -73,6 +73,30 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 打包冒烟在支持 Chromium 沙盒的非 root 隔离桌面运行：用全新 `HOME`、XDG 路径和 `CLIENT_SESSION_SCRATCH`，在仅允许回环的环境执行 `xvfb-run -a npm run test:desktop`。需要 Xvfb、OpenSSL、`certutil`、GTK 及 Electron 运行库。测试从上述归档解出客户端，使用临时配置和本地 HTTPS 夹具，不连接真实主机。
 
+### Windows x64 桌面客户端
+
+在 Linux x86_64 上从 `apps/desktop` 运行 `npm run package:windows`（`scripts/package-windows.mjs`），得到 `release/polyforge-client_<版本>_windows_amd64.exe`，版本取 `package.json`。第一次打包要联网下载 Windows 版 Electron 和安装程序的制作工具，之后用缓存。在平常的工作目录里打包，会把 ssh2 编出来的 Linux 版 `.node` 带进去，Windows 用不了；要能交付的包用 `tools/dev-build.sh client --os windows`，它在干净的临时树里装依赖、打包，再检查包里没有 `.node`。
+
+- **不用 wine，也不用容器。** electron-builder 要 wine 只为一件事：把卸载程序从半成品里取出来。它自己带着不用 wine 的取法，只在新的 macOS 上启用，脚本让它在 Linux 上也用这个。用到了它内部的两个文件，所以 electron-builder 的版本写死在 `package.json`；升到 27 版时这几行可以删掉。
+- **没有微软签名**：Windows 会拦，要点「更多信息」再点「仍要运行」。**没有自动更新**：新版本就是再下载一次安装程序、双击，它会关掉正在开着的应用再装上，保存的主机都在。
+- 只有一种包：双击就装，不问问题，装在当前用户的目录里，不要管理员密码；开始菜单和桌面有图标，在「设置 › 应用 › 已安装的应用」里卸载。卸载不删数据目录，也不删 `%LOCALAPPDATA%\<安装目录名>-updater` 里的那份安装程序。
+- 应用里没有本机主机、托盘图标和开机自启。连接主机、经 SSH 装和管理主机、升级共享 AIHub，和 Linux 客户端一样。再打开一次，只把已经开着的窗口拿到前面。
+- Windows 上不查文件的权限和属主：读出来永远是 666 和 0，别的普通账户本来就进不了你的用户目录。
+- 图标取 `assets/linux/256x256.png`。
+
+开发版和预览版、正式版可以同时装、同时开：
+
+| | 开发版 | 预览版、正式版 |
+|---|---|---|
+| appId（也是任务栏归组用的名字） | `dev.polyforge.client.dev` | `dev.polyforge.client` |
+| 应用名 | `Polyforge Dev` | `Polyforge` |
+| 安装目录 | `%LOCALAPPDATA%\Programs\polyforge-dev-client` | `%LOCALAPPDATA%\Programs\polyforge-client` |
+| 数据目录 | `%APPDATA%\Polyforge Dev` | `%APPDATA%\Polyforge` |
+
+两个安装目录的名字，谁都不能是另一个的开头：安装程序会关掉路径以自己安装目录开头的所有程序（`scripts/client-identity.mjs` 的 `windowsIdentity`）。
+
+检查：`test/windows-files.test.ts` 在 Linux 上假装成 Windows，查主机、密钥存得下、读得回；在真的 Windows 上不做替换，另外多查更新频道、主题和导入。`test/windows-smoke.mjs <放安装程序的目录>` 只能在 Windows 上跑：安装、连一台假主机、重开、覆盖安装、卸载。两条都由 `.github/workflows/pf-windows.yml` 在 GitHub 的 Windows 机器上跑。SmartScreen、输入法、高分屏和睡眠唤醒它们看不到，要照 `../TESTING-real-devices.md` 的 WIN1–WIN9 在真机上走；还没有人走过，上面写的 Windows 上的样子都按代码和安装程序的模板写。
+
 ### 远程 Linux 原生首装
 
 首次打开桌面应用时，启动页的「添加远程主机」不需要已有连接。它和顶栏主机菜单的「添加远程主机」是同一个弹框（`settings/AddHostDialog.tsx`），有两个页签：「通过 SSH」（默认，本节的向导）和「连接已有主机」（地址和密钥表单）。页签只在向导的登录那一步显示，登录、测试或保存进行中不能切换，来回切换时已填的内容都保留；从已保存的主机打开的向导没有页签。在「通过 SSH」里填写 SSH 地址、端口和账户；先在服务器上为该账户授权界面显示的客户端公钥。首次连接须与服务器上独立取得的指纹核对；指纹变化时须勾选核对，提交时带 `replace` 改记新指纹；核对命令为 `ssh-keyscan -p <端口> -t <type> localhost 2>/dev/null | ssh-keygen -lf -`（`-t` 跟随出示的算法），经端口映射时使用服务器上 sshd 的端口。预检后选择版本：频道版本（普通客户端读所选更新频道加更稳定的频道；开发版客户端只读开发频道，取其中满足 `minClient` 的最新一个，信封都已验签）。开发版客户端发现已装主机不是开发版本时提示需要重装，不把旧版本当可升级候选。再填写主机的**对外地址**（IPv4 地址或域名，默认取 SSH 地址；不支持 IPv6）和可选的对外端口，点「安装或修复」并确认。端口不填时预检自动挑 8443–8500 内最小的相邻空闲对（AIHub 口另从 8420–8459 挑，避开已选的相邻对）；自填端口（1024–65534）被占时预检直接报哪个口被谁占用，不自动换口，并提醒在防火墙放行页面口 P 与预览口 P+1。安装为主机的对外地址签发自签证书（800 天），station 直接在 `https://<对外地址>:<P>` 上服务；桌面钉住这张证书的指纹（只比对指纹，不核对主机名），页面打开不需要其它信任设置。读不到频道时预检只给一条警告，暂时无法选择主机版本。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、证书或版本校验失败时不保存新连接。已签入主机页的原生管理入口、本机 Kiri 启动均保留。
@@ -128,7 +152,7 @@ Mac 本机主机的页面也一样：在 Mac 应用、手机和浏览器里，�
 | 测试 | 位置 | 内容 |
 |---|---|---|
 | Playwright（`npm run test:browser`） | `--output` 指定的目录（默认 `test-results/`）下每个失败测试一个子目录；同一目录下的 `failure-index.json` 汇总所有失败测试，运行结束时 stderr 打印 `Failure evidence (N): <路径>` | `trace.zip`（`npx playwright show-trace <目录>/trace.zip`，含每一步操作、DOM 快照、网络和控制台）、`test-failed-*.png`、`video.webm`、`error-context.md`（页面的无障碍树）、`console.log`（该测试所有浏览器上下文的控制台消息和 page error，从 trace 中提取）、`fixture-server.log`（测试运行期间它所在那一路 fixture 服务器收到的请求） |
-| `test:desktop`、`test:e2e:workstation` | `<CLIENT_SESSION_SCRATCH，默认 .cache>/evidence/<冒烟名>/`，冒烟名为 `desktop-smoke`、`workstation-e2e`；设置 `CLIENT_SMOKE_EVIDENCE` 时直接用这个目录。每次运行先清空该目录；失败时 stderr 打印 `FAIL evidence: <目录>` | `failure.txt`（错误和堆栈）、`log.txt`（被监视页面的控制台消息、page error、Electron 主进程 stdout/stderr，以及 workstation-e2e 中 station 服务的输出）、每个仍打开的页面一张 `<标签>-N.png`、`index.json`（页面地址、截图文件名和该页的启动标记） |
+| `test:desktop`、`test:e2e:workstation`、`test/windows-smoke.mjs` | `<CLIENT_SESSION_SCRATCH，默认 .cache>/evidence/<冒烟名>/`，冒烟名为 `desktop-smoke`、`workstation-e2e`、`windows-smoke`；设置 `CLIENT_SMOKE_EVIDENCE` 时直接用这个目录。每次运行先清空该目录；失败时 stderr 打印 `FAIL evidence: <目录>` | `failure.txt`（错误和堆栈）、`log.txt`（被监视页面的控制台消息、page error、Electron 主进程 stdout/stderr，以及 workstation-e2e 中 station 服务的输出）、每个仍打开的页面一张 `<标签>-N.png`、`index.json`（页面地址、截图文件名和该页的启动标记）；`windows-smoke` 另外每走一步留一张截图，通过了也留着，在 GitHub 上打包成那次运行的 `evidence` |
 
 实现：`playwright.config.ts`（`trace: 'retain-on-failure'`、`screenshot: 'only-on-failure'`、`video: 'retain-on-failure'`）、`test/failure-evidence-reporter.mjs`（`console.log`、`fixture-server.log`、`failure-index.json`；每一路 fixture 服务器把请求写入自己的 `CLIENT_FIXTURE_LOG`，即 `.cache/browser-fixture-<该路端口>.log`，配置用 `CLIENT_FIXTURE_LOGS` 把各路日志交给报告器，报告器按测试所在的路（`parallelIndex`）切片）、`test/smoke-evidence.mjs`。trace 和视频每个测试都会录，只有失败时才保留；在 `test/session*` 的 107 个用例上实测，耗时从约 130 s 增加到约 155 s（约 +20%，主要来自 trace）。本地快速迭代时可以加 `--trace off`。命令行的 `--reporter` 会替换配置里的报告器，需要保留证据时写成 `--reporter=line,./test/failure-evidence-reporter.mjs`。
 
@@ -256,8 +280,8 @@ npm run package:mac
 
 改名和删除都由应用自己的进程做，不交给脚本：macOS 可能拦下别的程序改应用。菜单 Polyforge →「检查更新…」（`src/main/app-update.ts`）：
 
-- 本包的版本是 `Resources/release.json` 的 `version`（`src/main/channel.ts` `appRelease`，`scripts/package-mac.mjs` 由 `PF_APP_RELEASE` 写入）；更新检查与菜单项只在 macOS 启用，Linux 包没有它们，`release.json` 在 Linux 上只用于判断开发身份。
-- 更新频道：设置 › 界面 › 使用偏好 →「Mac 应用」节的「更新频道」（`src/renderer/settings/SettingsUpdateChannel.tsx`，只在 Mac 应用里出现，写在本设备）：正式版 `release` / 预览版 `rc`；开发版客户端只显示「开发」（`dev`）且不可改。没选过时读预览版（`src/main/channel.ts` `effectiveChannel`）；保存的 `{"channel":"dev"}` 对普通客户端无效。选择存在 `userData/update-channel.json`（`{"schema":1,"channel":"<名>"}`，0600；没有或读不懂就是没选过），经 `window.polyforgeClient.updateChannel`（`get` 回答 `{channel, choices}`、`set`；IPC 通道 `CLIENT_UPDATE_CHANNEL`，Mac 应用的 IPC，step agent 访问不到）读写。普通客户端应用自己的更新读所选频道**和比它稳定的频道**（预览版 → 预览版、正式版；正式版只读自己），取发布顺序最新的那个；开发版客户端只读开发频道。下载的是新版所在频道的 DMG：清单里有 `dmg` 就用它（预览版、正式版），没有就用 `file`（开发版的 `file` 本来就是 DMG）；某个频道没有 Mac 版就跳过，读不了就整次检查失败。共享 AIHub 的升级仍从所选频道读。换频道后下一次读取就生效，后台提示立即重查一次。**只往前走**：最新版比当前的新才提供更新，从不降级。主机自己跟哪个频道是主机的设置，与这里无关。
+- 本包的版本是 `Resources/release.json` 的 `version`（`src/main/channel.ts` `appRelease`，`scripts/package-mac.mjs` 由 `PF_APP_RELEASE` 写入）；更新检查与菜单项只在 macOS 启用，Linux 和 Windows 包没有它们，`release.json` 在那里只用于判断开发身份。
+- 更新频道：设置 › 界面 › 使用偏好 →「桌面应用」节的「更新频道」（`src/renderer/settings/SettingsUpdateChannel.tsx`，只在桌面应用里出现，写在本设备）：正式版 `release` / 预览版 `rc`；开发版客户端只显示「开发」（`dev`）且不可改。没选过时读预览版（`src/main/channel.ts` `effectiveChannel`）；保存的 `{"channel":"dev"}` 对普通客户端无效。选择存在 `userData/update-channel.json`（`{"schema":1,"channel":"<名>"}`，0600；没有或读不懂就是没选过），经 `window.polyforgeClient.updateChannel`（`get` 回答 `{channel, choices}`、`set`；IPC 通道 `CLIENT_UPDATE_CHANNEL`，Mac 应用的 IPC，step agent 访问不到）读写。普通客户端应用自己的更新读所选频道**和比它稳定的频道**（预览版 → 预览版、正式版；正式版只读自己），取发布顺序最新的那个；开发版客户端只读开发频道。下载的是新版所在频道的 DMG：清单里有 `dmg` 就用它（预览版、正式版），没有就用 `file`（开发版的 `file` 本来就是 DMG）；某个频道没有 Mac 版就跳过，读不了就整次检查失败。共享 AIHub 的升级仍从所选频道读。换频道后下一次读取就生效，后台提示立即重查一次。**只往前走**：最新版比当前的新才提供更新，从不降级。主机自己跟哪个频道是主机的设置，与这里无关。
 - 读所选频道的上线指针 `https://dl.polyforge.silgrid.ai/channels/<频道>/mac/manifest.json`（主进程 `net.fetch`，走系统代理，15 s，最多读 64 KiB），先用内置公钥验签（`packages/host/src/channel.ts` 的 `channelOf`：release、rc 和内部 dev 频道同一把钥匙，key id `dev-1a312310322d2bf5`，即 `https://dl.polyforge.silgrid.ai/keys/dev.pem`；规则同 `packages/contract/src/envelope.ts`），再要求 `kind=mac-app`、`channel=<频道>`、`arch=arm64`。验签不过、取不到、或不是本机架构：「无法检查 Polyforge 更新。请检查网络后重试。」
 - 版本按发布顺序比较（`@polyforge/contract` 的 `newerRelease`，即 `release-order.mjs`：`X.dev.N` 排在 `X` 之前，过渡版 `0.3.0-rc.3.1` 在 rc.3 与 rc.4 之间；开发版 `X.Y.Z-dev.YYYYMMDD.N` 在开发频道内按 base、日期和 N 排序）。不比本包新：「Mac 应用已是最新版本（X）。」，本机主机还能更新时加一句「本机主机还可以更新到 Y：在它的页面左下角，或菜单栏图标里点更新。」（需要重装时不加）。比本包新：原生对话框「Polyforge X 可以安装了」，写明当前版本，按钮只有「稍后」和「更新」。选「稍后」不下载。检查时菜单项显示「正在检查更新…」，更新时显示「正在更新…」，都不能点。
 - 更新的进度：菜单栏图标的第一行写「正在下载应用更新… 45%」，之后写「正在准备应用更新…」，下面多一项「取消更新」，点了就停，什么也不留；窗口开着时 Dock 图标上也有进度条。包备好后主机停止接活，还有步骤在跑时可「强制继续」、继续等或取消；取消就删掉 `.new`，主机恢复接活。
@@ -394,7 +418,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 页面侧（Mac 应用的 `polyforgeClient.workstations`；浏览器没有它，只显示当前主机）：
   - 顶栏主机菜单：本机在前（提示「这台设备」），远程主机显示地址，当前项打勾，离线的标「离线」，地址对不上的标「地址不符」，本机主机没装标「未安装」、装了没在跑标「未启动」（点这一行打开它的页面，不去连接）；正在打开的那一行行尾立刻转圈（启动页的主机行同样），直到窗口切过去或打开失败；每行行尾一个「⋯」（「管理…」，polyforge#314）直接打开 设置 › 主机 › 此主机 里这台主机的页面（「返回此主机」回到当前主机），添加在菜单末尾的「添加远程主机」；打开菜单时重新探测各主机。选中另一台即在同一窗口里打开它（当前页面收起但保留）；第一次打开时新页面先在后台载入，载好才切过去，失败时原页面不动、用提示说明；主机拒绝已保存的密钥时打开 设置 › 主机 › 此主机 里这台主机的页面，焦点在密钥框。
   - 「添加远程主机」弹框的「连接已有主机」（`settings/WorkstationDialog.tsx`）填名称、地址和密钥，连接一台已在运行的主机。粘贴带 `https://` 或 `http://` 的地址会自动选好协议；普通 HTTP 任意地址都可以，对话框提示「HTTP 会明文传输密钥，只适合内网或 VPN。」。「测试」先登录不保存；「添加并打开」登录成功才保存并打开，失败什么都不存，原因显示在对应的字段下。自签证书先显示指纹和核对命令，勾选已核对后带证书重试。安装原生主机走同一弹框的「通过 SSH」（上文「远程 Linux 原生首装」）；没有原生安装能力的应用只显示这张表单，没有页签。
-  - 设置 › 主机 › 此主机（owner Q3，dev.30）：标题带连接状态徽标；「连接」节（远程主机为本设备上的名称、地址与密钥；行名只写「名称」「地址」，添加主机对话框和启动器里仍是「主机名称」「主机地址」；下面一行「会话公开给队友」开关定这台主机的新会话和票管家公不公开，手机上也有）、「版本」节（Bundle 版本、「前往 Harness」——Harness 安装状态只在 Harness 页，S4；节标题右「刷新」重读主机设置）、「运行容量」、网络、浏览器的「登录」节（「退出此浏览器」）。其他保存的主机（只在有主机桥的 Mac 应用里）没有自己的设置页（polyforge#314 起去掉了「这台 Mac 保存的主机」页）：从顶栏主机菜单那一行的「管理…」进入，在「此主机」的位置显示它的页面，页顶「返回此主机」回到当前主机；标题右「打开主机」（本机主机未安装时是「安装」，安装没有完成时是「重新安装」，未启动时是「启动」：主进程开始启动页那一行的同一个动作并把窗口切到启动页，进度、失败原因和「重试」都在那一行，`workstations.localAction`），页末「危险操作」里「从这台 Mac 移除」（二次确认，只删这台 Mac 上的地址和密钥，失败原因留在确认框里）。远程主机的名称、地址与密钥在页面上原地修改，没有编辑对话框：点值即可编辑，Enter 保存，Esc 或 × 撤销，焦点离开即取消；地址与密钥一起保存，密钥框显示「已配置」，留空沿用已保存的密钥。主进程先用新地址或密钥登录成功才保存，保存不打开主机；当前主机在同一地址换了密钥后重新登录，换了地址则由应用在新地址重新打开。
+  - 设置 › 主机 › 此主机（owner Q3，dev.30）：标题带连接状态徽标；「连接」节（远程主机为本设备上的名称、地址与密钥；行名只写「名称」「地址」，添加主机对话框和启动器里仍是「主机名称」「主机地址」；下面一行「会话公开给队友」开关定这台主机的新会话和票管家公不公开，手机上也有）、「版本」节（Bundle 版本、「前往 Harness」——Harness 安装状态只在 Harness 页，S4；节标题右「刷新」重读主机设置）、「运行容量」、网络、浏览器的「登录」节（「退出此浏览器」）。其他保存的主机（只在有主机桥的 Mac 应用里）没有自己的设置页（polyforge#314 起去掉了「这台 Mac 保存的主机」页）：从顶栏主机菜单那一行的「管理…」进入，在「此主机」的位置显示它的页面，页顶「返回此主机」回到当前主机；标题右「打开主机」（本机主机未安装时是「安装」，安装没有完成时是「重新安装」，未启动时是「启动」：主进程开始启动页那一行的同一个动作并把窗口切到启动页，进度、失败原因和「重试」都在那一行，`workstations.localAction`），页末「危险操作」里「从这台电脑移除」（二次确认，只删这台电脑上的地址和密钥，失败原因留在确认框里）。远程主机的名称、地址与密钥在页面上原地修改，没有编辑对话框：点值即可编辑，Enter 保存，Esc 或 × 撤销，焦点离开即取消；地址与密钥一起保存，密钥框显示「已配置」，留空沿用已保存的密钥。主进程先用新地址或密钥登录成功才保存，保存不打开主机；当前主机在同一地址换了密钥后重新登录，换了地址则由应用在新地址重新打开。
   - 此主机的「运行容量」（polyforge#353，`../../packages/ui/src/settings/capacity/SettingsCapacity.tsx`；Mac 应用里在「资源与安装」页签）：先列「默认值依据」（本机的核数与内存，即主机自己看到的份额），再原地编辑三项主机设置——「同时运行的工单」（`max_jobs`）、「同时运行的任务」（`max_tasks`）、「同时运行的重任务」（`heavy_slots`）。未设置的项留空，占位写「默认 N」，说明里写「留空用默认值 N」；清空后 Enter 即删掉这一项，回到按资源计算的默认值。三项都须为正整数。任务上限默认 2，其他默认值按主机进程的 CPU 与内存现算；写入走 `POST /api/settings/config` 的 `host-capacity`（带预期值校验，值已变化时回 409「运行容量已变化，请刷新后重试。」），运行中的主机即时生效。被 409 拒绝后，页面自动重读主机设置，打的字留着，没动过的字段换成主机现在的，再按一次回车就存；超时、AIHub 上限、默认回退链和模型连接也这样，别的失败（如断网）不重读。
 - 存储（主进程，`userData` 下）：
   - 列表 `remote-workstations.json`（0600，schema 1）记录 id、名称、origin 和可选的代理方式（直连），不含密钥；损坏时另存为 `remote-workstations.json.invalid-<时间>`，以空列表启动。
@@ -402,8 +426,8 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
   - 上次所在的主机记在 `last-workstation`。
 - 登录：主进程在每个 origin 专用的纯内存分区里用 Electron net 先 GET、再 POST `/api/web-auth`（带 Origin，只走系统信任链），确认 `pi_web_session` 已写入后才显示页面。证书验证不过时提示「无法验证 <主机> 的 HTTPS 证书。」。保存的 `http://` 地址对端实际是 HTTPS 时（收到 TLS 前端对明文请求的 400 回答，或明文请求失败后同一 host:port 的 TLS 握手可通），登录和探测返回 `https-required` 并提示「这个地址是 HTTPS，请改用 https://」，不把主机标记为离线。登录 12 小时过期后，页面自动调用 `signInAgain()`，主进程用保存的密钥重新登录并刷新页面；仍被拒绝时页面打开 设置 › 主机 › 此主机，焦点在当前主机的密钥框。
 - 窗口与启动：切到其他主机时原页面只收起，草稿、终端都在；收起的页面全部保留，不自动关闭。收起的页面出错时只关闭这一页。有上次的主机时直接进入它，打不开才在同一窗口显示启动页列表和原因。菜单「设置…」（⌘,，dev.30 S5；macOS 在应用菜单，其他平台在「主机」菜单首项）让当前显示的主机页面打开设置（页面经 `polyforgeClient.onSettingsRequest` 声明支持；启动页在前或旧页面时显示启动页列表）。菜单「主机 › 切换主机」在同一窗口显示启动页列表：要换到别的主机就用它。关闭窗口（红灯、⌘W）与 ⌘Q 是同一个「退出应用」（`src/main/app-quit.ts`）：远程主机只断开连接，应用随即退出。本机主机停止时窗口换成启动页的退出框（已等待的秒数、进度条）；超过 30 s（`QUIT_PATIENCE_MS`）或停止失败时给「强制退出」（`app.exit(0)`），经启动页自己的桥 `polyforgeLauncher.forceQuit`（主进程 IPC `launcher:force-quit`，只认启动页主框架，且只在框里给出按钮时才生效；主机页面和步骤 agent 都够不到）。
-- 移除远程主机只删除这台 Mac 上的列表项、密钥、SSH 目标、页面和分区数据，不连服务器，服务器上的主机和数据都不受影响，主机离线时照样能移除。两个入口：
-  - 「管理…」打开的其他主机的页面：「危险操作」里「从这台 Mac 移除」+ 二次确认（`workstations.remove`；当前显示的主机会被拒绝）。
+- 移除远程主机只删除这台电脑上的列表项、密钥、SSH 目标、页面和分区数据，不连服务器，服务器上的主机和数据都不受影响，主机离线时照样能移除。两个入口：
+  - 「管理…」打开的其他主机的页面：「危险操作」里「从这台电脑移除」+ 二次确认（`workstations.remove`；当前显示的主机会被拒绝）。
 - 风险（各一行）：普通 HTTP 会明文传输密钥和 Cookie，只适合内网或 VPN；远程密钥以 0600 明文文件放在 `userData`，Time Machine 备份里也有；每个主机页面都拿得到这套桥，被篡改的远程 Bundle 可以列出其他主机的名称和地址、触发打开或添加，但读不到密钥；收起的主机页面一直占用内存并保持事件流；安装命令里的密钥会留在远程机器的 shell 历史里。
 
 ### 经 SSH 登录（Mac 应用）
@@ -553,7 +577,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 
 设置 › AIHub › 某个共享 AIHub 的「详情」里，「连接」下面一节「版本与升级」（`src/renderer/settings/AihubUpgrade.tsx`，文案 `src/shared/aihub-upgrade-copy.ts`）。只在 Mac 应用里出现（要用它的 SSH 通道；浏览器、手机、rc.1 之前的 Mac 应用都不显示），并且只给这台主机的密钥是该 AIHub 管理员的那个 AIHub 显示；内置 AIHub 不在这里升级（它随 Bundle 走）。
 
-- 「设置 SSH 登录…」：以 root 登录 AIHub 所在的服务器（应用公钥，或只用一次的密码把应用公钥加进 `/root/.ssh/authorized_keys`；首次连接先核对服务器指纹并勾「我已核对」；连上才保存，连接途中点「取消」就放弃这次登录），登录按 AIHub 地址（origin）存在这台 Mac 的 `userData/ssh/aihub-targets.json`（`SshStore.saveAihubTarget`，与主机的 `targets.json` 分开）。同一台服务器已存过主机的 SSH 登录时，表单按它预填。「忘记 SSH 登录」只删这一条。
+- 「设置 SSH 登录…」：以 root 登录 AIHub 所在的服务器（应用公钥，或只用一次的密码把应用公钥加进 `/root/.ssh/authorized_keys`；首次连接先核对服务器指纹并勾「我已核对」；连上才保存，连接途中点「取消」就放弃这次登录），登录按 AIHub 地址（origin）存在这台电脑的 `userData/ssh/aihub-targets.json`（`SshStore.saveAihubTarget`，与主机的 `targets.json` 分开）。同一台服务器已存过主机的 SSH 登录时，表单按它预填。「忘记 SSH 登录」只删这一条。
 - 「检查」：主进程（`src/main/aihub-upgrade.ts` `AihubUpgrader.check`）用应用密钥登录，读服务器的架构、入口为 `/aihub` 的运行中容器及其 `-version`、服务器上正在进行的演习或升级，再读所选频道签名的 `aihub/<arch>/manifest.json`（`src/main/aihub-source.ts`，amd64 与 arm64）。只读，不启动任何东西。所有容器都已不旧于频道的版本（按发布顺序）时写「已是最新版本。」、不给「升级…」。
 - 「升级…」：一个对话框。服务器上有多个 AIHub 容器时先选一个；随后自动演习（`deploy.sh v<版本> --on-server --package <目录> --dry-run`，服务器上只读），显示计划（当前版本、新版本、要执行的 SQL、备份位置、会删掉的旧备份；备份只留在服务器上）；输入新版本号后才能点「升级」，升级只接受这个应用最近一次演习过的版本和容器，删除的旧备份必须正好是演习计划列出的那些（`--confirm-prune`）。没有回退按钮：新版本没通过验证时 deploy.sh 自己回到原来的版本（退出码 10，写「新版本没有通过验证，已自动回到原来的版本。」）；11 写状态不明和日志路径，3 写另有一次部署在进行，其他失败写 deploy.sh 的原因，「详情」里是日志最后 20 行。
 - 服务器上的做法（`src/shared/aihub-upgrade.ts`）：工作目录 `/var/lib/polyforge-aihub-upgrade`。镜像存档和部署包由服务器自己用 `curl --proto =https` 从频道下载、`sha256sum -c` 核对（不符即删除，什么都不运行），部署包解到 `<版本>/`，存档硬链接为其中的 `image.tar.zst`；deploy.sh 用 `setsid` 脱离 SSH 会话运行，输出写 `runs/<UTC>-<drill|upgrade>-<版本>.log`（启动前先建好空日志，报出日志路径时它一定已经存在），结束时追加 `@exit <退出码>`，`current` 记着这次运行。

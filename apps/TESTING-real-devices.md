@@ -1,6 +1,6 @@
 # 真机测试
 
-本文适用于 owner 在自己的 Mac、Linux 桌面、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（Linux 远程主机由主机包自带的看管进程拉起，Mac 本机由应用拉起，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 Ubuntu 容器（无 systemd、无 sudo）里自动验过（root 与普通账户各一台）；Mac 本机主机、Linux 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [desktop/README.md](desktop/README.md) 的「失败证据」「页面启动标记」两节。
+本文适用于 owner 在自己的 Mac、Linux 桌面、Windows 电脑、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（Linux 远程主机由主机包自带的看管进程拉起，Mac 本机由应用拉起，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 Ubuntu 容器（无 systemd、无 sudo）里自动验过（root 与普通账户各一台）；Mac 本机主机、Linux 与 Windows 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [desktop/README.md](desktop/README.md) 的「失败证据」「页面启动标记」两节。
 
 ## 1. 规则
 
@@ -13,8 +13,8 @@
 
 | 来源 | 地址 | 说明 |
 |---|---|---|
-| 主页下载区 | https://polyforge.silgrid.ai | 正式版、预览版两个频道各一栏（默认预览版 rc），每栏取本频道和更稳定频道里最新的客户端：Mac（DMG 与 zip）、Linux 客户端（tar.gz）、Android（APK）；一行安装命令 `install-mac.sh` 装预览版，`install-mac-<频道>.sh` 装指定频道 |
-| 固定的最新版地址 | `https://dl.polyforge.silgrid.ai/channels/<频道>/mac/latest`（zip）、`…/mac/latest.dmg`、`…/linux-client/linux-amd64/latest`、`…/android/latest`，频道是 `release`、`rc` | 302 跳转到该频道签名清单当前指向的带版本文件；频道还没有这一项时返回 404 |
+| 主页下载区 | https://polyforge.silgrid.ai | 正式版、预览版两个频道各一栏（默认预览版 rc），每栏取本频道和更稳定频道里最新的客户端：Mac（DMG 与 zip）、Linux 客户端（tar.gz）、Windows 客户端（安装程序 .exe）、Android（APK）；一行安装命令 `install-mac.sh` 装预览版，`install-mac-<频道>.sh` 装指定频道 |
+| 固定的最新版地址 | `https://dl.polyforge.silgrid.ai/channels/<频道>/mac/latest`（zip）、`…/mac/latest.dmg`、`…/linux-client/linux-amd64/latest`、`…/windows-client/windows-amd64/latest`、`…/android/latest`，频道是 `release`、`rc`；开发版是 `dev`，主页上不列，直接发地址（`…/channels/dev/windows-client/windows-amd64/latest`） | 302 跳转到该频道签名清单当前指向的带版本文件；频道还没有这一项时返回 404 |
 | 主机 Bundle | 不单独下载：客户端从频道取 `bundle/<平台>/manifest.json`（linux-amd64、linux-arm64、darwin-arm64），验签后经 SSH（远程 Linux）或在本机（Mac）安装 | — |
 | 核对页 | 主页的 `/verify/` | 列出带版本的文件链接和 sha256 |
 | lane 内测包 | 由主会话发给 owner，附 sha256 和本次的检查单 | 例如 Android debug APK、开发版主机包；只按附带的检查单测试 |
@@ -27,6 +27,7 @@
 |---|---|---|
 | Mac（Apple 芯片） | 终端执行 `curl -fsSL https://polyforge.silgrid.ai/install-mac.sh \| sh`，或主页下载 DMG 拖进「应用程序」。应用不在 `/Applications` 时加 `PF_APP_DIR=~/Applications`，不要用 sudo | 先打印版本、频道、字节数和签名行，然后下载、退出旧应用、装入并打开。本机主机由应用拉起（原生进程，不用容器） |
 | Linux 桌面（amd64） | 主页下载 Linux 版 tar.gz，解压到 `~/.local/lib/polyforge-client/`，把其中的 `polyforge-client.desktop` 放进 `~/.local/share/applications/` | 从应用菜单打开。Ubuntu 23.10 起限制非特权用户命名空间时，第一次打开会提示一条 `sudo install … /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r …` 命令，执行后再打开 |
+| Windows 电脑（10 或更新，x64） | 用浏览器打开上面的固定地址，下载安装程序，双击。没有微软签名：被拦时点「更多信息」，再点「仍要运行」；开着「智能应用控制」的电脑可能装不了，不要为了测试去关它 | 不问问题，不要管理员密码，装完自己打开；开始菜单和桌面有图标。再装一次就是升级，保存的主机都在 |
 | WSL2 | 在 WSL 里启动 sshd（不需要 systemd，也不必写 `systemd=true`），然后从 Mac 或 Linux 客户端「添加远程主机」经 SSH 安装原生主机 | 预检全部通过（不再检查 systemd）；装好后看管进程拉起 AIHub 和 station，页面能打开 |
 | Android | 主页下载 APK（或用固定地址），直接打开安装，覆盖之前的版本；电脑上可用 `adb install -r <apk>` | 签名证书与之前的版本相同时可以直接覆盖，并保留已配对的主机、设备凭据和内置 Tailscale 节点 |
 | iPhone（PWA） | 远程主机：主机页「设置 › 主机 › 对外访问 › 手机」先「在 iPhone 上安装证书」（扫下载码 → 设置里安装描述文件 → 关于本机里打开完全信任），再扫「添加手机」的配对码；Mac 本机主机：装官方 Tailscale App 并登录同一 tailnet，扫主机页的网址或配对二维码；登录后在 Safari 的分享菜单里选「添加到主屏幕」 | 从主屏幕打开时是独立窗口（没有 Safari 地址栏），登录状态保持 |
@@ -49,6 +50,15 @@
 | M9 | Mac | 本机主机里起一个开发服务器（如 `vite --base /preview/5173/`）：底栏「端口」点一行；会话回复里的 `/preview/5173/` 单击、⌘ 点击 | 在当前窗格开「网页」标签，页面正常加载、热更新可用；⌘ 点击开「端口」预览窗口 | 截图 |
 | X1 | Linux 桌面 | 按第 3 节安装；在限制命名空间的 Ubuntu 上第一次打开 | 提示 AppArmor 命令且不启动；执行命令后正常打开，没有 sandbox 报错；设置 › 主机 › 健康检查「此电脑的应用沙盒」为正常 | 提示与健康检查截图；`journalctl --user -n 50` 里与 polyforge-client 相关的行 |
 | X2 | Linux 桌面 | 用 Linux 客户端「添加远程主机」经 SSH 首装一台原生主机（root 或普通账户各一次，普通账户不需要 sudo），再升级、回滚、保留数据卸载 | 与 Mac 客户端一致；预检里填对外地址与端口，装好后 `https://<对外地址>:<端口>` 直接打开并登录，证书被钉住；普通账户全程不问 sudo 密码；卸载后数据目录还在，重装后数据回来 | 每步截图 |
+| WIN1 | Windows | 先看一眼：「开始 › 设置 › 隐私和安全性 › Windows 安全中心 › 应用和浏览器控制」里有没有「智能应用控制」，是开还是关。Windows 10 没有这一项 | 关着或没有：往下做。**开着：不要为了测试去关它**，照样做 WIN2，被拦就停在那里 | 开还是关；Windows 版本（按 Win+R，输入 `winver`） |
+| WIN2 | Windows | 用 Edge 打开维护者给的下载地址。下载完，Edge 可能说「不常下载」：点那一条右边的「…」，选「保留」，再选「仍然保留」。然后双击文件 | 弹出「Windows 已保护你的电脑」。点「更多信息」，再点「仍要运行」。不问别的问题，不要管理员密码，装完自己打开 | 每个提示的截图；有没有杀毒软件拦 |
+| WIN3 | Windows | 看开始菜单、桌面、任务栏；右键任务栏图标选「固定到任务栏」，关掉应用，再从固定的图标打开 | 图标是 Polyforge 的，不模糊；任务栏里始终只有一个图标 | 任务栏截图 |
+| WIN4 | Windows | 点「添加远程主机 › 连接已有主机」，填地址和密钥，点「添加并打开」。自签证书的主机会让你核对指纹，和维护者给的对一下 | 打开主机页面，能看到会话 | 截图 |
+| WIN5 | Windows | 关掉应用再打开。然后不关它，再双击一次桌面图标 | 主机还在，自动打开上次那台。第二次双击只是把原来的窗口拿到前面，不会出现第二个窗口 | 写通过或不通过 |
+| WIN6 | Windows | 「添加远程主机」，选经 SSH 安装，照提示给那台 Linux 服务器装主机。装好后在「设置 › 主机」里点「检查」 | 装完能打开主机页面，「检查」都是通过 | 最后一屏截图 |
+| WIN7 | Windows | 在会话里用中文输入法打一段话、粘贴一张截图、下载一个文件；把系统换成深色再换回来；把窗口拖到缩放比例不同的另一块屏幕（没有就跳过） | 选字框跟着光标，回车选字时不会发出去；图片贴得上；文件在「下载」里；颜色跟着变；字不模糊 | 有问题的截图 |
+| WIN8 | Windows | 应用开着，再运行一次安装程序。装完看主机还在不在。然后合上盖子或让电脑睡眠 5 分钟，再唤醒 | 安装程序自己关掉旧的、装上新的；主机都在；唤醒后几秒内重新连上 | 等了多久连上 |
+| WIN9 | Windows | 「设置 › 应用 › 已安装的应用」里找「Polyforge Dev」，看版本号对不对，点卸载。再装一次，打开 | 卸载不报错，图标没了。再装以后，保存的主机还在（卸载不删数据，和 Mac 一样） | 写通过或不通过 |
 | W1 | WSL2 | 在 WSL 里启动 sshd 后，从客户端经 SSH 首装原生主机 | 预检全部通过（不再检查 systemd）；看管进程拉起 AIHub 与 station；页面能打开 | 预检截图；「检查」窗口截图 |
 | W2 | WSL2 | `wsl --shutdown` 后重开 WSL，再打开客户端并打开这台已保存主机 | 主机不会自动起来（无开机自启）；客户端显示异常，打开主机时经 SSH 自动启动后恢复，会话与数据都在 | 大约恢复用时与启动过程的界面截图 |
 | L1 | Linux 主机 | 客户端里把主机升级到 `X`；之后手动回滚一次 | 升级显示进度，两个服务重启后自动重连并刷新到 `X`；回滚回到 `X-1` 且数据回到升级前 | 版本弹窗截图；失败时附页面提示原文 |
@@ -101,6 +111,8 @@
 | I1 | iPhone | 按第 3 节：远程主机先「在 iPhone 上安装证书」三步再扫配对码；Mac 本机主机经 Tailscale 扫码；添加到主屏幕后打开，查看会话列表并打开一个会话 | 远程主机的页面能打开（证书已受信），状态栏和底部安全区域不遮挡内容，输入框不会被键盘挡住 | 截图 |
 | P1 | 所有设备 | 打开主机页时留意有没有出现「Polyforge 页面无法启动」 | 不出现 | 出现时拍下整页（含错误代码），并说明是在哪台设备、哪个地址上 |
 
+WIN1–WIN9 给没做过的同事，约 30 分钟。先找维护者要两样东西：一台主机的地址和主机密钥（不要贴进聊天群），一台可以随便装东西的 Linux 服务器的 SSH 登录方式（没有就跳过 WIN6）。这几行还没有在真的 Windows 上走过，提示里的字可能略有出入，以意思为准，对不上就截图；截图里不要拍到密钥。测完想清干净：卸载后，在文件资源管理器的地址栏输入 `%APPDATA%`，删掉里面的 `Polyforge Dev` 文件夹；再输入 `%LOCALAPPDATA%`，删掉 `polyforge-dev-client-updater`（留着的一份安装程序）。前一个文件夹里存着主机密钥，只在你不再用它时删。
+
 lane 的专项检查单只需要在表后追加行，编号沿用设备前缀。
 
 ## 5. 收集诊断
@@ -120,7 +132,7 @@ lane 的专项检查单只需要在表后追加行，编号沿用设备前缀。
 
 每次验收发一条消息，内容依次是：
 
-1. 版本：`X`，设备（Mac 型号和 macOS 版本、Linux 发行版与版本、WSL2 的 Windows 版本、Android 机型和系统版本、iPhone 机型和 iOS 版本），主机类型（Mac 本机 / Linux root / Linux 普通账户 / WSL2）。
+1. 版本：`X`，设备（Mac 型号和 macOS 版本、Linux 发行版与版本、Windows 电脑或 WSL2 的 Windows 版本、Android 机型和系统版本、iPhone 机型和 iOS 版本），主机类型（Mac 本机 / Linux root / Linux 普通账户 / WSL2）。
 2. 检查单：每一行的编号、通过或不通过。
 3. 不通过的每一项：做了什么、看到的提示原文（截图或复制的文字）、大约发生时间（便于对日志），以及第 5 节对应来源的诊断。
 4. 安装、升级类的项目：终端完整输出和退出码。

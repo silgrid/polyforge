@@ -12,7 +12,7 @@ v0.3 的新手主线是：安装 Polyforge Mac 应用；本机主机随应用启
 
 - **Mac 应用只在 Apple 芯片（arm64）的 macOS 上验证过。** 本机在 macOS 上原生运行。Intel Mac 没有 Mac 应用。
 - **远程主机是一台经 SSH 安装原生主机的 Linux amd64 服务器。** 「添加远程主机」流程安装主机 Bundle 并拉起它自带的看管进程，不需要 systemd、Docker 或 sudo；旧容器主机仍是 Linux amd64 加 Docker 与 Compose v2。Linux arm64 服务器作为远程主机未经验证。
-- **Windows 未经验证**，本页也不承诺支持 Windows。
+- **Windows 上有应用，但不能跑主机。** 应用可以连接主机，也可以经 SSH 给 Linux 服务器装主机；主机不能在 Windows 上运行。下载地址和要留意的事见 [The Windows app](../install.md#the-windows-app)（英文）；本页按 Mac 应用讲。
 - **不再有在主机上直接安装的 `pf`**（dev.29）：没有一行安装命令，也不能在 Mac 上原生运行 `pf`。每台主机都是本机或应用添加的 Linux 远程主机，`pf` 在主机里面运行。[install](../install.md)（英文）是主机安装与升级的运维页。
 - **v0.2.x 单容器工作站镜像已退役。** v0.3.0 起的发布不再提供它，本页也不再讲它。它的数据（以及原生 v0.2.x `pf` 的数据）经应用的「数据迁移」页搬到 v0.3：先在旧机器上导出，再从工作空间的「⋯ → 导入」导入。
 

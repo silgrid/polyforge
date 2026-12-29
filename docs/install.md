@@ -44,18 +44,53 @@ workspace) are defined on the [concepts page](concepts.md).
   install it, `sudo install -m 644 <version dir>/polyforge-client.apparmor
   /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r
   /etc/apparmor.d/polyforge-client`; the health check repeats it.
+- **The Windows desktop app** is one x64 installer for Windows 10 or later;
+  it connects to hosts and installs Linux ones over SSH, as the Linux app
+  does. See [The Windows app](#the-windows-app).
 - **Container hosts:** Since 0.3.0-dev.29 there is no host-installed `pf` any more
   on this path; run `pf` inside the host's terminal. The Linux native bundle
   supplies a `pf` entry point on Linux. Phase A does not add a native macOS
   `pf`.
 - **The shared team AIHub server** is the Go AIHub image, linux/amd64 only,
   deployed on a Linux service host (below).
-- **Native Windows is not supported.** WSL2 is outside the Linux
-  preview's real-host acceptance scope.
+- **A host does not run on Windows;** only the app does. WSL2 is outside the
+  Linux preview's real-host acceptance scope.
 - **The workstation image (retired, published for v0.2.x only)** was the
   single-container whole machine. No release from v0.3.0 on publishes it;
   its data moves to v0.3 through the app's 「数据迁移」 page (export on the
   old machine, import into a workspace).
+
+## The Windows app
+
+It has no local host: add a host by its address, or have the app install one
+on a Linux server over SSH. Nobody has walked through the app on a real
+Windows PC yet; the list to do it by is WIN1–WIN9 in
+[real-device testing](../apps/TESTING-real-devices.md).
+
+- **Install:** download the installer and double-click it. It asks nothing,
+  needs no administrator password, installs for this Windows account only and
+  opens the app. The development build is at
+  `https://dl.polyforge.silgrid.ai/channels/dev/windows-client/windows-amd64/latest`;
+  the [home page](https://polyforge.silgrid.ai) offers a preview or a release
+  once one carries the Windows app.
+- **It is not signed.** When Windows stops it, choose 「更多信息」 (More info),
+  then 「仍要运行」 (Run anyway); expect this with every new version. A PC with
+  Smart App Control on may refuse it altogether: do not turn that off for
+  Polyforge, use the host's page in a browser.
+- **Upgrade:** there is no automatic update. Download the new installer and
+  run it; it closes the running app and replaces it. Saved hosts stay.
+- **Uninstall:** in Windows 「设置 › 应用 › 已安装的应用」. The saved hosts and
+  their keys stay in the data directory; delete it yourself when you no longer
+  need them. A copy of the installer stays too.
+
+The development app and the released app install side by side:
+
+| | Development | Preview and release |
+|---|---|---|
+| Name | `Polyforge Dev` | `Polyforge` |
+| Installed in | `%LOCALAPPDATA%\Programs\polyforge-dev-client` | `%LOCALAPPDATA%\Programs\polyforge-client` |
+| Data: hosts, keys, settings | `%APPDATA%\Polyforge Dev` | `%APPDATA%\Polyforge` |
+| Copy of the installer | `%LOCALAPPDATA%\polyforge-dev-client-updater` | `%LOCALAPPDATA%\polyforge-client-updater` |
 
 ## Linux native host operations
 
