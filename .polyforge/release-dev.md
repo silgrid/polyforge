@@ -13,7 +13,7 @@
 ## 步骤
 
 1. 贴检查结果：`tools/gate/post.sh <提交>`。输出里写 `<提交> success`。写 `failure` 或报没有结果，就是没全绿，停。
-2. 打包，约 6 分钟：`tools/release/dev-packages.sh <提交>`。退出 0，末行 `OUT-READY <版本> <OUT>`。下面的 <版本>、<OUT> 都照抄这一行。
+2. 打包，约 2 分钟：`tools/release/dev-packages.sh <提交>`。退出 0，末行 `OUT-READY <版本> <OUT>`。下面的 <版本>、<OUT> 都照抄这一行。
 3. 试发：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交> --dry-run`。
    应用默认不发。这一批的票里写明「要发应用」的，加上 `--apps <名字,…>`，名字是 `mac`、`linux-client`、`android`。
    - 退出 0：看开头两行。「这次发」是这次要发的；「有变化、这次不发」是攒着的应用，后面写着要带上时加什么参数。
