@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/refresh-check.ts
+// carries: apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/host-update-http.ts, apps/desktop/src/renderer/host-version.ts, apps/desktop/src/renderer/refresh-ask.tsx, apps/desktop/src/renderer/refresh-check.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { candidate, expectAtRailFoot, expectMark, fakeHostUpdate, followUpdate, interrupted, navButton, offer, openHostPage, replaceableHost, restartHost, summary, updating } from './host-update-fixture.ts';
@@ -50,7 +50,7 @@ test('the card is in the drawer only, over its foot, and a dot on the closed dra
   await expectMark(navButton(page));
 });
 
-test('newer host: the phone keeps an unsent message, and the closed drawer\'s button says to refresh', async ({ page }) => {
+test('newer host: the phone keeps an unsent message, and the closed drawer\'s button says to refresh, 仍要刷新 lets it go', async ({ page }) => {
   test.setTimeout(90_000);
   await fakeHostUpdate(page);
   const host = await replaceableHost(page);
@@ -67,4 +67,17 @@ test('newer host: the phone keeps an unsent message, and the closed drawer\'s bu
   await navButton(page).tap();
   await updating(page).getByRole('button', { name: '手动刷新', exact: true }).tap();
   await expect.poll(() => host.loads, slow).toBe(loads + 1);
+
+  await box.fill('又写了一句');
+  await restartHost(page, () => { host.version = '0.3.0-rc.7'; });
+  await expectMark(navButton(page), '主机已更新，请手动刷新');
+  await navButton(page).tap();
+  await updating(page).getByRole('button', { name: '手动刷新', exact: true }).tap();
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+  await shot(page, 'refresh-ask');
+  expect(host.loads).toBe(loads + 1);
+  await ask.getByRole('button', { name: '仍要刷新', exact: true }).tap();
+  await expect.poll(() => host.loads, slow).toBe(loads + 2);
+  await expect(box).toHaveValue('', slow);
 });

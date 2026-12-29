@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/refresh-check.ts
+// carries: apps/desktop/src/renderer/NativeHostUpdateCard.tsx, apps/desktop/src/renderer/native-host-update-card.css, apps/desktop/src/renderer/refresh-ask.tsx, apps/desktop/src/renderer/refresh-check.ts
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
@@ -242,13 +242,17 @@ for (const [status, text] of [['rolled-back', '更新未完成，已回到原版
     await expect(card(page, '主机更新')).toHaveCount(0);
   });
 }
-test('unsaved work blocks auto refresh, shows the reason and manual refresh works once clean', async ({ page }) => {
+test('unsaved work blocks auto refresh, shows the reason, and manual refresh asks first, then works once clean', async ({ page }) => {
   await setup(page, { initialPoll: running, polls: [committed] });
   await control(page, 'addParticipant', 'files', { dirty: true });
   await page.clock.fastForward(2000);
   await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0);
   await page.getByRole('button', { name: '手动刷新' }).click();
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  await expect(ask).toContainText('刷新后会丢：文件栏。');
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(ask).toHaveCount(0);
   await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
   expect(await reloads(page)).toBe(0);
   await control(page, 'setDirty', 'files', false);
