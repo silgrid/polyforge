@@ -2,7 +2,7 @@ import type { Plan } from '@polyforge/settings';
 import { api, cli as wire, decode, GoTyped, marshal, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';
-import { FlagSet, parseCommandArgs, StringList } from '../../kernel/flag.ts';
+import { FlagSet, OptString, parseCommandArgs, StringList } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '../../render/index.ts';
@@ -11,12 +11,13 @@ import { socket } from '@polyforge/contract';
 import { laneFor, missingLanes, missingLanesText, type LaneMissing } from '@polyforge/workflow/host';
 import { readHostFacts, type FactsReader } from '@polyforge/execution';
 import { text, workItems } from '../../shared/response.ts';
-import { readWords } from '../../shared/input.ts';
+import { readValueOrStdin, readWords } from '../../shared/input.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
+import { renderThreadComment } from '../../shared/thread.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '@polyforge/workspace';
 import { mappedItems, pageCursor, queue, queueFilter, type QueueInput } from '@polyforge/workitem';
 import {
-  memoryRedact, readMemory, recall, recallCheck, recallProjectRequired, redactRefusal, remember, rememberCheck,
+  memoryComment, memoryRedact, memoryWriteRefusal, readMemory, recall, recallCheck, recallProjectRequired, remember, rememberCheck,
   rememberProjectRequired,
 } from '@polyforge/memory';
 import { markNeedsInteraction, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
@@ -281,16 +282,33 @@ const rememberVerb: Verb = {
 };
 
 const memoryVerb: Verb = {
-  usage: 'pf memory show <id> [--max-bytes N]\n       pf memory redact <id>',
+  usage: 'pf memory show <id> [--max-bytes N]\n       pf memory comment <id> --body TEXT [--reply-to COMMENT]\n       pf memory redact <id>',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('memory: expected show or redact (see `pf help memory`)');
+    if (args.length === 0) throw new Error('memory: expected show, comment or redact (see `pf help memory`)');
     const [sub, ...rest] = args;
     switch (sub) {
       case 'show':
         return memoryShowWith(cli, 'memory show', rest, async (id) => readMemory(await cli.opContext(), id));
+      case 'comment': {
+        if (cli.task !== '') throw memoryWriteRefusal('comment', cli.env.PF_TASK_ID ?? '');
+        const f = new FlagSet('pf memory comment', cli.stderr);
+        const body = new OptString();
+        const replyTo = new OptString();
+        f.var(body, 'body', "comment text ('-' reads stdin, '@file' reads a file)");
+        f.var(replyTo, 'reply-to', 'id of an earlier comment on the SAME memory');
+        const ids = parseCommandArgs(f, rest);
+        if (ids.length !== 1) throw new Error('memory comment: expected exactly one memory id');
+        if (!body.isSet) throw new Error('memory comment: --body is required');
+        const req = { body: readValueOrStdin(cli, body.val), ...(replyTo.isSet && { reply_to: replyTo.val }), ai_drafted: true };
+        finishRead(cli, await memoryComment(await cli.opContext(), { id: ids[0]!, req }), source => decode(api.ThreadComment, source), (c) => {
+          cli.stdout.write('\n');
+          renderThreadComment(cli.stdout, c);
+        });
+        return;
+      }
       case 'redact': {
-        if (cli.task !== '') throw redactRefusal(cli.env.PF_TASK_ID ?? '');
+        if (cli.task !== '') throw memoryWriteRefusal('redact', cli.env.PF_TASK_ID ?? '');
         const ids = parseCommandArgs(new FlagSet('pf memory redact', cli.stderr), rest);
         if (ids.length !== 1) throw new Error('memory redact: expected exactly one memory id');
         const raw = await memoryRedact(await cli.opContext(), { id: ids[0]! });

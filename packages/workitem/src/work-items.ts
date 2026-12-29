@@ -1,14 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, validWorkItem, workedBySession, workItemDisplayStatuses,
+  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, noteKinds, sessionLane, terminalWorkItemStatuses, threadComment, validWorkItem, workedBySession, workItemDisplayStatuses,
   type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type NoteKind, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
-import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
+import { commentAnswer, commentInput, failureReport, jsonOf, pfStatus, PfRefusal, readFailure, verifyWritten, type api, type CommentInput, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '@polyforge/contract/host';
 import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '@polyforge/contract/host';
 import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
@@ -28,12 +28,14 @@ export interface WorkSource extends WorkReads {
   override(at: ReadAt, input: ReturnType<typeof overrideInput>): Promise<unknown>;
   create(at: ReadAt, input: CreateInput): Promise<unknown>;
   prep(at: ReadAt, input: PrepInput): Promise<unknown>;
+  comment(at: ReadAt, wi: string, input: CommentInput): Promise<api.ThreadComment | PfRefusal>;
   transcript(at: ReadAt, input: { wi: string; step: string; round: bigint; spawn: bigint; after: bigint; limit: number; maxChars: number }): Promise<unknown>;
 }
 
 export type WorkInput = { verify: Verify } & (
   | { kind: 'work-items' | 'tasks' | 'cards' | 'watch' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
   | { kind: 'work-items' | 'override' | 'prep'; body: Data }
+  | { kind: 'comments'; id: string; body: Data }
 );
 
 const taskId = /^task_[0-9a-f]{16}$/;
@@ -434,13 +436,6 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
   });
   if (new Set(chain).size !== chain.length) throw refused(400, '模型候选重复。');
   return { step, action: { models: chain.join(',') } };
-}
-
-function verifyWritten(verify: Verify) {
-  try { verify(); } catch (error) {
-    if (!(error instanceof PfError)) throw error;
-    throw failure(error.httpStatus, error.detail, { ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: 'unknown' });
-  }
 }
 
 function overrideInput(wi: string, change?: { step: string; action: OverrideAction }) {
@@ -1003,6 +998,13 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     } finally { overriding.delete(wi); }
   }
 
+  async function comment(cell: Cell, wi: string, input: CommentInput, verify: Verify) {
+    await writable(cell, wi, verify);
+    const result = await source.comment(at(cell, writeTimeout), wi, input);
+    verifyWritten(verify);
+    return commentAnswer(result, '这张票');
+  }
+
   async function create(pair: Scoped, input: Data, verify: Verify) {
     const { goal, content, bundle } = input as CreateInput;
     if (creating.has(pair.profile)) throw refused(409, '已有工单正在创建，请稍候。');
@@ -1090,7 +1092,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     return { ok: true, action, state: claimed?.state === 'claimed' ? 'claimed' : 'queued', ...(queuedReason ? { queuedReason } : {}) } satisfies SubmitReply;
   }
 
-  async function write(kind: string, input: Data, verify: Verify) {
+  async function write(kind: string, input: Data, verify: Verify, id?: string) {
+    if (kind === 'comments') {
+      const written = commentInput(input.body, input.replyTo);
+      if (!written || Object.keys(input).some(key => !['profile', 'workspace', 'body', 'replyTo'].includes(key)) || !validWorkItem(id)) {
+        throw refused(400, '评论参数无效。');
+      }
+      return comment(await cellFor(input.profile, workspaceParam(input.workspace), verify), id, written, verify);
+    }
     if (kind === 'prep') {
       const { wi, action, approve } = input;
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !validWorkItem(wi) ||
@@ -1174,6 +1183,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         if (!item) throw failure(unavailable ? 503 : 404, unavailable ? workUnavailable : workMissing);
         const content = cappedText(value?.content, bodyCap);
         const comments = workComments(value?.comments);
+        const thread = (value?.thread as api.ThreadComment[] | undefined)?.map(threadComment);
         const read = await source.notes(at(cell), item.id);
         verify();
         const listed = decoded(read);
@@ -1184,7 +1194,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const stopped = item.status === wistatus.StatusParked ? lastStop((value?.attrs as Data | undefined)?.events) : undefined;
         const { facts } = await localFacts(cell);
         const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, facts));
-        return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
+        return { item: { ...shown, ...heldStep(item.id, item.project, facts), ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...(thread ? { thread } : {}), ...noteFields,
           ...(stopped ? { stopped } : {}),
           displayStatus, ...(displayReason ? { displayReason } : {}) } };
       }
@@ -1216,7 +1226,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
 
   return async (_, input, signal) => {
     if ('query' in input) return reading.run(signal, () => read(input));
-    try { return await write(input.kind, input.body, input.verify); } catch (error) {
+    try { return await write(input.kind, input.body, input.verify, 'id' in input ? input.id : undefined); } catch (error) {
       if (!(error instanceof PfError)) throw error;
       const extra = JSON.parse(error.extra?.text ?? '{}');
       if (extra.outcome !== undefined) throw error;

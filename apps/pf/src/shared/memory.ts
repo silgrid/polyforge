@@ -4,6 +4,7 @@ import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
 import { decodeMemoryMeta, defaultMemoryShowCap, type MemoryMetaView, memoryJSONWithContent, memoryWriterLine } from '@polyforge/memory';
 import type { RawJSON } from '@polyforge/execution';
+import { renderThread } from './thread.ts';
 import { memoryAuthor, orDash, out } from '../render/index.ts';
 
 export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Array, capBytes: number): void {
@@ -25,6 +26,7 @@ export function renderMemoryShow(w: Writer, meta: MemoryMetaView, body: Uint8Arr
   w.write(shown);
   if (shown.length === 0 || shown[shown.length - 1] !== 0x0a) w.write('\n');
   if (truncated) w.write(`[truncated: showed ${capBytes} of ${body.length} bytes — use --max-bytes 0 for the full body]\n`);
+  if (meta.thread?.length) w.write(`\n${renderThread(meta.thread, '')}`);
 }
 
 export async function memoryShowWith(cli: CliContext, name: string, args: readonly string[], read: (id: string) => Promise<{ meta: RawJSON | null; body: Buffer }>): Promise<void> {

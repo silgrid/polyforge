@@ -538,6 +538,14 @@ export class AihubClient {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/comments', new GoTypedBody(api.AddCommentRequest, req), opts);
   }
 
+  commentWorkItem(id: string, req: api.ThreadCommentRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/thread', new GoTypedBody(api.ThreadCommentRequest, req));
+  }
+
+  commentMemory(id: string, req: api.ThreadCommentRequest): Promise<Buffer | null> {
+    return this.#raw('POST', '/api/v1/memories/' + p(id) + '/thread', new GoTypedBody(api.ThreadCommentRequest, req));
+  }
+
   cancelWorkItem(id: string): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(id) + '/cancel', {});
   }

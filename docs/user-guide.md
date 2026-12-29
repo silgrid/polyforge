@@ -109,8 +109,9 @@ The **capsule** holds the work, the lane snapshot and the evidence: a
 directory of the workspace, `capsules/<project>-<number>`, such as
 `capsules/polyforge-643`. A
 **gate** is a condition for proceeding; a **rewind** sends work back for a
-correction. The ticket's comments are your **decision feed**: each records
-a choice and its basis. See [concepts](concepts.md) for details.
+correction. The ticket's automatic records are your **decision feed**: each records
+a choice and its basis. Its comments, like a memory's, are for people: whoever
+is concerned gets a team message, and a running step does not see them. See [concepts](concepts.md) for details.
 
 ## The flow of a work item
 
@@ -203,7 +204,7 @@ The command first checks the ticket (the three brief lines, a workflow that
 fits, a command and an expected result for each criterion, the change's scope
 in `## 分析`, no failed blocker), names everything missing and changes nothing
 until it all holds. 「通过」 then leaves the ticket waiting on you in
-`needs_owner`, with a comment showing what it does, why, and what changes when
+`needs_owner`, with an automatic record showing what it does, why, and what changes when
 it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it a draft, and the
 work item page shows what to change. For a small ticket you can say 「不用审」:
 the session records it with `pf file review demo#7 --skip '<your words>'`.

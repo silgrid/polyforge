@@ -57,6 +57,7 @@ async function fixture(t: TestContext) {
     if (req.query.get('format') !== 'content') return ok(meta);
     return typeof content === 'string' ? { text: content } : refuse('MEM-404', 'fixture: no body');
   }));
+  station.hub('POST', '/api/v1/memories/{id}/thread', answer('comment', body => ok(body, 201)));
   station.hub('GET', '/api/v1/memories/search', answer('recall', body => ok(body)));
   station.hub('GET', '/api/v1/projects/{p}', answer('projects', body => ok(body)));
   const scope = { profile: 'cell-1', project: 'polyforge', cwd };
@@ -210,6 +211,39 @@ test('a Pair outside the scope is 403, an unregistered workspace 404, malformed 
   assert.equal((await f.raw('/api/memory?profile=cell-1&project=polyforge', { method: 'POST', body: {} })).status, 405);
   assert.equal((await f.raw('/api/memory/notes')).status, 404);
   assert.deepEqual(await f.calls(), []);
+});
+
+test("a page's comment on a memory is read below its text and written in the authorized pair only", async t => {
+  const f = await routeFixture(t);
+  const at = { profile: 'cell-1', project: 'polyforge' };
+  const send = (body: Record<string, unknown> = {}, id = 'mem_first') =>
+    f.raw(`/api/memory/${id}/comments`, { method: 'POST', body: { ...at, body: '好的', ...body } });
+  const first = { id: 'cmt_1', author: 'usr_lin', author_name: '林', body: '还对吗？', created_at: '2026-12-29T10:20:00Z' };
+  const reads = { projects: json({ id: row.project_id, name: 'polyforge' }), memory: json({ ...row, thread: [first] }) };
+  await f.replies({ ...reads, comment: json({ ...first, id: 'cmt_2', body: '好的', reply_to: 'cmt_1' }) });
+  const shown = { id: 'cmt_1', author: '林', body: '还对吗？', createdAt: first.created_at };
+  assert.deepEqual((await f.raw('/api/memory/mem_first?profile=cell-1&project=polyforge')).body.memory.thread, [shown]);
+  assert.deepEqual(await send({ replyTo: 'cmt_1' }), { status: 200, body: { ok: true, comment: { ...shown, id: 'cmt_2', body: '好的', replyTo: 'cmt_1' } } });
+  const written = async () => f.station.seen.filter(line => line.includes('|POST'));
+  assert.deepEqual(await written(), ['cell-1|POST /aihub/api/v1/memories/mem_first/thread {"body":"好的","reply_to":"cmt_1"}']);
+
+  for (const [code, status, error, outcome] of [
+    ['MEM-403', 403, '你在这个项目里只能看，不能评论。', 'refused'],
+    ['MEM-404', 404, '这条记忆或要回复的评论找不到了，没有发出去。', 'refused'],
+    ['CORE-500', 502, '没有收到回音，可能已经发出去了，先看看上面有没有。', 'unknown'],
+  ] as const) {
+    f.station.hub('POST', '/api/v1/memories/{id}/thread', refuse(code, 'fixture'));
+    assert.deepEqual(await send(), { status, body: { error, code, ok: false, outcome } });
+  }
+
+  const sent = (await written()).length;
+  for (const [body, status, id] of [[{ body: '' }, 400], [{ cwd: '/tmp' }, 400], [{}, 404, 'notes'], [{ project: 'docs' }, 403], [{ workspace: f.b }, 403]] as const) {
+    const refused = await send(body, id);
+    assert.deepEqual([refused.status, refused.body.outcome], [status, 'refused'], JSON.stringify(body));
+  }
+  await f.replies({ ...reads, projects: json({ id: 'prj_other', name: 'polyforge' }) });
+  assert.deepEqual(await send(), { status: 404, body: { error: '无法读取此项目的记忆。', ok: false, outcome: 'refused' } });
+  assert.equal((await written()).length, sent);
 });
 
 test('an unreadable scope degrades the list and refuses the detail without calling pf', async t => {

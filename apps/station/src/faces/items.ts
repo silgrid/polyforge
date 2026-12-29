@@ -1,25 +1,28 @@
-import { api, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
+import { api, decode, jsonOf, protocol, settled, wire, type Pf } from '@polyforge/contract/host';
 import { fleetLive, machinesList, projectsGet, projectsList, usersList } from '@polyforge/hub';
 import { readRegistry, readWhoami, type DefaultHub } from '@polyforge/hub/host';
-import { createMemoryService, type MemorySource } from '@polyforge/memory/host';
-import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
+import { createMemoryCommentService, createMemoryService, type MemorySource, type MemoryWriter } from '@polyforge/memory/host';
+import { fileComment, fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
-import { emptyLocalCardFacts, type LocalCardFacts, type PrepAction } from '@polyforge/contract';
+import { emptyLocalCardFacts, type LocalCardFacts, type PrepAction, type Service } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
 import type { CallContext } from '@polyforge/execution';
 import { checkPlacementProject } from '@polyforge/workspace';
-import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
+import { memoryComment, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
-import { HttpError, readJson, verifyRefusal, writeError } from '../http.ts';
-import { page, type PageBindings, type PageHandler } from './page.ts';
+import { HttpError, readJson, verifyRefusal, writeError, type Data } from '../http.ts';
+import { httpErrorOf } from './http.ts';
+import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
+import { PfError } from '@polyforge/kernel';
 
 const agentPages = 5;
+const comment = (raw: Uint8Array | null) => decode(api.ThreadComment, Buffer.from(raw ?? []).toString('utf8'));
 
-export function memorySource(pf: Pf): MemorySource {
+export function memorySource(pf: Pf): MemorySource & MemoryWriter {
   const options = (signal?: AbortSignal) => ({ signal, timeoutMs: 5000 });
   return {
     recall: (at, input, signal) => pf.hub('recall', at, async (ctx, cli) => {
@@ -31,6 +34,7 @@ export function memorySource(pf: Pf): MemorySource {
       const { meta, body } = await readMemory(ctx, id);
       return jsonOf(memoryJSONWithContent(meta, body));
     }, options(signal)),
+    comment: (at, id, req) => settled(pf.hub('memory comment', at, async ctx => comment(await memoryComment(ctx, { id, req })), { timeoutMs: 60_000 })),
   };
 }
 
@@ -84,6 +88,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       await checkPlacementProject(cli, 'file create', input.project);
       return createWork(ctx, cli, input);
     }),
+    comment: (at, ref, req) => call('file comment', at, async ctx => comment(await fileComment(ctx, { ref, req }))),
     prep: (at, input) => call({ submit: 'submit', confirm: 'file analysis confirm', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli,
       { ...input, onClosed: project => { closed?.(at.profile, project, input.wi); } })),
   };
@@ -92,16 +97,17 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   const dashboard = (part: Parameters<typeof board>[1]['part']) => page(board, ({ url, verify }) => ({ part, query: url.searchParams, verify }));
   const read = (kind: Extract<WorkInput, { query: URLSearchParams }>['kind']) =>
     page(work, ({ url, params, verify }) => ({ kind, query: url.searchParams, id: params.id, verify }));
-  const write = (kind: 'prep' | 'override' | 'work-items', limit: number): PageHandler => async call => {
+  const write = <I>(service: Service<I, Data | null>, input: (body: Data, verify: () => void, params: PageCall['params']) => I, limit?: number): PageHandler => async call => {
     const verify = () => verifyRefusal(call.verify);
     try {
-      await page(work, async ({ req, url }) => {
+      await page(service, async ({ req, url, params }) => {
         call.verify();
         if (url.searchParams.size) throw new HttpError(400, '查询参数无效。');
-        return { kind, body: await readJson(req, limit), verify };
+        return input(await readJson(req, limit), verify, params);
       })(call);
-    } catch (error) { throw writeError(error); }
+    } catch (error) { throw writeError(error instanceof PfError ? httpErrorOf(error) : error); }
   };
+  const workWrite = (kind: 'prep' | 'override' | 'work-items', limit: number) => write(work, (body, verify) => ({ kind, body, verify }), limit);
   return {
     'GET /api/dashboard': dashboard('overview'),
     'GET /api/dashboard/active': dashboard('active'),
@@ -113,16 +119,18 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     'GET /api/dashboard/agents': dashboard('agents'),
     'GET /api/memory': memory,
     'GET /api/memory/{id}': memory,
+    'POST /api/memory/{id}/comments': write(createMemoryCommentService(memorySource(pf), scope), (body, verify, { id }) => ({ id: id!, body, verify })),
     'GET /api/polyforge/work-items': read('work-items'),
-    'POST /api/polyforge/work-items': write('work-items', 768 * 1024),
+    'POST /api/polyforge/work-items': workWrite('work-items', 768 * 1024),
     'GET /api/polyforge/work-items/{id}': read('work-items'),
+    'POST /api/polyforge/work-items/{id}/comments': write(work, (body, verify, { id }) => ({ kind: 'comments' as const, id: id!, body, verify })),
     'GET /api/polyforge/tasks': read('tasks'),
     'GET /api/polyforge/tasks/{id}': read('tasks'),
     'GET /api/polyforge/cards': read('cards'),
     'GET /api/polyforge/watch': read('watch'),
-    'POST /api/polyforge/prep': write('prep', 112 * 1024),
+    'POST /api/polyforge/prep': workWrite('prep', 112 * 1024),
     'GET /api/polyforge/override': read('override'),
-    'POST /api/polyforge/override': write('override', 4096),
+    'POST /api/polyforge/override': workWrite('override', 4096),
     'GET /api/polyforge/transcript': read('transcript'),
   };
 }

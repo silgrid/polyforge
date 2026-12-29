@@ -1,5 +1,7 @@
 import { homedir } from 'node:os';
-import { redactedDetail } from '@polyforge/kernel';
+import { failure, PfError, redactedDetail } from '@polyforge/kernel';
+import { threadComment, type ThreadComment } from '../wire/client/jobs-wire.ts';
+import type { ThreadComment as StoredThreadComment } from './gen/api.ts';
 import { marshal } from './gojson.ts';
 import type { GoType } from './gotype.ts';
 
@@ -83,6 +85,38 @@ export function pfStatus(refusal: PfRefusal): number {
   return status && status !== 401 ? status : 502;
 }
 
+
+export function verifyWritten(verify: () => void): void {
+  try { verify(); } catch (error) {
+    if (!(error instanceof PfError)) throw error;
+    throw failure(error.httpStatus, error.detail, { ...JSON.parse(error.extra?.text ?? '{}'), ok: false, outcome: 'unknown' });
+  }
+}
+
+export type CommentInput = { body: string; reply_to?: string };
+
+export function commentInput(body: unknown, replyTo: unknown): CommentInput | undefined {
+  if (typeof body !== 'string' || !body.trim() || (replyTo !== undefined && (typeof replyTo !== 'string' || !replyTo))) return;
+  return { body, ...(replyTo !== undefined && { reply_to: replyTo }) };
+}
+
+export function commentAnswer(result: StoredThreadComment | PfRefusal, on: '这张票' | '这条记忆'): { ok: true; comment: ThreadComment } {
+  if (!(result instanceof PfRefusal)) return { ok: true, comment: threadComment(result) };
+  const extra = { ...(result.code && { code: result.code }), ok: false };
+  if (!result.busy && !/-4\d\d$/.test(result.code)) {
+    throw failure(pfStatus(result), '没有收到回音，可能已经发出去了，先看看上面有没有。', { ...extra, outcome: 'unknown' });
+  }
+  throw failure(pfStatus(result), commentRefusal(result, on), { ...extra, outcome: 'refused' });
+}
+
+function commentRefusal({ code, extra, detail }: PfRefusal, on: string): string {
+  if (extra?.reason === 'PROJECT_DEACTIVATED') return '这个项目已停用，不能评论。';
+  if (code.endsWith('-403')) return '你在这个项目里只能看，不能评论。';
+  if (code === 'CORE-422') return '评论里像有密码或密钥，没有发出去。删掉后再发。';
+  if (code === 'HTTP-404') return 'AIHub 还没升级到能写评论的版本，没有发出去。';
+  if (code.endsWith('-404')) return `${on}或要回复的评论找不到了，没有发出去。`;
+  return `没有发出去：${detail}`;
+}
 
 export type ReadFailure = Readonly<{
   where: string; step: string; op: string; profile: string; cwd: string; timeout: number; refusal?: PfRefusal; shape?: string; value?: unknown;

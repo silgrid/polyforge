@@ -144,12 +144,9 @@ export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, aft
   return raw(await ctx.hub.patchWorkItem(ref, body));
 };
 
-export interface FileCommentInput {
-  ref: string;
-  req: api.AddCommentRequest;
-}
+export const fileComment: Op<{ ref: string; req: api.ThreadCommentRequest }, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.commentWorkItem(ref, req));
 
-export const fileComment: Op<FileCommentInput, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
+export const fileAutoRecord: Op<{ ref: string; req: api.AddCommentRequest }, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
 export interface FileDepEdge {
   blocking: string;

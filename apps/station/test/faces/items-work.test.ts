@@ -673,6 +673,61 @@ test('a detail carries its comments as the AIHub stores them, in time order, a r
   assert.equal(shown.at(-1).body, 'x'.repeat(65_535));
 });
 
+test('a detail carries what people wrote apart from the automatic records; a list row does not', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const thread = [
+    { id: 'cmt_1', author: 'usr_lin', author_name: '林', body: '这里要不要顺手改手机上的？', created_at: '2026-12-29T10:20:00Z' },
+    { id: 'cmt_2', author: 'usr_wang', author_name: '王', ai_drafted: true, body: '要', reply_to: 'cmt_1', created_at: '2026-12-29T10:31:00Z' },
+  ];
+  const comments = [{ id: 'wic_1', author: 'usr_wang', body: '[ledgerSeq=3] build done', created_at: '2026-12-29T10:25:00Z' }];
+  await f.replies({ 'file show': { json: { ...row, comments, thread } }, queue: { json: { items: [{ ...row, thread }], total: 1 } } });
+  const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
+  assert.deepEqual(item.thread, [
+    { id: 'cmt_1', author: '林', body: '这里要不要顺手改手机上的？', createdAt: '2026-12-29T10:20:00Z' },
+    { id: 'cmt_2', author: '王', body: '要', createdAt: '2026-12-29T10:31:00Z', aiDrafted: true, replyTo: 'cmt_1' },
+  ]);
+  assert.deepEqual(item.comments.map((c: { id: string }) => c.id), ['wic_1']);
+  assert.equal('thread' in (await f.raw(`${prefix}/work-items?status=running`)).body.items[0], false);
+});
+
+test("a page's comment on a ticket reaches the AIHub's thread as the owner's own words, and a failure says whether it was written",
+  { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const path = `${prefix}/work-items/${wi}/comments`;
+  const send = (body: Record<string, unknown> = {}, at = path) => f.raw(at, { method: 'POST', body: { profile: 'fixture-cell', body: '好的', ...body } });
+  const stored = { id: 'cmt_9', author: 'usr_owner', author_name: '林', body: '好的', reply_to: 'cmt_1', created_at: '2026-12-29T10:40:00Z' };
+  await f.replies({ 'file comment': { json: stored } });
+  assert.deepEqual(await send({ replyTo: 'cmt_1' }), { status: 200, body: { ok: true,
+    comment: { id: 'cmt_9', author: '林', body: '好的', createdAt: '2026-12-29T10:40:00Z', replyTo: 'cmt_1' } } });
+  await send();
+  assert.deepEqual((await f.calls()).filter(([, verb]) => verb === 'comment'),
+    [['file', 'comment', wi, '好的', 'cmt_1', '{}'], ['file', 'comment', wi, '好的', '', '{}']]);
+
+  const viewer = '你在这个项目里只能看，不能评论。';
+  const deactivated = JSON.stringify({ code: 'CORE-403', detail: 'project polyforge is deactivated', extra: { reason: 'PROJECT_DEACTIVATED' } });
+  for (const [reply, status, code, error, outcome] of [
+    [onExit('AUTH-403', 'write access required'), 403, 'AUTH-403', viewer, 'refused'],
+    [{ stderr: deactivated }, 403, 'CORE-403', '这个项目已停用，不能评论。', 'refused'],
+    [onExit('CORE-404', 'reply_to comment cmt_1 is not on wi_fixture1'), 404, 'CORE-404', '这张票或要回复的评论找不到了，没有发出去。', 'refused'],
+    [onExit('CORE-422', 'comment refused: secret-shaped content'), 422, 'CORE-422', '评论里像有密码或密钥，没有发出去。删掉后再发。', 'refused'],
+    [onExit('HTTP-404', '404 page not found'), 501, 'HTTP-404', 'AIHub 还没升级到能写评论的版本，没有发出去。', 'refused'],
+    [onExit('CORE-500', 'database is locked'), 502, 'CORE-500', '没有收到回音，可能已经发出去了，先看看上面有没有。', 'unknown'],
+  ] as const) {
+    await f.replies({ 'file comment': reply });
+    assert.deepEqual(await send(), { status, body: { error, code, ok: false, outcome } });
+  }
+
+  const sent = (await f.calls()).filter(([, verb]) => verb === 'comment').length;
+  for (const [body, status] of [[{ body: ' \n' }, 400], [{ body: 3 }, 400], [{ replyTo: '' }, 400], [{ aiDrafted: true }, 400], [{ profile: 'other-cell' }, 403]] as const) {
+    const refused = await send(body);
+    assert.deepEqual([refused.status, refused.body.outcome], [status, 'refused'], JSON.stringify(body));
+  }
+  assert.equal((await send({}, `${path}?profile=fixture-cell`)).status, 400);
+  await f.replies({ 'file show': { json: { ...row, project: 'elsewhere' } } });
+  assert.deepEqual(await send(), { status: 403, body: { error: workOutOfScope, ok: false, outcome: 'refused' } });
+  assert.equal((await f.calls()).filter(([, verb]) => verb === 'comment').length, sent);
+});
+
 test('a parked detail says when, on which host and why the ticket last stopped, in the reads it already makes', { timeout: 30_000 }, async t => {
   const f = await fixture(t);
   const event = (type: string, minute: number, payload: Record<string, unknown>) => ({ id: minute, created_at: `2026-12-05T14:${minute}:00Z`, type, payload });

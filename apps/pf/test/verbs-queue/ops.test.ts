@@ -10,6 +10,7 @@ import type { EngineRequest, EngineResponse } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { queueItems } from '../../src/verbs/queue/index.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
+import { fakeStation, noIndex, runPf, scratch } from '../helpers.ts';
 import { queue } from '@polyforge/workitem';
 
 async function memoryShow(ctx: OpContext, input: { id: string }) {
@@ -143,6 +144,38 @@ test('memoryShow: metadata verbatim, the body, the header decode; --json adds on
   const viaTask = await memoryShow(t.ctx, { id: 'mem_1' });
   assert.equal(viaTask.body.toString(), 'body');
   assert.equal(viaTask.view.id, 'mem_1');
+});
+
+test('memory comment writes the thread of a memory and is refused inside a task', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const first = { id: 'cmt_1', author: 'usr_1', author_name: '林', body: '还对吗？', created_at: '2026-12-29T10:20:00Z' };
+  const reply = { ...first, id: 'cmt_2', ai_drafted: true, body: '对', reply_to: 'cmt_1' };
+  const st = await fakeStation({ 'GET /profiles': noIndex,
+    'POST /aihub/api/v1/memories/mem_1/thread': { status: 201, body: JSON.stringify(reply) },
+    'GET /aihub/api/v1/memories/mem_1': { status: 200, body: JSON.stringify({ id: 'mem_1', type: 'fact.note', content_len: 4, thread: [first, reply] }) },
+    'GET /aihub/api/v1/memories/mem_1?format=content': { status: 200, body: 'body' } });
+  const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+  try {
+    assert.deepEqual(await runPf(['memory', 'comment', 'mem_1', '--body', '-', '--reply-to', 'cmt_1'], env, { stdin: '对' }), { code: 0, stderr: '',
+      stdout: '\ncomment cmt_2\n  author:   林 (AI-drafted)\n  created:  2026-12-29T10:20:00Z\n  reply-to: cmt_1\n  body:\n    对\n' });
+    assert.equal(st.seen.at(-1)!.body, '{"body":"对","reply_to":"cmt_1","ai_drafted":true}');
+    assert.equal((await runPf(['--json', 'memory', 'comment', 'mem_1', '--body', '对'], env)).stdout, `${JSON.stringify(reply)}\n`);
+
+    const tail = '\ncomments: 2\n  cmt_1  2026-12-29T10:20:00Z  林\n    还对吗？\n  cmt_2  2026-12-29T10:20:00Z  林 (AI-drafted)  reply-to cmt_1\n    对\n';
+    assert.ok((await runPf(['memory', 'show', 'mem_1'], env)).stdout.endsWith(`content_len: 4\n\nbody\n${tail}`));
+    assert.ok((await runPf(['memory', 'show', 'mem_1', '--max-bytes', '2'], env)).stdout
+      .endsWith(`bo\n[truncated: showed 2 of 4 bytes — use --max-bytes 0 for the full body]\n${tail}`));
+
+    st.seen.length = 0;
+    const inTask = await runPf(['memory', 'comment', 'mem_1', '--body', '对'], { ...env, PF_DAEMON_ID: 's', PF_TASK_ID: 'tsk_1' });
+    assert.equal(inTask.code, 1);
+    assert.match(inTask.stderr, /pf memory comment refused inside a task agent/);
+    for (const args of [['mem_1'], ['--body', 'x'], ['mem_1', 'mem_2', '--body', 'x']]) assert.equal((await runPf(['memory', 'comment', ...args], env)).code, 1);
+    assert.deepEqual(st.seen, []);
+  } finally {
+    await st.close();
+    sc.cleanup();
+  }
 });
 
 function planOf(ws: Record<string, string[]>): Plan {
