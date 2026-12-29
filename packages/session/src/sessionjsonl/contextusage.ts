@@ -1,5 +1,6 @@
 import { trimSpace, type protocol } from '@polyforge/contract/host';
 import { agyEventPayload, agyEventType, agyUsageTotal } from '../parse/agy-task.ts';
+import { CodexReader } from '../parse/codex.ts';
 import { instantNanos } from '../record-time.ts';
 
 type GoInt = number | bigint;
@@ -229,6 +230,20 @@ class AgyFold {
   }
 }
 
+class CodexFold {
+  readonly #reader = new CodexReader();
+  #context: Context = { tokens: 0, tokensKnown: false, model: '', at: '' };
+
+  feed(line: string, now: () => string): Context | null {
+    const record = this.#reader.read(line);
+    if (record?.kind !== 'event' || record.agent || record.method !== 'thread/tokenUsage/updated') return null;
+    this.#context = { tokens: record.params.tokenUsage!.last.totalTokens, tokensKnown: true, model: this.#reader.model, at: now() };
+    return this.#context;
+  }
+
+  context(): Context { return this.#context; }
+}
+
 class PiFold {
   usage = 0n;
   trailing = 0n;
@@ -320,19 +335,21 @@ export class ContextReader {
   readonly #claude: boolean;
   readonly #acp: boolean;
   readonly #agy: boolean;
-  #fold: PiFold | ClaudeFold | AcpFold | AgyFold;
+  #fold: PiFold | ClaudeFold | AcpFold | AgyFold | CodexFold;
   readonly #now: () => Date;
 
   constructor(harness: string, now: () => Date = () => new Date()) {
-    if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp' && harness !== 'antigravity') throw new Error(`Unsupported context protocol: ${harness}`);
+    if (harness !== 'claude' && harness !== 'pi' && harness !== 'acp' && harness !== 'antigravity' && harness !== 'codex') throw new Error(`Unsupported context protocol: ${harness}`);
     this.#claude = harness === 'claude';
     this.#acp = harness === 'acp';
     this.#agy = harness === 'antigravity';
-    this.#fold = this.#claude ? new ClaudeFold() : this.#acp ? new AcpFold() : this.#agy ? new AgyFold() : new PiFold();
+    this.#fold = this.#claude ? new ClaudeFold() : this.#acp ? new AcpFold() : this.#agy ? new AgyFold()
+      : harness === 'codex' ? new CodexFold() : new PiFold();
     this.#now = now;
   }
 
   feed(line: string): Context | null {
+    if (this.#fold instanceof CodexFold) return this.#fold.feed(line, () => rfc3339Nano(this.#now()));
     const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return null;
     let value: unknown;

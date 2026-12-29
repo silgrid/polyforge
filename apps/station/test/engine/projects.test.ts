@@ -28,7 +28,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
     beforeSettings?: () => Promise<void> | void;
     piAvailable?: boolean; antigravityAvailable?: boolean;
-    antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
+    antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>); codexCatalog?: Catalog;
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
     handbook?: () => { text: string } | undefined;
     ticket?: false;
@@ -93,7 +93,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const adapters = { pi, claude: { ...pi, available: async () => extra?.claudeAvailable === true },
     antigravity: { ...pi, available: async () => extra?.antigravityAvailable === true,
       ...(antigravityCatalog !== undefined ? { catalog: async (): Promise<Catalog | null> =>
-        typeof antigravityCatalog === 'function' ? await antigravityCatalog() : antigravityCatalog } : {}) } };
+        typeof antigravityCatalog === 'function' ? await antigravityCatalog() : antigravityCatalog } : {}) },
+    ...(extra?.codexCatalog && { codex: { ...pi, catalog: async () => extra.codexCatalog! } }) };
   let served: ReturnType<typeof createStation> | undefined;
   const station = extra?.viaCreateStation
     ? (served = createStation({ config: readConfig({
@@ -366,6 +367,14 @@ test('a ticket butler skips a delisted Antigravity model, keeps a listed one, an
   assert.equal(temporary.row.view().harness, 'antigravity');
   assert.equal(temporary.row.view().state, 'running');
   assert.equal(temporary.children.length, 1);
+});
+
+test('a ticket butler skips a Codex model its catalog does not list and keeps a listed one', async t => {
+  const codexCatalog = { models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'high'] }] };
+  const skipped = await setup(t, ['codex:gpt-removed:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
+  assert.deepEqual([skipped.row.view().harness, skipped.row.view().model], ['pi', 'local/small']);
+  const listed = await setup(t, ['codex:gpt-6.1-sol:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
+  assert.deepEqual([listed.row.view().harness, listed.row.view().model, listed.row.view().state], ['codex', 'gpt-6.1-sol', 'running']);
 });
 
 test('shutdown waits for the ticket butler process to exit', async t => {

@@ -32,7 +32,7 @@ test('unknown harnesses, missing adapters and unsupported uses are refused witho
   const pi = stub('pi');
   const claude = stub('claude');
   const registry = createHarnessRegistry({ pi, claude });
-  assert.equal(registry.resolve('codex', 'interactive').ok, false);
+  assert.equal(registry.resolve('opencode', 'interactive').ok, false);
   assert.equal(registry.resolve('', 'interactive').ok, false);
   assert.equal(registry.resolve(undefined, 'interactive').ok, false);
   const missing = resolveHarness('claude', 'task', { pi });

@@ -352,7 +352,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const refusal = harness === 'antigravity' ? agyStepRefusal(access) : undefined;
     if (refusal) throw new Error(refusal);
     const rules = workspaceRules(options, project);
-    const ruleText = (harness === 'claude' || harness === 'antigravity') && rules
+    const ruleText = harness !== 'pi' && rules
       ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
     return { access, rules, ruleText };
   }

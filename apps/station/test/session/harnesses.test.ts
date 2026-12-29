@@ -24,6 +24,7 @@ const maintenance = '/api/workstation/maintenance';
 const account = '/api/settings/accounts/claude';
 const login = '/api/settings/accounts/claude/sign-in';
 const piPackage = '@earendil-works/pi-coding-agent';
+const codexPackage = '@openai/codex';
 const claudePackage = `@anthropic-ai/claude-code-linux-${process.arch}`;
 const firstPi = '1.5.0';
 const firstClaude = '2.1.330';
@@ -87,7 +88,7 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   const claudeConfig = join(home, '.claude');
   const env = { HOME: home, PF_STATION_CLAUDE_FIXTURE_LOG: nativeLog,
     PF_CLAUDE_ACCOUNT_FIXTURE_MODE: 'signed-out', PF_CLAUDE_ACCOUNT_FIXTURE_PID: join(root, 'login.pid'), ...credentials };
-  const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$|^PI_OFFLINE$/.test(key));
+  const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE|CODEX)$|^PI_OFFLINE$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
   const print = console.error.bind(console);
   const logged = t.mock.method(console, 'error', (...values: unknown[]) => {
@@ -241,7 +242,8 @@ if (args.includes('--version')) {
   assert.equal((await app.send(harnessPath, piUpdate)).status, 401);
   await app.auth();
   const agyMissing = { id: 'antigravity', command: 'agy', state: 'missing' };
-  assert.deepEqual((await app.ok(harnessPath)).harnesses, [{ id: 'pi', state: 'missing' }, { id: 'claude', state: 'missing' }, agyMissing]);
+  const codexMissing = { id: 'codex', state: 'missing' };
+  assert.deepEqual((await app.ok(harnessPath)).harnesses, [{ id: 'pi', state: 'missing' }, { id: 'claude', state: 'missing' }, agyMissing, codexMissing]);
   assert.equal((await app.send(harnessPath, piUpdate, 'https://unrelated.test')).status, 403);
   for (const body of [{ harness: 'other' }, { harness: 'pi', version: 'latest' }, { harness: 'claude', command: 'npm' },
     { harness: 'pi', package: 'other' }, { id: 'pi', action: 'update' }, { harness: 'pi', action: 'initialize' },
@@ -271,11 +273,11 @@ if (args.includes('--version')) {
     detail: [`步骤：npm install ${piSpec}`, `错误：Command failed: npm install --global --prefix ~/.local ${piSpec}`, '--- npm 输出末尾 ---',
       'npm error code ETIMEDOUT', 'npm error network request to https://registry.npmjs.org/x failed, reason: connect ETIMEDOUT',
       'npm error //registry.npmjs.org/:_authToken=***', 'npm error A complete log of this run can be found in: <临时目录>/cache/_logs/debug-0.log'].join('\n') },
-  { id: 'claude', state: 'ready', version: firstClaude }, agyMissing]);
+  { id: 'claude', state: 'ready', version: firstClaude }, agyMissing, codexMissing]);
   assert.ok(!JSON.stringify(initial).includes('npm_fixture') && !JSON.stringify(initial).includes(home));
   assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 安装失败：npm install 失败（退出码 1）')));
   assert.equal((await app.send(harnessPath, { harness: 'pi' })).status, 202);
-  const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }, agyMissing];
+  const final = [{ id: 'pi', state: 'ready', version: firstPi }, { id: 'claude', state: 'ready', version: firstClaude }, agyMissing, codexMissing];
   assert.deepEqual((await app.waitFor(harnessPath, body => body.harnesses[0].state === 'ready')).harnesses, final);
   assert.deepEqual((await app.ok(harnessPath, { harness: 'pi' })).harnesses, final);
   assert.equal(calls.length, 3);
@@ -323,8 +325,8 @@ if (args.includes('--version')) {
   assert.equal((await app.send(maintenance, { action: 'enter' })).status, 409);
   updateGate.resolve();
   const settle = (target: typeof app) => target.waitFor(harnessPath, body => body.harnesses.every((row: { state: string }) => row.state !== 'installing'));
-  const newest = [{ id: 'pi', state: 'ready', version: latestPi }, { id: 'claude', state: 'ready', version: latestClaude }, agyMissing];
-  assert.deepEqual((await settle(app)).harnesses, newest.map(row => row.id === 'antigravity' ? row : { ...row, updateStatus: 'updated' }));
+  const newest = [{ id: 'pi', state: 'ready', version: latestPi }, { id: 'claude', state: 'ready', version: latestClaude }, agyMissing, codexMissing];
+  assert.deepEqual((await settle(app)).harnesses, newest.map(row => row.state === 'missing' ? row : { ...row, updateStatus: 'updated' }));
   assert.deepEqual(lookups.slice(installLookups).sort(), [piPackage, claudePackage].sort());
   assert.deepEqual(calls.slice(3).map(call => call.spec).sort(), [`${piPackage}@${latestPi}`, `${claudePackage}@${latestClaude}`].sort());
 
@@ -354,7 +356,7 @@ if (args.includes('--version')) {
   assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).startsWith('[harnesses] Pi 更新失败：装好的 Pi 运行')));
   mismatchedPi = false;
   await app.send(harnessPath, piUpdate);
-  const repaired = [{ id: 'pi', state: 'ready', version: '1.8.0' }, newest[1], agyMissing];
+  const repaired = [{ id: 'pi', state: 'ready', version: '1.8.0' }, newest[1], agyMissing, codexMissing];
   assert.deepEqual((await settle(app)).harnesses[0], { ...repaired[0], updateStatus: 'updated' });
 
   await app.station.close();
@@ -422,6 +424,65 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
   const node = await harnesses.nodeView();
   assert.deepEqual({ node: node.node, version: node.version, requirements: node.requirements },
     { node: join(home, '.local/bin/node'), version: '24.99.0', requirements: [{ harness: 'pi', range: '>=22.19.0', ok: true }] });
+});
+
+test('Codex installs from a 10 MB npm listing, updates, keeps the working version when an update fails, and stays below 1.0', { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-codex-'));
+  const restore = restoreEnv(['PF_STATION_CODEX']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_CODEX;
+  t.mock.method(console, 'error', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  await mkdir(workspace, { recursive: true });
+  let latest = '0.180.0';
+  let broken = false;
+  const specs: string[] = [];
+  const request: typeof fetch = async url => {
+    assert.equal(decodeURIComponent(new URL(url as URL).pathname.slice(1)), codexPackage);
+    const release = { engines: { node: '>=16' }, readme: 'x'.repeat(1024 * 1024) };
+    return Response.json({ name: codexPackage, 'dist-tags': { latest }, versions: { '0.179.0': {}, '0.180.0': release, '0.181.0': release,
+      '0.181.0-linux-x64': release, '0.182.0-alpha.1': release, '1.0.0': release, padding: 'x'.repeat(5 * 1024 * 1024) } });
+  };
+  const bin = join(home, '.local/lib/node_modules/@openai/codex/bin/codex.js');
+  const command = async (version: string) => {
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, `#!/bin/sh\necho 'WARNING: proceeding' >&2\necho 'codex-cli ${version}'\n`, { mode: 0o755 });
+  };
+  const harnesses = createHarnesses({ workspace }, async ({ spec }) => {
+    specs.push(spec);
+    if (broken) throw new Error('fixture installer error');
+    await command(spec.split('@').at(-1)!);
+  }, request, home);
+  t.after(() => harnesses.close());
+  const row = async () => (await harnesses.snapshot()).harnesses.find(({ id }) => id === 'codex');
+  const act = async (action: 'initialize' | 'update') => {
+    const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+    await harnesses[action]('codex', () => {});
+    if (harnesses.busy) await settled;
+    return row();
+  };
+
+  assert.deepEqual(await row(), { id: 'codex', state: 'missing' });
+  assert.deepEqual(await act('initialize'), { id: 'codex', state: 'ready', version: '0.180.0' });
+  assert.equal(await readlink(join(home, '.local/bin/codex')), '../lib/node_modules/@openai/codex/bin/codex.js');
+  assert.equal(harnesses.executable('codex'), bin);
+  latest = '0.181.0';
+  broken = true;
+  assert.deepEqual(await act('update'), { id: 'codex', state: 'ready', version: '0.180.0', updateStatus: 'failed',
+    error: 'npm install 失败：fixture installer error', detail: `步骤：npm install ${codexPackage}@0.181.0\n错误：fixture installer error` });
+  broken = false;
+  assert.deepEqual(await act('update'), { id: 'codex', state: 'ready', version: '0.181.0', updateStatus: 'updated' });
+  latest = '1.0.0';
+  assert.deepEqual(await act('update'), { id: 'codex', state: 'ready', version: '0.181.0', updateStatus: 'up-to-date' });
+  assert.deepEqual(specs, ['0.180.0', '0.181.0', '0.181.0'].map(version => `${codexPackage}@${version}`));
+
+  const cell = { piBin: '', claudeBin: '', harnessRoot: root, profile: 'default' };
+  assert.deepEqual((await harnesses.statuses(cell)).codex, { bin: 'codex', found: true, path: bin, version: '0.181.0', min_version: '0.180.0', verified: true });
+  await command('0.179.0');
+  assert.deepEqual(await (async () => { const { updateStatus: _, ...rest } = (await row())!; return rest; })(),
+    { id: 'codex', state: 'failed', error: '已安装的 Codex 0.179.0 低于最低支持版本 0.180.0。' });
+  assert.equal(await harnesses.ready('codex'), false);
 });
 
 test('Antigravity override, PATH minimum and adapter availability share one effective source', async t => {

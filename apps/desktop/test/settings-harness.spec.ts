@@ -236,7 +236,7 @@ test('a failed settings snapshot keeps the connection snapshot\'s Antigravity av
     antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   const harnesses = [
     { id: 'pi', state: 'ready', version: '1.0.0' }, { id: 'claude', state: 'ready', version: '2.0.0' },
-    { id: 'antigravity', state: 'ready', version: '1.6.1' },
+    { id: 'antigravity', state: 'ready', version: '1.6.1' }, { id: 'codex', state: 'missing' },
   ];
   let reads = 0;
   await page.route('**/api/harnesses', route => {
@@ -249,7 +249,7 @@ test('a failed settings snapshot keeps the connection snapshot\'s Antigravity av
   const chip = page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
   await chip.click();
   const menu = page.getByRole('listbox', { name: '选择 Harness', exact: true });
-  await expect(menu.getByRole('option')).toHaveCount(3);
+  await expect(menu.getByRole('option')).toHaveCount(4);
   await expect(menu.getByRole('option', { name: 'antigravity', exact: true })).toBeEnabled();
   await expect(menu.getByRole('option', { name: 'Claude Code', exact: true })).toBeEnabled();
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toBeEnabled();

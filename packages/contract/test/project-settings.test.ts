@@ -67,7 +67,7 @@ test('settingsProblems drops a step or memory policy that held only unknown keys
 test('project settings validate unique canonical model candidates on step and butler chains', () => {
   const step = (models: unknown) => ({ workflows: { develop: { step: { build: { models } } } } });
   refuses(step(['demo']), 'settings.workflows.develop.step.build.models[0]');
-  refuses(step(['codex:demo']), 'settings.workflows.develop.step.build.models[0]');
+  refuses(step(['opencode:demo']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step(['pi:']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step('pi:demo'), 'settings.workflows.develop.step.build.models');
   refuses(step(['pi:demo', 'pi: demo']), 'settings.workflows.develop.step.build.models[1]');

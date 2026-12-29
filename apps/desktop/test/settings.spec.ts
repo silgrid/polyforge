@@ -165,7 +165,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: /^Pi/, level: 2 })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
-  await expect(harnessList(page).getByRole('button')).toHaveText(['Harness', 'Pi', 'Claude Code', 'Antigravity']);
+  await expect(harnessList(page).getByRole('button')).toHaveText(['Harness', 'Pi', 'Claude Code', 'Antigravity', 'Codex']);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectHarnessSections(page);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveCSS('background-color', blueBg);
@@ -1689,8 +1689,8 @@ test('a page does not say where it writes; Harness says it writes the harnesses\
     await expect(sectionScopes, name).toHaveCount(0);
   }
   await goToSettings(page, 'Harness');
-  await harnessPanel(page).getByRole('button', { name: '说明：改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', exact: true }).click();
-  await expect(harnessPanel(page).getByText('改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', { exact: true }))
+  await harnessPanel(page).getByRole('button', { name: '说明：改的是 Pi / Claude Code / Antigravity / Codex 自己的配置，直接使用它们时也生效。', exact: true }).click();
+  await expect(harnessPanel(page).getByText('改的是 Pi / Claude Code / Antigravity / Codex 自己的配置，直接使用它们时也生效。', { exact: true }))
     .toBeVisible();
   await page.keyboard.press('Escape');
 });

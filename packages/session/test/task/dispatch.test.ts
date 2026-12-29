@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCandidate } from '../../src/harness/index.ts';
@@ -97,8 +97,8 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   r = runner({ piBin: 'E8-no-such-pi' });
   out = await r.run(never, await piSpec(t, 100));
   assert.equal(out.err?.message, 'cannot start E8-no-such-pi: not found on PATH');
-  out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'codex', model: 'm', effort: '' } });
-  assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
+  out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'opencode', model: 'm', effort: '' } });
+  assert.equal(out.err?.message, 'candidate opencode:m cannot report token usage, so a task cannot start on it');
 });
 
 test('a task refuses ACP protocols and never falls back to Pi or reuses session decoding', opts, async t => {
@@ -441,4 +441,53 @@ test('a task refuses a harness whose facts deny task use before starting the pro
   const out = await r.run(never, await piSpec(t, 100));
   assert.match(out.err?.message ?? '', /does not support task/);
   assert.equal(existsSync(marker), false);
+});
+
+async function codexTask(t: TestContext, prompt: string, extra: Partial<RunSpec> = {}) {
+  const dir = await tempDir(t, 'E8-codex-');
+  const home = process.env.HOME;
+  process.env.HOME = dir;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const bin = join(dir, 'codex');
+  await copyFile(new URL('../fixtures/codex-app-server.mjs', import.meta.url), bin);
+  const r = runner({ baseEnv: () => ({ PATH: `${dir}:${process.env.PATH}`, HOME: dir }), state: join(dir, 'state'), classify: classifyExitFacts });
+  const out = await r.run(never, { ...await piSpec(t, 100_000), candidate: parseCandidate('codex:gpt-6.1-sol:high'), prompt, ...extra });
+  const received = (await readFile(`${bin}.jsonl`, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Record<string, any>);
+  return { ...out, bin, dir, received, call: (method: string) => received.find(line => line.method === method)?.params };
+}
+
+test('a Codex task runs one turn on the shared sign-in with its model and effort, keeps no record and reports what it wrote', opts, async (t) => {
+  const contexts: (protocol.ContextUsage | null)[] = [];
+  const { result, err, received, call, dir } = await codexTask(t, 'hello', { onContext: usage => contexts.push(usage) });
+  assert.equal(err, null);
+  assert.deepEqual(result, { report: 'heard hello', tokens: 210, tokenCapped: false });
+  assert.deepEqual([received[0]!.argv, received[0]!.codexHome], [['app-server', '-c', 'cli_auth_credentials_store="file"'], join(dir, 'state', 'codex-step')]);
+  assert.deepEqual([call('thread/start').model, call('thread/start').ephemeral, call('turn/start').effort], ['gpt-6.1-sol', true, 'high']);
+  for (const method of ['thread/start', 'turn/start']) assert.equal(call(method).approvalsReviewer, 'user');
+  const { as_of, ...context } = contexts.at(-1)!;
+  assert.deepEqual(context, { model: 'gpt-6.1-sol', tokens: 310, window: 1000, percent: 31 });
+  assert.ok(as_of);
+});
+
+test('a Codex task runs commands, and is refused file changes, MCP tools and whatever the host does not know', opts, async (t) => {
+  const { result, err } = await codexTask(t, 'approvals');
+  assert.equal(err, null);
+  assert.equal(result.report, 'accept decline decline -32601');
+});
+
+test('a Codex task over its token cap is stopped in the middle of its turn', opts, async (t) => {
+  const start = Date.now();
+  const { result, err } = await codexTask(t, 'spend', { maxTokens: 400 });
+  assert.equal(err, null);
+  assert.deepEqual([result.tokenCapped, result.tokens], [true, 510]);
+  assert.ok(Date.now() - start < 10_000);
+});
+
+test('a Codex task that is out of its allowance or refused its model fails with the reason Codex gave', opts, async (t) => {
+  const limited = await codexTask(t, 'limited');
+  assert.equal(limited.err?.message, `${limited.bin} failed: 429: You’ve hit your usage limit.`);
+  assert.equal((limited.err as RunFailure).failureCause, 'rate_limited');
+  const refused = await codexTask(t, 'hello', { candidate: parseCandidate('codex:missing') });
+  assert.equal(refused.err?.message, `${refused.bin} failed: unknown model missing`);
+  assert.equal((refused.err as RunFailure).failureCause, 'exit_model_class');
 });

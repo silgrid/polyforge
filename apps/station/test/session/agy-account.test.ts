@@ -122,7 +122,7 @@ test('agy account routes are owner-only: device rejected, login input and logout
 test('a harness without an account, an unknown one and the routes per harness are not there; Claude Code\'s is a phone\'s too', { timeout: 60_000 }, async t => {
   const app = await serve(t);
   for (const who of [app.owner, app.device]) {
-    for (const harness of ['pi', 'codex', 'Claude', 'toString', 'claude%2Fsign-in']) {
+    for (const harness of ['pi', 'opencode', 'Claude', 'toString', 'claude%2Fsign-in']) {
       assert.equal((await app.api('GET', `/api/settings/accounts/${harness}`, undefined, who)).status, 404, harness);
       assert.equal((await app.api('GET', `/api/settings/accounts/${harness}/sign-in?id=missing`, undefined, who)).status, 404, harness);
       assert.equal((await app.api('POST', `/api/settings/accounts/${harness}/sign-in`, { action: 'start' }, who)).status, 404, harness);

@@ -108,7 +108,7 @@ function agyRunner(bin: string, facts = { ...harnessFacts, antigravity: antigrav
 }
 
 test('the public Antigravity facts keep task off; command/policy/default mode are registered', async t => {
-  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity', 'codex']);
   assert.equal(isCandidateHarness('antigravity'), true);
   assert.equal(harnessFacts.antigravity, antigravityFacts);
   assert.equal(antigravityFacts.command, 'agy');

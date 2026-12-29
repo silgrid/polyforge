@@ -237,14 +237,15 @@ the candidate without an effort segment. Effort choices come from the levels the
 model catalog reports; the stored effort stays as text when the catalog is unread or does not list that model.
 The registered harness ids and their accepted effort levels come from the
 single facts table (`harnessFacts` in `@polyforge/contract`); currently
-`pi`, `claude` and `antigravity` are registered, and an unknown prefix or an
+`pi`, `claude`, `antigravity` and `codex` are registered, and an unknown prefix or an
 effort the harness does not accept is refused. One-shot tasks use the host
 default chain and skip candidates whose harness cannot run tasks
 (Antigravity); a chain with no usable candidate refuses the task. Shared
 model chains keep Antigravity for the uses it supports.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
-`gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
+`gemini-4-neon-low` stays whole in the model name. Codex candidates are
+`codex:<model>[:<effort>]` with the efforts `low`, `medium`, `high`, `xhigh` and `max`. Keep the order and do not repeat
 candidates. A step uses the `workflows.<lane>.step.<id>.models` this host sets
 for the project and the ticket's workflow, otherwise
 `host.default_models`. A ticket butler uses `butler.ticket.models`, otherwise
@@ -265,10 +266,12 @@ daemon allow-list or Pi/Claude environments. Interactive sessions, the butler
 and steps run on the Antigravity account in use without copying tokens, and the shared
 HOME exposes `~/.gemini/AGENTS.md` and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
 tool restriction is verified.
+Codex has one account, signed in with a device code or an API key; `cli_auth_credentials_store` and the
+step directory's configuration are the host's own and no configuration keys either.
 How often the host queries an account's quota (`GET`/`POST` of its `/quota`: off, 30 or
 60 minutes, for each harness on each host) is no configuration key either: it is picked under
 the account on the Harness page and kept in the host's state. Antigravity starts at 60 minutes,
-Claude Code off.
+Claude Code off, Codex at 60.
 `pf submit --models` replaces the step models for that ticket.
 A ticket's explicit `pf override` model list wins for the named step's
 next dispatch. It does not change the model of a running conversation.

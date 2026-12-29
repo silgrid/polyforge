@@ -126,7 +126,7 @@ test('the contract says of each harness what its provider can do', () => {
 
 test('what every harness shares names none of them', async () => {
   const names = candidateHarnesses.flatMap(id => [id, harnessFacts[id].displayName, harnessFacts[id].command]);
-  const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|codex|deepseek)\\b`, 'i');
+  const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|deepseek)\\b`, 'i');
   assert.match('the Claude login', named);
   for (const file of ['index.ts', 'sign-in.ts', 'command-sign-in.ts']) {
     assert.doesNotMatch(await readFile(new URL(`../src/harness/account/${file}`, import.meta.url), 'utf8'), named, file);

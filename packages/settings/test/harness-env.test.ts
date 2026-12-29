@@ -148,6 +148,7 @@ test('names polyforge or the sign-in sets, bad names and bad values are refused'
   for (const value of ['a\0b', 'x'.repeat(8 * 1024 + 1), 3, null]) assert.throws(set('claude', 'OK', value), status(400));
   assert.throws(set('claude', 'OK', '1', { extra: true }), status(400));
   assert.throws(set('codex', 'OK'), status(400));
+  assert.throws(set('opencode', 'OK'), status(400));
   assert.throws(() => service.write({ action: 'list', harness: 'pi' }), status(400));
   assert.throws(() => service.write({ action: 'set', harness: 'claude', name: 'OK', value: '1' }), status(400));
   let version = 'missing';

@@ -59,7 +59,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
     key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
   }));
   const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
-  const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null);
+  const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].efforts.length > 0);
   const effortText = effort ? effortName(effort) : allowDefaultEffort ? '默认' : '—';
 
   const readCatalog = () => { if (!catalog?.models.length) void loadCatalog(); };

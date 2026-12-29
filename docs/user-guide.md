@@ -15,8 +15,8 @@ question to the document that owns its answer.
 
 You arrive with three things, handed to you by your admin: a personal API key
 (`pf_k1_...`), the aihub host it unlocks, and a machine with a harness on it:
-Pi, Claude Code or Antigravity. That is the whole starting position, and it is enough: this guide and
-its links take you from there to a first filed and submitted work item.
+Pi, Claude Code, Antigravity or Codex. That is the whole starting position, and it is enough: this
+guide and its links take you from there to a first filed and submitted work item.
 
 You are a team member, not the admin. Users and api-keys are managed by the
 admin; any team member can create a project in Settings and becomes its
@@ -73,7 +73,7 @@ dev.29 steps and the server-side schema story are [upgrade.md](upgrade.md).
 
 ## Daily use in your harness
 
-Daily use runs in your harness — Pi, Claude Code or Antigravity — or the plain
+Daily use runs in your harness — Pi, Claude Code, Antigravity or Codex — or the plain
 terminal; everything below applies to each. Antigravity is available for
 interactive sessions, Steps, the butler and settings; one-shot tasks are not
 offered there in this release. (Pi Web, the local web UI for pi this
@@ -81,7 +81,7 @@ repository carried until v0.3.0-dev.29, left it in dev.30.)
 
 The primary path is natural language. The install wired the polyforge routing
 skill into your harness — Claude Code (`~/.claude/skills`), Pi
-(`~/.pi/agent/skills`) and Antigravity (`~/.agents/skills`) — and the skill maps
+(`~/.pi/agent/skills`), Antigravity and Codex (`~/.agents/skills`) — and the skill maps
 your words
 to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
@@ -98,6 +98,25 @@ intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
 `pf answer`, and the rest), the skill's fragments own each verb's real shapes,
 and `pf help <verb>` prints them. When you already know the verb, the terminal
 is fine; the chat path is the main road.
+
+### Codex
+
+- **Install it** with 「初始化 Codex」 in Settings › Harness › Codex, as Claude Code; it takes about
+  417 MB, and 0.180.0 is the oldest version that works.
+- **Sign in** with 「开始登录」 on the same page. For a ChatGPT account open the link and enter the device
+  code, after turning device code sign-in on in ChatGPT's security settings; or fill in an API key, billed by
+  use. A sign-in made in a terminal counts too. There is one account and no gateway.
+- **Sessions and ticket butlers use your own `~/.codex`**: its configuration, MCP servers and `AGENTS.md`
+  apply. Steps and one-shot tasks share only the sign-in.
+- **Commands you allowed in `~/.codex/rules` run without a card**, whatever the session's permission says;
+  「don't ask again」 in a terminal writes them there. Delete the line to be asked again. Steps and tasks do not
+  read these rules.
+- **「按需确认」 asks more often than with Claude Code**: only a command that plainly just looks (`ls`, `cat`, a
+  search) runs unasked. What Codex types into a command that is already running is not asked about at all.
+- **It asks in its reply**, not on a card: answer with a message. The first output of a command shows only once
+  the command is done.
+- **After a change of its MCP servers open a new session**; there is no `/reload`, and they are set in
+  `~/.codex/config.toml`.
 
 ## Agents: sessions with a fixed brief
 
@@ -127,7 +146,7 @@ to any other.
 
 Agents stay on this host and teammates do not see them. Their sessions follow
 「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
-Claude Code and Pi can run an agent, Antigravity cannot.
+Claude Code and Pi can run an agent, Antigravity and Codex cannot.
 
 ## Core concepts
 

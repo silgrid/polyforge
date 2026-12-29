@@ -142,7 +142,7 @@ disposable item and inspect its handoffs, evidence, decisions and final artifact
 
 A session step reads the workspace `AGENTS.md` mapped to its project, not
 the capsule: Pi steps append it when their native loader does not already
-read it, while Claude Code and Antigravity steps receive the mapped rules
+read it, while Claude Code, Antigravity and Codex steps receive the mapped rules
 once in the step brief (Antigravity's fixed system prompt only points at the
 prompt instructions). Repository-local `AGENTS.md` files are still read in
 each repository. Antigravity steps require an explicit `access.network: open`
@@ -150,7 +150,8 @@ with permissions the runtime can satisfy; the default `network: off` refuses
 Antigravity before dispatch, and a model override naming Antigravity is
 refused for such a step. One-shot tasks skip candidates whose harness cannot
 run tasks (Antigravity); shared model chains keep it for the uses it supports
-and skip it for tasks.
+and skip it for tasks. A Codex step takes either `network`; `off` turns off its web
+search, not the network of its commands, as with Claude Code.
 
 ## Parameters and preparation
 

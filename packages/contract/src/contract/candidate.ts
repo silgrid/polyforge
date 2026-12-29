@@ -6,6 +6,7 @@ export { candidateString, type CandidateHarness };
 export const Pi = candidateHarnesses[0];
 export const Claude = candidateHarnesses[1];
 export const Antigravity = candidateHarnesses[2];
+export const Codex = candidateHarnesses[3];
 
 export interface Candidate {
   harness: string;

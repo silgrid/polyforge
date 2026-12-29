@@ -234,10 +234,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }, [settingsOpen]);
   const claude = connected && effectiveClaude(connected.claude, harnessSetup.rows);
   const antigravity = connected && effectiveHarness('antigravity', 'unknown', harnessSetup.rows ?? connected.harnesses);
+  const codex = connected && effectiveHarness('codex', 'unknown', harnessSetup.rows ?? connected.harnesses);
   const harnesses = harnessSetup.rows;
   const connection = connected && ((claude && claude !== connected.claude) || (harnesses && harnesses !== connected.harnesses))
     ? { ...connected, ...(claude ? { claude } : {}), ...(harnesses ? { harnesses } : {}) } : connected;
-  const { startHarness, options: harnessOptions } = harnessChoice(harnessSetup, { claude: connection?.claude, antigravity });
+  const { startHarness, options: harnessOptions } = harnessChoice(harnessSetup, { claude: connection?.claude, antigravity, codex });
 
   const reportTeamUnread = useCallback((count: number) => {
     if (currentConnectionKey.current === connection?.key) setTeamUnread(count);

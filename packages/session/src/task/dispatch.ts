@@ -8,9 +8,11 @@ import { useRefusal, type HarnessFactsTable } from '../harness/registry.ts';
 import { candidateString, effortArgs, type Candidate } from '../harness/index.ts';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
-import { AgyTaskTranslator, ClaudeTranslator, PiTranslator, StreamParser, supportsUsage, type Translator } from '../parse/index.ts';
+import { AgyTaskTranslator, ClaudeTranslator, CodexTranslator, PiTranslator, StreamParser, supportsUsage, type Translator } from '../parse/index.ts';
 import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
+import { codexArgs, codexStepHome } from '../codex-rpc.ts';
 import { launchEnvironment } from '../driver.ts';
+import { attachCodexOnce } from './codex.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, startHarness,
@@ -24,6 +26,7 @@ import { EnvTaskToken, type TokenIssuer } from '@polyforge/identity';
 const harnessClaude = 'claude';
 const harnessPi = 'pi';
 const harnessAntigravity = 'antigravity';
+const harnessCodex = 'codex';
 const sessionOnlyTaskProtocols = new Set(['acp']);
 
 export function taskProtocolRefusal(harness: string): string | undefined {
@@ -170,6 +173,8 @@ export class ExecRunner implements Runner {
         const b = this.options.agyBin?.() ?? '';
         return resolveBin(b !== '' ? b : 'agy', path);
       }
+      case harnessCodex:
+        return resolveBin(harnessCodex, path);
       default: {
         const unhandled: never = id;
         return Promise.reject(new PfError('', `Unsupported task harness: ${String(unhandled)}`));
@@ -240,6 +245,7 @@ export function taskArgs(c: Candidate): string[] {
       return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
     case harnessAntigravity:
       return ['--input-format', 'stream-json', '--output-format', 'stream-json', ...model, '--no-server', '--disable-slash-commands'];
+    case harnessCodex: return codexArgs({ network: 'open' });
     default: {
       const unhandled: never = id;
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -257,6 +263,7 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
     case harnessClaude: return withEnv(filtered, claudeIsolationEnv());
     case harnessPi: return filtered;
     case harnessAntigravity: return filtered;
+    case harnessCodex: return filtered;
     default: {
       const unhandled: never = harness;
       throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -264,7 +271,8 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
   }
 }
 
-export function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): HarnessCmd {
+export async function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): Promise<HarnessCmd> {
+  if (harness === harnessCodex) return { ...cmd, env: { ...cmd.env, CODEX_HOME: await codexStepHome(state) } };
   if (harness !== harnessClaude) return cmd;
   const { env, settings } = claudeAccount(state);
   return { ...cmd, args: withClaudeSettings(cmd.args, settings), env: { ...cmd.env, ...env } };
@@ -285,6 +293,7 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
       case harnessClaude: translator = new ClaudeTranslator(tracker); break;
       case harnessPi: translator = new PiTranslator(tracker); break;
       case harnessAntigravity: translator = new AgyTaskTranslator(tracker); break;
+      case harnessCodex: translator = new CodexTranslator(tracker); break;
       default: {
         const unhandled: never = h;
         throw new PfError('', `Unsupported task harness: ${String(unhandled)}`);
@@ -319,7 +328,9 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     const input = h === harnessAntigravity
       ? `${JSON.stringify({ event: 'user', message: { content: spec.prompt } })}\n` : spec.prompt;
     try {
-      d = await startHarness(cmd, child => attachOnce(child, input, onLine));
+      d = await startHarness(cmd, child => h === harnessCodex
+        ? attachCodexOnce(child, { prompt: spec.prompt, model: c.model, effort: c.effort, cwd: cmd.cwd }, onLine)
+        : attachOnce(child, input, onLine));
     } catch (err) {
       return { result: noResult(), err: startError(cmd.bin, err) };
     }

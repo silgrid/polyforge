@@ -214,7 +214,7 @@ test.describe(`on a ${screens[0].name}`, () => {
     const choice = pi.getByRole('combobox', { name: 'npm 源', exact: true });
     const update = pi.getByRole('button', { name: '更新到最新版', exact: true });
     const posts = async () => (await trace(page)).filter(call => call.pathname === '/api/harnesses' && call.method === 'POST').length;
-    const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}。两个 Harness 共用`);
+    const inUse = (url: string) => new RegExp(`^当前：${url.replace(/[.?/]/g, '\\$&')}。用 npm 安装的 Harness 共用`);
     await expect(choice).toHaveValue('npmmirror');
     await expect(choice.locator('option:checked')).toHaveText('npmmirror 国内镜像（默认）');
     await expect(choice.locator('option')).toHaveText(['npmmirror 国内镜像（默认）', '官方 registry.npmjs.org', '自定义地址…']);

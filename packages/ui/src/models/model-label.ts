@@ -56,8 +56,6 @@ export function connectedModels(catalogs: SettingsHarnessCatalogs | undefined): 
   }));
 }
 
-const legacyHarnessNames: Record<string, string> = { codex: 'Codex' };
-
 export type CandidateName = { name: string; connection?: string; effort?: string; listed: boolean };
 
 export function candidateName(candidate: string, catalogs?: SettingsHarnessCatalogs): CandidateName {
@@ -65,7 +63,7 @@ export function candidateName(candidate: string, catalogs?: SettingsHarnessCatal
   const model = candidateModel(candidate);
   const listed = connectedModels(catalogs).find(row => row.candidate === model);
   const harness = model.slice(0, model.indexOf(':'));
-  const displayName = isCandidateHarness(harness) ? harnessFacts[harness].displayName : legacyHarnessNames[harness];
+  const displayName = isCandidateHarness(harness) ? harnessFacts[harness].displayName : undefined;
   const own = harness === 'pi' || displayName ? model.slice(harness.length + 1) : model;
   const slash = own.indexOf('/');
   const id = slash > 0 && (harness === 'pi' || internalProvider(own.slice(0, slash))) ? own.slice(slash + 1) : own;

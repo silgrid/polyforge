@@ -854,7 +854,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await composer(page).fill('先写好的草稿');
   await chip.click();
   const menu = page.getByRole('listbox', { name: '选择 Harness', exact: true });
-  await expect(menu.getByRole('option')).toHaveCount(3);
+  await expect(menu.getByRole('option')).toHaveCount(4);
   await expect(menu.getByRole('option', { name: 'antigravity', exact: true })).toBeVisible();
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toHaveAttribute('aria-selected', 'true');
   await menu.getByRole('option', { name: 'Claude Code', exact: true }).click();

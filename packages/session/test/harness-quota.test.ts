@@ -90,7 +90,7 @@ test('a harness that says nothing of a quota has none to query, and one without 
 
 test('what every harness shares names none of them', async () => {
   const names = candidateHarnesses.flatMap(id => [id, harnessFacts[id].displayName, harnessFacts[id].command]);
-  const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|codex|deepseek)\\b`, 'i');
+  const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|deepseek)\\b`, 'i');
   for (const file of ['index.ts', 'command.ts']) {
     assert.doesNotMatch(await readFile(new URL(`../src/harness/quota/${file}`, import.meta.url), 'utf8'), named, file);
   }

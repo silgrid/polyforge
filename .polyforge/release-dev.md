@@ -19,7 +19,7 @@
    - 退出 0：看开头两行。「这次发」是这次要发的；「有变化、这次不发」是攒着的应用，后面写着要带上时加什么参数。
    - 退出 1，写着「内容没有变化」：没有东西可发，记「没发：没有变化」，算做完，不用问。后面列出的应用接着攒。
    - 其他：失败。
-4. 演练，约 5 分钟：`tools/host-drills/run.sh <OUT>`。退出 0。
+4. 演练，约 5 分钟：`tools/host-drills/run.sh <OUT>`。退出 0。同时跑「最新的 Codex」那一节。
 5. 定要不要带应用，再问人，见下面两节。定下来的应用和第 3 步写的不一样，先照新的再试发一次。
 6. 线上，发布，约 5 分钟：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交>`，要带应用就加上和试发一样的 `--apps`。退出 0，末行写着「已发布到频道 dev」。
 7. 线上，推版本标签：试发的「这次发」里有 `aihub` 才做，`git push origin v<版本>`。
@@ -29,6 +29,16 @@
 
    退出 0。
 9. 交代要关的票，见「关票」。
+
+## 最新的 Codex
+
+Codex 几乎每周更新，用户点「更新到最新版」就会装上，检查里又没有它。每次发版前用当时最新的跑一遍，约 1 分钟，要能上网，下载约 417 MB。连的是本机的假模型，不用账号，不碰 `~/.codex`：
+
+    D=$(mktemp -d)
+    npm install --prefix "$D" --ignore-scripts --no-audit --no-fund @openai/codex@latest
+    PF_STATION_CODEX_TEST_REAL=1 PF_STATION_CODEX="$D/node_modules/.bin/codex" node --conditions=source --import=./tools/unit-env.mjs --test apps/station/test/session/codex.native.test.ts
+
+退出 0，没有跳过的。跑完删掉 `$D`。红了先修再发；来不及修，就在第 5 步问的时候写明，并在这一版的说明里写「先别把 Codex 更新到最新版」。
 
 ## 要不要带应用
 

@@ -11,7 +11,7 @@ description: 把 Polyforge 本身的问题或建议反馈给 Polyforge 维护者
 
 - 「这个」指 Polyforge 才走这里；是用户自己的项目，照常修或建票。看不出来，只问一句。
 - 用户的项目就是 Polyforge 时，先问清是建票，还是公开反馈。
-- 模型答得不好，或 Claude Code、Pi、Antigravity 自己的毛病，不是 Polyforge 的问题：告诉用户，不提交。
+- 模型答得不好，或 Claude Code、Pi、Antigravity、Codex 自己的毛病，不是 Polyforge 的问题：告诉用户，不提交。
 
 ## 2. 收集
 

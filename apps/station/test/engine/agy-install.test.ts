@@ -42,7 +42,7 @@ test('installs agy under the managed directory without Node or npm, distinct fro
   assert.deepEqual(seen, ['https://downloads.example.test/agy-1.6.1.tgz']);
   assert.match(harnesses.executable('antigravity') ?? '', /\/\.local\/share\/pf-antigravity\/versions\//);
   const snapshot = await harnesses.snapshot();
-  assert.deepEqual(snapshot.harnesses.map(row => row.id), ['pi', 'claude', 'antigravity']);
+  assert.deepEqual(snapshot.harnesses.map(row => row.id), ['pi', 'claude', 'antigravity', 'codex']);
   assert.equal(await readlink(join(home, '.local/bin/agy')), agyManagedLink);
   assert.match(harnesses.antigravity.executable() ?? '', /\/\.local\/share\/pf-antigravity\/versions\//);
   const current = await readlink(join(home, '.local/share/pf-antigravity/current'));

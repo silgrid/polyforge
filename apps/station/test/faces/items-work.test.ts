@@ -1098,7 +1098,7 @@ test('dispatch writes pass one validated pf override action and report pf refusa
   ]);
   for (const body of [
     { step: '--help', action: 'skip' }, { step: 'merge', action: 'tier' }, { step: 'merge', action: 'skip', models: [] },
-    { step: 'review', action: 'models', models: [] }, { step: 'review', action: 'models', models: [{ harness: 'codex', model: 'x' }] },
+    { step: 'review', action: 'models', models: [] }, { step: 'review', action: 'models', models: [{ harness: 'opencode', model: 'x' }] },
     { step: 'review', action: 'models', models: [{ harness: 'claude', model: 'opus', effort: 'off' }] },
     { step: 'review', action: 'models', models: [{ harness: 'pi', model: 'm:high' }] },
     { step: 'review', action: 'models', models: [{ harness: 'pi', model: 'a,b' }] },

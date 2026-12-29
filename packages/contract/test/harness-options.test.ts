@@ -22,8 +22,10 @@ test('readPicks takes only model and effort, of the harness; harnessChange one o
   assert.equal(readPicks({ effort: 'minimal' }, 'claude'), undefined);
   assert.equal(readPicks({ model: { id: 'opus' }, extra: 1 }, 'claude'), undefined);
   assert.equal(readPicks([], 'claude'), undefined);
-  assert.equal(readPicks({}, 'codex' as never), undefined);
+  assert.equal(readPicks({}, 'opencode' as never), undefined);
   assert.deepEqual(readPicks({}, 'claude'), {});
+  assert.deepEqual(readPicks({ model: { id: 'gpt-6.1-sol' }, effort: 'max' }, 'codex'), { model: { id: 'gpt-6.1-sol' }, effort: 'max' });
+  assert.equal(readPicks({ effort: 'ultra' }, 'codex'), undefined);
   assert.deepEqual(harnessChange({ model: { id: 'opus' } }), { model: { id: 'opus' } });
   assert.deepEqual(harnessChange({ effort: 'high' }), { effort: 'high' });
   assert.equal(harnessChange({ model: { id: 'opus' }, effort: 'high' }), undefined);

@@ -271,7 +271,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onForgetFork={() => recordFork(row.id)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
-                current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity') : harnessOptions, busy: creating,
+                current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity' && option.id !== 'codex') : harnessOptions,
+                busy: creating,
                 choose: harness => switchHarness(row, pane.id, harness),
                 onManage: () => openSettings('models', { harness: harnessOptions.find(option => option.blocked)?.id, section: 'install' }),
               } : undefined}

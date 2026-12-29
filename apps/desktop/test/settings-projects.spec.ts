@@ -928,7 +928,7 @@ test('a chain row switches harness without saving half a candidate and restores 
   expect(puts).toEqual([]);
   await row.getByRole('button', { name: '选择 Harness', exact: true }).click();
   const harnessOptions = page.getByRole('listbox').getByRole('option');
-  await expect(harnessOptions).toHaveText([/^Pi/, /^Claude Code/, /^Antigravity/]);
+  await expect(harnessOptions).toHaveText([/^Pi/, /^Claude Code/, /^Antigravity/, /^Codex/]);
   const antigravity = harnessOptions.filter({ hasText: 'Antigravity' });
   await expect(antigravity).toBeDisabled();
   await expect(antigravity).toContainText('没有可选模型');

@@ -11,6 +11,7 @@ import { claudeLoginOnly } from '@polyforge/contract/host';
 import { accountProviders } from '../src/harness/account/index.ts';
 import { antigravityMeters } from '../src/harness/quota/antigravity.ts';
 import { claudeMeters } from '../src/harness/quota/claude.ts';
+import { codexMeters } from '../src/harness/quota/codex.ts';
 import { later } from '../../../test/fixtures/teardown.ts';
 
 const T = { timeout: 60_000 };
@@ -86,6 +87,24 @@ test('Antigravity: a window without its share is unknown, not 0, and an answer o
   }
 });
 
+const window = (usedPercent: number, windowDurationMins: number | null, resetsAt: number | null = null) => ({ usedPercent, windowDurationMins, resetsAt });
+type Row = ReturnType<typeof window> | null;
+const bucket = (limitId: string | null, primary: Row, secondary: Row = null, limitName: string | null = null) => ({ limitId, limitName, primary, secondary });
+
+test('Codex: the plan\'s two windows come first, those of one model carry its name, and a window is named by its length', () => {
+  const plan = bucket('codex', window(12, 300, 1798203600), window(34.5, 10080));
+  assert.deepEqual(codexMeters({ rateLimits: plan, rateLimitsByLimitId: {
+    codex_luna: bucket('codex_luna', window(1, 300), null, 'Luna'), codex: plan } }), [
+    { type: 'limit', id: 'codex:primary', label: '5 小时', usedPercent: 12, resetsAt: '2026-12-25T13:00:00.000Z' },
+    { type: 'limit', id: 'codex:secondary', label: '每周', usedPercent: 34.5 },
+    { type: 'limit', id: 'codex_luna:primary', label: '5 小时 Luna', usedPercent: 1 },
+  ]);
+  const labels = (...minutes: (number | null)[]) => minutes.map(length =>
+    (codexMeters({ rateLimits: bucket(null, window(0, length)), rateLimitsByLimitId: null })[0] as QuotaWindow).label);
+  assert.deepEqual(labels(43200, 1440, 180, null), ['30 天', '1 天', '3 小时', '额度']);
+  assert.deepEqual(codexMeters({ rateLimits: bucket('codex', null), rateLimitsByLimitId: null }), [], 'a plan without limits');
+});
+
 async function commands(t: TestContext, script: string) {
   const root = await mkdtemp(join(tmpdir(), 'pf-quota-provider-'));
   const [home, tmp, log, binary] = ['home', 'tmp', 'calls.jsonl', "a harness ' $binary.mjs"].map(name => join(root, name)) as [string, string, string, string];
@@ -105,8 +124,8 @@ ${script}
     await rm(root, { recursive: true, force: true });
   });
   const calls = async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean).map(line => JSON.parse(line));
-  const { claude, antigravity } = accountProviders(() => binary, join(root, 'state'));
-  return { calls, root, tmp, claude: claude.quota!, antigravity: antigravity.quota! };
+  const { claude, antigravity, codex } = accountProviders(() => binary, join(root, 'state'));
+  return { calls, root, tmp, claude: claude.quota!, antigravity: antigravity.quota!, codex: codex.quota! };
 }
 const signal = () => new AbortController().signal;
 
@@ -145,6 +164,28 @@ test('Antigravity runs its usage command, and an exit code is a failure', T, asy
   await assert.rejects(failing.claude.read(account, { signal: signal(), known: false }));
 });
 
+test('Codex is asked for its limits, not for one that signs in with a key, and a refusal is a failure', T, async t => {
+  const limits = { rateLimits: bucket('codex', window(12, 300)), rateLimitsByLimitId: null };
+  const answering = (last: unknown) => `import { createInterface } from 'node:readline';
+createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (id === undefined) return;
+  appendFileSync(log, JSON.stringify({ method, params }) + '\\n');
+  process.stdout.write(JSON.stringify({ id, ...(method === 'initialize' ? { result: {} } : ${JSON.stringify(last)}) }) + '\\n');
+}).on('close', () => process.exit());`;
+  const { codex, calls } = await commands(t, answering({ result: limits }));
+  for (const credential of ['api-key', 'other'] as const) {
+    assert.equal(await codex.read({ ...account, credential }, { signal: signal(), known: true }), undefined);
+  }
+  assert.deepEqual(await calls(), []);
+  assert.deepEqual(await codex.read(account, { signal: signal(), known: false }),
+    [{ type: 'limit', id: 'codex:primary', label: '5 小时', usedPercent: 12 }]);
+  assert.deepEqual((await calls()).at(-1), { method: 'account/rateLimits/read', params: { excludeResetCreditDetails: true } });
+  assert.equal(codex.interval, 60);
+  const refused = await commands(t, answering({ error: { code: -32603, message: 'failed to fetch codex rate limits' } }));
+  await assert.rejects(refused.codex.read(account, { signal: signal(), known: false }), /failed to fetch/);
+});
+
 test('a query stopped halfway is over at once, though a process its command started still holds the output', T, async t => {
   const { claude, antigravity, calls, tmp } = await commands(t, `import { spawn } from 'node:child_process';
 const holder = spawn('sleep', ['40'], { stdio: 'inherit' });
@@ -166,8 +207,8 @@ appendFileSync(log, JSON.stringify({ holder: holder.pid }) + '\\n');`);
 });
 
 test('a query stopped halfway kills its command, one stopped before starts none, and one without a command fails', T, async t => {
-  const { claude, antigravity, calls, tmp } = await commands(t, 'setInterval(() => {}, 1000);');
-  for (const [index, source] of [claude, antigravity].entries()) {
+  const { claude, antigravity, codex, calls, tmp } = await commands(t, 'setInterval(() => {}, 1000);');
+  for (const [index, source] of [claude, antigravity, codex].entries()) {
     const stop = new AbortController();
     const reading = assert.rejects(source.read(account, { signal: stop.signal, known: false }));
     while ((await calls()).length === index) await new Promise(resolve => setTimeout(resolve, 10));
@@ -175,8 +216,8 @@ test('a query stopped halfway kills its command, one stopped before starts none,
     await reading;
     await assert.rejects(source.read(account, { signal: AbortSignal.abort(), known: false }));
   }
-  assert.equal((await calls()).length, 2);
+  assert.equal((await calls()).length, 3);
   assert.deepEqual(await readdir(tmp), []);
   const none = accountProviders(() => undefined, '/nonexistent');
-  for (const { quota } of [none.claude, none.antigravity]) await assert.rejects(quota!.read(account, { signal: signal(), known: false }));
+  for (const { quota } of [none.claude, none.antigravity, none.codex]) await assert.rejects(quota!.read(account, { signal: signal(), known: false }));
 });

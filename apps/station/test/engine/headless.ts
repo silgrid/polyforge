@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
-import { createAntigravityAdapter, createClaudeAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/host';
+import { createAntigravityAdapter, createClaudeAdapter, createCodexAdapter, createPiAdapter, type Adapter, type Harness } from '@polyforge/session/host';
 import type { EngineLaunch, EngineOptions } from '../../src/engine/index.ts';
 import { stationServices } from '../../src/services.ts';
 import { workspaceRootsOf } from '../../src/station.ts';
@@ -14,6 +14,7 @@ export function headless(launch: EngineLaunch, opts: EngineOptions) {
     pi: createPiAdapter(() => launch.piBin || 'pi', undefined, undefined, undefined, roots),
     claude: createClaudeAdapter(() => launch.claudeBin || 'claude', state),
     antigravity: createAntigravityAdapter(() => opts.env?.PF_STATION_AGY || 'agy', state),
+    codex: createCodexAdapter(() => opts.env?.PF_STATION_CODEX || 'codex', state, () => true),
   };
   return stationServices({ workspace: opts.cwd, state, adapters }, undefined, opts.log);
 }

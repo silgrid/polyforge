@@ -376,7 +376,7 @@ test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engin
     undefined]);
   assert.equal(row({ requirements: [pi] }).status, 'fail');
   const none = row({ requirements: [] });
-  assert.deepEqual([none.status, none.summary], ['warn', 'PATH 上没有 Node.js。Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。 请按 Node.js 官方说明安装或更新。']);
+  assert.deepEqual([none.status, none.summary], ['warn', 'PATH 上没有 Node.js。Pi、Claude Code 和 Codex 要用 PATH 上的 node 和 npm 安装和运行。 请按 Node.js 官方说明安装或更新。']);
   assert.equal(row({ node: '/x/node', version: '24.1.0', requirements: [] }).status, 'warn');
   assert.equal(row({ node: '/x/node', version: '24.1.0', npm: '/x/npm', requirements: [{ harness: 'pi', range: 'odd' }] }).status, 'warn');
 });

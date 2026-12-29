@@ -7,25 +7,26 @@ import type { CandidateRead } from '../src/candidate.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
 const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
-  efforts: { pi: string[]; claude: string[]; antigravity: string[] };
+  efforts: { pi: string[]; claude: string[]; antigravity: string[]; codex: string[] };
   cases: { input: string; pf: Parts | { error: string }; butler: Parts; loose: Parts }[];
   parts: { value: unknown; valid: boolean }[];
 };
 const parts = (read: CandidateRead): Parts => read.ok ? { harness: read.harness, model: read.model, effort: read.effort } : null;
 
 test('the effort sets are the shared cases\' own', { timeout: 5_000 }, () => {
-  assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude], antigravity: [...harnessEfforts.antigravity] }, doc.efforts);
+  assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude], antigravity: [...harnessEfforts.antigravity],
+    codex: [...harnessEfforts.codex] }, doc.efforts);
 });
 
 test('harness facts cover every closed id and every use', { timeout: 5_000 }, () => {
-  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity', 'codex']);
   for (const id of candidateHarnesses) {
     assert.equal(isCandidateHarness(id), true);
     assert.equal(harnessFacts[id].displayName.length > 0, true);
     assert.equal(Object.values(harnessFacts[id].uses).length, 4);
     assert.deepEqual([...harnessEfforts[id]], [...harnessFacts[id].efforts]);
   }
-  assert.equal(isCandidateHarness('codex'), false);
+  assert.equal(isCandidateHarness('opencode'), false);
   assert.equal(harnessFacts.antigravity.install, 'agy');
   assert.deepEqual([harnessFacts.pi.account, harnessFacts.claude.account, harnessFacts.antigravity.account],
     [false, { signOut: true, ownerOnly: false, several: true }, { signOut: true, ownerOnly: true, several: true }]);
@@ -33,6 +34,9 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
   assert.deepEqual([harnessFacts.antigravity.features.fork, harnessFacts.antigravity.features.subagents, harnessFacts.antigravity.effortFlag],
     [false, false, null]);
   assert.deepEqual([...harnessEfforts.antigravity], []);
+  assert.deepEqual([harnessFacts.codex.install, harnessFacts.codex.effortFlag], ['npm', null]);
+  assert.deepEqual(harnessFacts.codex.account, { signOut: true, ownerOnly: false, several: false, apiKey: true });
+  assert.deepEqual([...harnessEfforts.codex], ['low', 'medium', 'high', 'xhigh', 'max']);
 });
 
 test('pf\'s reading, the butler\'s and the lenient one give each shared case its pinned parts', { timeout: 5_000 }, () => {
@@ -57,7 +61,7 @@ test('parts are a candidate exactly when pf reads their spelling back as the sam
 test('a refusal names what was refused', { timeout: 5_000 }, () => {
   const refusal = (s: string) => { const read = readCandidate(s); return read.ok ? undefined : [read.refusal, read.harness, read.effort, read.other]; };
   assert.deepEqual(refusal('x/y'), ['no-prefix', '', '', '']);
-  assert.deepEqual(refusal('codex:m'), ['unknown-harness', 'codex', '', '']);
+  assert.deepEqual(refusal('opencode:m'), ['unknown-harness', 'opencode', '', '']);
   assert.deepEqual(refusal('pi: :high'), ['no-model', 'pi', '', '']);
   assert.deepEqual(refusal('pi:m:high:low'), ['two-efforts', 'pi', 'low', 'high']);
   assert.deepEqual(refusal('claude:m:off'), ['effort-not-accepted', 'claude', 'off', '']);

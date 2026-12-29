@@ -16,7 +16,7 @@ const actionFields = new Map<unknown, readonly string[]>([['start', ['account']]
 export const defaultSignInTimeoutMs = 10 * 60_000;
 
 export type SignInReport = {
-  prompt(step: { link?: string; code?: string; input?: boolean }): void;
+  prompt(step: { link?: string; code?: string; input?: boolean; message?: string }): void;
   fail(message: string): void;
   ended(signedIn: boolean): void;
 };
@@ -142,13 +142,13 @@ export class HarnessAccountService {
       return status(attempt);
     }
     if (typeof input !== 'string' || /[^ -~]/.test(input) || input.length > maxInputBytes) {
-      throw failure(400, '授权码须为一行可打印字符，最多 2048 字节。');
+      throw failure(400, '输入须为一行可打印字符，最多 2048 字节。');
     }
     if (!attempt.input || attempt.inputs >= maxInputs || !attempt.run?.input(input)) throw failure(409, `${name} 当前不接受登录输入。`);
     attempt.inputs++;
     if (input.length) {
       attempt.input = undefined;
-      attempt.message = `授权码已提交，正在等待 ${name}。`;
+      attempt.message = `已提交，正在等待 ${name}。`;
     }
     return status(attempt);
   }
@@ -210,10 +210,10 @@ export class HarnessAccountService {
     };
     try {
       attempt.run = this.provider.signIn({
-        prompt: ({ link, code, input }) => {
+        prompt: ({ link, code, input, message }) => {
           if (attempt.state !== 'running') return;
           Object.assign(attempt, { link, code, input: input || undefined,
-            message: `请打开 ${name} 官方链接，${input ? '把授权码粘贴到这里' : code ? '在网页上输入设备码' : '在网页上完成授权'}。` });
+            message: message ?? `请打开 ${name} 官方链接，${input ? '把授权码粘贴到这里' : code ? '在网页上输入设备码' : '在网页上完成授权'}。` });
         },
         fail: message => this.stop(attempt, 'failed', message),
         ended: signedIn => {

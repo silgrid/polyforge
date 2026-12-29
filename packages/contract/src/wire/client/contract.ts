@@ -293,7 +293,8 @@ export function runtimeCapability(harness: Session['harness'], claude: Availabil
   switch (harness) {
     case 'pi': return null;
     case 'claude':
-    case 'antigravity': {
+    case 'antigravity':
+    case 'codex': {
       const facts = harnessFacts[harness];
       const known = harness === 'claude' ? claude : 'unknown';
       const state = harnesses ? effectiveHarness(harness, known, harnesses) : known;
