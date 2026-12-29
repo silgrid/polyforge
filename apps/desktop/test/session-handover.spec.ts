@@ -202,7 +202,7 @@ test('only timers count as stopped, a long one on one line; the dialog stays unt
   expect(await dialog(page).getByRole('listitem').evaluate(item => item.clientHeight)).toBeLessThan(30);
   await dialog(page).getByRole('button', { name: '交接', exact: true }).click();
   await expect(dialog(page).getByRole('button', { name: '取消' })).toBeDisabled();
-  await page.keyboard.press('Escape');
+  for (let press = 0; press < 3; press++) await page.keyboard.press('Escape');
   answer();
   await expect(dialog(page).getByRole('alert')).toHaveText('新会话没起来。');
   await dialog(page).getByRole('button', { name: '取消' }).click();
