@@ -4,12 +4,8 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import {
-  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepEnvVars, stepPath, type StepEnv,
+  STEP_ENV_PF_NAMES, isStepEnvPfName, joinPath, stepEnv, stepPath,
 } from '../../src/runtime/proc/stepenv.ts';
-
-const bare: StepEnv = {
-  commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', containerEngine: '',
-};
 
 test('the station password never reaches a step (base PF_STATION_PASSWORD=x)', { timeout: 10_000 }, () => {
   const env = stepEnv({
@@ -97,27 +93,6 @@ test('TestEnvSanitizerUnit', { timeout: 10_000 }, () => {
   assert.ok(joined.includes('LANG=z') && joined.includes('PF_WI_ID=w'), joined);
 });
 
-test('TestStepEnvVarsNameTheCellAndItsServer', { timeout: 10_000 }, () => {
-  const e: StepEnv = {
-    ...bare, python: '/usr/bin/python3', hub: 'public', hubServer: 'http://pub.example:8080',
-  };
-  assert.deepEqual(Object.entries(stepEnvVars(e)), [
-    ['PF_PYTHON', '/usr/bin/python3'],
-    ['PF_CELL', 'public'],
-    ['PF_CELL_SERVER', 'http://pub.example:8080'],
-  ]);
-});
-
-test('TestStepEnvCarriesContainerEngine', { timeout: 10_000 }, () => {
-  const e: StepEnv = { ...bare, python: '/usr/bin/python3', containerEngine: 'podman' };
-  assert.equal(stepEnvVars(e).PF_CONTAINER_ENGINE, 'podman');
-  const unstated = stepEnvVars({ ...e, containerEngine: '' });
-  assert.equal('PF_CONTAINER_ENGINE' in unstated, false);
-  assert.deepEqual(Object.entries(unstated), [
-    ['PF_PYTHON', '/usr/bin/python3'], ['PF_CELL', ''], ['PF_CELL_SERVER', ''],
-  ]);
-});
-
 test('TestStepPathKeepsPfAndTheHarness', { timeout: 10_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'd1b-steppath-'));
   try {
@@ -132,7 +107,7 @@ test('TestStepPathKeepsPfAndTheHarness', { timeout: 10_000 }, async () => {
     await stub(dirs.other, 'pi');
     const daemonPath = `${dirs.nvm}:/usr/bin:/bin`;
     const commandPath = '/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin';
-    const e: StepEnv = { ...bare, commandPath, pfDir: dirs.pf };
+    const e = { commandPath, pfDir: dirs.pf };
     const want = `${dirs.pf}:${dirs.nvm}:${commandPath}`;
     for (const bin of ['pi', 'claude']) {
       const got = await stepPath(e, bin, daemonPath);

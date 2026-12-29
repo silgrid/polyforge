@@ -30,8 +30,9 @@ test('a step process is handed the host\'s own socket and config directory, not 
   await writeFile(join(factory, '_shared/principles.md'), `# Principles\n\n${principlesMarker}\n`);
   await mkdir(join(factory, 'sample'), { recursive: true });
   await writeFile(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
-    steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
+    params: { image: 'x' }, steps: [{ id: 'work', run: 'session', brief: 'work.md', access: { files: 'read-only' } }] }, 'body'));
   await writeFile(join(factory, 'sample', 'work.md'), 'step');
+  await writeFile(join(root, 'AGENTS.md'), '# Workspace rules\n');
   await mkdir(join(state, 'config'), { recursive: true });
   const config = join(state, 'config/config.toml');
   const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
@@ -54,7 +55,7 @@ project.demo.hub = "default"
 `, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--workflows-dir', factory,
     '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', basename(root),
-    '--heartbeat-every', '0', '--pi-bin', script]);
+    '--heartbeat-every', '0', '--pi-bin', script, '--tool-window', '30m']);
   const env = { HOME: home, PATH: process.env.PATH,
     POLYFORGE_DATA_DIR: join(state, 'engine'), POLYFORGE_CONFIG_DIR: join(state, 'config') };
   const logs: string[] = [];
@@ -92,11 +93,12 @@ project.demo.hub = "default"
       stopWatching();
     }
   });
-  let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
-  const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
+  type Launch = { socket: string; configDir: string; workspaces?: string; step?: string; names: string[] };
+  let handed: Launch | undefined;
+  const records: Launch[] = [];
   for (let i = 0; i < 200 && !handed; i++) {
     const text = (await readFile(launches, 'utf8').catch(() => '')).trim();
-    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; workspaces?: string; step?: string }));
+    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as Launch));
     handed = records.findLast(entry => entry.step === 'work');
     if (!handed) await new Promise(resolve => setTimeout(resolve, 50));
   }
@@ -104,6 +106,10 @@ project.demo.hub = "default"
   assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
   assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
   assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
+  const reference = await readFile(new URL('../../../../docs/reference/workflow-contract.md', import.meta.url), 'utf8');
+  const section = reference.split('### Environment\n')[1]?.split(/^##/m)[0] ?? '';
+  assert.deepEqual(handed.names.map(name => name.replace(/^PF_PARAM_.+/, 'PF_PARAM_<NAME>')).sort(),
+    [...section.matchAll(/^\| `([^`]+)` \|/gm)].map(match => match[1]).sort(), 'the reference lists what a step is handed');
   const fakepi = join(queued.capsule_path, 'logs/fakepi.jsonl');
   let prompt = '';
   for (let i = 0; i < 200 && !prompt.includes(headerMarker); i++) {
