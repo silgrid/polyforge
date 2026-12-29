@@ -14,7 +14,12 @@ export function MenuPopup({ anchor, label, onClose, children }: { anchor: HTMLEl
     return close;
   }, [anchor]);
   return <div ref={popup} popover="auto" role="menu" aria-label={label} className="pane-new-session-menu agent-menu"
-    onKeyDown={event => roveFocus(event, items())} onToggle={event => { if (event.newState === 'closed') onClose(); }}>{children}</div>;
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return void roveFocus(event, items());
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }} onToggle={event => { if (event.newState === 'closed') onClose(); }}>{children}</div>;
 }
 
 export function MenuRow({ icon: Icon, name, title, note, run }: {
