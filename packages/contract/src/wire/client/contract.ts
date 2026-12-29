@@ -29,6 +29,8 @@ export type DeliveryMode = 'steer' | 'followUp';
 export type ImageAttachment = { type: 'image'; mimeType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string };
 type AuthMode = 'none' | 'cookie';
 export type Config = { address: string; auth: AuthMode; password: string };
+/** `worked`: milliseconds of its turns, without the waits for its user; `bytes`: of the harness's own record. */
+export type SessionAge = { rounds?: number; worked?: number; bytes?: number };
 export type Session = {
   id: string; title: string; cwd: string; harness: Harness | 'unknown'; archived: boolean;
   public?: boolean;
@@ -44,6 +46,9 @@ export type Session = {
   blank?: boolean;
   agent?: { id: string; name: string };
   startedBy?: string;
+  /** The session that took over. */
+  handedTo?: string;
+  age?: SessionAge;
 };
 export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };
 export type AgentPicks = { harness?: Exclude<Harness, 'antigravity'>; model?: ModelRef; effort?: string; access?: string };

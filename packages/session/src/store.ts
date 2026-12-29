@@ -32,6 +32,7 @@ export type Session = {
   access?: Access;
   agent?: { id: string; name: string; prompt: string };
   startedBy?: string;
+  handedTo?: string;
   contextUsage?: Omit<ContextUsage, 'stats'>;
   /** A key of its own: an older service reads `contextUsage` strictly and would refuse to start on extra fields there. */
   usageStats?: UsageStats;
@@ -308,7 +309,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
@@ -364,7 +365,13 @@ export class SessionStore {
     return this.messageCounts.of(this.historyFile(session.id));
   }
 
-  private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
+  /** The session that took over last, itself when none did. */
+  heir(id: string): string {
+    const next = this.sessions.get(id)?.handedTo;
+    return next ? this.heir(next) : id;
+  }
+
+  historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
   append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string, opener?: string): boolean {
     const message = projectMessage(input) ?? projectNotice(input);

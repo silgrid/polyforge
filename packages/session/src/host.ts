@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
+import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
+import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
@@ -614,14 +614,13 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  private stopRefusal(action: '从此处编辑' | '重新加载'): { reason: string; text: string } | undefined {
-    const slot = this.slot;
-    if (this.status().awaitingInput) return { reason: 'awaiting-input', text: `会话在等你答复：答复后再${action}。` };
-    if (this.turn || this.dispatching) return { reason: 'turn-running', text: `这一轮还在运行：等它结束或先停止，再${action}。` };
-    if (this.delivering || this.controlling) return { reason: 'session-busy', text: `会话正在处理另一条命令，请稍后再${action}。` };
-    if (!slot?.retiring && slot?.runtime?.permissionsBusy?.()) {
-      return { reason: 'background-work', text: `后台任务还在运行，${action}会结束它们：等它们结束或先停止，再${action.replace('从此处', '')}。` };
-    }
+  stopRefusal(action: '从此处编辑' | '重新加载' | '交接'): { reason: SessionBusy; text: string } | undefined {
+    const { slot } = this;
+    const reason = this.status().awaitingInput ? 'awaiting-input'
+      : this.turn || this.dispatching ? 'turn-running'
+      : this.delivering || this.controlling ? 'session-busy'
+      : !slot?.retiring && slot?.runtime?.permissionsBusy?.() ? 'background-work' : undefined;
+    return reason && { reason, text: sessionBusyText(reason, action) };
   }
 
   private rejectDuringFork(): void {
