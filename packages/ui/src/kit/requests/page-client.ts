@@ -462,10 +462,7 @@ export class PageClient {
 
   async reloadSession(id: string): Promise<void> {
     try { await this.json(pageAgent.command, { params: { id }, body: { type: 'reload' }, timeoutMs: 30_000 }); }
-    catch (error) {
-      const words = error instanceof HttpError && error.payload.accepted === false ? string(error.payload.error) : '';
-      throw words ? new WriteRefused(words) : error;
-    }
+    catch (error) { throw workspaceRefusal(error); }
   }
 
   async configureHarness(id: string, input: unknown) {

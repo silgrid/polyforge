@@ -52,6 +52,12 @@ export function claudeMcpSignIn({ env }: ClaudeAccount, name: string): string {
   return dir ? `CLAUDE_CONFIG_DIR='${dir}' claude --mcp-config="$HOME/.claude.json"` : `claude mcp login --no-browser ${name}`;
 }
 
+export function claudeMcpSignInWords(account: ClaudeAccount, name: string): string {
+  const own = account.env.CLAUDE_CONFIG_DIR;
+  if (!own && name.startsWith('claude.ai ')) return '在 Claude 里输入 /mcp 登录';
+  return `在终端运行 ${claudeMcpSignIn(account, name)} ${own ? '，进去后输入 /mcp 登录' : ''}`;
+}
+
 const userConfigFile = () => join(homedir(), '.claude.json');
 
 export function claudeMcpServers(): Record<string, unknown> | undefined {

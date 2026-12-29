@@ -104,16 +104,15 @@ export const accountNotice = (text: string) => ({
   role: 'custom', customType: 'polyforge.account-notification', content: [{ type: 'text', text }], display: true, timestamp: Date.now(),
 });
 
-export function reloadNotice(servers: readonly McpServer[]) {
-  const [connected, signIn, failed] = (['connected', 'sign-in', 'failed'] as const).map(state => servers.filter(server => server.state === state));
+export function reloadNote(servers: readonly McpServer[]): string {
+  const { connected, 'sign-in': signIn, failed } = Object.groupBy(servers, server => server.state);
   const names = (rows: readonly McpServer[]) => rows.map(row => row.name).join('、');
-  const commands = [...new Set(signIn.map(row => row.signIn))];
-  return accountNotice([
-    `已重新加载插件和 MCP${connected.length ? `：${connected.map(({ name, tools }) => `${name} ${tools} 个工具`).join('，')}` : '，没有连着的 MCP'}。`,
-    signIn.length > 0 && `要登录：${names(signIn)}，在终端运行 ${commands.map(command => `\`${command}\``).join('、')}${
-      commands[0]!.includes(' mcp login ') ? '' : '，进去后输入 /mcp 登录'}，登录好再加载一次。`,
-    failed.length > 0 && `没连上：${names(failed)}。`,
-  ].filter(Boolean).join(''));
+  const ways = Object.entries(Object.groupBy(signIn ?? [], row => row.signIn));
+  return [
+    `已重新加载插件和 MCP${connected ? `：${connected.map(({ name, tools }) => `${name} ${tools} 个工具`).join('，')}` : '，没有连着的 MCP'}。`,
+    signIn && `要登录：${ways.map(([way, rows]) => `${names(rows!)}，${way}`).join('；')}，登录好再加载一次。`,
+    failed && `没连上：${names(failed)}。`,
+  ].filter(Boolean).join('');
 }
 
 export const modelMissing = /issue with the selected model/;

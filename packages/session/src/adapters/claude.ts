@@ -12,7 +12,7 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
-import { claudeAccount, claudeMcpSignIn, mcpState, withClaudeSettings } from '../claude-account.ts';
+import { claudeAccount, claudeMcpSignInWords, mcpState, withClaudeSettings } from '../claude-account.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
@@ -843,7 +843,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
         const servers = ((await taskRequest({ subtype: 'mcp_status' })).mcpServers as unknown[]).map(record);
         if (asked < mcpQuestions && servers.some(server => server.status === 'pending')) await new Promise(resolve => setTimeout(resolve, 1000));
         else return servers.map(({ name, status, tools }) => ({ name: String(name), state: mcpState(status),
-          tools: Array.isArray(tools) ? tools.length : 0, signIn: claudeMcpSignIn(account, String(name)) }));
+          tools: Array.isArray(tools) ? tools.length : 0, signIn: claudeMcpSignInWords(account, String(name)) }));
       }
     },
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),

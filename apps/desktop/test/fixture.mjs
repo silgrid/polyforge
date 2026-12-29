@@ -1444,12 +1444,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (input?.type === 'resume') return json(response, { success: true });
         if (input?.type === 'reload') {
           if (row.running) return json(response, { error: '这一轮还在运行：等它结束或先停止，再重新加载。', accepted: false, reason: 'turn-running' }, 409);
-          setTimeout(() => {
-            const content = [{ type: 'text', text: row.harness === 'pi' ? '已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。'
-              : '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 `claude mcp login --no-browser jira`，登录好再加载一次。' }];
+          const note = text => {
+            const content = [{ type: 'text', text }];
             row.context.push({ role: 'notice', source: 'account', content });
             emit(id, { type: 'message_end', message: { role: 'custom', customType: 'polyforge.account-notification', content } });
-          }, 300);
+          };
+          if (row.harness === 'pi') note('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。');
+          else setTimeout(note, 300, '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。');
           return json(response, { success: true });
         }
         if (input?.type === 'get_commands') {

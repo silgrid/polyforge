@@ -3,7 +3,7 @@ import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel,
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
-import { accountNotice, DeliveryRefused, reloadNotice, turnMark, usageReadyMark } from './adapters/types.ts';
+import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/host';
 import { toolImages } from './history-images.ts';
@@ -20,7 +20,7 @@ import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-p
 type RuntimeSlot = {
   starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
   listing?: boolean;
-  resumeAt?: string; cut?: string; echo?: Data; exited?: () => void;
+  resumeAt?: string; cut?: string; echo?: Data; exited?: () => void; note?: string;
 };
 const ownEvents = new Set(['connected', 'agent_start', 'queue_update', 'prompt_error', 'background_task']);
 type ToolCall = { toolKey: string; toolName: string; ended: boolean; saved: ToolProjection; agentSaved?: boolean; startedAt: number };
@@ -506,13 +506,15 @@ export class SessionHost {
 
   private async noteReload(slot: RuntimeSlot): Promise<void> {
     const runtime = slot.runtime!;
-    const notice = !runtime.mcp ? accountNotice('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。')
-      : await runtime.mcp().then(reloadNotice, () => accountNotice('已重新加载插件和 MCP，没能读到 MCP 的状态。'));
-    if (this.slot === slot && !slot.retiring) this.note(notice);
+    const text = !runtime.mcp ? '已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。'
+      : await runtime.mcp().then(reloadNote, () => '已重新加载插件和 MCP，没能读到 MCP 的状态。');
+    if (this.slot !== slot || slot.retiring) return;
+    if (this.turn) slot.note = text;
+    else this.note(text);
   }
 
-  private note(message: ReturnType<typeof accountNotice>): void {
-    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message }, randomUUID())));
+  private note(text: string): void {
+    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
   }
 
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
@@ -727,14 +729,14 @@ export class SessionHost {
 
   private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
     if (runtime.permissionsBusy?.()) {
-      this.note(accountNotice('后台任务还在跑，这条先用原来的账号'));
+      this.note('后台任务还在跑，这条先用原来的账号');
       return slot;
     }
     this.slot = undefined;
     this.endBackground();
     await this.closeRuntime(runtime);
     if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'session-stopped' });
-    this.note(accountNotice(`已改用「${this.adapter.account!().name}」`));
+    this.note(`已改用「${this.adapter.account!().name}」`);
     return this.slot ?? {};
   }
 
@@ -1164,6 +1166,9 @@ export class SessionHost {
     this.turn = undefined;
     if (!this.delivering) this.sends = [];
     for (const [id, dialog] of this.dialogs) if (!dialog.event.agent) this.closeDialog(id);
+    const { slot } = this;
+    if (slot?.note) this.note(slot.note);
+    if (slot) slot.note = undefined;
   }
 
   private interrupt(slot: RuntimeSlot, message: string, exited = false): void {

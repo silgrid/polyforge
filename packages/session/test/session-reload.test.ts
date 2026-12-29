@@ -50,7 +50,7 @@ test("reload restarts the session's process: the old one is gone first, the conv
   assert.deepEqual(h.order(), [['start', false], ['prompt', 'one'], ['exit'], ['start', true], ['prompt', 'two']]);
   assert.deepEqual(h.starts().map(row => row.session), [id, id]);
   assert.deepEqual(h.said(id).map(([role]) => role), ['user', 'assistant', 'account', 'user', 'assistant']);
-  assert.deepEqual(h.notes(id), ['已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 `claude mcp login --no-browser jira`，登录好再加载一次。没连上：db。']);
+  assert.deepEqual(h.notes(id), ['已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。没连上：db。']);
   assert.equal(h.events.filter(event => JSON.stringify(event).includes('已重新加载')).length, 1);
   for (const kept of [JSON.stringify(h.events), readFileSync(join(h.state, 'sessions', id, 'history.jsonl'), 'utf8')]) assert.doesNotMatch(kept, /S-|tool-0/);
 });
@@ -78,7 +78,7 @@ test('a running turn, a question and background work each refuse the reload with
   await h.until('the question', () => h.service.hosts.get(asking)!.status().awaitingInput);
   await refused(asking, 'awaiting-input', '会话在等你答复：答复后再重新加载。');
   const { id } = h.events.find(event => event.type === 'extension_ui_request') as { id: string };
-  await h.service.hosts.get(asking)!.answer(id, { value: '允许一次' });
+  await h.service.hosts.get(asking)!.answer(id, { confirmed: true });
   await asked;
   await h.say(background, 'background');
   await refused(background, 'background-work', '后台任务还在运行，重新加载会结束它们：等它们结束或先停止，再重新加载。');
@@ -129,11 +129,50 @@ test('servers still connecting are asked for each second, thirty times at most; 
   t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const end = Date.now() + 30_000; !h.notes(id).length && Date.now() < end;) {
     t.mock.timers.tick(100);
-    await new Promise(resolve => setImmediate(resolve));
+    await delay(10);
   }
   t.mock.timers.reset();
   assert.equal(asked(), 30);
   assert.deepEqual(h.notes(id), ['已重新加载插件和 MCP：docs 1 个工具。没连上：slow。']);
+});
+
+test('states that come during a turn are written after its end, never inside it', T, async t => {
+  const h = host(t);
+  h.mcp([server('docs', 'pending')], [server('docs', 'connected', 1)]);
+  const id = await h.open();
+  await h.reload(id);
+  await h.until('the first question', () => h.rows().some(row => row.event === 'mcp-status'));
+  const held = h.say(id, 'hold');
+  await h.until('the second question', () => h.rows().filter(row => row.event === 'mcp-status').length === 2);
+  await delay(100);
+  assert.deepEqual([h.service.hosts.get(id)!.status().running, h.notes(id)], [true, []]);
+  h.tell('go');
+  await held;
+  assert.deepEqual(h.said(id).map(([role]) => role), ['user', 'assistant', 'account']);
+  await h.say(id, 'next');
+  assert.equal(h.notes(id).length, 1);
+});
+
+test('a connector of the claude.ai account, whose name no terminal command takes, is signed in inside Claude', T, async t => {
+  const h = host(t);
+  h.mcp([server('jira', 'needs-auth'), server('claude.ai Gmail', 'needs-auth'), server('claude.ai Google Drive', 'needs-auth')]);
+  const id = await h.open();
+  await h.reload(id);
+  await h.note(id);
+  assert.deepEqual(h.notes(id), ['已重新加载插件和 MCP，没有连着的 MCP。要登录：jira，在终端运行 claude mcp login --no-browser jira ；claude.ai Gmail、claude.ai Google Drive，在 Claude 里输入 /mcp 登录，登录好再加载一次。']);
+});
+
+test('the 「/」 list is read again after a reload, so the commands of a new plugin are in it', T, async t => {
+  const h = host(t);
+  const id = await h.open();
+  const read = () => h.service.hosts.get(id)!.commands(() => {});
+  const probes = () => h.starts().filter(row => row.kind === 'probe').length;
+  await read();
+  await read();
+  assert.equal(probes(), 1);
+  await h.reload(id);
+  await read();
+  assert.equal(probes(), 2);
 });
 
 test('on a further account the new process takes the servers added since, and the sign-in is the one of its own directory', T, async t => {
@@ -149,7 +188,7 @@ test('on a further account the new process takes the servers added since, and th
   await h.note(id);
   const mcp = `--mcp-config=${join(h.home, '.claude.json')}`;
   assert.deepEqual(h.starts().map(row => [row.configDir, row.args!.includes(mcp), row.resumed]), [[h.dir(b), false, false], [h.dir(b), true, true]]);
-  assert.deepEqual(h.notes(id), [`已重新加载插件和 MCP，没有连着的 MCP。要登录：team、wiki，在终端运行 \`CLAUDE_CONFIG_DIR='${h.dir(b)}' claude --mcp-config="$HOME/.claude.json"\`，进去后输入 /mcp 登录，登录好再加载一次。`]);
+  assert.deepEqual(h.notes(id), [`已重新加载插件和 MCP，没有连着的 MCP。要登录：team、wiki，在终端运行 CLAUDE_CONFIG_DIR='${h.dir(b)}' claude --mcp-config="$HOME/.claude.json" ，进去后输入 /mcp 登录，登录好再加载一次。`]);
 });
 
 test('a status that cannot be read is said so, a process that ends meanwhile leaves no line, and the session goes on', T, async t => {

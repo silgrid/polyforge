@@ -503,7 +503,7 @@ test('the menu of the last row of a list that scrolls opens in view', async ({ p
 });
 
 const reloadItem = '重新加载插件和 MCP';
-const said = '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 `claude mcp login --no-browser jira`，登录好再加载一次。';
+const said = '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。';
 const thread = (page: Page) => selected(page).getByRole('region', { name: '会话历史' });
 const note = (page: Page) => thread(page).locator('.session-account-note');
 const toasts = (page: Page) => page.locator('.desktop-toast');
@@ -532,6 +532,14 @@ test('the session menu reloads plugins and MCP: a line comes after the last turn
   await expect(toasts(page)).toHaveText('这一轮还在运行：等它结束或先停止，再重新加载。');
   await expect(toasts(page)).toHaveAttribute('role', 'alert');
   await expect(note(page)).toHaveCount(1);
+});
+
+test('a line written before the reload has answered shows as well', async ({ page, request }) => {
+  await start(page, request);
+  await row(page, 'Pi 历史 Pi').click();
+  await expect(thread(page).getByText('Pi 历史回答', { exact: true })).toBeVisible();
+  await menu(page, 'Pi 历史', reloadItem);
+  await expect(note(page)).toHaveText('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。');
 });
 
 test('a message sent while the session reloads waits in the send list and goes once by itself', async ({ page, request }) => {

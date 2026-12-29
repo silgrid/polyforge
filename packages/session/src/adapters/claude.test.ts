@@ -349,7 +349,7 @@ test('the MCP states are asked again while a server connects, and only names, st
   const live = await h.launch();
   const before = live.events.length;
   const servers = await live.runtime.mcp!();
-  const signIn = (name: string) => `claude mcp login --no-browser ${name}`;
+  const signIn = (name: string) => `在终端运行 claude mcp login --no-browser ${name} `;
   assert.deepEqual(servers, [
     { name: 'docs', state: 'connected', tools: 2, signIn: signIn('docs') }, { name: 'jira', state: 'sign-in', tools: 0, signIn: signIn('jira') },
     { name: 'off', state: 'disabled', tools: 0, signIn: signIn('off') }, { name: 'db', state: 'failed', tools: 0, signIn: signIn('db') },
