@@ -186,7 +186,7 @@ function judgeFile(policy: PolicyConfig & { readOnlyRoots?: readonly string[] },
     if (policy.writeRoots && !policy.writeRoots.some(includes)) return { kind: 'block', reason: reasons.outside(raw) };
   }
   if (policy.autonomy !== 'ask') return { kind: 'allow' };
-  return { kind: 'confirm', title: title(tool), message: clip(raw) };
+  return { kind: 'confirm', title: title(tool), message: raw };
 }
 
 function judgeCommand(policy: PolicyConfig, tool: string, input: Record<string, unknown>): Verdict {
@@ -197,7 +197,7 @@ function judgeCommand(policy: PolicyConfig, tool: string, input: Record<string, 
   if (denied.length) return { kind: 'block', reason: reasons.denied(denied[0]!.action, clip(denied[0]!.segment, 200)) };
   const asked = matchWith(parseCommandSegments, command, policy.confirm);
   if (!asked.length && policy.autonomy === 'full') return { kind: 'allow' };
-  const lines = [clip(command, 2000)];
+  const lines = [command];
   if (asked.length) lines.push(`需确认的动作：${asked.map(hit => `${hit.action}（${clip(hit.segment, 200)}）`).join('，')}`);
   return { kind: 'confirm', title: title(tool), message: lines.join('\n') };
 }
@@ -209,7 +209,7 @@ export function judge(policy: PolicyConfig, toolName: string, input: unknown, wh
   if (Object.hasOwn(fileTools, toolName)) return judgeFile(policy, toolName, args, where);
   if (actingTools.includes(toolName) || toolName.startsWith('mcp__')) {
     return policy.autonomy === 'full' ? { kind: 'allow' }
-      : { kind: 'confirm', title: title(toolName), message: clip(JSON.stringify(args)) };
+      : { kind: 'confirm', title: title(toolName), message: JSON.stringify(args) };
   }
   if (toolName === 'codemode' || mcpReadOnlyTools.includes(toolName) ||
       policy.readOnlyTools.includes(toolName) || bundleReadOnlyTools.includes(toolName)) return { kind: 'allow' };

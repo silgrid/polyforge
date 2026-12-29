@@ -8,6 +8,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { allowAll, presets, sameAccess } from '../access/index.ts';
+import { antigravityPolicy } from '../access/antigravity.ts';
 import { acpStateName, createAcpAdapter, type AcpAdapterOptions, type AcpPolicy } from './acp.ts';
 import type { Runtime } from './types.ts';
 import type { RuntimeInput } from './types.ts';
@@ -384,10 +385,8 @@ test('permission requests answer with protocol outcomes and cancellation clears 
   const live = await h.launch();
   await live.runtime.prompt('permission');
   const first = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'first permission dialog');
-  assert.equal(first.method, 'select');
-  assert.match(first.title, /Run fixture command/);
-  assert.deepEqual(first.options, ['Allow once', 'Allow always', 'Reject']);
-  await live.runtime.answer!(first.id, { value: 'Allow once' });
+  assert.deepEqual([first.method, first.title, first.message, first.always], ['confirm', 'ACP 请求使用 Run fixture command', '', '总是允许']);
+  await live.runtime.answer!(first.id, { confirmed: true });
   await waitIdle(live.runtime);
   assert.ok(live.events.some(event => event.type === 'extension_ui_closed' && event.id === first.id));
   assert.equal(live.events.findLast(event => event.type === 'message_end' && event.message?.role === 'assistant')!
@@ -396,7 +395,7 @@ test('permission requests answer with protocol outcomes and cancellation clears 
   const beforeSecond = live.events.length;
   await live.runtime.prompt('permission');
   const second = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'second permission dialog', beforeSecond);
-  await live.runtime.answer!(second.id, { value: 'Reject' });
+  await live.runtime.answer!(second.id, { confirmed: false });
   await waitIdle(live.runtime);
   assert.equal(live.events.findLast(event => event.type === 'message_end' && event.message?.role === 'assistant')!
     .message.content[0].text, 'permission reject_once');
@@ -408,7 +407,7 @@ test('permission requests answer with protocol outcomes and cancellation clears 
   await waitIdle(live.runtime);
   assert.ok(live.events.some(event => event.type === 'extension_ui_closed' && event.id === third.id));
   assert.equal(live.events.findLast(event => event.type === 'agent_settled')?.aborted, true);
-  await assert.rejects(live.runtime.answer!(third.id, { value: 'Allow once' }), /no longer pending/);
+  await assert.rejects(live.runtime.answer!(third.id, { confirmed: true }), /no longer pending/);
   await live.runtime.prompt('hello');
   await waitIdle(live.runtime);
   assert.equal(live.events.at(-1)?.type, 'agent_settled');
@@ -423,6 +422,25 @@ test('permission requests answer with protocol outcomes and cancellation clears 
   assert.equal(countType(live.events, 'extension_ui_request'), 3);
   await live.runtime.close();
   assert.equal(await live.exit, undefined);
+});
+
+test('an approval carries the whole command and always; other options stay a list to choose from', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch({ policy: { command: antigravityPolicy.command } });
+  const command = `node <<'JS'\n${'console.log("a line of the script");\n'.repeat(120)}JS`;
+  await live.runtime.prompt(`permission-run ${command}`);
+  const run = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'command dialog');
+  assert.deepEqual([run.method, run.message, run.always], ['confirm', command, '总是允许']);
+  await live.runtime.answer!(run.id, { confirmed: true, always: true });
+  await waitIdle(live.runtime);
+
+  const from = live.events.length;
+  await live.runtime.prompt('permission-persistent');
+  const list = await waitEvent(live.events, event => event.type === 'extension_ui_request', 'list dialog', from);
+  assert.deepEqual([list.method, list.options], ['select', ['Allow always', 'Reject always']]);
+  await live.runtime.answer!(list.id, { value: 'Reject always' });
+  await waitIdle(live.runtime);
+  assert.deepEqual((await h.entries()).flatMap(entry => entry.kind === 'recv' && entry.message?.result?.outcome?.optionId || []), ['allow_always', 'reject_always']);
 });
 
 test('image prompts check negotiation, keep references and never put bytes in events', opts, async t => {

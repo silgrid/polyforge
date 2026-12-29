@@ -2173,10 +2173,32 @@
   box-sizing: border-box;
   padding: 4px 8px;
   border-radius: var(--r8);
+  max-height: min(30dvh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
   background: var(--sub);
   font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;
+}
+
+.session-dialog[data-method='confirm'] .session-actions {
+  margin-inline-start: 0;
+}
+
+.session-dialog[data-method='confirm'] .session-actions > button:not(.primary) {
+  border-color: var(--line-box);
+}
+
+/* In a low window the card scrolls under its buttons. */
+.session-dialog[data-method='confirm'] :is(.session-dialog-body, .session-dialog-content, .session-dialog-last) {
+  background: inherit;
+}
+
+.session-dialog[data-method='confirm'] .session-dialog-last {
+  position: sticky;
+  bottom: -1px;
+  padding-block-start: 4px;
 }
 
 .session-dialog-content :is(input, textarea) {

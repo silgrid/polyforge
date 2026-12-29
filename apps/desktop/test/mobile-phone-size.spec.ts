@@ -100,7 +100,7 @@ test('会话: the composer\'s row, an approval, and a question\'s choices, one t
   await expectTaps(running, 44);
   const show = async (dialog: object) => expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
   await show({ id: 'pi-confirm', method: 'confirm', title: '允许运行 git push？', message: '测试主机的确认' });
-  const approval = [name(page, '确认'), name(page, '拒绝')];
+  const approval = [name(page, '允许一次'), name(page, '拒绝')];
   for (const target of approval) await expectFinger(target, { ...button, font: '12px' });
   await expectTaps(approval, 44);
   await expectFinger(name(page.locator('.session-meta'), '停止'), { box: 25 });
@@ -114,6 +114,28 @@ test('会话: the composer\'s row, an approval, and a question\'s choices, one t
   await expectFinger(cancel, { ...button, font: '12px' });
   await expectTaps([cancel], 38);
   await fits(page);
+});
+
+test('an approval keeps its buttons on one row that a finger tells apart, a sub-agent\'s and a long command\'s too', async ({ page, request }) => {
+  await openComposerSession(page, request);
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill('继续整理');
+  await name(page, '发送').click();
+  await expect(page.locator('[data-streaming]')).toBeVisible();
+  const card = page.locator('.session-dialog'), command = card.locator('.session-dialog-command'), height = page.viewportSize()!.height;
+  const message = 'rows.append(check("pkg/service/tasks/part.go", limit=40))\n'.repeat(60);
+  for (const agent of [undefined, '审查改动']) {
+    const dialog = { id: agent ?? 'main', method: 'confirm', title: 'claude 请求使用 Bash', message, note: '跑一遍检查', always: '本会话都允许', agent };
+    expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
+    await expect(card.locator('.session-dialog-source')).toHaveCount(agent ? 1 : 0);
+    const buttons = ['拒绝', '允许一次', '本会话都允许'].map(label => name(card, label));
+    for (const target of buttons) await expectFinger(target, { ...button, font: '12px' });
+    expect(new Set(await Promise.all(buttons.map(async target => (await target.boundingBox())!.y))).size).toBe(1);
+    await expectTaps(buttons, 44);
+    expect(await command.evaluate(el => el.getBoundingClientRect().height)).toBeLessThanOrEqual(Math.min(300, height * 0.3) + 0.5);
+    await command.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    for (const target of buttons) await expect(target).toBeInViewport({ ratio: 1 });
+    await fits(page);
+  }
 });
 
 async function openWork(page: Page) {

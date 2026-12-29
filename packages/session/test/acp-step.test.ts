@@ -153,8 +153,8 @@ test('an ACP permission request answers through the session dialog path and sett
   const running = h.service.turn(principal, { id, text: 'permission', sendId: 'perm-1', dispatch: 'wi/demo/fix', source: 'workflow-system' });
   await waitFor(() => seen.some(event => event.type === 'extension_ui_request'), 'permission dialog');
   const dialog = seen.find(event => event.type === 'extension_ui_request')!;
-  assert.deepEqual(dialog.options, ['Allow once', 'Allow always', 'Reject']);
-  await h.service.hosts.get(id)!.answer(dialog.id, { value: 'Allow once' });
+  assert.deepEqual([dialog.method, dialog.always], ['confirm', '总是允许']);
+  await h.service.hosts.get(id)!.answer(dialog.id, { confirmed: true });
   await running;
   assert.equal(h.kind('step.ended').length, 1);
   assert.equal(seen.filter(event => event.type === 'agent_settled').length, 1);

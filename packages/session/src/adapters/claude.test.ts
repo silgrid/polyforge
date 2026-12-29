@@ -18,7 +18,7 @@ import type { Runtime, RuntimeInput } from './types.ts';
 import { allowAll, compileClaudeSession, presets } from '../access/index.ts';
 import type { Access } from '../access/index.ts';
 import { projectNotice } from '../store.ts';
-import { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 type Frame = Record<string, any>;
 const fixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -148,9 +148,9 @@ test('native default launches with bypassPermissions; confirm uses the native de
   assert.equal(live.runtime.access!(), presets.ask);
   await live.runtime.prompt('approve');
   const request = await live.event('extension_ui_request');
-  assert.deepEqual(request.options, ['允许一次', '拒绝']);
+  assert.deepEqual([request.method, request.message], ['confirm', 'fixture.txt']);
   assert.equal(request.agent, undefined);
-  await live.answer(request, { value: '允许一次' });
+  await live.answer(request, { confirmed: true });
   await live.event('agent_settled');
   await live.runtime.prompt('permission-drift');
   await live.event('agent_settled', live.events.findIndex(event => event.type === 'agent_settled') + 1);
@@ -188,6 +188,7 @@ test('every native start, confirm too, appends the host\'s session rules to Clau
     assert.equal(args.lastIndexOf('--append-system-prompt'), at);
     return args[at + 1];
   });
+  for (const { args } of launches) assert.equal(args[args.indexOf('--append-subagent-system-prompt') + 1], SHELL_RULE);
   assert.deepEqual(appended, [SESSION_RULES, SESSION_RULES, sessionRules('workflow')]);
   assert.ok(appended[2].includes(SESSION_RULES) && appended[2].includes(WORKFLOW_RULES));
 });
@@ -199,7 +200,7 @@ test('a sub-agent\'s permission request names the sub-agent as the running list 
   const request = await live.event('extension_ui_request');
   assert.equal(request.agent, '检查代码风格');
   assert.match(String(request.title), /^claude 请求使用 Read/);
-  await live.answer(request, { value: '拒绝' });
+  await live.answer(request, { confirmed: false });
   await live.close();
 });
 
@@ -250,7 +251,7 @@ test('a sub-agent\'s box outlives the main turn and a later one, and its answer 
   await s.runtime.prompt('hello');
   await s.event('agent_settled', from);
   assert.equal(s.closed(box), false);
-  await s.answer(box, { value: '允许一次' });
+  await s.answer(box, { confirmed: true });
   assert.deepEqual(await s.reply('lint'), {
     behavior: 'allow', updatedInput: { command: 'npm test' }, toolUseID: 'lint-tool', decisionClassification: 'user_temporary',
   });
@@ -261,7 +262,7 @@ test('a sub-agent that asks while the main session is idle gets a box and its an
   const s = await askingAgents(t, { names: ['lint'] });
   await s.mainEnds();
   await s.asks('lint');
-  await s.answer(await s.box('lint'), { value: '拒绝' });
+  await s.answer(await s.box('lint'), { confirmed: false });
   const { behavior, message, toolUseID } = await s.reply('lint');
   assert.deepEqual([behavior, message, toolUseID], ['deny', 'The user denied this in Workstation', 'lint-tool']);
 });
@@ -274,7 +275,7 @@ test('two sub-agents\' boxes are answered apart and never expire; the main agent
   const lint = await s.box('lint');
   await s.asks('specs');
   const specs = await s.box('specs');
-  await s.answer(specs, { value: '允许一次' });
+  await s.answer(specs, { confirmed: true });
   assert.equal((await s.reply('specs')).behavior, 'allow');
   assert.deepEqual([await s.replied('lint'), s.closed(lint)], [false, false]);
 
@@ -283,7 +284,7 @@ test('two sub-agents\' boxes are answered apart and never expire; the main agent
   for (const call of timers.mock.calls.filter(call => call.arguments[1] === 30 * 60_000)) call.arguments[0]();
   assert.match((await s.reply('main')).message, /permission timeout/);
   assert.deepEqual([s.closed(own), s.closed(lint)], [true, false]);
-  await s.answer(lint, { value: '允许一次' });
+  await s.answer(lint, { confirmed: true });
   assert.equal((await s.reply('lint')).behavior, 'allow');
 });
 
@@ -304,7 +305,7 @@ test('a sub-agent\'s box can be answered while the main turn is stopping', testO
   await s.asks('lint');
   const box = await s.box('lint');
   const stopping = s.runtime.abort();
-  await s.answer(box, { value: '允许一次' });
+  await s.answer(box, { confirmed: true });
   await stopping;
   assert.equal((await s.reply('lint')).behavior, 'allow');
 });
@@ -548,12 +549,12 @@ test('parallel steer receipts and permission responses stay scoped to their own 
   const gate = await s.event('extension_ui_request', s.events.indexOf(oldDialog) + 1);
   assert.equal(firstAccepted, false);
   assert.equal(s.events.filter(event => event.type === 'message_end').length, 1);
-  await s.answer(gate, { value: '允许一次' });
+  await s.answer(gate, { confirmed: true });
   await first;
   const nextDialog = await s.event('extension_ui_request', s.events.indexOf(gate) + 1);
   assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
-  await assert.rejects(s.answer(oldDialog, { value: '允许一次' }), /no longer pending/);
-  await s.answer(nextDialog, { value: '允许一次' });
+  await assert.rejects(s.answer(oldDialog, { confirmed: true }), /no longer pending/);
+  await s.answer(nextDialog, { confirmed: true });
   await s.event('agent_settled');
   const summary = [{ type: 'text', text: 'same text' }, { type: 'image' }];
   assert.deepEqual(s.events.filter(event => event.type === 'message_end').map(event => event.message.content), [
@@ -590,7 +591,7 @@ test('interrupt does not settle a queued steer on a control or permission receip
   const dialog = await s.event('extension_ui_request');
   await s.runtime.deliver!('queued when stopped', 'steer');
   await s.runtime.abort();
-  await assert.rejects(s.answer(dialog, { value: '允许一次' }), /no longer pending/);
+  await assert.rejects(s.answer(dialog, { confirmed: true }), /no longer pending/);
   assert.match((await s.exit)?.message ?? '', /started a queued steer after interrupt/);
   assert.equal(s.events.some(event => event.type === 'agent_settled'), false);
   assert.equal(s.events.filter(event => event.type === 'message_end').length, 1);
@@ -1128,7 +1129,7 @@ test('a steer before Claude has taken the prompt in is a typed refusal that writ
   await assert.rejects(s.runtime.deliver!('顺便看下日志', 'steer'),
     (error: unknown) => error instanceof DeliveryRefused && error.reason === 'claude-steer-not-ready');
   assert.equal(await sent(), written);
-  await s.answer(dialog, { value: '允许一次' });
+  await s.answer(dialog, { confirmed: true });
   await s.event('agent_settled');
   await s.close();
 });
@@ -1260,29 +1261,26 @@ test('host approval writes a scoped native decision only after an explicit answe
   await s.runtime.prompt('approve');
   let dialog = await s.event('extension_ui_request');
   assert.equal(agentEvent(dialog, h.id)?.type, 'dialog');
-  assert.deepEqual(dialog.options, ['允许一次', '本会话内总是允许', '拒绝']);
-  assert.match(dialog.title, /Read\nfixture\.txt/);
+  assert.deepEqual([dialog.title, dialog.message, dialog.always], ['claude 请求使用 Read', 'fixture.txt', '本会话都允许']);
   await assert.rejects(s.runtime.prompt('not accepted while busy'), /processing/);
-  await assert.rejects(s.answer(dialog, { value: 'not an option' }), /Invalid/);
-  await assert.rejects(s.answer(dialog, { behavior: 'allow' }), /Invalid/);
   assert.equal(turns(await h.records()).length, 1);
-  await s.answer(dialog, { value: '本会话内总是允许', updatedInput: { file_path: 'not-the-request' } });
-  await assert.rejects(s.answer(dialog, { value: '允许一次' }), /no longer pending/);
+  await s.answer(dialog, { confirmed: true, always: true, updatedInput: { file_path: 'not-the-request' } });
+  await assert.rejects(s.answer(dialog, { confirmed: true }), /no longer pending/);
   await s.event('agent_settled');
   assert.equal((await s.event('extension_ui_closed')).id, dialog.id);
 
   let from = s.events.length;
   await s.runtime.prompt('suppress');
   dialog = await s.event('extension_ui_request', from);
-  assert.deepEqual(dialog.options, ['允许一次', '拒绝']);
-  await s.answer(dialog, { value: '允许一次' });
+  assert.equal(dialog.always, undefined);
+  await s.answer(dialog, { confirmed: true });
   await s.event('agent_settled', from);
 
   from = s.events.length;
   await s.runtime.prompt('unsafe-suggestion');
   dialog = await s.event('extension_ui_request', from);
-  assert.deepEqual(dialog.options, ['允许一次', '拒绝']);
-  await s.answer(dialog, { cancelled: true, value: '允许一次' });
+  assert.equal(dialog.always, undefined);
+  await s.answer(dialog, { confirmed: false });
   await s.event('agent_settled', from);
   const replies = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response);
   assert.deepEqual(replies, [
@@ -1298,6 +1296,46 @@ test('host approval writes a scoped native decision only after an explicit answe
       behavior: 'deny', message: 'The user denied this in Workstation', toolUseID: 'tool-3', decisionClassification: 'user_reject',
     } },
   ]);
+});
+
+test('an approval carries the whole command, its description and its reason, without the start of the command twice', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  const command = `cat > check.py <<'PY'\n${'print("a  line of the script")\n'.repeat(120)}PY\npython3 check.py`;
+  assert.ok(command.length > 3000);
+  const unsure = "Claude Code can't be sure it read this command the way the shell will, so it can't rule out a dangerous removal. Read the command.";
+  const other = 'Dangerous rm operation on critical path: /';
+  const cards = [
+    [{ description: `cat > check.py <<'PY' print("a line of the script") print("a…`, decision_reason: unsure },
+      'Claude Code 看不准这条命令，不能排除它会删东西。请看清命令再决定，看不懂就拒绝。'],
+    [{ description: '跑单元测试', decision_reason: other }, `跑单元测试\n${other}`],
+    [{ description: command.replace(/\s+/g, ' ') }, undefined],
+  ] as const;
+  for (const [extra, note] of cards) {
+    const from = s.events.length;
+    await s.runtime.prompt(`tool ${JSON.stringify({ tool_name: 'Bash', input: { command }, ...extra })}`);
+    const { method, title, message, ...card } = await s.event('extension_ui_request', from);
+    assert.deepEqual([method, title, message, card.note, card.always], ['confirm', 'claude 请求使用 Bash', command, note, undefined]);
+    await s.answer({ id: card.id }, { confirmed: false });
+    await s.event('agent_settled', from);
+  }
+});
+
+test('confirm offers the whole session only for rules, not when a suggestion adds a directory', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch(presets.ask);
+  const rules = { type: 'addRules', behavior: 'allow', rules: [{ toolName: 'Bash', ruleContent: 'npm run *' }], destination: 'localSettings' };
+  const directories = { type: 'addDirectories', directories: ['/extra'], destination: 'session' };
+  for (const [permission_suggestions, always] of [[[rules], '本会话都允许'], [[rules, directories], undefined], [[directories], undefined]] as const) {
+    const from = s.events.length;
+    await s.runtime.prompt(`tool ${JSON.stringify({ tool_name: 'Bash', input: { command: 'npm run check' }, permission_suggestions })}`);
+    const card = await s.event('extension_ui_request', from);
+    assert.equal(card.always, always);
+    await s.answer(card, { confirmed: true, ...(always && { always: true }) });
+    await s.event('agent_settled', from);
+  }
+  const [first] = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response.response);
+  assert.deepEqual(first.updatedPermissions, [{ ...rules, destination: 'session' }]);
 });
 
 test('AskUserQuestion asks all its questions in one request and hands back one answer for each', testOptions, async t => {
@@ -1341,12 +1379,12 @@ test('withdrawal and interrupt close requests without sending a permission decis
   const withdrawn = await s.event('extension_ui_request');
   await s.event('agent_settled');
   assert.equal((await s.event('extension_ui_closed')).id, withdrawn.id);
-  await assert.rejects(s.answer(withdrawn, { value: '允许一次' }), /no longer pending/);
+  await assert.rejects(s.answer(withdrawn, { confirmed: true }), /no longer pending/);
   const from = s.events.length;
   await s.runtime.prompt('approve');
   const interrupted = await s.event('extension_ui_request', from);
   await s.runtime.abort();
-  await assert.rejects(s.answer(interrupted, { value: '允许一次' }), /no longer pending/);
+  await assert.rejects(s.answer(interrupted, { confirmed: true }), /no longer pending/);
   assert.equal((await s.event('agent_settled', from)).aborted, true);
   assert.equal((await s.event('extension_ui_closed', from)).id, interrupted.id);
   assert.equal(s.events.some(event => event.type === 'prompt_error'), false);
@@ -1360,7 +1398,7 @@ test('an expired host approval denies even before its timeout callback runs', te
   const dialog = await s.event('extension_ui_request');
   const clock = t.mock.method(Date, 'now', () => dialog.expiresAt);
   try {
-    await assert.rejects(s.answer(dialog, { value: '允许一次' }), /expired/);
+    await assert.rejects(s.answer(dialog, { confirmed: true }), /expired/);
   } finally {
     clock.mock.restore();
   }

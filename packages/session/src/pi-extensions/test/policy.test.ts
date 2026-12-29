@@ -124,6 +124,16 @@ test('deny blocks a command with the fixed reason; confirm asks first and names 
   }
 });
 
+test('an approval carries the whole command, path or arguments', T, () => {
+  const ask = policyOf({ autonomy: 'ask', confirm: ['push'] });
+  const command = `git push\n${'echo a line of the script\n'.repeat(130)}`, path = `src/${'deep/'.repeat(100)}a.ts`, q = 'x'.repeat(3000);
+  assert.deepEqual(judge(ask, 'bash', { command: command.slice(9) }, where), { kind: 'confirm', title: 'pi 请求使用 bash', message: command.slice(9) });
+  assert.ok((judge(ask, 'bash', { command }, where) as { message: string }).message.startsWith(`${command}\n需确认的动作：push`));
+  assert.deepEqual(judge(ask, 'write', { path, content: '' }, where), { kind: 'confirm', title: 'pi 请求使用 write', message: path });
+  const lookup = 'mcp__docs__lookup';
+  assert.deepEqual(judge(ask, lookup, { q }, where), { kind: 'confirm', title: `pi 请求使用 ${lookup}`, message: JSON.stringify({ q }) });
+});
+
 test('autonomy: edits asks before a command and an acting tool, ask before an edit too; full asks for neither', T, () => {
   const edits = policyOf({ autonomy: 'edits' });
   const ask = policyOf({ autonomy: 'ask' });

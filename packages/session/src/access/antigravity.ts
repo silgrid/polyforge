@@ -122,4 +122,5 @@ export const antigravityPolicy: AcpPolicy = {
   }),
   launch: () => ({ env: { ...agyManagedEnv } }),
   permission: agyPermission,
+  command: toolCall => toolCommand(toolArgs(toolCall)),
 };

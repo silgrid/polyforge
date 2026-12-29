@@ -1,3 +1,9 @@
+export const SHELL_RULE = [
+  'Write a shell command in plain syntax that bash and zsh read the same way (no ${(f)x}), and a look-up as a few short commands',
+  "rather than one long chain. Delete in a call of its own and wait for the user's answer; when a delete needs approval or is",
+  'refused, do not reword it or delete some other way.',
+].join('\n');
+
 /** The paths must stay the ones the page and the station open: file-link.ts (rule 1), preview-link.ts and preview.ts (rule 2), www.ts (rule 3). */
 export const SESSION_RULES = [
   'Session rules from the Polyforge host:',
@@ -20,6 +26,7 @@ export const SESSION_RULES = [
   '5. When you need a decision or an authorization only the user can give, ask with your question tool (AskUserQuestion in',
   '   Claude Code, ask_question in Pi) and go on with the answer in this session; do not write a hand-off and stop. A ticket',
   '   butler asks the way its handbook says.',
+  `6. ${SHELL_RULE.replaceAll('\n', '\n   ')}`,
 ].join('\n');
 
 

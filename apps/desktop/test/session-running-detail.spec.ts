@@ -434,7 +434,7 @@ for (const [width, height] of [[1280, 800], [390, 800]] as const) test(`the list
   await expect(taskDrawer(page)).toBeVisible();
   await expect(list).toBeVisible();
   await page.keyboard.press('Escape');
-  await question.getByRole('button', { name: '确认', exact: true }).click();
+  await question.getByRole('button', { name: '允许一次', exact: true }).click();
   await expect(question).toHaveCount(0);
   await runningList(page);
   await expect.poll(async () => {

@@ -53,7 +53,8 @@ export function DialogCard({ request: { dialog, attempted }, onAnswer }: {
         {dialog.agent && <p className="session-dialog-source">子 Agent「{dialog.agent}」</p>}
         {dialog.method === 'questions' ? <SessionQuestions id={dialog.id} titleId={titleId} questions={dialog.questions} onAnswer={submit} /> : <>
           <p className="session-dialog-title" id={titleId}>{dialog.title}</p>
-          {dialog.method === 'confirm' && <p className="session-dialog-command">{dialog.message}</p>}
+          {dialog.method === 'confirm' && dialog.note && <p>{dialog.note}</p>}
+          {dialog.method === 'confirm' && dialog.message && <p className="session-dialog-command" tabIndex={0}>{dialog.message}</p>}
           {choices.slice(0, -1)}
           {dialog.method === 'input' && <input aria-label={dialog.title} placeholder={dialog.placeholder} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
           {dialog.method === 'editor' && <textarea aria-label={dialog.title} maxLength={100_000} value={text} onChange={event => setText(event.target.value)} />}
@@ -62,7 +63,8 @@ export function DialogCard({ request: { dialog, attempted }, onAnswer }: {
             <div className="session-actions">
               {dialog.method === 'confirm' ? <>
                 <button type="button" data-tap onClick={() => void submit({ confirmed: false })}>拒绝</button>
-                <button type="button" className="primary" data-tap aria-label="确认" onClick={() => void submit({ confirmed: true })}>允许本次</button>
+                <button type="button" className="primary" data-tap onClick={() => void submit({ confirmed: true })}>允许一次</button>
+                {dialog.always && <button type="button" data-tap onClick={() => void submit({ confirmed: true, always: true })}>{dialog.always}</button>}
               </> : <>
                 <button type="button" data-tap onClick={() => void submit({ cancelled: true })}>取消答复</button>
                 {dialog.method !== 'select' && <button type="button" className="primary" data-tap onClick={() => void submit({ value: text })}>提交答复</button>}
