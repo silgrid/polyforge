@@ -135,6 +135,7 @@ const clientVersion = (packageRelease ?? app.getVersion()).replace(/^v/, '');
 const webRequest: typeof fetch = (url, init) => net.fetch(String(url), init);
 const channelFetch = webFetch(webRequest);
 const devClient = packageRelease !== undefined && isDevVersion(packageRelease);
+if (process.platform === 'win32') app.setAppUserModelId(devClient ? 'dev.polyforge.client.dev' : 'dev.polyforge.client');
 let updateChannel = readChannelChoice(userData);
 const currentChannelName = () => selectedChannel(devClient, updateChannel);
 const currentChannel = () => channelOf(currentChannelName());
@@ -1242,7 +1243,7 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
 });
 registerLinuxSandbox(ipcMain);
 void app.whenReady().then(() => {
-  if (supportsLocal && !app.requestSingleInstanceLock()) { app.quit(); return; }
+  if ((supportsLocal || process.platform === 'win32') && !app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', () => openWindow());
   if (appUpdate.available) {
     appNews = watchAppUpdate(() => appUpdate.peek(), version => {

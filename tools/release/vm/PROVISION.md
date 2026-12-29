@@ -34,7 +34,7 @@ Three public channels, `release`, `rc` and `dev`, plus the kit's rehearsal chann
 signs every channel's envelopes; the envelope's `channel` field names the directory. pf-channel's `CHANNELS` lists the
 four; `test` has no `latest` aliases. Series: `bundle/{linux-amd64,linux-arm64,darwin-arm64}` (native host tars in
 their version directory, on `release`, `rc` and `dev`), `aihub/{amd64,arm64}`, `mac`, `linux-client/linux-amd64`,
-`android`; each keeps its newest five versions plus the live and the previous live one. The home page covers only
+`windows-client/windows-amd64`, `android`; each keeps its newest five versions plus the live and the previous live one. The home page covers only
 `release` and `rc`; dev builds publish through `dev-release.sh dev-publish` and install from `install-mac-dev.sh`.
 Readers of non-dev clients take the newest of the channel they follow and the more stable ones (release is more stable
 than rc); dev clients read only `dev`; a series a channel does not have (404) is skipped.
@@ -155,7 +155,7 @@ reverts), 75 locked. Every writing verb holds the flock.
   kind/version, a pointer is byte-identical to its `manifest-<v>.json`, every file a manifest references is in this run
   or already published with that sha256/size, a pointer only moves to a strictly newer version. An immutable name that
   exists (or ever existed, per the ledger) with other bytes refuses the whole run; the same bytes are skipped (resume).
-  Then, in rename order (aihub → bundle → linux-client → mac → android → index → site): immutables are
+  Then, in rename order (aihub → bundle → linux-client → windows-client → mac → android → index → site): immutables are
   hard-linked into place (`link(2)` never replaces a name) and made 0444; pointers and site files are written to a temp
   name and renamed over (old and new content kept in `pointers/`). One ledger row per change, fsynced.
   dev.31 (b8): PROMOTE.json may also name `remove`, site paths a page build no longer writes; each is deleted last,
@@ -174,7 +174,7 @@ The native host series are `bundle/linux-amd64`, `bundle/linux-arm64`, and `bund
 
 ### Stable "latest" URLs (owner 2026-12-03, lane LATEST)
 
-`https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|linux-client/linux-amd64>/latest` answers **302**
+`https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|linux-client/linux-amd64|windows-client/windows-amd64>/latest` answers **302**
 (`Cache-Control: no-cache`, absolute `Location`) to the versioned, immutable file the channel's signed live pointer
 (`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Host Bundles and
 the shared AIHub have no alias: the client and the Mac app read their signed pointers. For people and browsers only:

@@ -13,7 +13,7 @@ if dry; then
   run pub_rsync "$CW/upload" "$run_name"
   run pub_ssh promote "$run_name" --dry-run
   run pub_ssh promote "$run_name" --confirm "$VERSION"
-  note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/linux-client 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
+  note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/linux-client/windows-client 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
   run pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION"
   [[ $ch == test ]] || note "含 AIHub 系列时，promote 成功后在 $REPO 本地创建 annotated tag v$VERSION（推送见 .polyforge/release-dev.md）"
   exit 0

@@ -21,10 +21,11 @@ export const SITE_CHANNELS = ['release', 'rc'];
 export const SITE_PRIMARY_ORDER = ['rc', 'release'];
 const NATIVE_PLATFORMS = { 'bundle/linux-amd64': 'linux/amd64', 'bundle/linux-arm64': 'linux/arm64', 'bundle/darwin-arm64': 'darwin/arm64' };
 export const SERIES = { 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', mac: 'mac-app', android: 'android-apk',
-  'linux-client/linux-amd64': 'linux-client',
+  'linux-client/linux-amd64': 'linux-client', 'windows-client/windows-amd64': 'windows-client',
   ...Object.fromEntries(Object.keys(NATIVE_PLATFORMS).map(series => [series, 'native-host'])) };
-const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', aihub: 'aihub/', 'linux-client': 'linux-client/linux-' };
-const ARCH_KINDS = new Set(['aihub', 'linux-client']);
+const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', aihub: 'aihub/',
+  'linux-client': 'linux-client/linux-', 'windows-client': 'windows-client/windows-' };
+const ARCH_KINDS = new Set(['aihub', 'linux-client', 'windows-client']);
 const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'contentDigest', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
 const imageDigest = /^sha256:[0-9a-f]{64}$/;
 const contentDigestPattern = /^[0-9a-f]{64}$/;
@@ -277,7 +278,7 @@ async function build(args) {
       if (item.kind === 'aihub' && name !== `polyforge-aihub-${version}-${item.arch}.tar.zst`) fail(`aihub: file name ${name} (want polyforge-aihub-${version}-${item.arch}.tar.zst)`);
       if (item.kind !== 'aihub' && item.deploy !== undefined) fail(`${item.kind}: only an aihub item carries a deploy package`);
       const entry = addFile(`${c}/${series}/${name}`, item.file);
-      const platform = perArch ? { platform: `linux/${item.arch}` } : {};
+      const platform = perArch ? { platform: `${item.kind === 'windows-client' ? 'windows' : 'linux'}/${item.arch}` } : {};
       let deploy = {};
       if (item.kind === 'aihub') {
         const extra = item.payload ?? {};
@@ -398,7 +399,8 @@ async function build(args) {
 }
 
 // A test-channel run builds a page of the test channel only: its throwaway key verifies nothing else.
-const SITE_SERIES = { mac: 'mac', android: 'android', 'linux-client/linux-amd64': 'linux-client' };
+const SITE_SERIES = { mac: 'mac', android: 'android', 'linux-client/linux-amd64': 'linux-client',
+  'windows-client/windows-amd64': 'windows-client' };
 export function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
   const channels = channel === 'test' ? ['test'] : SITE_CHANNELS;
   const argv = [builder, '--public-key', pem, '--out', join(temp, 'site')];

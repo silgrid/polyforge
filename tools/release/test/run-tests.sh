@@ -154,12 +154,17 @@ mkdir -p "$T/db-bin"
 cat > "$T/db-bin/npm" <<'SH'
 #!/bin/sh
 echo "$PWD $*" >> "$LOGFILE"
-if [ "$1" = ci ]; then mkdir -p node_modules/electron; printf 'console.log("electron-install")\n' > node_modules/electron/install.js; exit 0; fi
+if [ "$1" = ci ]; then mkdir -p node_modules/electron node_modules/app-builder-lib/out/toolsets
+  echo "exports.getPath7za = async () => '$(dirname "$ASAR_HELPER")/fake-7za.sh'" > node_modules/app-builder-lib/out/toolsets/7zip.js; printf 'console.log("electron-install")\n' > node_modules/electron/install.js; exit 0; fi
 if [ "$1" = run ] && [ "$2" = package:linux ]; then
   mkdir -p release .asar/0.3.0-dev/resources
   if [ -n "${BAD_NATIVE:-}" ]; then node "$ASAR_HELPER" .asar/app.asar out/main/chunks/x.node; else node "$ASAR_HELPER" .asar/app.asar out/main/index.js; fi
   cp .asar/app.asar .asar/0.3.0-dev/resources/app.asar
   tar -czf release/polyforge-client_0.3.0_amd64.tar.gz -C .asar 0.3.0-dev; rm -rf .asar; exit 0
+fi
+if [ "$1" = run ] && [ "$2" = package:windows ]; then
+  mkdir -p release .app/resources && node "$ASAR_HELPER" .app/resources/app.asar "out/main/${BAD_NATIVE:-index.js}"
+  "$(dirname "$ASAR_HELPER")/windows-fixture.sh" release/polyforge-client_0.3.0_windows_amd64.exe .app; exit 0
 fi
 exit 1
 SH
@@ -178,6 +183,15 @@ ok 'dev-build.sh client：成品含 .node 时在交付前失败，不写产物' 
   ! env HOME="$1" PATH="$2:$PATH" LOGFILE="$3" ASAR_HELPER="$4" BAD_NATIVE=1 bash "$5/tools/dev-build.sh" client --os linux --app-release 0.3.0-dev.20261217.10 > "$3.bad" 2>&1 &&
   [[ ! -e "$1/.polyforge/dev-builds/client/Polyforge-0.3.0-dev.20261217.10-linux-amd64.tar.gz" ]] &&
   grep -qF "out/main/chunks/x.node" "$3.bad"' _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB"
+ok 'dev-build.sh client --os windows：7-Zip 只装在临时树里也算得出摘要，交付安装程序和两个侧车；含 .node 时不交付' bash -c '
+  v=0.3.0-dev.20261217.11 dl=$1/.polyforge/dev-builds/client f=Polyforge-0.3.0-dev.20261217.11-windows-amd64.exe
+  build() { env -u ELECTRON_BUILDER_7ZIP_PATH "$@" HOME="$H" PATH="$B:$PATH" LOGFILE="$LOG" ASAR_HELPER="$A" bash "$R/tools/dev-build.sh" client --os windows --app-release "$v" 2>&1; }
+  H=$1 B=$2 LOG=$3 A=$4 R=$5
+  out=$(build BAD_NATIVE=x.node); [[ $? != 0 && $out == *"out/main/x.node"* && ! -e $dl/$f ]] || { echo "$out"; exit 1; }
+  out=$(build) || { echo "$out"; exit 1; }
+  [[ $out == *"OK windows "*"0 .node"*"$dl/$f"* ]] && (cd "$dl" && sha256sum --quiet -c "$f.sha256") &&
+  [[ $(cat "$dl/$f.content-digest") == "$(ELECTRON_BUILDER_7ZIP_PATH=$(dirname "$4")/fake-7za.sh node "$5/tools/release/lib/content-digest.mjs" windows-client "$dl/$f")  $f" ]]' \
+  _ "$SHGT" "$T/db-bin" "$T/db-npm.log" "$HERE/channel/asar-fixture.mjs" "$DB"
 dev_build_host_case() {
   local T0=$1 LIBDIR=$2 DB2=$1/devbuild-host HGH=$1/dbh-home HOST=$1/dbh-home/.polyforge/dev-builds/host
   local RT=$1/dbh-runtime TS=$1/dbh-ts f out
@@ -350,16 +364,16 @@ read -r -a HP <<< "$(plan_for host)"
 read -r -a CP <<< "$(plan_for client)"
 idx() { local i=0 s; for s in "${@:2}"; do [[ $s == "$1" ]] && { echo "$i"; return 0; }; i=$((i + 1)); done; echo -1; }
 eq 'host 计划' 'preflight baseline freeze deps verify pf aihub package bundle-check host-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for host
-eq 'client 计划' 'preflight baseline freeze deps verify mac linux-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for client
-eq 'full 计划' 'preflight baseline freeze deps verify pf aihub package bundle-check host-smoke mac linux-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
+eq 'client 计划' 'preflight baseline freeze deps verify mac linux-client windows-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for client
+eq 'full 计划' 'preflight baseline freeze deps verify pf aihub package bundle-check host-smoke mac linux-client windows-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
 ok 'full = host ∪ client（每一步都在 full 里）' bash -c 'for s in $1; do [[ " $2 " == *" $s "* ]] || { echo "full 缺 $s"; exit 1; }; done' _ "${HP[*]} ${CP[*]}" "${FP[*]}"
-for s in mac linux-client android-smoke; do ok "host 没有 $s（主机发布不发客户端）" test "$(idx "$s" "${HP[@]}")" -lt 0; done
+for s in mac linux-client windows-client android-smoke; do ok "host 没有 $s（主机发布不发客户端）" test "$(idx "$s" "${HP[@]}")" -lt 0; done
 for s in pf aihub package bundle-check host-smoke; do ok "client 没有 $s（客户端发布不发主机）" test "$(idx "$s" "${CP[@]}")" -lt 0; done
 for plan in HP CP FP; do
   declare -n p=$plan
   ok "$plan：先冻结后验证" test "$(idx freeze "${p[@]}")" -lt "$(idx verify "${p[@]}")"
   ok "$plan：stage → gates → rehearse → publish-vm → prune-vm" bash -c '[[ $1 == *" stage gates rehearse publish-vm prune-vm "* ]]' _ " ${p[*]} "
-  for s in verify bundle-check host-smoke mac linux-client android-smoke knob-audit stage gates rehearse; do
+  for s in verify bundle-check host-smoke mac linux-client windows-client android-smoke knob-audit stage gates rehearse; do
     [[ $(idx "$s" "${p[@]}") -ge 0 ]] || continue
     ok "$plan：$s 在任何发布之前" test "$(idx "$s" "${p[@]}")" -lt "$(idx publish-vm "${p[@]}")"
   done
@@ -370,9 +384,9 @@ done
 ok 'host、full：pf → aihub → package → bundle-check → host-smoke（共享 AIHub 先于主机 Bundle）' bash -c '. "$1"
   for m in host full; do [[ " $(plan_for $m) " == *" pf aihub package bundle-check host-smoke "* ]] || exit 1; done' _ "$LIB/common.sh"
 eq 'stage_kinds host' 'native-host aihub' stage_kinds host
-eq 'stage_kinds client' 'mac linux-client android' stage_kinds client
-eq 'stage_kinds full' 'native-host aihub mac linux-client android' stage_kinds full
-eq 'stage_kinds dev-publish' 'native-host aihub mac linux-client android' stage_kinds dev-publish
+eq 'stage_kinds client' 'mac linux-client windows-client android' stage_kinds client
+eq 'stage_kinds full' 'native-host aihub mac linux-client windows-client android' stage_kinds full
+eq 'stage_kinds dev-publish' 'native-host aihub mac linux-client windows-client android' stage_kinds dev-publish
 no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
@@ -407,6 +421,8 @@ eq 'latest_alias：mac 指针 → 302 到其文件' "$DL_ORIGIN/channels/rc/mac/
   latest_alias dl/channels/rc/mac/manifest.json Polyforge-0.3.0-rc.5-arm64.zip
 eq 'latest_alias：Linux 客户端' "$DL_ORIGIN/channels/release/linux-client/linux-amd64/latest $DL_ORIGIN/channels/release/linux-client/linux-amd64/f.tar.gz" \
   latest_alias dl/channels/release/linux-client/linux-amd64/manifest.json f.tar.gz
+eq 'latest_alias：Windows 客户端' "$DL_ORIGIN/channels/dev/windows-client/windows-amd64/latest $DL_ORIGIN/channels/dev/windows-client/windows-amd64/f.exe" \
+  latest_alias dl/channels/dev/windows-client/windows-amd64/manifest.json f.exe
 eq 'latest_alias：主机 Bundle 没有别名' '' latest_alias dl/channels/rc/bundle/linux-amd64/manifest.json x
 eq 'latest_alias：index.json 没有别名' '' latest_alias dl/channels/rc/index.json x
 eq 'latest_alias：test 频道没有别名路由' '' latest_alias dl/channels/test/mac/manifest.json x
@@ -430,7 +446,7 @@ no 'dev_input_sidecar：格式不对拒绝' dev_input_sidecar "$DS/in" Polyforge
 for f in $(dev_input_files 0.3.0-dev.20261217.7); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/in/$f.content-digest"; done
 eq 'dev_input_files：含 android APK' polyforge-android-0.3.0-dev.20261217.7-arm64.apk \
   bash -c '. "$1"; dev_input_files 0.3.0-dev.20261217.7 | tail -n 1' _ "$LIB/common.sh"
-for s in mac linux-client/linux-amd64 android bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live" "$s" "$(printf 'a%.0s' {1..64})"; done
+for s in mac linux-client/linux-amd64 windows-client/windows-amd64 android bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live" "$s" "$(printf 'a%.0s' {1..64})"; done
 eq 'dev_selected_series：内容全同 → 空（不发布）' '' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 live_dev "$DS/live" mac "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：Mac 变化 → mac' 'mac' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
@@ -443,11 +459,14 @@ live_dev "$DS/live" android "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：Linux 变化 → linux-client' 'linux-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 live_dev "$DS/live" linux-client/linux-amd64 "$(printf 'a%.0s' {1..64})"
+rm "$DS/live/dl/channels/dev/windows-client/windows-amd64/manifest.json"
+eq 'dev_selected_series：首轮线上无 Windows manifest → windows-client' 'windows-client' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
+live_dev "$DS/live" windows-client/windows-amd64 "$(printf 'a%.0s' {1..64})"
 live_dev "$DS/live" bundle/linux-arm64 "$(printf 'b%.0s' {1..64})"
 eq 'dev_selected_series：主机任一平台不同 → 主机整组 native-host' 'native-host' dev_selected_series "$DS/in" 0.3.0-dev.20261217.7 "$DS/live"
 ADV=0.3.0-dev.20261217.7
 mkdir -p "$DS/ai" "$DS/ver"
-for s in mac linux-client/linux-amd64 android aihub/arm64 aihub/amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live-ai" "$s" "$(printf 'a%.0s' {1..64})"; done
+for s in mac linux-client/linux-amd64 windows-client/windows-amd64 android aihub/arm64 aihub/amd64 bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64; do live_dev "$DS/live-ai" "$s" "$(printf 'a%.0s' {1..64})"; done
 for f in $(dev_input_files "$ADV"); do printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/ai/$f.content-digest"; done
 eq 'dev_selected_series：没有 AIHub 文件 → aihub 不算变化' '' dev_selected_series "$DS/ai" "$ADV" "$DS/live-ai"
 for f in $(dev_aihub_files "$ADV"); do : > "$DS/ai/$f"; printf '%s  %s\n' "$(printf 'a%.0s' {1..64})" "$f" > "$DS/ai/$f.content-digest"; : > "$DS/ver/$f"; done
@@ -464,7 +483,7 @@ ok 'publishes_aihub：识别 plan 里的 AIHub 指针（两架构任一）' bash
 latest_series() {
   local ch s
   for ch in release rc dev test; do
-    for s in mac android linux-client/linux-amd64 bundle/linux-amd64 aihub/arm64; do
+    for s in mac android linux-client/linux-amd64 windows-client/windows-amd64 bundle/linux-amd64 aihub/arm64; do
       [[ -z $(latest_alias "dl/channels/$ch/$s/manifest.json" a.bin) ]] || echo "$ch/$s"
     done
   done | LC_ALL=C sort
@@ -656,8 +675,8 @@ for m in host client full; do
     VERSION=0.3.0-rc.27 TAG=rc27 PFX=x SECURITY=false bash "$LIB/steps/stage.sh" 2>&1)
   case $m in
     host) ok 'stage（dry-run，host）：三个原生主机条目与共享 AIHub，不发客户端' bash -c '[[ $1 == *"native-host ×3（linux-amd64 linux-arm64 darwin-arm64）"*"aihub ×2（存档＋部署包）"* && $1 != *"mac-app"* && $1 == *"不发客户端"* ]]' _ "$SD" ;;
-    client) ok 'stage（dry-run，client）：mac-app、Linux 客户端与 APK，没有主机条目' bash -c '[[ $1 == *"mac-app、linux-client"* && $1 != *"native-host"* && $1 != *"aihub ×2"* && $1 == *"android.json"* ]]' _ "$SD" ;;
-    full) ok 'stage（dry-run，full）：全部' bash -c '[[ $1 == *"native-host ×3"*"aihub ×2（存档＋部署包）"*"mac-app、linux-client"* && $1 == *"android.json"* ]]' _ "$SD" ;;
+    client) ok 'stage（dry-run，client）：mac-app、Linux 与 Windows 客户端、APK，没有主机条目' bash -c '[[ $1 == *"mac-app、linux-client、windows-client"* && $1 != *"native-host"* && $1 != *"aihub ×2"* && $1 == *"android.json"* ]]' _ "$SD" ;;
+    full) ok 'stage（dry-run，full）：全部' bash -c '[[ $1 == *"native-host ×3"*"aihub ×2（存档＋部署包）"*"mac-app、linux-client、windows-client"* && $1 == *"android.json"* ]]' _ "$SD" ;;
   esac
 done
 for s in "${FP[@]}"; do
@@ -689,6 +708,9 @@ ok 'mac（dry-run）：PF_APP_RELEASE 是本版本，只打应用本身（不带
 LX=$(DRY=1 MODE=client VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l DIST_CHANNEL=rc bash "$LIB/steps/linux-client.sh" 2>&1)
 ok 'linux-client（dry-run）：package:linux，交付为 Polyforge-<版本>-linux-amd64.tar.gz' bash -c '
   [[ $1 == *"npm run package:linux"* && $1 == *"/w/delivery/Polyforge-0.3.0-rc.26-linux-amd64.tar.gz"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$LX"
+WX=$(DRY=1 MODE=client VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l DIST_CHANNEL=rc bash "$LIB/steps/windows-client.sh" 2>&1)
+ok 'windows-client（dry-run）：package:windows 带本版本号，查 .node，交付为 Polyforge-<版本>-windows-amd64.exe' bash -c '
+  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.26 npm run package:windows"*"没有 .node"*"/w/delivery/Polyforge-0.3.0-rc.26-windows-amd64.exe"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$WX"
 HS=$(DRY=1 MODE=host VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l MIN_CLIENT=0.3.0-rc.25 bash "$LIB/steps/host-smoke.sh" 2>&1)
 ok 'host-smoke（dry-run）：本次 linux-amd64 的 pf 制品、W/web、hostop，本次前缀' bash -c '
   [[ $1 == *"host-smoke.sh --source /w/source"*"--pf-artifact /w/pf-artifact/linux-amd64"*"--web /w/web --hostop /w/bundle/hostop.mjs --version 0.3.0-rc.26 --min-client 0.3.0-rc.25"*"--prefix pf286-rc26-hs-"* ]] || { printf "%s\n" "$1"; exit 1; }
@@ -1705,7 +1727,7 @@ no 'trust-chain.py：app.asar 还嵌着别的 key id → 失败' \
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --mac-zip "$GT/mac-other.zip"
 
 for s in host-smoke android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
-for s in preflight verify package bundle-check mac linux-client knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
+for s in preflight verify package bundle-check mac linux-client windows-client knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
 FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
@@ -1805,6 +1827,8 @@ for p in linux-amd64 linux-arm64 darwin-arm64; do
 done
 lt=$(mktemp -d); mkdir -p "$lt/0.3.0-dev/resources"; printf 'asar\n' > "$lt/0.3.0-dev/resources/app.asar"
 tar -czf "$FK/from/Polyforge-$v90-linux-amd64.tar.gz" -C "$lt" 0.3.0-dev
+export ELECTRON_BUILDER_7ZIP_PATH=$HERE/channel/fake-7za.sh
+"$HERE/channel/windows-fixture.sh" "$FK/from/Polyforge-$v90-windows-amd64.exe" "$lt/0.3.0-dev"
 mt=$(mktemp -d); mkdir -p "$mt/Polyforge Dev.app/Contents/Resources"
 printf '<plist/>\n' > "$mt/Polyforge Dev.app/Contents/Info.plist"; printf 'asar\n' > "$mt/Polyforge Dev.app/Contents/Resources/app.asar"
 tar -cf "$FK/from/Polyforge-$v90-arm64.dmg" -C "$mt" "Polyforge Dev.app"
@@ -1819,6 +1843,7 @@ for f in $(dev_input_files "$v90"); do
   case $f in
     polyforge-host-*.tar) d=$(node "$LIB/content-digest.mjs" native-host "$FK/from/$f") ;;
     Polyforge-*.dmg) d=$(node "$LIB/content-digest.mjs" mac-app "$FK/from/$f" --dmg-tools "$FK/dmgtools") ;;
+    Polyforge-*.exe) d=$(node "$LIB/content-digest.mjs" windows-client "$FK/from/$f") ;;
     polyforge-android-*.apk) d=$(ANDROID_BUILD_TOOLS="$DBA/bt" node "$LIB/content-digest.mjs" android "$FK/from/$f" "$FK/from/polyforge-android-$v90-src.tar.gz") ;;
     *) d=$(node "$LIB/content-digest.mjs" linux-client "$FK/from/$f") ;;
   esac
@@ -2531,7 +2556,7 @@ PFR=$PF/repo
 mkdir -p "$PF/bin" "$PF/mirror/root"
 git clone -q "$FR" "$PFR"
 pf_git() { git -C "$PFR" -c user.name=t -c user.email=t@example.invalid "$@"; }
-for f in desktop/scripts/package-linux.mjs station/bundle/native-package.mjs hostop/build.mjs site/build.mjs; do
+for f in desktop/scripts/package-linux.mjs desktop/scripts/package-windows.mjs station/bundle/native-package.mjs hostop/build.mjs site/build.mjs; do
   mkdir -p "$PFR/apps/${f%/*}" && touch "$PFR/apps/$f"
 done
 mkdir -p "$PFR/tools/gate" "$PFR/deploy/sql/v1.0.0" "$PFR/docs/notes.d" "$PFR/packages/contract"

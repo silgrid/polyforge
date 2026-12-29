@@ -36,6 +36,12 @@ export function linuxClientPayload(overrides = {}) {
     file: `Polyforge-${version}-linux-amd64.tar.gz`, size: 123456789, sha256: 'c4'.repeat(32), ...overrides };
 }
 
+export function windowsClientPayload(overrides = {}) {
+  const version = overrides.version ?? '0.3.0-rc.6';
+  return { schema: 2, kind: 'windows-client', channel: 'rc', version, published: '2026-12-29T03:00:00Z', platform: 'windows/amd64',
+    file: `Polyforge-${version}-windows-amd64.exe`, size: 112345678, sha256: 'b6'.repeat(32), ...overrides };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, file, size, sha256, version] = process.argv.slice(2);
   mkdirSync(dir, { recursive: true });

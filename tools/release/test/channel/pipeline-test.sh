@@ -105,6 +105,7 @@ ok 'v1：每个签名 payload 是紧凑 JSON' bash -c 'for f in "$1"/payloads/*;
   node -e "const b=require(\"fs\").readFileSync(process.argv[1],\"utf8\"); process.exit(b===JSON.stringify(JSON.parse(b))?0:1)" "$f" || { echo "不紧凑：$f"; exit 1; }; done; ls "$1"/payloads/* > /dev/null' _ "$T/w1/channel"
 ok 'v1：主页文件已上线（fake VM）' bash -c 'grep -qx "echo $2" "$1/site/install-mac.sh"' _ "$VMROOT" "$base-dev.1"
 ok 'v1：latest 别名指向 v1 的 zip（VM 与镜像目录）' alias_is mac "Polyforge-$base-dev.1-arm64.zip"
+ok 'v1：Windows 客户端的 latest 别名指向 v1 的安装程序' alias_is windows-client/windows-amd64 "Polyforge-$base-dev.1-windows-amd64.exe"
 ok 'v1：Linux 客户端的 latest 别名指向 v1 的 tar.gz' alias_is linux-client/linux-amd64 "Polyforge-$base-dev.1-linux-amd64.tar.gz"
 status_alias() { pub_ssh status --json | jq -r '.aliases["latest/test/mac"]'; }
 ok 'v1：VM 的 status --json 报告别名' test "$(status_alias)" = "Polyforge-$base-dev.1-arm64.zip"
@@ -122,7 +123,7 @@ ok 'v1 的清单、zip、tar.gz 已删；v2 仍在；每个系列留 5 版' bash
   d=$1/dl/channels/test; [[ ! -e $d/mac/manifest-$2-dev.1.json && ! -e $d/mac/Polyforge-$2-dev.1-arm64.zip &&
   ! -e $d/linux-client/linux-amd64/manifest-$2-dev.1.json && ! -e $d/linux-client/linux-amd64/Polyforge-$2-dev.1-linux-amd64.tar.gz &&
   -e $d/mac/manifest-$2-dev.2.json ]] &&
-  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/linux-client/linux-amd64/*.tar.gz | wc -l) == 5 ]]' _ "$VMROOT" "$base"
+  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/linux-client/linux-amd64/*.tar.gz | wc -l) == 5 && $(ls $d/windows-client/windows-amd64/*.exe | wc -l) == 5 ]]' _ "$VMROOT" "$base"
 ok 'prune-vm 再跑：没有要删的' release 6 prune-vm
 
 evil=20261202T000000Z-test-evil

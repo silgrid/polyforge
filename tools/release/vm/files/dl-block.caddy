@@ -51,12 +51,15 @@ __DL_HOST__ {
 	import latest release mac
 	import latest release android
 	import latest release linux-client/linux-amd64
+	import latest release windows-client/windows-amd64
 	import latest rc mac
 	import latest rc android
 	import latest rc linux-client/linux-amd64
+	import latest rc windows-client/windows-amd64
 	import latest dev mac
 	import latest dev android
 	import latest dev linux-client/linux-amd64
+	import latest dev windows-client/windows-amd64
 	import latest-dmg release
 	import latest-dmg rc
 	import latest-dmg dev

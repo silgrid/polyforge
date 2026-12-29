@@ -375,10 +375,10 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(key).toHaveValue('');
   await setResults(page, {});
   const danger = detail.getByRole('region', { name: '危险操作' });
-  await expect(danger.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveAttribute('data-kind', 'secondary');
-  await danger.getByRole('button', { name: '从这台 Mac 移除', exact: true }).click();
-  const confirm = page.getByRole('dialog', { name: '从这台 Mac 移除「实验室」？' });
-  await expect(confirm).toContainText('只删这台 Mac 上的地址和主机密钥。');
+  await expect(danger.getByRole('button', { name: '从这台电脑移除', exact: true })).toHaveAttribute('data-kind', 'secondary');
+  await danger.getByRole('button', { name: '从这台电脑移除', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '从这台电脑移除「实验室」？' });
+  await expect(confirm).toContainText('只删这台电脑上的地址和主机密钥。');
   await expect(confirm.getByRole('button', { name: '移除', exact: true })).toHaveAttribute('data-kind', 'danger');
   await confirm.getByRole('button', { name: '移除', exact: true }).click();
   await expect(toastBox(page)).toHaveText('已移除 实验室。');

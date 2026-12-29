@@ -69,7 +69,7 @@ test('外观 is two cards: the theme and the sizes, then the layout; the sizes a
   await expect.poll(async () => (await saved(page)).compact).toBe(true);
 });
 
-test('Mac 应用更新频道 shows why 开发版 is fixed without opening ?', async ({ page }) => {
+test('桌面应用更新频道 shows why 开发版 is fixed without opening ?', async ({ page }) => {
   await signIn(page);
   await page.evaluate(() => {
     (window as unknown as { polyforgeClient: unknown }).polyforgeClient = { updateChannel: {
@@ -79,7 +79,7 @@ test('Mac 应用更新频道 shows why 开发版 is fixed without opening ?', as
   });
   await open(page);
   await go(page, '使用偏好');
-  const app = section(page, 'Mac 应用');
+  const app = section(page, '桌面应用');
   await expect(app.getByRole('radio', { name: '开发', exact: true })).toBeDisabled();
   await expect(app.getByText('开发版固定用开发频道。')).toBeVisible();
 });

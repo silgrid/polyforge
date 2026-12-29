@@ -5,9 +5,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { releaseVersion } from '@polyforge/contract';
 import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
-import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } from './fixture.mjs';
+import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey, windowsClientPayload } from './fixture.mjs';
 
 const key = makeKey();
 const tmp = () => mkdtempSync(join(tmpdir(), 'pf-site-build-'));
@@ -597,4 +598,44 @@ test('a Linux client envelope that does not verify or does not describe the Linu
   assert.throws(() => build({ channels: { rc: { envelopeText: mac, linuxClientEnvelopeText: envelope(makeKey(), linuxClientPayload()) } }, primary: 'rc',
     publicKeyPem: key.publicPem, out: join(dir, 'out') }), error => error instanceof BuildError && /^linux-client envelope:/.test(error.message));
   rmSync(dir, { recursive: true });
+});
+
+test('Windows client: --windows-client-envelope turns 「即将推出」 into a download card; another channel has a Windows card only with its own envelope', () => {
+  const dir = tmp();
+  const file = (name, text) => { writeFileSync(join(dir, name), text); return join(dir, name); };
+  const mac = ch => `${ch}=${file(`mac-${ch}.json`, envelope(key, macPayload({ channel: ch, version: ch === 'release' ? '0.3.0' : '0.3.0-rc.6' })))}`;
+  const rc = windowsClientPayload();
+  const release = windowsClientPayload({ channel: 'release', version: '0.3.0', sha256: 'a7'.repeat(32) });
+  const windows = p => `${p.channel}=${file(`windows-${p.channel}.json`, envelope(key, p))}`;
+  const page = (out, ...payloads) => {
+    execFileSync(process.execPath, [fileURLToPath(new URL('../build.mjs', import.meta.url)), '--mac-envelope', mac('rc'), '--mac-envelope', mac('release'),
+      ...payloads.flatMap(p => ['--windows-client-envelope', windows(p)]), '--public-key', file('dev.pem', key.publicPem), '--out', join(dir, out)]);
+    const index = readFileSync(join(dir, out, 'index.html'), 'utf8');
+    return { index, card: id => index.split(`<article id="${id}"`)[1]?.split('</article>')[0] };
+  };
+  const both = page('both', rc, release);
+  assert.ok(!both.index.includes('即将推出') && !both.index.includes('platform-soon'));
+  for (const [id, p] of [['windows', rc], ['release-windows', release]]) {
+    const card = both.card(id);
+    assert.ok(card.includes(`<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/${p.channel}/windows-client/windows-amd64/latest" download>下载 Windows 版</a>`), id);
+    assert.ok(card.includes(`版本 <strong>${p.version}</strong> · Windows 10 或更新 · x64 · 112.3 MB`), id);
+    assert.ok(card.includes('<p class="note">未签名：被拦时点「更多信息」→「仍要运行」</p>'), id);
+    assert.deepEqual(factList(card), { 文件: `<code>${p.file}</code>`, sha256: `<code>${p.sha256}</code>` }, id);
+    for (const [, body] of card.matchAll(/<p(?: [^>]*)?>([\s\S]*?)<\/p>/g)) assert.ok(stepWidth(body) <= 24, `${id}: ${stepWidth(body)} wide: ${plain(body)}`);
+  }
+  const rcOnly = page('rc-only', rc);
+  assert.ok(rcOnly.card('windows').includes('下载 Windows 版'));
+  assert.equal(rcOnly.card('release-windows'), undefined);
+  const none = page('none');
+  assert.ok(none.card('windows').includes('即将推出') && !none.index.includes('windows-client'));
+  assert.equal(none.card('release-windows'), undefined);
+  rmSync(dir, { recursive: true });
+});
+
+test('a Windows client envelope that does not verify or does not describe the Windows client is refused', () => {
+  const windows = text => ({ channels: { rc: { envelopeText: envelope(key, macPayload()), windowsClientEnvelopeText: text } } });
+  for (const [what, bad] of [['kind', 'linux-client'], ['channel', 'dev'], ['platform', 'linux/amd64'], ['file', 'other.zip'], ['size', 2 * 1024 ** 3], ['sha256', 'x']]) {
+    rejects(new RegExp(`^windows-client payload: bad ${what}$`), {}, windows(envelope(key, windowsClientPayload({ [what]: bad }))));
+  }
+  rejects(/^windows-client envelope:/, {}, windows(envelope(makeKey(), windowsClientPayload())));
 });

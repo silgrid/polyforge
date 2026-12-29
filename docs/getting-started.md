@@ -38,8 +38,10 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
   supervisor process; it needs no systemd, no Docker and no sudo. Legacy
   container hosts are still Linux amd64 with Docker and Compose v2. Linux
   arm64 servers are not verified as remote hosts.
-- **Windows is not verified**, and this page makes no Windows support
-  promise.
+- **Windows has an app, not a host.** The app connects to hosts and can
+  install one on a Linux server over SSH, but a host does not run on Windows.
+  [The Windows app](install.md#the-windows-app) has the download and what to
+  expect; this page follows the Mac app.
 - **There is no host-installed `pf` any more** (dev.29): no install
   one-liner and no `pf` running natively on a Mac — every host is the
   local host or a Linux remote host the app adds, and `pf` runs inside

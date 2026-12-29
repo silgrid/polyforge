@@ -42,6 +42,7 @@ pf_info() { [[ -f $W/pf-artifact/BUILD-INFO ]] && sed -n "s/^$1=//p" "$W/pf-arti
 mac_zip=Polyforge-$VERSION-arm64.zip
 mac_dmg=Polyforge-$VERSION-arm64.dmg
 linux_client=Polyforge-$VERSION-linux-amd64.tar.gz
+windows_client=Polyforge-$VERSION-windows-amd64.exe
 host_tar() { printf '%s/bundle/%s/polyforge-host-%s-%s.tar\n' "$W" "$1" "$VERSION" "$1"; }
 first_field() { cut -d ' ' -f1 "$1" 2> /dev/null || echo -; }
 
@@ -58,6 +59,7 @@ first_field() { cut -d ' ' -f1 "$1" 2> /dev/null || echo -; }
   echo "mac=$mac_zip $(grep " $mac_zip\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
   echo "mac.dmg=$mac_dmg $(grep " $mac_dmg\$" "$W/delivery/SHA256SUMS" 2> /dev/null | cut -d ' ' -f1 || echo -)"
   echo "linux-client=$linux_client $(first_field "$W/delivery/$linux_client.sha256")"
+  echo "windows-client=$windows_client $(first_field "$W/delivery/$windows_client.sha256")"
   echo "channel=$DIST_CHANNEL run=$(first "$W/channel/run")"
   echo "node=$(node --version)"
   echo "created=$CREATED handoff=$(utc)"
@@ -119,6 +121,9 @@ done
   fi
   if stages_kind "$MODE" linux-client; then
     echo "| Linux 客户端 | \`$ch/linux-client/linux-amd64/$linux_client\`（固定地址 \`$ch/linux-client/linux-amd64/latest\`） | \`$(first_field "$W/delivery/$linux_client.sha256")\` |"
+  fi
+  if stages_kind "$MODE" windows-client; then
+    echo "| Windows 客户端 | \`$ch/windows-client/windows-amd64/$windows_client\`（固定地址 \`$ch/windows-client/windows-amd64/latest\`） | \`$(first_field "$W/delivery/$windows_client.sha256")\` |"
   fi
   echo
   echo "## 各步结果（W/steps.tsv，日志相对 L）"

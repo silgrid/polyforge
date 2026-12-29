@@ -13,7 +13,9 @@ zipit "$mac" Polyforge.app/VERSION.txt "dummy Polyforge $version ($seed)"
 printf 'dummy DMG %s (%s)\n' "$version" "$seed" > "$out/Polyforge-$version-arm64.dmg"
 mkdir -p "$out/linux/$version" && printf 'dummy Linux client %s (%s)\n' "$version" "$seed" > "$out/linux/$version/VERSION.txt"
 tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$out/linux" -cf - "$version" | gzip -n > "$out/Polyforge-$version-linux-amd64.tar.gz"
+printf 'dummy Windows installer %s (%s)\n' "$version" "$seed" > "$out/Polyforge-$version-windows-amd64.exe"
 jq -n --arg c "$channel" --arg v "$version" --arg o "$out" '{channel: $c, version: $v, items: [
   {kind: "linux-client", arch: "amd64", file: "\($o)/Polyforge-\($v)-linux-amd64.tar.gz", payload: {note: "dummy test artifact"}},
+  {kind: "windows-client", arch: "amd64", file: "\($o)/Polyforge-\($v)-windows-amd64.exe", payload: {note: "dummy test artifact"}},
   {kind: "mac-app", file: "\($o)/Polyforge-\($v)-arm64.zip", dmg: "\($o)/Polyforge-\($v)-arm64.dmg",
    payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", note: "dummy test artifact"}}]}' > "$out/items.json"

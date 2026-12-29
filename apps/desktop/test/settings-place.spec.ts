@@ -213,11 +213,11 @@ test.describe('in the Mac app with another host saved', () => {
     const detail = settingsPage(page);
     await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
     await expect(detail.getByLabel('主机密钥', { exact: true })).toBeFocused();
-    await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toBeVisible();
+    await expect(detail.getByRole('button', { name: '从这台电脑移除', exact: true })).toBeVisible();
     await pickSettings(page, '主机', '此主机');
     await expect(current(page)).toHaveText('此主机');
     await expect(settingsNav(page).getByRole('button', { name: '办公室 Linux', exact: true })).toHaveCount(0);
-    await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: '从这台电脑移除', exact: true })).toHaveCount(0);
   });
 });
 

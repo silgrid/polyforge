@@ -80,6 +80,20 @@ export function extractDmg(dmg, tools, work) {
   return { root, cleanup: () => {} };
 }
 
+export function extractInstaller(installer, work) {
+  // On a first download a progress line comes before the path.
+  const sevenZip = process.env.ELECTRON_BUILDER_7ZIP_PATH ?? execFileSync(process.execPath, ['-e',
+    "require('app-builder-lib/out/toolsets/7zip').getPath7za().then(path => process.stdout.write(path))"],
+    { cwd: import.meta.dirname, encoding: 'utf8' }).split('\n').at(-1);
+  const unpack = (file, name) => {
+    const to = join(work, name);
+    mkdirSync(to);
+    execFileSync(sevenZip, ['x', '-y', '-bso0', `-o${to}`, file]);
+    return to;
+  };
+  return unpack(join(unpack(installer, 'installer'), '$PLUGINSDIR/app-64.7z'), 'app');
+}
+
 function checkAsars(errors, paths, load) {
   if (!paths.length) { errors.push('missing app.asar'); return 0; }
   let total = 0;
@@ -95,13 +109,14 @@ function checkAsars(errors, paths, load) {
 
 export function checkClientPackage(file, { dmgTools = '' } = {}) {
   const absolute = resolve(file);
-  const platform = /\.dmg$/i.test(absolute) ? 'mac' : /\.(?:tar\.gz|tgz)$/i.test(absolute) ? 'linux' : undefined;
+  const platform = /\.dmg$/i.test(absolute) ? 'mac' : /\.exe$/i.test(absolute) ? 'windows' : /\.(?:tar\.gz|tgz)$/i.test(absolute) ? 'linux' : undefined;
   if (!platform) throw new Error(`unknown client package type: ${file}`);
   const errors = [];
-  if (platform === 'mac') {
+  if (platform !== 'linux') {
     const work = mkdtempSync(join(tmpdir(), 'pf-client-check-'));
     try {
-      const { root, cleanup } = extractDmg(absolute, dmgTools, work);
+      const { root, cleanup } = platform === 'mac' ? extractDmg(absolute, dmgTools, work)
+        : { root: extractInstaller(absolute, work), cleanup: () => {} };
       try {
         const tree = walk(root);
         for (const hit of tree.filter(isNative)) errors.push(`package: ${hit}`);
@@ -140,7 +155,7 @@ if (isMain) {
     parsed = parseArgs({ allowPositionals: true, options: { 'dmg-tools': { type: 'string', default: process.env.PF_DMG_TOOLS ?? '' } } });
   } catch (error) { console.error(`client-package-check: ${message(error)}`); process.exit(2); }
   if (!parsed.positionals.length) {
-    console.error('usage: client-package-check.mjs [--dmg-tools DIR] <client.dmg|linux.tar.gz>...');
+    console.error('usage: client-package-check.mjs [--dmg-tools DIR] <client.dmg|linux.tar.gz|windows.exe>...');
     process.exit(2);
   }
   let failed = false;

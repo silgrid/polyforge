@@ -153,7 +153,7 @@ alias_ok() {
 }
 if resolves_here "$DL_HOST"; then
   for ch in release rc dev; do
-    for series in mac android linux-client/linux-amd64; do
+    for series in mac android linux-client/linux-amd64 windows-client/windows-amd64; do
       if jq -e --arg c "$ch" --arg r "dl/channels/$ch/$series/manifest.json" '.channels[$c].pointers[$r]' <<<"$sjson" >/dev/null 2>&1; then
         if msg=$(alias_ok "$ch" "$series"); then pass "latest alias: $msg"; else fail "latest alias $ch/$series: $msg"; fi
         if [ "$series" = mac ]; then
