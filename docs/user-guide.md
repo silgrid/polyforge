@@ -186,10 +186,9 @@ ring below the message box opens to how long it worked (without the time between
 rounds you had and how large its record is; what is not known is left out. An agent's page says the same for each
 session opened with it.
 
-- **Hand over.** Press 「交接给新会话」 there, or above the message box, where it is offered once the context is nearly
-  full. The session writes a note. Open it, change what you like, choose another harness if you want one, and press
-  「交接」: a new session opens and goes on from the note. When no note came out, ask again or write it yourself. Until
-  you confirm nothing has changed, and nothing is ever handed over by itself.
+- **Hand over.** Press 「交接给新会话」 there. The session writes a note. Open it, change what you like, choose another
+  harness if you want one, and press 「交接」: a new session opens and goes on from the note. When no note came out, ask
+  again or write it yourself. Until you confirm nothing has changed, and nothing is ever handed over by itself.
 - **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
   unless you chose another harness. The old session is archived, and letters written to it reach the new one. A line
   on top of each leads to the other.

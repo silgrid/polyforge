@@ -8,8 +8,7 @@ import { age, answered, asked, body, calls, dialog, emit, handedOver, handoverWo
 test.use({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
 
 const main = (page: Page) => page.getByRole('main', { name: '当前会话' });
-const button = (page: Page, name = '交接给新会话') => notices(page).getByRole('button', { name, exact: true });
-const full = '上下文快满了，再聊下去会忘掉前面的事。';
+const button = (page: Page, name: string) => notices(page).getByRole('button', { name, exact: true });
 const pick = (page: Page, name = title) => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: new RegExp(`^${name} `) }).first().click();
 
 async function open(page: Page, scene: Parameters<typeof handoverWorld>[0] = {}, name = title) {
@@ -33,19 +32,19 @@ test('the ring tells how long a session worked, its rounds and the size of its r
   await expect(age(page).locator('dl')).toHaveCount(0);
 });
 
-test('a nearly full session says so, by its own compaction or else by the window, until it is not', async ({ page }) => {
-  await open(page, { used: 150_000, first: { running: true } });
+test('a nearly full context asks for nothing; its ring turns colour and still leads to the handover', async ({ page }) => {
+  await open(page, { used: 156_000, first: { running: true } });
   await expect(main(page).getByText('实时事件已连接')).toBeAttached();
-  await expect(notices(page)).not.toContainText(full);
-  await emit(page, { type: 'context_usage', usedTokens: 156_000, contextWindow: 200_000, stats: { autoCompact: 167_000 } });
-  await expect(notices(page)).toContainText(full);
-  await expect(button(page)).toBeVisible();
-  await emit(page, { type: 'context_usage', usedTokens: 156_000, contextWindow: 200_000, stats: { autoCompact: false } });
-  await expect(notices(page)).not.toContainText(full);
+  await expect(ring(page)).toHaveAttribute('data-level', 'mid');
+  await expect(page.locator('.session-notice')).toHaveCount(0);
   await emit(page, { type: 'context_usage', usedTokens: 184_000, contextWindow: 200_000, stats: { autoCompact: false } });
-  await expect(notices(page)).toContainText(full);
-  await emit(page, { type: 'context_usage', usedTokens: 20_000, contextWindow: 200_000, stats: { autoCompact: false } });
-  await expect(notices(page)).not.toContainText(full);
+  await expect(ring(page)).toHaveAttribute('data-level', 'high');
+  await expect(page.locator('.session-notice')).toHaveCount(0);
+  await post(page, 'release', {});
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await ring(page).click();
+  await age(page).getByRole('button', { name: '交接给新会话' }).click();
+  await expect(notices(page)).toHaveText('正在写交接说明，写好了在这里给你看。');
 });
 
 test('one press has the session write its note; the user reads and changes it, may cancel, and the new session opens with it', async ({ page }) => {
@@ -171,7 +170,7 @@ test('a timer that wakes the session after its note leaves the note as it is, al
 });
 
 test('back at a session that wrote its note meanwhile, no line shows until its record is read', async ({ page }) => {
-  await write(page, { more: [other], used: 156_000 });
+  await write(page, { more: [other] });
   await pick(page, '别的会话');
   await expect(main(page).getByText('在。', { exact: true })).toBeVisible();
   await post(page, 'release', { reply: say('assistant', note) });
@@ -239,6 +238,7 @@ test('a session that cannot hand over now says why, below the button and on a pr
     await ring(page).click();
     const target = age(page).getByRole('button', { name: '交接给新会话' });
     await expect(target).toHaveAttribute('aria-disabled', 'true');
+    await expect(target).toHaveAttribute('title', words);
     await expect(age(page).locator('p')).toHaveText(words);
     await target.click({ force: true });
     await expect(page.locator('.desktop-toast').last()).toHaveText(words);
@@ -253,10 +253,8 @@ test('a session that cannot hand over now says why, below the button and on a pr
   const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() };
   await post(page, 'background', { task });
   await why('后台任务还在运行，交接会结束它们：等它们结束或先停止，再交接。');
-  await open(page, { more: [started({ running: true })], used: 156_000 });
+  await open(page, { more: [started({ running: true })] });
   await why(childUnfinishedText('看登录超时的改动'));
-  await expect(button(page)).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(page)).toHaveAttribute('title', childUnfinishedText('看登录超时的改动'));
   expect((await calls(page, 'prompt'))).toEqual([]);
 });
 
