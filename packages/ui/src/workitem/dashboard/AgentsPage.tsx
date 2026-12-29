@@ -1,7 +1,7 @@
 import { agentName, agentPlace, agentStateWords } from '@polyforge/contract';
 import type { DashboardAgents } from '@polyforge/contract/host';
 import { Button } from '@polyforge/ui/kit/components';
-import { HostError } from '@polyforge/ui/kit/browser';
+import { HostError, relativeTime } from '@polyforge/ui/kit/browser';
 import { perPage } from './ActivePage.tsx';
 import { countText, modelText, rangeText } from './model.ts';
 import { GapNote, Loading, Metric, ReadError } from './parts.tsx';
@@ -70,7 +70,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
               <td data-label="项目">{agent.projects?.join('、') || '—'}</td>
               <td data-label="主机">{place}</td>
               <td data-label="harness · 模型">{modelText({ harness: agent.harness ?? '', model: agent.model ?? '' }) ?? '—'}</td>
-              <td data-label="状态">{agentStateWords(agent.state, agent.state ? agent.state_since : agent.last_active_at, now)}</td>
+              <td data-label="状态">{agent.state ? agentStateWords(agent.state, agent.state_since, now) : relativeTime(Date.parse(agent.last_active_at), now)}</td>
               <td><button type="button" className="dash-link" aria-label={`给「${name}」写信`}
                 onClick={event => onWrite({ address: `${agent.address}@aihub`, profile, name, place }, event.currentTarget)}>写信</button></td>
             </tr>;

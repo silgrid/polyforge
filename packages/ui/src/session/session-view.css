@@ -1438,6 +1438,7 @@
 }
 
 .session-meta {
+  container: session-meta / inline-size;
   display: flex;
   flex: none;
   align-items: center;
@@ -1545,13 +1546,51 @@
 }
 
 .session-awaited {
+  display: flex;
+  gap: 4px;
   min-width: 0;
 }
 
 .session-awaited > span {
-  display: block;
+  min-width: 0;
   overflow: hidden;
+}
+
+.session-awaited > :is(:only-child, .session-awaited-name, .session-awaited-more) {
   text-overflow: ellipsis;
+}
+
+.session-awaited > .session-awaited-name {
+  flex-shrink: 1000;
+}
+
+.session-awaited > .session-awaited-more {
+  flex-shrink: 1000000000;
+}
+
+.session-awaited [data-room='narrow'] {
+  display: none;
+}
+
+@container session-meta (max-width: 460px) {
+  .session-awaited [data-room='wide'] {
+    display: none;
+  }
+
+  .session-awaited [data-room='narrow'] {
+    display: inline;
+  }
+}
+
+@container session-meta (max-width: 400px) {
+  .session-location:has(~ .session-awaited ~ .session-background) {
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .session-awaited:has(~ .session-background) .session-awaited-time {
+    display: none;
+  }
 }
 
 .session-awaited-list {

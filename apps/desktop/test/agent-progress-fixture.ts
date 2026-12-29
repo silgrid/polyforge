@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { AgentParty, AgentProgress, AgentRound } from '@polyforge/contract';
+import type { AgentIndex, AgentParty, AgentProgress, AgentRound } from '@polyforge/contract';
 import { parent, tests } from './agent-spawn-fixture.ts';
 
 export const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 10_000).toISOString();
@@ -20,6 +20,7 @@ export const packing = round('conv_pack', '把今天的改动打成 Mac 安装�
   { state: 'working', since: ago(33), command: ago(2), tools: 9, said: '依赖装好了，正在打包，打完会自己装一遍。' });
 export const toStarted = round('msg-tests', '手机宽度跑测试：npm test -- login --width 390。', { mine: true, agent: 'session', name: '手机宽度跑测试', session: tests }, 1, working, { profile: undefined });
 export const stopped = round('conv_ci', '构建为什么红了', theirs('周宁', '修构建'), 11, { state: 'busy', since: ago(5) }, { state: 'stopped' });
+export const stoppedUnknown = round('conv_cache', '缓存要不要清', theirs('周宁', '清缓存'), 13, undefined, { state: 'stopped' });
 const from = (name: string): AgentParty => ({ mine: true, agent: 'session', name, session: name });
 export const others = [
   round('conv_db', '测试库的连接数够不够，要不要调大', theirs('周宁', '数据库巡检'), 9, queued, { from: from('导出大表会超时') }),
@@ -28,15 +29,15 @@ export const others = [
   round('conv_quiet', '税率表用哪一版', theirs('陈嘉', '税率表'), 100, undefined, { from: from('价格表支持多币种') }),
 ];
 
-export async function routeRounds(page: Page, rounds: { away: AgentRound[]; local?: AgentRound[] }) {
+export async function routeRounds(page: Page, rounds: { away: AgentRound[]; local?: AgentRound[]; missing?: AgentIndex['missing'] }) {
   const reads: string[] = [];
   await page.route(/\/api\/agent-rounds/, route => {
     const { pathname, search, searchParams } = new URL(route.request().url());
-    const { away, local } = rounds;
-    if (pathname.endsWith('/conv_gw')) return route.fulfill({ json: { letters: [{ id: 'conv_gw-1', from: writer, text: question, at: ago(12) }] } });
+    const { away, local, missing = [] } = rounds;
+    if (!pathname.endsWith('/agent-rounds')) return route.fulfill({ json: { letters: [{ id: 'conv_gw-1', from: writer, text: question, at: ago(12) }] } });
     if (searchParams.get('away') === '200') reads.push(search);
     const group = (rows: AgentRound[]) => ({ total: rows.length, rows });
-    return route.fulfill({ json: { missing: [], notices: [], hubs: [{ profile: 'default', total: {} }],
+    return route.fulfill({ json: { missing, notices: [], hubs: [{ profile: 'default', total: {} }],
       groups: { pending: group([]), away: group(away), ...(local && { local: group(local) }), done: group([]) } } });
   });
   return reads;

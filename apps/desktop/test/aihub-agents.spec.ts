@@ -54,7 +54,7 @@ test('Agent: the last 24 hours and every running butler, or all; three numbers o
   await expect(row(page, '#12 的票管家').getByRole('cell')).toHaveText(['#12 的票管家', 'web', '王 · wang-mac', '—', '在忙', '写信']);
   await expect(row(page, '未命名会话').getByRole('cell')).toHaveText(['未命名会话', 'web', '王 · wang-mac', 'Claude Code · claude-opus-5-5', '主机失联，已 18 分钟', '写信']);
   await expect(row(page, '帮我看看昨晚的构建为什么红了').getByRole('cell')).toHaveText(
-    ['帮我看看昨晚的构建为什么红了', 'polyforge、web', '我的 dev-1', 'Pi · glm-5.3', '空闲，已 30 分钟', '写信']);
+    ['帮我看看昨晚的构建为什么红了', 'polyforge、web', '我的 dev-1', 'Pi · glm-5.3', '30分钟前', '写信']);
   await pager(page).getByRole('button', { name: '下一页' }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(heads(page)).toHaveText(['主机：周 · zhou-box · 11 个']);
