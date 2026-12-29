@@ -11,7 +11,7 @@ const write = (path: string, body: unknown = {}) =>
   hostJson(path, { method: 'POST', body, signal: new AbortController().signal, timeoutMs: 30_000 }) as Promise<{ draft: MessageDraft }>;
 
 export type AskedMessages = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name'> & { messages: { id: string; from: string; text: string; images?: string[] }[] };
-export type ChatAsk = { anchor: HTMLElement; asked: AskedMessages; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
+export type ChatAsk = { anchor: HTMLElement; asked: AskedMessages; last?: string; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
 
 export const askForDraft = async (asked: AskedMessages, session: string, note: string) => (await write(endpoint, { ...asked, session, note })).draft;
 export const endDraft = async (id: string) => (await write(`${endpoint}/${encodeURIComponent(id)}/done`)).draft;
