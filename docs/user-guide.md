@@ -467,9 +467,10 @@ shows the rounds over AIHub only. Letters between a ticket's steps are on the
 ticket, not here.
 
 Teammates find your new sessions and your ticket butlers in their address book:
-the name, project, host, model and last activity, never the conversation. A
-session you have not named shows no name to them; its first words are yours
-alone. 「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
+the name, project, host, model and last activity. A session you have not named
+shows them the first 40 characters of its first message as its name; name it
+and they see the name. Of the conversation they see nothing else.
+「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
 host; 「公开给队友」 in the 「⋯」 menu of a session in the sidebar, or of a
 ticket's conversation, sets one apart. A letter that has the address arrives
 either way. Scripts reach the same directory and mailboxes through

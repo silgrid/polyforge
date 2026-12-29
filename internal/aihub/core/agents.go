@@ -13,7 +13,7 @@ import (
 
 func agentNameSQL(addr string) string {
 	return `COALESCE(
-		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN am.operator_id=?1 THEN a.auto_name ELSE '' END
+		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN a.public=1 OR am.operator_id=?1 THEN a.auto_name ELSE '' END
 			FROM agents a JOIN machines am ON am.id=a.machine_id
 			WHERE ` + addr + ` LIKE 'agent:%' AND a.id=substr(` + addr + `,7)),
 		(SELECT ap.name || '#' || aw.seq FROM work_items aw JOIN projects ap ON ap.id=aw.project_id

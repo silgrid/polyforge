@@ -675,7 +675,7 @@ func TestButlerIsListedOnItsHostsWord(t *testing.T) {
 	finds("a ticket a session works", b, "wi="+other, "")
 }
 
-func TestFirstWordsAreTheirOwnersAlone(t *testing.T) {
+func TestTeammateReadsAPublicSessionsFirstWords(t *testing.T) {
 	_, a, b := mailPeople(t)
 	a.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{{ID: "sa", Projects: []string{"alpha"}, AutoName: "typed first",
 		Public: true, LastActiveAt: "2030-01-01T00:00:00Z"}}}, nil)
@@ -685,7 +685,7 @@ func TestFirstWordsAreTheirOwnersAlone(t *testing.T) {
 	for _, c := range []struct {
 		who                mailHost
 		name, found, party string
-	}{{a, "typed first", "agent:sa", "typed first"}, {b, "", "", ""}} {
+	}{{a, "typed first", "agent:sa", "typed first"}, {b, "typed first", "agent:sa", "typed first"}} {
 		var list api.AgentsList
 		c.who.person().must(t, "GET", "/api/v1/agents?machine=m-a", nil, &list)
 		if len(list.Agents) != 1 || list.Agents[0].Name != c.name {
@@ -698,7 +698,19 @@ func TestFirstWordsAreTheirOwnersAlone(t *testing.T) {
 			t.Fatalf("%s reads the rounds %+v, want the name %q", c.who.machine, rounds, c.party)
 		}
 	}
-	if in := b.inbox(t).Messages; len(in) != 1 || in[0].FromAgentName != "" {
+	if in := b.inbox(t).Messages; len(in) != 1 || in[0].FromAgentName != "typed first" {
 		t.Fatalf("the letter arrives as %+v", in)
+	}
+
+	a.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{{ID: "sa", Projects: []string{"alpha"}, AutoName: "typed first",
+		LastActiveAt: "2030-01-01T00:00:00Z"}}}, nil)
+	if got := b.directory(t, "machine=m-a"); got != "" {
+		t.Fatalf("a teammate finds the private session: %q", got)
+	}
+	if in := b.inbox(t).Messages; len(in) != 1 || in[0].FromAgentName != "" {
+		t.Fatalf("a private session's letter arrives as %+v", in)
+	}
+	if rounds := b.rounds(t, "").Conversations; len(rounds) != 1 || rounds[0].From.AgentName != "" {
+		t.Fatalf("a teammate reads a private session's rounds as %+v", rounds)
 	}
 }
