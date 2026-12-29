@@ -31,6 +31,9 @@ import { HarnessSubagents } from './SettingsSubagents.tsx';
 export const harnesses: readonly Harness[] = candidateHarnesses;
 const piAuthMethods = { 'api-key': 'API Key', oauth: 'OAuth 登录', unknown: '授权方式未知' };
 const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const catalogIssues = { pi: 'models', claude: 'claudeModels', antigravity: 'agyModels', codex: 'codexModels' } as const;
+const readyNotes: Record<Harness, string> = { pi: '多服务商 API 与兼容网关', claude: 'Anthropic 订阅登录与兼容网关',
+  antigravity: 'Antigravity 登录与模型', codex: 'ChatGPT 或 API key 登录' };
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
 function configuredModel(model: SettingsModel, entry?: SettingsCatalogModel): SettingsModel {
@@ -116,7 +119,7 @@ function useNpmRegistry(setup: SettingsModelProps['harnessSetup'], connected: bo
   const phone = usePhone();
   useEffect(() => setEditing(false), [registry?.choice, registry?.url]);
   if (!enabled || !registry || !write) return {};
-  const hint = `当前：${registry.url}。两个 Harness 共用。`;
+  const hint = `当前：${registry.url}。用 npm 安装的 Harness 共用。`;
   const open = editing && !busy;
   const options = [
     { value: 'npmmirror', label: 'npmmirror 国内镜像（默认）' },
@@ -178,7 +181,8 @@ export function SettingsModels({ props, active, harness: initial, place, account
 }) {
   const [harness, setHarness] = useState<Harness>(initial ?? 'pi');
   const subagents = harnessFacts[harness].features.subagents;
-  const tabs = harnessTabs.map(row => ({ ...row, hidden: row.id === 'subagents' && !subagents || row.id === 'mcp' && harness === 'antigravity' }));
+  const connects = harness === 'pi' || harness === 'claude';
+  const tabs = harnessTabs.map(row => ({ ...row, hidden: row.id === 'subagents' && !subagents || row.id === 'mcp' && !connects }));
   const [tab, setTab] = usePageTab<HarnessTab>('harness', tabs, place);
   const phone = usePhone();
   const [picking, setPicking] = useState<string>();
@@ -215,7 +219,6 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const blocked = waiting || Boolean(state && state !== 'ready');
   const rows = props.connections?.filter(row => row.harness === harness) ?? [];
   const authRows = rows.filter(isEditableConnection);
-  const anti = harness === 'antigravity';
   const hasGateway = harness === 'claude' && authRows.length > 0;
   const catalog = props.harnessCatalogs?.[harness];
   const { configuredGroups, nativeGroups } = groupModels(harness, catalog ?? [], rows);
@@ -223,7 +226,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const nativeCount = nativeGroups.reduce((total, group) => total + group.models.length, 0);
   const modelRead = props.polyforgeSettingsRead;
   const modelsLoading = modelRead?.loading;
-  const modelsIssue = harness === 'pi' ? props.issues?.models : harness === 'claude' ? props.issues?.claudeModels : props.issues?.agyModels;
+  const modelsIssue = props.issues?.[catalogIssues[harness]];
   const modelsError = modelRead?.error;
   const defaults = props.harnessDefaults?.find(row => row.harness === harness);
   const disabled = !workstation?.connected;
@@ -276,12 +279,12 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const editConnection = saved(onEditConnection);
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
-  const connectionCards = (use?: ConnectionUse) => harness !== 'pi' && harness !== 'claude' ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled} use={use}
+  const connectionCards = (use?: ConnectionUse) => !connects ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled} use={use}
     fold={phone ? undefined : fold(connection.id)} badge={connection.status && <StatusBadge label={connection.status.label} tone={connection.status.tone} />} onEdit={editConnection}
     onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} links={links} test={{
       pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
       detail: testing === connection.id ? test.detail : undefined, run: onTestConnection && (() => runTest(connection)) }} />);
-  const addConnectionForm = (harness === 'pi' || harness === 'claude') && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels}
+  const addConnectionForm = connects && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels}
     onAdded={harness === 'pi' ? name => { setTab('models'); setSource(name); setPicking(name); } : undefined} />;
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
@@ -290,8 +293,8 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const connections = (use?: ConnectionUse, addAccount?: ReactNode) => phone ? <>
     {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}
     {connectionCards(use).map(card => <SettingBlock key={card.key}>{card}</SettingBlock>)}
-    {!anti && <SettingBlock>{addAccount}{addGateway}</SettingBlock>}
-  </> : !anti && <>
+    {connects && <SettingBlock>{addAccount}{addGateway}</SettingBlock>}
+  </> : connects && <>
     {(piKeys || hasGateway) && <ScrollList>{piKeys}{connectionCards(use)}</ScrollList>}
     <div className="pf-add-bar">{addAccount}{addKey}{addGateway}</div>
   </>;
@@ -312,7 +315,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const bare = !phone && Boolean(state && state !== 'ready');
   const badge = updating ? '更新中…' : state === 'ready' ? version : state && installationLabels[state];
   return <div ref={page}><ObjectPage title={!phone ? label : level.detail ? undefined : 'Harness'} badge={!phone && badge ? { label: badge } : undefined}
-      tabs={bare ? undefined : tabs} tab={bare ? 'setup' : tab} onTab={setTab} actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。</HelpTip>
+      tabs={bare ? undefined : tabs} tab={bare ? 'setup' : tab} onTab={setTab} actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity / Codex 自己的配置，直接使用它们时也生效。</HelpTip>
         {onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
           aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>}</>}>
     <div className={phone ? 'pf-settings-split pf-settings-harness-split' : undefined}>
@@ -336,7 +339,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
       {!bare && <SettingsSection id="auth" title="授权状态（登录）">
         {accountHarnesses.map(id => <div key={id} hidden={harness !== id}>
           {accountPanel(id, refreshModels, harness === id, revision, id === 'claude' && harness === id ? connections : undefined)}</div>)}
-        {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty></SettingBlock>
+        {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : connects ? '登录或配置网关' : '登录'}`}</Empty></SettingBlock>
           : !(harness === 'claude' && accountHarnesses.includes(harness)) && connections()}
       </SettingsSection>}
       </TabPanel>
@@ -422,7 +425,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
       <TabPanel id="env">
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
       </TabPanel>
-      {(harness === 'pi' || harness === 'claude') && <TabPanel id="mcp">
+      {connects && <TabPanel id="mcp">
         <HarnessMcp key={harness} harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'mcp')} />
       </TabPanel>}
       <TabPanel id="instructions">
@@ -460,7 +463,7 @@ function HarnessInstallation({ harness, setup, connected, device, extensions }: 
       <div className="pf-settings-harness-install-copy">
         <span className="pf-tag" data-tone={tone} role="status">{updating ? '更新中…' : state ? installationLabels[state] : setup?.loading ? '正在检查安装状态…' : '暂无安装状态'}
           {(state === 'ready' || updating) && version ? ` · ${version}` : ''}</span>
-        {phone && state === 'ready' && !updating && <span className="pf-settings-muted">{harness === 'pi' ? '多服务商 API 与兼容网关' : anti ? 'Antigravity 登录与模型' : 'Anthropic 订阅登录与兼容网关'}</span>}
+        {phone && state === 'ready' && !updating && <span className="pf-settings-muted">{readyNotes[harness]}</span>}
         {external && <span className="pf-settings-muted"> · 外部安装（不受主机管理）</span>}
         {phone && state === 'missing' && <span className="pf-settings-muted">未检测到 {label}。</span>}
         {elapsed !== undefined && <span className="pf-settings-muted pf-settings-elapsed">
@@ -607,8 +610,8 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
 }
 
 function thinkingLabel(model: SettingsModel, harness: Harness) {
-  if (!harnessFacts[harness].effortFlag) return '思考档位随模型变体';
-  if (harness === 'claude') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
+  if (!harnessFacts[harness].efforts.length) return '思考档位随模型变体';
+  if (harness !== 'pi') return model.efforts?.length ? '思考档位按会话选择' : model.efforts ? '不支持思考档位' : '未报告思考档位';
   if (model.reasoning === undefined) return `思考：${harnessLabel(harness)} 默认`;
   if (!model.reasoning) return '未开启思考';
   const levels = [...piEffortOrder.filter(level => model.efforts?.includes(level)), ...(model.efforts ?? []).filter(level => !piEffortOrder.includes(level))]
@@ -621,7 +624,7 @@ type DesktopModel = SettingsModel & { configured?: SettingsModel; providerName?:
 function modelNote(model: DesktopModel, harness: Harness) {
   const levels = model.reasoning === false ? [] : (model.efforts ?? []).filter(level => level !== 'off');
   return [model.providerName, model.contextTokens && contextText(model.contextTokens), model.imageInput && '图片',
-    !harnessFacts[harness].effortFlag ? thinkingLabel(model, harness) : levels.length > 0 && `思考 ${levels.map(effortLabel).join('/')}`].filter(Boolean).join(' · ');
+    !harnessFacts[harness].efforts.length ? thinkingLabel(model, harness) : levels.length > 0 && `思考 ${levels.map(effortLabel).join('/')}`].filter(Boolean).join(' · ');
 }
 
 function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, fold }: {
@@ -636,7 +639,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
   const [refusal, setRefusal] = useState<string>();
   const runtime = harnessLabel(harness);
   const thinking = thinkingLabel(model, harness);
-  const showsEfforts = harnessFacts[harness].effortFlag !== null && (harness !== 'claude' || model.efforts !== undefined);
+  const showsEfforts = harnessFacts[harness].efforts.length > 0 && (harness === 'pi' || model.efforts !== undefined);
   const reported = showsEfforts || [model.contextTokens, model.imageInput, model.inputPrice, model.outputPrice].some(value => value !== undefined);
   const reportedEfforts = model.reasoning === false ? undefined : model.efforts;
   const toggle = setEnabled && (async (next: boolean) => {
@@ -654,7 +657,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
           {showsEfforts && <div className="pf-settings-efforts"><dt>支持的思考档位</dt><dd>
             {reportedEfforts?.length ? <ul aria-label="目录报告的思考档位">{reportedEfforts.map(level =>
               <li key={level} className="pf-tag" data-tone="blue">{effortLabel(level)}</li>)}</ul> :
-              harness === 'claude' ? '不支持。' : model.reasoning === false ? '未开启思考。' : reportedEfforts ? '目录未报告可用档位。'
+              harness !== 'pi' ? '不支持。' : model.reasoning === false ? '未开启思考。' : reportedEfforts ? '目录未报告可用档位。'
                 : model.reasoning === undefined ? `沿用 ${runtime} 默认。` : '档位未知。'}
           </dd></div>}
         </dl>;
@@ -672,7 +675,7 @@ function ModelRow({ model, harness, disabled, setEnabled, saveMetadata, links, f
       <summary>
         <Icon name="chevron" />
         <span className="pf-settings-model-name"><strong>{model.name}</strong>{model.id !== model.name && <small><code>{model.id}</code></small>}</span>
-        <StatusBadge label={thinking} tone={model.reasoning === true || (harness === 'claude' && model.efforts?.length) ? 'blue' : undefined} />
+        <StatusBadge label={thinking} tone={model.reasoning === true || (harness !== 'pi' && model.efforts?.length) ? 'blue' : undefined} />
         {model.enabled === false && <StatusBadge label="已停用" tone="amber" />}
       </summary>
       <div className="pf-settings-model-metadata">

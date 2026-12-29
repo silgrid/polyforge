@@ -52,7 +52,8 @@ const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」�
   signin: '认证变量，在「授权状态」管理', reserved: 'polyforge 自用，不能修改' };
 export function HarnessEnv({ harness, active, disabled }: { harness: Harness; active: boolean; disabled: boolean }) {
   const phone = usePhone();
-  const { load, setLoad, retry } = useHarnessRead(path, readHarnessEnv, active, { skip: harness === 'antigravity', basis: harness });
+  const supported = harness === 'claude' || harness === 'pi';
+  const { load, setLoad, retry } = useHarnessRead(path, readHarnessEnv, active, { skip: !supported, basis: harness });
   const [shown, setShown] = useState<Record<string, string>>({});
   const [revealError, setRevealError] = useState('');
   const [removing, setRemoving] = useState<string>();
@@ -60,8 +61,8 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const [busy, setBusy] = useState(false);
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
-  if (harness === 'antigravity') return <SettingsSection id="env" title="环境变量" className="pf-set-untitled">
-    <SettingBlock><p className="pf-settings-muted" role="note">Antigravity 暂不支持在主机环境变量中配置。</p></SettingBlock>
+  if (!supported) return <SettingsSection id="env" title="环境变量" className="pf-set-untitled">
+    <SettingBlock><p className="pf-settings-muted" role="note">{label} 暂不支持在主机环境变量中配置。</p></SettingBlock>
   </SettingsSection>;
   if (phone) return <SettingsSection id="env" title="环境变量" className="pf-set-untitled">
     <SettingBlock><p className="pf-settings-muted" role="note">环境变量请在电脑上编辑。</p></SettingBlock>
