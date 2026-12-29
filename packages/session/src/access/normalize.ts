@@ -74,6 +74,13 @@ export function normalize(value: unknown): Access {
   });
 }
 
+const stricter = <T>(order: readonly T[], a: T, b: T): T => order[Math.max(order.indexOf(a), order.indexOf(b))]!;
+
+export function strictest(a: Access, b: Access): Access {
+  return normalize({ autonomy: stricter(autonomies, a.autonomy, b.autonomy), files: stricter(fileScopes, a.files, b.files),
+    network: stricter(networks, a.network, b.network), confirm: [...a.confirm, ...b.confirm], deny: [...a.deny, ...b.deny] });
+}
+
 export function sameActions(a: readonly Action[], b: readonly Action[]): boolean {
   const x = canonicalActions(a);
   const y = canonicalActions(b);

@@ -98,7 +98,7 @@ test('a background sub-agent is not what the turn waits for', async ({ page, req
     status: 'running', toolKey: agent.toolKey, startedAt: Date.now() - 5_000 } } })).ok()).toBe(true);
   await emit(request, 'seed-pi', { type: 'subagent_update', toolCallId: 'ghost', toolName: 'Agent', toolKey: '00000000-0000-4000-8000-000000000710',
     agent: { status: 'running', toolCount: 1, tools: [], background: true, agentId: 'ghost-1', startedAt: Date.now() - 5_000 } });
-  await expect(page.getByRole('button', { name: /后台：2 个子 Agent 或任务在运行/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /后台：2 个子 Agent、任务或派出的会话在运行/ })).toBeVisible();
   await expect(line(page)).toContainText('正在回复');
   await expect(line(page)).not.toContainText('正在等子 Agent');
   await expect(line(page)).not.toContainText('Agent');

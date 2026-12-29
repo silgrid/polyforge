@@ -1482,6 +1482,35 @@
   height: 13px;
 }
 
+.session-view:has(> .session-started-by) {
+  grid-template-rows: auto minmax(36px, 1fr) minmax(0, auto);
+}
+
+.session-started-by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: var(--session-gutter);
+  border-bottom: var(--hair) solid var(--line);
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-started-by > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-view .session-started-by > .session-link {
+  flex: none;
+  min-height: 36px;
+  margin-inline-start: auto;
+}
+
 .session-location > span:not(.session-sr-only) {
   min-width: 0;
   overflow: hidden;

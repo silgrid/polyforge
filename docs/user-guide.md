@@ -156,7 +156,22 @@ to any other.
 
 Agents stay on this host and teammates do not see them. Their sessions follow
 「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
-Claude Code and Pi can run an agent, Antigravity and Codex cannot.
+Claude Code, Pi and Codex can run an agent, Antigravity cannot.
+
+**A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
+or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
+an ordinary one, and goes on without waiting. The result comes back by itself as a letter, which wakes the
+session if it is idle. You can ask it to follow up.
+
+- **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
+  Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
+  go to one, or to stop one that runs. On top of a started session, 「回到那个会话」 leads back.
+- **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
+- **Permissions** are the agent's, never wider than those of the session that started it. One that is public
+  to teammates hands on less: what it starts asks you before it changes anything.
+- **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
+  the one you pick. Deleting it leaves them, listed like any other session.
+- A started session cannot start others, and none runs on Antigravity. For code that is to be merged, file a ticket.
 
 ## Core concepts
 

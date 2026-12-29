@@ -59,7 +59,7 @@ export function sessions(options: SessionOptions) {
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),
-    busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, removeUnused: pages.removeUnused,
+    busyHolds: pages.busyHolds, stopInside: pages.stopInside, rows: pages.rows, ensure: pages.ensure, startFrom: pages.startFrom, startedNamed: pages.startedNamed, removeUnused: pages.removeUnused,
     patch: pages.patch, erase: pages.erase, background: pages.background, worktrees: pages.worktrees, command: pages.command,
     ...workflows, publicSessions: sharing.publicSessions, butlerPublic: sharing.butlerPublic,
     contextUsage: (_principal: Principal, { id }: Ref) => {

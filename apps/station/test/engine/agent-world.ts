@@ -1,0 +1,87 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { Router, TokenRegistry } from '@polyforge/identity';
+import { run } from '@polyforge/pf/kernel';
+import { createAgents, type Adapter, type Harness } from '@polyforge/session/host';
+import { eventually, later } from '../../../../test/fixtures/teardown.ts';
+import { executionRoutes } from '../../src/engine/routes.ts';
+import { listenStation } from '../../src/faces/socket.ts';
+import { owner } from '../../src/services.ts';
+import { wiredServices } from './wired.ts';
+
+export type Live = { id: string; harness: Harness; agentPrompt?: string; prompts: string[]; say(text: string): void; settle(extra?: object): void;
+  background(status: 'running' | 'completed'): void; turn(): void; crash(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
+
+/** The host's own socket and `pf`, over harnesses the test speaks for. */
+export async function agentWorld(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
+  later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const live: Live[] = [], broken = new Set<Harness>(), stuck = new Set<string>();
+  const adapter = (harness: Harness): Adapter => ({ available: async () => true, accessCapability: async () => ({ refusal: () => undefined }),
+    async start({ id, agentPrompt, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+      if (broken.has(harness)) throw new Error('no such binary');
+      const session: Live = { id, harness, agentPrompt, prompts: [],
+        say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); },
+        settle(extra = {}) { onEvent({ type: 'agent_settled', ...extra }); },
+        background(status) { onEvent({ type: 'background_task', taskId: 'b1', kind: 'bash', status, label: 'npm test' }); },
+        turn() { onEvent({ type: 'agent_start' }); }, crash() { onExit(new Error('boom')); }, exit: onExit, raw: onEvent };
+      live.push(session);
+      return {
+        async prompt(text: string) {
+          session.prompts.push(text);
+          onEvent({ type: 'agent_start' });
+          onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+        },
+        async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
+      };
+    } }) as Adapter;
+  const boot = () => {
+    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
+      adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: adapter('antigravity') } }, undefined, () => {});
+    later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
+    return services;
+  };
+  let services = boot();
+  const router = new Router({ hubs: { resolve: () => ({ profile: 'default' }) } } as never);
+  for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')))) {
+    router.registerRoute(row.method, row.path, row.scope, req => row.handler({ services } as never)(req));
+  }
+  const socket = join(root, 's');
+  const server = await listenStation({ socket, router, tokens: new TokenRegistry() });
+  later(t, () => server.close());
+  const pf = async (session: string | undefined, args: string[]) => {
+    let stdout = '', stderr = '';
+    const code = await run(args, { stdin: { readAll: () => Buffer.alloc(0) }, cwd: root,
+      stdout: { write: (text: string) => { stdout += text; return true; } }, stderr: { write: (text: string) => { stderr += text; return true; } },
+      env: { PATH: process.env.PATH ?? '', HOME: root, XDG_CONFIG_HOME: join(root, 'config'), POLYFORGE_DATA_DIR: join(root, 'data'), PF_DAEMON_SOCKET: socket,
+        ...(session && { PF_STATION_SESSION: session })} } as never);
+    return { code, stdout, stderr };
+  };
+  const latest = (id: string) => live.findLast(session => session.id === id)!;
+  return { root, live, broken, stuck, pf, agents: createAgents(join(root, 'state')), latest, eventually,
+    get services() { return services; },
+    async session(harness: Harness = 'claude', name = '修登录超时') {
+      const { id } = await services.sessions.start(owner, { cwd: root, harness });
+      await services.sessions.patch(owner, { id, name });
+      return id;
+    },
+    async start(parent: string, ...args: string[]) {
+      const { code, stdout, stderr } = await pf(parent, ['agent', 'start', ...args]);
+      if (code !== 0) throw new Error(stderr);
+      return /agent:([0-9a-f-]+)@localhost/.exec(stdout)![1]!;
+    },
+    ask: (from: string, to: string, text: string) => pf(from, ['msg', 'send', '--to', `agent:${to}@localhost`, '--text', text]),
+    /** What came back to a session, in order, each without its letterhead. */
+    results: (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts)
+      .filter(text => text.includes(' id=result:')).map(text => text.split('\n').slice(2).join('\n').replace(/\n\nReply with id [\s\S]*$/, '')),
+    /** The new host starts over what the old one left, as after `kill -9`; `stop` closes the old one first. */
+    async restart({ stop = false, ready }: { stop?: boolean; ready?(next: typeof services): unknown } = {}) {
+      if (stop) await Promise.all([...services.sessions.hosts.values()].map(host => host.close()));
+      services = boot();
+      await ready?.(services);
+      await services.catchUp();
+      return services;
+    } };
+}

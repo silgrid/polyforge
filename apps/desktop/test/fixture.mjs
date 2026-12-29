@@ -415,7 +415,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
+    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', running: false, ...row, context: row.context ?? [user(message ?? row.name)] });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
@@ -1267,7 +1267,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent }) => ({ id, cwd, harness, agent,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy }) => ({ id, cwd, harness, agent, startedBy,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
@@ -1334,13 +1334,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && id !== 'codex' && ready(id));
+          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && ready(id));
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
           const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
-          if (agent && (harness === 'antigravity' || harness === 'codex')) {
+          if (agent && harness === 'antigravity') {
             return json(response, { error: `智能体的会话不能换成 ${harnessLabel(harness)}。` }, 409);
           }
           const id = `fixture-${++next}`;
@@ -1448,6 +1448,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
+            const left = [];
+            if (row.archived) for (const started of rows.values()) if (started.startedBy === id && !started.archived) {
+              if (started.stuck) { left.push(`「${started.name}」`); continue; }
+              if (started.running || started.awaiting) end(started, true);
+              started.archived = true;
+            }
+            if (left.length) return refuse(504, `会话已归档，但它派出去的${left.join('')}没停下、没有归档，可以在列表里单独归档。`);
           } else if (keys[0] === 'public') row.public = input.public === true;
           else if (keys[0] === 'pinned') row.pinnedAt = input.pinned ? row.pinnedAt ?? Date.now() : undefined;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
