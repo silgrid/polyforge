@@ -55,6 +55,7 @@ export type LaneRead = {
   builtin: boolean;
   readonly: boolean;
   versionLabel: string;
+  trial?: string;
 };
 export type LaneCopyKind = 'new' | 'edit' | 'clone';
 export type LaneCopyView = {
@@ -86,6 +87,23 @@ export type LaneVersionRecord = { label: string; hash: string; savedAt: string }
 export type LaneVersionView = LaneVersionRecord & { current?: boolean };
 export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; header: LaneHeader };
 
+export const LANE_TRIAL_FILE = 'trial.yaml';
+export const LANE_TRIAL_PATHS = { normal: '正常', rework: '返工', failed: '有一步失败', empty: '没东西可做' } as const;
+export const LANE_TRIAL_UNCHECKED = '说明文字、同步冲突、排队、发布和 PR 检查会不会过、收尾登记、项目里跳过的步骤、人工合并、权限、时限';
+export type LaneTrialPath = keyof typeof LANE_TRIAL_PATHS;
+export type LaneTrialRow = {
+  path: LaneTrialPath;
+  status: 'pass' | 'fail' | 'na';
+  reason?: string;
+  steps: string[];
+  end?: 'done' | 'ask' | 'fail';
+  at?: string;
+  engine: string[];
+  extra: string[];
+  mergeChecks: number;
+};
+export type LaneTrial = { ok: boolean; missing: boolean; paths: LaneTrialRow[]; problems: string[] };
+
 export interface LaneClient {
   list(): Promise<LaneEntry[]>;
   read(name: string): Promise<LaneRead>;
@@ -99,6 +117,8 @@ export interface LaneClient {
   versions(name: string): Promise<LaneVersionView[]>;
   versionContent(name: string, version: string): Promise<LaneVersionContentView>;
   startFromVersion(name: string, version: string): Promise<LaneCopyView>;
+  trial(name: string): Promise<LaneTrial>;
+  trialCopy(id: string): Promise<LaneTrial>;
   ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
   workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
 }

@@ -2,7 +2,7 @@ import { op } from '../op.ts';
 import { client, type CallRequest } from '../client.ts';
 import type {
   LaneClient, LaneCopySummary, LaneCopyView,
-  LaneEntry, LaneOpenCopyInput, LaneRead, LaneVersionContentView, LaneVersionView,
+  LaneEntry, LaneOpenCopyInput, LaneRead, LaneTrial, LaneVersionContentView, LaneVersionView,
 } from '../lane.ts';
 import type { WorkflowSessionView } from '../workflow-session.ts';
 
@@ -24,6 +24,8 @@ export const laneOps = {
   versions: op('http', 'GET /api/lanes/versions', ['user']),
   versionContent: op('http', 'GET /api/lanes/versions/content', ['user']),
   startFromVersion: op('http', 'POST /api/lanes/versions/start', ['user']),
+  trial: op('http', 'GET /api/lanes/trial', ['user', 'device']),
+  trialCopy: op('http', 'GET /api/lanes/copies/{id}/trial', ['user']),
   ensureSession: op('http', 'POST /api/lanes/sessions', ['user']),
   sessions: op('http', 'GET /api/lanes/sessions', ['user']),
 };
@@ -50,6 +52,8 @@ export function laneClient(transport: (request: CallRequest) => Promise<unknown>
     versionContent: async (name, version) =>
       (await call(laneOps.versionContent, { query: query({ name, version }) }) as { version: LaneVersionContentView }).version,
     startFromVersion: (name, version) => call(laneOps.startFromVersion, { body: { name, version } }) as Promise<LaneCopyView>,
+    trial: name => call(laneOps.trial, { query: query({ name }) }) as Promise<LaneTrial>,
+    trialCopy: id => call(laneOps.trialCopy, { params: { id } }) as Promise<LaneTrial>,
     ensureWorkflowSession: input => call(laneOps.ensureSession, { body: input }) as Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>,
     workflowSessions: async options =>
       (await call(laneOps.sessions, { query: query(options?.id === undefined ? {} : { id: options.id }) }) as { sessions: WorkflowSessionView[] }).sessions,
