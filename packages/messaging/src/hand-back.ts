@@ -104,7 +104,8 @@ export function createHandBack({ mailbox, session, log }: {
       if (type === 'prompt_error') state.error = String(event.errorMessage);
       if (type === 'message_end' && child.running && state.why.size) {
         const tasks = unanswered(id);
-        if (tasks.length && worksOn(tasks, opener)) state.why.delete(tasks.at(-1)!.id);
+        if (opener?.startsWith('go-on:')) state.why.clear();
+        else if (tasks.length && worksOn(tasks, opener)) state.why.delete(tasks.at(-1)!.id);
       }
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
       const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
