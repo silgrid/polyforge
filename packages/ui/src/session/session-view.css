@@ -2687,7 +2687,15 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
   .session-view .session-input-more, .session-message[data-from][data-actions-shown] .session-message-actions .session-plain {
     min-height: 44px;
   }
+  .session-notice-action {
+    padding-block: 4px;
+  }
   .session-view .session-notice-action > .session-link {
-    min-height: 36px;
+    position: relative;
+  }
+  .session-notice-action > .session-link::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
 }

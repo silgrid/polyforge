@@ -7,12 +7,16 @@ import { drawer, openPhoneApp } from './phone-fixture.ts';
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .shell-rail, .session-view, .session-meta, .session-started-by')]
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
 const tappable = async (target: Locator) => expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+const reachable = async (fold: Locator) => expect(await fold.evaluate(element => {
+  const { left, top, bottom, width } = element.getBoundingClientRect();
+  return [top - 5, bottom + 5].map(y => document.elementFromPoint(left + width / 2, y) === element);
+})).toEqual([true, true]);
 
 test('on a phone the started sessions open from the drawer and from above the message box, and lead back @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, spawnWorld());
   await page.getByRole('button', { name: /^会话导航/ }).click();
   const fold = drawer(page).getByRole('button', { name: '派出 2 个 · 1 个在跑' });
-  await tappable(fold);
+  await reachable(fold);
   await fold.click();
   const row = drawer(page).getByRole('button', { name: '看登录超时的改动 Pi' });
   await tappable(row);
@@ -36,4 +40,22 @@ test('on a phone the started sessions open from the drawer and from above the me
   await fits(page);
   await started.first().click();
   await expect(from).toBeVisible();
+});
+
+test('on a phone the row of started sessions is low and belongs to its session @phone-390-only', async ({ page }) => {
+  await openPhoneApp(page, spawnWorld());
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  const fold = drawer(page).getByRole('button', { name: /^派出 2 个/ });
+  await reachable(fold);
+  const { above, below, taken, aside } = await fold.evaluate(element => {
+    const box = (node: Node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect(); };
+    const [own, next] = [...element.closest('.shell-rail')!.querySelectorAll('.shell-session-item')];
+    const facts = box(own.querySelector('.shell-session-meta')!), words = box(element.lastChild!), title = box(next.querySelector('.shell-session-title')!);
+    return { above: words.top - facts.bottom, below: title.top - words.bottom, taken: next.getBoundingClientRect().top - element.getBoundingClientRect().top,
+      aside: Math.abs(element.firstElementChild!.getBoundingClientRect().left - facts.left) };
+  });
+  expect(above).toBeLessThanOrEqual(5);
+  expect(below).toBeGreaterThanOrEqual(10);
+  expect(taken).toBeLessThanOrEqual(26);
+  expect(aside).toBeLessThanOrEqual(2);
 });

@@ -5,7 +5,7 @@ import { Button, Dialog, ErrorDetail, Field, toast, useAction } from '../kit/ui/
 import type { HarnessChoice } from '../models/model-controls.tsx';
 
 export type Handover = {
-  why?: string; step?: 'writing' | 'written' | 'failed'; written?: string; full: boolean; note?: string; timers: string[]; choice?: HarnessChoice;
+  why?: string; step?: 'writing' | 'written' | 'failed'; written?: string; note?: string; timers: string[]; choice?: HarnessChoice;
   start: () => void; edit: (note?: string) => void; confirm: (text: string, harness?: Harness) => Promise<void>;
 };
 
@@ -17,15 +17,14 @@ export function HandoverButton({ handover: { why, start }, label = '交接给新
 }
 
 export function HandoverNotice({ handover }: { handover: Handover }) {
-  const { step, written, full, edit } = handover;
+  const { step, written, edit } = handover;
   if (step === 'writing') return <p className="session-notice session-handover" role="status">正在写交接说明，写好了在这里给你看。</p>;
   if (step === 'written') return <div className="session-notice session-notice-action session-handover" role="status">交接说明写好了，看过再交接。
     <button type="button" className="session-link" onClick={() => edit(written)}>看交接说明</button></div>;
   if (step === 'failed') return <div className="session-notice session-notice-action session-handover" role="status">交接说明没写出来。
     <HandoverButton handover={handover} label="再写一次" />
     <button type="button" className="session-link" onClick={() => edit('')}>自己写</button></div>;
-  return full && <div className="session-notice session-notice-action" role="status">上下文快满了，再聊下去会忘掉前面的事。
-    <HandoverButton handover={handover} /></div>;
+  return null;
 }
 
 export function HandoverDialog({ handover: { note = '', timers, choice, edit, confirm } }: { handover: Handover }) {

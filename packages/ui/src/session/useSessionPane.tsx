@@ -44,7 +44,6 @@ import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover } from './Handover.tsx';
-import { nearlyFull } from './context-level.ts';
 import { useStartedWork } from './StartedSessions.tsx';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
@@ -562,7 +561,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     why: busyWhy('交接', true) ?? (started[0] && childUnfinishedText(started[0].row.title)),
     step: (pending ?? messages[asked])?.text !== handoverPrompt ? undefined
       : sending || pending?.phase === 'sent' || (status.running && !told?.woken) ? 'writing' : written ? 'written' : 'failed',
-    written, full: nearlyFull(usage), note: handoverNote, choice: harnessChoice,
+    written, note: handoverNote, choice: harnessChoice,
     timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
     start: () => noModels ? setHandoverNote('') : sendOutsideDraft(randomUuid(), handoverPrompt), edit: setHandoverNote, confirm: onHandover,
   };
