@@ -674,7 +674,7 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
     const called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
     const msg: Message = {
-      id, from: actor.address, to: target, text: input.text, at, read: false, status: 'pending',
+      id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
       ...(writer && reader?.startedBy === actorSession && { task: writer.public ? 'shared' as const : 'own' as const }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
@@ -917,9 +917,10 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
   }
   const lettersIn = (address: LocalAddress) => store.inbox(address);
   const letter = (id: string, prefer?: LocalAddress) => store.locate(id, prefer)?.message;
+  const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, repliedBy, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };

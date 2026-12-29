@@ -155,14 +155,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   /** One of the sessions this one started, by address, id or name. */
-  function startedNamed(id: string, wanted: string): Session {
+  function startedNamed(id: string, wanted: string): { id: string; name: string } {
     const all = [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived);
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
     const found = all.filter(row => row.id === wanted || `agent:${row.id}@localhost` === wanted || calledOf(row) === wanted);
     if (!found.length) throw refused(404, `你派出去的会话里没有「${wanted}」。现在有：${list(all)}`);
     if (found.length > 1) throw refused(409, `有几个「${wanted}」，写地址。${list(found)}`);
-    return found[0]!;
+    return { id: found[0]!.id, name: calledOf(found[0]!) };
   }
 
   async function archive(item: Session): Promise<void> {

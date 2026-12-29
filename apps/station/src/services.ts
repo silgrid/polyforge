@@ -99,11 +99,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     } });
   const handBack = createHandBack({ log, mailbox: () => mailbox, session(id) {
     const { store, hosts } = service, { startedBy } = store.sessions.get(id) ?? {}, host = hosts.get(id), status = host?.status();
-    return startedBy === undefined ? undefined : { startedBy, away: store.sessions.get(startedBy)?.archived === true, running: status?.running === true,
+    return startedBy === undefined ? undefined : { away: store.sessions.get(startedBy)?.archived === true, running: status?.running === true,
       background: Boolean(status?.background), closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
       opener: host?.opener, answers: since => store.answersSince(id, since) };
   } });
-  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -155,6 +154,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { butler } = connection.guard.members(wi);
       return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });
+  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
       const session = service.store.sessions.get(id);
