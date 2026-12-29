@@ -126,9 +126,9 @@ async function setup(t: TestContext) {
   return { root, workspace, state, web, config };
 }
 
-async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter, antigravity?: Adapter) {
+async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adapter: Adapter, claude = adapter, antigravity?: Adapter, codex?: Adapter) {
   const cleanups = teardowns.get(t)!;
-  const station = createStation({ config, adapters: { pi: adapter, claude, ...(antigravity && { antigravity }) } });
+  const station = createStation({ config, adapters: { pi: adapter, claude, ...(antigravity && { antigravity }), ...(codex && { codex }) } });
   station.server.listen(0, '127.0.0.1');
   cleanups.push(() => station.close());
   await once(station.server, 'listening');
@@ -3141,6 +3141,24 @@ test('an agent\'s session starts on a Harness that is ready, never Antigravity, 
   await assert.rejects(second.api.create({ agent: 'review' }, workspace), { message });
   await second.api.create('claude', workspace);
   assert.equal(await readFile(join(state, 'agents.json'), 'utf8'), damaged);
+});
+
+test('an agent never runs on Codex: with only Codex installed it is refused, and its session does not switch there; any other session does', { timeout: 20_000 }, async t => {
+  const { config, workspace } = await setup(t);
+  const missing = () => fakeAdapter({ available: false }).adapter;
+  const only = await serve(t, config, missing(), missing(), missing(), fakeAdapter().adapter);
+  await only.api.authenticate(authorization);
+  await assert.rejects(only.api.create({ agent: 'review' }, workspace), { status: 409, message: '没有可用的 Harness，请先在设置中安装' });
+  assert.equal((await only.api.list()).sessions.length, 0);
+  await only.close();
+
+  const { api, raw } = await serve(t, config, fakeAdapter().adapter, missing(), missing(), fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const { id } = await api.create({ agent: 'review' }, workspace);
+  const refused = await postAgent(raw, 'new', await stationCookie(raw), { type: 'ensure_session', harness: 'codex', cwd: workspace, replaces: id });
+  assert.deepEqual([refused.status, await refused.json()], [409, { error: '智能体的会话不能换成 Codex。' }]);
+  const plain = await api.create('pi', workspace);
+  assert.equal((await api.create('codex', workspace, plain.id)).harness, 'codex');
 });
 
 test('an agent\'s session keeps the name, prompt and permission it was opened with, on another Harness and after a restart too', { timeout: 20_000 }, async t => {

@@ -1,4 +1,4 @@
-// carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/acp.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/types.ts
+// carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/acp.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/codex.ts, packages/session/src/adapters/types.ts
 // carries: packages/session/src/store.ts, packages/session/src/host.ts, packages/session/src/adapters/fixtures/*, packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -9,20 +9,22 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { agentEvent, historyNotice, type Harness } from '@polyforge/contract';
 import { createAcpAdapter } from '../src/adapters/acp.ts';
 import { createClaudeAdapter } from '../src/adapters/claude.ts';
+import { createCodexAdapter } from '../src/adapters/codex.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { Adapter } from '../src/adapters/types.ts';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
 
 const options = { timeout: 60_000 };
-const adapters: Record<Exclude<Harness, 'codex'>, (binary: string) => Adapter> = {
+const adapters: Record<Harness, (binary: string) => Adapter> = {
   pi: binary => createPiAdapter(() => binary),
   claude: binary => createClaudeAdapter(() => binary, '/nonexistent-test-state'),
   antigravity: binary => createAcpAdapter(() => binary),
+  codex: binary => createCodexAdapter(() => binary, '/nonexistent-test-state', () => true),
 };
-const fixtures: Record<keyof typeof adapters, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs' };
+const fixtures: Record<Harness, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs', codex: 'codex.mjs' };
 
-async function session(t: TestContext, harness: keyof typeof adapters) {
+async function session(t: TestContext, harness: Harness) {
   const dir = await mkdtemp(join(tmpdir(), 'turn-error-'));
   const cwd = join(dir, 'work');
   const binary = join(dir, 'harness.mjs');
@@ -156,7 +158,20 @@ test('an Antigravity turn that fails leaves the row, a stopped one does not, eve
   assert.deepEqual(rows.filter(row => row.role !== 'assistant').map(row => row.role), ['user', 'notice', 'user', 'notice', 'user', 'user']);
 });
 
-test('Pi and Claude report a retry to the page the same way: which one, of how many', options, async t => {
+test('a Codex turn that fails keeps its words and leaves one row with the reason; a stopped one leaves none', options, async t => {
+  const h = await session(t, 'codex');
+  const said = { note: 'item/agentMessage/delta', params: { itemId: 'm', delta: '写到一半' } };
+  const error = { message: 'no upstream', codexErrorInfo: 'serverOverloaded', additionalDetails: null };
+  const retry = { note: 'error', params: { willRetry: true, error: { ...error, message: 'Reconnecting... 1/5' } } };
+  const failed = await h.turn(JSON.stringify([retry, said, { end: 'failed', error }]));
+  assert.deepEqual(errorsOf(failed), [{ type: 'prompt_error', errorMessage: '503: no upstream', recorded: true }]);
+  assert.deepEqual(errorsOf(await h.turn(JSON.stringify([said, { wait: 60_000 }]), 'message_update')), []);
+  const { rows, errors } = h.read();
+  assert.deepEqual(rows.map(row => row.role), ['user', 'assistant', 'notice', 'user', 'assistant']);
+  assert.deepEqual(errors.map(row => row?.text), ['模型服务暂时不可用，也可能是账号限流，网关没有说明，已重试 1 次\n503: no upstream']);
+});
+
+test('Pi, Claude and Codex report a retry to the page the same way: which one, of how many', options, async t => {
   const retries = (events: Record<string, unknown>[]) => events.map(event => agentEvent(event, 'session'))
     .filter(event => event?.type === 'retry' || event?.type === 'retry-end');
   const pi = await session(t, 'pi');
@@ -164,4 +179,8 @@ test('Pi and Claude report a retry to the page the same way: which one, of how m
     [{ type: 'retry', attempt: 1, maxAttempts: 3 }, { type: 'retry', attempt: 2, maxAttempts: 3 }, { type: 'retry-end' }]);
   const claude = await session(t, 'claude');
   assert.deepEqual(retries(await claude.turn('retried')), [{ type: 'retry', attempt: 1, maxAttempts: 10 }, { type: 'retry', attempt: 2, maxAttempts: 10 }]);
+  const codex = await session(t, 'codex');
+  const attempt = (message: string) => ({ note: 'error', params: { willRetry: true, error: { message, codexErrorInfo: 'other', additionalDetails: null } } });
+  assert.deepEqual(retries(await codex.turn(JSON.stringify([attempt('Reconnecting... 1/5'), attempt('Reconnecting... 2/5')]))),
+    [{ type: 'retry', attempt: 1, maxAttempts: 5 }, { type: 'retry', attempt: 2, maxAttempts: 5 }]);
 });

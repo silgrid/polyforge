@@ -1,7 +1,10 @@
 import { rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeForkEntries, claudeRewindPoint, forkClaudeSession, readClaudeConversation,
   type ClaudeConversation } from './adapters/claude-fork.ts';
+import { codexAnchors, codexThread, forkCodexThread, saveCodexThread } from './adapters/codex-threads.ts';
+import type { CodexAnchor } from './adapters/codex-threads.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
+import { CodexError } from './codex-rpc.ts';
 import { namedBy } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 
@@ -23,18 +26,27 @@ function nativeError(error: unknown): unknown {
       return failure(409, 'Session transcript cannot be safely forked.', { accepted: false });
     }
   }
+  if (error instanceof CodexError) return failure(409, 'Session transcript cannot be safely forked.', { accepted: false });
   return error;
 }
 
-async function nativePrompt(store: SessionStore, session: Session, rowId: string): Promise<{ entryId: string; claude?: ClaudeConversation }> {
+type CodexPrompt = CodexAnchor & { threadId: string };
+
+async function nativePrompt(store: SessionStore, session: Session, rowId: string,
+  codexBinary?: string): Promise<{ entryId: string; claude?: ClaudeConversation; codex?: CodexPrompt }> {
   const prompts = store.userRows(session.id, rowId);
   if (!prompts) throw anchorMissing();
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   let claude: ClaudeConversation | undefined;
-  let anchors: ReturnType<typeof listPiForkAnchors>;
+  let threadId: string | undefined;
+  let anchors: (ReturnType<typeof listPiForkAnchors>[number] | CodexAnchor)[];
   try {
     if (session.harness === 'pi') anchors = listPiForkAnchors(source);
-    else {
+    else if (session.harness === 'codex') {
+      threadId = await codexThread(source.stateDir);
+      if (!threadId) throw anchorMissing();
+      anchors = await codexAnchors(codexBinary!, threadId);
+    } else {
       claude = await readClaudeConversation(source);
       anchors = claudeForkEntries(claude).map(({ entryId, content }) => ({ entryId, ...forkPreview(content) }));
     }
@@ -46,12 +58,15 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
     at = anchors.findIndex((anchor, index) => index >= next && anchor.text === text && anchor.imageCount === imageCount);
     if (at >= 0) next = at + 1;
   }
-  if (at < 0) throw anchorMissing();
-  return { entryId: anchors[at].entryId, claude };
+  const found = anchors[at];
+  if (!found || ('steered' in found && found.steered)) throw anchorMissing();
+  return { entryId: found.entryId, claude, ...(threadId && { codex: { ...found as CodexAnchor, threadId } }) };
 }
 
-export async function rewindSession(store: SessionStore, session: Session, rowId: string, text: string): Promise<{ resumeAt?: string }> {
-  const { entryId, claude } = await nativePrompt(store, session, rowId);
+export async function rewindSession(store: SessionStore, session: Session, rowId: string, text: string,
+  codexBinary?: string): Promise<{ resumeAt?: string }> {
+  const { entryId, claude, codex } = await nativePrompt(store, session, rowId, codexBinary);
+  if (codex) return { resumeAt: entryId };
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   try {
     if (claude) return { resumeAt: await claudeRewindPoint(source, entryId, claude) };
@@ -66,15 +81,26 @@ export async function rewindSession(store: SessionStore, session: Session, rowId
   return {};
 }
 
-export async function forkSession(store: SessionStore, session: Session, rowId: string, verify: () => void): Promise<Session> {
+export async function forkSession(store: SessionStore, session: Session, rowId: string, verify: () => void,
+  codexBinary?: string): Promise<Session> {
   if (session.kind === 'workflow') throw failure(400, '工作流会话不能分叉。', { accepted: false });
-  const { entryId, claude } = await nativePrompt(store, session, rowId);
+  const { entryId, claude, codex } = await nativePrompt(store, session, rowId, codexBinary);
   verify();
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
   const child = store.stage(session.harness, session.cwd, { ...session, public: session.public ?? false });
   let transcriptPath: string | null = null;
   try {
     let history;
+    if (codex) {
+      const publish = () => {
+        verify();
+        return child.publish(store.historyBefore(session.id, rowId), session.id);
+      };
+      return codex.before ? await forkCodexThread(codexBinary!, codex.threadId, codex.before, threadId => {
+        saveCodexThread(child.stateDir, threadId);
+        return publish();
+      }) : publish();
+    }
     if (!claude) {
       const { history: prefix, anchor } = forkPiSession(source, child, entryId);
       history = store.forkHistory(session.id, prefix, message => {
