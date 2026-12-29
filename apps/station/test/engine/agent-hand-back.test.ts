@@ -378,6 +378,22 @@ test('after a planned update only the final answer goes back', { timeout: 30_000
   assert.equal(results(parent).length, 2);
 });
 
+test('a task finished after a planned update is not called cut off when another was waiting behind it', { timeout: 30_000 }, async t => {
+  const { services, session, start, ask, latest, results, restart, eventually } = await agentWorld(t);
+  const parent = await session(), id = await start(parent, '--harness', 'codex', '--text', '看改动');
+  latest(id).say('看到一半。');
+  void ask(parent, id, '再看文档');
+  await delay(100);
+  services.leaveGoOn();
+  await restart({ stop: true });
+  for (const [letter, text] of [[/再看文档/, '文档没问题。'], [/主机刚重启过/, '改动也看完了，没有问题。']] as const) {
+    await eventually(() => assert.match(latest(id).prompts.at(-1)!, letter));
+    latest(id).say(text);
+    latest(id).settle();
+  }
+  await eventually(() => assert.deepEqual(results(parent), ['看到一半。\n\n文档没问题。\n\n改动也看完了，没有问题。']));
+});
+
 test('an archived session gets no result, and once it is back the next start brings the answer', { timeout: 30_000 }, async t => {
   const { services, session, start, latest, results, restart, eventually } = await agentWorld(t);
   const parent = await session(), id = await start(parent, '--agent', 'review', '--text', '看改动'), { store } = services.sessions;
