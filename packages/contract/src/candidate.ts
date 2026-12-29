@@ -50,7 +50,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   },
   codex: {
     displayName: 'Codex', pickerName: 'Codex', command: 'codex', efforts: codexEfforts, effortFlag: null, uses: allUses,
-    install: 'npm', account: { signOut: true, ownerOnly: false, several: false, ways: ['link', 'code', 'key'] }, model: { requiresProvider: false, effortTiming: 'catalog' },
+    install: 'npm', account: { signOut: true, ownerOnly: false, several: true, ways: ['link', 'code', 'key'] }, model: { requiresProvider: false, effortTiming: 'catalog' },
     features: { fork: true, resume: true, backgroundTasks: true, subagents: false, usage: true },
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;

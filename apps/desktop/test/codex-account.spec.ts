@@ -12,6 +12,7 @@ const back = 'http://127.0.0.1:1455/auth/callback';
 const wrong = '这不是这次登录的网址。请复制登录后停住的那一页的整条网址，再贴一次。';
 const ways = ['打开链接', '设备码', 'API key'];
 const card = (page: Page) => settingsPage(page).getByRole('region', { name: 'Codex 登录', exact: true });
+const auth = (page: Page) => settingsPage(page).getByRole('region', { name: '授权状态（登录）', exact: true });
 const state = (page: Page) => card(page).getByRole('status').first();
 const steps = (page: Page) => card(page).getByLabel('Codex 登录步骤', { exact: true });
 const field = (page: Page, name: string) => card(page).getByRole('textbox', { name, exact: true });
@@ -39,7 +40,7 @@ async function open(page: Page, codex = {}, phone = false) {
     await settingsNav(page).getByRole('button', { name: 'Harness', exact: true }).click();
     await settingsDialog(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Codex', exact: true }).click();
   } else await pickSettings(page, 'Harness', 'Codex');
-  await card(page).scrollIntoViewIfNeeded();
+  await auth(page).scrollIntoViewIfNeeded();
   return posts;
 }
 
@@ -193,4 +194,70 @@ test('a sign-in finished in the browser takes a refused address\'s words away; a
   await expect(state(page)).toHaveText('未登录');
   await expect(begin(page)).toBeEnabled();
   expect(posts.at(-1)).toEqual({ action: 'cancel', id: 'codex-login-2' });
+});
+
+const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+const row = (page: Page, name: string) => settingsPage(page).getByRole('region', { name, exact: true });
+
+for (const [width, phone] of [['电脑', false], ['手机', true]] as const) test.describe(`${width}，几个账号`, () => {
+  if (phone) test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const look = async (page: Page, name: string, ...rows: string[]) => {
+    for (const each of rows) await expectFits(row(page, each));
+    if (phone) expect(await missed(auth(page))).toEqual([]);
+    await expect(auth(page).getByText(/换一?个账号|额度不够|额度用完/)).toHaveCount(0);
+    await auth(page).evaluate(node => node.scrollIntoView({ block: 'start' }));
+    await shot(page, `${width}-${name}`);
+  };
+
+  test('an account is added and signed in to in its own row, each with its quota; it is used only once enabled, without a question', async ({ page }) => {
+    const posts = await open(page, { account: 'chatgpt' }, phone);
+    await expect(row(page, 'Codex 登录').getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
+    await look(page, '一个账号', 'Codex 登录');
+    await auth(page).getByRole('button', { name: '添加账号', exact: true }).click();
+    const name = auth(page).getByRole('textbox', { name: '名字', exact: true });
+    await name.fill('工作账号');
+    await name.press('Enter');
+    const work = row(page, '工作账号'), first = row(page, '默认账号');
+    await expect(work.getByRole('radio', { name: '打开链接', exact: true })).toBeChecked();
+    await expect(work.getByRole('link')).toBeVisible();
+    await expect(first.getByRole('group', { name: '登录方式', exact: true })).toHaveCount(0);
+    await look(page, '添加账号登录', '默认账号', '工作账号');
+    await work.getByRole('textbox', { name: '登录后的网址', exact: true }).fill(`${back}?code=x&state=fixture`);
+    await work.getByRole('button', { name: '提交', exact: true }).click();
+    await expect(work.getByRole('status').first()).toHaveText('已登录');
+    await expect(work.getByText('· 某某公司', { exact: true })).toBeVisible();
+    await expect(meter(work, '5 小时')).toContainText('已用 3%');
+    await expect(meter(first, '5 小时')).toContainText('已用 12%');
+    await expect(first.getByText('使用中', { exact: true })).toBeVisible();
+    await work.getByRole('button', { name: '启用 工作账号', exact: true }).click();
+    await expect(work.getByText('使用中', { exact: true })).toBeVisible();
+    await expect(work.getByText(switched, { exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: /^改用/ })).toHaveCount(0);
+    await expect(auth(page).getByText('使用中', { exact: true })).toHaveCount(1);
+    await look(page, '启用工作账号', '默认账号', '工作账号');
+    await work.locator('summary').click();
+    await expect(work.getByRole('menuitem')).toHaveText(['改名', '重新登录']);
+    expect(posts).toEqual([{ action: 'add', name: '工作账号' }, { action: 'start', account: 'new-1', way: 'link' },
+      { action: 'input', id: 'codex-login-1', input: `${back}?code=x&state=fixture` }, { action: 'enable', account: 'new-1' }]);
+  });
+
+  test('several accounts, one of them a key: each row its own quota, buttons and menu; while one signs in, the others keep theirs', async ({ page }) => {
+    const others = [{ id: 'work', name: '工作账号', account: 'chatgpt', organization: '某某公司' }, { id: 'key', name: '自己的 key', account: 'api-key' },
+      { id: 'out', name: '家里', account: undefined }, { id: 'new', name: '新的', account: undefined }];
+    const posts = await open(page, { account: 'chatgpt', others }, phone);
+    const names = ['默认账号', ...others.map(({ name }) => name)];
+    await expect(row(page, '自己的 key').getByText('没有订阅额度', { exact: true })).toBeVisible();
+    await expect(meter(row(page, '工作账号'), '每周')).toContainText('已用 8%');
+    await look(page, '几个账号', ...names);
+    const home = row(page, '家里'), start = (name: string) => row(page, name).getByRole('button', { name: '开始登录', exact: true });
+    await start('家里').click();
+    await home.getByRole('radio', { name: 'API key', exact: true }).click();
+    await expect(home.getByPlaceholder('粘贴 API key', { exact: true })).toBeVisible();
+    await expect(start('家里')).toHaveCount(0);
+    await expect(start('新的')).toBeDisabled();
+    await home.getByRole('button', { name: '取消登录', exact: true }).click();
+    await start('新的').click();
+    await expect(row(page, '新的').getByRole('radio', { name: '打开链接', exact: true })).toBeChecked();
+    expect(posts.at(-1)).toEqual({ action: 'start', account: 'new', way: 'link' });
+  });
 });

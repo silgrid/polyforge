@@ -20,7 +20,7 @@ const loaded = new Map();
 let serial = 0, turn;
 
 log({ pid: process.pid, argv: process.argv.slice(2), env: Object.fromEntries(
-  ['CODEX_HOME', 'PF_STATION_SESSION', 'PF_STEP_TOKEN'].map(name => [name, process.env[name] ?? null])) });
+  ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'PF_STATION_SESSION', 'PF_STEP_TOKEN'].map(name => [name, process.env[name] ?? null])) });
 
 const called = method => new Promise(resolve => {
   const at = calls.findIndex(call => call.method === method);

@@ -35,7 +35,7 @@ test('harness facts cover every closed id and every use', { timeout: 5_000 }, ()
     [false, false, null]);
   assert.deepEqual([...harnessEfforts.antigravity], []);
   assert.deepEqual([harnessFacts.codex.install, harnessFacts.codex.effortFlag], ['npm', null]);
-  assert.deepEqual(harnessFacts.codex.account, { signOut: true, ownerOnly: false, several: false, ways: ['link', 'code', 'key'] });
+  assert.deepEqual(harnessFacts.codex.account, { signOut: true, ownerOnly: false, several: true, ways: ['link', 'code', 'key'] });
   assert.deepEqual([...harnessEfforts.codex], ['low', 'medium', 'high', 'xhigh', 'max']);
 });
 

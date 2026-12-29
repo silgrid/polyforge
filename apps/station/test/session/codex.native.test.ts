@@ -1,12 +1,15 @@
-// carries: packages/session/src/task/codex.ts packages/session/src/parse/codex.ts packages/session/src/adapters/codex.ts packages/session/src/adapters/codex-threads.ts packages/session/src/codex-rpc.ts packages/session/src/access/codex.ts packages/session/src/fork.ts
+// carries: packages/session/src/codex-account.ts packages/session/src/task/codex.ts packages/session/src/parse/codex.ts packages/session/src/adapters/codex.ts packages/session/src/adapters/codex-threads.ts packages/session/src/codex-rpc.ts packages/session/src/access/codex.ts packages/session/src/fork.ts
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { allowAll, createCodexAdapter, forkSession, presets, rewindSession, sessions, SessionStore, type Access } from '@polyforge/session/host';
+import { promisify } from 'node:util';
+import type { AccountAction, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
+import { accountProviders, allowAll, createCodexAdapter, createHarnessAccounts, forkSession, presets, rewindSession, sessions, SessionStore, type Access } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { fakeCodexApi, said, usersOf, type Request } from './fake-codex-api.ts';
 
@@ -251,4 +254,56 @@ test('Codex: a step is told of no skill and none of the user\'s own rules; a tas
   assert.deepEqual(await readdir(h.cwd), ['ran.txt']);
   const kept = await readdir(join(h.root, 'state', 'codex-step', 'sessions'), { recursive: true });
   assert.equal(kept.filter(name => name.endsWith('.jsonl')).length, 1, 'the step\'s alone');
+});
+
+test('Codex: two accounts go on in one conversation, each on its own login; one begun on the other opens, forks and goes from the default', T, async t => {
+  const h = await setup(t);
+  const state = join(h.root, 'state'), main = join(h.home, '.codex'), settings = join(main, 'config.toml');
+  await writeFile(settings, h.config.join('\n').replace('requires_openai_auth = false', 'requires_openai_auth = true'));
+  const accounts = createHarnessAccounts(accountProviders(() => h.binary, state), () => true);
+  later(t, () => accounts.close());
+  const act = (body: AccountAction | SignInAction) => accounts.act('codex', 'owner', body);
+  const signIn = async (account: string, input: string) => {
+    const { id } = await act({ action: 'start', way: 'key', account }) as SignInStatus;
+    await act({ action: 'input', id, input });
+    while (accounts.busy) await pause(20);
+    assert.equal(accounts.signIn('codex', 'owner', id).state, 'done');
+  };
+  const b = (await act({ action: 'add', name: 'B' }) as HarnessAccounts).accounts.at(-1)!.id, own = join(main, `polyforge-${b}`);
+  await signIn('default', 'sk-fake-a');
+  await signIn(b, 'sk-fake-b');
+  const say = async (id: string, ...texts: string[]) => {
+    const s = await h.open(allowAll, { id });
+    for (const text of texts) await s.say(text);
+    await s.runtime.close();
+    const last = h.requests.at(-1)!;
+    return [last.authorization!.replace('Bearer sk-fake-', ''), usersOf(last).filter(text => /^[一二三四五六]$/.test(text)).join('')];
+  };
+  const use = (account: string) => act({ action: 'enable', account });
+  const { id } = h.session, [begun, deleted] = [h.store.create('codex', h.cwd), h.store.create('codex', h.cwd)];
+  assert.deepEqual(await say(id, '一'), ['a', '一']);
+  await use(b);
+  assert.deepEqual(await say(id, '二'), ['b', '一二']);
+  assert.deepEqual(await say(begun.id, '四', '五'), ['b', '四五']);
+  await say(deleted.id, '六');
+  await use('default');
+  assert.deepEqual(await say(id, '三'), ['a', '一二三']);
+  assert.deepEqual(await readdir(own).then(names => names.filter(name => name.endsWith('.sqlite'))), []);
+
+  const branch = await forkSession(h.store, begun, 'row-4', () => {}, h.binary);
+  assert.deepEqual(await say(branch.id, '六'), ['a', '四六']);
+  assert.deepEqual(await say(begun.id, '六'), ['a', '四五六']);
+  const { threadId } = JSON.parse(await readFile(join(h.store.runtimeDir(deleted.id), 'codex-session.json'), 'utf8'));
+  const kept = async () => (await readdir(join(main, 'sessions'), { recursive: true })).filter(name => name.includes(threadId)).length;
+  assert.equal(await kept(), 1);
+  const service = sessions({ state, workspace: h.cwd, adapters: { pi: h.adapter, claude: h.adapter, codex: h.adapter } });
+  await service.erase({ kind: 'user' }, { id: deleted.id, removeWorktrees: false });
+  assert.equal(await kept(), 0);
+
+  await rm(settings);
+  await promisify(execFile)(h.binary, ['mcp', 'add', 'probe', '--', 'true'], { env: { ...process.env, CODEX_HOME: own, CODEX_SQLITE_HOME: main } });
+  assert.match(await readFile(settings, 'utf8'), /mcp_servers\.probe/);
+  const shared = ['sessions', 'archived_sessions', 'shell_snapshots', 'thread-writer-locks', 'skills', 'plugins', 'prompts', 'rules', 'memories',
+    'config.toml', 'AGENTS.md', 'AGENTS.override.md', 'history.jsonl', 'session_index.jsonl'];
+  for (const name of shared) assert.ok((await lstat(join(own, name))).isSymbolicLink(), name);
 });

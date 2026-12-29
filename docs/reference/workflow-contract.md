@@ -91,8 +91,8 @@ in the step brief as well, and run under its ACP policy with the
 step allow-list environment, its dispatch values and the two managed agy
 switches, with no AIHub key. Codex steps receive them once in the step brief too; Codex asks the
 host before each command, file change and MCP tool, and the host answers by the step's `files` and
-`deny` without a card. They run on a configuration directory of the host's own, which shares only the
-sign-in of `~/.codex`. Repository-local `AGENTS.md` files are still read by
+`deny` without a card. They run on a configuration directory of the host's own, which shares only
+the sign-in of the Codex account in use. Repository-local `AGENTS.md` files are still read by
 the agent inside each repository. Global instructions in Settings are not
 loaded by Pi/Claude/Codex steps or tasks; Antigravity's shared HOME exposes
 `~/.gemini/AGENTS.md` to its steps too. Missing or empty workspace rules are skipped;

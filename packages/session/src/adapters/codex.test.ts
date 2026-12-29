@@ -474,6 +474,14 @@ test('a new sign-in gives the account another key', T, async t => {
   const h = await setup(t);
   const before = h.adapter.account!();
   assert.equal((await h.launch()).runtime.account, before.key);
-  await writeFile(join(h.root, 'state', 'harness-accounts.json'), JSON.stringify({ codex: { names: {}, picked: 'second' } }));
-  assert.deepEqual([h.adapter.account!(), before.key === 'second'], [{ key: 'second', name: '新的登录' }, false]);
+  const saved = (codex: unknown) => writeFile(join(h.root, 'state', 'harness-accounts.json'), JSON.stringify({ codex }));
+  await saved({ names: {}, marks: { default: 'second' } });
+  const after = h.adapter.account!();
+  assert.deepEqual([after.name, after.key === before.key], ['新的登录', false]);
+  await saved({ names: { b: 'B' }, picked: 'b' });
+  assert.equal(h.adapter.account!().name, 'B');
+  await h.launch();
+  const home = join(h.root, 'home', '.codex');
+  assert.deepEqual((await h.log()).filter(line => line.argv).map(({ env }) => [env.CODEX_HOME, env.CODEX_SQLITE_HOME]),
+    [[null, null], [join(home, 'polyforge-b'), home]]);
 });

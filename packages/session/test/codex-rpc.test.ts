@@ -5,7 +5,8 @@ import { lstat, mkdtemp, readFile, readlink, rm, writeFile } from 'node:fs/promi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexHome, codexStepHome } from '../src/codex-rpc.ts';
+import { codexHome } from '../src/codex-account.ts';
+import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexStepHome } from '../src/codex-rpc.ts';
 
 function alive(pid: number): boolean {
   try { return process.kill(pid, 0); } catch { return false; }
@@ -57,7 +58,7 @@ test('a call starts Codex on ~/.codex, shakes hands, answers, and leaves no proc
   assert.deepEqual([hello.method, hello.params.capabilities], ['initialize', { experimentalApi: true }]);
   assert.deepEqual([ready.method, ready.id], ['initialized', undefined]);
   assert.equal(alive(start.pid), false);
-  await codexCall(binary, async () => {}, { timeoutMs: 20_000, home: '/step/home' });
+  await codexCall(binary, async () => {}, { timeoutMs: 20_000, env: { CODEX_HOME: '/step/home' } });
   assert.equal((await log()).findLast(line => line.argv)!.home, '/step/home');
 });
 
