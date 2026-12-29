@@ -21,3 +21,5 @@
 .wf-page .wf-steps th.wf-step-wide, .wf-page .wf-steps td.wf-step-wide { min-width: 12em; overflow-wrap: anywhere; }
 .wf-page .wf-project-link { align-self: start; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; white-space: nowrap; }
 .wf-page .wf-project-choices { display: grid; gap: 6px; }
+/* On a phone the detail takes the page head's place, like a ticket. */
+html[data-handheld] .wf-page .wf-head:has(+ .wf-layout.has-selection) { display: none; }
