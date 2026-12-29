@@ -38,6 +38,8 @@ P=$APPS
 first node-darwin runtime_dir darwin-arm64
 node=$(jq -r .version "$P/station/bundle/runtime.json")
 first pf-pty env GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '-s -w -buildid=' -o "$run/pf-pty" ./cmd/pf-pty
+# The client builds copy the checkout: a directory the Android build adds meanwhile fails their tar.
+mkdir -p apps/android/build || exit 1
 # Without the Android tools: their Go is another one than the publish recomputes the AIHub's digest with.
 together aihub tools/dev-build.sh aihub --version "$version"
 for arch in amd64 arm64; do
