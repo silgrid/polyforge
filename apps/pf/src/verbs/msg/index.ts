@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { decode, api, marshal } from '@polyforge/contract/host';
 import { parseSendTarget } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
@@ -318,16 +320,26 @@ async function startAgent(cli: CliContext, args: readonly string[]): Promise<voi
       `它做完会自己来信，叫醒这个会话：不用等，也不用查。追问：pf msg send --to ${r.address} --text "…"\n`));
 }
 
+async function draftAgent(cli: CliContext, args: readonly string[]): Promise<void> {
+  const [dir, ...more] = parseCommandArgs(subFlags(cli, 'agent draft'), args);
+  if (!dir || more.length) throw new Error('agent draft: expected one directory, with prompt.md and agent.json');
+  const file = (name: string) => readFileSync(resolve(cli.cwd, dir, name), 'utf8');
+  const raw = await (await localClient(cli))(socket.agentDraft, { body: { prompt: file('prompt.md'), agent: file('agent.json') } });
+  finishRead(cli, raw, JSON.parse, ({ name }: { name: string }) =>
+    cli.stdout.write(`草稿已放好：${name}。请用户打开左侧栏的「智能体」，在「没保存的」里点「继续编辑」，看过再点「保存」。\n`));
+}
+
 const agentVerb: Verb = {
   usage: 'pf agent start (--agent <name> [--harness H] | --harness H) --text <task|@file> [--model M] [--effort E]\n' +
     '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
+    '       pf agent draft <directory>\n' +
     '       pf agent self\n' +
     '       pf agent list [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
     '       pf agent show (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>])',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('agent: expected start|self|list|show');
+    if (args.length === 0) throw new Error('agent: expected start|draft|self|list|show');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'start':
@@ -337,6 +349,7 @@ const agentVerb: Verb = {
         }
         if (rest.some(arg => arg === '--role' || arg.startsWith('--role='))) return dispatchTool(cli, ['agent', 'start', ...rest]);
         return startAgent(cli, rest);
+      case 'draft': return draftAgent(cli, rest);
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);
@@ -389,7 +402,7 @@ const agentVerb: Verb = {
         return;
       }
       default:
-        throw new Error('agent: unknown action (expected start|self|list|show)');
+        throw new Error('agent: unknown action (expected start|draft|self|list|show)');
     }
   },
 };

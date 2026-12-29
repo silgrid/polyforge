@@ -1,5 +1,7 @@
 // carries: apps/station/src/engine/routes.ts packages/session/src/service/pages.ts packages/messaging/src/mailbox/index.ts
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { presets } from '@polyforge/session/host';
@@ -132,4 +134,24 @@ test('deleting a session keeps the ones it started, whose answer goes to the own
   const next = await restart();
   await delay(100);
   assert.deepEqual(next.mailbox.lettersIn('user:owner@localhost').map(({ text }) => text), ['没有问题。']);
+});
+
+test('a session hands over an agent as a draft; what is wrong is refused, and a terminal can do it too', { timeout: 30_000 }, async t => {
+  const { root, services, session, pf } = await agentWorld(t);
+  const dir = join(root, 'scratch', 'daishen');
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, 'prompt.md'), '你负责审查。');
+  await writeFile(join(dir, 'agent.json'), '{"name": "代审", "access": "root"}');
+  const parent = await session(), bad = await pf(parent, ['agent', 'draft', './scratch/daishen']);
+  assert.equal(bad.code, 1);
+  assert.match(bad.stderr, /没有这个权限档：root。/);
+  assert.deepEqual(services.sessions.agents.read().drafts, []);
+  await writeFile(join(dir, 'agent.json'), '{"name": "代审", "access": "look"}');
+  for (const from of [parent, undefined]) {
+    const { code, stdout, stderr } = await pf(from, ['agent', 'draft', './scratch/daishen']);
+    assert.equal(code, 0, stderr);
+    assert.match(stdout, /^草稿已放好：代审。/);
+  }
+  assert.deepEqual(services.sessions.agents.read().drafts!.map(({ name, prompt, access, fresh }) => [name, prompt, access, fresh]),
+    Array(2).fill(['代审', '你负责审查。', 'look', true]));
 });

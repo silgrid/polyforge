@@ -4,6 +4,7 @@ import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harne
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { allowAll, presets, strictest, type PresetId } from '../access/index.ts';
+import { authoring, createAgentDrafts } from '../agent-drafts.ts';
 import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -24,6 +25,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
   const agents = createAgents(options.state);
+  const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
+    archive: (principal, id) => patch(principal, { id, archived: true }), erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
@@ -54,7 +57,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
-    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step').sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && session.agent?.id !== authoring.id).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
       if (status?.running) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
@@ -106,6 +109,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
+    if (input.draft !== undefined) return await agentDrafts.ensure(input.draft);
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = authorizedCwd('/', input.cwd);
     if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
@@ -396,6 +400,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { busyHolds, stopInside, rows, ensure, startFrom, removeUnused, patch, erase, background, worktrees, command,
+  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, startFrom, removeUnused, patch, erase, background, worktrees, command,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }
