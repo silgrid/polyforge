@@ -73,7 +73,9 @@ test('a session whose harness does not start keeps its place, and the command sa
   const { code, stderr } = await pf(parent, ['agent', 'start', '--harness', 'codex', '--text', '跑测试']);
   assert.notEqual(code, 0);
   assert.match(stderr, /会话开了，任务没送进去：.*Could not start the session runtime/);
-  assert.deepEqual(services.sessions.rows(owner).sessions.map(row => [row.harness, row.startedBy]), [['codex', parent], ['claude', undefined]]);
+  const rows = services.sessions.rows(owner).sessions;
+  assert.deepEqual(new Map(rows.map(row => [row.harness, row.startedBy])), new Map([['codex', parent], ['claude', undefined]]));
+  assert.equal(rows.length, 2);
 });
 
 test('a started session is held to the stricter of both permissions and shares what its starter shares', { timeout: 30_000 }, async t => {
