@@ -14,7 +14,7 @@ import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
 import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
+import { createAgents, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
 import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
@@ -350,7 +350,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,
-      settings, clientState, native: !!config.native, catalogsChanged }),
+      agents: createAgents(state), settings, clientState, native: !!config.native, catalogsChanged }),
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,
     ...accountFace.pages,

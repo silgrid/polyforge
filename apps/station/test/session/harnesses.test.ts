@@ -301,7 +301,7 @@ if (args.includes('--version')) {
   const permissions = `/api/sessions/${sessionId}/permissions`;
   const capability = await app.ok(permissions);
   const startable = (snapshot: Record<string, any>) => (snapshot.presets as { id: string; available: boolean }[]).filter(row => row.available).map(row => row.id);
-  assert.deepEqual(startable(capability), ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(startable(capability), ['allow-all', 'ask', 'guard', 'look']);
   await app.ok(permissions, { access: presets.ask });
   await app.ok(`/api/agent/${sessionId}`, { type: 'prompt', message: 'fixture run' });
   await app.waitFor(permissions, row => row.active?.id === 'ask');
@@ -370,7 +370,7 @@ if (args.includes('--version')) {
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard', 'look']);
   await restarted.station.close();
 
   const updated = await serve();

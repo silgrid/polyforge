@@ -4,6 +4,7 @@ export type { WorkflowSessionView } from '@polyforge/contract';
 export { isHarness, maxSessionTitle, validId, validTitle } from './src/store.ts';
 export { forkSession, rewindSession } from './src/fork.ts';
 export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/harness-instructions.ts';
+export { createAgents, maxAgentRequestBytes } from './src/agents.ts';
 export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';

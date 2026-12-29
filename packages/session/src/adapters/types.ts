@@ -24,6 +24,7 @@ export interface RuntimeInput {
   cwd: string;
   stateDir: string;
   kind?: 'butler' | 'workflow';
+  agentPrompt?: string;
   requested?: HarnessPicks;
   access: Access | undefined;
   resumeAt?: string;

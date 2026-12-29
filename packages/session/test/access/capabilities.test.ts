@@ -90,16 +90,19 @@ test('enforcement: every preset on both harnesses, with its strengths', T, () =>
       'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       ask: { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       guard: { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      look: { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
     },
     pi: {
       'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
+      look: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'native', deny: 'native' } },
     },
     antigravity: {
       'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
+      look: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'native', deny: 'native' } },
     },
     codex: {
       'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },

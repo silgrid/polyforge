@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../src/adapters/types.ts';
-import { forkSession, sessions } from '../index.ts';
+import { forkSession, presets, sessions } from '../index.ts';
 
 const owner = { kind: 'user' } as const;
 const ticket = { cell: 'default', project: 'demo', wi: 'wi_1' };
@@ -91,6 +91,23 @@ test('a fork is as public as its source', async t => {
     const child = await forkSession(service.store, service.store.sessions.get(id)!, 'first', () => {});
     assert.equal(saved(child.id).public, want);
   }
+});
+
+test('a fork of an agent\'s session is that agent\'s too, with the prompt and the permission its source has', async t => {
+  const { state, open, saved } = host(t);
+  const home = process.env.HOME;
+  process.env.HOME = state;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const project = join(state, '.claude', 'projects', 'fixture');
+  mkdirSync(project, { recursive: true });
+  const service = open();
+  const agent = { id: 'review', name: '代码审查', prompt: '只看不改。' };
+  const source = service.store.create('claude', state, { agent, access: presets.look });
+  writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
+    .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));
+  service.store.append(source.id, { role: 'user', content: [{ type: 'text', text: '第一问\n原样' }] }, 'first');
+  const child = await forkSession(service.store, source, 'first', () => {});
+  assert.deepEqual([saved(child.id).agent, saved(child.id).access], [agent, presets.look]);
 });
 
 test('a session that replaces an empty one, for another harness, is as public as it was set', async t => {

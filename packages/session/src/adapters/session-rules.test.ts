@@ -38,3 +38,8 @@ test('the workflow rules name the copy, LANE.md name, user save, validate check 
   assert.equal(sessionRules('butler'), SESSION_RULES);
   assert.equal(sessionRules('workflow'), `${SESSION_RULES}\n\n${WORKFLOW_RULES}`);
 });
+
+test("an agent's prompt follows the session rules, under a line of its own", { timeout: 5_000 }, () => {
+  const prompt = '你负责审查代码，只看不改。\n\n1. 先看改了哪些文件。';
+  assert.equal(sessionRules(undefined, prompt), `${SESSION_RULES}\n\nThe user opened this session with an agent. The agent's instructions:\n${prompt}`);
+});
