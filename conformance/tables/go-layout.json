@@ -1439,6 +1439,160 @@
         }
       ]
     },
+    "api/JiraApp.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraApp",
+      "fields": [
+        {
+          "name": "url",
+          "go": "URL",
+          "type": "string"
+        },
+        {
+          "name": "client_id",
+          "go": "ClientID",
+          "type": "string"
+        },
+        {
+          "name": "client_secret",
+          "go": "ClientSecret",
+          "type": "string"
+        }
+      ]
+    },
+    "api/JiraIssue.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraIssue",
+      "fields": [
+        {
+          "name": "key",
+          "go": "Key",
+          "type": "string"
+        },
+        {
+          "name": "url",
+          "go": "URL",
+          "type": "string"
+        },
+        {
+          "name": "error",
+          "go": "Error",
+          "type": "string"
+        }
+      ]
+    },
+    "api/JiraLink.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraLink",
+      "fields": [
+        {
+          "name": "url",
+          "go": "URL",
+          "type": "string"
+        }
+      ]
+    },
+    "api/JiraOption.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraOption",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string"
+        }
+      ]
+    },
+    "api/JiraOptions.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraOptions",
+      "fields": [
+        {
+          "name": "types",
+          "go": "Types",
+          "type": "[]api.JiraOption"
+        },
+        {
+          "name": "done",
+          "go": "Done",
+          "type": "[]api.JiraOption"
+        }
+      ]
+    },
+    "api/JiraProject.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraProject",
+      "fields": [
+        {
+          "name": "cloud_id",
+          "go": "CloudID",
+          "type": "string"
+        },
+        {
+          "name": "site_url",
+          "go": "SiteURL",
+          "type": "string"
+        },
+        {
+          "name": "jira_id",
+          "go": "JiraID",
+          "type": "string"
+        },
+        {
+          "name": "jira_key",
+          "go": "JiraKey",
+          "type": "string"
+        },
+        {
+          "name": "jira_name",
+          "go": "JiraName",
+          "type": "string"
+        }
+      ]
+    },
+    "api/JiraProjects.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraProjects",
+      "fields": [
+        {
+          "name": "projects",
+          "go": "Projects",
+          "type": "[]api.JiraProject"
+        }
+      ]
+    },
+    "api/JiraStatus.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.JiraStatus",
+      "fields": [
+        {
+          "name": "connected",
+          "go": "Connected",
+          "type": "bool"
+        },
+        {
+          "name": "url",
+          "go": "URL",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "client_id",
+          "go": "ClientID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "broken",
+          "go": "Broken",
+          "type": "bool",
+          "omitempty": true
+        }
+      ]
+    },
     "api/KnownRedWaive.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.KnownRedWaive",
       "fields": [
@@ -2560,6 +2714,56 @@
           "name": "dry_run",
           "go": "DryRun",
           "type": "bool"
+        }
+      ]
+    },
+    "api/ProjectJira.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ProjectJira",
+      "fields": [
+        {
+          "name": "cloud_id",
+          "go": "CloudID",
+          "type": "string"
+        },
+        {
+          "name": "site_url",
+          "go": "SiteURL",
+          "type": "string"
+        },
+        {
+          "name": "jira_id",
+          "go": "JiraID",
+          "type": "string"
+        },
+        {
+          "name": "jira_key",
+          "go": "JiraKey",
+          "type": "string"
+        },
+        {
+          "name": "jira_name",
+          "go": "JiraName",
+          "type": "string"
+        },
+        {
+          "name": "type_id",
+          "go": "TypeID",
+          "type": "string"
+        },
+        {
+          "name": "type_name",
+          "go": "TypeName",
+          "type": "string"
+        },
+        {
+          "name": "done_id",
+          "go": "DoneID",
+          "type": "string"
+        },
+        {
+          "name": "done_name",
+          "go": "DoneName",
+          "type": "string"
         }
       ]
     },

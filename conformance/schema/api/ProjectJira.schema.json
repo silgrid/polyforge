@@ -1,0 +1,46 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ProjectJira.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "cloud_id": {
+      "type": "string"
+    },
+    "done_id": {
+      "type": "string"
+    },
+    "done_name": {
+      "type": "string"
+    },
+    "jira_id": {
+      "type": "string"
+    },
+    "jira_key": {
+      "type": "string"
+    },
+    "jira_name": {
+      "type": "string"
+    },
+    "site_url": {
+      "type": "string"
+    },
+    "type_id": {
+      "type": "string"
+    },
+    "type_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "cloud_id",
+    "done_id",
+    "done_name",
+    "jira_id",
+    "jira_key",
+    "jira_name",
+    "site_url",
+    "type_id",
+    "type_name"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ProjectJira",
+  "type": "object"
+}

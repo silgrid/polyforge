@@ -1,0 +1,14 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/JiraLink.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.JiraLink",
+  "type": "object"
+}

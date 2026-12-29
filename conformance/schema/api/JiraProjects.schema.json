@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/JiraProjects.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "projects": {
+      "items": {
+        "$ref": "JiraProject.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "projects"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.JiraProjects",
+  "type": "object"
+}

@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 115 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 115;
+/** The 124 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 124;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -728,6 +728,98 @@ export const HolderOffline: GoType<HolderOffline> = go.struct("api.HolderOffline
   go.field("session_fingerprint", go.string),
 ]);
 
+/** api.JiraApp (conformance/schema/api/JiraApp.schema.json) */
+export interface JiraApp {
+  url: string; // URL string
+  client_id: string; // ClientID string
+  client_secret: string; // ClientSecret string
+}
+export const JiraApp: GoType<JiraApp> = go.struct("api.JiraApp", () => [
+  go.field("url", go.string),
+  go.field("client_id", go.string),
+  go.field("client_secret", go.string),
+]);
+
+/** api.JiraIssue (conformance/schema/api/JiraIssue.schema.json) */
+export interface JiraIssue {
+  key: string; // Key string
+  url: string; // URL string
+  error: string; // Error string
+}
+export const JiraIssue: GoType<JiraIssue> = go.struct("api.JiraIssue", () => [
+  go.field("key", go.string),
+  go.field("url", go.string),
+  go.field("error", go.string),
+]);
+
+/** api.JiraLink (conformance/schema/api/JiraLink.schema.json) */
+export interface JiraLink {
+  url: string; // URL string
+}
+export const JiraLink: GoType<JiraLink> = go.struct("api.JiraLink", () => [
+  go.field("url", go.string),
+]);
+
+/** api.JiraOption (conformance/schema/api/JiraOption.schema.json) */
+export interface JiraOption {
+  id: string; // ID string
+  name: string; // Name string
+}
+export const JiraOption: GoType<JiraOption> = go.struct("api.JiraOption", () => [
+  go.field("id", go.string),
+  go.field("name", go.string),
+]);
+
+/** api.JiraOptions (conformance/schema/api/JiraOptions.schema.json) */
+export interface JiraOptions {
+  types: JiraOption[] | null; // Types []api.JiraOption
+  done: JiraOption[] | null; // Done []api.JiraOption
+}
+export const JiraOptions: GoType<JiraOptions> = go.struct("api.JiraOptions", () => [
+  go.field("types", go.slice(JiraOption)),
+  go.field("done", go.slice(JiraOption)),
+]);
+
+/** api.JiraProject (conformance/schema/api/JiraProject.schema.json) */
+export interface JiraProject {
+  cloud_id: string; // CloudID string
+  site_url: string; // SiteURL string
+  jira_id: string; // JiraID string
+  jira_key: string; // JiraKey string
+  jira_name: string; // JiraName string
+}
+export const JiraProject: GoType<JiraProject> = go.struct("api.JiraProject", () => [
+  go.field("cloud_id", go.string),
+  go.field("site_url", go.string),
+  go.field("jira_id", go.string),
+  go.field("jira_key", go.string),
+  go.field("jira_name", go.string),
+]);
+
+/** api.JiraProjects (conformance/schema/api/JiraProjects.schema.json) */
+export interface JiraProjects {
+  projects: JiraProject[] | null; // Projects []api.JiraProject
+}
+export const JiraProjects: GoType<JiraProjects> = go.struct("api.JiraProjects", () => [
+  go.field("projects", go.slice(JiraProject)),
+]);
+
+/** api.JiraStatus (conformance/schema/api/JiraStatus.schema.json) */
+export interface JiraStatus {
+  connected: boolean; // Connected bool
+  url?: string; // URL string
+  client_id?: string; // ClientID string
+  name?: string; // Name string
+  broken?: boolean; // Broken bool
+}
+export const JiraStatus: GoType<JiraStatus> = go.struct("api.JiraStatus", () => [
+  go.field("connected", go.bool),
+  go.field("url", go.string, 'omitempty'),
+  go.field("client_id", go.string, 'omitempty'),
+  go.field("name", go.string, 'omitempty'),
+  go.field("broken", go.bool, 'omitempty'),
+]);
+
 /** api.KnownRedWaive (conformance/schema/api/KnownRedWaive.schema.json) */
 export interface KnownRedWaive {
   reason: string; // Reason string
@@ -1264,6 +1356,30 @@ export const ProjectDeleteResult: GoType<ProjectDeleteResult> = go.struct("api.P
   go.field("name", go.string),
   go.field("work_items", go.int),
   go.field("dry_run", go.bool),
+]);
+
+/** api.ProjectJira (conformance/schema/api/ProjectJira.schema.json) */
+export interface ProjectJira {
+  cloud_id: string; // CloudID string
+  site_url: string; // SiteURL string
+  jira_id: string; // JiraID string
+  jira_key: string; // JiraKey string
+  jira_name: string; // JiraName string
+  type_id: string; // TypeID string
+  type_name: string; // TypeName string
+  done_id: string; // DoneID string
+  done_name: string; // DoneName string
+}
+export const ProjectJira: GoType<ProjectJira> = go.struct("api.ProjectJira", () => [
+  go.field("cloud_id", go.string),
+  go.field("site_url", go.string),
+  go.field("jira_id", go.string),
+  go.field("jira_key", go.string),
+  go.field("jira_name", go.string),
+  go.field("type_id", go.string),
+  go.field("type_name", go.string),
+  go.field("done_id", go.string),
+  go.field("done_name", go.string),
 ]);
 
 /** api.ProjectMember (conformance/schema/api/ProjectMember.schema.json) */

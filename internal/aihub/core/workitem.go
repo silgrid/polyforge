@@ -584,6 +584,9 @@ func (m *WIManager) load(id string) (*WIView, error) {
 	if v.Comments, err = m.Comments(id); err != nil {
 		return nil, err
 	}
+	if v.Jira, err = m.db.jiraIssue(id); err != nil {
+		return nil, err
+	}
 	return v, nil
 }
 
