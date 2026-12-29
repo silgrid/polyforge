@@ -10,6 +10,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
 
 export const owner = { kind: 'user' } as const;
+const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
   const formalCells = new Map<string, FormalCell>();
@@ -216,7 +217,17 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
   }
-  return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
+  /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
+  function leaveGoOn() {
+    for (const [id, host] of service.hosts) {
+      const { dispatch, butler } = service.store.sessions.get(id)!;
+      if (!host.cutShort || dispatch || (butler && runForWi({ hub: butler.cell, project: butler.project }, butler.wi)?.run.status === 'active')) continue;
+      void mailbox.hold(id);
+      mailbox.accept({ id: `go-on:${crypto.randomUUID()}`, from: 'user:owner@localhost', to: `session:${id}`, text: goOnText,
+        at: new Date().toISOString(), source: 'system' });
+    }
+  }
+  return { leaveGoOn, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
     bus, sessions: service, slots, mailbox, directory, office, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },

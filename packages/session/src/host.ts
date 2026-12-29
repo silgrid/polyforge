@@ -91,6 +91,7 @@ export class SessionHost {
   private commandRead?: KeptRead<SessionCommand[]>;
   private forkLock?: { changed: boolean };
   private closed = false;
+  private stopped = false;
   private exiting = false;
   private readonly listeners = new Set<Listener>();
   readonly epoch = randomUUID();
@@ -182,6 +183,8 @@ export class SessionHost {
   }
 
   get backgroundRunning(): boolean { return this.working > 0; }
+
+  get cutShort(): boolean { return !this.stopped && !this.dialogs.size && (this.turn !== undefined || this.working > 0); }
 
   private get working(): number { return [...this.background.values()].filter(task => task.kind !== 'cron').length; }
 
@@ -448,6 +451,7 @@ export class SessionHost {
     this.echoBuffered = [];
     const stateDir = this.store.runtimeDir(this.session.id);
     const wasInterrupted = this.session.inFlight;
+    this.stopped = false;
     this.store.update(this.session, { inFlight: true });
     const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
@@ -750,7 +754,7 @@ export class SessionHost {
     const turn = this.turn;
     if (!turn || turn.abortRequested) return;
     if (this.controlling) throw failure(409, 'Another session command is in progress.');
-    turn.abortRequested = true;
+    turn.abortRequested = this.stopped = true;
     if (!turn.started) return;
     const slot = this.slot;
     this.controlling = true;
@@ -841,6 +845,7 @@ export class SessionHost {
         case 'connected': return;
         case 'agent_start':
           if (!this.turn?.started) {
+            this.stopped = false;
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
             this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), source: 'user' };

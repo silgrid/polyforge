@@ -293,7 +293,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       const id = target.slice('session:'.length);
       const session = service().store.sessions.get(id);
       if (!session) return failed('session-not-found');
-      if (session.kind === 'workflow') return failed('session-workflow');
+      if (session.kind === 'workflow' && message.source !== 'system') return failed('session-workflow');
       if (session.archived) return failed('session-archived');
       const workspace = workspaceState(session.cwd);
       if (workspace !== 'active') return failed(`workspace-${workspace}`);
