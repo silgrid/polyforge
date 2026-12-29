@@ -1,8 +1,8 @@
 // carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
-import { button, expectFinger, missed } from './finger-target.ts';
+import { button, expectFinger, expectTaps, missed } from './finger-target.ts';
 import { signIn } from './page-fixture.ts';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, filterOf, headOf, hubRows, hubs, hubTab, hubWorld, longHistory, openPane, pane, pickProject, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, wokenRun, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -58,7 +58,7 @@ test('the attention count sits at the top right of the 运行态 button, the run
   await expectCountCorners(page);
 });
 
-test('the cards fill the screen; a project tab filters them', async ({ page, request }) => {
+test('the cards fill the screen; a project picked in its AIHub\'s menu filters them', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await signIn(page);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
@@ -86,12 +86,71 @@ test('the cards fill the screen; a project tab filters them', async ({ page, req
   const tabsBox = (await tabs.boundingBox())!;
   expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(width);
   expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual((await strip.boundingBox())!.y);
-  await tabs.getByRole('button', { name: /^sandbox/ }).click();
+  await pickProject(cards, 'default', 'sandbox');
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(job).toHaveCount(0);
-  await tabs.getByRole('button', { name: /^polyforge/ }).click();
+  await pickProject(cards, 'default', 'polyforge');
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toHaveCount(0);
   for (const tab of await tabs.getByRole('button').all()) await expectFinger(tab, { box: 30, reach: 38, font: '13px' });
+});
+
+test('手机上每个 AIHub 一个下拉：标签和每一行都点得准，不出屏幕', async ({ page }) => {
+  const wide = [{ ...hubs[0]!, projects: [...hubs[0]!.projects, 'internal-developer-platform-documentation-and-much-more'] }, ...hubs.slice(1)];
+  await openPane(page, { ...hubWorld(), rows: hubRows(wide) }, [], wide);
+  await toQueue(page);
+  const cards = pane(page).getByRole('region', { name: '队列卡片' }), filter = filterOf(cards), tabs = await filter.getByRole('button').all();
+  await expect(filter.getByRole('button')).toHaveText(['全部 6', 'acme-engineering 5', 'lab 1', '内置 AIHub 0']);
+  for (const tab of tabs) await expectFinger(tab, { box: 30, reach: 38, font: '13px' });
+  await expectTaps(tabs, 38);
+  expect(new Set(await Promise.all(tabs.map(async tab => (await tab.boundingBox())!.y))).size).toBeLessThanOrEqual(2);
+  const acme = hubTab(cards, 'acme');
+  await acme.tap();
+  const options = filter.locator('label'), menu = page.locator('.choice-select-popup');
+  for (const option of await options.all()) await expectFinger(option, { box: 40 });
+  const box = (await menu.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await options.last().tap();
+  await expect(menu).toHaveCount(0);
+  await expect(acme).toHaveText('acme-engineering · mobile-gateway 3');
+});
+
+test('长名字：先缩短 AIHub 名、再缩短项目名，数字和箭头总在；短的 AIHub 名后面不留空', async ({ page }) => {
+  const long = 'a-very-long-aihub-name-of-32-cha', wide = 'internal-developer-platform-documentation-and-much-more';
+  const names = [{ name: long, projects: ['web', wide] }, { name: 'gmi', projects: ['a', 'b'] }, { name: `${long.slice(0, 31)}b`, projects: ['only'] }];
+  await openPane(page, { ...world(), rows: hubRows(names).map((row, index) => index ? row : { ...row, unread: { reason: '读不出来' } }) }, [], names);
+  const cards = pane(page).getByRole('region', { name: '运行卡片' }), [tab, short, one] = [`${long}`, 'gmi', names[2]!.name].map(hub => hubTab(cards, hub));
+  const { width } = page.viewportSize()!;
+  const cut = (part: string) => tab!.locator(part).evaluate(node => node.scrollWidth > node.clientWidth);
+  const whole = async () => {
+    const right = (await tab!.boundingBox())!;
+    expect(right.x + right.width).toBeLessThanOrEqual(width);
+    for (const part of ['small', 'svg']) {
+      const inner = (await tab!.locator(part).boundingBox())!;
+      expect(inner.width).toBeGreaterThan(5);
+      expect(inner.x + inner.width).toBeLessThanOrEqual(right.x + right.width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  };
+  await expect(tab!).toHaveAttribute('title', long);
+  await expect(one!).toHaveAttribute('title', names[2]!.name);
+  await expect(short!).toHaveAttribute('title', 'gmi');
+  await whole();
+  await pickProject(cards, long, 'web');
+  await expect(tab!).toHaveAttribute('title', `${long} · web`);
+  expect(await cut('b')).toBe(false);
+  await whole();
+  await pickProject(cards, long, 'internal');
+  await expect(tab!).toHaveAttribute('title', `${long} · ${wide}`);
+  expect([await cut('span'), await cut('b')]).toEqual([true, true]);
+  expect((await tab!.locator('span').boundingBox())!.width).toBeGreaterThan(30);
+  await whole();
+  await pickProject(cards, 'gmi', 'a');
+  expect(await short!.locator('span').evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return node.getBoundingClientRect().width - range.getBoundingClientRect().width;
+  })).toBeLessThanOrEqual(3);
 });
 
 const question = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',

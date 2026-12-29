@@ -342,7 +342,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} opened={jobsOpened} focusRequest={runningJobFocus}
-          onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
+          onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers} cells={workspaceIndex?.cells}
           models={panelModels} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenProjectSettings={(cell, project) => openSettings('projects', { cell, project })}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards}

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
-import { roveFocus, useMenu } from './menu.ts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, RefObject } from 'react';
+import { placePopover, roveFocus, useMenu } from './menu.ts';
 import { CheckIcon } from './ui/icons.tsx';
 import './list-filters.css';
 
@@ -54,24 +54,29 @@ export function CheckboxSelect({ label, options, selected, onChange, summary, sp
   </div>;
 }
 
-export type Choice = { value: string; label: string; title?: string };
+export type Choice = { value: string; label: string; title?: string; count?: number };
 export type ChoiceGroup = { key: string; label?: string; choices: readonly Choice[] };
 
-export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, title, disabled, className }: {
+export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, title, disabled, className, button, within }: {
   label: string;
   groups: readonly ChoiceGroup[];
-  value: string;
+  value?: string;
   onChange: (value: string) => void;
-  summary: string;
+  summary: ReactNode;
   spoken?: string;
   title?: string;
   disabled?: boolean;
   className?: string;
+  button?: ButtonHTMLAttributes<HTMLButtonElement>;
+  within?: RefObject<HTMLElement | null>;
 }) {
   const choices = groups.flatMap(group => group.choices);
   const { id, open, root, popup, items, triggerProps, close } = useMenu('input', (list, byKey) => {
     if (byKey) (list.find(input => (input as HTMLInputElement).checked) ?? list[0])?.focus();
   });
+  useLayoutEffect(() => {
+    if (open && within) return placePopover(popup.current!, root.current!, { within: within.current, gap: 4, maxWidth: 360, maxHeight: 420 });
+  }, [open]);
   const choose = (next: string) => {
     if (next !== value) onChange(next);
     close();
@@ -98,12 +103,13 @@ export function ChoiceSelect({ label, groups, value, onChange, summary, spoken, 
     <input type="radio" name={id} value={choice.value} checked={choice.value === value} readOnly onClick={() => choose(choice.value)} />
     <span className="choice-select-label">{choice.label}</span>
     {choice.value === value && <CheckIcon className="choice-select-check" />}
+    {choice.count !== undefined && <small className="choice-select-count">{choice.count}</small>}
   </label>;
 
   return <div ref={root} className={`checkbox-select choice-select${className ? ` ${className}` : ''}`}>
     <button {...triggerProps} aria-haspopup="true" className="list-filter-select checkbox-select-button" aria-label={`${label}：${said}`}
-      title={title} disabled={disabled}>{summary}</button>
-    {open && <div ref={popup} id={id} className="checkbox-select-popup choice-select-popup" role="group" aria-label={label}
+      title={title} disabled={disabled} {...button}>{summary}</button>
+    {open && <div ref={popup} id={id} className="checkbox-select-popup choice-select-popup" popover={within && 'manual'} role="group" aria-label={label}
       tabIndex={-1} onKeyDown={keyDown}>
       {groups.map(group => group.label === undefined ? group.choices.map(radio)
         : <div key={group.key} className="choice-select-group" role="group" aria-label={group.label}>
