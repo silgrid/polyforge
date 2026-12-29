@@ -148,6 +148,8 @@ export const fileComment: Op<{ ref: string; req: api.ThreadCommentRequest }, Raw
 
 export const fileAutoRecord: Op<{ ref: string; req: api.AddCommentRequest }, RawJSON> = async (ctx, { ref, req }) => raw(await ctx.hub.addComment(ref, req));
 
+export const fileJira: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.workItemJira(ref));
+
 export interface FileDepEdge {
   blocking: string;
   blocked: string;

@@ -1,4 +1,4 @@
-import type { cli } from '@polyforge/contract/host';
+import type { api, cli } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
 import { renderThread } from '../../shared/thread.ts';
@@ -44,6 +44,11 @@ export function renderDeps(w: Writer, d: DepsView | null): void {
   w.write(`  dependencies:\n    after:  ${side(d.blocked_by)}\n    before: ${side(d.blocking)}\n`);
 }
 
+function jiraLine({ key, url, error }: api.JiraIssue): string {
+  if (key === '') return error === '' ? '正在建' : `还没建成：${error}`;
+  return `${key} ${url}${error === '' ? '' : ` 没写进去：${error}`}`;
+}
+
 export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   const id = wi.id ?? '';
   const name = wi.slug ? wi.slug : id;
@@ -54,6 +59,7 @@ export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   if (wi.milestone !== null && wi.milestone !== undefined) b += `  milestone: ${wi.milestone}\n`;
   if (wi.labels && wi.labels.length > 0) b += `  labels:   ${wi.labels.join(',')}\n`;
   b += `  bundle:   ${nullable(wi.bundle_name)}\n`;
+  if (wi.jira) b += `  jira:     ${jiraLine(wi.jira)}\n`;
   if (wi.assignee !== null && wi.assignee !== undefined) b += `  assignee: ${wi.assignee}\n`;
   if (wi.waiting_on !== null && wi.waiting_on !== undefined) b += `  waiting:  ${wi.waiting_on}\n`;
   const line = leaseProjectionLine(wi.landing_lock);

@@ -56,7 +56,7 @@ Where each one is described:
 
 | Commands | Described in |
 | --- | --- |
-| `pf file create`, `edit`, `show`, `comment`, `dep`, `note`, `release` | [file](../../skills/polyforge/verbs/file.md) |
+| `pf file create`, `edit`, `show`, `comment`, `jira`, `dep`, `note`, `release` | [file](../../skills/polyforge/verbs/file.md) |
 | `pf file review`, `pf file analysis confirm`, `pf submit` with `--session` and `--adopt-capsule` | [submit](../../skills/polyforge/verbs/submit.md) |
 | `pf file followup` | [followup](../../skills/polyforge/verbs/followup.md) |
 | `pf queue`, the work-item statuses, the marks on a waiting ticket | [queue](../../skills/polyforge/verbs/queue.md) |
@@ -406,7 +406,7 @@ server's committed WAL frames — whose `integrity_check` must answer `ok`
 (else `aihub-integrity-failed`, no snapshot left), the bare repos'
 immutable git objects (loose objects and `pack-*.pack/.idx/.rev/.bitmap/.mtimes`)
 and the chat images (`chat-images/`) as hard links, every other file of `D` but the lock, the live
-database files and `slack.json` as a copy. `S/manifest.json` records the database's size,
+database files, `slack.json` and `jira.json` as a copy. `S/manifest.json` records the database's size,
 sha256 and integrity, every table's row count, the store's schema set
 and the pf version; the tree is built under `S.partial`, fsynced and
 renamed to `S`.
@@ -439,6 +439,11 @@ a new empty store there); the same `pf aihub restore` command finishes it.
 a restore, also the one a failed upgrade does by itself, Slack shows as not
 connected: an admin fills in the Tokens again, and everybody's binding is
 still there ([connect a team's Slack](../install.md#connect-a-teams-slack)).
+
+`jira.json` holds the Jira app's Client Secret and everybody's Jira login, and
+stays out of every snapshot too. After a restore an admin fills in the app
+again and everybody connects again
+([connect a team's Jira](../install.md#connect-a-teams-jira)).
 
 ## `pf aihub check` — the quick integrity check
 
