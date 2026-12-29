@@ -21,6 +21,13 @@ test('a command is said once it ran for a minute', () => {
   assert.equal(progressWords({ ...working, command: ago(6) }, now, true), '对方在做，已 19 分钟');
 });
 
+test('the short words, where room is scarce', () => {
+  const short = (state: AgentProgress['state'], minutes: number) => progressWords({ state, since: ago(minutes) }, now, true);
+  assert.equal(short('queued', 9), '还没轮到，已 9 分钟');
+  assert.equal(short('awaiting', 4), '等确认，已 4 分钟');
+  assert.equal(short('lost', 18), '失联，已 18 分钟');
+});
+
 test('once it stopped, only what its session does now is said', () => {
   assert.equal(says({ state: 'busy', since: ago(5) }), '它的会话现在在忙，已 5 分钟');
   assert.equal(says({ state: 'idle', since: ago(0.5) }), '它的会话现在空闲，不到 1 分钟');

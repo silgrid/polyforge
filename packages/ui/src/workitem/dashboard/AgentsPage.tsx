@@ -1,4 +1,4 @@
-import { agentName, agentPlace } from '@polyforge/contract';
+import { agentName, agentPlace, agentStateWords } from '@polyforge/contract';
 import type { DashboardAgents } from '@polyforge/contract/host';
 import { Button } from '@polyforge/ui/kit/components';
 import { HostError, relativeTime } from '@polyforge/ui/kit/browser';
@@ -15,7 +15,7 @@ export type AgentContact = { address: string; profile: string; name: string; pla
 const hour = 60 * 60_000;
 const groupings: readonly { id: Grouping; label: string }[] =
   [{ id: 'machine', label: '按主机分组' }, { id: 'user', label: '按人分组' }, { id: 'none', label: '不分组' }];
-const columns = ['Agent', '项目', '主机', 'harness · 模型', '最近活动'];
+const columns = ['Agent', '项目', '主机', 'harness · 模型', '状态'];
 
 export function AgentsPage({ profile, project, now, token, view, onView, onWrite }: {
   profile: string; project: string; now: number; token: number; view: AgentsView; onView: (next: AgentsView) => void;
@@ -70,7 +70,7 @@ export function AgentsPage({ profile, project, now, token, view, onView, onWrite
               <td data-label="项目">{agent.projects?.join('、') || '—'}</td>
               <td data-label="主机">{place}</td>
               <td data-label="harness · 模型">{modelText({ harness: agent.harness ?? '', model: agent.model ?? '' }) ?? '—'}</td>
-              <td data-label="最近活动">{relativeTime(Date.parse(agent.last_active_at), now)}</td>
+              <td data-label="状态">{agent.state ? agentStateWords(agent.state, agent.state_since, now) : relativeTime(Date.parse(agent.last_active_at), now)}</td>
               <td><button type="button" className="dash-link" aria-label={`给「${name}」写信`}
                 onClick={event => onWrite({ address: `${agent.address}@aihub`, profile, name, place }, event.currentTarget)}>写信</button></td>
             </tr>;

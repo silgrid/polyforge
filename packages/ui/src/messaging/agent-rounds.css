@@ -18,6 +18,8 @@
 .agent-round-hub { min-width: 0; max-width: 8em; overflow: hidden; padding-inline: 5px; border: var(--hair) solid var(--line); border-radius: var(--r8); color: var(--muted);
   font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
 :is(.agent-round-line, .agent-round-parties) > .agent-round-state { flex: none; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
+.team-messages-row > .agent-progress { grid-column: 1 / -1; }
+.agent-round-progress { margin-top: 10px; padding: 8px 12px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .agent-round-state[data-asks] { color: var(--amber); font-weight: var(--pf-ui-bold); }
 .agent-columns .team-messages-row > time { justify-self: end; }
 .agent-columns .team-messages-thread-head { padding-inline: 12px; }

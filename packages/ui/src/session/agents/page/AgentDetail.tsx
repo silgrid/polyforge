@@ -54,7 +54,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     {builtin ? <p className="agents-note">{own.note}</p>
       : <LineField label="一句说明" value={own.note} maxLength={agentLimits.note} onSave={note => save({ note })} />}
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
-    <InlineSwitch className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信；看不到对话内容。"
+    <InlineSwitch className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信，也看得到它在不在忙。给它写信的人还能看到处理那封信时的最新一句话，别的对话看不到。"
       checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
     <section aria-label="提示词"><h2>提示词</h2>
       {builtin ? <div className="agents-prompt">{own.prompt}</div> : <PromptEditor id={id} saved={own.prompt} onSave={prompt => save({ prompt })} />}
