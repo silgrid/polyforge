@@ -51,7 +51,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const messageText = (text: unknown): text is string => typeof text === 'string' && text.length <= 100_000 && !text.includes('\0');
-  const calledOf = ({ title, firstMessage }: Session) => title ?? firstMessage ?? '新会话';
+  const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';
   const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
   const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }),

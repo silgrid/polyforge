@@ -96,6 +96,15 @@ test('a name of its own, or anything in the history, keeps a session from being 
   assert.deepEqual([row(titled.id), row(answered.id)], [['登录页', false], ['新会话', false]]);
 });
 
+test('a session of an agent is never blank: it goes by its agent, until its first words', { timeout: 20_000 }, async t => {
+  const { state, service, send, row, idle } = host(t);
+  const { id } = service.store.create('pi', state, { agent: { id: 'review', name: '代码审查', prompt: '只看不改。' } });
+  assert.deepEqual(row(id), ['代码审查', false]);
+  await send(id, '审查登录页');
+  await idle(id);
+  assert.deepEqual(row(id), ['审查登录页', false]);
+});
+
 test('going back to the first message names the session by the new words; a fork of the first message is blank', { timeout: 20_000 }, async t => {
   const { state, service, open, send, row, idle } = host(t);
   const transcript = readFileSync(new URL('../src/adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8').replace('/fixture/project', state);
