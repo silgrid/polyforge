@@ -255,12 +255,12 @@ func roundSideTx(tx *sql.Tx, convID, agent string, answersStart bool) (bool, err
 func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (convID string, fromStart bool, err error) {
 	var seq int64
 	var fromAgent, toAgent, fromPerson, toPerson string
-	var byStart, closed bool
-	err = tx.QueryRow(`SELECT c.id, msg.seq, msg.from_start, `+agentGoneSQL("?2")+`, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
+	var byStart, closed, done bool
+	err = tx.QueryRow(`SELECT c.id, c.done_at IS NOT NULL, msg.seq, msg.from_start, `+agentGoneSQL("?2")+`, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
 		roundPersonSQL("c.from_agent", "c.created_by")+`, `+roundPersonSQL("c.to_agent", "c.to_user")+`
 		FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
 		WHERE msg.id=?1 AND c.kind='agent'`, req.ReplyTo, req.FromAgent).
-		Scan(&convID, &seq, &byStart, &closed, &fromAgent, &toAgent, &fromPerson, &toPerson)
+		Scan(&convID, &done, &seq, &byStart, &closed, &fromAgent, &toAgent, &fromPerson, &toPerson)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, Fail(api.ErrCoreNotFound, "", "reply_to letter %s", req.ReplyTo)
 	}
@@ -277,6 +277,9 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 	case toPerson == senderID:
 	default:
 		return "", false, Fail(api.ErrAuthForbidden, "", "letter %s is in a round of two other people", req.ReplyTo)
+	}
+	if done && strings.HasPrefix(req.ID, api.StoppedLetterPrefix) {
+		return "", false, Fail(api.ErrCoreConflict, "", "conversation %s is done", convID)
 	}
 	acting, receiving, other, side := fromAgent, toAgent, toPerson, `created_by=?2, from_agent=?3`
 	if !fromStart {
@@ -313,7 +316,7 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 // The first three conditions are idx_messages_mail_pending's.
 var mailSQL = `SELECT l.id, l.seq, l.conversation_id, l.to_agent, l.from_agent, ` + agentNameSQL("l.from_agent") + `,
 		l.sender_id, su.display_name, COALESCE(` + agentMachineSQL("l.from_agent") + `,''),
-		COALESCE(l.reply_to,''), l.text, l.created_at, COALESCE(l.undelivered_at,'')
+		COALESCE(l.reply_to,''), l.from_start, l.text, l.created_at, COALESCE(l.undelivered_at,'')
 	FROM (SELECT msg.*, ` + letterToSQL + ` AS to_agent FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
 		WHERE msg.from_agent IS NOT NULL AND msg.delivered_at IS NULL AND msg.bounced_at IS NULL) l
 	JOIN users su ON su.id=l.sender_id`
@@ -339,7 +342,7 @@ func (m *MessageManager) mail(where string, args ...any) ([]api.AgentMail, error
 	for rows.Next() {
 		var l api.AgentMail
 		if err := rows.Scan(&l.ID, &l.Seq, &l.ConversationID, &l.ToAgent, &l.FromAgent, &l.FromAgentName,
-			&l.SenderID, &l.SenderName, &l.FromMachineName, &l.ReplyTo, &l.Text, &l.CreatedAt, &l.UndeliveredAt); err != nil {
+			&l.SenderID, &l.SenderName, &l.FromMachineName, &l.ReplyTo, &l.FromStart, &l.Text, &l.CreatedAt, &l.UndeliveredAt); err != nil {
 			return nil, err
 		}
 		l.FromMachineName = machineName(l.FromMachineName)
@@ -466,7 +469,8 @@ func (m *MessageManager) ListRounds(callerID, state string, before int64, limit 
 	rows, err := m.db.Query(roundsSQL+`SELECT r.id, (SELECT text FROM messages WHERE conversation_id=r.id ORDER BY seq LIMIT 1),
 			r.from_person, fu.display_name, COALESCE(r.from_agent,''), `+agentNameSQL("r.from_agent")+`, COALESCE(`+agentMachineSQL("r.from_agent")+`,''), r.from_gone,
 			r.to_person, tu.display_name, COALESCE(r.to_agent,''), `+agentNameSQL("r.to_agent")+`, COALESCE(`+agentMachineSQL("r.to_agent")+`,''), r.to_gone,
-			r.state, r.created_at, COALESCE(r.done_at,''), r.last_id, r.last_seq, r.last_at
+			r.state, r.created_at, COALESCE(r.done_at,''), r.last_id, r.last_seq, r.last_at,
+			EXISTS (SELECT 1 FROM agents a WHERE '`+api.AgentAddress+`'||a.id=r.to_agent AND a.public=1)
 		FROM (SELECT * FROM rounds
 			WHERE (?2='' OR ?2=CASE WHEN state IN ('pending','done') THEN state ELSE 'open' END) AND (?3<=0 OR last_seq<?3)
 			ORDER BY last_seq DESC LIMIT ?4) r JOIN users fu ON fu.id=r.from_person JOIN users tu ON tu.id=r.to_person
@@ -480,7 +484,7 @@ func (m *MessageManager) ListRounds(callerID, state string, before int64, limit 
 		if err := rows.Scan(&c.ID, &c.Title,
 			&c.From.UserID, &c.From.UserName, &c.From.Agent, &c.From.AgentName, &c.From.MachineID, &c.From.Closed,
 			&c.To.UserID, &c.To.UserName, &c.To.Agent, &c.To.AgentName, &c.To.MachineID, &c.To.Closed,
-			&c.State, &c.CreatedAt, &c.DoneAt, &c.LastID, &c.LastSeq, &c.LastAt); err != nil {
+			&c.State, &c.CreatedAt, &c.DoneAt, &c.LastID, &c.LastSeq, &c.LastAt, &c.ToPublic); err != nil {
 			return nil, err
 		}
 		c.Title = roundTitle(c.Title)

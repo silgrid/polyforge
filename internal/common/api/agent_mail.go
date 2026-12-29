@@ -121,6 +121,7 @@ type AgentConversation struct {
 	LastAt    string     `json:"last_at"`
 
 	Progress *LetterProgress `json:"progress,omitempty"`
+	ToPublic bool            `json:"-"`
 }
 
 // The host of a session that stopped without an answer writes it, once: the prefix, then the letter's own id.
