@@ -713,6 +713,7 @@ blocked '只有应用变了、没点名 → 拒绝并列出' "$held22" dev_relea
 blocked '只有应用变了、没点名：试发也拒绝并列出' "$held22" dev_release --from "$T/in22" --dry-run
 ok '只有应用变了、没点名：不建运行目录' test "$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)" = "$before"
 blocked '--apps：不认识的名字 → 拒绝' '不认识的应用' dev_release --from "$T/in22" --apps mac,ios
+blocked '--apps：用空格隔开 → 拒绝' '不认识的应用' dev_release --from "$T/in22" --apps 'mac linux-client'
 blocked '--apps：续跑时再写 → 拒绝' '续跑沿用该运行的 --apps' dev_release --resume stage --apps mac
 blocked '--apps：别的模式 → 拒绝' '--apps 只用于 dev-publish' bash "$KITDIR/dev-release.sh" client --apps mac
 

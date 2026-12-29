@@ -100,7 +100,7 @@ if [[ -n $DEV_APPS ]]; then
   [[ -z $RESUME ]] || die '续跑沿用该运行的 --apps，不能再写'
   IFS=, read -r -a names <<< "$DEV_APPS"
   for n in "${names[@]}"; do
-    [[ " mac linux-client android " == *" $n "* ]] || die "--apps：不认识的应用 '$n'（可选：mac、linux-client、android）"
+    case $n in mac|linux-client|android) ;; *) die "--apps：不认识的应用 '$n'（可选：mac、linux-client、android）" ;; esac
   done
 fi
 if (( REHEARSAL )); then
