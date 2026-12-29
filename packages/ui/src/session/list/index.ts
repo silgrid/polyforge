@@ -270,7 +270,8 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     let followUp: void | Promise<void>;
     let row: Session;
     try {
-      row = { ...await call(transport, 'create', { key, cwd, ...start, ...(replaces && { replaces }) }), title: cwd === root ? '新对话' : '新会话' };
+      const made = await call(transport, 'create', { key, cwd, ...start, ...(replaces && { replaces }) });
+      row = { ...made, title: made.agent?.name ?? (cwd === root ? '新对话' : '新会话') };
       if (currentConnectionKey.current !== key) return;
       setCreated(current => [row, ...current]);
       followUp = run(row, key);

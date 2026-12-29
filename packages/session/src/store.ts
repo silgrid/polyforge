@@ -335,7 +335,7 @@ export class SessionStore {
   }
 
   blank(session: Session): boolean {
-    return !session.kind && !session.dispatch && !session.title && session.firstMessage === undefined && this.silent(session);
+    return !session.kind && !session.dispatch && !session.agent && !session.title && session.firstMessage === undefined && this.silent(session);
   }
 
   private silent(session: Session): boolean {

@@ -155,6 +155,43 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   expect(await started(page)).toHaveLength(2);
 });
 
+test('a started session is listed at once and stays', async ({ page }) => {
+  await open(page, { empty: true, harnesses: { pi: 'ready', claude: 'ready' } });
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  const group = rail.locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
+  const titles = group.locator('.shell-session-title');
+  const opened = page.locator('.conversation-pane[data-selected="true"]');
+  const close = (name: string) => opened.getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
+  const kept = async () => (await (await page.request.get('/api/sessions')).json()).sessions.map((session: { id: string }) => session.id);
+  const reading = Promise.withResolvers<void>();
+  await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
+  await button(page, '开始会话').click();
+  await page.getByRole('menuitem', { name: /^work/ }).click();
+  await expect(opened).toHaveAttribute('data-session', 'fixture-1');
+  await expect(titles).toHaveText(['代码审查']);
+  reading.resolve();
+
+  await opened.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(opened).toHaveAttribute('data-session', 'fixture-2');
+  await expect.poll(kept).toEqual(['fixture-2']);
+  await expect(titles).toHaveText(['代码审查']);
+
+  await close('代码审查');
+  await expect(page.locator('[data-session="fixture-2"]')).toHaveCount(0);
+  await expect(titles).toHaveText(['代码审查']);
+  await rail.getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await page.getByRole('menuitem', { name: /^普通会话/ }).click();
+  await expect(opened).toHaveAttribute('data-session', 'fixture-3');
+  await close('新会话');
+  await expect.poll(kept).toEqual(['fixture-2']);
+
+  await page.reload();
+  await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · Claude Code/]);
+  await group.locator('.shell-directory-toggle').click();
+  await expect(titles).toHaveText(['代码审查']);
+});
+
 test('with Antigravity alone, starting opens a session on it', async ({ page }) => {
   await open(page, { harnesses: { antigravity: 'ready' } });
   await button(page, '开始会话').click();

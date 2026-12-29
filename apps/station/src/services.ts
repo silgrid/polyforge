@@ -39,8 +39,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  function calledBy({ title, firstMessage }: Session): { name?: string; auto?: string } {
-    const words = (firstMessage ?? '').replace(/\s+/gu, ' ').trim();
+  function calledBy({ title, firstMessage, agent }: Session): { name?: string; auto?: string } {
+    const words = (firstMessage ?? agent?.name ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
   function sessionNamed(id: string): { name?: string; gone?: true; startedBy?: string; public?: boolean } | undefined {

@@ -321,8 +321,8 @@ export class PageClient {
     if (response.success !== true || !validId(sessionId) || !isCandidateHarness(harness) || (plain && harness !== start)) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
-    return { id: sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false, blank: true,
-      ...(agent !== undefined && { agent: agent as Session['agent'] }) };
+    return { id: sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false,
+      ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }) };
   }
 
   async agentDraftSession(draft: string): Promise<Session> {

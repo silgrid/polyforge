@@ -1333,8 +1333,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, age,
-                name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
-                ...(name === undefined && !context.length && { blank: true }),
+                name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
+                ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
@@ -1535,7 +1535,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           else if (keys[0] === 'pinned') row.pinnedAt = input.pinned ? row.pinnedAt ?? Date.now() : undefined;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
           else return refuse(400, '请只修改会话名称、归档状态、是否公开、是否固定或已读位置中的一项。');
-          return json(response, { ok: true, sessionId: id, name: row.name ?? row.context[0]?.content[0].text ?? '新会话', archived: row.archived,
+          return json(response, { ok: true, sessionId: id, name: row.name ?? row.context[0]?.content[0].text ?? row.agent?.name ?? '新会话', archived: row.archived,
             seenAt: row.seenAt });
         }
         if (family === 'sessions' && !resource && method === 'DELETE') {
