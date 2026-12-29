@@ -120,7 +120,6 @@ export interface ExecRunnerOptions {
   facts?: HarnessFactsTable;
   claudeBin?: (() => string) | null;
   agyBin?: (() => string) | null;
-  codexBin?: (() => string) | null;
   claudeConfigDir: string;
   state: string;
   piAgentDir: string;
@@ -174,10 +173,8 @@ export class ExecRunner implements Runner {
         const b = this.options.agyBin?.() ?? '';
         return resolveBin(b !== '' ? b : 'agy', path);
       }
-      case harnessCodex: {
-        const b = this.options.codexBin?.() ?? '';
-        return resolveBin(b !== '' ? b : harnessCodex, path);
-      }
+      case harnessCodex:
+        return resolveBin(harnessCodex, path);
       default: {
         const unhandled: never = id;
         return Promise.reject(new PfError('', `Unsupported task harness: ${String(unhandled)}`));

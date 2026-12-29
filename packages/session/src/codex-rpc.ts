@@ -9,6 +9,8 @@ import { attachAcp, type AcpRequestOptions, type HarnessProcess, type Stdio, typ
 
 export type CodexParams = Record<string, unknown>;
 export type CodexFileChange = { path: string; kind: { type: string; move_path?: string | null }; diff: string };
+export type CodexLimitWindow = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
+export type CodexLimits = { primary: CodexLimitWindow | null; secondary: CodexLimitWindow | null };
 export type CodexItem = { type: string; id: string; changes?: CodexFileChange[]; [field: string]: unknown };
 
 export class CodexError extends Error {

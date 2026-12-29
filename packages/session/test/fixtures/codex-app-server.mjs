@@ -47,7 +47,11 @@ const scenarios = {
     say(turnId, seen.join(' '));
   },
   async spend() { usage(600); await pause(60_000); },
-  async limited() { return { message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null }; },
+  async limited() {
+    send({ method: 'account/rateLimits/updated', params: { rateLimits: { primary: { usedPercent: 100, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, secondary: null } } });
+    return scenarios.spent();
+  },
+  async spent() { return { message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null }; },
   async think(turnId, ms) {
     for (let left = Number(ms); left > 0; left -= 50) { event('item/agentMessage/delta', { turnId, itemId: 'm', delta: '.' }); await pause(50); }
   },

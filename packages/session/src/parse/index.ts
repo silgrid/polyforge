@@ -32,7 +32,7 @@ export {
 export { type UsageTotals, claudeReportedModel, ClaudeContextUsage } from './claudecontext.ts';
 
 export { supportsUsage, StreamParser } from './usage.ts';
-export { type CodexTurnError, codexError, CodexReader, CodexTaskParser, CodexTranslator } from './codex.ts';
+export { CodexFailures, type CodexTurnError, CodexReader, CodexTaskParser, CodexTranslator } from './codex.ts';
 export { AgyTaskParser, AgyTaskTranslator, agyUsageTotal } from './agy-task.ts';
 
 export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall, PiSubagentTool } from './supervise.ts';

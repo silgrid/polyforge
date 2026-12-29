@@ -370,11 +370,10 @@ test('a ticket butler skips a delisted Antigravity model, keeps a listed one, an
 });
 
 test('a ticket butler skips a Codex model its catalog does not list and keeps a listed one', async t => {
-  const facts = { ...harnessFacts, codex: { ...harnessFacts.codex, uses: { interactive: true, step: true, butler: true, task: true } } };
   const codexCatalog = { models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'high'] }] };
-  const skipped = await setup(t, ['codex:gpt-removed:high', 'pi:local/small'], false, { auto_run: false }, { facts, codexCatalog });
+  const skipped = await setup(t, ['codex:gpt-removed:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
   assert.deepEqual([skipped.row.view().harness, skipped.row.view().model], ['pi', 'local/small']);
-  const listed = await setup(t, ['codex:gpt-6.1-sol:high', 'pi:local/small'], false, { auto_run: false }, { facts, codexCatalog });
+  const listed = await setup(t, ['codex:gpt-6.1-sol:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
   assert.deepEqual([listed.row.view().harness, listed.row.view().model, listed.row.view().state], ['codex', 'gpt-6.1-sol', 'running']);
 });
 

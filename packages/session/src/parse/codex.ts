@@ -1,3 +1,4 @@
+import type { CodexItem, CodexLimits, CodexLimitWindow } from '../codex-rpc.ts';
 import { decodeAcp } from '../frame/acp.ts';
 import { boundedArgs, type Frame } from './claude.ts';
 import { GranularityToken, OutputText, OutputThinking, PiSubagentTool } from './supervise.ts';
@@ -6,18 +7,43 @@ import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 type Tokens = { totalTokens: number; inputTokens: number; cachedInputTokens: number; outputTokens: number };
 type Usage = { total: Tokens; last: Tokens; modelContextWindow: number | null };
 export type CodexTurnError = { message: string; codexErrorInfo?: string | Record<string, unknown> | null; additionalDetails?: string | null };
-type Item = { type: string; id: string; text?: string; phase?: string | null; [field: string]: unknown };
+type Item = CodexItem & { text?: string; phase?: string | null };
 type Turn = { id: string; rootTurnId?: string | null; status: string; error?: CodexTurnError | null };
-type Params = { threadId?: string; item?: Item; itemId?: string; turn?: Turn; tokenUsage?: Usage; error?: CodexTurnError; willRetry?: boolean };
+type Params = { threadId?: string; item?: Item; itemId?: string; turn?: Turn; tokenUsage?: Usage; error?: CodexTurnError; willRetry?: boolean;
+  rateLimits?: CodexLimits };
 
 export type CodexRecord =
   | { kind: 'response'; error?: string }
   | { kind: 'request' }
   | { kind: 'event'; method: string; thread: string; agent: boolean; params: Params };
 
+const errorStatus: Record<string, number> = { unauthorized: 401, usageLimitExceeded: 429, rateLimitExceeded: 429, serverOverloaded: 503, badRequest: 400,
+  apiKeySpendLimitExceeded: 402, projectSpendLimitExceeded: 402, organizationSpendLimitExceeded: 402 };
+
+/** What a turn's error says to the page and the watchdog. A used-up allowance that names no time to come back is one to pay for. */
+export class CodexFailures {
+  #windows: CodexLimitWindow[] = [];
+
+  limits({ primary, secondary }: CodexLimits): void {
+    const known = [primary, secondary].filter(window => window !== null);
+    if (known.length) this.#windows = known;
+  }
+
+  read({ message, codexErrorInfo: info, additionalDetails }: CodexTurnError): { message: string; resetsAt?: number } {
+    const kind = typeof info === 'string' ? info : undefined;
+    const limit = kind === 'usageLimitExceeded';
+    const back = Math.max(0, ...this.#windows.filter(({ usedPercent }) => usedPercent >= 100).map(({ resetsAt }) => (resetsAt ?? 0) * 1000));
+    const resetsAt = limit && back > Date.now() ? back : undefined;
+    const status = limit && !resetsAt ? 402 : kind ? errorStatus[kind]
+      : (Object.values(info ?? {})[0] as { httpStatusCode?: number | null } | undefined)?.httpStatusCode;
+    return { message: `${status ? `${status}: ` : ''}${[message, additionalDetails].filter(Boolean).join('\n')}`, ...(resetsAt && { resetsAt }) };
+  }
+}
+
 /** A sub-agent is a thread of its own on the same connection; each of its turns names the main one as its root. */
 export class CodexReader {
   readonly #agents = new Set<string>();
+  readonly failures = new CodexFailures();
   model = '';
 
   read(line: string): CodexRecord | null {
@@ -31,17 +57,10 @@ export class CodexReader {
     }
     const params = message.params as Params;
     const { threadId: thread = '', turn } = params;
+    if (message.method === 'account/rateLimits/updated') this.failures.limits(params.rateLimits!);
     if (message.method === 'turn/started' && turn?.rootTurnId && turn.rootTurnId !== turn.id) this.#agents.add(thread);
     return { kind: 'event', method: message.method, thread, agent: this.#agents.has(thread), params };
   }
-}
-
-const errorStatus: Record<string, number> = { usageLimitExceeded: 429, rateLimitExceeded: 429, unauthorized: 401, serverOverloaded: 503 };
-
-export function codexError({ message, codexErrorInfo: info, additionalDetails }: CodexTurnError): string {
-  const status = typeof info === 'string' ? errorStatus[info]
-    : (Object.values(info ?? {})[0] as { httpStatusCode?: number | null } | undefined)?.httpStatusCode;
-  return `${status ? `${status}: ` : ''}${[message, additionalDetails].filter(Boolean).join('\n')}`;
 }
 
 const spent = ({ inputTokens, cachedInputTokens, outputTokens }: Tokens) => inputTokens - cachedInputTokens + outputTokens;
@@ -75,7 +94,7 @@ export class CodexTaskParser {
       this.#partial = '';
     }
     if (method === 'turn/completed' && params.turn!.status !== 'completed') {
-      this.#error = params.turn!.error ? codexError(params.turn!.error) : `Codex turn ${params.turn!.status}`;
+      this.#error = params.turn!.error ? this.#reader.failures.read(params.turn!.error).message : `Codex turn ${params.turn!.status}`;
     }
   }
 }
@@ -141,12 +160,12 @@ export class CodexTranslator implements Translator {
         this.#idle = true;
         this.#drop();
         for (const thread of this.#agents) sink.toolEnd(thread, PiSubagentTool);
-        if (turn!.status === 'failed') sink.turnEnded(false, codexError(turn!.error!));
+        if (turn!.status === 'failed') sink.turnEnded(false, this.#reader.failures.read(turn!.error!).message);
         else sink.turnEnded(true, '');
         return;
       case 'error':
         if (willRetry) sink.waitingModel();
-        sink.errorSeen(codexError(error!));
+        sink.errorSeen(this.#reader.failures.read(error!).message);
         return;
       // Codex reports a model call's usage once the tools it called have answered: one still open runs in the background.
       case 'thread/tokenUsage/updated':

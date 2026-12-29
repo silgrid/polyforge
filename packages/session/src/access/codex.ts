@@ -7,6 +7,7 @@ export type CodexGuard = PermitContext | 'task';
 export const codexCommandAsk = 'item/commandExecution/requestApproval';
 export const codexFileAsk = 'item/fileChange/requestApproval';
 export const codexMcpAsk = 'mcpServer/elicitation/request';
+export const codexAsks = [codexCommandAsk, codexFileAsk, codexMcpAsk];
 
 type CommandAsk = { command?: string | null; commandActions?: { type: string }[] | null };
 type McpAsk = { _meta?: { codex_approval_kind?: string } | null };

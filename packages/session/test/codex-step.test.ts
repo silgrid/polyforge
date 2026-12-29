@@ -1,70 +1,17 @@
-// carries: packages/session/src/service/turns.ts, packages/session/src/service/watch.ts, packages/session/src/parse/codex.ts, packages/session/src/codex-rpc.ts
+// carries: packages/session/src/adapters/codex.ts, packages/session/src/service/turns.ts, packages/session/src/service/watch.ts, packages/session/src/parse/codex.ts, packages/session/src/codex-rpc.ts
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { harnessFacts } from '@polyforge/contract';
-import { sessions, type Adapter } from '../index.ts';
-import { codexAnswer, codexApproval, codexDecision, presets, type CodexGuard, type StepAccess } from '../src/access/index.ts';
-import { attachCodex, codexArgs, codexHandshake, type CodexItem } from '../src/codex-rpc.ts';
-import { launchEnvironment } from '../src/driver.ts';
-import { codexError, type CodexTurnError } from '../src/parse/index.ts';
+import { handClock } from '../../../test/fixtures/claude-accounts.mts';
+import { createCodexAdapter, sessions } from '../index.ts';
+import type { StepAccess } from '../src/access/index.ts';
 import type { TurnLimits } from '../src/service/watch.ts';
 
 const T = { timeout: 30_000 };
 const principal = { kind: 'butler' } as const;
-const uses = { interactive: true, step: true, butler: true, task: true };
-
-/** What a step needs of the session adapter, and no more. */
-function codexAdapter(binary: string): Adapter {
-  return {
-    protocol: 'codex',
-    available: async () => true,
-    async start(input) {
-      const step = input.dispatch!.access;
-      const guard: CodexGuard = { access: presets['allow-all'], step, unattended: true, cwd: input.cwd };
-      const child = spawn(binary, codexArgs({ network: step?.network ?? 'off' }),
-        { cwd: input.cwd, env: launchEnvironment('codex', input.dispatch!, process.env), stdio: 'pipe' });
-      const open = new Map<string, CodexItem>();
-      const background = new Set<string>();
-      const task = (item: CodexItem, status: string) => input.onEvent({ type: 'background_task', taskId: item.id, kind: 'bash', status, label: item.command });
-      const rpc = attachCodex(child, {
-        onLine: line => input.onRecord?.(line),
-        onRequest: async (method, params) => codexAnswer(method, codexDecision({ method, params }, open.get(String(params.itemId)), guard) === 'allow' ? 'allow' : 'deny'),
-        onNotify(method, params) {
-          const item = params.item as CodexItem;
-          if (method === 'item/started') open.set(item.id, item);
-          if (method === 'item/completed') {
-            open.delete(item.id);
-            if (background.delete(item.id)) {
-              task(item, 'completed');
-              void prompt(`ended ${item.exitCode}`);
-            }
-            if (item.type === 'agentMessage') input.onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: item.text }] } });
-          }
-          if (method === 'turn/completed') {
-            for (const left of open.values()) if (!background.has(left.id)) { background.add(left.id); task(left, 'running'); }
-            const { error } = params.turn as { error: CodexTurnError | null };
-            if (error) input.onEvent({ type: 'prompt_error', errorMessage: codexError(error) });
-            input.onEvent({ type: 'agent_settled' });
-          }
-        },
-      });
-      void rpc.exited.then(() => input.onExit());
-      await codexHandshake(rpc);
-      const { thread } = await rpc.call<{ thread: { id: string } }>('thread/start', { cwd: input.cwd, ...codexApproval(guard) });
-      async function prompt(text: string) {
-        input.onEvent({ type: 'agent_start' });
-        input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
-        await rpc.call('turn/start', { threadId: thread.id, input: [{ type: 'text', text, text_elements: [] }] });
-      }
-      return { prompt, async abort() {}, async close() { rpc.closeInput(); await rpc.exited; } };
-    },
-  };
-}
 
 async function setup(t: TestContext, limits: TurnLimits = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-codex-step-'));
@@ -76,10 +23,10 @@ async function setup(t: TestContext, limits: TurnLimits = {}) {
   await writeFile(join(own, 'AGENTS.md'), 'my own rules');
   await writeFile(join(own, 'auth.json'), '{"fixture":true}');
   await copyFile(new URL('./fixtures/codex-app-server.mjs', import.meta.url), binary);
-  const adapter = codexAdapter(binary);
+  const codex = createCodexAdapter(() => binary, state, () => true);
   const ended: unknown[] = [];
-  const service = sessions({ state, workspace: root, adapters: { pi: adapter, claude: adapter, codex: adapter },
-    facts: { ...harnessFacts, codex: { ...harnessFacts.codex, uses } }, limits: { stallWindowMs: -1, stepTimeoutMs: 0, ...limits },
+  const service = sessions({ state, workspace: root, adapters: { pi: codex, claude: codex, codex },
+    limits: { stallWindowMs: -1, stepTimeoutMs: 0, ...limits },
     publish(_topic, kind, data) { if (kind === 'step.ended') ended.push(data.cause); } });
   t.after(async () => {
     for (const id of [...service.hosts.keys()]) await service.stop(principal, { id });
@@ -130,7 +77,9 @@ test('a step whose turn ends with a command in the background waits for it, and 
   assert.deepEqual(h.ended, []);
   assert.equal(h.service.hosts.get(id)!.backgroundRunning, true);
   await h.until(() => h.ended.length > 0, 'end of the step');
-  assert.deepEqual(await h.heard(), ['background 400', 'ended 3']);
+  const [first, told, ...more] = await h.heard();
+  assert.deepEqual([first, more], ['background 400', []]);
+  assert.match(told!, /^Background task `long` failed\ncommand: make all · exit code 3 · duration \d+\.\ds\n\nbroken\n$/);
   assert.deepEqual(h.ended, ['ended_without_result']);
 });
 
@@ -145,9 +94,18 @@ test('a background command past the tool limit does not end a step at work in a 
   assert.deepEqual(h.ended, ['tool_hung']);
 });
 
-test('a step out of its allowance ends with the limit as its cause', T, async t => {
+test('a step out of its allowance waits until it comes back and goes on; one with nothing to wait for ends with the cause', T, async t => {
+  const clock = handClock(t);
   const h = await setup(t);
   const id = await h.start();
-  await assert.rejects(h.say(id, 'limited'), /429: You’ve hit your usage limit\.$/);
-  assert.deepEqual(h.ended, ['rate_limited']);
+  const turn = h.say(id, 'limited');
+  await h.until(() => h.service.quotaUntil(id) !== undefined, 'wait for the allowance');
+  assert.deepEqual(h.ended, []);
+  clock.fire(h.service.quotaUntil(id)!);
+  await turn;
+  assert.deepEqual(await h.heard(), ['limited', '订阅额度恢复了，从停下的地方接着做；已经做完的不要重做。']);
+  assert.deepEqual(h.ended, ['ended_without_result']);
+  const spent = await h.start();
+  await assert.rejects(h.say(spent, 'spent'), /402: You’ve hit your usage limit\.$/);
+  assert.deepEqual(h.ended.slice(1), ['exit_model_class']);
 });

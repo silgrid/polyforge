@@ -1,17 +1,18 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { codexEfforts, firstAccount } from '@polyforge/contract';
+import { codexEfforts } from '@polyforge/contract';
 import type { Catalog } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { groupStopper, PfError, withUserBin } from '@polyforge/kernel';
-import { allowAll, codexAnswer, codexApproval, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, codexMcpAsk, sameAccess } from '../access/index.ts';
+import { allowAll, codexAnswer, codexApproval, codexAsks, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, sameAccess } from '../access/index.ts';
 import type { CodexGuard } from '../access/index.ts';
+import { codexAccount } from '../codex-account.ts';
 import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexNoWebSearch } from '../codex-rpc.ts';
-import type { CodexFileChange, CodexItem, CodexParams } from '../codex-rpc.ts';
+import type { CodexFileChange, CodexItem, CodexLimits, CodexParams } from '../codex-rpc.ts';
 import { launchEnvironment } from '../driver.ts';
-import { savedAccounts } from '../harness/account/saved.ts';
 import { projectImageBlocks, toolImages } from '../history-images.ts';
+import { CodexFailures, type CodexTurnError } from '../parse/index.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { boundToolResult, toolTexts } from '../tool-projection.ts';
 import { codexThread, saveCodexThread } from './codex-threads.ts';
@@ -25,8 +26,6 @@ type Command = { line: string; output: string; bytes: number; startedAt: number;
 type Agent = { toolCallId: string; name: string; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
-type TurnError = { message: string; codexErrorInfo: string | Record<string, { httpStatusCode?: number | null }> | null };
-type LimitWindow = { usedPercent: number; resetsAt: number | null };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
 
 const approvalMs = 30 * 60_000;
@@ -39,8 +38,6 @@ const toldOutput = 2000;
 const shownOutput = 7000;
 const allowSession = '本会话都允许';
 const finals = { completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
-const errorStatus: Record<string, number> = { unauthorized: 401, usageLimitExceeded: 429, rateLimitExceeded: 429, serverOverloaded: 503, badRequest: 400,
-  apiKeySpendLimitExceeded: 402, projectSpendLimitExceeded: 402, organizationSpendLimitExceeded: 402 };
 
 const text = (value: string) => ({ type: 'text', text: value, text_elements: [] });
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -110,11 +107,11 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
   let stopTimer: NodeJS.Timeout | undefined;
   let turn: Turn | undefined;
   let model: string | undefined, effort: string | undefined;
-  let windows: LimitWindow[] = [];
   let retries = 0;
   let reply: { startedAt: number; text: string } | undefined;
   let thoughts: Frame[] = [];
   let block = 0;
+  const failures = new CodexFailures();
   const items = new Map<string, CodexItem>();
   const commands = new Map<string, Command>();
   const agents = new Map<string, Agent>();
@@ -186,7 +183,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     if (turn === current) finish('failed', { message: error.message, codexErrorInfo: null });
   };
 
-  function finish(status: string, error?: TurnError | null): void {
+  function finish(status: string, error?: CodexTurnError | null): void {
     const current = turn!;
     turn = undefined;
     endReply();
@@ -204,7 +201,8 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
       reportCommand(id, command, 'running');
     }
     if (error && status === 'failed') {
-      const { message, resetsAt } = failureOf(error);
+      const { message: said, resetsAt } = failures.read(error);
+      const message = said.slice(0, 2000);
       notice(turnErrorNotice(message, retries));
       emit({ type: 'prompt_error', errorMessage: message, recorded: true, ...(resetsAt && { resetsAt }) });
     }
@@ -212,15 +210,6 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     emit(markTurn({ type: 'agent_settled', aborted: status === 'interrupted' }, current.token));
     current.begun.resolve();
     tell();
-  }
-
-  function failureOf({ message, codexErrorInfo: info }: TurnError): { message: string; resetsAt?: number } {
-    const kind = typeof info === 'string' ? info : undefined;
-    const resetsAt = kind === 'usageLimitExceeded'
-      ? Math.max(0, ...windows.filter(({ usedPercent }) => usedPercent >= 100).map(window => (window.resetsAt ?? 0) * 1000)) : 0;
-    const spent = kind === 'usageLimitExceeded' && resetsAt <= Date.now();
-    const status = spent ? 402 : kind ? errorStatus[kind] : Object.values(info ?? {})[0]?.httpStatusCode;
-    return { message: `${status ? `${status}: ` : ''}${message}`.slice(0, 2000), ...(!spent && resetsAt && { resetsAt }) };
   }
 
   /** Codex starts no turn when a background command ends, so the host says it: into the running turn, or as one of its own. */
@@ -368,12 +357,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
 
   function notify(method: string, params: CodexParams): void {
     if (closing) return;
-    if (method === 'account/rateLimits/updated') {
-      const { primary, secondary } = params.rateLimits as { primary: LimitWindow | null; secondary: LimitWindow | null };
-      const known = [primary, secondary].filter(window => window !== null);
-      if (known.length) windows = known;
-      return;
-    }
+    if (method === 'account/rateLimits/updated') return failures.limits(params.rateLimits as CodexLimits);
     if (params.threadId !== threadId) return agentNotify(params.threadId as string, method, params);
     switch (method) {
       case 'turn/started': {
@@ -391,7 +375,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
         return tell();
       }
       case 'turn/completed': {
-        const { status, error } = params.turn as { status: string; error: TurnError | null };
+        const { status, error } = params.turn as { status: string; error: CodexTurnError | null };
         return finish(status, error);
       }
       case 'item/started': return itemStarted(params.item as CodexItem);
@@ -408,7 +392,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
       case 'item/commandExecution/outputDelta': return commandOutput(params.itemId as string, params.delta as string);
       case 'thread/tokenUsage/updated': return showUsage(params.tokenUsage as Parameters<typeof showUsage>[0]);
       case 'error': {
-        const [, attempt, maxAttempts] = params.willRetry ? /(\d+)\/(\d+)/.exec((params.error as TurnError).message) ?? [] : [];
+        const [, attempt, maxAttempts] = params.willRetry ? /(\d+)\/(\d+)/.exec((params.error as CodexTurnError).message) ?? [] : [];
         if (!attempt) return;
         retries = Number(attempt);
         return emit({ type: 'auto_retry_start', attempt: retries, maxAttempts: Number(maxAttempts) });
@@ -423,7 +407,7 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
   }
 
   function ask(method: string, params: CodexParams): Promise<unknown> | undefined {
-    if (![codexCommandAsk, codexFileAsk, codexMcpAsk].includes(method)) return;
+    if (!codexAsks.includes(method)) return;
     const item = items.get(params.itemId as string);
     const decision = codexDecision({ method, params }, item, guard);
     if (decision !== 'confirm') return Promise.resolve(codexAnswer(method, decision));
@@ -532,8 +516,6 @@ async function start(input: RuntimeInput, binary: string): Promise<Omit<Runtime,
     async close() { close(); await rpc.exited; },
   };
 }
-
-export const codexAccount = (state: string) => ({ key: savedAccounts(state, 'codex').picked ?? firstAccount, name: '新的登录' });
 
 export function createCodexAdapter(select: () => string | undefined, state: string, ready: () => boolean | Promise<boolean>): Adapter {
   return {

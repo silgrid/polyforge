@@ -1,7 +1,7 @@
 // carries: packages/session/src/parse/codex.ts, packages/session/src/parse/usage.ts, packages/session/src/sessionjsonl/contextusage.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codexError, CodexTranslator, StreamParser } from '../../src/parse/index.ts';
+import { CodexFailures, CodexTranslator, StreamParser, type CodexTurnError } from '../../src/parse/index.ts';
 import { ContextReader, contextUsage } from '../../src/sessionjsonl/index.ts';
 import { watchTurn, type TurnLimits } from '../../src/service/watch.ts';
 import { RecSink } from './helpers.ts';
@@ -64,11 +64,19 @@ test('a sub-agent at work is one tool of the turn, and its own words, errors and
 });
 
 test('an error carries its status in front, where a page and the watchdog look for it', () => {
-  assert.equal(codexError(limited), '429: exceeded retry limit');
-  assert.equal(codexError({ message: 'You’ve hit your usage limit.', codexErrorInfo: 'usageLimitExceeded' }), '429: You’ve hit your usage limit.');
-  assert.equal(codexError({ message: 'signed out', codexErrorInfo: 'unauthorized', additionalDetails: 'log in' }), '401: signed out\nlog in');
-  assert.equal(codexError({ message: 'odd', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } } }), 'odd');
-  assert.equal(codexError({ message: 'odd', codexErrorInfo: null }), 'odd');
+  const failures = new CodexFailures();
+  const read = (message: string, codexErrorInfo: CodexTurnError['codexErrorInfo'], additionalDetails?: string) =>
+    failures.read({ message, codexErrorInfo, additionalDetails });
+  assert.deepEqual(failures.read(limited), { message: '429: exceeded retry limit' });
+  assert.deepEqual(read('signed out', 'unauthorized', 'log in'), { message: '401: signed out\nlog in' });
+  assert.deepEqual(read('odd', { httpConnectionFailed: { httpStatusCode: null } }), { message: 'odd' });
+  assert.deepEqual(read('odd', null), { message: 'odd' });
+  assert.deepEqual(read('no more', 'usageLimitExceeded'), { message: '402: no more' }, 'no time to wait for');
+  const at = Math.floor(Date.now() / 1000) + 3600, window = { usedPercent: 100, windowDurationMins: 300 };
+  failures.limits({ primary: { ...window, resetsAt: at }, secondary: { ...window, resetsAt: at + 60 } });
+  failures.limits({ primary: null, secondary: null });
+  assert.deepEqual(read('no more', 'usageLimitExceeded'), { message: '429: no more', resetsAt: (at + 60) * 1000 });
+  assert.deepEqual(read('busy', 'rateLimitExceeded'), { message: '429: busy' });
   assert.deepEqual(signals(event('error', { error: limited, willRetry: true }), event('error', { error: limited, willRetry: false }),
     event('turn/completed', turn('failed', { error: limited })), event('turn/completed', turn('interrupted'))),
   ['waiting', 'error:429: exceeded retry limit', 'error:429: exceeded retry limit', 'turn_end:false:429: exceeded retry limit', 'turn_end:true:']);

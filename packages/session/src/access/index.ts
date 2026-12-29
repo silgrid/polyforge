@@ -64,7 +64,7 @@ export {
 export { permit, type PermitContext, type PermitDecision, type ToolAsk } from './permit.ts';
 
 export {
-  codexAnswer, codexApproval, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, codexMcpAsk, type CodexGuard,
+  codexAnswer, codexApproval, codexAsks, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, codexMcpAsk, type CodexGuard,
 } from './codex.ts';
 
 export { EnvStepAccess, piSessionTools, piReadOnlyTools, compilePiSession, compilePiStep } from './pi.ts';

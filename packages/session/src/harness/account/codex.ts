@@ -34,9 +34,6 @@ function entry(account: Account | null): Omit<AccountEntry, 'id'> {
 
 const words = (error: Error) => error.message.replace(/\.$/, '');
 
-/** Not another account, only a mark: an open session whose process began under an older one starts a new process. */
-export const codexAccount = (state: string) => ({ key: savedAccounts(state, 'codex').picked ?? firstAccount, name: '新的登录' });
-
 export function codexProvider(select: () => string | undefined, state: string): AccountProvider {
   const installed = () => {
     const binary = select();

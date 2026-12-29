@@ -8,8 +8,8 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { HarnessAccounts, SignInStatus } from '@polyforge/contract';
 import { later } from '../../../test/fixtures/teardown.ts';
-import type { Adapter } from '../src/adapters/types.ts';
-import { codexAccount } from '../src/harness/account/codex.ts';
+import { createCodexAdapter } from '../src/adapters/codex.ts';
+import { codexAccount } from '../src/codex-account.ts';
 import { accountProviders, createHarnessAccounts } from '../src/harness/account/index.ts';
 import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
@@ -53,6 +53,14 @@ const answers = {
     : { result: { account: existsSync(auth) ? JSON.parse(readFileSync(auth, 'utf8')) : null, requiresOpenaiAuth: true } },
   'account/login/start': login,
   'account/logout': () => { rmSync(auth, { force: true }); return { result: {} }; },
+  'thread/start': () => ({ result: { thread: { id: 'main' }, model: 'gpt-a' } }),
+  'thread/resume': () => ({ result: { thread: { id: 'main' }, model: 'gpt-a' } }),
+  'turn/start': () => {
+    for (const [method, status] of [['turn/started', 'inProgress'], ['turn/completed', 'completed']]) {
+      setImmediate(() => send({ method, params: { threadId: 'main', turn: { id: 'turn', status, error: null } } }));
+    }
+    return { result: {} };
+  },
 };
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params } = JSON.parse(line);
@@ -80,7 +88,7 @@ async function setup(t: TestContext, { timeoutMs = 20_000 } = {}) {
   const log = async () => (await readFile(join(root, 'log.jsonl'), 'utf8').catch(() => '')).split('\n').filter(Boolean)
     .map(line => JSON.parse(line) as { pid?: number; method?: string; type?: string });
   return {
-    root, home, state, accounts, act, log,
+    root, home, state, binary, accounts, act, log,
     set: (name: 'mode' | 'web', value: string) => writeFile(join(root, name), value),
     list: async () => (await accounts.list('codex')).accounts,
     start: () => act({ action: 'start' }) as Promise<SignInStatus>,
@@ -199,36 +207,26 @@ test('a login made in a terminal is read as it is; what cannot be read is unknow
 
 test('after a sign-in or a sign-out, an open session\'s next message starts a new process and says so', T, async t => {
   const h = await setup(t);
-  let starts = 0;
-  const codex: Adapter = {
-    available: async () => true, account: () => codexAccount(h.state),
-    async start(input) {
-      starts++;
-      return {
-        account: codexAccount(h.state).key, abort: async () => {}, close() {},
-        async prompt() {
-          input.onEvent({ type: 'agent_start' });
-          input.onEvent({ type: 'agent_settled', aborted: false });
-        },
-      };
-    },
-  };
   const store = new SessionStore(h.state);
   const { id } = store.create('codex', h.home);
-  const host = new SessionHost(store, store.sessions.get(id)!, codex, h.home);
+  const host = new SessionHost(store, store.sessions.get(id)!, createCodexAdapter(() => h.binary, h.state, () => true), h.home);
   later(t, () => host.close());
-  const say = async (text: string) => { await host.prompt(text); return starts; };
+  const say = async (text: string) => {
+    await host.prompt(text);
+    return (await h.log()).flatMap(({ method }) => method?.startsWith('thread/') ? method : []);
+  };
   const notes = () => store.history(id, 100).messages.flatMap(row => {
     const { source, content } = row as { source?: string; content?: { text: string }[] };
     return source === 'account' ? content![0]!.text : [];
   });
-  assert.deepEqual([await say('one'), await say('two')], [1, 1]);
+  assert.deepEqual([await say('one'), await say('two')], [['thread/start'], ['thread/start']]);
   const signIn = await h.start();
   await h.act({ action: 'input', id: signIn.id, input: key });
   assert.equal((await h.until(signIn.id, over)).state, 'done');
-  assert.deepEqual([await say('three'), await say('four'), notes()], [2, 2, ['已改用「新的登录」']]);
+  const resumed = ['thread/start', 'thread/resume'];
+  assert.deepEqual([await say('three'), await say('four'), notes()], [resumed, resumed, ['已改用「新的登录」']]);
   const { accounts } = await h.act({ action: 'sign-out' }) as HarnessAccounts;
   assert.deepEqual(accounts, [{ id: 'default', state: 'signed-out' }]);
   assert.equal(existsSync(join(h.home, '.codex', 'auth.json')), false);
-  assert.equal(await say('five'), 3);
+  assert.deepEqual(await say('five'), [...resumed, 'thread/resume']);
 });

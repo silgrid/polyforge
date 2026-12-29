@@ -48,8 +48,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
     features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
   },
   codex: {
-    displayName: 'Codex', pickerName: 'Codex', command: 'codex', efforts: codexEfforts, effortFlag: null,
-    uses: { interactive: false, step: false, butler: false, task: false },
+    displayName: 'Codex', pickerName: 'Codex', command: 'codex', efforts: codexEfforts, effortFlag: null, uses: allUses,
     install: 'npm', account: { signOut: true, ownerOnly: false, several: false, apiKey: true }, model: { requiresProvider: false, effortTiming: 'catalog' },
     features: { fork: true, resume: true, backgroundTasks: true, subagents: false, usage: true },
   },

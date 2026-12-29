@@ -1,9 +1,8 @@
 import type { QuotaMeter } from '@polyforge/contract';
-import { codexCall } from '../../codex-rpc.ts';
+import { codexCall, type CodexLimits } from '../../codex-rpc.ts';
 import type { QuotaSource } from './index.ts';
 
-type Window = { usedPercent: number; windowDurationMins: number | null; resetsAt: number | null };
-type Bucket = { limitId: string | null; limitName: string | null; primary: Window | null; secondary: Window | null };
+type Bucket = CodexLimits & { limitId: string | null; limitName: string | null };
 type RateLimits = { rateLimits: Bucket; rateLimitsByLimitId: Record<string, Bucket> | null };
 
 const readMs = 30_000;

@@ -448,10 +448,9 @@ async function codexTask(t: TestContext, prompt: string, extra: Partial<RunSpec>
   const home = process.env.HOME;
   process.env.HOME = dir;
   t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
-  const bin = join(dir, 'codex.mjs');
+  const bin = join(dir, 'codex');
   await copyFile(new URL('../fixtures/codex-app-server.mjs', import.meta.url), bin);
-  const facts = { ...harnessFacts, codex: { ...harnessFacts.codex, uses: { ...harnessFacts.codex.uses, task: true } } };
-  const r = runner({ codexBin: () => bin, state: join(dir, 'state'), facts, classify: classifyExitFacts });
+  const r = runner({ baseEnv: () => ({ PATH: `${dir}:${process.env.PATH}`, HOME: dir }), state: join(dir, 'state'), classify: classifyExitFacts });
   const out = await r.run(never, { ...await piSpec(t, 100_000), candidate: parseCandidate('codex:gpt-6.1-sol:high'), prompt, ...extra });
   const received = (await readFile(`${bin}.jsonl`, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Record<string, any>);
   return { ...out, bin, dir, received, call: (method: string) => received.find(line => line.method === method)?.params };
