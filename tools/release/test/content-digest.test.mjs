@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { aihubDigest, androidDigest, canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix } from '../lib/content-digest.mjs';
+import { aihubDigest, androidDigest, canonicalJson, hostTarDigest, linuxClientDigest, macAppDigest, machoCodePrefix, windowsClientDigest } from '../lib/content-digest.mjs';
+import { checkClientPackage } from '../lib/client-package-check.mjs';
 
 const cli = fileURLToPath(new URL('../lib/content-digest.mjs', import.meta.url));
+const asarFixture = fileURLToPath(new URL('./channel/asar-fixture.mjs', import.meta.url));
 const hex64 = /^[0-9a-f]{64}$/;
 
 function temp(t) {
@@ -116,6 +118,47 @@ test('linux client digest ignores order, mtime and release version, and tracks a
   assert.equal(a, b);
   const c = linuxClientDigest(build('c', { version: '0.3.0-dev.20261221.2', extra: 'x' }, { order: orderA, mtime: '@1000' }));
   assert.notEqual(c, a);
+});
+
+function useFakeSevenZip(t, root) {
+  const old = process.env.ELECTRON_BUILDER_7ZIP_PATH;
+  t.after(() => { if (old === undefined) delete process.env.ELECTRON_BUILDER_7ZIP_PATH; else process.env.ELECTRON_BUILDER_7ZIP_PATH = old; });
+  process.env.ELECTRON_BUILDER_7ZIP_PATH = put(root, '7za',
+    '#!/bin/sh\nfor last; do case $last in -o*) to=${last#-o};; esac; done\ntar -xf "$last" -C "$to"\n', 0o755);
+}
+
+function windowsInstaller(root, name, { version = '0.3.0-dev.20261221.1', extra = '', asar = ['out/main/index.js'], mtime } = {}) {
+  const app = makeDir(root, `${name}/app`), installer = makeDir(root, `${name}/installer`);
+  put(app, 'Polyforge Dev.exe', 'program\n', 0o755);
+  put(app, 'resources/release.json', `${JSON.stringify({ version })}\n`);
+  execFileSync(process.execPath, [asarFixture, join(app, 'resources/app.asar'), ...asar]);
+  if (extra) put(app, extra, 'extra\n');
+  makeDir(installer, '$PLUGINSDIR');
+  tarOf(root, app, join(installer, '$PLUGINSDIR/app-64.7z'), { mtime });
+  return tarOf(root, installer, join(root, `${name}.exe`), { mtime });
+}
+
+test('windows client digest ignores mtime and release version, and tracks app content', t => {
+  const root = temp(t);
+  useFakeSevenZip(t, root);
+  const a = windowsInstaller(root, 'a', { mtime: '@1000' });
+  const digest = windowsClientDigest(a);
+  assert.match(digest, hex64);
+  assert.equal(windowsClientDigest(windowsInstaller(root, 'b', { version: '0.3.0-dev.20261221.2', mtime: '@2000' })), digest);
+  assert.notEqual(windowsClientDigest(windowsInstaller(root, 'c', { extra: 'resources/more.txt' })), digest);
+  const cliRun = spawnSync(process.execPath, [cli, 'windows-client', a], { encoding: 'utf8' });
+  assert.equal(cliRun.status, 0, cliRun.stderr);
+  assert.equal(cliRun.stdout, `${digest}\n`);
+});
+
+test('a Windows installer with a .node module beside or inside app.asar is refused', t => {
+  const root = temp(t);
+  useFakeSevenZip(t, root);
+  const errorsOf = (name, options) => checkClientPackage(windowsInstaller(root, name, options)).errors;
+  assert.equal(errorsOf('clean', {}), undefined);
+  assert.deepEqual(errorsOf('beside', { extra: 'resources/sshcrypto.node' }), ['package: resources/sshcrypto.node']);
+  assert.deepEqual(errorsOf('inside', { asar: ['out/main/index.js', 'out/main/chunks/sshcrypto.node'] }),
+    ['app.asar resources/app.asar: out/main/chunks/sshcrypto.node']);
 });
 
 function fakeDmgTools(root) {
