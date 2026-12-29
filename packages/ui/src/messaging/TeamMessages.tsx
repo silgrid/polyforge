@@ -359,7 +359,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   useEffect(() => {
     if (!poll) return;
     const controller = new AbortController();
-    void readListing(params, controller.signal).then(next => { if (!controller.signal.aborted) setListing(next); }, () => undefined);
+    void readListing(params, controller.signal).then(next => {
+      if (!controller.signal.aborted && next.unavailable === undefined) setListing(next);
+    }, () => undefined);
     return () => controller.abort();
   }, [poll]);
 
