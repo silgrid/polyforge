@@ -2,6 +2,9 @@ import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
 
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { projectsMembersSetRole } from '@polyforge/hub';
@@ -162,4 +165,29 @@ test('msg list and msg ack send their numbers as typed up to 2^53-1; one past it
   } finally {
     await st.close();
   }
+});
+
+test('pf agent draft hands over the two files of a directory and says where the draft is; a refusal or a missing file is exit 1', T, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-draft-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const refused = { status: 400, body: '{"error":{"code":"CORE-400","detail":"没有这个权限档：root。"}}' };
+  const answers = [{ body: '{"id":"d1","name":"代审"}' }, refused];
+  const st = await fakeStation(() => answers.shift()!);
+  t.after(() => st.close());
+  const pf = (...args: string[]) => runPf(['agent', 'draft', ...args], { PF_DAEMON_SOCKET: st.socket }, { cwd: dir });
+  mkdirSync(join(dir, 'daishen'));
+  writeFileSync(join(dir, 'daishen', 'agent.json'), '{"name":"代审"}');
+  const missing = await pf('./daishen');
+  assert.deepEqual([missing.code, missing.stdout], [1, '']);
+  assert.match(missing.stderr, /prompt\.md/);
+  writeFileSync(join(dir, 'daishen', 'prompt.md'), '你负责审查。\n');
+  assert.deepEqual(await pf('./daishen'), { code: 0, stderr: '',
+    stdout: '草稿已放好：代审。请用户打开左侧栏的「智能体」，在「没保存的」里点「继续编辑」，看过再点「保存」。\n' });
+  assert.deepEqual(st.seen.map(({ method, path, body }) => [method, path, JSON.parse(body)]),
+    [['POST', '/agent/draft', { prompt: '你负责审查。\n', agent: '{"name":"代审"}' }]]);
+  const bad = await pf('./daishen');
+  assert.deepEqual([bad.code, bad.stdout], [1, '']);
+  assert.match(bad.stderr, /没有这个权限档：root。/);
+  for (const args of [[], ['a', 'b']]) assert.equal((await pf(...args)).code, 1);
+  assert.equal(st.seen.length, 2);
 });

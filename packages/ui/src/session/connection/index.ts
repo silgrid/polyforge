@@ -155,6 +155,12 @@ export class Workstation {
       state.sessions.set(session.id, session);
       return session;
     }
+    if (action === 'agentDraftSession') {
+      const session = await state.api.agentDraftSession(input.draft as string);
+      if (this.active !== state) throw hostSwitched();
+      state.sessions.set(session.id, session);
+      return session;
+    }
     if (action === 'butlerSession') {
       const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
       if (this.active !== state) throw hostSwitched();

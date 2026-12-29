@@ -62,7 +62,7 @@ const socket = [
     'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
   ]),
   ...rows('socket', ['host', 'butler'], ['POST /msg/local/done']),
-  ...rows('socket', host, ['POST /agent/open', 'POST /agent/stop', 'POST /msg/local/draft']),
+  ...rows('socket', host, ['POST /agent/open', 'POST /agent/stop', 'POST /agent/draft', 'POST /msg/local/draft']),
   ...rows('socket', ['step'], ['POST /step/call']),
   ...rows('socket', ['task'], [
     'GET /task/memories/search',

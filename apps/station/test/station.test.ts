@@ -16,8 +16,10 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
+import type { AgentChange } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
+  AGENT_DRAFT_RULES,
   allowAll, presets, sameAccess, DeliveryRefused, SessionStore, type Access, type Adapter, type RuntimeInput,
 } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
@@ -29,6 +31,7 @@ import { settingsStation } from './settings/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
 import { configFile } from '@polyforge/settings';
 import { forgetFolder, registeredFolders } from './fixtures/workspaces.ts';
+import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -3095,8 +3098,7 @@ test('an agent opens a session with its own settings and the host\'s for the res
     const { requested, access, public: shared } = JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
     return { id, harness, named, saved: { requested, access, public: shared } };
   };
-  const own = async (picks: object) => (await api.changeAgent({ action: 'create',
-    agent: { name: '发布说明', note: '', prompt: agentPrompt, ...picks } })).saved!;
+  const own = (picks: object) => saveAgent(input => api.changeAgent(input), { name: '发布说明', prompt: agentPrompt, ...picks });
 
   const docs = await open('docs');
   assert.deepEqual([docs.harness, docs.named], ['pi', { id: 'docs', name: '写文档' }]);
@@ -3154,8 +3156,9 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   const { access, agent } = await meta(alone.id);
   assert.deepEqual([access, agent.id], [presets.look, 'review']);
   assert.match(agent.prompt, /只看不改/);
-  const { saved } = await only.api.changeAgent({ action: 'create', agent: { name: '跑测试', note: '', prompt: agentPrompt, harness: 'codex', model: { id: 'gpt-6.1-sol' }, effort: 'high' } });
-  const own = await only.api.create({ agent: saved! }, workspace);
+  const saved = await saveAgent(input => only.api.changeAgent(input),
+    { name: '跑测试', prompt: agentPrompt, harness: 'codex', model: { id: 'gpt-6.1-sol' }, effort: 'high' });
+  const own = await only.api.create({ agent: saved }, workspace);
   assert.deepEqual([own.harness, (await meta(own.id)).requested], ['codex', { model: { id: 'gpt-6.1-sol' }, effort: 'high' }]);
   await only.close();
 
@@ -3169,20 +3172,52 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   assert.deepEqual([moved.harness, (await meta(moved.id)).access, (await meta(moved.id)).agent], ['codex', presets.look, agent]);
 });
 
+test("an agent's draft has one session, on this host's page and a phone alike, that works in the draft's directory", { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const { adapter, calls } = fakeAdapter({ exitOnClose: true });
+  const { api, raw } = await serve(t, config, adapter);
+  await api.authenticate(authorization);
+  const cookie = await stationCookie(raw);
+  await writeFile(join(state, 'session-defaults.json'), JSON.stringify({ pi: { access: presets.guard } }));
+  const { saved: id } = await api.changeAgent({ action: 'draft' });
+  const cwd = join(state, 'agent-drafts', id!), open = { type: 'ensure_session', draft: id };
+  const { url } = await jsonOf(await raw('/api/devices/pairing', { method: 'POST', body: '{}',
+    headers: { cookie, origin, 'content-type': 'application/json' } })) as { url: string };
+  const claimed = await raw('/api/devices/claim', { method: 'POST', headers: { origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ ticket: /#v1\.([\w-]{43})/.exec(url)![1], name: 'Pixel 7', platform: 'android' }) });
+  const phone = claimed.headers.get('set-cookie')!.split(';', 1)[0]!;
+  const [mine, second, again] = await Promise.all([cookie, phone, cookie].map(async who => jsonOf(await postAgent(raw, 'new', who, open))));
+  assert.deepEqual([mine, second, again], Array(3).fill({ success: true, sessionId: mine!.sessionId, harness: 'pi', cwd }));
+
+  const session = mine!.sessionId as string;
+  for (const who of [cookie, phone]) assert.equal((await postAgent(raw, session, who, { type: 'prompt', message: '帮我写一个' })).status, 200);
+  assert.deepEqual(calls.prompts, ['帮我写一个', '帮我写一个']);
+  const [started] = calls.starts;
+  assert.deepEqual([started!.cwd, started!.agentPrompt, started!.access], [cwd, AGENT_DRAFT_RULES, presets.guard]);
+  assert.deepEqual((await api.list()).sessions, []);
+  assert.deepEqual((await jsonOf(await raw('/api/local-agents', { headers: { cookie } }))).agents, []);
+  assert.equal((await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd })).status, 403);
+
+  await writeFile(join(cwd, 'agent.json'), '{"name": "代审"}');
+  await writeFile(join(cwd, 'prompt.md'), '你负责审查。');
+  const { agents, drafts, saved } = await api.changeAgent({ action: 'draft-save', id: id! });
+  assert.deepEqual([agents.at(-1)!.name, drafts, saved], ['代审', [], id]);
+  assert.equal(JSON.parse(await readFile(join(state, 'sessions', session, 'meta.json'), 'utf8')).archived, true);
+  await assert.rejects(api.agentDraftSession(id!), { status: 404, message: '这份草稿已经不在了。' });
+  assert.equal((await api.create({ agent: id! }, workspace)).harness, 'pi');
+});
+
 test('an agent\'s session keeps the name, prompt and permission it was opened with, on another Harness and after a restart too', { timeout: 20_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const first = await serve(t, config, fakeAdapter().adapter, fakeAdapter().adapter, fakeAdapter().adapter);
   await first.api.authenticate(authorization);
-  const { saved } = await first.api.changeAgent({ action: 'create',
-    agent: { name: '发布说明', note: '', prompt: agentPrompt, harness: 'pi', access: 'look', public: false } });
-  const agent = { id: saved!, name: '发布说明' };
+  const change = (input: AgentChange) => first.api.changeAgent(input);
+  const agent = { id: await saveAgent(change, { name: '发布说明', prompt: agentPrompt, harness: 'pi', access: 'look', public: false }), name: '发布说明' };
   const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
   await writeFile(join(state, 'session-defaults.json'), JSON.stringify({ claude: { requested: { model: { id: 'opus' }, effort: 'max' }, access: presets.ask } }));
   const { id } = await first.api.create({ agent: agent.id }, workspace);
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { name: '改过的名字' } });
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { prompt: '改过的提示词' } });
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { picks: {} } });
-  await first.api.changeAgent({ action: 'delete', id: agent.id });
+  await saveAgent(change, { name: '改过的名字', prompt: '改过的提示词' }, agent.id);
+  await change({ action: 'delete', id: agent.id });
 
   const moved = await first.api.create('claude', workspace, id);
   assert.deepEqual([moved.harness, moved.agent], ['claude', agent]);

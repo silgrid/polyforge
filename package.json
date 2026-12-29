@@ -13,7 +13,8 @@
       "./skills/lane-authoring",
       "./skills/ticket-talk",
       "./skills/polyforge-feedback",
-      "./skills/project-onboarding"
+      "./skills/project-onboarding",
+      "./skills/agent-authoring"
     ]
   },
   "workspaces": [

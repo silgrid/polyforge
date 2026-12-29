@@ -48,11 +48,15 @@ export type Session = {
 export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };
 export type AgentPicks = { harness?: Exclude<Harness, 'antigravity'>; model?: ModelRef; effort?: string; access?: string };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; public?: boolean } & AgentPicks;
+export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
+type AgentSetting = { public: boolean } | { picks: AgentPicks };
 export type AgentChange =
-  | { action: 'create'; agent: Omit<Agent, 'id' | 'builtin'> }
-  | { action: 'change'; id: string; change: { name: string } | { note: string } | { prompt: string } | { public: boolean } | { picks: AgentPicks } }
-  | { action: 'delete'; id: string };
-export type AgentsReply = { agents: Agent[]; saved?: string };
+  | { action: 'change'; id: string; change: AgentSetting }
+  | { action: 'delete'; id: string }
+  | { action: 'draft'; id?: string }
+  | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string } }
+  | { action: 'draft-save' | 'draft-drop'; id: string };
+export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; saved?: string };
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
 export type ProjectCandidates =
@@ -206,6 +210,7 @@ type Operations = {
   create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session];
   agents: [{ key: string }, AgentsReply];
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
+  agentDraftSession: [{ key: string; draft: string }, Session];
   butlerSession: [{ key: string; cell: string; project: string; wi: string }, Session];
   ensureWorkflowSession: [{ key: string; id: string; harness: Harness }, Session];
   deleteSession: [{ key: string; id: string }, void];

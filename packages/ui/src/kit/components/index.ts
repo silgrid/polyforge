@@ -9,6 +9,7 @@ export * from '../ScopePicker.tsx';
 export * from '../SessionIcon.tsx';
 export * from '../SidePanelTabs.tsx';
 export * from '../SidebarResize.tsx';
+export * from '../SplitEditor.tsx';
 export * from '../session-opening.tsx';
 import '../desktop-surfaces.css';
 import '../list-filters.css';

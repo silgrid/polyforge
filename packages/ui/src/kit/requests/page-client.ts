@@ -324,6 +324,12 @@ export class PageClient {
       ...(agent !== undefined && { agent: agent as Session['agent'] }) };
   }
 
+  async agentDraftSession(draft: string): Promise<Session> {
+    try {
+      const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', draft } }) as { sessionId: string; harness: Harness; cwd: string };
+      return { id: response.sessionId, harness: response.harness, cwd: response.cwd, title: '', archived: false, workspace: null, general: false };
+    } catch (error) { throw workspaceRefusal(error); }
+  }
 
   async butlerSession(cell: string, project: string, wi: string): Promise<Session> {
     const rows = await this.json(pageButler.rows, { query: new URLSearchParams({ wi }) });

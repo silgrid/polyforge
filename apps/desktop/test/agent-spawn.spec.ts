@@ -121,14 +121,14 @@ test('what still works is in 后台 N, with the session\'s own tasks, and leads 
   await expect(pane(page).getByText('代码审查回来了，我现在改这一处。')).toBeVisible();
 });
 
-test('one that waits for an answer is said before one that runs, is not stopped from the list, and is asked about before it is archived', async ({ page }) => {
+test('one that waits for an answer is said before one that runs, is stopped from the list as well, and is asked about before it is archived', async ({ page }) => {
   await open(page, { testing: 'awaiting', reviewing: true });
   await row(page, '修登录超时 Claude Code').click();
   await expect(fold(page)).toHaveText('派出 2 个 · 1 个待确认');
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
   await expect(button(page)).toHaveAccessibleName('后台：2 个子 Agent、任务或派出的会话在运行，1 个待确认');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动代码审查 · Pi在跑停止', '手机宽度跑测试Codex待确认']);
+  await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动代码审查 · Pi在跑停止', '手机宽度跑测试Codex待确认停止']);
   await expect(work(page).locator('[data-activity="awaiting"]')).toHaveCount(1);
   await work(page).getByRole('button', { name: '停止「看登录超时的改动」' }).click();
   await expect(button(page)).toHaveText('后台 1 · 1 个待确认');
@@ -137,6 +137,11 @@ test('one that waits for an answer is said before one that runs, is not stopped 
   await expect(row(page, '手机宽度跑测试 Codex').locator('[data-activity="awaiting"]')).toBeVisible();
   await menu(page, '修登录超时', '归档');
   await expect(asked(page)).toHaveText([along]);
+  await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
+  await button(page).click();
+  await work(page).getByRole('button', { name: '停止「手机宽度跑测试」' }).click();
+  await expect(button(page)).toHaveCount(0);
+  await expect(fold(page)).toHaveText('派出 2 个');
 });
 
 test('one that has only background work left still runs, with nothing to stop, and is asked about before it is archived', async ({ page }) => {

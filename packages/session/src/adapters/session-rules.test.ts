@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText, taskWords } from '@polyforge/contract';
-import { CODEX_SESSION_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { AGENT_DRAFT_RULES, CODEX_SESSION_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -57,6 +57,12 @@ test('the workflow rules name the copy, LANE.md name, user save, validate check 
   assert.equal(sessionRules(), SESSION_RULES);
   assert.equal(sessionRules('butler'), SESSION_RULES);
   assert.equal(sessionRules('workflow'), `${SESSION_RULES}\n\n${WORKFLOW_RULES}`);
+});
+
+test('the rules of editing an agent name its two files, the skill, reading again before a change, and that only the user saves', { timeout: 5_000 }, () => {
+  for (const words of [/prompt\.md 是提示词全文，agent\.json 是名字、说明和设置/, /按 agent-authoring 技能做/, /每次动手前先重新读/, /保存只由用户在页面上点「保存」/]) {
+    assert.match(AGENT_DRAFT_RULES, words);
+  }
 });
 
 test("an agent's prompt follows the session rules, under a line of its own", { timeout: 5_000 }, () => {

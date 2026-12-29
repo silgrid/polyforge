@@ -1,4 +1,4 @@
-// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, docs/reference/config.md, skills/polyforge/SKILL.md
+// carries: packages/session/src/session-skills.ts, skills/lane-authoring/SKILL.md, skills/ticket-talk/SKILL.md, skills/polyforge-feedback/SKILL.md, skills/project-onboarding/SKILL.md, skills/agent-authoring/SKILL.md, docs/reference/config.md, skills/polyforge/SKILL.md
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises';
@@ -183,7 +183,7 @@ test("an operator's own output-format skill is kept, named for the health check,
   assert.equal(await readlink(agyFormat), own);
 });
 
-for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
+for (const name of ['lane-authoring', 'ticket-talk', 'polyforge-feedback', 'project-onboarding', 'agent-authoring']) test(`the ${name} skill is linked for Claude, Pi and Antigravity at their user-level skill directories`, async t => {
   const { home, release } = await setup(t);
   const skill = await release('talk');
   const dir = join(skill, '..', name);
@@ -240,6 +240,19 @@ test('the onboarding skill plans before it asks and submits after', async () => 
   for (const key of ['fast_gate', 'scoped_command', 'full_command', 'host_requires', 'stack']) assert.ok(keys.has(key), key);
   assert.deepEqual([...keys].filter(key => !declared.has(key)), [], 'every key is in docs/reference/config.md');
   assert.ok(skill.includes('`目录/*`'), 'how a directory is written');
+});
+
+test('the agent authoring skill leaves saving to the user and says how to try the agent before that', async () => {
+  const read = (rel: string) => readFile(fileURLToPath(new URL(`../../../skills/${rel}`, import.meta.url)), 'utf8');
+  const skill = await read('agent-authoring/SKILL.md');
+  const description = /^description: (.+)$/m.exec(skill)![1];
+  assert.ok(description.length <= 1024);
+  for (const words of ['帮我建个智能体', 'create an agent', '不触发']) assert.ok(description.includes(words), words);
+  assert.match(await read('polyforge/SKILL.md'), /帮我建个智能体.*`skills\/agent-authoring\/SKILL\.md`/);
+  const showing = /^## 5\. .*\n([\s\S]*?)^## /m.exec(skill)![1];
+  assert.match(showing, /保存只由用户在页面上点/);
+  assert.match(showing, /保存以后怎么试/);
+  assert.match(skill, /只能停这个会话自己派出去的[^#]*?\n```sh\npf agent stop </);
 });
 
 test('every skill under skills/ is listed in the runtime, packaging, build, release and test-fixture lists', async () => {
