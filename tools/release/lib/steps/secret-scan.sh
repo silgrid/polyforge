@@ -15,7 +15,7 @@ exclude=(--exclude-dir=source --exclude-dir=web --exclude-dir=release --exclude-
   --exclude-dir=bundle-check --exclude-dir=pf-artifact --exclude-dir=pf-src --exclude-dir=aihub --exclude-dir=desktop
   --exclude-dir=desktop-mac --exclude-dir=mac-verify --exclude-dir=mac-verify-asar --exclude-dir=station
   --exclude-dir='.playwright-artifacts-*' --exclude-dir=rehearsal-key
-  --exclude='*.zip' --exclude='*.dmg' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
+  --exclude='*.zip' --exclude='*.dmg' --exclude='*.exe' --exclude='*.tar' --exclude='*.tar.gz' --exclude='*.tar.zst' --exclude='*.png' --exclude='*.blockmap')
 key=$(grep -rlF -f <(key_patterns) "${exclude[@]}" "$L" "$W" 2> /dev/null)
 say "私钥命中（日志、脚本）：${key:-无}"
 token=$(grep -rlE 'gh[opsu]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}' "${exclude[@]}" "$L" "$W" 2> /dev/null)

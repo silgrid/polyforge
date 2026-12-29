@@ -48,6 +48,7 @@ done
 together host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$LINE" \
   --runtime-tarball "$ARTIFACTS/node/$node/node-v$node-darwin-arm64.tar.gz" --pf-pty "$run/pf-pty"
 together client-linux android_env tools/dev-build.sh client --os linux --app-release "$version"
+together client-windows android_env tools/dev-build.sh client --os windows --app-release "$version"
 together client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"
 together android android_env tools/dev-build.sh android --version "$version"
 failed=()

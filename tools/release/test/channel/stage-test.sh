@@ -21,12 +21,14 @@ openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 mkdir -p "$T/mirror"
 head -c 2000 /dev/urandom > "$T/mac.zip"
 head -c 3000 /dev/urandom > "$T/linux.tar.gz"
+head -c 3000 /dev/urandom > "$T/windows.exe"
 dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
 head -c 3000 /dev/urandom > "$dmg"
 items() {
-  jq -n --arg m "$T/mac.zip" --arg d "$dmg" --arg l "$T/linux.tar.gz" '{channel: "test", version: "0.3.0-dev.26", items: [
+  jq -n --arg m "$T/mac.zip" --arg d "$dmg" --arg l "$T/linux.tar.gz" --arg w "$T/windows.exe" '{channel: "test", version: "0.3.0-dev.26", items: [
     {kind: "mac-app", file: $m, dmg: $d, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}},
-    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.26-linux-amd64.tar.gz", payload: {security: false}}]}' > "$1"
+    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.26-linux-amd64.tar.gz", payload: {security: false}},
+    {kind: "windows-client", arch: "amd64", file: $w, name: "Polyforge-0.3.0-dev.26-windows-amd64.exe", payload: {security: false}}]}' > "$1"
 }
 build() {
   local out=$1 items=$2
@@ -35,12 +37,18 @@ build() {
     --envelope "$ENV" --key-name test --public-key "$T/pub.pem" --published 2026-12-02T00:00:00Z "$@" < "$T/key.pem"
 }
 items "$T/items.json"
-ok 'mac + Linux 客户端 + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$APPS/site/build.mjs"
+ok 'mac + Linux、Windows 客户端 + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$APPS/site/build.mjs"
 U=$T/o1/upload/files
 ok 'Linux 客户端进 linux-client/linux-amd64/，信封 kind linux-client、platform linux/amd64' bash -c '
   cmp "$2" "$1/upload/files/dl/channels/test/linux-client/linux-amd64/Polyforge-0.3.0-dev.26-linux-amd64.tar.gz" &&
   jq -e ".kind == \"linux-client\" and .platform == \"linux/amd64\" and .file == \"Polyforge-0.3.0-dev.26-linux-amd64.tar.gz\" and .security == false" \
     "$1/payloads/linux-client-linux-amd64-manifest-0.3.0-dev.26.json"' _ "$T/o1" "$T/linux.tar.gz"
+ok 'Windows 客户端进 windows-client/windows-amd64/，信封 kind windows-client、platform windows/amd64，主页的按钮指它的 latest' bash -c '
+  cmp "$2" "$1/upload/files/dl/channels/test/windows-client/windows-amd64/Polyforge-0.3.0-dev.26-windows-amd64.exe" &&
+  jq -e ".kind == \"windows-client\" and .platform == \"windows/amd64\" and .file == \"Polyforge-0.3.0-dev.26-windows-amd64.exe\"" \
+    "$1/payloads/windows-client-windows-amd64-manifest-0.3.0-dev.26.json" &&
+  jq -e ".live[\"windows-client/windows-amd64\"] == \"0.3.0-dev.26\"" "$1/plan.json" &&
+  grep -q "/channels/test/windows-client/windows-amd64/latest\" download>" "$1/upload/files/site/index.html"' _ "$T/o1" "$T/windows.exe"
 ok '索引的 live 含 linux-client/linux-amd64 与 mac' bash -c 'jq -e ".live[\"linux-client/linux-amd64\"] == \"0.3.0-dev.26\" and .live.mac == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1"
 ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，Linux 卡指向 latest，没有 SHA256SUMS' bash -c '
   test -s "$1/site/index.html" && grep -q "$(sha256sum < "$2" | cut -c1-64)" "$1/site/install-mac.sh" && test ! -e "$1/site/SHA256SUMS" &&
@@ -360,11 +368,12 @@ RW=$T/client-run RV=0.3.0-rc.27
 mkdir -p "$RW/mac-verify/Polyforge.app/Contents" "$RW/delivery" "$RW/logs"
 ln -s "$(cd -- "$HERE/../../../.." && pwd -P)" "$RW/source"
 printf '<plist version="1.0"><dict><key>LSMinimumSystemVersion</key><string>12.3</string></dict></plist>' > "$RW/mac-verify/Polyforge.app/Contents/Info.plist"
-for f in "Polyforge-$RV-arm64.zip" "Polyforge-$RV-arm64.dmg" "Polyforge-$RV-linux-amd64.tar.gz"; do echo "$f" > "$RW/delivery/$f"; done
-ok 'client 发布：Mac 条目的最低 macOS 取自应用自己的 Info.plist' bash -c '
+for f in "Polyforge-$RV-arm64.zip" "Polyforge-$RV-arm64.dmg" "Polyforge-$RV-linux-amd64.tar.gz" "Polyforge-$RV-windows-amd64.exe"; do echo "$f" > "$RW/delivery/$f"; done
+ok 'client 发布：Mac 条目的最低 macOS 取自应用自己的 Info.plist，Windows 安装程序一起上传' bash -c '
   env RELEASE_ARTIFACTS="$1/none" MODE=client DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY="$1/pub.pem" DIST_KEY="$1/key.pem" MIRROR="$1/client-mirror" \
     W="$2" L="$2/logs" VERSION="$3" TAG=rc27 PFX=x SECURITY=false PUBLISHED=2026-12-27T00:00:00Z bash "$4/steps/stage.sh" || exit 1
-  [[ $(jq -r ".items[] | select(.kind == \"mac-app\") | .payload.minMacOS" "$2/channel-input/items.json") == 12.3 ]]' _ "$T" "$RW" "$RV" "$LIB"
+  [[ $(jq -r ".items[] | select(.kind == \"mac-app\") | .payload.minMacOS" "$2/channel-input/items.json") == 12.3 ]] &&
+  cmp "$2/delivery/Polyforge-$3-windows-amd64.exe" "$2/channel/upload/files/dl/channels/rc/windows-client/windows-amd64/Polyforge-$3-windows-amd64.exe"' _ "$T" "$RW" "$RV" "$LIB"
 
 printf '\nstage-test：通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))

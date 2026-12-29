@@ -3,7 +3,8 @@
 import { parseReleasePayloadVersion } from '../../../packages/contract/src/release-order.mjs';
 
 const ORIGIN = process.env.PF_DEV_CHANNEL_ORIGIN || 'https://dl.polyforge.silgrid.ai';
-const PATHS = ['index.json', 'mac/manifest.json', 'linux-client/linux-amd64/manifest.json', 'android/manifest.json',
+const PATHS = ['index.json', 'mac/manifest.json', 'linux-client/linux-amd64/manifest.json',
+  'windows-client/windows-amd64/manifest.json', 'android/manifest.json',
   'aihub/arm64/manifest.json', 'aihub/amd64/manifest.json',
   'bundle/linux-amd64/manifest.json', 'bundle/linux-arm64/manifest.json', 'bundle/darwin-arm64/manifest.json'];
 

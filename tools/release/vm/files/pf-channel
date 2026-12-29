@@ -52,15 +52,17 @@ CH_PAT = '(' + '|'.join(CHANNELS) + ')'
 # pointer. bundle/<platform>: a native host tar in its version directory. A pf-channel that does not know a series
 # refuses its paths: reinstall it with vm/provision.sh before the first release that publishes it.
 SERIES = {'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', 'mac': 'mac-app', 'android': 'android-apk',
-          'linux-client/linux-amd64': 'linux-client'}
+          'linux-client/linux-amd64': 'linux-client', 'windows-client/windows-amd64': 'windows-client'}
 NATIVE_SERIES = ('bundle/linux-amd64', 'bundle/linux-arm64', 'bundle/darwin-arm64')
 SERIES.update(dict.fromkeys(NATIVE_SERIES, 'native-host'))
-SERIES_ORDER = ['aihub/amd64', 'aihub/arm64', *NATIVE_SERIES, 'linux-client/linux-amd64', 'mac', 'android']   # rename order
+SERIES_ORDER = ['aihub/amd64', 'aihub/arm64', *NATIVE_SERIES, 'linux-client/linux-amd64',
+                'windows-client/windows-amd64', 'mac', 'android']   # rename order
 # Stable "latest" aliases: (alias, series, field): latest/<ch>/<alias> = the file the live pointer of SERIES names (its
 # `file`, or FIELD's `file`). A host Bundle has none (the client reads the signed pointer). mac.dmg: the DMG of the mac
 # release, absent when the live mac pointer has no `dmg`.
 ALIASES = [('mac', 'mac', None), ('mac.dmg', 'mac', 'dmg'), ('android', 'android', None),
-           ('linux-client/linux-amd64', 'linux-client/linux-amd64', None)]
+           ('linux-client/linux-amd64', 'linux-client/linux-amd64', None),
+           ('windows-client/windows-amd64', 'windows-client/windows-amd64', None)]
 KEEP_VERSIONS = 5
 LEDGER_HEADER = '# path\tsha256\tkind\tversion\tpublished\tpruned\trun\n'
 MAX_ENVELOPE = 64 * 1024

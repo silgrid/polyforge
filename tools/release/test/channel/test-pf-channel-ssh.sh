@@ -40,6 +40,7 @@ allow "revert test --snapshot - --confirm $S" "[revert][test][--snapshot][-][--c
 allow "revert dev --snapshot - --confirm $S" "[revert][dev][--snapshot][-][--confirm][$S]"
 allow 'revert rc bundle/linux-amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][rc][bundle/linux-amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
 allow 'revert rc linux-client/linux-amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][rc][linux-client/linux-amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
+allow 'revert dev windows-client/windows-amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][dev][windows-client/windows-amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
 deny 'revert rc bundle/amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3'
 deny 'revert rc base/amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3'
 allow "prune release --confirm $S" "[prune][release][--confirm][$S]"
