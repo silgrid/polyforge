@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   echo 'Usage: tools/dev-build.sh host --min-client VERSION [--version VERSION] [--base-version VERSION] [--os linux|darwin] [--arch amd64|arm64]' >&2
   echo '       [--runtime-tarball FILE] [--hostop FILE] (Darwin requires --arch arm64 --runtime-tarball FILE --pf-pty FILE)' >&2
-  echo '       tools/dev-build.sh client [--os linux|darwin] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
+  echo '       tools/dev-build.sh client [--os linux|darwin|windows] [--app-release VERSION] [--rcodesign FILE] [--dmg-tools DIR]' >&2
   echo '       (client: the local dev client; --os defaults to this machine;' >&2
   echo '        off macOS a darwin build needs --rcodesign/--dmg-tools or the RCODESIGN/PF_DMG_TOOLS variables)' >&2
   echo '       tools/dev-build.sh android [--version X.Y.Z-dev.YYYYMMDD.N]' >&2
@@ -139,6 +139,7 @@ if [[ $mode == client ]]; then
   case ${os:-$(uname -s)} in
     Darwin|darwin) os=darwin ;;
     Linux|linux) os=linux ;;
+    windows) os=windows ;;
     *) usage ;;
   esac
   pkg_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE "PF_APP_RELEASE=$app_release" "PF_CLIENT_DEV=1")
@@ -194,6 +195,19 @@ if [[ $mode == client ]]; then
       digest=$(node "$repo/tools/release/lib/content-digest.mjs" linux-client "$out/$delivered")
       printf '%s  %s\n' "$digest" "$delivered" > "$out/$delivered.content-digest"
       rm -f -- "$built"
+      ;;
+    windows)
+      [[ $(uname -s) == Linux ]] || usage
+      (cd "$tree/apps/desktop" && "${pkg_env[@]}" npm run package:windows)
+      built=$tree/apps/desktop/release/polyforge-client_${client_version}_windows_amd64.exe
+      delivered=Polyforge-$app_release-windows-amd64.exe
+      "${check[@]}" "$built"
+      mkdir -p -- "$out"
+      cp -- "$built" "$out/$delivered"
+      (cd "$out" && sha256sum "$delivered") > "$out/$delivered.sha256"
+      # From the tree: only there is 7-Zip sure to be installed.
+      digest=$(node "$tree/tools/release/lib/content-digest.mjs" windows-client "$out/$delivered")
+      printf '%s  %s\n' "$digest" "$delivered" > "$out/$delivered.content-digest"
       ;;
   esac
   echo "$out/$delivered"

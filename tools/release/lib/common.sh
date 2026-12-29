@@ -75,19 +75,19 @@ plan_for() {
     dev-publish) echo stage rehearse publish-vm prune-vm ;;
     host) echo preflight baseline freeze deps verify pf aihub package bundle-check host-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
-    client) echo preflight baseline freeze deps verify mac linux-client android-smoke knob-audit stage gates rehearse \
-                 publish-vm prune-vm docker-restore secret-scan handoff ;;
+    client) echo preflight baseline freeze deps verify mac linux-client windows-client android-smoke knob-audit stage \
+                 gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     full) echo preflight baseline freeze deps verify pf aihub package bundle-check host-smoke mac linux-client \
-               android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
+               windows-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
 stage_kinds() {
   case $1 in
     host) echo native-host aihub ;;
-    client) echo mac linux-client android ;;
-    full) echo native-host aihub mac linux-client android ;;
-    dev-publish) echo native-host aihub mac linux-client android ;;
+    client) echo mac linux-client windows-client android ;;
+    full) echo native-host aihub mac linux-client windows-client android ;;
+    dev-publish) echo native-host aihub mac linux-client windows-client android ;;
     *) return 1 ;;
   esac
 }
@@ -113,7 +113,7 @@ live_native() {
 }
 latest_alias() {
   local rel=$1 file=$2 ch series
-  [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|linux-client/linux-amd64)/manifest\.json$ ]] || return 0
+  [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|linux-client/linux-amd64|windows-client/windows-amd64)/manifest\.json$ ]] || return 0
   ch=${BASH_REMATCH[1]} series=${BASH_REMATCH[2]}
   [[ $file =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
   printf '%s/channels/%s/%s/latest %s/channels/%s/%s/%s\n' "$DL_ORIGIN" "$ch" "$series" "$DL_ORIGIN" "$ch" "$series" "$file"
@@ -139,6 +139,7 @@ step_title() {
     host-smoke) echo 'host-smoke：一次性无 systemd、无 sudo 的 Ubuntu 容器里，root 与普通账户各跑一遍首装 N-1 → 写 AIHub 标记 → 升级 N → 坏候选自动回滚 → 手动回滚（每步 kill -9/断 SSH 续跑）→ 两客户端并发重跑 → 保留数据卸载 → 重装 → 杀 station 自动拉起 → kill -9 看管进程后 start-host 接管（一套服务）→ 两客户端并发 start-host 仍一个看管进程 → 容器重启后 status 全停、start-host 恢复 → 内置 AIHub 数据' ;;
     mac) echo 'Mac 包：package:mac、verify-mac、test:desktop、交付目录' ;;
     linux-client) echo 'Linux 客户端：package:linux（用户目录 tar.gz 与 .desktop），核对归档内容，交付目录' ;;
+    windows-client) echo 'Windows 客户端：package:windows（安装程序 .exe，不用 wine），核对包里没有 .node，交付目录' ;;
     stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的客户端信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
     gates) echo '安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）' ;;
     rehearse) echo '分发频道：在镜像目录的一次性副本上用同一个 pf-channel 完整 promote、验签、修剪 dry-run、回退演练' ;;
@@ -164,7 +165,7 @@ step_limits() {
     gates|host-smoke) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
     mac|aihub) echo 2400 900 ;;
-    deps|pf|linux-client) echo 1800 600 ;;
+    deps|pf|linux-client|windows-client) echo 1800 600 ;;
     android-smoke|secret-scan) echo 1200 600 ;;
     preflight|freeze|package|bundle-check|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
     baseline|handoff) echo 300 120 ;;
@@ -235,6 +236,7 @@ dev_input_version() {
       polyforge-host-*-darwin-arm64.tar) v=${name#polyforge-host-}; v=${v%-darwin-arm64.tar} ;;
       Polyforge-*-arm64.dmg) v=${name#Polyforge-}; v=${v%-arm64.dmg} ;;
       Polyforge-*-linux-amd64.tar.gz) v=${name#Polyforge-}; v=${v%-linux-amd64.tar.gz} ;;
+      Polyforge-*-windows-amd64.exe) v=${name#Polyforge-}; v=${v%-windows-amd64.exe} ;;
       polyforge-android-*-arm64.apk) v=${name#polyforge-android-}; v=${v%-arm64.apk} ;;
       polyforge-android-*-src.tar.gz) v=${name#polyforge-android-}; v=${v%-src.tar.gz} ;;
       polyforge-aihub-deploy-*.tar.gz) v=${name#polyforge-aihub-deploy-}; v=${v%.tar.gz} ;;
@@ -253,7 +255,7 @@ dev_input_version() {
 dev_input_files() {
   local v=$1 p
   for p in linux-amd64 linux-arm64 darwin-arm64; do printf 'polyforge-host-%s-%s.tar\n' "$v" "$p"; done
-  printf 'Polyforge-%s-arm64.dmg\nPolyforge-%s-linux-amd64.tar.gz\n' "$v" "$v"
+  printf 'Polyforge-%s-arm64.dmg\nPolyforge-%s-linux-amd64.tar.gz\nPolyforge-%s-windows-amd64.exe\n' "$v" "$v" "$v"
   dev_android_apk "$v"
 }
 dev_android_apk() { printf 'polyforge-android-%s-arm64.apk\n' "$1"; }
@@ -286,6 +288,7 @@ dev_content_digest() {
     polyforge-host-*.tar) node "$LIB/content-digest.mjs" native-host "$f" ;;
     Polyforge-*.dmg) node "$LIB/content-digest.mjs" mac-app "$f" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" ;;
     Polyforge-*.tar.gz) node "$LIB/content-digest.mjs" linux-client "$f" ;;
+    Polyforge-*.exe) node "$LIB/content-digest.mjs" windows-client "$f" ;;
     # in a subshell: the AIHub's digest is of a build with the caller's Go
     polyforge-android-*.apk) (android_env_source; node "$LIB/content-digest.mjs" android "$f" "${f%-arm64.apk}-src.tar.gz") ;;
     polyforge-aihub-deploy-*.tar.gz|polyforge-aihub-*-arm64.tar.zst|polyforge-aihub-*-amd64.tar.zst|polyforge-aihub-*-arm64.json|polyforge-aihub-*-amd64.json)
@@ -346,6 +349,10 @@ dev_selected_series() {
   digest=$(dev_input_sidecar "$dir" "$f") || return 1
   old=$(dev_live_content_digest "$root" linux-client/linux-amd64) || return 1
   [[ -n $old && $old == "$digest" ]] || picked+=' linux-client'
+  f=Polyforge-$v-windows-amd64.exe
+  digest=$(dev_input_sidecar "$dir" "$f") || return 1
+  old=$(dev_live_content_digest "$root" windows-client/windows-amd64) || return 1
+  [[ -n $old && $old == "$digest" ]] || picked+=' windows-client'
   f=$(dev_android_apk "$v")
   digest=$(dev_input_sidecar "$dir" "$f") || return 1
   old=$(dev_live_content_digest "$root" android) || return 1

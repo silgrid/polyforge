@@ -141,7 +141,7 @@ class LatestUrls(unittest.TestCase):
 
     def test_no_live_pointer_is_404(self):
         for ch in ('release', 'rc', 'dev'):
-            for series in ('mac', 'android', 'linux-client/linux-amd64'):
+            for series in ('mac', 'android', 'linux-client/linux-amd64', 'windows-client/windows-amd64'):
                 self.assertEqual(request('GET', f'/channels/{ch}/{series}/latest')[0], 404, (ch, series))
             self.assertEqual(request('GET', f'/channels/{ch}/mac/latest.dmg')[0], 404, ch)
 
@@ -161,10 +161,11 @@ class LatestUrls(unittest.TestCase):
     def test_every_kind(self):
         v, apk = '0.3.0-dev.20261217.1', b'apk'
         extra = {**t.single('dev', 'android', 'android-apk', v, apk, f'polyforge-android-{v}+4-arm64.apk'),
-                 **self.r.client(v, channel='dev')}
+                 **self.r.client(v, channel='dev'), **t.windows(v, channel='dev')}
         self.publish(v, extra)
         self.assert_redirect('/channels/dev/android/latest', f'/channels/dev/android/polyforge-android-{v}+4-arm64.apk')
         self.assert_redirect('/channels/dev/linux-client/linux-amd64/latest', f'/channels/dev/linux-client/linux-amd64/Polyforge-{v}-linux-amd64.tar.gz')
+        self.assert_redirect('/channels/dev/windows-client/windows-amd64/latest', f'/channels/dev/windows-client/windows-amd64/Polyforge-{v}-windows-amd64.exe')
         self.assertEqual(request('GET', '/channels/dev/bundle/linux-amd64/latest')[0], 404, 'host bundles have no single file')
         self.assertEqual(request('GET', '/channels/rc/android/latest')[0], 404, 'rc has no pointer')
 

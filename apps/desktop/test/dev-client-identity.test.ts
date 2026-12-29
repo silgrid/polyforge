@@ -34,7 +34,7 @@ test('the local dev client gets its own appId, productName and Electron userData
 test('dev-build.sh client hands the dev identity to every packaging path and keeps the artifact names', () => {
   const script = readFileSync(new URL('../../../tools/dev-build.sh', import.meta.url), 'utf8');
   assert.match(script, /pkg_env=\([^)]*"PF_CLIENT_DEV=1"/);
-  for (const command of ['mac', 'linux']) assert.ok(script.includes(`npm run package:${command}`), command);
+  for (const command of ['mac', 'linux', 'windows']) assert.ok(script.includes(`npm run package:${command}`), command);
   assert.ok(script.includes('delivered=Polyforge-$app_release-arm64'));
   for (const file of ['package-mac.mjs', 'package-linux.mjs']) {
     const source = readFileSync(new URL(`../scripts/${file}`, import.meta.url), 'utf8');

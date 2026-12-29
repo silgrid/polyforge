@@ -107,7 +107,7 @@ if [[ ${MODE:-} == dev-publish ]]; then
   if dry; then
     selected=$(dev_ship_series "$FROM" "$VERSION" "$MIRROR_ROOT" "$DEV_APPS") || exit 1
     selected=${selected%%$'\n'*}
-    note "dev-publish：输入 $FROM 的 6 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
+    note "dev-publish：输入 $FROM 的 7 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
     if [[ " $selected " == *" native-host "* ]]; then
       note "签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json，content-digest 取自侧车）"
       for platform in "${PLATFORMS[@]}"; do
@@ -131,6 +131,9 @@ if [[ ${MODE:-} == dev-publish ]]; then
     if [[ " $selected " == *" linux-client "* ]]; then
       note "Linux 客户端 $FROM/Polyforge-$VERSION-linux-amd64.tar.gz 随本次上传"
     fi
+    if [[ " $selected " == *" windows-client "* ]]; then
+      note "Windows 客户端 $FROM/Polyforge-$VERSION-windows-amd64.exe 随本次上传"
+    fi
     if [[ " $selected " == *" android "* ]]; then
       note "安卓 APK：校验包名 dev.polyforge.android.dev 与 versionName = $VERSION；android-pin.sh 存档源码到 $ARTIFACTS/android/$VERSION/"
       android_rebuild_same_source "$W/android-src" "$VERSION" "$apk" "$L/android-rebuild.log" "$L/android-same-source.log" arm64
@@ -150,9 +153,11 @@ if [[ ${MODE:-} == dev-publish ]]; then
   selected=${selected%%$'\n'*}
   mac=$FROM/Polyforge-$VERSION-arm64.dmg
   linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
+  windows_client=$FROM/Polyforge-$VERSION-windows-amd64.exe
   check_files=()
   [[ " $selected " != *" mac "* ]] || check_files+=("$mac")
   [[ " $selected " != *" linux-client "* ]] || check_files+=("$linux_client")
+  [[ " $selected " != *" windows-client "* ]] || check_files+=("$windows_client")
   if (( ${#check_files[@]} )); then
     node "$LIB/client-package-check.mjs" --dmg-tools "${PF_DMG_TOOLS:-$DMG_TOOLS}" "${check_files[@]}" ||
       die "dev-publish 客户端包检查失败（见上；$FROM）"
@@ -217,6 +222,11 @@ if [[ ${MODE:-} == dev-publish ]]; then
     items+=("$(jq -cn --arg f "$linux_client" --arg n "Polyforge-$VERSION-linux-amd64.tar.gz" --arg cd "$cd" \
       '{kind: "linux-client", arch: "amd64", file: $f, name: $n, contentDigest: $cd, payload: {}}')")
   fi
+  if [[ " $selected " == *" windows-client "* ]]; then
+    cd=$(dev_input_sidecar "$FROM" "Polyforge-$VERSION-windows-amd64.exe") || die 'Windows 客户端的 .content-digest 读不了'
+    items+=("$(jq -cn --arg f "$windows_client" --arg n "Polyforge-$VERSION-windows-amd64.exe" --arg cd "$cd" \
+      '{kind: "windows-client", arch: "amd64", file: $f, name: $n, contentDigest: $cd, payload: {}}')")
+  fi
   if [[ -n $android ]]; then
     acd=$(dev_input_sidecar "$FROM" "$(dev_android_apk "$VERSION")") || die '安卓 APK 的 .content-digest 读不了'
     items+=("$(jq -c --arg cd "$acd" '. + {contentDigest: $cd}' <<< "$android")")
@@ -259,7 +269,7 @@ site=()
 if (( release_run )); then
   check "主页构建 $SITE_BUILDER 存在" test -f "$SITE_BUILDER"
   site=(--site-builder "$SITE_BUILDER")
-  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" native-host && printf 'native-host ×3（%s） ' "${PLATFORMS[*]}")$(stages_kind "$MODE" aihub && printf 'aihub ×2（存档＋部署包） ')$(stages_kind "$MODE" mac && printf 'mac-app、linux-client ')；security $SECURITY"
+  note "W/channel-input/items.json（$MODE：$(stage_kinds "$MODE")）← $(stages_kind "$MODE" native-host && printf 'native-host ×3（%s） ' "${PLATFORMS[*]}")$(stages_kind "$MODE" aihub && printf 'aihub ×2（存档＋部署包） ')$(stages_kind "$MODE" mac && printf 'mac-app、linux-client、windows-client ')；security $SECURITY"
   if stages_kind "$MODE" android; then note "android-apk ← $ARTIFACTS/android/$VERSION/android.json（存在时；sha256 与大小先核对）"
   else note "android-apk：$MODE 不发客户端（APK 只随 client/full，且都过 android-smoke）"; fi
 fi
@@ -291,6 +301,10 @@ if (( release_run )) && ! dry; then
       items+=("$(jq -cn --arg f "$W/delivery/Polyforge-$VERSION-$platform.tar.gz" --arg a "${platform#*-}" --argjson sec "$security" \
         '{kind: "linux-client", arch: $a, file: $f, payload: {security: $sec}}')")
     done
+  fi
+  if stages_kind "$MODE" windows-client; then
+    items+=("$(jq -cn --arg f "$W/delivery/Polyforge-$VERSION-windows-amd64.exe" --argjson sec "$security" \
+      '{kind: "windows-client", arch: "amd64", file: $f, payload: {security: $sec}}')")
   fi
   android=
   if stages_kind "$MODE" android; then

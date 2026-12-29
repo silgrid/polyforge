@@ -11,7 +11,7 @@
 #        dev-release.sh dev-publish --from DIR [--apps APP,...] [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   V       a release version of this line (packages/contract/src/release-order.mjs), newer than everything live on the channel
 #   host    the native host Bundles and the shared AIHub; never ships a client
-#   client  the Mac app, the Linux client and the pinned APK
+#   client  the Mac app, the Linux and Windows clients and the pinned APK
 #   full    host + client in one run, one version for both
 #   site    only the home page, built from the channel's live signed envelopes: uploads the changed site/ files. Never signs or
 #           reads the private key. --version is the live index's (optional). Nothing changed: stops after stage.
@@ -20,10 +20,10 @@
 #           channel's. Prints what it ships and which changed apps it leaves out; refuses when there is nothing to ship.
 #   A host, full or dev-publish run that publishes the AIHub series creates the annotated tag v<VERSION> in this clone (never
 #   on channel test); it is never pushed.
-#   --from DIR          the six files with their .sha256 and .content-digest sidecars and the Android source snapshot; AIHub
+#   --from DIR          the seven files with their .sha256 and .content-digest sidecars and the Android source snapshot; AIHub
 #                       files are optional, but all five or none
-#   --apps APP,...      dev-publish: the apps to ship if they changed (mac, linux-client, android); default: none. A resumed
-#                       run keeps its choice
+#   --apps APP,...      dev-publish: the apps to ship if they changed (mac, linux-client, windows-client, android);
+#                       default: none. A resumed run keeps its choice
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client the host Bundles accept; an older one is told to update first
 #   --commit SHA        the commit this release must be; default: whatever HEAD is
@@ -100,7 +100,7 @@ if [[ -n $DEV_APPS ]]; then
   [[ -z $RESUME ]] || die '续跑沿用该运行的 --apps，不能再写'
   IFS=, read -r -a names <<< "$DEV_APPS"
   for n in "${names[@]}"; do
-    case $n in mac|linux-client|android) ;; *) die "--apps：不认识的应用 '$n'（可选：mac、linux-client、android）" ;; esac
+    case $n in mac|linux-client|windows-client|android) ;; *) die "--apps：不认识的应用 '$n'（可选：mac、linux-client、windows-client、android）" ;; esac
   done
 fi
 if (( REHEARSAL )); then

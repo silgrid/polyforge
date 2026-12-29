@@ -147,15 +147,16 @@ class Promote(unittest.TestCase):
 
     def test_happy_path_order_modes_ledger_and_resume(self):
         r = self.r
-        files = {**r.mac('0.0.1-dev.1'), **r.client('0.0.1-dev.1')}
+        files = {**r.mac('0.0.1-dev.1'), **r.client('0.0.1-dev.1'), **windows('0.0.1-dev.1')}
         run = r.run('0.0.1-dev.1', files)
         rc, out, _ = call('promote', run, '--dry-run')
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(r.path('dl')), 'dry-run changes nothing')
         order = [a['path'] for a in json.loads(out)['actions']]
         kinds = [pfc.classify(x)[0] for x in order]
-        self.assertEqual(kinds, ['artifact', 'manifest', 'pointer', 'artifact', 'manifest', 'pointer', 'index'],
-                         'linux-client (file → manifest-<v> → pointer) → mac (zip → manifest-<v> → pointer) → index')
+        self.assertEqual(kinds, ['artifact', 'manifest', 'pointer'] * 3 + ['index'],
+                         'linux-client (file → manifest-<v> → pointer) → windows-client → mac (zip → manifest-<v> → pointer) → index')
+        self.assertEqual([x.split('/')[3] for x in order[::3]], ['linux-client', 'windows-client', 'mac', 'index.json'])
         self.assertEqual(call('promote', run, '--confirm', '0.0.1-dev.2')[0], 1, '--confirm must be the version')
         report = promote(r, run, '0.0.1-dev.1')
         self.assertTrue(all(a['action'] in ('place', 'replace') for a in report['actions']))
@@ -701,6 +702,11 @@ def single(channel, series, kind, version, data, name, **extra):
     return {f'{d}/{name}': data, f'{d}/manifest-{version}.json': m, f'{d}/manifest.json': m}
 
 
+def windows(version, channel=CH):
+    return single(channel, 'windows-client/windows-amd64', 'windows-client', version, f'windows {version}'.encode(),
+                  f'Polyforge-{version}-windows-amd64.exe', platform='windows/amd64')
+
+
 class Aliases(unittest.TestCase):
     """Stable "latest" URLs (owner 2026-12-03): latest/<channel>/<series> holds the file name the live pointer names."""
     def setUp(self):
@@ -770,7 +776,7 @@ class Aliases(unittest.TestCase):
         r = self.r
         apk = b'apk 1'
         files = {**single(CH, 'android', 'android-apk', '0.0.1-dev.1', apk, 'polyforge-android-0.0.1-dev.1+1-arm64.apk'),
-                 **r.client('0.0.1-dev.1'), **r.mac('0.0.1-dev.1')}
+                 **r.client('0.0.1-dev.1'), **windows('0.0.1-dev.1'), **r.mac('0.0.1-dev.1')}
         promote(r, r.run('0.0.1-dev.1', files), '0.0.1-dev.1')
         other = r.run('0.0.2-dev.1', r.mac('0.0.2-dev.1', channel='rc'), channel='rc')
         promote(r, other, '0.0.2-dev.1')
@@ -778,7 +784,8 @@ class Aliases(unittest.TestCase):
             'latest/rc/mac': 'Polyforge-0.0.2-dev.1-arm64.zip',
             'latest/test/android': 'polyforge-android-0.0.1-dev.1+1-arm64.apk',
             'latest/test/linux-client/linux-amd64': 'Polyforge-0.0.1-dev.1-linux-amd64.tar.gz',
-            'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip'})
+            'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip',
+            'latest/test/windows-client/windows-amd64': 'Polyforge-0.0.1-dev.1-windows-amd64.exe'})
 
     def test_reverts_move_the_alias_too(self):
         r = self.r
