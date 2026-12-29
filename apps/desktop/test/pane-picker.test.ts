@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
-import { draftWith, pickerRows, projectWorkspaces, readableTitle } from '@polyforge/ui/session/model';
+import { draftWith, pickerGroups, pickerRows, projectWorkspaces, readableTitle } from '@polyforge/ui/session/model';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {
   assert.equal(readableTitle('请帮我把 /home/me/project/src/renderer/App.tsx 里的**空状态**改一下。然后跑测试'),
@@ -44,6 +44,14 @@ test('the search matches every word in the title, its readable form, workspace, 
   assert.deepEqual(ids('docs'), ['b']);
   assert.deepEqual(ids('  '), ['a', 'b']);
   assert.deepEqual(ids('登录 claude'), []);
+});
+
+test('the sessions stand by workspace, the one used last first, those of no workspace last', { timeout: 5_000 }, () => {
+  const rows = [row('a-old', '甲旧', { lastMessageAt: 10, workspace: '/a' }), row('b', '乙', { lastMessageAt: 20, workspace: '/b' }),
+    row('a-new', '甲新', { lastMessageAt: 30, workspace: '/a' }), row('talk', '闲聊', { lastMessageAt: 40, workspace: null, general: true })];
+  const place = (item: Session) => ({ key: item.workspace ?? '', name: item.workspace ? '同名' : '对话', note: '' });
+  assert.deepEqual(pickerGroups(pickerRows(rows, '', () => '').live, place).map(group => [group.key, group.name, group.rows.map(item => item.id)]),
+    [['/a', '同名', ['a-new', 'a-old']], ['/b', '同名', ['b']], ['', '对话', ['talk']]]);
 });
 
 test('a workspace of several projects counts for each of them, one out of use for none', { timeout: 5_000 }, () => {
