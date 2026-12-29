@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { object as record, readPicks, type Agent, type AgentPicks, type AgentsReply } from '@polyforge/contract';
+import { isCandidateHarness, object as record, readPicks, type Agent, type AgentPicks, type AgentsReply } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
@@ -61,7 +61,7 @@ const fields = {
   },
   picks(value: unknown) {
     const { harness, model, effort, access } = record(value) ?? {};
-    const requested = harness === 'claude' || harness === 'pi' ? readPicks({ model, effort }, harness)
+    const requested = isCandidateHarness(harness) && harness !== 'antigravity' ? readPicks({ model, effort }, harness)
       : harness === undefined && model === undefined && effort === undefined ? {} : undefined;
     if (!requested || (access !== undefined && !presetIds.some(id => id === access))) throw failure(400, '智能体的设置无效。');
     return { picks: { ...(harness ? { harness } : {}), ...requested, ...(access ? { access } : {}) } as AgentPicks };

@@ -31,6 +31,7 @@ export type Session = {
   requested?: HarnessPicks;
   access?: Access;
   agent?: { id: string; name: string; prompt: string };
+  startedBy?: string;
   contextUsage?: Omit<ContextUsage, 'stats'>;
   /** A key of its own: an older service reads `contextUsage` strictly and would refuse to start on extra fields there. */
   usageStats?: UsageStats;
@@ -254,13 +255,13 @@ export class SessionStore {
     if (skipped.length) process.stderr.write(`Skipped ${skipped.length} session directories with unreadable metadata: ${skipped.join(', ')}.\n`);
   }
 
-  create(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent'>, kind?: SessionKind): Session {
+  create(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy'>, kind?: SessionKind): Session {
     const staged = this.stage(harness, cwd, options, kind);
     try { return staged.publish(); }
     catch (error) { staged.discard(); throw error; }
   }
 
-  stage(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent'>, kind?: SessionKind, dispatch?: Session['dispatch']) {
+  stage(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy'>, kind?: SessionKind, dispatch?: Session['dispatch']) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (dispatch) session.dispatch = dispatch;
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
@@ -272,6 +273,7 @@ export class SessionStore {
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
     if (access) session.access = access;
     if (options?.agent) session.agent = options.agent;
+    if (options?.startedBy) session.startedBy = options.startedBy;
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');
     const discard = () => rmSync(staging, { recursive: true, force: true });

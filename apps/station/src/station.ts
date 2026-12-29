@@ -538,7 +538,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     await Promise.allSettled([harnessesClosed, accountsClosed, quotaClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
   }
 
-  void services.reconcile();
+  void services.catchUp();
   const operations = mountedPages(pages, previewPages, onUpgrade);
   return { server, previewServer, close, origins, operations, services };
 }

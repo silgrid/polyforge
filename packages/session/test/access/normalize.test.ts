@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  AccessError, allowAll, normalize, normalizeAction, presetIds, presetOf, presets, sameAccess,
+  AccessError, allowAll, normalize, normalizeAction, presetIds, presetOf, presets, sameAccess, strictest,
   type Access, type AccessErrorCode, type PresetId,
 } from '../../src/access/index.ts';
 
@@ -75,4 +75,15 @@ test('presetOf names a preset point and answers custom for any other', T, () => 
   ];
   for (const [access, want] of cases) assert.equal(presetOf(access), want, JSON.stringify(access));
   assert.ok(sameAccess(normalize({ confirm: ['cmd:b', 'cmd:a'] }), { ...allowAll, confirm: ['cmd:a', 'cmd:b'] }));
+});
+
+test('strictest takes the tighter of two permissions in every item, whichever comes first', T, () => {
+  const { 'allow-all': all, ask, guard, look } = presets;
+  for (const point of [all, ask, guard, look]) assert.deepEqual([strictest(all, point), strictest(point, all), strictest(point, point)], [point, point, point]);
+  assert.deepEqual(strictest(ask, look), { autonomy: 'ask', files: 'read-only', network: 'open', confirm: [], deny: [] });
+  assert.deepEqual(strictest(guard, look), { ...look, confirm: guard.confirm });
+  assert.deepEqual(strictest(ask, guard), { ...guard, autonomy: 'ask' });
+  const custom = normalize({ autonomy: 'edits', network: 'off', confirm: ['install'], deny: ['push', 'cmd:rm *'] });
+  assert.deepEqual(strictest(custom, guard), normalize({ autonomy: 'edits', files: 'workspace', network: 'off', confirm: ['install', ...guard.confirm], deny: ['push', 'cmd:rm *'] }));
+  for (const a of [all, ask, guard, look, custom]) for (const b of [all, ask, guard, look, custom]) assert.deepEqual(strictest(a, b), strictest(b, a));
 });

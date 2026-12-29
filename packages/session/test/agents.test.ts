@@ -85,7 +85,7 @@ test('an agent past its limits, or with settings that do not go together, is ref
     [{ note: '字'.repeat(121) }, note], [{ note: '一行\n两行' }, note],
     [{ prompt: '' }, prompt], [{ prompt: ' \n' }, prompt], [{ prompt: '字'.repeat(20_001) }, prompt],
     [{ harness: 'antigravity' }, picks], [{ model: { id: 'opus' } }, picks], [{ effort: 'high' }, picks],
-    [{ harness: 'pi', model: { id: 'opus' } }, picks], [{ harness: 'claude', effort: 'minimal' }, picks], [{ access: 'custom' }, picks],
+    [{ harness: 'pi', model: { id: 'opus' } }, picks], [{ harness: 'claude', effort: 'minimal' }, picks], [{ harness: 'codex', model: { provider: 'openai', id: 'gpt' } }, picks], [{ access: 'custom' }, picks],
     [{ public: 'yes' }, '公开状态无效。'],
   ] as const) {
     assert.throws(() => agents.change({ action: 'create', agent: { ...own, ...change } }), { httpStatus: 400, detail }, JSON.stringify(change).slice(0, 80));
