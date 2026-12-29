@@ -172,6 +172,7 @@ test('write to a teammate\'s agent: the picked session opens with them @-ed, bes
   await write(page, '未命名会话').click();
   await expect(chooser(page).getByText(/^带上/)).toHaveCount(0);
   await expect(chooser(page).getByRole('button', { name: /没绑的会话/ })).toHaveCount(0);
+  await expect(chooser(page).getByRole('region', { name: spaces[0]!.name, exact: true }).getByRole('button', { name: /^Pi 历史/ })).toBeVisible();
   await chooser(page).getByRole('textbox', { name: '想说什么', exact: true }).fill('先问一下进度');
   await chooser(page).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(chooser(page)).toHaveCount(0);

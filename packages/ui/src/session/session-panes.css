@@ -111,12 +111,16 @@
 .session-pick-head button { min-height: 28px; padding: 2px 4px; color: var(--blue); }
 .session-pick > input { width: calc(100% - 16px); min-height: 32px; margin: 0 8px 6px; }
 .session-pick h3 { margin: 4px 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-.session-pick > .session-pick-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.session-pick > .session-pick-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scroll-padding-top: calc(15px + 16px * var(--pf-ui-scale, 1)); }
 .session-pick > .session-pick-rows[data-many] { min-height: 96px; }
-.session-pick-rows > button { display: block; width: 100%; padding: 7px 8px; border-radius: var(--r8); text-align: start; }
-.session-pick-rows > button > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-pick-rows button { display: block; width: 100%; padding: 7px 8px; border-radius: var(--r8); text-align: start; }
+.session-pick-rows button > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-pick-rows strong { font-weight: 400; }
 .session-pick-rows small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.session-pick-rows h4 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0; padding: 10px 8px 5px; background: var(--surface); color: var(--text); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: 700; }
+.session-pick-rows h4 small { font-weight: 400; }
+.session-pick-rows h4 span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-pick-rows button.session-pick-more { display: flex; justify-content: start; align-items: center; gap: 8px; }
 .session-pick p { margin: 4px 8px; color: var(--muted); overflow-wrap: anywhere; }
 .session-pick p[role='alert'] { color: var(--red); }
 .session-pick-new { justify-content: start; gap: 6px; width: 100%; min-height: 34px; padding: 7px 8px; border-radius: var(--r8); }

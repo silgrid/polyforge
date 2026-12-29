@@ -85,8 +85,14 @@ export function useChatAsking(state: Desktop): { ask: (ask: ChatAsk) => void; po
 function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Workspace) => boolean = () => true) {
   const now = useNow();
   const workspaces = state.registered.filter(row => !row.disabled && usable(row));
+  const when = (row: Session) => row.lastMessageAt === undefined ? '' : relativeTime(row.lastMessageAt, now);
+  const words = (...parts: string[]) => parts.filter(Boolean).join(' · ');
   return { workspaces, props: {
-    describe: (row: Session) => [state.groupLabel(state.placed(row)), row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now)].filter(Boolean).join(' · '),
+    describe: (row: Session) => words(state.groupLabel(state.placed(row)), when(row)),
+    place: (row: Session) => {
+      const at = state.placed(row), label = state.groupLabel(at), name = at.workspace ? label : '对话';
+      return { key: at.workspace ?? '', name, note: words(label === name ? '' : label, when(row)) };
+    },
     workspaces: state.workspaceIndex && workspaces.map(item => ({ path: item.path, name: item.name, projects: workspaceTags(item, state.workspaceIndex) })),
     onAddWorkspace: () => { onClose(); state.openSettings('workspaces'); }, onClose,
   } };

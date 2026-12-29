@@ -28,6 +28,12 @@ export function pickerRows(rows: Session[], term: string, describe: (row: Sessio
   return { live: sorted.filter(row => !row.deletedWorkspace), deleted: sorted.filter(row => row.deletedWorkspace) };
 }
 
+export type PickerPlace = { key: string; name: string; note: string };
+export function pickerGroups(rows: Session[], place: (row: Session) => PickerPlace) {
+  return [...Map.groupBy(rows, row => place(row).key)].map(([key, rows]) => ({ key, name: place(rows[0]!).name, rows }))
+    .sort((a, b) => Number(!a.key) - Number(!b.key));
+}
+
 export const projectWorkspaces = (workspaces: readonly Workspace[], { profile, project }: { profile: string; project: string }) =>
   workspaces.filter(row => !row.disabled && row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
 

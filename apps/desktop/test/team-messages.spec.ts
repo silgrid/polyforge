@@ -1716,8 +1716,8 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   await first.click();
   await standsAt(page, picker(page), first);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
-  await expect(picker(page).getByRole('searchbox')).toHaveCount(0);
-  await expect(picker(page).getByRole('button', { name: /^Pi 历史/ })).toHaveText(/^Pi 历史fixture · [^·]+$/);
+  await expect(picker(page).getByRole('searchbox')).toHaveCount(1);
+  await expect(picker(page).getByRole('button', { name: /^Pi 历史/ })).toHaveText(/^Pi 历史[^·]+$/);
   await picker(page).press('Escape');
   await expect(picker(page)).toHaveCount(0);
   await expect(first).toBeFocused();
@@ -1744,7 +1744,7 @@ test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a
   expect(handovers()).toEqual([expect.objectContaining({ messages: [{ id: 'zhou-1', from: '周遥', text: original }] })]);
 });
 
-test('ask AI: more than eight sessions get a search and scroll by themselves; a new one asks for its workspace in the same place', async ({ page }) => {
+test('ask AI: many sessions scroll by themselves under the search; a new one asks for its workspace in the same place', async ({ page }) => {
   workspaceIndex.workspaces.push({ path: other, name: '另一个', bindings: [{ profile: 'public', projects: ['web'] }] });
   const sessions = Array.from({ length: 20 }, (_, n) => ({ id: `many-${n}`, name: `第 ${n} 个会话`, cwd: home }));
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { sessions } })).ok()).toBe(true);
@@ -1769,6 +1769,96 @@ test('ask AI: more than eight sessions get a search and scroll by themselves; a 
   await list.getByRole('button', { name: /^另一个/ }).click();
   await expect(progress(page)).toHaveText('会话「回复周遥」正在处理');
   expect(handovers()).toEqual([expect.objectContaining({ note: '简短些', session: expect.stringMatching(/^fixture-/) })]);
+});
+
+const pickRows = (page: Page) => picker(page).locator('.session-pick-rows');
+const pickHeads = (page: Page) => pickRows(page).getByRole('heading');
+const pickGroup = (page: Page, name: string) => pickRows(page).getByRole('region', { name, exact: true });
+const moreOf = (page: Page, name: string) => pickGroup(page, name).getByRole('button', { name: /还有/ });
+async function openCrowded(page: Page) {
+  workspaceIndex.workspaces.push({ path: other, name: '另一个', bindings: [{ profile: 'public', projects: ['web'] }] });
+  const sessions = [
+    ...Array.from({ length: 33 }, (_, n) => ({ id: `many-${n}`, name: n ? `${['文档', '登录', '发布'][n % 3]} ${n}` : '主会话', cwd: home, ago: n ? 10 * n : 1 })),
+    ...Array.from({ length: 6 }, (_, n) => ({ id: `other-${n}`, name: n ? `首页 ${n}` : '登录弹窗', cwd: other, ago: 10 * n + 5 })),
+    { id: 'general', name: '随便聊聊', cwd: '/fixture', ago: .5 }, { id: 'loose', name: '临时看看', cwd: '/fixture/loose', ago: .2 },
+  ];
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { empty: true, sessions, workspaces: { list: workspaceIndex.workspaces },
+    lastMessageAt: Object.fromEntries(sessions.map(({ id, ago }) => [id, Date.now() - ago * 60_000])) } })).ok()).toBe(true);
+  await openChat(page);
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+}
+
+test('ask AI: the sessions stand under their workspaces, ten of each at first and ten more at every 「…」, in a search too', async ({ page }) => {
+  await openCrowded(page);
+  const home = pickGroup(page, 'fixture').getByRole('button'), more = moreOf(page, 'fixture'), search = picker(page).getByRole('searchbox', { name: '搜索会话', exact: true });
+  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '对话2']);
+  await expect(home).toHaveCount(11);
+  await expect(home.first()).toHaveText(/^主会话[^·]+$/);
+  await expect(more).toHaveText('…还有 23 个');
+  await expect(pickGroup(page, '另一个').getByRole('button')).toHaveCount(6);
+  await expect(pickGroup(page, '对话').getByRole('button')).toHaveText([/^临时看看loose · [^·]+$/, /^随便聊聊[^·]+$/]);
+
+  for (let n = 0; n < 11; n++) await page.keyboard.press('ArrowDown');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveText('…还有 13 个');
+  await expect(home.nth(10)).toBeFocused();
+  await expect(home.nth(10)).toHaveText(/^登录 10/);
+  await more.click();
+  await expect(more).toHaveText('…还有 3 个');
+  await expect(home.nth(20)).toBeFocused();
+  await more.click();
+  await expect(more).toHaveCount(0);
+  await expect(home).toHaveCount(33);
+  await expect(home.nth(30)).toBeFocused();
+  for (let n = 29; n >= 0; n--) {
+    await page.keyboard.press('ArrowUp');
+    await expect(home.nth(n)).toBeFocused();
+    expect(await home.nth(n).evaluate(node => node.getBoundingClientRect().top - node.closest('section')!.querySelector('h4')!.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(-.5);
+  }
+
+  await search.fill('登录');
+  await expect(pickHeads(page)).toHaveText(['另一个1', 'fixture11']);
+  await expect(more).toHaveText('…还有 1 个');
+  await more.click();
+  await expect(home).toHaveCount(11);
+  await expect(more).toHaveCount(0);
+  await search.fill('登');
+  await expect(more).toHaveText('…还有 1 个');
+  await search.fill('文档');
+  await expect(pickHeads(page)).toHaveText(['fixture10']);
+  await expect(home).toHaveCount(10);
+  await search.fill('');
+  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '对话2']);
+  await expect(more).toHaveText('…还有 23 个');
+
+  await home.first().click();
+  await expect(picker(page)).toHaveCount(0);
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+  await expect(pickRows(page).getByRole('button').first()).toHaveText(/^主会话上次 · fixture · [^·]+$/);
+  await expect(pickHeads(page)).toHaveText(['fixture32', '另一个6', '对话2']);
+  await expect(home.first()).toHaveText(/^登录 1/);
+  await expect(more).toHaveText('…还有 22 个');
+  await search.fill('主会话');
+  await expect(pickRows(page).getByRole('button')).toHaveText([/^主会话上次/]);
+  await expect(pickHeads(page)).toHaveCount(0);
+  await search.fill('首页');
+  await expect(pickHeads(page)).toHaveText(['另一个5']);
+  await expect(pickRows(page).getByRole('button')).toHaveCount(5);
+});
+
+test.describe('ask AI, the sessions by workspace at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('ask AI: on a phone every session and 「…」 is tall enough to tap, and 新建会话 stays in sight', async ({ page }) => {
+    await openCrowded(page);
+    await expect(moreOf(page, 'fixture')).toHaveText('…还有 23 个');
+    expect(await pickRows(page).getByRole('button').evaluateAll(nodes => Math.min(...nodes.map(node => node.getBoundingClientRect().height)))).toBeGreaterThanOrEqual(44);
+    expect(await fitsScreen(page)).toEqual([]);
+    await moreOf(page, 'fixture').tap();
+    await expect(moreOf(page, 'fixture')).toHaveText('…还有 13 个');
+    expect(await fitsScreen(page)).toEqual([]);
+    await expect(picker(page).getByRole('button', { name: '新建会话', exact: true })).toBeInViewport({ ratio: 1 });
+  });
 });
 
 test('ask AI: a new session is named after the chat and opens no pane', async ({ page }) => {
@@ -2378,12 +2468,13 @@ test('agent index: only sessions that can answer over the letter\'s AIHub are of
     await openRound(page).getByRole('button', { name: '选会话处理', exact: true }).click();
     const chooser = page.getByRole('dialog', { name: '用哪个会话处理？', exact: true });
     const names = await texts(chooser.locator('.session-pick-rows strong'));
+    const groups = await chooser.getByRole('region').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')));
     await page.keyboard.press('Escape');
     await expect(chooser).toHaveCount(0);
-    return names.sort();
+    return { names: names.sort(), groups: groups.sort() };
   };
-  expect(await offered('联调脚本报 401')).toEqual(['Pi 历史', '未知会话']);
-  expect(await offered('第 2 块要改数据库字段')).toEqual(['Claude 历史', 'Pi 历史', '未知会话']);
+  expect(await offered('联调脚本报 401')).toEqual({ names: ['Pi 历史', '未知会话'], groups: ['fixture'] });
+  expect(await offered('第 2 块要改数据库字段')).toEqual({ names: ['Claude 历史', 'Pi 历史', '未知会话'], groups: ['fixture', 'other'] });
 });
 
 test('agent index: 办完了 moves a round to 已归档, 还没完 takes it back', async ({ page }) => {
