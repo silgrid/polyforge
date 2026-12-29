@@ -307,7 +307,8 @@ test('projects carry my role, counts and the workspaces that map them; reads are
 });
 
 test('item, progress and project detail read one work item or project; the key decides what is readable', async t => {
-  const local = wi('running', { assignee: 'usr_lin', session_machine: 'm-here', session_started_at: ago(60) });
+  const jira = { key: 'PLAT-128', url: 'https://example.atlassian.net/browse/PLAT-128', error: '' };
+  const local = wi('running', { assignee: 'usr_lin', session_machine: 'm-here', session_started_at: ago(60), jira });
   const remote = wi('running', { session_machine: 'm-far' });
   const f = await fixture(t, {
     me, projects: projects(), items: [local, remote, wi('ready')],
@@ -320,6 +321,7 @@ test('item, progress and project detail read one work item or project; the key d
   const item = await f.get(`/api/dashboard/item?profile=public&wi=${local.id}`);
   assert.equal(item.status, 200);
   assert.equal(item.body.item.content, '# 正文');
+  assert.deepEqual(item.body.item.jira, jira);
   assert.deepEqual(item.body.item.local, {}, 'this host\'s job, not waiting');
   assert.deepEqual(item.body.item.live, { state: 'running', step: 'build', round: 0, harness: 'pi', model: '', stepStartedAt: ago(30), throttled: false });
   assert.equal((await f.get('/api/dashboard/item?profile=public&wi=wi_missing')).status, 404);

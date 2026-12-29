@@ -34,7 +34,7 @@ const projectsText = {
 } as const;
 
 type Action = 'whoami' | 'list' | 'detail' | 'search' | 'create' | 'member-add' | 'member-role' | 'member-remove'
-  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove';
+  | 'max-running' | 'repo-add' | 'repo-edit' | 'repo-remove' | 'jira' | 'jira-set' | 'jira-unset';
 type Verify = () => void;
 
 function isRole(value: unknown): value is ProjectRole {
@@ -136,6 +136,7 @@ function createBlock(me: ProjectsMe | undefined): string | undefined {
 function refusalText(action: Action, result: PfRefusal): string | undefined {
   const { code } = result;
   if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
+  if (result.extra?.reason === 'JIRA') return result.detail;
   if (code === 'AUTH-401') return projectsText.keyRejected;
   if (code?.startsWith('DAEMON-')) return projectsText.daemon;
   switch (action) {
@@ -146,6 +147,12 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
       break;
     case 'search':
       if (code === 'AUTH-403') return '只有项目维护者或管理员能搜索用户。';
+      break;
+    case 'jira':
+    case 'jira-set':
+    case 'jira-unset':
+      if (code === 'AUTH-403') return '只有项目维护者或管理员能改 Jira 的设置。';
+      if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员，请刷新后重试。';
       break;
     case 'detail':
       if (code === 'CORE-404') return '项目不存在，或你已不是该项目的成员。';
@@ -176,7 +183,8 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
 }
 
 function failure(action: Action, result: PfRefusal) {
-  const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-');
+  const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-')
+    || action.startsWith('jira-');
   const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
   const text = refusalText(action, result);
   if (result.declined) {
@@ -199,13 +207,16 @@ type RepoWrite =
   | { action: 'repo-edit'; profile: string; project: string; name: string; was: string; url?: string;
       description?: { text: string; was: string } }
   | { action: 'repo-remove'; profile: string; project: string; name: string; was: string };
+type JiraWrite = { action: 'jira-set'; profile: string; project: string; jira: api.ProjectJira }
+  | { action: 'jira-unset'; profile: string; project: string };
 type WriteInput =
   | { action: 'create'; profile: string; name: string; description?: string }
   | { action: 'member-add' | 'member-role'; profile: string; project: string; user: string; role: ProjectRole }
   | { action: 'member-remove'; profile: string; project: string; user: string }
   | { action: 'max-running'; profile: string; project: string; maxRunning: number }
-  | RepoWrite;
+  | RepoWrite | JiraWrite;
 
+const isJiraWrite = (input: WriteInput): input is JiraWrite => input.action.startsWith('jira-');
 const isRepoWrite = (input: WriteInput): input is RepoWrite => input.action.startsWith('repo-');
 
 function refusedInput(message: string, field?: 'name' | 'url' | 'description' | 'maxRunning') {
@@ -257,6 +268,18 @@ function wroteNothing(result: unknown): boolean {
 }
 
 
+const jiraFields = ['cloud_id', 'done_id', 'done_name', 'jira_id', 'jira_key', 'jira_name', 'site_url', 'type_id', 'type_name'];
+
+function jiraInput(input: Data, action: JiraWrite['action'], profile: string, keys: string): JiraWrite {
+  const { project } = input;
+  const jira = record(input.jira);
+  if (!isProject(project)) throw refusedInput('项目名称无效。');
+  if (action === 'jira-unset' && keys === 'action,profile,project') return { action, profile, project };
+  if (action !== 'jira-set' || keys !== 'action,jira,profile,project' || !jira || Object.keys(jira).sort().join() !== jiraFields.join()
+    || Object.values(jira).some(value => typeof value !== 'string')) throw refusedInput('Jira 设置的请求无效。');
+  return { action, profile, project, jira: jira as unknown as api.ProjectJira };
+}
+
 function writeInput(input: Data): WriteInput {
   const { action, profile } = input;
   const keys = Object.keys(input).sort().join(',');
@@ -273,6 +296,7 @@ function writeInput(input: Data): WriteInput {
     return { action, profile, name, ...(description ? { description } : {}) };
   }
   if (action === 'repo-add' || action === 'repo-edit' || action === 'repo-remove') return repoInput(input, action, profile, keys);
+  if (action === 'jira-set' || action === 'jira-unset') return jiraInput(input, action, profile, keys);
   if (action === 'max-running') {
     if (keys !== 'action,maxRunning,profile,project') throw refusedInput('最大并发的请求无效。');
     const { project, maxRunning } = input;
@@ -295,7 +319,7 @@ function writeInput(input: Data): WriteInput {
 
 type ProjectWrite = { op: string; run: (ctx: OpContext) => Promise<Buffer | null> };
 
-function writeCall(input: Exclude<WriteInput, RepoWrite>): ProjectWrite {
+function writeCall(input: Exclude<WriteInput, RepoWrite | JiraWrite>): ProjectWrite {
   switch (input.action) {
     case 'create':
       return { op: 'projects create', run: ctx => projectsCreate(ctx, { name: input.name, description: input.description ?? '' }) };
@@ -389,6 +413,13 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     return { users, total: doc.total };
   }
 
+  async function jiraCall<T>(action: 'jira' | JiraWrite['action'], profile: string, verify: Verify, run: (hub: OpContext['hub']) => Promise<T>) {
+    const result = await settled(pf.hub(action, { profile, cwd }, ctx => run(ctx.hub), { timeoutMs: action === 'jira' ? readTimeoutMs : writeTimeoutMs }));
+    if (action === 'jira') verify();
+    if (result instanceof PfRefusal) throw failure(action, result);
+    return result;
+  }
+
   async function repoPatch(input: RepoWrite, verify: Verify): Promise<ProjectWrite> {
     const got = await read('projects get', input.profile, ctx => projectsGet(ctx, { project: input.project }));
     verify();
@@ -427,6 +458,11 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     writing.add(input.profile);
     try {
       verify();
+      if (isJiraWrite(input)) {
+        await jiraCall(input.action, input.profile, verify, hub =>
+          input.action === 'jira-set' ? hub.setProjectJira(input.project, input.jira) : hub.unsetProjectJira(input.project));
+        return { ok: true };
+      }
       const call = isRepoWrite(input) ? await repoPatch(input, verify) : writeCall(input);
       const [result, who] = await Promise.all([read(call.op, input.profile, call.run, writeTimeoutMs), whoami(input.profile)]);
       try { verify(); } catch (error) {
@@ -450,6 +486,16 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     },
     search: (_p: Principal, input: ReadInput & { q: string | null }, _signal: AbortSignal) =>
       search(profileOf(input), searchText(input.q), input.verify),
+    async jira(_p: Principal, input: ReadInput & { project: string | null }, _signal: AbortSignal): Promise<Data> {
+      const { project } = input;
+      if (!isProject(project)) throw problem(400, '项目名称无效。');
+      return { ...await jiraCall('jira', profileOf(input), input.verify, hub => hub.projectJira(project)) };
+    },
+    async jiraChoices(_p: Principal, input: ReadInput & { jira: string | null }, _signal: AbortSignal): Promise<Data> {
+      const [cloud, id] = input.jira?.split('/') ?? [];
+      if (input.jira !== null && !(cloud && id)) throw problem(400, 'Jira 项目无效。');
+      return { ...await jiraCall('jira', profileOf(input), input.verify, (hub): Promise<object> => cloud && id ? hub.jiraOptions(cloud, id) : hub.jiraProjects()) };
+    },
     write: (_p: Principal, input: Change, _signal: AbortSignal) => write(writeInput(input.body), input.verify),
   };
 }

@@ -153,6 +153,8 @@ button.dash-metric-value:hover { color: var(--blue); }
 .dash-fields { display: grid; gap: 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-fields div { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 10px; }
 .dash-fields dt { color: var(--muted); }
+.dash-jira a { color: var(--blue); }
+.dash-jira a + span { margin-inline-start: 8px; }
 .dash-prose { white-space: pre-wrap; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-steps { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-steps li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--r8); }

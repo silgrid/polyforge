@@ -4,3 +4,6 @@
 .pf-users-key { overflow-wrap: anywhere; user-select: all; }
 .pf-settings .pf-aihub-trouble { margin: 0 0 12px; }
 .pf-settings .pf-set-card + .pf-aihub-slack { margin-top: 20px; }
+.pf-settings .pf-set-card + .pf-aihub-jira { margin-top: 20px; }
+.pf-jira-callback { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.pf-jira-callback > button { flex: none; }

@@ -15,6 +15,7 @@ import { readProject, readProjects, searchUsers, writeProject } from './projects
 import type { SettingsPage, SettingsTarget } from '../kit/settings/types.ts';
 import { Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
 import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { ProjectJira } from './ProjectJira.tsx';
 import { projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
@@ -238,6 +239,8 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, r
           {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
         </SettingsSection>
         <RepoSection data={data} onWrite={onWrite} />
+        {tab === 'overview' && <ProjectJira key={revision} profile={data.profile} project={project.name} canManage={canManage}
+          onOpenConnection={() => navigate('cells', { cell: data.profile, section: 'config' })} />}
       </ScopeGroup>
     </TabPanel>
     <TabPanel id="members"><ScopeGroup scope="shared" readOnly={readOnly}>

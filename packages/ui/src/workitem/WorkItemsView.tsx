@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { defaultWorkflow, errorText } from '@polyforge/contract';
-import { Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
+import { JiraIssue, Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
 import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
 } from '@polyforge/contract';
@@ -224,6 +224,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
         {!task && updatedAt && <div><dt>最近更新</dt><dd>
           <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
         </dd></div>}
+        {item.jira && <div className="work-jira"><dt>Jira</dt><dd><JiraIssue jira={item.jira} /></dd></div>}
       </dl>
       {watchable && read?.value && decide?.(item, workspace, retry, chat)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">

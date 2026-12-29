@@ -5,6 +5,7 @@ import { jobDetail, listFailure, workflowLabel, workflowSteps } from '@polyforge
 import { dateMinute } from '@polyforge/ui/kit/browser';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { statusLabel, stepLabel } from '../labels.tsx';
+import { JiraIssue } from '../WorkDetails.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { BackIcon } from '@polyforge/ui/kit/components';
 import { itemNumber, itemTitle, machineLabel, modelText, sinceText, stepText, timeText } from './model.ts';
@@ -96,7 +97,8 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
     </header>
     {read.error && <ReadError error={read.error} retry={read.refresh} what="无法读取工单详情" />}
     {!item && !read.error && <Loading what="工单详情" />}
-    <dl className="dash-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+    <dl className="dash-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      {item?.jira && <div className="dash-jira"><dt>Jira</dt><dd><JiraIssue jira={item.jira} /></dd></div>}</dl>
     {shown.content?.trim() && <><h4>正文</h4><p className="dash-prose">{shown.content}</p></>}
     <h4>步骤</h4>
     {local ? progress.value ? <Steps progress={progress.value} /> : progress.error

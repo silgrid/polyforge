@@ -11,7 +11,7 @@ import { viteHarness } from './vite-harness.ts';
 
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
   currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string; version?: string;
-  childCount?: number;
+  childCount?: number; jira?: { key: string; url: string; error: string };
   brief?: { what: string; why: string; after: string }; review?: { verdict: string; text: string } };
 const items: ListRow[] = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', profile: 'public', bundle_name: 'develop',
@@ -3165,4 +3165,41 @@ test('a ticket\'s 反馈 still offers its conversation', async ({ page }) => {
   await chat.check();
   await expect.poll(() => previews.at(-1)).toMatchObject({ wi: 'wi_286', profile: 'public', include: ['chat'] });
   await expect(dialog.locator('.feedback-item').filter({ hasText: '聊天内容' })).toContainText('step review: running');
+});
+
+const jiraUrl = 'https://example.atlassian.net/browse/PLAT-128';
+const refusal = '没有直接到「完成」类的流转，要先经过「待验收」；Jira 的原话：Transition is not valid for this issue';
+const jiraStates: [string, NonNullable<ListRow['jira']>, string][] = [
+  ['filed', { key: 'PLAT-128', url: jiraUrl, error: '' }, 'PLAT-128 ↗'],
+  ['filing', { key: '', url: '', error: '' }, '正在建…'],
+  ['not-filed', { key: '', url: '', error: '张三的 Jira 登录失效了，要他在设置里重新连接' }, '还没建成：张三的 Jira 登录失效了，要他在设置里重新连接。'],
+  ['not-written', { key: 'PLAT-128', url: jiraUrl, error: refusal }, `PLAT-128 ↗没写进去：${refusal}。会自动再试。`],
+];
+
+for (const phone of [false, true]) test(`工单详情有对应的 Jira 任务，没建成、没写进去各说一句，不同步的没有这一行（${phone ? '手机 390' : '电脑 1440'}）`, async ({ browser }, testInfo) => {
+  const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 980 } });
+  const page = await context.newPage();
+  const { setRow } = await mock(page);
+  await context.route(jiraUrl, route => route.fulfill({ contentType: 'text/html', body: 'PLAT-128' }));
+  const jira = detail(page).locator('.work-jira');
+  const open = async () => {
+    await page.goto(url);
+    await list(page).getByRole('button', { name: /#280/ }).click();
+    await expect(detail(page)).toContainText('工单正文由主机返回。');
+  };
+  for (const [name, state, text] of jiraStates) {
+    setRow('wi_280', { jira: state });
+    await open();
+    await expect(jira.locator('dd')).toHaveText(text);
+    await expect(jira.getByRole('link')).toHaveCount(state.key ? 1 : 0);
+    await noOverflow(page, '.work-detail');
+    await page.screenshot({ path: testInfo.outputPath(`jira-${name}-${phone ? 390 : 1440}.png`) });
+  }
+  const opened = context.waitForEvent('page');
+  await jira.getByRole('link', { name: 'PLAT-128 ↗' }).click();
+  await expect(await opened).toHaveURL(jiraUrl);
+  setRow('wi_280', { jira: undefined });
+  await open();
+  await expect(jira).toHaveCount(0);
+  await context.close();
 });

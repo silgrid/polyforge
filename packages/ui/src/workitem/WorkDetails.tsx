@@ -1,5 +1,5 @@
 import { sessionLane } from '@polyforge/contract';
-import type { NoteKind, WorkComment, WorkNote } from '@polyforge/contract';
+import type { NoteKind, WorkComment, WorkJira, WorkNote } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { plainLines } from '../kit/plain-lines.ts';
@@ -9,6 +9,11 @@ import { ListNote, type ListNoteProps } from '../kit/ReadFailure.tsx';
 export const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="work-note" {...props} />;
 
 export const WorkBody = ({ content }: { content: string }) => <FoldedMarkdown className="work-body" text={content} />;
+
+export function JiraIssue({ jira: { key, url, error } }: { jira: WorkJira }) {
+  if (!key) return error ? `还没建成：${error}。` : '正在建…';
+  return <><a href={url} target="_blank" rel="noreferrer">{key} ↗</a>{error && <span>没写进去：{error}。会自动再试。</span>}</>;
+}
 
 function excerpt(body: string) {
   const first = plainLines(body)[0] ?? '';
