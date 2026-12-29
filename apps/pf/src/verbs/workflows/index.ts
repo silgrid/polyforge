@@ -1,11 +1,11 @@
 import { basename, join, resolve } from 'node:path';
 import { statSync } from 'node:fs';
-import { LANE_FORMAT } from '@polyforge/contract';
+import { LANE_FORMAT, LANE_TRIAL_PATHS, LANE_TRIAL_UNCHECKED } from '@polyforge/contract';
 import { errorText } from '@polyforge/kernel';
 import type { CliContext, Verb } from '../../kernel/index.ts';
 import { authoringErrors, inspectLanes, readLaneDirectory, workflow } from '@polyforge/workflow/host';
 import type { LaneHeader, LaneRead } from '@polyforge/contract';
-import { readHostFacts } from '@polyforge/execution';
+import { readHostFacts, runTrial } from '@polyforge/execution';
 
 async function rootsOf(cli: CliContext, verb: string) {
   const roots = await cli.laneRoots();
@@ -57,26 +57,47 @@ async function validate(cli: CliContext, paths: string[]) {
   if (!ok) throw new Error('workflows validate: lanes with contract errors — see the report above');
 }
 
+async function readLane(cli: CliContext, verb: string, args: string[]) {
+  if (args.length !== 1) throw new Error(`${verb}: name one lane (a lane name or a lane directory), got ${args.length} argument(s)`);
+  const lane = args[0]!;
+  if (!lane.includes('/') && !lane.startsWith('.')) return workflow(await rootsOf(cli, verb)).lanes.read(lane);
+  const dir = resolve(cli.cwd, lane);
+  if (!isDirectory(dir)) throw new Error(`${verb}: ${lane} is not a lane directory`);
+  return readLaneDirectory(dir);
+}
+
+async function trial(cli: CliContext, args: string[]) {
+  const result = await runTrial(await readLane(cli, 'workflows trial', args));
+  if (cli.json) cli.stdout.write(JSON.stringify(result) + '\n');
+  else if (!result.missing) {
+    const print = (line: string) => cli.stdout.write(line + '\n');
+    const wide = (text: string, width: number) => text + ' '.repeat(width - 2 * text.length);
+    const indent = ' '.repeat(8);
+    for (const { path, status, steps, end, at, reason, engine, extra } of result.paths) {
+      const shown = { pass: [...steps, ...end && end !== 'done' ? [end] : []].join(' → '), fail: at ? `停在 ${at}` : '', na: `（${reason}）` }[status];
+      print(`${wide({ pass: '通过', fail: '没通过', na: '不适用' }[status], 8)}${wide(LANE_TRIAL_PATHS[path], 14)}${shown}`.trimEnd());
+      for (const why of engine) print(`${indent}真票的检查：${why}`);
+      for (const why of extra) print(`${indent}试跑另查的：${why}`);
+    }
+    for (const why of result.problems) print(`试跑另查的：${why}`);
+    print(`没有查：${LANE_TRIAL_UNCHECKED}`);
+  }
+  if (result.missing) throw new Error('workflows trial: 还没有试跑数据：在工作流目录里写 trial.yaml');
+  if (!result.ok) throw new Error('workflows trial: 试跑没通过，见上面');
+}
+
 export const workflowsVerb: Verb = {
-  usage: 'pf workflows [list]\npf [--json] workflows validate [<lane-dir>…]\npf workflows show <lane|lane-dir>',
+  usage: 'pf workflows [list]\npf [--json] workflows validate [<lane-dir>…]\npf [--json] workflows trial <lane|lane-dir>\npf workflows show <lane|lane-dir>',
   setup() {},
   async run(cli, _fs, args) {
     const flag = args.find((arg) => arg.startsWith('-'));
     if (flag) throw new Error(`workflows: ${flag}: pf workflows takes no flags (see \`pf help workflows\`)`);
     const [sub = 'list', ...paths] = args;
     if (sub === 'validate') return validate(cli, paths);
-    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\` or \`show\``);
+    if (sub === 'trial') return trial(cli, paths);
+    if (sub !== 'show' && (sub !== 'list' || paths.length)) throw new Error(`workflows: unexpected arguments ${args.join(' ')}; the subcommands are \`list\`, \`validate\`, \`trial\` or \`show\``);
     const emit = (value: unknown) => { cli.stdout.write(JSON.stringify(value) + '\n'); };
-    if (sub === 'show') {
-      if (paths.length !== 1) throw new Error(`workflows show: name one lane (a lane name or a lane directory), got ${paths.length} argument(s)`);
-      const lane = paths[0]!;
-      if (lane.includes('/') || lane.startsWith('.')) {
-        const dir = resolve(cli.cwd, lane);
-        if (!isDirectory(dir)) throw new Error(`workflows show: ${lane} is not a lane directory`);
-        return emit(shownLane(await readLaneDirectory(dir)));
-      }
-      return emit(shownLane(await workflow(await rootsOf(cli, 'workflows show')).lanes.read(lane)));
-    }
+    if (sub === 'show') return emit(shownLane(await readLane(cli, 'workflows show', paths)));
     const { reachable, laneRoots } = await readHostFacts(cli);
     if (!laneRoots) {
       const reason = reachable ? 'the daemon reports no workflows dir' :

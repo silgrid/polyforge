@@ -115,7 +115,7 @@ empty: [work, fail]
 
 test('trial data names the wrong key, step or item and lists what may be written', () => {
   const error = (item: string) => {
-    const path = parseTrial(`normal: [${item}]`, header).paths.normal;
+    const path = parseTrial(`normal: [${item}]`, header).paths.normal!;
     assert.ok('error' in path, item);
     return [path.at, path.error];
   };
@@ -133,8 +133,8 @@ test('trial data names the wrong key, step or item and lists what may be written
   assert.match(String(error('[work, sync]')[1]), /第 1 项/);
   const rest = parseTrial('normal: []\nextra: [work]', header);
   assert.deepEqual(rest.problems, ['试跑数据有不认识的键 extra；可用的：normal、rework、failed、empty']);
-  assert.match('error' in rest.paths.normal ? rest.paths.normal.error : '', /写成步骤的列表，或一句不适用的原因/);
-  assert.match('error' in rest.paths.empty ? rest.paths.empty.error : '', /没有写 empty/);
+  assert.match('error' in rest.paths.normal! ? rest.paths.normal.error : '', /写成步骤的列表，或一句不适用的原因/);
+  assert.match('error' in rest.paths.empty! ? rest.paths.empty.error : '', /没有写 empty/);
   assert.match(parseTrial('normal: [', header).problems.join(), /trial\.yaml 读不出来/);
   assert.match(parseTrial('- work', header).problems.join(), /trial\.yaml 要写/);
 });

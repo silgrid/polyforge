@@ -6,7 +6,7 @@ import { oweKey } from './header.ts';
 export type TrialSays = { code?: boolean; handoff?: Record<string, string>; red?: string[]; missing?: string[]; status?: 'fail' | 'ask' };
 export type TrialItem = { step: string; says: TrialSays };
 export type TrialScript = { items: TrialItem[]; end: 'done' | 'ask' | 'fail' } | { reason: string } | { at?: string; error: string };
-export type TrialData = { paths: Record<LaneTrialPath, TrialScript>; problems: string[] };
+export type TrialData = { paths: Partial<Record<LaneTrialPath, TrialScript>>; problems: string[] };
 
 class TrialError extends Error {
   readonly at?: string;
@@ -68,13 +68,13 @@ function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader): Tria
 }
 
 export function parseTrial(text: string, header: LaneHeader): TrialData {
-  const problems: string[] = [];
   let doc: unknown;
-  try { doc = parse(text); } catch (error) { problems.push(`trial.yaml 读不出来：${errorText(error)}`); }
-  if (!problems.length && !record(doc)) problems.push(`trial.yaml 要写 ${names.join('、')} 四条路`);
-  const data = record(doc) ? doc : {};
-  for (const key of Object.keys(data)) {
-    if (!names.includes(key as LaneTrialPath)) problems.push(`试跑数据有不认识的键 ${key}；可用的：${names.join('、')}`);
-  }
-  return { paths: Object.fromEntries(names.map(name => [name, readPath(name, data[name], header)])) as TrialData['paths'], problems };
+  try { doc = parse(text); } catch (error) { return { paths: {}, problems: [`trial.yaml 读不出来：${errorText(error)}`] }; }
+  if (!record(doc)) return { paths: {}, problems: [`trial.yaml 要写 ${names.join('、')} 四条路`] };
+  const data = doc;
+  return {
+    paths: Object.fromEntries(names.map(name => [name, readPath(name, data[name], header)])),
+    problems: Object.keys(data).filter(key => !names.includes(key as LaneTrialPath))
+      .map(key => `试跑数据有不认识的键 ${key}；可用的：${names.join('、')}`),
+  };
 }

@@ -1,0 +1,4 @@
+normal: [collect, land, full-gate, dev-release, close]
+rework: [collect, land, {full-gate: {status: fail, red: [full-gate]}}, {repair: {code: true}}, review, {sync: {code: false}}, publish, merge, land, full-gate, close]
+failed: [collect, land, {full-gate: {red: [full-gate]}}, close]
+empty: [collect, land, full-gate, close]

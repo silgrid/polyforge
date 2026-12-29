@@ -1,4 +1,5 @@
-import { laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, laneOps, type CandidateHarness, type LaneOpenCopyInput, type Operation } from '@polyforge/contract';
+import { runTrial } from '@polyforge/execution';
 import { LaneError, type LaneErrorCode, type workflow } from '@polyforge/workflow/host';
 
 export class LaneRequestError extends Error {
@@ -118,6 +119,12 @@ export async function laneAnswer(row: Operation, input: {
     case laneOps.startFromVersion: {
       const p = payload();
       return await lanes.startFromVersion(name(p.name), name(p.version));
+    }
+    case laneOps.trial: return await runTrial(await lanes.read(name(query.get('name'))));
+    case laneOps.trialCopy: {
+      const { header, errors, files } = await lanes.readCopy(copyId);
+      if (!header || errors.length) throw new LaneError('lane-invalid', errors.join('；'));
+      return await runTrial({ header, trial: files[LANE_TRIAL_FILE] });
     }
     case laneOps.ensureSession: {
       const p = payload();
