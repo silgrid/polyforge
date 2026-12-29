@@ -310,7 +310,7 @@ test('settings that cannot be read say why and cannot be saved, with the prompt 
 });
 
 test('without a Harness the conversation says why, and the content is still written and saved', async ({ page }) => {
-  await open(page, { harnesses: { antigravity: 'ready' } });
+  await open(page, { harnesses: {} });
   await main(page).getByRole('button', { name: '新建智能体' }).click();
   await expect(editor(page).getByRole('complementary').getByRole('alert')).toHaveText('没有可用的 Harness，请先在设置中安装');
   await box(page, '名字').fill('检查接口');

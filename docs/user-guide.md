@@ -164,7 +164,8 @@ to any other.
 
 Agents stay on this host and teammates do not see them. Their sessions follow
 「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
-Claude Code, Pi and Codex can run an agent, Antigravity cannot.
+Claude Code, Pi, Codex and Antigravity can run an agent. Antigravity has no Effort of its own: its
+strength is part of the model's name. It cannot be kept off the network.
 
 **A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
@@ -179,7 +180,8 @@ session if it is idle. You can ask it to follow up.
   to teammates hands on less: what it starts asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick. Deleting it leaves them, listed like any other session.
-- A started session cannot start others, and none runs on Antigravity. For code that is to be merged, file a ticket.
+- **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.
+- A started session cannot start others. For code that is to be merged, file a ticket.
 
 **A long session can hand over to a new one.** The longer a session runs, the slower and more forgetful it gets. The
 ring below the message box opens to how long it worked (without the time between rounds, or waiting for you), how many

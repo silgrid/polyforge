@@ -3122,10 +3122,10 @@ test('an agent opens a session with its own settings and the host\'s for the res
   assert.equal(listed.includes(agentPrompt), false);
 });
 
-test('an agent\'s session starts on a Harness that is ready, never Antigravity, and says which one is missing', { timeout: 20_000 }, async t => {
+test('an agent\'s session starts on a Harness that is ready, and says which one is missing', { timeout: 20_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const missing = () => fakeAdapter({ available: false }).adapter;
-  const { api, close } = await serve(t, config, missing(), missing(), fakeAdapter().adapter);
+  const { api, close } = await serve(t, config, missing(), missing());
   await api.authenticate(authorization);
   await assert.rejects(api.create({ agent: 'review' }, workspace), { status: 409, message: '没有可用的 Harness，请先在设置中安装' });
   await api.changeAgent({ action: 'change', id: 'docs', change: { picks: { harness: 'claude' } } });
@@ -3145,11 +3145,11 @@ test('an agent\'s session starts on a Harness that is ready, never Antigravity, 
   assert.equal(await readFile(join(state, 'agents.json'), 'utf8'), damaged);
 });
 
-test('an agent runs on Codex: alone it is picked, an empty session switches to it, and prompt and permission go along; Antigravity never does', { timeout: 20_000 }, async t => {
+test('an agent runs on Codex: alone it is picked, an empty session switches to it, and prompt and permission go along', { timeout: 20_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const missing = () => fakeAdapter({ available: false }).adapter;
   const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
-  const only = await serve(t, config, missing(), missing(), fakeAdapter().adapter, fakeAdapter().adapter);
+  const only = await serve(t, config, missing(), missing(), undefined, fakeAdapter().adapter);
   await only.api.authenticate(authorization);
   const alone = await only.api.create({ agent: 'review' }, workspace);
   assert.equal(alone.harness, 'codex');
@@ -3162,14 +3162,28 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   assert.deepEqual([own.harness, (await meta(own.id)).requested], ['codex', { model: { id: 'gpt-6.1-sol' }, effort: 'high' }]);
   await only.close();
 
-  const { api, raw } = await serve(t, config, fakeAdapter().adapter, missing(), fakeAdapter().adapter, fakeAdapter().adapter);
+  const { api } = await serve(t, config, fakeAdapter().adapter, missing(), undefined, fakeAdapter().adapter);
   await api.authenticate(authorization);
   const { id, harness } = await api.create({ agent: 'review' }, workspace);
   assert.equal(harness, 'pi');
-  const refused = await postAgent(raw, 'new', await stationCookie(raw), { type: 'ensure_session', harness: 'antigravity', cwd: workspace, replaces: id });
-  assert.deepEqual([refused.status, await refused.json()], [409, { error: '智能体的会话不能换成 Antigravity。' }]);
   const moved = await api.create('codex', workspace, id);
   assert.deepEqual([moved.harness, (await meta(moved.id)).access, (await meta(moved.id)).agent], ['codex', presets.look, agent]);
+});
+
+test('an agent runs on Antigravity: picked before Codex, saved with a model and no effort', { timeout: 20_000 }, async t => {
+  const { config, state, workspace } = await setup(t);
+  const missing = () => fakeAdapter({ available: false }).adapter;
+  const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
+  const { api } = await serve(t, config, missing(), missing(), fakeAdapter().adapter, fakeAdapter().adapter);
+  await api.authenticate(authorization);
+  const picked = await api.create({ agent: 'review' }, workspace);
+  assert.equal(picked.harness, 'antigravity');
+  const { access, agent } = await meta(picked.id);
+  assert.deepEqual([access, agent.id], [presets.look, 'review']);
+  assert.match(agent.prompt, /只看不改/);
+  const saved = await saveAgent(input => api.changeAgent(input), { name: '跑测试', prompt: agentPrompt, harness: 'antigravity', model: { id: 'gemini-4-neon-low' } });
+  const own = await api.create({ agent: saved }, workspace);
+  assert.deepEqual([own.harness, (await meta(own.id)).requested], ['antigravity', { model: { id: 'gemini-4-neon-low' } }]);
 });
 
 test("an agent's draft has one session, on this host's page and a phone alike, that works in the draft's directory", { timeout: 20_000 }, async t => {
@@ -3224,9 +3238,8 @@ test('an agent\'s session keeps the name, prompt and permission it was opened wi
   const { requested, access, public: shared, agent: kept } = await meta(moved.id);
   assert.deepEqual({ requested, access, public: shared, kept },
     { requested: { model: { id: 'opus' }, effort: 'max' }, access: presets.look, public: false, kept: { ...agent, prompt: agentPrompt } });
-  const cookie = await stationCookie(first.raw);
-  const refused = await postAgent(first.raw, 'new', cookie, { type: 'ensure_session', harness: 'antigravity', cwd: workspace, replaces: id });
-  assert.deepEqual([refused.status, await refused.json()], [409, { error: '智能体的会话不能换成 Antigravity。' }]);
+  const onAgy = await meta((await first.api.create('antigravity', workspace, id)).id);
+  assert.deepEqual([onAgy.harness, onAgy.access, onAgy.public, onAgy.agent], ['antigravity', presets.look, false, { ...agent, prompt: agentPrompt }]);
 
   const plain = await first.api.create('pi', workspace);
   await first.api.updateSession(plain.id, { public: false });

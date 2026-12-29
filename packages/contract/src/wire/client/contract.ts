@@ -51,7 +51,7 @@ export type Session = {
   age?: SessionAge;
 };
 export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };
-export type AgentPicks = { harness?: Exclude<Harness, 'antigravity'>; model?: ModelRef; effort?: string; access?: string };
+export type AgentPicks = { harness?: Harness; model?: ModelRef; effort?: string; access?: string };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; public?: boolean } & AgentPicks;
 export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
 type AgentSetting = { public: boolean } | { picks: AgentPicks };

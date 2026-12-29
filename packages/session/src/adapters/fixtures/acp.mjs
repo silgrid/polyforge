@@ -112,7 +112,7 @@ function main() {
       .map(block => block.text).join('');
     const trimmed = text.trim();
     if (trimmed.startsWith('permission-run ')) return trimmed;
-    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -228,17 +228,17 @@ function main() {
       finishPrompt({ stopReason: 'end_turn' });
       return;
     }
-    if (scenario === 'permission' || scenario === 'permission-allow' || scenario.startsWith('permission-persistent') || scenario.startsWith('permission-run ')) {
+    if (scenario === 'permission' || scenario === 'permission-allow' || scenario === 'permission-child' || scenario.startsWith('permission-persistent') || scenario.startsWith('permission-run ')) {
       activePermission = `perm-${++permissionSeq}`;
       pendingPrompt = id;
       activePrompt = { id, scenario };
-      const rawInput = scenario.startsWith('permission-run ') ? { CommandLine: scenario.slice(15) } : scenario === 'permission-allow' || scenario === 'permission-persistent'
+      const rawInput = scenario.startsWith('permission-run ') ? { CommandLine: scenario.slice(15) } : scenario === 'permission-allow' || scenario === 'permission-child' || scenario === 'permission-persistent'
         ? { CommandLine: 'pf step note' } : scenario === 'permission-persistent-deny' ? { CommandLine: 'git push' } : undefined;
       send({
         id: activePermission,
         method: 'session/request_permission',
         params: {
-          sessionId,
+          sessionId: scenario === 'permission-child' ? `${sessionId}-child` : sessionId,
           toolCall: { toolCallId: `tool-${permissionSeq}`, title: 'Run fixture command', kind: 'execute', status: 'pending',
             ...(rawInput ? { rawInput } : {}) },
           options: scenario.startsWith('permission-persistent')

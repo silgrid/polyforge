@@ -475,11 +475,6 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       void frames.fail(message.id, { code: -32602, message: 'Invalid params' }).catch(error => { if (!closing && !exited) fail(error); });
       return;
     }
-    const sid = str(params.sessionId);
-    if (sid && sessionId && sid !== sessionId) {
-      void frames.fail(message.id, { code: -32004, message: 'Session not found' }).catch(error => { if (!closing && !exited) fail(error); });
-      return;
-    }
     if (!turn || turn.cancelled || closing || exited) {
       void frames.respond(message.id, { outcome: { outcome: 'cancelled' } }).catch(error => { if (!closing && !exited) fail(error); });
       return;

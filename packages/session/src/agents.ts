@@ -60,7 +60,7 @@ export const agentFields = {
   },
   picks(value: unknown) {
     const { harness, model, effort, access } = record(value) ?? {};
-    const requested = isCandidateHarness(harness) && harness !== 'antigravity' ? readPicks({ model, effort }, harness)
+    const requested = isCandidateHarness(harness) ? readPicks({ model, effort }, harness)
       : harness === undefined && model === undefined && effort === undefined ? {} : undefined;
     if (!requested || (access !== undefined && !presetIds.some(id => id === access))) throw failure(400, '智能体的设置无效。');
     return { picks: { ...(harness ? { harness } : {}), ...requested, ...(access ? { access } : {}) } as AgentPicks };

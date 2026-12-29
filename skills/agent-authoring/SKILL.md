@@ -75,7 +75,7 @@ pf agent start --agent 代码审查 --harness pi --text "<要做的事：改了�
 - 对方看不到前面的聊天，任务要写全。
 - 派它的会话公开给队友时，对方只看只答的直接做，要改东西的会先问用户。提示词要让对方动手改的，
   告诉用户把这个智能体的「公开给队友」关掉。
-- 能派给 Claude Code、Pi、Codex，不能派给 Antigravity。
+- Claude Code、Pi、Codex、Antigravity 都能派。Antigravity 禁不了联网，不能联网的活别派给它。
 
 要它接着看，写信给同一个会话，不要再派一个；结论照样自动交回：
 
@@ -132,7 +132,8 @@ pf remember --project <项目> --type experience.debug @<写好的文件>
 写进 `agent.json`。能跟随主机就不写，少写一项就少一处以后要改的。
 
 - `name`：先用不带参数的 `pf agent start` 看现有的名字，别重名：重了，按名字派它时会被拒绝。
-- `harness`：`claude`、`pi` 或 `codex`，没有 Antigravity。用户点名，或它的用处就是换一双眼睛看时才写。
+- `harness`：`claude`、`pi`、`codex` 或 `antigravity`。用户点名，或它的用处就是换一双眼睛看时才写。
+  `antigravity` 没有 `effort`（强弱在模型名里），写了会被拒绝；它禁不了联网，要求不联网的智能体不能选它。
 - `model`、`effort`：不写。用户要指定，请他在「智能体内容」里选，选单里是这台主机真有的。
 - `access`：只看不改的写 `look`（不能改文件，能跑命令；命令也能改文件，这个拦不住）。会改代码的不写。
   另外几档是 `guard`（只能改工作空间里的，推送和删除先问）、`ask`（每件事先问）、`allow-all`。

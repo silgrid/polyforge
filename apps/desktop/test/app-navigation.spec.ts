@@ -1579,7 +1579,7 @@ test('智能体 lists its pinned sessions first, is searched by the agent, and s
   await expect(rail(page).getByRole('region', { name: '智能体', exact: true }).locator('.shell-session-meta')).toHaveText('代码审查 · work');
 });
 
-test('an unused session of an agent changes its Harness within its agent, never to Antigravity', async ({ page, request }) => {
+test('an unused session of an agent changes its Harness within its agent', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready', codex: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   const requests = newSessions(page);
@@ -1588,25 +1588,29 @@ test('an unused session of an agent changes its Harness within its agent, never 
   await pick(page, '代码审查');
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText([/^pi/, /^Claude Code/, /^Codex/]);
+  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText([/^pi/, /^Claude Code/, /^antigravity/, /^Codex/]);
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'antigravity', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
+  await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Codex', exact: true }).click();
-  await say(page, 'fixture-3', '审查设置页');
+  await say(page, 'fixture-4', '审查设置页');
   await expect(agentRow(page, '审查设置页').locator('.shell-session-meta')).toHaveText('代码审查 · work');
-  expect(requests.slice(-2)).toEqual([{ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' },
-    { type: 'ensure_session', harness: 'codex', cwd: '/fixture/work', replaces: 'fixture-2' }]);
+  expect(requests.slice(-3)).toEqual([{ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' },
+    { type: 'ensure_session', harness: 'antigravity', cwd: '/fixture/work', replaces: 'fixture-2' },
+    { type: 'ensure_session', harness: 'codex', cwd: '/fixture/work', replaces: 'fixture-3' }]);
 });
 
-test('with only Antigravity installed a session of an agent does not open, and a toast says why', async ({ page, request }) => {
+test('with only Antigravity installed a session of an agent opens on it', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { harnesses: { antigravity: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   await signIn(page);
   await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
   await pick(page, '代码审查');
-  await expect(page.locator('.desktop-toast')).toHaveText('新建会话失败：没有可用的 Harness，请先在设置中安装');
-  await expect(selected(page)).toHaveAttribute('data-session', '');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(selected(page).getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('antigravity');
 });
 
 test('in the folded rail the menu opens from the flyout, keeps it open, and closes it with a choice', async ({ page }) => {

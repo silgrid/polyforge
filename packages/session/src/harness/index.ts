@@ -15,6 +15,6 @@ export { taskProhibitedActions } from './prohibited.ts';
 
 export {
   antigravityId, agyCommand, antigravityFacts, antigravityDefaultMode, antigravityModes,
-  AntigravitySystemPromptAppend, createAntigravityAdapter, createAntigravityRegistration,
+  createAntigravityAdapter, createAntigravityRegistration,
   type AntigravityRegistration,
 } from './antigravity.ts';

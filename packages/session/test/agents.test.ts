@@ -85,14 +85,14 @@ test('an agent past its limits, or with settings that do not go together, is ref
     [{ name: '' }, name], [{ name: ' ' }, name], [{ name: '字'.repeat(61) }, name], [{ name: '一行\n两行' }, name], [{ name: undefined }, name],
     [{ note: '字'.repeat(121) }, note], [{ note: '一行\n两行' }, note],
     [{ prompt: '' }, prompt], [{ prompt: ' \n' }, prompt], [{ prompt: '字'.repeat(20_001) }, prompt],
-    [{ harness: 'antigravity' }, picks], [{ model: { id: 'opus' } }, picks], [{ effort: 'high' }, picks],
+    [{ harness: 'antigravity', effort: 'high' }, picks], [{ model: { id: 'opus' } }, picks], [{ effort: 'high' }, picks],
     [{ harness: 'pi', model: { id: 'opus' } }, picks], [{ harness: 'claude', effort: 'minimal' }, picks], [{ harness: 'codex', model: { provider: 'openai', id: 'gpt' } }, picks], [{ access: 'custom' }, '没有这个权限档：custom。'],
     [{ public: 'yes' }, '公开状态无效。'],
   ] as const) {
     const { prompt, ...settings } = { ...own, ...change };
     assert.throws(() => place({ prompt, agent: JSON.stringify(settings) }), { httpStatus: 400, detail }, JSON.stringify(change).slice(0, 80));
   }
-  for (const wrong of [{ harness: 'antigravity' }, { effort: 'high' }, { harness: 'pi', model: { id: 'opus' } }, { access: 'custom' }]) {
+  for (const wrong of [{ harness: 'antigravity', effort: 'high' }, { effort: 'high' }, { harness: 'pi', model: { id: 'opus' } }, { access: 'custom' }]) {
     assert.throws(() => agents.change({ action: 'change', id: 'review', change: { picks: wrong } }), { httpStatus: 400, detail: '智能体的设置无效。' });
   }
   for (const input of [{}, { action: 'save' }, { action: 'create', agent: own }, { action: 'change', id: 'review' }, { action: 'change', id: 'review', change: {} },

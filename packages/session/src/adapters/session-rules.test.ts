@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText, taskWords } from '@polyforge/contract';
-import { AGENT_DRAFT_RULES, CODEX_SESSION_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { AGENT_DRAFT_RULES, ASK_IN_REPLY_RULES, SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -34,13 +34,13 @@ test('the session rules say to ask the user with the question tool', { timeout: 
   assert.match(rule, /go on with the answer in this session; do not write a hand-off and stop/);
 });
 
-test('Codex, which has no question tool, is told to write the question in its reply; every other rule is the same', { timeout: 5_000 }, () => {
-  const [codex, others] = [CODEX_SESSION_RULES, SESSION_RULES].map(rules => rules.split(/\n(?=\d\. )/));
-  assert.deepEqual(codex!.toSpliced(5, 1), others!.toSpliced(5, 1));
-  const rule = codex![5]!.replace(/\s+/g, ' ');
+test('a harness whose questions do not reach the page is told to write the question in its reply; every other rule is the same', { timeout: 5_000 }, () => {
+  const [inReply, others] = [ASK_IN_REPLY_RULES, SESSION_RULES].map(rules => rules.split(/\n(?=\d\. )/));
+  assert.deepEqual(inReply!.toSpliced(5, 1), others!.toSpliced(5, 1));
+  const rule = inReply![5]!.replace(/\s+/g, ' ');
   assert.match(rule, /^5\. .*write the question in your reply, its options one to a line, end the turn, and go on in this session once the user has answered; do not write a hand-off and stop/);
   assert.doesNotMatch(rule, /tool/);
-  assert.equal(sessionRules('workflow', '只看不改', CODEX_SESSION_RULES), sessionRules('workflow', '只看不改').replace(SESSION_RULES, CODEX_SESSION_RULES));
+  assert.equal(sessionRules('workflow', '只看不改', ASK_IN_REPLY_RULES), sessionRules('workflow', '只看不改').replace(SESSION_RULES, ASK_IN_REPLY_RULES));
 });
 
 test('the session rules end with the shell rule', { timeout: 5_000 }, () => {

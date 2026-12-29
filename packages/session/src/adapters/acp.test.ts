@@ -424,6 +424,16 @@ test('permission requests answer with protocol outcomes and cancellation clears 
   assert.equal(await live.exit, undefined);
 });
 
+test('a sub-agent that asks under an id of its own is answered', opts, async t => {
+  const h = await environment(t);
+  const live = await h.launch({ policy: { permission: antigravityPolicy.permission } });
+  await live.runtime.prompt('permission-child');
+  await waitIdle(live.runtime);
+  assert.ok(live.events.some(event => event.type === 'message_end' && event.message?.content?.[0]?.text === 'permission allow_once'));
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
 test('an approval carries the whole command and always; other options stay a list to choose from', opts, async t => {
   const h = await environment(t);
   const live = await h.launch({ policy: { command: antigravityPolicy.command } });

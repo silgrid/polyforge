@@ -190,7 +190,8 @@ model catalog creates a session; once read, the host clears it with
 
 The Antigravity policy and registration (`packages/session/src/access/antigravity.ts`,
 `packages/session/src/harness/antigravity.ts`) register `agy acp`, the
-`_meta.antigravity.systemPrompt.append` step-instructions metadata, default mode `default`, the
+appended system prompt `_meta.antigravity.systemPrompt.append` (one fixed line for a step; for a
+session the session rules and its agent's prompt), default mode `default`, the
 public `antigravity:<model>` candidate (no separate effort; strength IDs stay in
 the model id), the `availableModels` catalog projection and the permission
 evaluator. Each `session/request_permission` is judged from the actual tool
