@@ -615,3 +615,14 @@ test('a task refuses a candidate whose harness facts deny task use', opts, async
   await assert.rejects(m.spawn({ project: 'p', prompt: 'hi' }), /does not support task/);
   assert.equal(terms.length, 0);
 });
+
+test('a task hands on the effort of a candidate whose harness has efforts, and leaves the words of one that has none to its model', opts, async (t) => {
+  const on = { interactive: true, step: true, butler: true, task: true };
+  const facts = { ...harnessFacts, codex: { ...harnessFacts.codex, uses: on }, antigravity: { ...harnessFacts.antigravity, uses: on } };
+  for (const [cand, model, effort] of [['codex:gpt-6.1-sol:high', 'gpt-6.1-sol', 'high'], ['antigravity:gemini-4:high', 'gemini-4:high', '']] as const) {
+    const seen: unknown[] = [];
+    const { m } = await newTestManager(t, fakeRunner((_signal, spec) => { seen.push(spec.candidate); return { report: 'ok', tokens: 2 }; }), [cand], { facts });
+    await waitState(m, (await m.spawn({ project: 'p', prompt: 'x' })).id, StateCompleted);
+    assert.deepEqual(seen, [{ harness: cand.split(':')[0], model, effort }]);
+  }
+});

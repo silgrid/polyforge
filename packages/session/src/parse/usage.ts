@@ -4,11 +4,13 @@ import { goFits, goShapeFits, type GoKind, type GoShape } from './gojson.ts';
 import { decodeAcp } from '../frame/acp.ts';
 import { acpContentText, acpResultUsage, acpUpdateOf } from './acp.ts';
 import { AgyTaskParser } from './agy-task.ts';
+import { CodexTaskParser } from './codex.ts';
 
 const harnessPi = 'pi';
 const harnessClaude = 'claude';
 const harnessAcp = 'acp';
 const harnessAntigravity = 'antigravity';
+const harnessCodex = 'codex';
 
 type Obj = Record<string, unknown>;
 const num = (value: unknown): number => typeof value === 'number' ? value : 0;
@@ -48,24 +50,24 @@ export class StreamParser {
   readonly #piTurns: string[] = [];
   #piDeltas = '';
   #acpText = '';
-  #agy: AgyTaskParser | undefined;
+  #own: AgyTaskParser | CodexTaskParser | undefined;
 
   constructor(harness: string) {
-    if (harness !== harnessPi && harness !== harnessClaude && harness !== harnessAcp && harness !== harnessAntigravity) throw new Error(`Unsupported usage protocol: ${harness}`);
-    if (harness === harnessAntigravity) this.#agy = new AgyTaskParser();
+    if (harness === harnessAntigravity) this.#own = new AgyTaskParser();
+    else if (harness === harnessCodex) this.#own = new CodexTaskParser();
+    else if (harness !== harnessPi && harness !== harnessClaude && harness !== harnessAcp) throw new Error(`Unsupported usage protocol: ${harness}`);
     this.#harness = harness;
   }
 
   tokens(): number {
-    if (this.#harness === harnessPi) return this.#total + this.#turnMax;
-    if (this.#harness === harnessClaude || this.#harness === harnessAcp) return this.#total;
-    if (this.#harness === harnessAntigravity) return this.#agy!.tokens();
-    return 0;
+    if (this.#own) return this.#own.tokens();
+    return this.#harness === harnessPi ? this.#total + this.#turnMax : this.#total;
   }
 
-  error(): string { return this.#agy?.error() ?? ''; }
+  error(): string { return this.#own?.error() ?? ''; }
 
   text(): string {
+    if (this.#own) return this.#own.text();
     switch (this.#harness) {
       case harnessPi:
         if (this.#piTurns.length > 0) return trimSpace(this.#piTurns.join('\n\n'));
@@ -75,15 +77,13 @@ export class StreamParser {
         return trimSpace(this.#claudeAssistant.join('\n\n'));
       case harnessAcp:
         return trimSpace(this.#acpText);
-      case harnessAntigravity:
-        return this.#agy!.text();
       default:
         return '';
     }
   }
 
   feed(line: string): void {
-    if (this.#agy) { this.#agy.feed(line); return; }
+    if (this.#own) { this.#own.feed(line); return; }
     const text = trimSpace(line);
     if (text === '' || text[0] !== '{') return;
     let rec: unknown;

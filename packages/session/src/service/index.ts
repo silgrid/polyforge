@@ -44,7 +44,7 @@ export function sessions(options: SessionOptions) {
     signal.throwIfAborted();
     const { result, err, rows } = await runTask(signal, {
       candidate, prompt: text, maxTokens, taskID: env.PF_TASK_ID ?? '', limits: {},
-    }, onAccountInUse(harness, options.state, { bin: launch.binary, args: taskArgs(candidate), cwd, env }));
+    }, await onAccountInUse(harness, options.state, { bin: launch.binary, args: taskArgs(candidate), cwd, env }));
     signal.throwIfAborted();
     if (err) return refusal(err);
     return { text: result.report, tokens: result.tokens, tokenCapped: result.tokenCapped, rows: rows ?? [] };
