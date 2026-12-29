@@ -1,7 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isCandidateHarness, object as record, readPicks, type Agent, type AgentPicks, type AgentsReply } from '@polyforge/contract';
+import { isCandidateHarness, object as record, readPicks, type Agent, type AgentPicks } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
@@ -68,6 +67,12 @@ export const agentFields = {
   },
 };
 
+export function editOf<Fields extends Record<string, (value: unknown) => object>>(fields: Fields, change: unknown) {
+  const [[key, value] = ['', undefined], ...more] = Object.entries(record(change) ?? {});
+  if (!Object.hasOwn(fields, key) || more.length) throw failure(400, '智能体请求无效。');
+  return fields[key]!(value) as ReturnType<Fields[keyof Fields]>;
+}
+
 export function createAgents(state: string) {
   const file = join(state, 'agents.json');
 
@@ -86,33 +91,28 @@ export function createAgents(state: string) {
     ...own.map(agent => ({ ...agent, builtin: false })),
   ].map(({ picks, ...agent }) => ({ ...agent, ...picks }));
 
-  function write(saved: Saved): AgentsReply {
+  function write(saved: Saved): void {
     try { writeFileAtomic(file, `${JSON.stringify(saved, null, 2)}\n`); }
     catch { throw failure(503, '无法保存智能体。'); }
-    return { agents: list(saved) };
   }
 
-  function put(id: string, agent: Record<string, unknown>): AgentsReply {
+  function put({ id, name, note, prompt, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
     const saved = load(), at = saved.own.findIndex(row => row.id === id);
-    saved.own[at < 0 ? saved.own.length : at] = { id, ...agentFields.name(agent.name), ...agentFields.note(agent.note),
-      ...agentFields.prompt(agent.prompt), ...agentFields.picks(agent), ...(agent.public === undefined ? {} : agentFields.public(agent.public)) };
-    return { ...write(saved), saved: id };
+    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, picks, public: shared };
+    write(saved);
   }
 
-  function change(input: Record<string, unknown>): AgentsReply {
-    const { action, id } = input;
-    if (action === 'create' && record(input.agent)) return put(randomUUID(), record(input.agent)!);
-    const [[key, value] = ['', undefined], ...more] = Object.entries(record(input.change) ?? {});
-    const edits = action === 'change' && Object.hasOwn(agentFields, key) && !more.length;
-    if (!edits && action !== 'delete') throw failure(400, '智能体请求无效。');
+  function change({ action, id, change: setting }: Record<string, unknown>): void {
+    if (action !== 'change' && action !== 'delete') throw failure(400, '智能体请求无效。');
+    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public }, setting) : undefined;
     const saved = load();
     const builtin = builtins.find(agent => agent.id === id);
     const at = saved.own.findIndex(agent => agent.id === id);
-    if (builtin && !(edits && (key === 'picks' || key === 'public'))) throw failure(400, '内置的智能体只能改四项设置和公开。');
+    if (builtin && !edited) throw failure(400, '内置的智能体不能删除。');
     if (!builtin && at < 0) throw failure(404, '这个智能体已经不在了。');
-    if (!edits) saved.own.splice(at, 1);
-    else Object.assign(builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, agentFields[key as keyof typeof agentFields](value));
-    return write(saved);
+    if (edited) Object.assign(builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, edited);
+    else saved.own.splice(at, 1);
+    write(saved);
   }
 
   return { read: () => list(load()), change, put };

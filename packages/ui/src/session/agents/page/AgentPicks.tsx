@@ -1,8 +1,8 @@
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
 import { effortLabel, harnessEfforts, harnessLabel } from '@polyforge/contract';
-import type { Agent, AgentPicks as Picks, ModelRef } from '@polyforge/contract';
-import { InlineSelect } from '@polyforge/ui/kit/components';
+import type { AgentPicks as Picks, ModelRef } from '@polyforge/contract';
+import { InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
 import type { SettingsChoice } from '@polyforge/ui/kit/components';
 import { claudeModelName, connectionName } from '../../../models/index.ts';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
@@ -14,7 +14,7 @@ const nameOf = (name: string, provider?: string, providerName?: string) =>
   provider ? `${name} · ${connectionName(provider, providerName)}` : name;
 
 export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }: {
-  agent: Agent; harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[];
+  agent: Picks; harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[];
   onChange: (picks: Picks) => Promise<unknown>;
 }) {
   const { harness, model, effort, access } = agent;
@@ -69,4 +69,8 @@ function Pick({ label, value = '', options, hint, disabled, onChange }: {
     <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled} onChange={onChange} />
     {hint && <small className="desktop-field-hint">{hint}</small>}
   </div>;
+}
+
+export function ShareSwitch(props: { checked: boolean; onChange: (shared: boolean) => Promise<void> }) {
+  return <InlineSwitch {...props} className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信，也看得到它在不在忙。给它写信的人还能看到处理那封信时的最新一句话，别的对话看不到。" />;
 }

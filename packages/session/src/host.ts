@@ -1032,8 +1032,7 @@ export class SessionHost {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
     const clock = message?.role === 'assistant' ? this.turn?.clock : undefined;
-    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined,
-      this.session.startedBy === undefined ? undefined : this.opener, clock?.worked);
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined, this.opener, clock?.worked);
     if (recorded) clock?.lap();
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {

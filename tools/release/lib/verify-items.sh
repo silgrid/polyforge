@@ -75,9 +75,9 @@ verify_item() {
         "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
     # Node runs the service's .ts files by type stripping: erasableSyntaxOnly rejects what that cannot run.
-    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/fixtures/harness-mcp.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
+    service-typecheck) inputs test/fixtures/teardown.ts test/fixtures/agents.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/agy-accounts.mts test/fixtures/harness-mcp.mts test/ts/hub.mts test/ts/path.mts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/station" npm run typecheck ;;
-    service-test) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
+    service-test) inputs test/fixtures/teardown.ts test/fixtures/agents.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
         test/fixtures/agy-accounts.mts test/fixtures/harness-mcp.mts test/fixtures/agy-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
         test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json docs/reference/workflow-contract.md tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;

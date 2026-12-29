@@ -17,6 +17,9 @@
     "from_machine_name": {
       "type": "string"
     },
+    "from_start": {
+      "type": "boolean"
+    },
     "id": {
       "type": "string"
     },

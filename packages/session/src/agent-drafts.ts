@@ -6,7 +6,7 @@ import { object as record, type Agent, type AgentDraft, type AgentPicks, type Ag
 import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
-import { agentFields, type createAgents } from './agents.ts';
+import { agentFields, editOf, type createAgents } from './agents.ts';
 import type { Harness, Session, SessionStore } from './store.ts';
 
 type Content = Omit<Agent, 'builtin'>;
@@ -24,7 +24,14 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
 
 const blank = (value: unknown): value is string => typeof value === 'string' && !value.trim();
 const fields = { ...agentFields,
-  name: (value: unknown) => blank(value) ? { name: '' } : agentFields.name(value),
+  name(value: unknown) {
+    if (!blank(value)) agentFields.name(value);
+    return { name: value as string };
+  },
+  note(value: unknown) {
+    agentFields.note(value);
+    return { note: value as string };
+  },
   prompt: (value: unknown) => blank(value) ? { prompt: value } : agentFields.prompt(value),
 };
 const unreadable = (problem: string) => failure(400, `设置读不出来：${problem}。`);
@@ -110,9 +117,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   function edit(id: string, change: unknown): void {
-    const [[key, value] = ['', undefined], ...more] = Object.entries(record(change) ?? {});
-    if (!Object.hasOwn(fields, key) || more.length) throw failure(400, '智能体请求无效。');
-    const edited = fields[key as keyof typeof fields](value);
+    const edited = editOf(fields, change);
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
     const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);
@@ -127,15 +132,16 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   function complete(id: string): Content {
     const { problem, fresh: _fresh, untouched: _untouched, ...content } = draftOf(id);
     if (problem) throw unreadable(problem);
-    return { ...content, ...agentFields.name(content.name), ...agentFields.prompt(content.prompt) };
+    return { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
   }
 
   async function save(principal: Principal, id: string): Promise<AgentsReply> {
     complete(id);
     for (let session; (session = sessionOf(id));) await archive(principal, session.id);
-    const draft = dir(id), { saved } = agents.put(id, complete(id));
+    const draft = dir(id);
+    agents.put(complete(id));
     rmSync(draft, { recursive: true });
-    return { ...read(), saved };
+    return { ...read(), saved: id };
   }
 
   async function drop(principal: Principal, id: string): Promise<void> {
@@ -158,9 +164,9 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     }
     const draft = ids().find(name => name === id);
     if (action === 'delete' && draft) await drop(principal, draft);
-    const { saved } = agents.change(input);
+    agents.change(input);
     if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
-    return { ...read(), ...(saved && { saved }) };
+    return read();
   }
 
   function place(input: Record<string, unknown>): { id: string; name: string } {

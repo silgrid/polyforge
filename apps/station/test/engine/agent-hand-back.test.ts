@@ -286,6 +286,50 @@ test('a host that dies in the middle says so once, however often it reconciles',
   assert.equal(results(parent).length, 1);
 });
 
+test('background work ended by an orderly stop of the host is no failure: the last answer goes back after the start', { timeout: 30_000 }, async t => {
+  const { session, start, latest, results, restart, eventually } = await agentWorld(t);
+  const parent = await session(), id = await start(parent, '--harness', 'codex', '--text', '跑测试');
+  latest(id).background('running');
+  latest(id).say('测试在后台跑。');
+  latest(id).settle();
+  await restart({ stop: true });
+  await eventually(() => assert.deepEqual(results(parent), ['测试在后台跑。']));
+});
+
+test('two tasks answered together say which of them was cut off', { timeout: 30_000 }, async t => {
+  const { session, start, ask, latest, results, restart, eventually } = await agentWorld(t);
+  const parent = await session(), id = await start(parent, '--harness', 'codex', '--text', '看改动');
+  latest(id).say('看到一半');
+  void ask(parent, id, '再看文档');
+  await delay(100);
+  await restart();
+  await eventually(() => assert.match(latest(id).prompts.at(-1)!, /再看文档/));
+  latest(id).say('文档没问题。');
+  latest(id).settle();
+  await eventually(() => assert.deepEqual(results(parent), ['第 1 件：主机中途退出，没做完。\n\n停下前写到：\n\n看到一半\n\n第 2 件：文档没问题。']));
+});
+
+test('a stop in a workspace of a project brings no letter either, and one right after the background work ended still stops', { timeout: 30_000 }, async t => {
+  const { services, session, start, ask, pf, latest, results } = await agentWorld(t);
+  services.hubs.set('default', { projectOf: () => 'p', directory: () => ({}), guard: { list: () => [], members: () => ({ agents: {}, woken: {} }), ledger: () => [], view: () => undefined },
+    claims: { sessionID: () => undefined } } as never);
+  const parent = await session(), id = await start(parent, '--harness', 'claude', '--text', '跑测试');
+  const stop = async () => JSON.parse((await pf(parent, ['agent', 'stop', id, '--json'])).stdout).stopped;
+  latest(id).say('写到一半');
+  assert.equal(await stop(), true);
+  await ask(parent, id, '再跑一次');
+  const child = latest(id);
+  child.background('running');
+  child.say('测试在后台跑。');
+  child.settle();
+  child.background('completed');
+  assert.deepEqual([await stop(), await stop()], [true, false]);
+  child.turn();
+  assert.equal(services.sessions.hosts.get(id)!.status().running, false, 'the harness is gone and opens no turn');
+  await delay(afterBackground);
+  assert.deepEqual(results(parent), []);
+});
+
 test('background work cut by a dead host is handed back once: the last answer', { timeout: 30_000 }, async t => {
   const { session, start, latest, results, restart, eventually } = await agentWorld(t);
   const parent = await session(), id = await start(parent, '--harness', 'codex', '--text', '跑测试');
@@ -332,6 +376,22 @@ test('after a planned update only the final answer goes back', { timeout: 30_000
     latest(parent).settle();
   }
   assert.equal(results(parent).length, 2);
+});
+
+test('a task finished after a planned update is not called cut off when another was waiting behind it', { timeout: 30_000 }, async t => {
+  const { services, session, start, ask, latest, results, restart, eventually } = await agentWorld(t);
+  const parent = await session(), id = await start(parent, '--harness', 'codex', '--text', '看改动');
+  latest(id).say('看到一半。');
+  void ask(parent, id, '再看文档');
+  await delay(100);
+  services.leaveGoOn();
+  await restart({ stop: true });
+  for (const [letter, text] of [[/再看文档/, '文档没问题。'], [/主机刚重启过/, '改动也看完了，没有问题。']] as const) {
+    await eventually(() => assert.match(latest(id).prompts.at(-1)!, letter));
+    latest(id).say(text);
+    latest(id).settle();
+  }
+  await eventually(() => assert.deepEqual(results(parent), ['看到一半。\n\n文档没问题。\n\n改动也看完了，没有问题。']));
 });
 
 test('an archived session gets no result, and once it is back the next start brings the answer', { timeout: 30_000 }, async t => {

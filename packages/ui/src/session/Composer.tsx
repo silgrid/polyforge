@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react';
+import { AwaitedLetters } from './AwaitedLetters.tsx';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { DialogCard } from './SessionDialog.tsx';
@@ -34,10 +35,10 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const started = useStartedWork(session.id, connection);
+  const onGone = () => (input.current ?? summaryToggle.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onOpenSession={onOpenSession}
     onStopSession={async ({ id }) => { await call(transport, 'stop', { key: connection.key, id }); onActivity?.(); }} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
-    reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
-    onGone={() => (input.current ?? summaryToggle.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true })} />;
+    reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} onGone={onGone} />;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
     <div className="session-meta">
@@ -80,6 +81,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} />
+        <AwaitedLetters session={session.id} sessions={connection.list.sessions} running={status.running} onGone={onGone} />
         {background}
         {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}

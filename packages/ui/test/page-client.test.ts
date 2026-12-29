@@ -56,7 +56,7 @@ test('agents are read and changed at one address', async () => {
   const calls: unknown[] = [];
   const client = new PageClient(async ({ method, path, body }) => {
     calls.push([method, path, body]);
-    return Response.json({ agents: [], saved: 'a1' });
+    return Response.json({ agents: [], drafts: [], saved: 'a1' });
   });
   await client.agents();
   assert.equal((await client.changeAgent({ action: 'delete', id: 'a1' })).saved, 'a1');

@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 import type { AgentChange, AgentsReply } from '@polyforge/contract';
 import { AGENT_DRAFT_RULES, createAgents, sessions, type Adapter } from '../index.ts';
 import { createAgentDrafts, authoring } from '../src/agent-drafts.ts';
+import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const owner = { kind: 'user' } as const;
 const dev = { name: '开发', note: '改代码', prompt: '你负责改代码。', harness: 'claude' } as const;
@@ -27,7 +28,7 @@ function world(t: TestContext, available: () => Promise<boolean> = async () => t
     write: (id: string, name: 'prompt.md' | 'agent.json', text: string) => writeFileSync(file(id, name), text),
     json: (id: string) => JSON.parse(readFileSync(file(id, 'agent.json'), 'utf8')),
     ensure: (draft: string) => service.ensure(owner, { type: 'ensure_session', draft }),
-    async made() { return (await service.agents.change(owner, { action: 'create', agent: dev })).saved!; },
+    made: () => saveAgent(input => service.agents.change(owner, input), dev),
   };
 }
 const draft = (reply: AgentsReply, id: string) => reply.drafts!.find(row => row.id === id)!;
@@ -72,7 +73,9 @@ test('an agent of one\'s own is edited in one draft and keeps its place; a built
   assert.notEqual(copy.saved, 'review');
   const { name, access, prompt, fresh } = draft(copy, copy.saved!);
   assert.deepEqual([name, access, prompt, fresh], ['代码审查（我的）', 'look', saved(copy, 'review')!.prompt, true]);
-  await assert.rejects(act({ action: 'change', id: 'review', change: { prompt: '改' } }), { detail: '内置的智能体只能改四项设置和公开。' });
+  for (const target of ['review', id]) for (const change of [{ name: '改' }, { note: '改' }, { prompt: '改' }]) {
+    await assert.rejects(act({ action: 'change', id: target, change } as never), { httpStatus: 400, detail: '智能体请求无效。' });
+  }
   await assert.rejects(act({ action: 'draft', id: 'gone' }), { httpStatus: 404 });
 });
 
@@ -250,4 +253,12 @@ test('files handed over become a new draft; what is wrong is refused and nothing
     [{ prompt, agent: '{"name": "代审", "access": "root"}' }, /没有这个权限档：root/], [{ prompt, agent: '代审' }, /不是有效的 JSON/],
   ] as const) assert.throws(() => service.agents.place(input), { httpStatus: 400, message });
   assert.equal(readdirSync(drafts).length, 2);
+});
+
+test('a draft keeps the name and the note as they are typed; what is saved has no space around it', async t => {
+  const { act } = world(t), id = (await act({ action: 'draft' })).saved!;
+  for (const change of [{ name: ' ' }, { note: ' ' }, { name: '代 审 ' }, { note: ' 审 PR ' }, { prompt: '你负责审查。\n' }]) {
+    assert.partialDeepStrictEqual(draft(await act({ action: 'draft-change', id, change }), id), change);
+  }
+  assert.partialDeepStrictEqual(saved(await act({ action: 'draft-save', id }), id), { name: '代 审', note: '审 PR', prompt: '你负责审查。\n' });
 });

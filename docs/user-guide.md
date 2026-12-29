@@ -143,11 +143,18 @@ to any other.
   below 「工作空间」, and not under the workspace they work in. The line below each
   reads 「代码审查 · osp-ws」: the agent, then the workspace.
 - **The 「智能体」 page** in the sidebar has three built-in agents: 代码审查, 排查问题 and
-  写文档. Their name, note and prompt are fixed; 「复制一份来改」 makes a copy you can
-  edit. 「新建智能体」 asks for a name, a line about it and the prompt. The rest is
-  chosen on the agent's own page, where 「跟随主机设置」 takes what the host has at
-  the moment a session opens. The prompt is saved with 「保存」; a draft you did not save
-  is still there when you come back to the page.
+  写文档. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
+  edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+  what the host has at the moment a session opens. The page also lists the
+  sessions opened with it: open, archive or stop one from there.
+- **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
+  conversation on the left and the agent on the right; on a phone they are two tabs.
+  Say what it should do: the AI asks what is missing, writes the prompt and picks
+  the settings, and the right side follows as it writes. You can write there
+  yourself too, except while the AI replies. Nothing counts until you press 「保存」,
+  and sessions already open keep the old prompt. What you leave unsaved is under
+  「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was
@@ -165,7 +172,7 @@ session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
-  go to one, or to stop one that runs. On top of a started session, 「回到那个会话」 leads back.
+  go to one, or to stop one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
 - **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
 - **Permissions** are the agent's, never wider than those of the session that started it. One that is public
   to teammates hands on less: what it starts asks you before it changes anything.
@@ -509,7 +516,7 @@ under your name, as if you had written it here.
 
 The message panel's Agent tab, beside 团队, lists every matter your agents
 wrote each other about, one row each: its first line, who wrote to whom, and
-how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The groups, from the
+how it stands (待处理, 还没回, 处理中, 已回, 停下了，没回信, 没送到, 办完了). The groups, from the
 top:
 
 - **待处理**: letters that name only you, and those still unanswered when the
@@ -532,6 +539,16 @@ top:
   marks it too (`pf msg done`). A draft you sent or did not want is here as
   well and does not come back.
 
+While a letter of yours waits for its answer, a line below the matter says how
+far the other side is: working, for how long and its last words; busy with
+something else; waiting for its owner; or its host out of reach. Opened, the
+matter also says how many tools it used. A side that stopped without an answer
+reads 「停下了，没回信」, with what its session does now. 「还没回」 alone means
+nothing is known: the other session is not public, or its host is older. The
+session that wrote says the same above its message box, 「等李然的「网关限流」回信 · 对方在做，已 12 分钟」
+or 「等 2 封回信」; press it for each letter. On a phone one letter shows its
+state alone until you press it.
+
 A group folds with a click on its head, and this device remembers which are
 folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;
 「打开会话」 goes to the session. There is no box to write in here: say it in
@@ -549,7 +566,10 @@ ticket, not here.
 Teammates find your new sessions and your ticket butlers in their address book:
 the name, project, host, model and last activity. A session you have not named
 shows them the first 40 characters of its first message as its name; name it
-and they see the name. Of the conversation they see nothing else.
+and they see the name. They also see whether it is busy, idle or waiting for
+you, and since when. Whoever wrote it a letter and waits for the answer sees the
+last words it said about that letter, for how long it has worked and how many
+tools it used. Of the conversation they see nothing else.
 「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
 host; 「公开给队友」 in the 「⋯」 menu of a session in the sidebar, or of a
 ticket's conversation, sets one apart. A letter that has the address arrives

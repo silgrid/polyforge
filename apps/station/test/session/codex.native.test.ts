@@ -290,6 +290,20 @@ test('Codex: a sub-agent that outlives the turn runs in the background, and its 
   assert.equal(s.events.filter(event => event.type === 'agent_settled').length, 2, 'Codex adds no turn of its own');
 });
 
+test('Codex: a stop ends the sub-agent that still runs, and no turn follows', T, async t => {
+  const h = await setup(t), s = await h.open();
+  const settled = () => s.events.filter(event => event.type === 'agent_settled').length;
+  await s.runtime.prompt('AGENT wait');
+  await s.until(event => event.type === 'background_task' && event.status === 'running');
+  await pause(700);
+  assert.equal(settled(), 0);
+  await s.runtime.abort();
+  await s.until(event => event.type === 'background_task' && event.status === 'stopped');
+  const asked = h.requests.length;
+  await pause(3000);
+  assert.deepEqual([settled(), h.requests.length], [1, asked]);
+});
+
 test('Codex: a step is told of no skill and none of the user\'s own rules; a task runs its turn and commands, and is refused a file change', T, async t => {
   const h = await setup(t);
   const s = await h.open();

@@ -22,8 +22,23 @@
 .agents-detail-head h1 { margin: 0; font-size: calc(20px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .agents-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-inline-start: auto; }
 .agents-back { margin-inline-start: -8px; }
-.agents-name { flex: 0 1 240px; }
-.agents-detail .agents-name .pf-inline-input { padding-block: 0; font-size: calc(18px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-bold); }
+
+.agents-content-editor { height: 100%; }
+.agents-editor { display: flex; flex-direction: column; gap: 12px; flex: 1; min-width: 0; min-height: 0; }
+.agents-editor .agents-editor-back { margin-inline-start: -11px; color: var(--blue); }
+.agents-editor article[inert] { opacity: .7; }
+.agents-editor h2 { margin: 6px 0; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
+.agents-draft { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
+.agents-draft > .agents-row-name { flex: 1 0 100%; }
+
+.agents-runs ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.agents-runs li { display: flex; align-items: center; gap: 6px; min-width: 0; border-radius: var(--r8); }
+.agents-runs li:hover { background: var(--hover); }
+.agents-runs .shell-session-item { flex: 1; }
+.agents-runs .shell-session-meta { white-space: normal; }
+.agents-runs > .desktop-form-error { margin-bottom: 6px; }
+.agents-runs > .desktop-button { margin-top: 6px; }
+
 .agents-detail .pf-inline-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agents-note { margin: 0; overflow-wrap: anywhere; }
 
@@ -39,7 +54,6 @@
 .agents-detail .agents-prompt { box-sizing: border-box; width: 100%; padding: 10px 12px; border: var(--hair) solid var(--line); border-radius: var(--r8);
   font-size: calc(13px * var(--pf-ui-scale, 1)); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agents-detail.pf-inline-scope textarea.agents-prompt { min-height: 7lh; max-height: 60dvh; line-height: 1.65; field-sizing: content; }
-.agents-prompt-foot { display: flex; align-items: center; justify-content: end; gap: 8px; margin-top: 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 @media (max-width: 900px) {
   .agents-content { padding: 8px 12px 20px; }

@@ -73,6 +73,18 @@ back. `src/hand-back.ts` does that: it replies to the last task delivered, under
 itself. Which turns work on a letter is decided there in one place (`worksOn`). When the starter
 stops the session, the reply is stored as read and wakes nobody.
 
+A letter that asks something is followed instead (`src/progress.ts`, `createProgress`): one the side that
+opened the matter wrote last, from a session or ticket butler, and no task. From the turn it opened on, by the
+same `worksOn`, the reading host keeps in memory the tools used, the command that runs and since when, and reads
+the last words said from the session's history; `letters-in-hand.json` in the state directory names the letters
+in hand for the next start. `standing(letter, reader)` is what the writer may know of it.
+`createHandBack` says when a session stopped, for both. A letter then left without an answer is
+told to its writer once, never one a ticket's butler read: here as the system notice `stopped:<letter>`, over
+AIHub as an answer whose id is `msg_stopped-<letter>`, which the writer's host stores as a
+notice. Another turn ends the letter before it at once, but for a further letter of the same writer, which takes
+its place. What goes over AIHub about a session that is not public concerns the letters of the
+user's own other hosts alone.
+
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete

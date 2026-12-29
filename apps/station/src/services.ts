@@ -2,7 +2,7 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, type FormalCell } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
-import { createDrafts, createHandBack, createPostOffice } from '@polyforge/messaging/host';
+import { createDrafts, createHandBack, createPostOffice, createProgress, type SessionNow } from '@polyforge/messaging/host';
 import { editsAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
 import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -63,6 +63,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
+        progress.row(id, data);
         handBack.row(id, data);
         if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;
@@ -97,13 +98,14 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         break;
       }
     } });
-  const handBack = createHandBack({ log, mailbox: () => mailbox, session(id) {
-    const { store, hosts } = service, { startedBy } = store.sessions.get(id) ?? {}, host = hosts.get(id), status = host?.status();
-    return startedBy === undefined ? undefined : { startedBy, away: store.sessions.get(startedBy)?.archived === true, running: status?.running === true,
+  function sessionNow(id: string): SessionNow | undefined {
+    const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
+    const host = hosts.get(id), status = host?.status();
+    return known && { away: starter?.archived === true, running: status?.running === true, awaiting: status?.awaitingInput === true,
       background: Boolean(status?.background), closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
       opener: host?.opener, answers: since => store.answersSince(id, since) };
-  } });
-  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
+  }
+  const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress });
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -129,14 +131,18 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const wi = message.workItem ?? message.ref?.wi;
       if (connection && wi) recheckTicket(message.hub!, connection, wi);
     } });
+  const projectsFor = (profile: string, session: Session): string[] => session.kind || session.dispatch || session.archived ||
+    service.store.blank(session) || workspaceState(session.cwd) !== 'active' ? [] : hubs.get(profile)?.projectsAt?.(session.cwd) ?? [];
+  const progress = createProgress({ state: options.state, mailbox: () => mailbox, office: () => office, session: sessionNow,
+    isPublic: id => service.publicSessions()(service.store.sessions.get(id)!),
+    registered: (profile, id) => projectsFor(profile, service.store.sessions.get(id)!).length > 0 });
   const office = createPostOffice({ state: options.state, mailbox, log,
     agents(profile) {
       const connection = hubs.get(profile);
       if (!connection?.projectsAt) return undefined;
       const isPublic = service.publicSessions();
       return [...service.store.sessions.values()].flatMap(session => {
-        if (session.kind || session.dispatch || session.archived || service.store.blank(session) || workspaceState(session.cwd) !== 'active') return [];
-        const projects = connection.projectsAt!(session.cwd);
+        const projects = projectsFor(profile, session);
         if (!projects.length) return [];
         const { name, auto } = calledBy(session), model = session.requested?.model;
         return [{ id: session.id, projects, ...(name && { name }), ...(auto && { auto_name: auto }), ...(isPublic(session) && { public: true }),
@@ -155,6 +161,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { butler } = connection.guard.members(wi);
       return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });
+  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   const drafts = createDrafts({ state: options.state, log,
     session(id) {
       const session = service.store.sessions.get(id);
@@ -248,7 +255,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const stopAgent = (id: string) => handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     answerQuestion(profile: string, id: string, text: string): Promise<unknown> { return answerQuestion(this, profile, id, text); },

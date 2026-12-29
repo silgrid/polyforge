@@ -2,7 +2,7 @@
 // A Codex that speaks from a script: a prompt that is a JSON list is played step by step, `die` kills it before the turn begins,
 // any other is answered 收到.
 // Steps: { note, params } and { ask, params } are sent with the turn's ids; { wait } holds until that method was called;
-// { end, error } ends the turn, and the steps after it are played once it is over.
+// a stop of a thread it does not keep, a sub-agent's, ends that one's turn; { end, error } ends the turn, and the steps after it are played once it is over.
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -138,7 +138,14 @@ const methods = {
     if (turn?.id !== expectedTurnId) throw new Refusal('no active turn to steer');
     return { turnId: expectedTurnId };
   },
-  'turn/interrupt': () => { if (!turn) throw new Refusal('no active turn to interrupt'); turn.stop(); return {}; },
+  'turn/interrupt': ({ threadId, turnId }) => {
+    if (!load()[threadId]) {
+      send({ method: 'turn/completed', params: { threadId, turn: { id: turnId, status: 'interrupted', error: null, items: [] } } });
+      return {};
+    }
+    if (!turn) throw new Refusal('no active turn to interrupt'); turn.stop();
+    return {};
+  },
   'thread/backgroundTerminals/list': () => ({ data: [{ itemId: 'sleeper', processId: '4711' }], nextCursor: null }),
   'thread/backgroundTerminals/terminate': () => ({ terminated: true }),
   'model/list': () => ({ data: models, nextCursor: null }),

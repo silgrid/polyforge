@@ -27,7 +27,7 @@ var layoutChecked = []any{
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
 	Message{}, MessageImage{}, SendMessage{}, SendMessageImage{}, MachineInbox{},
-	Conversation{}, MachineHeartbeat{}, MachineQuery{}, MachineQuestion{}, SlackTokens{}, SlackStatus{}, SlackCode{}, GroupSlack{},
+	Conversation{}, MachineHeartbeat{}, MachineLive{}, AgentState{}, LetterProgress{}, MachineQuery{}, MachineQuestion{}, SlackTokens{}, SlackStatus{}, SlackCode{}, GroupSlack{},
 	ThreadComment{}, ThreadCommentRequest{},
 	JiraIssue{}, JiraApp{}, JiraStatus{}, JiraLink{}, JiraProject{}, JiraProjects{}, JiraOption{}, JiraOptions{}, ProjectJira{},
 	AgentRow{}, AgentsReport{}, AgentsReported{}, AgentEntry{}, AgentsList{}, AgentLetter{}, AgentMail{},

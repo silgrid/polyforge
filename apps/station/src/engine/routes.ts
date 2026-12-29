@@ -15,7 +15,7 @@ import type { StationServices } from '../services.ts';
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
 type HostCall = Omit<Call, 'c'>;
-const localServices = ({ directory, mailbox, office }: StationServices): LocalServices => ({ directory, mailbox, office });
+const localServices = ({ directory, mailbox, office, progress }: StationServices): LocalServices => ({ directory, mailbox, office, progress });
 function hostRoute(op: Operation, handle: (call: HostCall) => Promise<unknown> | unknown) {
   return bindSocket<Context>(op, 'host', deps => async req => result(await handle({ services: deps.services,
     body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
@@ -95,7 +95,7 @@ export const executionRoutes = [
     const id = stationSessionID(services, req.headers);
     if (id === undefined) throw new PfError('AUTH-403', '只有会话里能停派出去的会话。');
     const child = services.sessions.startedNamed(id, String(body.session));
-    return { address: `agent:${child.id}@localhost`, session: child.id, name: child.title ?? child.firstMessage, ...await services.stopAgent(child.id) };
+    return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
   }),
   hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {

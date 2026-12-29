@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 124 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 124;
+/** The 126 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 126;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -70,6 +70,7 @@ export interface AgentConversation {
   last_id: string; // LastID string
   last_seq: number; // LastSeq int64
   last_at: string; // LastAt string
+  progress?: LetterProgress | null; // Progress *api.LetterProgress
 }
 export const AgentConversation: GoType<AgentConversation> = go.struct("api.AgentConversation", () => [
   go.field("id", go.string),
@@ -82,6 +83,7 @@ export const AgentConversation: GoType<AgentConversation> = go.struct("api.Agent
   go.field("last_id", go.string),
   go.field("last_seq", go.int),
   go.field("last_at", go.string),
+  go.field("progress", go.ptr(LetterProgress), 'omitempty'),
 ]);
 
 /** api.AgentConversationsList (conformance/schema/api/AgentConversationsList.schema.json) */
@@ -123,6 +125,8 @@ export interface AgentEntry {
   model?: string; // Model string
   last_active_at: string; // LastActiveAt string
   closed_at?: string; // ClosedAt string
+  state?: string; // State string
+  state_since?: string; // StateSince string
 }
 export const AgentEntry: GoType<AgentEntry> = go.struct("api.AgentEntry", () => [
   go.field("address", go.string),
@@ -138,6 +142,8 @@ export const AgentEntry: GoType<AgentEntry> = go.struct("api.AgentEntry", () => 
   go.field("model", go.string, 'omitempty'),
   go.field("last_active_at", go.string),
   go.field("closed_at", go.string, 'omitempty'),
+  go.field("state", go.string, 'omitempty'),
+  go.field("state_since", go.string, 'omitempty'),
 ]);
 
 /** api.AgentLetter (conformance/schema/api/AgentLetter.schema.json) */
@@ -170,6 +176,7 @@ export interface AgentMail {
   sender_name: string; // SenderName string
   from_machine_name?: string; // FromMachineName string
   reply_to?: string; // ReplyTo string
+  from_start?: boolean; // FromStart bool
   text: string; // Text string
   created_at: string; // CreatedAt string
   undelivered_at?: string; // UndeliveredAt string
@@ -185,6 +192,7 @@ export const AgentMail: GoType<AgentMail> = go.struct("api.AgentMail", () => [
   go.field("sender_name", go.string),
   go.field("from_machine_name", go.string, 'omitempty'),
   go.field("reply_to", go.string, 'omitempty'),
+  go.field("from_start", go.bool, 'omitempty'),
   go.field("text", go.string),
   go.field("created_at", go.string),
   go.field("undelivered_at", go.string, 'omitempty'),
@@ -230,6 +238,18 @@ export const AgentRow: GoType<AgentRow> = go.struct("api.AgentRow", () => [
   go.field("harness", go.string, 'omitempty'),
   go.field("model", go.string, 'omitempty'),
   go.field("last_active_at", go.string),
+]);
+
+/** api.AgentState (conformance/schema/api/AgentState.schema.json) */
+export interface AgentState {
+  id: string; // ID string
+  state: string; // State string
+  since: string; // Since string
+}
+export const AgentState: GoType<AgentState> = go.struct("api.AgentState", () => [
+  go.field("id", go.string),
+  go.field("state", go.string),
+  go.field("since", go.string),
 ]);
 
 /** api.AgentsList (conformance/schema/api/AgentsList.schema.json) */
@@ -509,6 +529,7 @@ export interface FleetLiveJob {
   model?: string; // MachineLiveJob.Model string
   effort?: string; // MachineLiveJob.Effort string
   step_started_at?: string; // MachineLiveJob.StepStartedAt string
+  state_since?: string; // MachineLiveJob.StateSince string
   throttled: boolean; // MachineLiveJob.Throttled bool
   context_pct?: number | null; // MachineLiveJob.ContextPct *float64
   public?: boolean; // MachineLiveJob.Public bool
@@ -525,6 +546,7 @@ export const FleetLiveJob: GoType<FleetLiveJob> = go.struct("api.FleetLiveJob", 
   go.field("model", go.string, 'omitempty'),
   go.field("effort", go.string, 'omitempty'),
   go.field("step_started_at", go.string, 'omitempty'),
+  go.field("state_since", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
   go.field("public", go.bool, 'omitempty'),
@@ -954,6 +976,24 @@ export const LeaseRenew: GoType<LeaseRenew> = go.struct("api.LeaseRenew", () => 
   go.field("nonce", go.string, 'omitempty'),
 ]);
 
+/** api.LetterProgress (conformance/schema/api/LetterProgress.schema.json) */
+export interface LetterProgress {
+  id: string; // ID string
+  state: string; // State string
+  since: string; // Since string
+  said?: string; // Said string
+  tools?: number; // Tools int
+  command?: string; // Command string
+}
+export const LetterProgress: GoType<LetterProgress> = go.struct("api.LetterProgress", () => [
+  go.field("id", go.string),
+  go.field("state", go.string),
+  go.field("since", go.string),
+  go.field("said", go.string, 'omitempty'),
+  go.field("tools", go.int, 'omitempty'),
+  go.field("command", go.string, 'omitempty'),
+]);
+
 /** api.MachineHeartbeat (conformance/schema/api/MachineHeartbeat.schema.json) */
 export interface MachineHeartbeat {
   machine_id: string; // MachineID string
@@ -1027,6 +1067,8 @@ export interface MachineLive {
   drain: string; // Drain string
   jobs: MachineLiveJob[] | null; // Jobs []api.MachineLiveJob
   capabilities?: string[] | null; // Capabilities []string
+  agents?: AgentState[] | null; // Agents []api.AgentState
+  letters?: LetterProgress[] | null; // Letters []api.LetterProgress
 }
 export const MachineLive: GoType<MachineLive> = go.struct("api.MachineLive", () => [
   go.field("as_of", go.string),
@@ -1034,6 +1076,8 @@ export const MachineLive: GoType<MachineLive> = go.struct("api.MachineLive", () 
   go.field("drain", go.string),
   go.field("jobs", go.slice(MachineLiveJob)),
   go.field("capabilities", go.slice(go.string), 'omitempty'),
+  go.field("agents", go.slice(AgentState), 'omitempty'),
+  go.field("letters", go.slice(LetterProgress), 'omitempty'),
 ]);
 
 /** api.MachineLiveJob (conformance/schema/api/MachineLiveJob.schema.json) */
@@ -1047,6 +1091,7 @@ export interface MachineLiveJob {
   model?: string; // Model string
   effort?: string; // Effort string
   step_started_at?: string; // StepStartedAt string
+  state_since?: string; // StateSince string
   throttled: boolean; // Throttled bool
   context_pct?: number | null; // ContextPct *float64
   public?: boolean; // Public bool
@@ -1061,6 +1106,7 @@ export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLive
   go.field("model", go.string, 'omitempty'),
   go.field("effort", go.string, 'omitempty'),
   go.field("step_started_at", go.string, 'omitempty'),
+  go.field("state_since", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
   go.field("public", go.bool, 'omitempty'),

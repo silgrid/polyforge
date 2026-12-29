@@ -1,0 +1,76 @@
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { box, changes, content, detail, drafted, editor, list, main, message, prepare, refuseWrites, row, runsWorld, world } from './agents-fixture.ts';
+import { openPhoneApp } from './phone-fixture.ts';
+
+const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
+const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .agents-page, .agents-content, .split-editor, .split-editor > *')]
+  .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
+
+async function open(page: Page, more: object) {
+  await prepare(page);
+  await openPhoneApp(page, { ...world, ...more });
+  await page.reload();
+  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+}
+
+test('on a phone the conversation and the content are two tabs, and going back leads to the list @phone-390-only', async ({ page }) => {
+  await open(page, drafted);
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await expect(message(page)).toBeInViewport({ ratio: 1 });
+  await expect(editor(page).getByText('写好了，全文就在这一页的智能体内容里。')).toBeVisible();
+  await expect(content(page)).toHaveCount(0);
+  await fits(page);
+  await side(page, '智能体内容').click();
+  await expect(message(page)).toHaveCount(0);
+  for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await fits(page);
+  await content(page).getByRole('switch', { name: /^公开给队友/ }).scrollIntoViewIfNeeded();
+  await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).toBeInViewport();
+
+  const sent = changes(page);
+  await box(page, '提示词').fill('审完回信，先说结论。');
+  await side(page, '和 AI 聊').click();
+  await expect(message(page)).toBeVisible();
+  expect(sent).toEqual([{ action: 'draft-change', id: 'reviewer', change: { prompt: '审完回信，先说结论。' } }]);
+
+  await page.evaluate(() => {
+    const { polyforgeAndroid } = window as unknown as { polyforgeAndroid: { onmessage(event: { data: string }): void } };
+    polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'back', id: 'back-1' }) });
+  });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, '代码审查')).toBeVisible();
+});
+
+test('text that cannot be written keeps the phone on its tab @phone-390-only', async ({ page }) => {
+  await open(page, drafted);
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await side(page, '智能体内容').click();
+  const allow = await refuseWrites(page);
+  await box(page, '名字').fill('审 PR');
+  await side(page, '和 AI 聊').click();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(side(page, '智能体内容')).toHaveAttribute('aria-selected', 'true');
+  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await allow();
+  await side(page, '和 AI 聊').click();
+  await expect(message(page)).toBeVisible();
+});
+
+test('on a phone an agent lists its sessions, which stop, open and archive from there @phone-390-only', async ({ page }) => {
+  await open(page, runsWorld());
+  await row(page, '代码审查').click();
+  const runs = detail(page).getByRole('region', { name: '用它开的会话' }), lines = runs.getByRole('listitem');
+  await expect(lines).toHaveCount(5);
+  await runs.scrollIntoViewIfNeeded();
+  await expect(lines.nth(1)).toContainText('由「修登录超时」派出');
+  expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  for (const name of ['看登录超时的改动', '看重试的改动']) await lines.getByRole('button', { name: `停止会话 ${name}` }).click();
+  await expect(lines.getByRole('button', { name: /^停止/ })).toHaveCount(0);
+  await lines.getByLabel('看价格表的改动 会话菜单').first().click();
+  await page.getByRole('menuitem', { name: '归档' }).click();
+  await expect(lines.filter({ hasText: '看价格表的改动' })).toContainText('已归档');
+  await lines.getByRole('button', { name: '看重试的改动 Claude Code' }).click();
+  await expect(main(page)).toHaveCount(0);
+});

@@ -427,6 +427,21 @@ test('a sub-agent that ends inside a turn is told after it, unless Codex called 
   assert.equal((await h.sent('turn/steer')).length, 0);
 });
 
+test('a stop ends the sub-agents that still run, and the session then stays silent', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const child = (method: string, status: string) => note(method, { threadId: 'child', turn: { id: 'k', status } });
+  await s.runtime.prompt(JSON.stringify([started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' }),
+    child('turn/started', 'inProgress'), called, { wait: 'turn/interrupt' }]));
+  await s.until(event => event.type === 'background_task');
+  await s.runtime.abort();
+  await s.until(event => event.type === 'background_task' && event.status === 'stopped');
+  assert.deepEqual((await h.sent('turn/interrupt')).map(({ threadId, turnId }) => threadId === 'child' ? turnId : 'root').sort(), ['k', 'root']);
+  assert.equal(s.runtime.permissionsBusy!(), false);
+  assert.deepEqual(texts(await s.say('下一句')).at(-1), ['assistant', '收到：下一句']);
+  assert.equal((await h.sent('turn/start')).length, 2);
+});
+
 test('the sub-agent of an older model has the same card', T, async t => {
   const h = await setup(t);
   const s = await h.launch();

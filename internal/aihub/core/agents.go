@@ -122,6 +122,11 @@ type AgentFilter struct {
 	PublicButlers []string
 }
 
+const butlerOnSQL = `w.session_machine || ' ' || w.id`
+
+// ButlerOn is butlerOnSQL's value: whether a butler is public is its own host's word alone.
+func ButlerOn(machine, wi string) string { return machine + " " + wi }
+
 func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList, error) {
 	limit := pageSize(f.Limit)
 	at, address, ok := strings.Cut(f.After, ",")
@@ -136,7 +141,7 @@ func (m *MessageManager) ListAgents(userID string, f AgentFilter) (*api.AgentsLi
 			SELECT 'agent:' || id AS address, '' AS work_item, public, project_ids, machine_id, harness, model, last_active_at, COALESCE(closed_at,'') AS closed_at
 				FROM agents
 			UNION ALL
-			SELECT 'butler:' || w.id, p.name || '#' || w.seq, w.id IN (SELECT value FROM json_each(?12)), json_array(w.project_id), w.session_machine, '', '', w.updated_at, ''
+			SELECT 'butler:' || w.id, p.name || '#' || w.seq, `+butlerOnSQL+` IN (SELECT value FROM json_each(?12)), json_array(w.project_id), w.session_machine, '', '', w.updated_at, ''
 				FROM work_items w JOIN projects p ON p.id=w.project_id WHERE w.status IN ('running','wrapping') AND w.bundle_name IS NOT 'session'
 		), seen AS (
 			SELECT dir.*, `+agentNameSQL("dir.address")+` AS name, CASE WHEN dir.machine_id GLOB 'm-*' THEN substr(dir.machine_id,3) ELSE dir.machine_id END AS machine_name,

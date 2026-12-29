@@ -47,6 +47,8 @@ export type Message = Content & {
   task?: LetterTask;
   aihub?: string;
   conversation?: string;
+  /** A letter over AIHub: written by the side that opened the matter. */
+  fromStart?: boolean;
 };
 export type Query = { since?: string; unread?: boolean };
 
@@ -78,6 +80,8 @@ export type LocalSendInput = Content & {
   inputId?: string;
   by?: string;
   at?: string;
+  /** Stored as delivered and read: it wakes nobody. */
+  read?: true;
 };
 export type LocalSendResult = { id: string; state: MessageState; from: LocalAddress; to: LocalAddress };
 export type LocalMessageStatus = {

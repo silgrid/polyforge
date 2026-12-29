@@ -16,6 +16,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
 import { agentEvent, sse, TurnRefused, WriteRefused } from '@polyforge/contract';
+import type { AgentChange } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import {
   AGENT_DRAFT_RULES,
@@ -30,6 +31,7 @@ import { settingsStation } from './settings/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
 import { configFile } from '@polyforge/settings';
 import { forgetFolder, registeredFolders } from './fixtures/workspaces.ts';
+import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -3096,8 +3098,7 @@ test('an agent opens a session with its own settings and the host\'s for the res
     const { requested, access, public: shared } = JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
     return { id, harness, named, saved: { requested, access, public: shared } };
   };
-  const own = async (picks: object) => (await api.changeAgent({ action: 'create',
-    agent: { name: '发布说明', note: '', prompt: agentPrompt, ...picks } })).saved!;
+  const own = (picks: object) => saveAgent(input => api.changeAgent(input), { name: '发布说明', prompt: agentPrompt, ...picks });
 
   const docs = await open('docs');
   assert.deepEqual([docs.harness, docs.named], ['pi', { id: 'docs', name: '写文档' }]);
@@ -3155,8 +3156,9 @@ test('an agent runs on Codex: alone it is picked, an empty session switches to i
   const { access, agent } = await meta(alone.id);
   assert.deepEqual([access, agent.id], [presets.look, 'review']);
   assert.match(agent.prompt, /只看不改/);
-  const { saved } = await only.api.changeAgent({ action: 'create', agent: { name: '跑测试', note: '', prompt: agentPrompt, harness: 'codex', model: { id: 'gpt-6.1-sol' }, effort: 'high' } });
-  const own = await only.api.create({ agent: saved! }, workspace);
+  const saved = await saveAgent(input => only.api.changeAgent(input),
+    { name: '跑测试', prompt: agentPrompt, harness: 'codex', model: { id: 'gpt-6.1-sol' }, effort: 'high' });
+  const own = await only.api.create({ agent: saved }, workspace);
   assert.deepEqual([own.harness, (await meta(own.id)).requested], ['codex', { model: { id: 'gpt-6.1-sol' }, effort: 'high' }]);
   await only.close();
 
@@ -3209,16 +3211,13 @@ test('an agent\'s session keeps the name, prompt and permission it was opened wi
   const { config, state, workspace } = await setup(t);
   const first = await serve(t, config, fakeAdapter().adapter, fakeAdapter().adapter, fakeAdapter().adapter);
   await first.api.authenticate(authorization);
-  const { saved } = await first.api.changeAgent({ action: 'create',
-    agent: { name: '发布说明', note: '', prompt: agentPrompt, harness: 'pi', access: 'look', public: false } });
-  const agent = { id: saved!, name: '发布说明' };
+  const change = (input: AgentChange) => first.api.changeAgent(input);
+  const agent = { id: await saveAgent(change, { name: '发布说明', prompt: agentPrompt, harness: 'pi', access: 'look', public: false }), name: '发布说明' };
   const meta = async (id: string) => JSON.parse(await readFile(join(state, 'sessions', id, 'meta.json'), 'utf8'));
   await writeFile(join(state, 'session-defaults.json'), JSON.stringify({ claude: { requested: { model: { id: 'opus' }, effort: 'max' }, access: presets.ask } }));
   const { id } = await first.api.create({ agent: agent.id }, workspace);
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { name: '改过的名字' } });
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { prompt: '改过的提示词' } });
-  await first.api.changeAgent({ action: 'change', id: agent.id, change: { picks: {} } });
-  await first.api.changeAgent({ action: 'delete', id: agent.id });
+  await saveAgent(change, { name: '改过的名字', prompt: '改过的提示词' }, agent.id);
+  await change({ action: 'delete', id: agent.id });
 
   const moved = await first.api.create('claude', workspace, id);
   assert.deepEqual([moved.harness, moved.agent], ['claude', agent]);

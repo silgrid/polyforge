@@ -7,7 +7,7 @@ import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
 import { drainRefusal, isBuiltinServer, type HubEngine, type HostServices } from '@polyforge/hub/host';
-import type { PostOffice } from '@polyforge/messaging/host';
+import type { PostOffice, Progress } from '@polyforge/messaging/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
@@ -57,6 +57,7 @@ export interface StationWiring {
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
   answerQuestion(hub: string, id: string, text: string): Promise<unknown>;
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
+  progress?: Pick<Progress, 'agents' | 'letters'>;
   threshold(): number;
 }
 
@@ -394,6 +395,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
     },
     projectsAt: (cwd: string) => c.plan().projectsOf(c.plan().matchWorkspace(cwd)) ?? [],
+    agents: () => station.progress?.agents(hub) ?? [], letters: () => station.progress?.letters(hub) ?? [],
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
     startQueries() {
       const { office } = station;
@@ -423,6 +425,8 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
     laneExclusive: async (_project, name) => !!(await get()?.lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
     questions: () => get()?.questions() ?? null,
+    agents: () => get()?.agents() ?? [],
+    letters: () => get()?.letters() ?? [],
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
     startQueries: () => get()?.startQueries(),
     publish: (topic, kind, data) => station.bus.publish(topic, kind, data),

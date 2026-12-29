@@ -693,6 +693,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const at = agentDrafts.findIndex(row => row.id === input.id);
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
+      if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
       agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks) : { ...agentDrafts[at], ...input.change };
       return [agentsReply()];
     }
@@ -703,10 +704,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       agentDrafts.splice(at, 1);
       return [agentsReply()];
     }
-    if (problem) return [{ error: `设置读不出来：${problem}` }, 400];
+    if (problem) return [{ error: `设置读不出来：${problem}。` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    const made = { ...content, builtin: false }, place = agents.findIndex(row => row.id === made.id);
+    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id);
     if (place < 0) agents.push(made);
     else agents[place] = made;
     const session = draftSession(input.id);
@@ -1270,23 +1271,17 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (pathname === '/api/settings/agents') {
           if (method === 'GET') return json(response, agentsReply());
           if (input.action.startsWith('draft')) return json(response, ...changeDraft(input));
-          if (input.action === 'create') {
-            const made = { ...input.agent, id: `agent-${++agentSerial}`, builtin: false };
-            agents.push(made);
-            return json(response, agentsReply(made.id));
-          }
           const at = agents.findIndex(row => row.id === input.id);
           if (at < 0) return json(response, { error: '这个智能体已经不在了。' }, 404);
-          const { picks, ...change } = input.change ?? {};
-          if (agents[at].builtin && (input.action === 'delete' || ['name', 'note', 'prompt'].some(key => key in change))) {
-            return json(response, { error: '内置的智能体只能改四项设置和公开。' }, 400);
-          }
+          if (agents[at].builtin && input.action === 'delete') return json(response, { error: '内置的智能体不能删除。' }, 400);
           const draft = agentDrafts.findIndex(row => row.id === input.id);
           if (input.action === 'delete') {
             if (draft >= 0) changeDraft({ action: 'draft-drop', id: input.id });
             agents.splice(at, 1);
           } else {
-            const edit = row => picks ? agentPicks(row, picks) : { ...row, ...change };
+            const { picks, public: shared } = input.change;
+            if (!picks && shared === undefined) return json(response, { error: '智能体请求无效。' }, 400);
+            const edit = row => picks ? agentPicks(row, picks) : { ...row, public: shared };
             agents[at] = edit(agents[at]);
             if (draft >= 0 && !agentDrafts[draft].problem) agentDrafts[draft] = edit(agentDrafts[draft]);
           }

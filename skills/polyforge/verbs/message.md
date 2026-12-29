@@ -22,12 +22,16 @@ verb does it.
   start a group with X and Y / add Z to the group / leave the group /
   delete the group / post to the group / who is in this conversation /
   have Pi review this / get the review agent to look at it / let Codex run the tests /
-  hand this to another agent / ask that reviewer again / stop that reviewer
+  hand this to another agent / ask that reviewer again / stop that reviewer /
+  how far along are they / is their agent working on it / any progress on that letter / why no answer yet
 - 中文: 给 X 发消息 / 发私信 / 联系某人 / 收信 / 看看有没有消息 / 有哪些消息 /
   看那条消息 / 我能联系谁 / 联系人列表 /
   问问 X 的 AI / 这件事办完了 /
+  对方做到哪了 / 李然那边在做吗 / 那封信有动静没 / 怎么还没回 /
   建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁 /
   让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查
+
+Not here: how far a ticket of this host is (`pf watch`, `pf fleet`), or what a letter says (`pf msg inbox --agent`).
 
 ## Command
 
@@ -67,8 +71,9 @@ pf msg contacts
   prints the answer).
 - `pf agent list` joins this host's agents with those of other hosts that AIHub knows
   (yours, and the public ones of teammates), the last active first, and says whose each is
-  and on which host. A teammate's ticket butler that is not public shows only with `--wi`. AIHub knows no workspace or state, so `--workspace` and `--state` leave
-  its agents out; `--all` adds this host's archived sessions. A last line says when an AIHub
+  and on which host. A teammate's ticket butler that is not public shows only with `--wi`. An agent of another
+  host is `busy`, `awaiting` (its owner's confirmation), `idle` or `lost` (its host); `--state` narrows
+  this host's agents only and, like `--workspace`, leaves those out; `--all` adds this host's archived sessions. A last line says when an AIHub
   has more than its first page (50) or did not answer. When the workspace is bound to several
   AIHubs, a last column names the row's: the one to give `--profile`.
 - Narrow the list with `--name`, `--project`, `--wi`, `--role`, `--harness` and `--model`;
@@ -117,6 +122,14 @@ pf msg contacts
   send it again. You are told once when a letter is refused later or given up after seven
   days. `pf msg status <id>` reports the delivery to the letter's sender or recipient only,
   and is apart from whether it was read.
+- **How far the other side is** (「对方做到哪了」): `pf msg status <id>` tells the sender, below that line, while
+  the answer is out: whether the other session works on the letter, waits its turn or waits for its owner,
+  since when, how many tools it used and the last thing it said; else 「对方已经回了」 or 「停下了，没回信」.
+  No such line: nothing is known, as with a teammate's session that is not public. `--json` has it as
+  `progress` and `answer`. Run it when the user asks, not again and again: an answer or a stop comes by itself.
+- **「你写的信…对方没有回」** comes once as a system notice when the other session stopped without an answer, with
+  the reason and its last words. It may only have asked its own owner something: that is no failure, and a real
+  answer still arrives. Tell the user; do not write again to press for it unless they ask.
 - Answer with `pf msg reply <id>`: it goes back the way the letter came. It does not change
   the read state.
 - `pf msg inbox --agent` is your own mailbox on this host, one line per letter; `--json`

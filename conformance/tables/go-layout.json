@@ -137,6 +137,12 @@
           "name": "last_at",
           "go": "LastAt",
           "type": "string"
+        },
+        {
+          "name": "progress",
+          "go": "Progress",
+          "type": "*api.LetterProgress",
+          "omitempty": true
         }
       ]
     },
@@ -255,6 +261,18 @@
           "go": "ClosedAt",
           "type": "string",
           "omitempty": true
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "state_since",
+          "go": "StateSince",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },
@@ -350,6 +368,12 @@
           "name": "reply_to",
           "go": "ReplyTo",
           "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "from_start",
+          "go": "FromStart",
+          "type": "bool",
           "omitempty": true
         },
         {
@@ -461,6 +485,26 @@
         {
           "name": "last_active_at",
           "go": "LastActiveAt",
+          "type": "string"
+        }
+      ]
+    },
+    "api/AgentState.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentState",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "since",
+          "go": "Since",
           "type": "string"
         }
       ]
@@ -1010,6 +1054,12 @@
         {
           "name": "step_started_at",
           "go": "MachineLiveJob.StepStartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "state_since",
+          "go": "MachineLiveJob.StateSince",
           "type": "string",
           "omitempty": true
         },
@@ -1870,6 +1920,44 @@
         }
       ]
     },
+    "api/LetterProgress.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.LetterProgress",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "since",
+          "go": "Since",
+          "type": "string"
+        },
+        {
+          "name": "said",
+          "go": "Said",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "tools",
+          "go": "Tools",
+          "type": "int",
+          "omitempty": true
+        },
+        {
+          "name": "command",
+          "go": "Command",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
     "api/MachineHeartbeat.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.MachineHeartbeat",
       "fields": [
@@ -2049,6 +2137,18 @@
           "go": "Capabilities",
           "type": "[]string",
           "omitempty": true
+        },
+        {
+          "name": "agents",
+          "go": "Agents",
+          "type": "[]api.AgentState",
+          "omitempty": true
+        },
+        {
+          "name": "letters",
+          "go": "Letters",
+          "type": "[]api.LetterProgress",
+          "omitempty": true
         }
       ]
     },
@@ -2104,6 +2204,12 @@
         {
           "name": "step_started_at",
           "go": "StepStartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "state_since",
+          "go": "StateSince",
           "type": "string",
           "omitempty": true
         },

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { api } from '@polyforge/contract/host';
-import { canonicalAgentAddress, parseAddress, type ParsedAddress } from '@polyforge/contract';
+import { canonicalAgentAddress, parseAddress, stoppedLetterPrefix, type AgentProgress, type LetterStanding, type ParsedAddress } from '@polyforge/contract';
 import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, machineNotRegistered, type AihubClient } from '@polyforge/hub';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
-import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress } from './mailbox/index.ts';
+import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress, Message } from './mailbox/index.ts';
 import { notStarter } from './mailbox/rounds.ts';
 import { outbox, type Outgoing } from './mailbox/outbox.ts';
 
@@ -67,6 +67,9 @@ function passing(error: unknown): boolean {
   return status >= 500 || status === 429;
 }
 
+export const progressOf = ({ id: _id, ...progress }: api.LetterProgress) => progress as AgentProgress;
+export const stoppedOf = (letter: string) => `${stoppedLetterPrefix}${letter.slice('msg_'.length)}`;
+
 /** A letter is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so. */
 export function createPostOffice({ state, mailbox, log, agents, butler, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
   const lines = new Map<string, Line>();
@@ -91,6 +94,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   }
 
   function tellWriter(line: Line, from: string, box: LocalAddress | undefined, notice: { id: string; from: HubAddress; text: string }) {
+    if (notice.id.includes(`:${stoppedLetterPrefix}`)) return;
     const wi = from.startsWith('butler:') ? from.slice('butler:'.length) : undefined;
     const reader = wi ? butler(line.profile, wi) : box;
     if (reader && reader !== 'ended') mailbox.tell(reader, { ...notice, ...(wi && { workItem: wi }) });
@@ -246,6 +250,18 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       after = last;
     }
   }
+  async function roundsThere(wanted: Record<RoundFilter, number>, profile?: string): Promise<RoundsThere[]> {
+    const states = Object.keys(wanted) as RoundFilter[], asked = states.filter(state => wanted[state] > 0);
+    return Promise.all([...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile)).map(async line => {
+      const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
+      return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
+        ...await partOf(async () => {
+          const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
+            ({ state, ...await roundsOf(line, state, wanted[state]) }))), Math.min(pageAnswerMs, answerMs));
+          return { total: pages[0]!.total, rows: { ...none, ...Object.fromEntries(pages.map(({ state, rows }) => [state, rows])) } };
+        }) };
+    }));
+  }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
     const able = linesFor(writer, named);
     if (able.length === 1) return able[0]!;
@@ -255,6 +271,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (!open.length) throw new PfError('CORE-404', `没有找到收信人 ${to.canonical}。`);
     throw new PfError('CORE-409', `有几个 AIHub 可能有 ${to.canonical}，用 --profile 写明是哪一个：${open.map(row => row.line.profile).join('、')}。`);
   }
+  /** A letter may still be in hand while its AIHub is not connected. */
+  const boxAt = (profile: string) => lines.get(profile)?.box ?? outbox(state, profile);
   function lineOf(profile: string): Line {
     const line = lines.get(profile);
     if (!line) throw notConnected(profile);
@@ -298,9 +316,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     if (wi && mailbox.letter(mail.id)) return 'stored';
+    if (mail.id.startsWith(stoppedLetterPrefix)) {
+      mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });
+      return 'stored';
+    }
     mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, text: mail.text, at: mail.created_at,
       source: mail.from_agent.startsWith('butler:') ? 'butler' : 'agent', ...(wi && { workItem: wi }),
-      ...(mail.reply_to && { replyTo: mail.reply_to }), aihub: line.profile, conversation: mail.conversation_id,
+      ...(mail.reply_to && { replyTo: mail.reply_to }), aihub: line.profile, conversation: mail.conversation_id, fromStart: mail.from_start === true,
       sender: { own: mail.sender_id === line.user(), owner: mail.sender_name,
         ...(mail.from_agent_name && { name: mail.from_agent_name }), ...(mail.from_machine_name && { host: mail.from_machine_name }) } });
     return 'stored';
@@ -415,6 +437,21 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         throw error;
       }
     },
+    answered: (letter: Message, session: string, since: string) => boxAt(letter.aihub!).answered(letter, `agent:${session}`, since),
+    /** AIHub takes one id once, so a letter is called unanswered once. */
+    stopped(letter: Message, session: string, text: string): void {
+      boxAt(letter.aihub!).add({ id: stoppedOf(letter.id), at: new Date(now()).toISOString(), from: `agent:${session}`, box: `session:${session}`,
+        to: letter.from as HubAddress, text, replyTo: letter.id });
+      const line = lines.get(letter.aihub!);
+      if (line) void flush(line);
+    },
+    /** What AIHub says of a letter this host sent, asked by the last letter of its matter. */
+    async progressThere(sent: string, last = sent): Promise<LetterStanding> {
+      const [there] = await roundsThere({ pending: 0, open: pageRows, done: 0 }, trace(sent)!.profile);
+      if (!there || there.missing) return { answer: 'unreachable' };
+      const progress = there.rows.open.find(row => row.last_id === last)?.progress;
+      return { ...(progress && { progress: progressOf(progress) }) };
+    },
     status(actor: LocalActor, id: string): Omit<LocalMessageStatus, 'to'> & { to: string } | undefined {
       const { address } = mailbox.actor(actor);
       for (const { box } of lines.values()) {
@@ -437,18 +474,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return Promise.all(asked.map(async line => ({ profile: line.profile, user: line.user(), agents: [], more: false,
         ...await partOf(() => search(line, selector, { not_machine: line.machine })) })));
     },
-    async roundsThere(wanted: Record<RoundFilter, number>, profile?: string): Promise<RoundsThere[]> {
-      const states = Object.keys(wanted) as RoundFilter[], asked = states.filter(state => wanted[state] > 0);
-      return Promise.all([...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile)).map(async line => {
-        const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
-        return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
-          ...await partOf(async () => {
-            const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
-              ({ state, ...await roundsOf(line, state, wanted[state]) }))), Math.min(pageAnswerMs, answerMs));
-            return { total: pages[0]!.total, rows: { ...none, ...Object.fromEntries(pages.map(({ state, rows }) => [state, rows])) } };
-          }) };
-      }));
-    },
+    roundsThere,
     async roundThere(profile: string, conversation: string): Promise<{ machine: string; user: string; letters: api.Message[] }> {
       const line = lineOf(profile);
       return { machine: line.machine, user: line.user(), letters: await answered(line, lettersOf(line, conversation)) };

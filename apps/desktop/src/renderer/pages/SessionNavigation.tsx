@@ -6,13 +6,14 @@ import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
-import { SessionRow, startedSummary, startedWith } from '@polyforge/ui/session/pane';
+import { startedSummary, startedWith } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import brandMark from '../pwa/favicon.svg';
 import { HostUpdateDot } from '../NativeHostUpdateCard.tsx';
+import { ListedSession } from './ListedSession.tsx';
 import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceTags } from '../useDesktop.tsx';
 
@@ -25,21 +26,15 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
-    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    askArchive, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, placeLabel } = state;
+    showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull, placeLabel } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
-  function renderSessionRows(rows: Session[], readOnly = false, under = false): ReactNode {
+  function renderSessionRows(rows: Session[], under = false): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <SessionRow row={row} place={under ? startedWith(row) : row.agent && placeLabel(row)} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
-        onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
-          ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
-          : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
-            onPublish: shared => void publishSession(row, shared), onPin: pinned => void pinSession(row, pinned),
-            onDelete: () => erasure.ask(row) }} />
+      <ListedSession state={state} row={row} place={under ? startedWith(row) : row.agent && placeLabel(row)} />
       {!term && started.has(row.id) && renderStarted(row.id, started.get(row.id)!)}
     </Fragment>);
   }
@@ -50,7 +45,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
       <button type="button" className="shell-button shell-started-toggle" aria-expanded={open}
         onClick={() => setUnfolded(current => new Map(current).set(id, !open))}>
         <Icon name={open ? 'chevron' : 'arrow'} />{startedSummary(rows, activity)}</button>
-      {open && <div className="shell-directory-rows">{renderSessionRows(rows, false, true)}</div>}
+      {open && <div className="shell-directory-rows">{renderSessionRows(rows, true)}</div>}
     </div>;
   }
 
@@ -232,7 +227,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
                 </button>
               </div>
               {expanded && <div className="shell-directory-rows">{rows.map(row => <div className="shell-deleted-row" key={row.id}>
-                {renderSessionRows([row], true)}
+                {renderSessionRows([row])}
                 <button type="button" className="shell-button shell-icon-button" aria-label={`删除会话 ${row.title}`} title="删除会话"
                   disabled={!connection} onClick={() => erasure.ask(row)}><Icon name="close" /></button>
               </div>)}</div>}

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
-import { SESSION_RULES, createAgents, sessions } from '@polyforge/session/host';
+import { SESSION_RULES, sessions } from '@polyforge/session/host';
+import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { claude, pi } from './adapters.ts';
 
@@ -45,10 +46,9 @@ export async function agentPromptEverywhere(t: TestContext, harness: 'claude' | 
     assert.deepEqual(editing(request), [], message);
   };
 
-  const agents = createAgents(state);
-  const agent = agents.change({ action: 'create', agent: { name: '代码审查（我的）', note: '', prompt, harness, access: 'look' } }).saved;
+  const agent = await saveAgent(input => service.agents.change(user, input), { name: '代码审查（我的）', prompt, harness, access: 'look' });
   const { sessionId: id } = await service.ensure(user, { agent, cwd });
-  agents.change({ action: 'delete', id: agent });
+  await service.agents.change(user, { action: 'delete', id: agent });
   await carries(id, '第一问');
   await carries(id, '第二问');
 

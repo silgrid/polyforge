@@ -23,6 +23,16 @@
     "last_seq": {
       "type": "integer"
     },
+    "progress": {
+      "anyOf": [
+        {
+          "$ref": "LetterProgress.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "state": {
       "type": "string"
     },

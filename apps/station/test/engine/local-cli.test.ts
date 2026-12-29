@@ -361,7 +361,7 @@ test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
 
 test('the agent list spans hosts for a session, and a step sees its own ticket only', { timeout: 20_000 }, async t => {
   const { services, pf, json, stepEnv, a, b } = await localCli(t);
-  const { asked } = aihub(t, services, 'default', { agents: [mine, ticket, teammate], more: true });
+  const { asked } = aihub(t, services, 'default', { agents: [{ ...mine, state: 'awaiting', state_since: '2026-12-29T00:00:00Z' }, ticket, teammate], more: true });
   const env = { PF_STATION_SESSION: a.id };
   const { agents, more, missing } = await json(['agent', 'list'], env) as unknown as Listing;
   assert.deepEqual([agents[0]!.address, agents.at(-1)!.address], [`agent:${remote(1)}@aihub`, `agent:${remote(2)}@aihub`]);
@@ -373,7 +373,7 @@ test('the agent list spans hosts for a session, and a step sees its own ticket o
   const { stdout } = await pf(['agent', 'list'], env);
   assert.match(stdout, new RegExp(`^-  session  agent:${remote(1)}@aihub  -  改登录页  -  -  李四  lisi  2099-01-02T00:00:00Z\n`));
   assert.match(stdout, new RegExp(`agent:${b.id}@localhost  .*  我  本机  \\d{4}-`));
-  assert.match(stdout, new RegExp(`agent:${remote(2)}@aihub  .*  我  home  2000-`));
+  assert.match(stdout, new RegExp(`agent:${remote(2)}@aihub  .*  awaiting  我  home  2000-`));
   assert.match(stdout, /AIHub「default」上还有更多/);
 
   const addresses = async (args: string[], who = env as Record<string, string>) => (await json(['agent', 'list', ...args], who) as unknown as Listing).agents.map(row => row.address);

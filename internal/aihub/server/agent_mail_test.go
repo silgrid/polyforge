@@ -209,7 +209,7 @@ func TestAgentMailOffline(t *testing.T) {
 	}
 	l := b.inbox(t).Messages[1]
 	want := api.AgentMail{ID: second.ID, Seq: second.Seq, ConversationID: first.ConversationID, ToAgent: "agent:sb", FromAgent: "agent:sa",
-		FromAgentName: "session sa", SenderID: a.user, SenderName: "alice", FromMachineName: "a", ReplyTo: first.ID, Text: "two", CreatedAt: second.CreatedAt}
+		FromAgentName: "session sa", SenderID: a.user, SenderName: "alice", FromMachineName: "a", ReplyTo: first.ID, FromStart: true, Text: "two", CreatedAt: second.CreatedAt}
 	if l != want {
 		t.Fatalf("a letter in the inbox:\n%+v\nwant\n%+v", l, want)
 	}
