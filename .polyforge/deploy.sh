@@ -1072,7 +1072,7 @@ cat <<EOF
 2. save old binary   ${ON}docker cp $AIHUB_CONTAINER:/aihub $BIN_SAVED
                      rollback image $OLDIMG (if absent on the server): $REUSE_PLAN; verify /aihub -version == $OLDVER
 3. online backup     (service keeps running; NO docker stop anywhere)
-                     rsync -a $AIHUB_DATA/ -> $SRV_BACKUP/   (pass 1, excluding aihub.db, -wal, -shm, service.lock, bootstrap-admin.key, slack.json, .verified)
+                     rsync -a $AIHUB_DATA/ -> $SRV_BACKUP/   (pass 1, excluding aihub.db, -wal, -shm, service.lock, bootstrap-admin.key, slack.json, jira.json, .verified)
                      python3 sqlite3 backup API: $AIHUB_DATA/aihub.db (ro) -> $SRV_BACKUP/aihub.db ; integrity_check + counts >= baseline
                      rsync -a again (catch-up, files at least as new as the DB)
 4. consistency       every active memories row in the snapshot carries its content (otherwise stop, nothing changed)
@@ -1201,10 +1201,10 @@ s.close()
 '
 rsync_pass() {
   check_lock
-  # not copied: bootstrap-admin.key (one-time), slack.json (the Slack Tokens) and .verified (a restored data dir must
-  # not hand a fresh backup a marker it never earned)
+  # not copied: bootstrap-admin.key (one-time), slack.json and jira.json (the Slack and Jira logins) and
+  # .verified (a restored data dir must not hand a fresh backup a marker it never earned)
   rssh rsync -a --exclude=/aihub.db --exclude=/aihub.db-wal --exclude=/aihub.db-shm --exclude=/service.lock \
-    --exclude=/bootstrap-admin.key --exclude=/slack.json --exclude=/.verified "$AIHUB_DATA/" "$SRV_BACKUP/" >"$WORK/rs.log" 2>&1 \
+    --exclude=/bootstrap-admin.key --exclude=/slack.json --exclude=/jira.json --exclude=/.verified "$AIHUB_DATA/" "$SRV_BACKUP/" >"$WORK/rs.log" 2>&1 \
     || die "rsync $AIHUB_DATA -> $SRV_BACKUP failed: $(tail -5 "$WORK/rs.log")"
 }
 snapshot() {

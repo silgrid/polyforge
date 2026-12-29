@@ -40,3 +40,145 @@ func (db *DB) jiraIssue(wiID string) (*api.JiraIssue, error) {
 	}
 	return &out, nil
 }
+
+type JiraManager struct{ db *DB }
+
+func NewJiraManager(db *DB) *JiraManager { return &JiraManager{db: db} }
+
+// Login is userID's name in Jira, "" when they are not connected, and whether Jira refuses their login.
+func (m *JiraManager) Login(userID string) (name string, broken bool, err error) {
+	err = m.db.QueryRow(`SELECT name, broken FROM jira_users WHERE user_id=?1`, userID).Scan(&name, &broken)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return name, broken, err
+}
+
+// Connect takes userID's new login. Renewing a broken one keeps since, so what was filed meanwhile is caught up.
+func (m *JiraManager) Connect(userID, name string) error {
+	_, err := m.db.Exec(`INSERT INTO jira_users(user_id, name, since) VALUES (?1,?2,?3)
+		ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, broken=0;
+		UPDATE jira_issues SET retry_at='' WHERE work_item_id IN (SELECT id FROM work_items WHERE reporter=?1)`, userID, name, Now())
+	return err
+}
+
+func (m *JiraManager) Break(userID string) error {
+	_, err := m.db.Exec(`UPDATE jira_users SET broken=1 WHERE user_id=?1`, userID)
+	return err
+}
+
+func (m *JiraManager) BreakAll() error {
+	_, err := m.db.Exec(`UPDATE jira_users SET broken=1`)
+	return err
+}
+
+func (m *JiraManager) Disconnect(userID string) error {
+	_, err := m.db.Exec(`DELETE FROM jira_issues WHERE issue_id='' AND work_item_id IN (SELECT id FROM work_items WHERE reporter=?1);
+		DELETE FROM jira_users WHERE user_id=?1`, userID)
+	return err
+}
+
+// Clear disconnects everybody.
+func (m *JiraManager) Clear() error {
+	_, err := m.db.Exec(`DELETE FROM jira_issues WHERE issue_id=''; DELETE FROM jira_users`)
+	return err
+}
+
+// Project is where projectID's work items go, the zero value for nowhere.
+func (m *JiraManager) Project(projectID string) (p api.ProjectJira, err error) {
+	err = m.db.QueryRow(`SELECT cloud_id, site_url, jira_id, jira_key, jira_name, type_id, type_name, done_id, done_name
+		FROM jira_projects WHERE project_id=?1`, projectID).
+		Scan(&p.CloudID, &p.SiteURL, &p.JiraID, &p.JiraKey, &p.JiraName, &p.TypeID, &p.TypeName, &p.DoneID, &p.DoneName)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return p, err
+}
+
+// SetProject also lets every work item of the project try again now; one with no issue yet follows to another Jira
+// project.
+func (m *JiraManager) SetProject(projectID string, p api.ProjectJira) error {
+	_, err := m.db.Exec(`INSERT INTO jira_projects(project_id, cloud_id, site_url, jira_id, jira_key, jira_name, type_id, type_name, done_id, done_name, since)
+			VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+		ON CONFLICT(project_id) DO UPDATE SET cloud_id=excluded.cloud_id, site_url=excluded.site_url, jira_id=excluded.jira_id,
+			jira_key=excluded.jira_key, jira_name=excluded.jira_name, type_id=excluded.type_id, type_name=excluded.type_name,
+			done_id=excluded.done_id, done_name=excluded.done_name;
+		DELETE FROM jira_issues WHERE issue_id='' AND jira_id<>?2||'/'||?4 AND work_item_id IN (SELECT id FROM work_items WHERE project_id=?1);
+		UPDATE jira_issues SET retry_at='' WHERE work_item_id IN (SELECT id FROM work_items WHERE project_id=?1)`,
+		projectID, p.CloudID, p.SiteURL, p.JiraID, p.JiraKey, p.JiraName, p.TypeID, p.TypeName, p.DoneID, p.DoneName, Now())
+	return err
+}
+
+func (m *JiraManager) UnsetProject(projectID string) error {
+	_, err := m.db.Exec(`DELETE FROM jira_issues WHERE issue_id='' AND work_item_id IN (SELECT id FROM work_items WHERE project_id=?1);
+		DELETE FROM jira_projects WHERE project_id=?1`, projectID)
+	return err
+}
+
+// JiraTicket is a work item to be written to Jira, where it goes and its jira_issues row.
+type JiraTicket struct {
+	ID, Reporter, ReporterName, Project, Goal, Content, Status, UpdatedAt string
+
+	Seq   int64
+	To    api.ProjectJira
+	Tried bool
+	Issue JiraRow
+}
+
+type JiraRow struct{ ID, Key, URL, Title, Body, Category, Seen, RetryAt, Error string }
+
+// Due is every work item Jira lacks something of, the oldest first, without those waiting for a retry after now.
+func (m *JiraManager) Due(now string) ([]JiraTicket, error) {
+	rows, err := m.db.Query(`SELECT w.id, w.reporter, r.display_name, p.name, w.goal, COALESCE(w.content,''), w.status, w.updated_at, w.seq,
+			j.cloud_id, j.site_url, j.jira_id, j.type_id, j.done_id, j.done_name, i.work_item_id IS NOT NULL,
+			COALESCE(i.issue_id,''), COALESCE(i.issue_key,''), COALESCE(i.url,''), COALESCE(i.title,''), COALESCE(i.body,''), COALESCE(i.category,'')
+		FROM jira_projects j JOIN projects p ON p.id=j.project_id
+		JOIN work_items w ON w.project_id=j.project_id
+		JOIN users r ON r.id=w.reporter
+		JOIN jira_users u ON u.user_id=w.reporter AND u.broken=0
+		LEFT JOIN jira_issues i ON i.work_item_id=w.id
+		WHERE `+jiraSynced+` AND COALESCE(i.retry_at,'') <= ?1 AND (COALESCE(i.seen,'') <> w.updated_at OR i.error <> '')
+		ORDER BY w.created_at, w.seq`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []JiraTicket
+	for rows.Next() {
+		var t JiraTicket
+		if err := rows.Scan(&t.ID, &t.Reporter, &t.ReporterName, &t.Project, &t.Goal, &t.Content, &t.Status, &t.UpdatedAt, &t.Seq,
+			&t.To.CloudID, &t.To.SiteURL, &t.To.JiraID, &t.To.TypeID, &t.To.DoneID, &t.To.DoneName, &t.Tried,
+			&t.Issue.ID, &t.Issue.Key, &t.Issue.URL, &t.Issue.Title, &t.Issue.Body, &t.Issue.Category); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// Start records that the issue is about to be created.
+func (m *JiraManager) Start(t *JiraTicket) error {
+	_, err := m.db.Exec(`INSERT INTO jira_issues(work_item_id, jira_id, retry_at) VALUES (?1,?2,?3)`,
+		t.ID, t.To.CloudID+"/"+t.To.JiraID, t.Issue.RetryAt)
+	return err
+}
+
+// Save records t.Issue; a row a disconnect has deleted meanwhile stays deleted.
+func (m *JiraManager) Save(t *JiraTicket) error {
+	i := t.Issue
+	_, err := m.db.Exec(`UPDATE jira_issues SET issue_id=?2, issue_key=?3, url=?4, title=?5, body=?6, category=?7, seen=?8, retry_at=?9, error=?10
+		WHERE work_item_id=?1`, t.ID, i.ID, i.Key, i.URL, i.Title, i.Body, i.Category, i.Seen, i.RetryAt, i.Error)
+	return err
+}
+
+// JiraRef is where a work item's issue is; IssueID is "" when it has none.
+type JiraRef struct{ CloudID, IssueID, Key, URL string }
+
+func (m *JiraManager) Ref(wiID string) (ref JiraRef, err error) {
+	err = m.db.QueryRow(`SELECT substr(jira_id, 1, instr(jira_id,'/')-1), issue_id, issue_key, url FROM jira_issues WHERE work_item_id=?1`, wiID).
+		Scan(&ref.CloudID, &ref.IssueID, &ref.Key, &ref.URL)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return ref, err
+}

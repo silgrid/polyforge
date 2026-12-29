@@ -548,6 +548,24 @@ func TestSnapshotSlackRestore(t *testing.T) {
 	}
 }
 
+func TestSnapshotJiraSkipped(t *testing.T) {
+	dir := initStore(t)
+	kept := filepath.Join(dir, server.JiraFile)
+	if err := os.WriteFile(kept, []byte(`{"client_secret":"a-secret","logins":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "snaps", "s1")
+	if _, err := Snapshot(dir, snap); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(snap, server.JiraFile)); !os.IsNotExist(err) {
+		t.Fatalf("the snapshot carries the Jira logins: %v", err)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatalf("the store's own login file: %v", err)
+	}
+}
+
 func TestImmutableGitObjectRe(t *testing.T) {
 	for rel, want := range map[string]bool{
 		"git/wi_a.git/objects/ab/" + strings.Repeat("0", 38):                    true,
