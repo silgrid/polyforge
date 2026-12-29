@@ -3331,6 +3331,70 @@
         }
       ]
     },
+    "api/ThreadComment.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ThreadComment",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "author",
+          "go": "Author",
+          "type": "string"
+        },
+        {
+          "name": "author_name",
+          "go": "AuthorName",
+          "type": "string"
+        },
+        {
+          "name": "ai_drafted",
+          "go": "AIDrafted",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string"
+        },
+        {
+          "name": "reply_to",
+          "go": "ReplyTo",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        }
+      ]
+    },
+    "api/ThreadCommentRequest.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.ThreadCommentRequest",
+      "fields": [
+        {
+          "name": "body",
+          "go": "Body",
+          "type": "string"
+        },
+        {
+          "name": "reply_to",
+          "go": "ReplyTo",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "ai_drafted",
+          "go": "AIDrafted",
+          "type": "bool",
+          "omitempty": true
+        }
+      ]
+    },
     "api/TransitionRequest.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.TransitionRequest",
       "fields": [

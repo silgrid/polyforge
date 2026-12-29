@@ -1,0 +1,36 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ThreadComment.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "ai_drafted": {
+      "type": "boolean"
+    },
+    "author": {
+      "type": "string"
+    },
+    "author_name": {
+      "type": "string"
+    },
+    "body": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "author",
+    "author_name",
+    "body",
+    "created_at",
+    "id"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ThreadComment",
+  "type": "object"
+}

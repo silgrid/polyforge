@@ -99,6 +99,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/work-items/{id}/dependencies", s.auth(s.hDeps))
 	m.HandleFunc("DELETE /api/v1/work-items/{id}/dependencies/{blocking}/{kind}", s.auth(s.hDelDep))
 	m.HandleFunc("POST /api/v1/work-items/{id}/comments", s.auth(s.hAddWIComment))
+	m.HandleFunc("POST /api/v1/work-items/{id}/thread", s.auth(s.hCommentWI))
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
@@ -153,6 +154,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/memories/search", s.auth(s.hSearchMemory))
 	m.HandleFunc("GET /api/v1/memories/{id}", s.auth(s.hGetMemory))
 	m.HandleFunc("POST /api/v1/memories/{id}/redact", s.auth(s.hRedactMemory))
+	m.HandleFunc("POST /api/v1/memories/{id}/thread", s.auth(s.hCommentMemory))
 
 	m.HandleFunc("GET /api/v1/me", s.auth(s.hMe))
 	m.HandleFunc("GET /api/v1/users/search", s.auth(s.hSearchUsers))
@@ -694,7 +696,14 @@ func (s *Server) hGetWI(w http.ResponseWriter, r *http.Request, idn *identity) e
 	one := []core.WIView{*wi}
 	s.decorateLeaseProjections(one)
 	wi.LeaseProjection = one[0].LeaseProjection
-	return reply(w, http.StatusOK, wi)
+	thread, err := s.DB.Thread(core.WorkItemThread(g.id))
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, struct {
+		*core.WIView
+		Thread []api.ThreadComment `json:"thread"`
+	}{wi, thread})
 }
 
 func (s *Server) hPatchWI(w http.ResponseWriter, r *http.Request, idn *identity) error {
@@ -1380,7 +1389,14 @@ func (s *Server) hGetMemory(w http.ResponseWriter, r *http.Request, idn *identit
 		_, _ = w.Write([]byte(memory.Body(content)))
 		return nil
 	}
-	return reply(w, http.StatusOK, e)
+	thread, err := s.DB.Thread(core.MemoryThread(e.ID))
+	if err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, struct {
+		*memory.Entry
+		Thread []api.ThreadComment `json:"thread"`
+	}{e, thread})
 }
 
 func (s *Server) memRead(idOrSlug string, idn *identity) (*memory.Entry, []byte, error) {

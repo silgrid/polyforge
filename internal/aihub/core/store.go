@@ -318,11 +318,9 @@ CREATE TABLE IF NOT EXISTS wi_events (
 );
 CREATE INDEX IF NOT EXISTS idx_events_wi ON wi_events(work_item_id, id);
 
--- append-only work-item comments. seq is the insertion
--- order (the thread reads in seq order); reply_to may only name a
--- comment on the same work item (validated in the append path). Nothing
--- UPDATEs a row and there is no delete of a comment; only a project hard
--- delete (DeleteProject) removes its work items' threads with them.
+-- The automatic records of a work item, written by the workflow and the ticket
+-- butler; people's comments are thread_comments. Append-only: only deleting the
+-- project removes them, and reply_to names a record of the same work item.
 CREATE TABLE IF NOT EXISTS wi_comments (
   seq          INTEGER PRIMARY KEY AUTOINCREMENT,
   id           TEXT NOT NULL UNIQUE,
@@ -370,6 +368,23 @@ CREATE TABLE IF NOT EXISTS memories (
 );
 
 CREATE INDEX IF NOT EXISTS idx_mem_work_item ON memories(work_item_id) WHERE work_item_id IS NOT NULL;
+
+-- What people write under a work item or a memory. The workflow's records on a
+-- work item are wi_comments.
+CREATE TABLE IF NOT EXISTS thread_comments (
+  seq          INTEGER PRIMARY KEY AUTOINCREMENT,
+  id           TEXT NOT NULL UNIQUE,
+  work_item_id TEXT REFERENCES work_items(id) ON DELETE CASCADE,
+  memory_id    TEXT REFERENCES memories(id) ON DELETE CASCADE,
+  author       TEXT NOT NULL REFERENCES users(id),
+  ai_drafted   INTEGER NOT NULL DEFAULT 0 CHECK (ai_drafted IN (0,1)),
+  body         TEXT NOT NULL,
+  reply_to     TEXT REFERENCES thread_comments(id),
+  created_at   TEXT NOT NULL,
+  CHECK ((work_item_id IS NULL) <> (memory_id IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_thread_comments_wi ON thread_comments(work_item_id, seq) WHERE work_item_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_thread_comments_memory ON thread_comments(memory_id, seq) WHERE memory_id IS NOT NULL;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   mem_id UNINDEXED, body,

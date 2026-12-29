@@ -78,6 +78,7 @@ export type WorkRow = {
   review?: TicketReview;
   blockerParked?: string[];
   comments?: WorkComment[];
+  thread?: ThreadComment[];
   notes?: WorkNote[];
   notesError?: string;
 };
@@ -86,6 +87,16 @@ export type WorkNote = {
   markReason?: string;
 };
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
+export type ThreadComment = { id: string; author: string; body: string; createdAt: string; aiDrafted?: true; replyTo?: string };
+
+type ThreadCommentAnswer = {
+  id: string; author_name: string; body: string; created_at: string; ai_drafted?: boolean; reply_to?: string;
+};
+
+export const threadComment = (row: ThreadCommentAnswer): ThreadComment => ({
+  id: row.id, author: row.author_name, body: row.body, createdAt: row.created_at,
+  ...(row.ai_drafted && { aiDrafted: true }), ...(row.reply_to && { replyTo: row.reply_to }),
+});
 
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, profile, content, updatedAt, summary, model, startedAt, endedAt, wallMs, bundle_name: bundle, ...item } =

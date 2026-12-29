@@ -28,6 +28,7 @@ var layoutChecked = []any{
 	ForceEndSessionRequest{}, HolderOffline{},
 	Message{}, MessageImage{}, SendMessage{}, SendMessageImage{}, MachineInbox{},
 	Conversation{}, MachineHeartbeat{}, MachineQuery{}, MachineQuestion{}, SlackTokens{}, SlackStatus{}, SlackCode{}, GroupSlack{},
+	ThreadComment{}, ThreadCommentRequest{},
 	AgentRow{}, AgentsReport{}, AgentsReported{}, AgentEntry{}, AgentsList{}, AgentLetter{}, AgentMail{},
 	MailReceipt{}, MailReceipts{}, AgentParty{}, AgentConversation{}, AgentConversationsList{}, AgentDone{},
 }

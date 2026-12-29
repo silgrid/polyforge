@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/ThreadCommentRequest.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "ai_drafted": {
+      "type": "boolean"
+    },
+    "body": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "body"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.ThreadCommentRequest",
+  "type": "object"
+}
