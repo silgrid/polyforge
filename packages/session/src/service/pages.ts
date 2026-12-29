@@ -61,7 +61,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
-        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id),
+        ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -100,8 +101,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
     const keys = Object.keys(input).filter(key => key !== 'id');
-    if (keys.length !== 1 || !['name', 'archived', 'public', 'seenAt'].includes(keys[0]!)) {
-      throw refused(400, '请只修改会话名称、归档状态、是否公开或已读位置中的一项。', { ok: false, outcome: 'refused' });
+    if (keys.length !== 1 || !['name', 'archived', 'public', 'pinned', 'seenAt'].includes(keys[0]!)) {
+      throw refused(400, '请只修改会话名称、归档状态、是否公开、是否固定或已读位置中的一项。', { ok: false, outcome: 'refused' });
     }
     const item = store.sessions.get(input.id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
@@ -127,6 +128,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
       if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
       const next = input.public === publicByDefault() ? 'host' : input.public;
       if (next !== item.public) store.update(item, { public: next });
+    } else if (key === 'pinned') {
+      if (typeof input.pinned !== 'boolean') throw refused(400, '固定状态无效。', { ok: false, outcome: 'refused' });
+      if (input.pinned !== Boolean(item.pinnedAt)) store.update(item, { pinnedAt: input.pinned ? Date.now() : undefined });
     } else {
       const at = input.seenAt;
       if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refused(400, '已读位置无效。', { ok: false, outcome: 'refused' });

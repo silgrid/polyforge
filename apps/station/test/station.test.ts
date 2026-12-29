@@ -2700,7 +2700,7 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.title, '发布检查');
   await refused(await patch(used.id, { name: 'x'.repeat(201) }), 400, '会话名称须为一行文字，最多 200 个字符。');
   await refused(await patch(used.id, { name: '第一行\n第二行' }), 400, '会话名称须为一行文字，最多 200 个字符。');
-  await refused(await patch(used.id, { name: 'a', archived: true }), 400, '请只修改会话名称、归档状态、是否公开或已读位置中的一项。');
+  await refused(await patch(used.id, { name: 'a', archived: true }), 400, '请只修改会话名称、归档状态、是否公开、是否固定或已读位置中的一项。');
   await refused(await patch(used.id, { name: 'a' }, '?force=1'), 400, '会话设置不接受查询参数。');
   await refused(await patch('missing', { name: 'a' }), 404, 'Session not found.');
   await assert.rejects(api.updateSession(used.id, { archived: 'yes' as unknown as boolean }),
@@ -2722,6 +2722,19 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await rows()).get(used.id)!.public, undefined);
   assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
   assert.equal((await rows()).get(used.id)!.public, true);
+
+  assert.equal((await rows()).get(used.id)!.pinnedAt, undefined);
+  const pinning = Date.now();
+  await api.updateSession(used.id, { pinned: true });
+  row = (await rows()).get(used.id)!;
+  const pinnedAt = row.pinnedAt;
+  assert.ok(pinnedAt >= pinning && pinnedAt <= Date.now(), `pinnedAt ${pinnedAt} is not the host's time`);
+  assert.equal(row.lastMessageAt, earlier);
+  assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.pinnedAt, pinnedAt);
+  await delay(5);
+  await api.updateSession(used.id, { pinned: true });
+  assert.equal((await rows()).get(used.id)!.pinnedAt, pinnedAt);
+  await refused(await patch(used.id, { pinned: 'yes' }), 400, '固定状态无效。');
 
   await api.updateSession(used.id, { archived: true });
   assert.equal((await rows()).get(used.id)!.archived, true);
@@ -2755,6 +2768,9 @@ test('the sidebar renames, archives and restores a session, records what was see
   const again = await rows(restarted.raw);
   assert.deepEqual([again.get(used.id)!.name, again.get(used.id)!.archived, again.get(used.id)!.seenAt], ['发布检查', true, seen]);
   assert.equal(again.get(used.id)!.public, true);
+  assert.equal(again.get(used.id)!.pinnedAt, pinnedAt);
+  await restarted.api.updateSession(used.id, { pinned: false });
+  assert.equal((await rows(restarted.raw)).get(used.id)!.pinnedAt, undefined);
   await restarted.api.updateSession(used.id, { archived: false });
   assert.equal((await rows(restarted.raw)).get(used.id)!.archived, false);
   await restarted.api.updateSession(used.id, { name: '' });

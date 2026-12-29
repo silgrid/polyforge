@@ -398,6 +398,51 @@ test('a session is made public to teammates, and not any more, in its menu', asy
   await expect(item(await menu(page, 'Pi 历史'))).toBeChecked({ checked: false });
 });
 
+test('pinned sessions stay on top of their workspace in the order they were pinned, over a line; a new message or a reload moves none', async ({ page, request }) => {
+  const now = Date.now();
+  await start(page, request, { lastMessageAt: { 'seed-pi': now - 300 * minute, 'seed-claude': now - 30 * minute, 'seed-unknown': now - 3 * minute } });
+  const patches = sessionPatches(page);
+  const rows = rail(page).locator('.shell-workspace .shell-directory-rows');
+  const titles = rows.locator('.shell-session-title');
+  const line = rows.getByRole('separator');
+  const pin = (name: string) => item(page, name).getByTitle('已固定');
+  await expect(titles).toHaveText(['未知会话', 'Claude 历史', 'Pi 历史']);
+  await expect(line).toHaveCount(0);
+
+  await menu(page, 'Pi 历史', '固定');
+  await expect(titles).toHaveText(['Pi 历史', '未知会话', 'Claude 历史']);
+  await menu(page, 'Claude 历史', '固定');
+  await expect(titles).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
+  expect(patches).toEqual(['seed-pi', 'seed-claude'].map(id => ({ path: `/api/sessions/${id}`, body: { pinned: true } })));
+  await expect(rows.getByTitle('已固定')).toHaveCount(2);
+  await expect(rows.locator('hr + .shell-session-item .shell-session-title')).toHaveText(['未知会话']);
+  await expect(row(page, 'Pi 历史 Pi')).toHaveAccessibleDescription(/ · 已固定$/);
+  await expect(row(page, '未知会话 未知')).not.toHaveAccessibleDescription(/已固定/);
+  await item(page, 'Pi 历史 Pi').hover();
+  await expect(pin('Pi 历史 Pi')).toBeHidden();
+  await expect(pin('Claude 历史 Claude Code')).toBeVisible();
+
+  expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect(item(page, 'Claude 历史 Claude Code').locator('time')).toHaveText('刚刚', { timeout: 12_000 });
+  await expect(titles).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
+  await page.reload();
+  await expect(titles).toHaveText(['Pi 历史', 'Claude 历史', '未知会话']);
+
+  await menu(page, 'Pi 历史', '取消固定');
+  await expect(titles).toHaveText(['Claude 历史', '未知会话', 'Pi 历史']);
+  await expect(line).toHaveCount(1);
+  await menu(page, 'Claude 历史', '取消固定');
+  await expect(line).toHaveCount(0);
+  await expect(rows.getByTitle('已固定')).toHaveCount(0);
+  await expect(titles).toHaveText(['Claude 历史', '未知会话', 'Pi 历史']);
+
+  await page.route('**/api/sessions/seed-pi', route => route.fulfill({ status: 400, json: { error: '主机没有同意。', ok: false, outcome: 'refused' } }));
+  await menu(page, 'Pi 历史', '固定');
+  await expect(page.getByText('固定会话失败：主机没有同意。', { exact: true })).toBeVisible();
+  await expect(titles).toHaveText(['Claude 历史', '未知会话', 'Pi 历史']);
+});
+
 const state = (page: Page) => selected(page).locator('.session-state');
 const composer = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 const bar = (page: Page) => page.locator('.connection-bar');
@@ -577,7 +622,7 @@ test('an Antigravity session has no reload, in its menu or among its commands', 
   await start(page, request, { harnesses: { pi: ready, claude: ready, antigravity: ready },
     sessions: [{ id: 'agy', name: 'Agy 会话', harness: 'antigravity', cwd: '/fixture/work' }] });
   await rail(page).locator('.shell-session-item').filter({ has: page.locator('summary[aria-label="Agy 会话 会话菜单"]') }).locator('.shell-session-row').click();
-  await expect((await menu(page, 'Agy 会话')).getByRole('menuitem')).toHaveText(['重命名', '归档', '删除']);
+  await expect((await menu(page, 'Agy 会话')).getByRole('menuitem')).toHaveText(['重命名', '固定', '归档', '删除']);
   await page.keyboard.press('Escape');
   await page.getByRole('textbox', { name: '消息', exact: true }).pressSequentially('/');
   const commands = page.locator('.composer-menu[data-menu="slash"] .composer-menu-name');

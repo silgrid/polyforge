@@ -683,7 +683,7 @@ test('a Step session outside the list allows history, status, watch and reading 
   assert.ok(transcript.ok, JSON.stringify(transcript));
   assert.match(JSON.stringify(transcript.value), /第一处已核对。/);
   const before = commands.length;
-  const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'publishSession', 'markSessionSeen',
+  const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'publishSession', 'pinSession', 'markSessionSeen',
     'sessionWorktrees', 'fork', 'harnessOptions', 'configureHarness', 'sessionCommands', 'reloadSession', 'send', 'stop', 'resume', 'answer',
     'stopBackground', 'detachAgent', 'steerBackground', 'subagentWorktree', 'removeSubagentWorktree', 'openTerminal'];
   for (const action of actions) {

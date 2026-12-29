@@ -26,6 +26,10 @@ export function groupLabel(row: Session, workspaces: readonly Workspace[]) {
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
 const byLatest = (rows: readonly Session[]) => rows.toSorted((a, b) => latest(b) - latest(a));
 
+export const isPinned = (row: Session) => row.pinnedAt !== undefined && !row.archived && !row.deletedWorkspace;
+const pinnedFirst = (rows: readonly Session[]) =>
+  [...rows.filter(isPinned).sort((a, b) => a.pinnedAt! - b.pinnedAt!), ...rows.filter(row => !isPinned(row))];
+
 type SessionGroupsInput = {
   sessions: readonly Session[];
   workspaces: readonly Workspace[];
@@ -43,7 +47,8 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     || `${row.title} ${row.cwd} ${groupLabel(row, workspaces)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
   const current = sessions.filter(row => !row.archived);
-  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(current, filter, inUse);
+  const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(current, filter,
+    new Set([...inUse, ...current.filter(isPinned).map(row => row.id)]));
   const archived = sessions.filter(row => row.archived && shown(row));
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
     .map(([key, rows]) => ({ key, label: groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
@@ -66,11 +71,12 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     else rows.set(key, [row]);
   }
   const workspaceGroups = [...workspaceRows].filter(([, rows]) => !term || rows.length)
-    .map(([path, rows]) => ({ path, rows, workspace: workspaces.find(item => item.path === path) }));
+    .map(([path, rows]) => ({ path, rows: pinnedFirst(rows), workspace: workspaces.find(item => item.path === path) }));
 
   return {
     pickable: current.filter(shown),
-    workspaceGroups, directoryRows, deletedRows, generalRows,
+    workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
+    generalRows: pinnedFirst(generalRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
       ...[...deletedRows.keys()].map(deletedKey)],
     shownCount: [generalRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]

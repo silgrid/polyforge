@@ -4,6 +4,7 @@ import type { Session } from '@polyforge/contract';
 import { RailMenu, type RailIcon } from '../kit/RailMenu.tsx';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
+import { isPinned } from './model/session-groups.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime } from '../kit/format.ts';
 import { relativeTime, useNow } from '../kit/session-time.ts';
@@ -26,11 +27,12 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
 }
 
 type SessionRowActions =
-  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onReload: () => void; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void }
+  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onReload: () => void; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void;
+    onPin: (pinned: boolean) => void }
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
-export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
+export function SessionRow({ row, icon: Icon, current, activity, onOpen, actions }: {
   row: Session; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -57,7 +59,8 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
     setRenaming(false);
   }
 
-  const status = <SessionStatus activity={activity} icon={icon} />;
+  const pinned = isPinned(row);
+  const status = <SessionStatus activity={activity} icon={Icon} />;
   const listed = actions.kind === 'listed' ? actions : undefined;
   return <div className="shell-session-item" data-current={current || undefined} data-renaming={renaming || undefined}>
     {renaming && listed ? <div ref={field} className="shell-session-rename pf-inline-scope">
@@ -78,10 +81,12 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
           {at !== undefined && <><time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time> · </>}
           {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{activity ? `${facts} · ${activityText[activity]}` : facts}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[facts, activity && activityText[activity], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
-    {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} items={[
+    {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
+    {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
       { label: '重命名', run: () => setRenaming(true) },
+      { label: pinned ? '取消固定' : '固定', run: () => listed.onPin(!pinned) },
       ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
       { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive },

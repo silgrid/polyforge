@@ -168,6 +168,17 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
+  async function pinSession(row: Session, pinned: boolean) {
+    if (!connection) return;
+    const key = connection.key;
+    try {
+      await call(transport, 'pinSession', { key, id: row.id, pinned });
+      await readList(key);
+    } catch (error) {
+      if (currentConnectionKey.current === key) toast(`${pinned ? '固定' : '取消固定'}会话失败：${errorText(error)}`, { tone: 'error' });
+    }
+  }
+
   const erasingKey = erasingSession && erasingSession.harness === 'pi' && connection ? connection.key : undefined;
   useEffect(() => {
     setRemoveWorktrees(false);
@@ -294,6 +305,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
 
   return { created, creating, listError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, refreshList, takeList, patchSession, renameSession,
-    archiving, askArchive, setArchived, archiveSession, publishSession, reload, eraseSession, recordFork, forkFrom,
+    archiving, askArchive, setArchived, archiveSession, publishSession, pinSession, reload, eraseSession, recordFork, forkFrom,
     startSession, deleteUnused, setListError, reset };
 }

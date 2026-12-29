@@ -180,10 +180,16 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   }
   await drawer.locator('.shell-session-item summary').first().click();
   const items = drawer.getByRole('menu').getByRole('menuitem');
-  await expect(items).toHaveText(['重命名', '重新加载插件和 MCP', '归档', '删除']);
+  await expect(items).toHaveText(['重命名', '固定', '重新加载插件和 MCP', '归档', '删除']);
   for (const item of await items.all()) expect(Math.round((await box(item)).height), String(item)).toBe(44);
   await page.keyboard.press('Escape');
   await expect(items.first()).toBeHidden();
+  await drawer.locator('.shell-session-item summary').first().click();
+  await items.filter({ hasText: '固定' }).click();
+  const pinned = drawer.locator('.shell-session-item').filter({ has: page.getByTitle('已固定') });
+  await expect(pinned.getByTitle('已固定')).toBeVisible();
+  await expect(pinned.locator('summary')).toBeVisible();
+  for (const item of [pinned, sessions.first(), sessions.nth(1)]) expect(Math.round((await box(item)).height)).toBe(row);
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 

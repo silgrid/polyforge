@@ -2,7 +2,7 @@ import { useRef, type ComponentType } from 'react';
 import { menuClosing } from './details-menu.ts';
 import { CheckIcon } from './ui/icons.tsx';
 
-export type RailIcon = ComponentType<{ name: 'session' | 'more' }>;
+export type RailIcon = ComponentType<{ name: 'session' | 'more' | 'pin' }>;
 
 export type RailMenuItem = { label: string; run: () => void; checked?: boolean; disabled?: boolean; danger?: boolean };
 
