@@ -574,6 +574,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   }
 
   function askAI(anchor: HTMLElement, ids: ReadonlySet<string>, row: Row) {
+    const last = replies.filter(draft => draft.profile === params.profile && draft.conversation === row.id).sort((a, b) => b.at.localeCompare(a.at))[0];
     onAsk!({
       anchor,
       asked: { profile: params.profile!, conversation: row.id!, group: row.kind === 'group', name: row.name,
@@ -581,6 +582,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
           const images = message.images?.flatMap(image => image.deleted ? [] : [image.id]);
           return { id: message.id, from: message.mine ? '我' : senderName(message, row), text: message.text, ...(images?.length && { images }) };
         }) },
+      ...(last && { last: last.session }),
       ...(!picked && { onMore: () => setPicked(ids) }),
       onStarted(draft) {
         put(draft);

@@ -1753,6 +1753,44 @@ test('ask AI: a new session is named after the chat and opens no pane', async ({
   await expect(rail(page).getByRole('button', { name: /^回复首期评审组/ })).toHaveCount(1);
 });
 
+test('ask AI: the session this chat was last given to comes first, marked 「上次」', async ({ page }) => {
+  const rows = picker(page).locator('.session-pick-rows button');
+  const offered = async (text = original) => {
+    const button = bubble(page, text).getByRole('button', { name: '@AI', exact: true });
+    await button.click();
+    await expect(rows.first()).toBeVisible();
+    const said = await rows.evaluateAll(nodes => nodes.map(node => ({ name: node.querySelector('strong')!.textContent!, last: node.querySelector('small')!.textContent!.startsWith('上次 · ') })));
+    await button.click();
+    await expect(picker(page)).toHaveCount(0);
+    return said;
+  };
+  await openChat(page);
+  const before = await offered();
+  expect(before.map(row => row.last)).toEqual(before.map(() => false));
+  const first = (name: string) => [{ name, last: true }, ...before.filter(row => row.name !== name)];
+  await askAI(page, original, 'Claude 历史');
+  expect(await offered()).toEqual(first('Claude 历史'));
+  await askAI(page, original, 'Pi 历史');
+  expect(await offered()).toEqual(first('Pi 历史'));
+
+  const [pi, claude] = replies as [Reply, Reply];
+  await changed(page, () => {
+    Object.assign(pi, { state: 'written', text: written });
+    claude.changedAt = new Date(Date.now() + 60_000).toISOString();
+  });
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  expect(replies[0]).toBe(claude);
+  expect(await offered()).toEqual(first('Pi 历史'));
+
+  await openRow(page, '首期评审组');
+  expect(await offered('审查已通过')).toEqual(before);
+
+  await openRow(page, '周遥');
+  await changed(page, () => { Object.assign(pi, { session: 'archived', sessionName: '归档了的' }); });
+  await expect(progress(page)).toContainText('归档了的');
+  expect(await offered()).toEqual(before);
+});
+
 test('ask AI: a paired device has 引用 and 成员, no 「@AI」, and asks for no drafts', async ({ page, context }) => {
   await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
   await page.route('**/api/web-auth', route => route.request().method() === 'GET'
