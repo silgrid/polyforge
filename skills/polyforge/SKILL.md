@@ -116,6 +116,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
+| try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflows trial`) | CLI |
 | write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflows list` prints `custom_dir`) |
 | delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins are read-only and update with the host) | host page |
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflows`) | CLI |

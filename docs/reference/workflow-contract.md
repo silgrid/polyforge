@@ -527,9 +527,54 @@ draft 交接正文给出说明。check 对照工单目标核对正文，列出�
 ```
 
 Run `pf workflows validate <custom_dir>/notes`.
+To try the lane out, add [trial data](#trial-data).
 File with `pf file create --project <project> --bundle notes --goal <goal>`;
 provide acceptance and a passed `pf file review <wi>` before `pf submit <wi>`. Expect two session
 records on the normal path and a checked note in the work item.
+
+## Trial data
+
+`trial.yaml` beside `LANE.md` is optional. `pf workflows trial <lane|lane-dir>`
+and the page's 「试跑」 walk it with a throwaway repository and the engine's own
+merge, completion and rework checks. It is not part of the lane's content hash:
+changing it alone saves without a new version, and no ticket receives it.
+
+```yaml trial.yaml
+normal: [draft, check]
+rework: [draft, {check: {status: fail}}, draft, check]
+failed: [draft, {check: {status: fail}}, ask]
+empty: [{draft: {status: ask}}, ask]
+```
+
+These four keys are all required. Each holds the steps in the order they run,
+or one sentence saying why the path does not apply. A bare step name means that
+everything it owes is there and passed; a mapping states what differs:
+
+| Key | For | Meaning |
+| --- | --- | --- |
+| `code` | session, `tool:sync` | On a session, `true` commits a code change. A sync brings in new commits of the target by default; `true` means it brings in the code to merge, `false` that it brings in nothing. |
+| `handoff` | session | Handoff fields to replace, such as `{verdict: redo}`. |
+| `red` | session | Evidence labels that ran and failed. |
+| `missing` | session | Entries of the step's `owes` not delivered, such as `file:artifacts/a.md`. |
+| `status` | session, tools | `fail`, or `ask` on a session: hands off that way instead of `done`. |
+
+The end of the list means the run completes; a last item `ask` or `fail` means
+it stops there. The result has two kinds of findings:
+
+- **真票的检查** — what the engine refuses on a real ticket: before a merge, at
+  completion, and a return beyond `max_rework`. Going back to a session step
+  counts as rework; going back to a tool step does not.
+- **试跑另查的** — what only the trial checks: a step handed off as done without
+  something it owes; a return the step's `back` does not list; a step no path
+  reaches; and that each path is a real one. `normal` and `rework` must complete,
+  `rework` with at least one counted return; `failed` needs a failure, a
+  rejection or red evidence; every path but `empty` must have code to merge when
+  it reaches `tool:merge`. `normal` always applies, and so does `rework` when a
+  step's `back` names a session step.
+
+Not checked: the prose, sync conflicts, queueing, whether publish and PR checks
+pass, the wrap registration, steps a project skips, human merges, permissions
+and time limits. A failing trial does not block a save.
 
 ## Installed lanes
 

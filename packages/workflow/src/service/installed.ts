@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LaneFiles, LaneVersionRecord } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, type LaneFiles, type LaneVersionRecord } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
@@ -62,6 +62,14 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
     files[brief] = await readFile(path, 'utf8');
   }
   return files;
+}
+
+export async function loadTrial(dir: string): Promise<string | undefined> {
+  return readFile(join(dir, LANE_TRIAL_FILE), 'utf8').catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? undefined : Promise.reject(err));
+}
+
+export function withTrial(files: LaneFiles, trial: string | undefined): LaneFiles {
+  return trial === undefined ? files : { ...files, [LANE_TRIAL_FILE]: trial };
 }
 
 export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader) {

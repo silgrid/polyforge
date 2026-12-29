@@ -128,13 +128,15 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const mobileRead = await request('GET', '/api/lanes/read?name=seed', undefined, phone);
   assert.equal(mobileRead.status, 200);
   assert.deepEqual(mobileRead.body.files, laneFiles('seed'));
+  const mobileTrial = await mobile('GET', '/api/lanes/trial?name=seed');
+  assert.deepEqual([mobileTrial.status, mobileTrial.body], [200, { ok: false, missing: true, paths: [], problems: [] }]);
   const files = laneFiles('demo');
   const forbidden: [string, string, unknown?][] = [
     ['POST', '/api/lanes/remove', { name: 'demo' }],
     ['GET', '/api/lanes/copies'], ['POST', '/api/lanes/copies', { kind: 'new', name: 'copy' }],
     ['GET', '/api/lanes/copies/wf_0000000000000000'], ['PUT', '/api/lanes/copies/wf_0000000000000000', { path: 'LANE.md', content: 'x' }],
     ['DELETE', '/api/lanes/copies/wf_0000000000000000'], ['POST', '/api/lanes/copies/wf_0000000000000000/save', {}],
-    ['GET', '/api/lanes/versions'], ['GET', '/api/lanes/versions/content'],
+    ['GET', '/api/lanes/copies/wf_0000000000000000/trial'], ['GET', '/api/lanes/versions'], ['GET', '/api/lanes/versions/content'],
     ['POST', '/api/lanes/versions/start', { name: 'demo', version: '1' }],
   ];
   for (const [method, path, data] of forbidden) assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
@@ -202,6 +204,12 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const clone = await lanes.openCopy({ kind: 'clone', name: 'demo-clone', source: 'seed' });
   assert.equal(clone.kind, 'clone');
   await lanes.writeCopy(clone.id, { path: 'do.md', content: 'clone do\n' });
+  await lanes.writeCopy(clone.id, { path: 'trial.yaml', content: 'normal: [work]\nrework: 不返工\nfailed: [{work: {status: fail}}, ask]\nempty: [ask]\n' });
+  assert.equal((await lanes.trialCopy(clone.id)).ok, true);
   await lanes.saveCopy(clone.id);
+  assert.deepEqual((await lanes.trial('demo-clone')).paths.map(p => p.status), ['pass', 'na', 'pass', 'pass']);
+  await lanes.writeCopy(clone.id, { path: 'LANE.md', content: 'broken' });
+  const unreadable = await request('GET', `/api/lanes/copies/${clone.id}/trial`, undefined, cookie);
+  assert.deepEqual([unreadable.status, unreadable.body.code], [422, 'lane-invalid']);
   assert.deepEqual((await lanes.list()).map(row => row.name), ['demo-clone', 'seed']);
 });

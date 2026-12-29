@@ -99,7 +99,7 @@ format 1 headers and referenced briefs, not the reasoning in a workflow.
 Pass lane directories to check them offline without writing anything. Without
 them, the station supplies the directories and the check reads every lane of
 the host, built-in and custom; the result does not depend on the current directory.
-`pf workflows show` reads one lane of the host or an offline directory. See
+`pf workflows trial` walks a lane's four paths. `pf workflows show` reads one lane of the host or an offline directory. See
 `verbs/workflow.md` for editing copies.
 
 ## The checks

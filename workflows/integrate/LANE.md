@@ -36,7 +36,7 @@ steps:
     brief: steps/full-gate.md
     budget: 150m
     back: [repair]
-    owes: [{evidence: full-gate}, {file: artifacts/integrate/gate-decision.json}]
+    owes: [{file: artifacts/integrate/gate-decision.json}]
     hub: {verbs: [get, list, batch, file], attrs: [known_red, claim_for]}
   - id: dev-release
     run: session

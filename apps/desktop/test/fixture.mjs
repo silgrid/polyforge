@@ -344,11 +344,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let loginStreams;
   let backgrounds;
   let fixtureLaneCopy = null;
-  let fixtureLanes;
+  let fixtureLanes, fixtureLaneSteps, fixtureLaneTrial;
   const fixtureLaneHash = (files) => 'sha256:' + createHash('sha256').update(JSON.stringify(Object.keys(files).sort().map(key => [key, files[key]]))).digest('hex');
-  const fixtureLaneFiles = (name, summary) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps:\n  - id: work\n    run: session\n---\n正文\n` });
+  const fixtureLaneFiles = (name, summary) => ({ 'LANE.md': `---\nformat: 1\nlane: ${JSON.stringify(name)}\nsummary: ${JSON.stringify(summary)}\nsteps: ${JSON.stringify(fixtureLaneSteps)}\n---\n正文\n` });
   const fixtureLane = () => ({ name: 'demo', source: 'workspace', version: 0, hash: fixtureLaneHash(fixtureLaneFiles('demo', '演示流程')),
-    builtin: false, readonly: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: [{ id: 'work', run: 'session' }] } });
+    builtin: false, readonly: false, versionLabel: '1', header: { format: 1, lane: 'demo', summary: '演示流程', steps: fixtureLaneSteps } });
+  const fixtureLaneTrialFile = () => fixtureLaneTrial.missing ? undefined : 'normal: [work]\n';
   const fixtureCopyView = () => fixtureLaneCopy && { ...fixtureLaneCopy, header: fixtureLane().header, errors: [],
     name: 'demo', summary: '演示流程' };
   let previewPorts;
@@ -410,6 +411,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     clientState = structuredClone(options.clientState ?? {});
     fixtureLaneCopy = null;
     fixtureLanes = options.lanes ?? null;
+    fixtureLaneSteps = options.laneSteps ?? [{ id: 'work', run: 'session' }];
+    fixtureLaneTrial = options.laneTrial ?? { ok: false, missing: true, paths: [], problems: [] };
     losePrompt = options.losePrompt ?? false;
     loseAnswer = options.loseAnswer ?? false;
     startFails = options.startFails ?? false;
@@ -1210,12 +1213,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const lane = fixtureLane();
           return json(response, { files: fixtureLaneFiles(lane.name, lane.header.summary), header: lane.header,
             pin: { source: 'workspace', name: lane.name, version: 0, hash: lane.hash }, hash: lane.hash,
-            builtin: false, readonly: false, versionLabel: lane.versionLabel });
+            builtin: false, readonly: false, versionLabel: lane.versionLabel, trial: fixtureLaneTrialFile() });
         }
+        if ((pathname === '/api/lanes/trial' || /^\/api\/lanes\/copies\/wf_[0-9a-f]+\/trial$/.test(pathname)) && method === 'GET') return json(response, fixtureLaneTrial);
+        if (pathname === '/api/lanes/versions' && method === 'GET') return json(response, { versions: [] });
         if (pathname === '/api/lanes/copies' && method === 'GET') return json(response, { copies: fixtureLaneCopy ? [fixtureLaneCopy] : [] });
         if (pathname === '/api/lanes/copies' && method === 'POST') {
           const name = String(input?.name ?? 'demo'), summary = typeof input?.summary === 'string' ? input.summary : '演示流程';
-          const files = fixtureLaneFiles(name, summary);
+          const files = { ...fixtureLaneFiles(name, summary), ...(fixtureLaneTrialFile() && { 'trial.yaml': fixtureLaneTrialFile() }) };
           fixtureLaneCopy = { id: 'wf_0123456789abcdef', kind: input?.kind ?? 'edit', baseHash: fixtureLaneHash(files),
             createdAt: new Date().toISOString(), lastSavedName: input?.kind === 'edit' ? 'demo' : undefined, files, hash: fixtureLaneHash(files) };
           return json(response, fixtureCopyView());
