@@ -1861,7 +1861,6 @@ func (s *Server) hDeleteProject(w http.ResponseWriter, r *http.Request, idn *ide
 	return reply(w, http.StatusOK, res)
 }
 
-// Only after the delete committed.
 func (s *Server) removeRepos(wiIDs []string) []string {
 	var failed []string
 	for _, id := range wiIDs {

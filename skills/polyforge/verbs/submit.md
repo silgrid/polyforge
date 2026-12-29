@@ -250,8 +250,13 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 ```
 
 - Export a failed or canceled ticket's chain within 14 days of its closing:
-  AIHub then deletes its hub repo, and only the copy still on the host that
-  ran it (`<data-dir>/cells/<profile>/git/<wi>.git`) is left to export from.
+  AIHub then deletes its hub repo, and the ticket cannot be adopted any more.
+  The git dir on the host that ran it holds only the step records, no code:
+  never export from it — a bundle of it is accepted, but the finished steps
+  count as done and their code is missing. Take the code by hand from
+  `capsules/<name>/repos/` in that host's workspace: unpushed work stays there;
+  a clone with everything pushed may be gone, its commits are on the
+  repository's own remote.
 - `<new-id>` was filed with `pf file create` and **no** `--bundle` (a
   registration ticket nothing can claim with an empty chain), is in
   preparation (`draft`, `needs_owner` or `ready`) and was never claimed. The command binds it to the chain's lane itself, with
