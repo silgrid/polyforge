@@ -36,13 +36,15 @@ type Janitor struct {
 
 	mu     sync.Mutex
 	failed map[string]time.Time
+
+	removeClosed func()
 }
 
-func NewJanitor(m *Manager, period time.Duration) *Janitor {
+func NewJanitor(m *Manager, period time.Duration, removeClosed func()) *Janitor {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Janitor{
 		Manager: m, Period: period, Timeout: DefaultGCTimeout,
-		ctx: ctx, cancel: cancel, failed: map[string]time.Time{},
+		ctx: ctx, cancel: cancel, failed: map[string]time.Time{}, removeClosed: removeClosed,
 	}
 }
 
@@ -55,6 +57,7 @@ type repoTurn struct {
 func (j *Janitor) GCOnce() error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.removeClosed()
 	entries, err := os.ReadDir(j.Manager.Root)
 	if err != nil {
 		if os.IsNotExist(err) {

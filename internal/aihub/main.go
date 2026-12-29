@@ -187,12 +187,13 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: git manager: %v", err)
 	}
 
-	jan := git.NewJanitor(gitMgr, fl.janitorFreq)
-	jan.Start()
-
 	srv := server.New(db, fl.dataDir, gitMgr)
 	srv.StaleAfter = fl.staleAfter
 	srv.Admin.BackupKeep = fl.backupKeep
+
+	jan := git.NewJanitor(gitMgr, fl.janitorFreq, srv.RemoveClosedRepos)
+	jan.Start()
+
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
 	ln, err := net.Listen("tcp", fl.listen)

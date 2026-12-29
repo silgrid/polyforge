@@ -1299,6 +1299,23 @@ func (m *AdminManager) DeletedWorkItemIDs() ([]string, error) {
 	return out, rows.Err()
 }
 
+func (m *AdminManager) WorkItemIDsClosedBefore(t time.Time) ([]string, error) {
+	rows, err := m.db.Query(`SELECT id FROM work_items WHERE closed_at < ?1`, t.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func sanitizeFilename(s string) string {
 	out := make([]rune, 0, len(s))
 	for _, r := range s {
