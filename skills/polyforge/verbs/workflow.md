@@ -2,8 +2,8 @@
 
 ## Triggers
 
-- EN: list this host's lanes, inspect a workflow, write or change a lane's copy, clone or delete one, or work in a workflow session
-- 中文：有哪些工作流、查看车道、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
+- EN: list this host's lanes, inspect a workflow, try a workflow out, write or change a lane's copy, clone or delete one, or work in a workflow session
+- 中文：有哪些工作流、查看车道、试跑工作流、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
 
 ## Commands
 
@@ -11,6 +11,7 @@
 pf workflows list
 pf workflows show <lane|lane-dir>
 pf workflows validate [<lane-dir>...]
+pf workflows trial <lane|lane-dir>
 ```
 
 For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.md).
@@ -42,12 +43,26 @@ lane's own, else the one in `_shared/` of the directory that holds the lanes.
 A name selects a lane of the host through the station; validation does not run
 steps or call the registry.
 
+`pf workflows trial` walks the lane's `trial.yaml` (four paths: normal, rework,
+a step failing, nothing to do) in a few seconds with a throwaway repository,
+through the merge, completion and rework checks a real ticket meets. No
+session or model runs and no real repository or ticket is touched; a directory,
+an edit copy's included, needs no station. It prints one line per path, where a
+failed one stopped, and why: 「真票的检查」 is what the engine refuses,
+「试跑另查的」 what only the trial looks at (something a step owes is missing, a
+return without its `back` arrow, a step no path reaches). It exits 1 when a path
+fails or the lane has no `trial.yaml`; `pf --json` prints the result the page's
+「试跑」 shows. It does not check the prose, sync conflicts, queueing, publish and PR
+checks, the wrap registration, skipped steps, human merges, permissions or
+time limits, and never blocks a save. The agent writes `trial.yaml` with the
+lane, without asking: the format is in the lane-authoring skill.
+
 The 工作流 page opens create/edit/clone as a persistent workflow session bound
 to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
 writes only the copy, saving needs explicit confirmation and a new version
 (`YYYYMMDD.N`, UTC) is recorded when content changed, history compares and can
 start from an older version, and unsaved copies are listed for discard. It also
-deletes custom lanes and runs analysis for a project.
+deletes custom lanes, tries a lane or a copy out and runs analysis for a project.
 Copies are not claimable until saved. A claim already in progress keeps its
 pinned snapshot, and old pins recover exact content from the ticket's own
 snapshot, the host's content library or the registry archive.

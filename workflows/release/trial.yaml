@@ -1,0 +1,4 @@
+normal: [release, verify, deploy]
+rework: 这条工作流没有返工，失败就停票问人
+failed: [release, {verify: {status: fail, red: [release-verify]}}, ask]
+empty: [ask]

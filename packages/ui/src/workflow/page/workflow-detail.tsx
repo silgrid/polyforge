@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '../index.ts';
+import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep, type LaneTrial } from '@polyforge/contract';
+import { LaneGraph, TrialResult, isBuiltin, laneBody, runText, shortHash, useTrial, versionText } from '../index.ts';
 import { failedText, usePhone } from '@polyforge/ui/kit/browser';
 import { BackIcon, Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import { WorkflowHistory } from './workflow-history.tsx';
@@ -26,18 +26,19 @@ function Props({ header }: { header: LaneHeader }) {
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onDelete, onProjectOverride }: {
+  onBack, onRetry, onReloadList, onAnalyze, onAskTrial, onEdit, onClone, onDelete, onProjectOverride }: {
   entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
-  onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
+  onAnalyze: () => void; onAskTrial?: (trial: LaneTrial) => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
   onProjectOverride?: () => void;
 }) {
   const phone = usePhone();
   const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
   const builtin = isBuiltin(entry);
+  const hash = detail.read?.hash, trial = useTrial(hash);
   const label = versionText(detail.read?.versionLabel || entry.versionLabel
     || (entry.hash ? `sha256:${shortHash(entry.hash)}` : ''));
   const header = detail.read?.header; const files = detail.read?.files ?? {};
@@ -62,6 +63,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       <div className="wf-detail-actions">
         {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
+        <Button disabled={!hash} busy={trial.run?.busy} onClick={() => { if (hash) trial.start(hash, () => client.trial(entry.name)); }}>试跑</Button>
         <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
         {!readOnly && !builtin && <Button kind="danger-outline" onClick={open}>删除</Button>}
       </div>
@@ -74,9 +76,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
       </div>
       : <>
         <p className="wf-summary">{header.summary}</p>
+        <TrialResult run={trial.run} onPath={trial.choose} onAsk={onAskTrial} readOnly={readOnly}/>
         <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
           <h2>执行流程 <small>实线 → 执行，虚线 ↶ 返工</small></h2>
-          <LaneGraph steps={header.steps}/>
+          <LaneGraph steps={header.steps} trial={trial.row}/>
         </section>
         {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
         <Props header={header}/>

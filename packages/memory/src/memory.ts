@@ -1,7 +1,8 @@
 import {
   pairOutOfScope, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope,
 } from '@polyforge/workspace';
-import { object as record, type Service } from '@polyforge/contract';
+import { object as record, threadComment, type Service, type ThreadComment } from '@polyforge/contract';
+import { commentAnswer, commentInput, verifyWritten, type api, type CommentInput, type PfRefusal } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 
 const browseLimit = 20;
@@ -18,7 +19,7 @@ type MemoryListInput = { q?: unknown; after?: unknown };
 
 type MemoryHit = { id: string; title: string; project: string; type: string; updatedAt: string };
 type MemoryPage = { items: MemoryHit[]; nextCursor?: string };
-export type MemoryDetail = MemoryHit & { text: string };
+export type MemoryDetail = MemoryHit & { text: string; thread?: ThreadComment[] };
 type MemoryResult<T> = { ok: true; value: T } | { ok: false; reason: 'invalid' | 'unavailable' };
 
 type JsonObject = Record<string, unknown>;
@@ -96,9 +97,9 @@ export function createMemoryReader(source: MemorySource) {
       const pinned = { profile: scope.profile, project: scope.project, cwd: scope.cwd };
       const project = await read<{ id: string }>(source.project(pinned, signal), signal);
       if (!project) return { ok: false, reason: 'unavailable' };
-      const raw = await read<MemoryRow & { project_id: string; content: string }>(source.show(pinned, id, signal), signal);
+      const raw = await read<MemoryRow & { project_id: string; content: string; thread?: api.ThreadComment[] }>(source.show(pinned, id, signal), signal);
       if (!raw || raw.project_id !== project.id) return { ok: false, reason: 'unavailable' };
-      return { ok: true, value: { ...projectHit(raw, pinned.project), text: capBody(raw.content) } };
+      return { ok: true, value: { ...projectHit(raw, pinned.project), text: capBody(raw.content), ...(raw.thread && { thread: raw.thread.map(threadComment) }) } };
     },
   };
 }
@@ -137,5 +138,34 @@ export function createMemoryService(source: MemorySource, scope: WorkspaceScope)
     if (result.ok) return { pair, pairs, ...result.value };
     if (result.reason === 'invalid') throw new PfError('HTTP-400', '记忆搜索条件无效。');
     return { pair, pairs, items: [], unavailable: '无法读取项目记忆。' };
+  };
+}
+
+export interface MemoryWriter {
+  comment(scope: MemoryScope, id: string, input: CommentInput): Promise<api.ThreadComment | PfRefusal>;
+}
+
+export function createMemoryCommentService(source: MemorySource & MemoryWriter, scope: WorkspaceScope): Service<{ id: string; body: JsonObject; verify: () => void }, JsonObject> {
+  const reader = createMemoryReader(source);
+  return async (_, { id, body: input, verify }) => {
+    if (!memoryId.test(id)) throw new PfError('HTTP-404', 'Not found.');
+    const { profile, project } = input;
+    const written = commentInput(input.body, input.replyTo);
+    if (!written || typeof profile !== 'string' || typeof project !== 'string' ||
+        Object.keys(input).some(key => !['profile', 'project', 'workspace', 'body', 'replyTo'].includes(key))) {
+      throw new PfError('HTTP-400', '评论参数无效。');
+    }
+    const pairs = await scopePairs(scope, workspaceParam(input.workspace));
+    verify();
+    if (!pairs) throw new PfError('HTTP-503', scopeUnavailable);
+    const pair = pairs.find(candidate => candidate.profile === profile && candidate.project === project);
+    if (!pair) throw new PfError('HTTP-403', pairOutOfScope);
+    const pinned = { profile, project, cwd: pair.workspace };
+    const shown = await reader.show(pinned, id);
+    verify();
+    if (!shown.ok) throw new PfError('HTTP-404', '无法读取此项目的记忆。');
+    const result = await source.comment(pinned, id, written);
+    verifyWritten(verify);
+    return commentAnswer(result, '这条记忆');
   };
 }

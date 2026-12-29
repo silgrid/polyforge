@@ -1,0 +1,4 @@
+normal: [verify-children, {sync: {code: true}}, review, verify, publish, merge]
+rework: [verify-children, {sync: {code: true}}, {review: {handoff: {verdict: redo}}}, {build: {code: true}}, review, verify, publish, merge]
+failed: [verify-children, {sync: {code: true}}, review, verify, publish, {merge: {status: fail}}, sync, review, verify, publish, merge]
+empty: [{verify-children: {status: ask}}, ask]

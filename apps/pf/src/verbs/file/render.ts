@@ -1,6 +1,7 @@
-import type { api, cli } from '@polyforge/contract/host';
+import type { cli } from '@polyforge/contract/host';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
+import { renderThread } from '../../shared/thread.ts';
 import { leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';
 
 export interface DepEdge {
@@ -78,11 +79,12 @@ export function renderWIDetail(w: Writer, wi: cli.WIView): void {
   if (wi.clean_pause) b += '  clean-pause: yes (operator pause; restart will not auto-resume)\n';
   b += `  created:  ${wi.created_at ?? ''}\n`;
   if (wi.closed_at !== null && wi.closed_at !== undefined) b += `  closed:   ${wi.closed_at}\n`;
-  if (wi.comments && wi.comments.length > 0) {
-    b += `  comments: ${wi.comments.length}\n`;
+  if (wi.thread?.length) b += renderThread(wi.thread, '  ');
+  if (wi.comments?.length) {
+    b += `  auto records: ${wi.comments.length}\n`;
     for (const c of wi.comments) {
       const reply = c.reply_to ? '  reply-to ' + c.reply_to : '';
-      b += `    ${c.id ?? ''}  ${c.created_at ?? ''}  ${c.author ?? ''}${reply}\n`;
+      b += `    ${c.id ?? ''}  ${c.created_at ?? ''}${reply}\n`;
       for (const l of (c.body ?? '').split('\n')) b += `      ${l}\n`;
     }
   }
@@ -98,15 +100,5 @@ export function renderEvents(w: Writer, events: unknown): void {
     b += `    ${String(e['created_at'] ?? '')}  ${String(e['type'] ?? '')}  ${actor}`;
     b += payload === '' || payload === '{}' ? '\n' : `  ${payload}\n`;
   }
-  w.write(b);
-}
-
-export function renderComment(w: Writer, c: api.Comment): void {
-  let b = `comment ${c.id ?? ''}\n`;
-  b += `  author:   ${c.author ?? ''}\n`;
-  b += `  created:  ${c.created_at ?? ''}\n`;
-  if (c.reply_to) b += `  reply-to: ${c.reply_to}\n`;
-  b += '  body:\n';
-  for (const l of (c.body ?? '').split('\n')) b += `    ${l}\n`;
   w.write(b);
 }

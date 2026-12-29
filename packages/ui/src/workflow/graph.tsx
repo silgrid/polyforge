@@ -1,15 +1,22 @@
 import { useId } from 'react';
-import type { LaneStep } from '@polyforge/contract';
+import type { LaneStep, LaneTrialRow } from '@polyforge/contract';
 import { runText } from './model.ts';
 import './graph.css';
-export type LaneGraphProps = { steps: LaneStep[] };
+export type LaneGraphProps = { steps: LaneStep[]; trial?: LaneTrialRow };
 type CaptionLine = { text: string; title?: string };
-function captionLines(step: LaneStep): CaptionLine[] {
-  return [{ text: `${runText[step.run]}${step.budget ? ` · ${step.budget}` : ''}` }];
+type Reached = { state: 'reached' | 'stopped' | 'unreached'; text: string };
+function reached(step: LaneStep, trial: LaneTrialRow): Reached {
+  if (trial.status === 'fail' && trial.at === step.id) return { state: 'stopped', text: '停在这里' };
+  const times = trial.steps.filter(id => id === step.id).length;
+  return times ? { state: 'reached', text: times > 1 ? `走了 ${times} 次` : '走到了' } : { state: 'unreached', text: '' };
 }
-export function LaneGraph({ steps }: LaneGraphProps) {
+function captionLines(step: LaneStep, mark?: Reached): CaptionLine[] {
+  return [{ text: `${runText[step.run]}${step.budget ? ` · ${step.budget}` : ''}` }, ...(mark ? [{ text: mark.text }] : [])];
+}
+export function LaneGraph({ steps, trial }: LaneGraphProps) {
   const arrow = useId();
-  const captions = steps.map(captionLines);
+  const marks = steps.map(step => trial && reached(step, trial));
+  const captions = steps.map((step, index) => captionLines(step, marks[index]));
   const widths = steps.map((step, index) => Math.max(112, 30 + Math.max(
     step.id.length * 9,
     ...captions[index].map(line => line.text.length * 6),
@@ -28,7 +35,7 @@ export function LaneGraph({ steps }: LaneGraphProps) {
       {steps.map((step, index) => {
         const width = widths[index], lines = captions[index];
         const top = (rows - lines.length) * 7;
-        return <g key={`${index}-${step.id}`} className="wf-graph-node" transform={`translate(${offset(index)} 18)`}>
+        return <g key={`${index}-${step.id}`} className="wf-graph-node" data-trial={marks[index]?.state} transform={`translate(${offset(index)} 18)`}>
           <rect className="wf-graph-box" width={width} height={height} rx="7"/>
           {step.run === 'session' && <rect width="3" height={height} rx="1.5" className="wf-graph-mark"/>}
           <text x={width / 2} y={top + 20} textAnchor="middle" fontSize="13">{step.id || '未命名'}</text>

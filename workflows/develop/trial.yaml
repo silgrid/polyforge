@@ -1,0 +1,4 @@
+normal: [{build: {code: true}}, review, sync, verify, publish, merge]
+rework: [{build: {code: true}}, {review: {handoff: {verdict: redo}}}, {build: {code: true}}, review, sync, verify, publish, merge]
+failed: [{build: {code: true}}, review, sync, {verify: {red: [plan-light]}}, {build: {code: true}}, review, sync, verify, publish, merge]
+empty: [build, review, sync, verify, publish, merge]

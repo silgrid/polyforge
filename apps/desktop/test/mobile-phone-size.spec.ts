@@ -8,7 +8,7 @@ import { button, expectFinger, expectTaps, iconButton } from './finger-target.ts
 import { ok, long, serveQuota } from './harness-quota-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { drawer, fromDrawer, openPhoneApp, phoneReset, tool } from './phone-fixture.ts';
-import { ask, at, cardOf, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, stepCell, stepFlyout, toQueue, world } from './run-world.ts';
+import { ask, at, cardOf, composer, conversation, headOf, hubRows, longHistory, openPane, pane, queueCard, queueWorld, stepCell, stepFlyout, toQueue, world } from './run-world.ts';
 
 test.describe.configure({ timeout: 90_000 });
 const name = (root: Page | Locator, label: string | RegExp) => root.getByRole('button', { name: label, exact: true });
@@ -18,8 +18,10 @@ async function twoRows(targets: Locator[]) {
   expect(tops.size, 'the buttons take two rows').toBeGreaterThan(1);
 }
 
-test('队列: two buttons on the ticket number\'s line, and two rows of project tabs that a finger tells apart', async ({ page }) => {
-  await openPane(page, { ...queueWorld(), rows: ['polyforge', 'ieops', 'silgrid', 'workstation', 'yingfang', 'sandbox'].map(project => ({ cell: 'default', project, pending: [] })) });
+test('队列: two buttons on the ticket number\'s line, and two rows of AIHub tabs that a finger tells apart', async ({ page }) => {
+  const hubs = [{ name: 'default', projects: ['polyforge', 'sandbox'] }, { name: 'acme-engineering', projects: ['ieops', 'silgrid'] }, { name: 'laboratory', projects: ['workstation'] },
+    { name: 'yingfang', projects: ['web'] }];
+  await openPane(page, { ...queueWorld(), rows: hubRows(hubs) }, [], hubs);
   await toQueue(page);
   const card = queueCard(page, 'polyforge#633'), talk = card.getByRole('button', { name: /^再聊聊/ }), run = card.getByRole('button', { name: /^确认并开跑/ });
   for (const target of [talk, run]) await expectFinger(target, { ...button, font: '12px' });

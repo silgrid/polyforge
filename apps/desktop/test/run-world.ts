@@ -77,14 +77,32 @@ export const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = []) {
+export type Hub = { name: string; projects: string[]; builtin?: string };
+export const hubs: Hub[] = [{ name: 'acme-engineering', projects: ['mobile-gateway', 'billing', 'docs-site', 'infra'] }, { name: 'lab', projects: ['billing'] },
+  { name: 'default', projects: ['notes', 'home-lab'], builtin: 'unknown' }];
+export const hubRows = (list: readonly Hub[] = hubs) => list.flatMap(({ name, projects }) => projects.map(project => ({ cell: name, project, pending: [] })));
+export const inHub = (hub: string, slug: string, more: Change = {}) => {
+  const wi = `wi_run${slug.split('#')[1]}`;
+  return { ...cardFor({ wi, slug, goal: `${hub} 的 ${slug}` }), key: `wi:${hub}:${wi}`, profile: hub, ...more };
+};
+const hubQueue = (hub: string, slug: string) => inHub(hub, slug, { status: 'draft', group: 'queue', step: undefined, priority: 'normal', createdAt: at(0) });
+export const hubWorld = () => ({ ...world(), rows: hubRows(), cards: [inHub('acme-engineering', 'mobile-gateway#1'), inHub('acme-engineering', 'billing#2'), inHub('lab', 'billing#3'),
+  ...['mobile-gateway#11', 'mobile-gateway#12', 'mobile-gateway#13', 'billing#14', 'docs-site#15'].map(slug => hubQueue('acme-engineering', slug)),
+  hubQueue('lab', 'billing#16')] });
+export const filterOf = (cards: Locator) => cards.getByRole('group', { name: '按项目筛选卡片' });
+export const hubTab = (cards: Locator, hub: string) => filterOf(cards).getByRole('button', { name: new RegExp(`^${hub}`) });
+export async function pickProject(cards: Locator, hub: string, project: string) {
+  await hubTab(cards, hub).click();
+  await filterOf(cards).getByRole('radio', { name: new RegExp(`^${project}`) }).click();
+}
+export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = [], list?: readonly Hub[]) {
   // One route for the whole test: Chromium can lose a request in flight when the last `times: 1` route goes.
   await page.route('**/__stays-routed', route => route.continue());
   await page.context().clearCookies();
-  const projects = (butler.rows as { project: string }[]).map(row => row.project);
+  const known = list ?? [{ name: 'default', projects: (butler.rows as { project: string }[]).map(row => row.project) }];
   expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells, harnessCatalogs: catalogs },
-    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects }] }],
-      cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: known.map(({ name, projects }) => ({ profile: name, projects })) }],
+      cells: known.map(({ name, builtin }) => ({ profile: name, state: 'serving', configHash: 'sha-1', ...(builtin && { builtin }) })) } } })).ok()).toBe(true);
   const prompts: string[] = [];
   page.on('request', request => {
     if (request.method() !== 'POST' || !/^\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) return;

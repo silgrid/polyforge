@@ -72,13 +72,14 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | run it after X / this waits for X / drop that dependency / who is it waiting for / 等 X 做完再做 / 加依赖 / 去掉依赖 / 它在等谁 | `verbs/file.md` (`dep add` / `dep rm` / `dep list`) | AIHub |
 | edit a work item / update goal or content / 改一下目标 / 编辑这个票 / 更新优先级 | `verbs/file.md` (edit) | AIHub |
 | show me this work item / 看看这个票 / 详情 | `verbs/file.md` (show) | AIHub |
-| comment on this ticket / add a note / reply to that comment / 在票上补一条评论 / 回复那条评论 | `verbs/file.md` (comment; append-only, same write gate as edit) | AIHub |
+| comment on this ticket / add a note / reply to that comment / 在票上补一条评论 / 回复那条评论 | `verbs/file.md` (comment; tells the people concerned, no edit or delete, same write gate as edit) | AIHub |
 | what's ready / what can I claim today / show the queue / 今天有什么活 / 就绪队列 | `verbs/queue.md` | AIHub |
 | list work items / filter by status / 列一下所有票 / 按状态筛 | `verbs/queue.md` | AIHub |
 | cancel it / drop it / abandon it / don't want it anymore / 不要了 / 取消这个票 / 作废 / 放弃 | `verbs/cancel.md` | AIHub |
 | how did we handle X before / any past experience on X / 之前怎么处理过 X / 查一下记忆 | `verbs/recall.md` | AIHub |
 | remember this / save this lesson / note it down / 记下来 / 存个经验 / 写入项目记忆 | `verbs/remember.md` | AIHub |
 | show that memory's full body / open the stored note / 看看记忆正文 / 打开那条记忆 | `verbs/memory.md` | AIHub |
+| comment on that memory / reply to the comment under it / 在记忆下面评论 / 回复记忆的评论 | `verbs/memory.md` (`pf memory comment <id>`) | AIHub |
 | delete that memory / redact that note / take that memory back / 删掉那条记忆 / 撤销那条记忆 / 删除记忆 | `verbs/memory.md` (`pf memory redact <id>`: soft-deletes one memory, cannot be undone — show it and confirm with the owner first; a work item is `cancel`) | AIHub |
 | send a message to a user / send a DM / reach someone / 给 X 发消息 / 发私信 / 联系某人 | `verbs/message.md` (send) | AIHub |
 | check messages / inbox / 收信 / 看看有没有消息 / 有哪些消息 | `verbs/message.md` (list; `--before` pages backwards) | AIHub |
@@ -116,6 +117,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | onboard this project / set up its checks / why does every ticket run all the checks / 接入这个项目 / 给这个仓库配检查 / 为什么每张票都跑全部检查 | `skills/project-onboarding/SKILL.md` | session |
 | is this machine healthy / diagnose / check the mapping / why won't the daemon start / 连不上 / 诊断 / 体检 / 检查映射 | `verbs/doctor.md` | CLI (config + aihub + daemon reads) |
 | validate a workflow lane / is this bundle valid / check the lanes / 校验车道 / 检查 bundle / 车道能不能加载 | `verbs/workflow.md` (`pf workflows validate`) | CLI |
+| try a workflow out / dry-run a workflow / 试跑工作流 / 这条工作流走得通吗 | `verbs/workflow.md` (`pf workflows trial`) | CLI |
 | write or edit a workflow / clone a workflow / edit a workflow copy / 编写或修改车道 / 克隆车道 / 编辑工作流副本 | `verbs/workflow.md`, then `skills/lane-authoring/SKILL.md` | host (edit copies under `<custom_dir>/_drafts/`; `pf workflows list` prints `custom_dir`) |
 | delete a workflow / update a built-in workflow / 删掉我的工作流 / 更新内置工作流 | `verbs/workflow.md` (工作流 page deletes custom lanes; built-ins are read-only and update with the host) | host page |
 | what workflows does this host have / 有哪些工作流 / 装了哪些工作流 | `verbs/workflow.md` (`pf workflows`) | CLI |

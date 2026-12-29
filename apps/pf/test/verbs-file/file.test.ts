@@ -151,20 +151,57 @@ test('file edit --stdin: the stdin object less its id is the PATCH body; its id 
   }
 });
 
-test('file comment --body -: the body from stdin, --reply-to on the request, the stored comment rendered', { timeout: 20_000 }, async () => {
+test('file comment writes the thread, the ticket butler the automatic records', { timeout: 20_000 }, async () => {
   const sc = await scratch();
-  const comment = '{"id":"c_2","author":"usr_1","body":"line1\\nline2","reply_to":"c_1","created_at":"2026-10-01T00:00:00Z"}';
-  const st = await fakeStation({ 'GET /profiles': noIndex, 'POST /aihub/api/v1/work-items/pf%231/comments': { status: 201, body: comment } });
+  const written = '{"id":"cmt_2","author":"usr_1","author_name":"林","ai_drafted":true,"body":"line1\\nline2","reply_to":"cmt_1","created_at":"2026-10-01T00:00:00Z"}';
+  const record = '{"id":"wic_2","author":"usr_1","body":"line1\\nline2","reply_to":"wic_1","created_at":"2026-10-01T00:00:00Z"}';
+  const st = await fakeStation({ 'GET /profiles': noIndex,
+    'POST /aihub/api/v1/work-items/pf%231/thread': { status: 201, body: written },
+    'POST /aihub/api/v1/work-items/pf%231/comments': { status: 201, body: record } });
+  const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
   try {
-    const r = await runPf(['file', 'comment', 'pf#1', '--body', '-', '--reply-to', 'c_1'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin: 'line1\nline2' });
-    assert.deepEqual(r, {
+    assert.deepEqual(await runPf(['file', 'comment', 'pf#1', '--body', '-', '--reply-to', 'cmt_1'], env, { stdin: 'line1\nline2' }), {
       code: 0,
-      stdout: '\ncomment c_2\n  author:   usr_1\n  created:  2026-10-01T00:00:00Z\n  reply-to: c_1\n  body:\n    line1\n    line2\n',
+      stdout: '\ncomment cmt_2\n  author:   林 (AI-drafted)\n  created:  2026-10-01T00:00:00Z\n  reply-to: cmt_1\n  body:\n    line1\n    line2\n',
       stderr: '',
     });
-    assert.equal(st.seen[1]!.body, '{"body":"line1\\nline2","reply_to":"c_1"}');
+    assert.equal(st.seen.at(-1)!.body, '{"body":"line1\\nline2","reply_to":"cmt_1","ai_drafted":true}');
+    assert.deepEqual(await runPf(['file', 'comment', 'pf#1', '--body', 'line1\nline2', '--reply-to', 'wic_1'], { ...env, PF_ACTOR: 'butler', PF_BUTLER_TOKEN: 'test' }), {
+      code: 0,
+      stdout: '\ncomment wic_2\n  author:   usr_1\n  created:  2026-10-01T00:00:00Z\n  reply-to: wic_1\n  body:\n    line1\n    line2\n',
+      stderr: '',
+    });
+    assert.equal(st.seen.at(-1)!.path, '/aihub/api/v1/work-items/pf%231/comments');
+    assert.equal(st.seen.at(-1)!.body, '{"body":"line1\\nline2","reply_to":"wic_1"}');
   } finally {
     await st.close();
+    sc.cleanup();
+  }
+});
+
+test('file show lists comments: apart from auto records:', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const wi = { ...JSON.parse(cannedWI),
+    comments: [{ id: 'wic_1', author: 'usr_1', body: '[ledgerSeq=3] build done', created_at: '2026-10-01T00:01:00Z' }],
+    thread: [{ id: 'cmt_1', author: 'usr_2', author_name: '林', body: '改手机吗？', created_at: '2026-10-01T00:02:00Z' },
+      { id: 'cmt_2', author: 'usr_1', author_name: '王', ai_drafted: true, body: '改\n已写进验收', reply_to: 'cmt_1', created_at: '2026-10-01T00:03:00Z' }] };
+  const show = (body: unknown) => ({ 'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/wi_abc': { status: 200, body: JSON.stringify(body) },
+    'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{"blocked_by":[],"blocking":[]}' } });
+  const run = async (body: unknown, ...flags: string[]) => {
+    const st = await fakeStation(show(body));
+    try { return await runPf([...flags, 'file', 'show', 'wi_abc'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }); } finally { await st.close(); }
+  };
+  try {
+    const { stdout } = await run(wi);
+    assert.ok(stdout.includes('  comments: 2\n' +
+      '    cmt_1  2026-10-01T00:02:00Z  林\n      改手机吗？\n' +
+      '    cmt_2  2026-10-01T00:03:00Z  王 (AI-drafted)  reply-to cmt_1\n      改\n      已写进验收\n' +
+      '  auto records: 1\n    wic_1  2026-10-01T00:01:00Z\n      [ledgerSeq=3] build done\n  dependencies:\n'), stdout);
+    const json = JSON.parse((await run(wi, '--json')).stdout);
+    assert.deepEqual([json.thread, json.comments], [wi.thread, wi.comments]);
+    assert.doesNotMatch((await run({ ...wi, comments: [], thread: [] })).stdout, /comments:|auto records:/);
+  } finally {
     sc.cleanup();
   }
 });

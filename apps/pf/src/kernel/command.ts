@@ -75,7 +75,7 @@ export const commands: readonly Command[] = [
   row('cancel', GroupData, 'queue', 'Cancel (abandon) a queued/paused/blocked work item'),
   row('recall', GroupData, 'queue', 'Search project memories (or browse them, with no query)'),
   row('remember', GroupData, 'queue', 'Store a project memory (the write face of `recall`)'),
-  row('memory', GroupData, 'queue', 'Show one stored memory (metadata + body, by id), or redact one'),
+  row('memory', GroupData, 'queue', 'Show, comment on or redact one stored memory, by id'),
   row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models and slots (pf watch --host for this host)"),
   row('feedback', GroupData, 'feedback', 'Report a problem or a suggestion to the harness maintainers: preview the draft, then print a prefilled GitHub issue link to submit'),
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
