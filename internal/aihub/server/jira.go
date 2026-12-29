@@ -256,7 +256,7 @@ func (s *Server) hJiraCallback(w http.ResponseWriter, r *http.Request) {
 		if !errors.As(err, &says) {
 			log.Printf("aihub: jira: connect %s: %v", user, err)
 		}
-		said = "没有连上：" + jiraWhy(err) + "。请回到 Polyforge 的设置里，重新点「连接我的 Jira」。"
+		said = "没有连上：" + jiraWhy(err) + "。请回到 Polyforge 的设置里再连一次。"
 	}
 	plainPage(w, "Jira", said)
 }
