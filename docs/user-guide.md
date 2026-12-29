@@ -115,7 +115,7 @@ is fine; the chat path is the main road.
 - **Several accounts**: 「添加账号」 adds one with a sign-in and a quota of its own; 「启用」 on its row picks it, by hand
   alone. A turn under way ends on the account it began on, and each session goes on with the new one from its next
   message, in the same conversation. History, settings, `AGENTS.md` and skills are one for all accounts; web sign-ins
-  to MCP servers are made once for each. `codex` in a terminal stays on the 「默认账号」.
+  to MCP servers are made, and hooks trusted, once for each. `codex` in a terminal stays on the 「默认账号」.
 - **Sessions and ticket butlers use your own `~/.codex`**: its configuration, MCP servers and `AGENTS.md`
   apply. Steps and one-shot tasks share only the sign-in.
 - **Commands you allowed in `~/.codex/rules` run without a card**, whatever the session's permission says;

@@ -644,8 +644,9 @@ run on it: its login is its own, `conversations/`, `brain/`, `conversation_summa
 links to the default account's `~/.gemini/antigravity-cli/`. agy does not document that option; it was tried on
 1.6.1 and 1.6.4, hence the minimum. One of Codex is a `CODEX_HOME` of its own, `~/.codex/polyforge-<id>/` (0700), with
 `CODEX_SQLITE_HOME=~/.codex`: `auth.json` and `.credentials.json` (the web sign-ins to MCP servers, which Codex refuses
-as a link) are its own, the history, `config.toml`, `AGENTS.md`, skills, plugins, rules and the like are links to
-`~/.codex`, and so is the database by that variable. It lies inside `~/.codex` because Codex records the path a session
+as a link) are its own, the history, `config.toml`, `AGENTS.md`, skills, plugins, rules, `hooks.json`, `agents/` and the
+like are links to `~/.codex`, and so is the database by that variable. Codex keeps its trust in a hook by path, so each
+account trusts it once. It lies inside `~/.codex` because Codex records the path a session
 was begun under: with that directory gone the session no longer opens. Forking and deleting always run on `~/.codex`.
 `can` lists what each row takes now, anything else is
 409: the one in use is neither signed out nor removed, `default` is never removed, only a signed-in one is

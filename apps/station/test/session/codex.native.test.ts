@@ -303,7 +303,7 @@ test('Codex: two accounts go on in one conversation, each on its own login; one 
   await rm(settings);
   await promisify(execFile)(h.binary, ['mcp', 'add', 'probe', '--', 'true'], { env: { ...process.env, CODEX_HOME: own, CODEX_SQLITE_HOME: main } });
   assert.match(await readFile(settings, 'utf8'), /mcp_servers\.probe/);
-  const shared = ['sessions', 'archived_sessions', 'shell_snapshots', 'thread-writer-locks', 'skills', 'plugins', 'prompts', 'rules', 'memories',
-    'config.toml', 'AGENTS.md', 'AGENTS.override.md', 'history.jsonl', 'session_index.jsonl'];
+  const shared = ['sessions', 'archived_sessions', 'shell_snapshots', 'thread-writer-locks', 'skills', 'plugins', 'prompts', 'rules', 'memories', 'agents',
+    'config.toml', 'AGENTS.md', 'AGENTS.override.md', 'history.jsonl', 'session_index.jsonl', 'hooks.json'];
   for (const name of shared) assert.ok((await lstat(join(own, name))).isSymbolicLink(), name);
 });

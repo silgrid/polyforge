@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { firstAccount } from '@polyforge/contract';
 import { savedAccounts, saveAccounts, type SavedAccounts } from './harness/account/saved.ts';
 
-const sharedDirs = ['sessions', 'archived_sessions', 'shell_snapshots', 'thread-writer-locks', 'skills', 'plugins', 'prompts', 'rules', 'memories'];
-const sharedFiles = ['config.toml', 'AGENTS.md', 'AGENTS.override.md', 'history.jsonl', 'session_index.jsonl'];
+const sharedDirs = ['sessions', 'archived_sessions', 'shell_snapshots', 'thread-writer-locks', 'skills', 'plugins', 'prompts', 'rules', 'memories', 'agents'];
+const sharedFiles = ['config.toml', 'AGENTS.md', 'AGENTS.override.md', 'history.jsonl', 'session_index.jsonl', 'hooks.json'];
 
 export const codexHome = () => join(homedir(), '.codex');
 /** Inside ~/.codex, since Codex records the path a session was begun under, and cannot open the session without that directory. */

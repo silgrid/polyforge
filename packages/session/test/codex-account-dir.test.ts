@@ -9,8 +9,8 @@ import { saveAccounts } from '../src/harness/account/saved.ts';
 import { later } from '../../../test/fixtures/teardown.ts';
 import { claudeHome } from './fixtures/claude-home.ts';
 
-const dirs = ['archived_sessions', 'memories', 'plugins', 'prompts', 'rules', 'sessions', 'shell_snapshots', 'skills', 'thread-writer-locks'];
-const files = ['AGENTS.md', 'AGENTS.override.md', 'config.toml', 'history.jsonl', 'session_index.jsonl'];
+const dirs = ['agents', 'archived_sessions', 'memories', 'plugins', 'prompts', 'rules', 'sessions', 'shell_snapshots', 'skills', 'thread-writer-locks'];
+const files = ['AGENTS.md', 'AGENTS.override.md', 'config.toml', 'history.jsonl', 'hooks.json', 'session_index.jsonl'];
 const shared = [...dirs, ...files].sort();
 const linked = (path: string) => lstatSync(path).isSymbolicLink();
 
