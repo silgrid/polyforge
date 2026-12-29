@@ -161,13 +161,16 @@ for (const [width, phone] of [['电脑', false], ['手机', true]] as const) tes
 test('a sign-in another page stopped is put away here, and starting again joins the one under way in its way', async ({ page }) => {
   await open(page);
   await begin(page).click();
-  await expect(waiting(page)).toBeVisible();
+  await field(page, '登录后的网址').fill('https://chatgpt.com/');
+  await press(page, '提交');
+  await expect(card(page).getByRole('alert')).toHaveText(wrong);
   await outside(page, 'restart');
   await expect(begin(page)).toBeEnabled();
   await expect(choice(page)).toHaveCount(0);
   await expect(steps(page)).toHaveCount(0);
   await expect(card(page).getByText('无法读取登录进度，正在重试。', { exact: true })).toHaveCount(0);
   await expect(state(page)).toHaveText('未登录');
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
   await begin(page).click();
   await expect(way(page, '设备码')).toBeChecked();
   await expect(card(page).getByLabel('设备码', { exact: true }).last()).toHaveText('ABCD-12345');

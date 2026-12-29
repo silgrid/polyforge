@@ -134,6 +134,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       if (!gone) return;
       sessionRef.current = undefined;
       setSession(undefined);
+      setFailed({ on: '', message: '' });
       refresh(current => current + 1);
     }
   }, enabled && runningId && !pending ? 900 : undefined, [enabled, runningId, pending], false);
