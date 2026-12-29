@@ -50,6 +50,9 @@
 .checkbox-select-option input { margin: 0; }
 .checkbox-select-rule { margin: 3px 4px; border: 0; border-top: var(--hair) solid var(--line); }
 .choice-select-popup { max-width: min(360px, calc(100vw - 24px)); max-height: min(60dvh, 420px); overflow: auto; }
+.choice-select-popup[popover] { position: fixed; inset: auto; width: max-content; min-width: 180px; margin: 0; color: var(--text); }
+.choice-select-count { min-width: 2.5em; color: var(--muted); text-align: end; }
+.choice-select-label:has(~ .choice-select-count) { flex: 1; }
 .choice-select .checkbox-select-option { position: relative; }
 .choice-select .checkbox-select-option:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
 .choice-select input { position: absolute; inset: 0; opacity: 0; }

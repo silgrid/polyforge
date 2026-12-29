@@ -14,5 +14,6 @@ const arrow = (path: string) => function Arrow({ className = 'shell-icon', strok
     strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
 };
 export const BackIcon = arrow('M13.5 8h-11m0 0 4.5-4.5M2.5 8 7 12.5');
+export const DownIcon = arrow('m4 6 4 4 4-4');
 export const CheckIcon = arrow('m3.2 8.3 3 3 6.6-6.6');
 export const NextIcon = arrow('M2.5 8h11m0 0L9 3.5M13.5 8 9 12.5');

@@ -10,10 +10,16 @@
 .run-cards:last-child { flex: 1; max-height: none; }
 .run-cards[hidden] { display: none; }
 .run-project-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.run-project-tab { min-height: 28px; padding: 2px 12px; border: var(--hair) solid var(--line); border-radius: 999px; corner-shape: round; background: var(--surface); color: inherit;
-  cursor: pointer; font: inherit; }
+.run-project-tab { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-height: 28px; padding: 2px 12px; border: var(--hair) solid var(--line); border-radius: 999px; corner-shape: round; background: var(--surface); color: inherit;
+  cursor: pointer; font: inherit; white-space: nowrap; }
 .run-project-tab[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
 .run-project-tab small { color: var(--muted); }
+.run-project-tab :is(span, b) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.run-project-tab span { flex-shrink: 99999; }
+.run-pane .run-project-tab b { font-weight: inherit; }
+.run-project-tab i { font-style: normal; }
+.run-project-tab .shell-icon { flex: none; width: 11px; height: 11px; margin-inline-end: -3px; }
+.run-project-tabs > .checkbox-select { max-width: 100%; }
 .run-unread { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r8); background: var(--amber-bg); overflow-wrap: anywhere; }
 .run-empty { padding-block: 56px; align-content: start; }
 .run-ended { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--r8); background: var(--sub); }
