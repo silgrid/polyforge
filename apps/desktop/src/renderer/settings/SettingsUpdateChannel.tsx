@@ -16,7 +16,7 @@ export function SettingsUpdateChannel() {
   if (!bridge) return null;
   const options = (state?.choices ?? []).map(value => ({ value, label: UPDATE_CHANNEL_LABELS[value] }));
   const fixed = state?.choices.length === 1 && state.choices[0] === 'dev';
-  return <SettingsSection title="Mac 应用" actions={<ScopeTag scope="device" />}>
+  return <SettingsSection title="桌面应用" actions={<ScopeTag scope="device" />}>
     <SettingRow label="更新频道" help="应用更新、新建主机和 AIHub 升级都从这个频道取最新版，只升不降。">
       <InlineRadio label="更新频道" layout="bare" value={state?.channel} options={options} disabled={fixed}
         onChange={state === undefined || fixed ? undefined : async value => {

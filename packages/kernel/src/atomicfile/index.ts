@@ -68,6 +68,7 @@ export function writeHooked(path: string, data: Uint8Array, perm: number, before
     afterRename?.();
     break;
   }
+  if (process.platform === 'win32') return;
   let dir: number | undefined;
   try {
     dir = fs.openSync(pathBytes(parent), 'r');
@@ -134,6 +135,7 @@ export async function writeAsync(
     await afterRename?.();
     break;
   }
+  if (process.platform === 'win32') return;
   let dir: fsp.FileHandle | undefined;
   try {
     dir = await fs.open(pathBytes(parent), 'r');
