@@ -17,7 +17,11 @@ async function fakeTree(page: Page) {
   const parentOf = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const nameOf = (path: string) => path.split('/').at(-1)!;
   await routeFiles(page, async request => {
-    if (request.id !== work || request.endpoint !== 'files') return undefined;
+    if (request.id !== work) return undefined;
+    if (request.endpoint === 'file-preview' && entries.get(request.path!) === 'file') {
+      return { json: { path: request.path, text: '# 指南\n', truncated: false, size: 9, version: 'a'.repeat(64), writable: true } };
+    }
+    if (request.endpoint !== 'files') return undefined;
     const children = [...entries].filter(([path]) => parentOf(path) === request.path)
       .map(([path, kind]) => ({ path, name: nameOf(path), kind }))
       .sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) : a.name.localeCompare(b.name));
@@ -133,6 +137,35 @@ test('重命名 edits the name in place: Enter saves, a taken name is refused an
   await expect(row(page, 'README.md')).toHaveCount(0);
   expect(changes.filter(change => change.method === 'PATCH').map(change => change.body)).toEqual([
     { path: 'README.md', name: 'docs' }, { path: 'README.md', name: 'INTRO.md' }]);
+});
+
+test('重命名 of a folder moves the open files below it: the tab, the path shown and where a save goes', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openTree(page);
+  const saved: string[] = [];
+  await page.route(/\/api\/sessions\/[^/?]+\/file-text\?/, route => {
+    const url = new URL(route.request().url());
+    saved.push(`${url.pathname.split('/')[3]} ${url.searchParams.get('path')}`);
+    return route.fulfill({ json: { path: url.searchParams.get('path'), version: 'b'.repeat(64) } });
+  });
+  await explorer(page).getByRole('button', { name: 'docs', exact: true }).click();
+  await explorer(page).getByRole('button', { name: 'guide.md', exact: true }).click();
+  const tab = explorer(page).getByRole('tab', { name: 'guide.md', exact: true });
+  await expect(tab).toHaveAttribute('title', '/fixture/work/docs/guide.md');
+  await explorer(page).getByRole('tab', { name: '文件', exact: true }).click();
+  await row(page, 'docs').click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
+  const field = explorer(page).getByRole('textbox', { name: 'docs 的新名称' });
+  await field.fill('manual');
+  await field.press('Enter');
+  await expect(explorer(page).getByRole('button', { name: 'manual', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(tab).toHaveAttribute('title', '/fixture/work/manual/guide.md');
+  await tab.click();
+  await expect(explorer(page).locator('.file-view-path')).toHaveText('work/manual/guide.md');
+  await explorer(page).getByRole('button', { name: '源码', exact: true }).click();
+  await explorer(page).getByRole('textbox', { name: '编辑 guide.md', exact: true }).fill('# 手册\n');
+  await explorer(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => saved).toEqual([`${work} manual/guide.md`]);
 });
 
 test('删除 asks first, naming the path and that a folder goes with all inside it; 取消 deletes nothing', async ({ page }) => {

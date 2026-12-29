@@ -139,6 +139,8 @@ test('a link into another workspace unfolds the tree to it, also one this page h
   await host.reset(page, { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: join(host.root, 'alpha'), name: 'alpha', bindings: [] }],
     directories: [join(host.root, 'gmi-ws')] } });
   await openReply(page, { text: ownerReply(), first: 'ieops-datachain/kv-indexer/Cargo.toml' });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
+  await expect(treeRow(page, 'alpha')).toBeVisible();
   expect((await page.request.post(`${host.origin}/api/workspaces/register`, { headers: { origin: host.origin }, data: { path: join(host.root, 'gmi-ws') } })).ok()).toBe(true);
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml').click();
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');

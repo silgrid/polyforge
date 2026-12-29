@@ -236,6 +236,23 @@ test('an edit in a deleted chat\'s directory saves through another chat in the s
   await expect.poll(() => saved).toEqual(['talk-2 notes.md 改过\n']);
 });
 
+test('only the current session\'s own directory is called 「会话目录」; another chat\'s file shows its whole path', async ({ page }) => {
+  const { trees } = await start(page, { rows: [...sessions, { id: 'old', name: '旧的对话', cwd: '/fixture/old' }] });
+  trees.talk[''] = [['old'], 'n.txt'];
+  trees.old = { '': ['n.txt'] };
+  const shown = explorer(page).locator('.file-view-path');
+  await openSession(page, '随便聊聊');
+  await filesTool(page).click();
+  await row(page, '/fixture/n.txt').click();
+  await expect(shown).toHaveText('会话目录/n.txt');
+  await row(page, '/fixture/old').click();
+  await row(page, '/fixture/old/n.txt').click();
+  await expect(shown).toHaveText('/fixture/old/n.txt');
+  await tab(page, 'n.txt · fixture').click();
+  await openSession(page, '写发布说明', 'osp-ws');
+  await expect(shown).toHaveText('/fixture/n.txt');
+});
+
 test('the place of the tree says why the workspaces cannot be listed, and that there are none', async ({ page }) => {
   await page.route('**/api/workspaces', route => route.fulfill({ status: 503, json: { error: '读不到工作空间的登记。' } }));
   await start(page, { workspaces: [], rows: [] });

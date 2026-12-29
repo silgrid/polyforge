@@ -7,10 +7,10 @@ export type Save = { path: string; text: string; match: string | null; status: n
 
 export const version = (text: string) => createHash('sha256').update(text).digest('hex');
 
-export async function editableHost(page: Page, files: Record<string, HostFile>, place = work) {
+export async function editableHost(page: Page, files: Record<string, HostFile>, places = [work]) {
   const saves: Save[] = [];
   await routeFiles(page, async ({ id, endpoint, path }) => {
-    if (id !== place || path === null) return;
+    if (!places.includes(id) || path === null) return;
     if (endpoint === 'files' && path === '') return listing('', Object.keys(files).sort().map(file));
     const found = endpoint === 'file-preview' ? files[path] : undefined;
     if (!found) return;

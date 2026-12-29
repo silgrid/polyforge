@@ -2,6 +2,7 @@
 import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { editableHost } from './file-edit-fixture.ts';
+import { side } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -349,7 +350,7 @@ const edited = async (page: Page) => {
 
 test('「对话」的文件栏里有没保存的修改，关标签页先问；取消后修改还在，关掉就丢掉', async ({ page, request }) => {
   await open(page, request);
-  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, id);
+  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [id]);
   const seen = await plus(page, '新建对话');
   const editor = await edited(page);
   await expectAsks(page);
@@ -363,14 +364,34 @@ test('「对话」的文件栏里有没保存的修改，关标签页先问；�
 });
 
 test('工作空间里的文件有没保存的修改，关掉空会话不问，修改还在', async ({ page, request }) => {
-  await open(page, request);
-  await editableHost(page, { 'a.txt': { text: 'alpha\n' } });
-  const seen = await plus(page);
+  await open(page, request, { workspaces: { list: [...workspaces.list, { path: '/fixture/side', name: 'side', bindings: [] }] } });
+  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [side]);
+  const seen = await plus(page, '在 side 新建会话');
   const editor = await edited(page);
   await close(page);
   await expect(tabs(page)).toHaveCount(0);
   await expect(asked(page)).toHaveCount(0);
   await expect.poll(() => seen.deletes).toEqual([id]);
+  await expect(editor).toHaveValue('beta\n');
+});
+
+test('两个空的「对话」在同一目录：关第一个不问，修改还在；关最后一个才先问', async ({ page, request }) => {
+  await open(page, request);
+  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [id, 'fixture-2']);
+  const seen = await plus(page, '新建对话');
+  const editor = await edited(page);
+  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await tabs(page).first().click();
+  await expect(selected(page)).toHaveAttribute('data-session', id);
+  await selected(page).getByRole('button', { name: '关闭 新会话', exact: true }).first().click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
+  await expect(asked(page)).toHaveCount(0);
+  await expect.poll(() => seen.deletes).toEqual([id]);
+  await expect(editor).toHaveValue('beta\n');
+  await expectAsks(page);
+  await answer(page, '取消');
+  expect(seen.deletes).toEqual([id]);
   await expect(editor).toHaveValue('beta\n');
 });
 
@@ -545,7 +566,7 @@ test('别处删掉空会话，有排队消息的，标签页和消息都留着�
 
 test('别处删掉空的「对话」，文件栏里有没保存的修改，标签页和修改都留着', async ({ page, request }) => {
   await open(page, request);
-  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, id);
+  await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [id]);
   const seen = await plus(page, '新建对话');
   const editor = await edited(page);
   await deletedElsewhere(page);

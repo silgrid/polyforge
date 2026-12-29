@@ -425,7 +425,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const filesVisible = panelOpen && panel === 'files';
   const filePlaces: FilesWorkspace[] = !workspaceIndex ? [] : [...registered,
     ...[...all.filter(row => row.id === session?.id), ...all].filter(row => row.cwd && !matchWorkspace(registered, row.cwd))
-      .map(row => ({ id: row.id, name: '会话目录', path: directoryPath(row) }))];
+      .map(row => {
+        const path = directoryPath(row);
+        return { id: row.id, name: session && directoryPath(session) === path ? '会话目录' : path, path };
+      })];
   const filesHome = session && matchWorkspace(filePlaces, session.cwd);
   const fileRoots = [...filePlaces.filter(place => place.path === filesHome).slice(0, 1),
     ...registered.filter(place => !place.disabled && place.path !== filesHome)];
