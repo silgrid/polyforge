@@ -26,7 +26,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 test('此主机 › 概况 sets whether sessions are public to teammates, under the address', async ({ page }) => {
   const { answer, saved, sharing } = await host(page, true);
   await expect(sharing).toBeChecked();
-  await expect(settingsDialog(page).getByRole('button', { name: /^说明：新会话和票管家都按这个来，单个可以在菜单里改。工作空间没绑共享 AIHub 的项目时，公开了队友也看不到。$/ })).toBeVisible();
+  await expect(settingsDialog(page).getByRole('button', { name: /^说明：新会话和票管家都按这个来，单个可以在菜单里改。公开后，没起名的会话，队友会看到第一条消息的开头。工作空间没绑共享 AIHub 的项目时，公开了队友也看不到。$/ })).toBeVisible();
   const top = async (label: string) => (await settingsDialog(page).locator('.pf-set-row-label').filter({ hasText: label }).first().boundingBox())!.y;
   expect(await top('会话公开给队友')).toBeGreaterThan(await top('地址'));
   await shot(page, 'host-overview');

@@ -113,9 +113,9 @@ func TestAgentRoundOfAButlerIsItsMachinesPersons(t *testing.T) {
 	}
 }
 
-func TestAgentLetterShowsASessionsFirstWordsToItsOwnerOnly(t *testing.T) {
+func TestAgentLetterShowsAPrivateSessionsFirstWordsToItsOwnerOnly(t *testing.T) {
 	w := newRoundWorld(t)
-	if got, want := w.names(t, w.alice), "alice/what alice typed first | bob/"; got != want {
+	if got, want := w.names(t, w.alice), "alice/what alice typed first | bob/what bob typed first"; got != want {
 		t.Fatalf("alice sees %q, want %q", got, want)
 	}
 	if got, want := w.names(t, w.bob), "alice/ | bob/what bob typed first"; got != want {
