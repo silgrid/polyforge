@@ -381,15 +381,22 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
       }
     });
   }
-  function relay(from: LocalAddress, make: (message: Message) => Message | undefined): boolean {
+  /** Leaves nothing behind, so the same letter is taken when it comes again. */
+  function giveUp(address: LocalAddress, id: string) {
+    store.giveBack(address, id);
+    publishStatus(address, id, 'delivered');
+  }
+  function relay(from: LocalAddress, make: (message: Message) => Message | undefined, leave = movedOn): boolean {
     let any = false;
     for (const message of store.inbox(from, { unread: true })) {
       if (message.notice || store.status(from, message.id)?.state !== 'pending') continue;
       const next = make(message);
       if (!next || next.to === from) continue;
       store.put(next);
+      const done = store.done(from, message.id);
+      if (done !== undefined) store.setDone(next.to, message.id, done);
       clearWaiting(from, message.id);
-      movedOn(from, message.id);
+      leave(from, message.id);
       any = true;
     }
     return any;
@@ -399,7 +406,7 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     const id = sessionIDOf(address), next = id ? heir(id) : undefined;
     if (!next || next === id) return address;
     const to = `session:${next}` as const;
-    relay(address, message => ({ ...message, to, first: message.first ?? address }));
+    relay(address, message => ({ ...message, to, first: message.first ?? address }), giveUp);
     return to;
   }
   async function migrateSession(scope: Project, session: string, wi: string) {
@@ -902,8 +909,8 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     if (to.startsWith('session:')) void flush(to).catch(() => {});
     return true;
   }
-  async function unread(aihub: string): Promise<{ address: LocalAddress; id: string; first: LocalAddress }[]> {
-    const out: { address: LocalAddress; id: string; first: LocalAddress }[] = [];
+  async function unread(aihub: string): Promise<{ address: LocalAddress; id: string; first: LocalAddress; conversation: string }[]> {
+    const out: { address: LocalAddress; id: string; first: LocalAddress; conversation: string }[] = [];
     for (const { address, message } of pending()) {
       const { id } = message;
       if (message.aihub !== aihub || !address.startsWith('session:') || memberOf(address) || butlerTicketOf(address) || claimed.has(id)) continue;
@@ -911,15 +918,14 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
         if (!waiting.has(waitingKey(address, id))) void flush(address).catch(() => {});
       } else if (await echoed?.({ address, message })) {
         if (store.setStatus(address, id, 'delivered')) publishStatus(address, id, 'delivered');
-      } else out.push({ address, id, first: message.first ?? address });
+      } else out.push({ address, id, first: message.first ?? address, conversation: message.conversation! });
     }
     return out;
   }
   function givenBack({ address, id }: { address: LocalAddress; id: string }) {
     return serialized(address, async () => {
       if (claimed.has(id) || store.status(address, id)?.state !== 'pending') return;
-      store.giveBack(address, id);
-      publishStatus(address, id, 'delivered');
+      giveUp(address, id);
     });
   }
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {

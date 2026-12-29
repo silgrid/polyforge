@@ -107,6 +107,51 @@ test('a letter the new one is archived before reading goes back to AIHub from th
   assert.deepEqual(hub.receipts.filter(({ outcome }) => outcome === 'agent_gone').map(({ agent }) => agent), [`agent:${old}`, `agent:${old}`]);
 });
 
+test('after a handover is undone the old one gets the letters of teammates again, the one that waited then too', async t => {
+  const { one, two, turn } = pair(t);
+  await turn();
+  one.busy.add(old).add(next);
+  await two.office.send(actor(mate), { to: `agent:${old}@aihub`, text: '交接以前来的' });
+  await turn();
+  await one.handOver(old, next);
+  await two.office.send(actor(mate), { to: `agent:${old}@aihub`, text: '交接以后来的' });
+  await turn();
+  one.sessions.get(next)!.archived = true;
+  Object.assign(one.sessions.get(old)!, { archived: undefined, handedTo: undefined });
+  one.busy.clear();
+  await turn();
+  await turn();
+  assert.deepEqual(one.got.sort(), ['旧的: 交接以前来的', '旧的: 交接以后来的'].sort());
+});
+
+test('a further letter of a matter the new one answered in comes back once the new one is', async t => {
+  const { one, two, turn } = pair(t);
+  await turn();
+  const first = await two.office.send(actor(mate), { to: `agent:${old}@aihub`, text: '第一封' });
+  await turn();
+  await one.handOver(old, next);
+  one.busy.add(next);
+  await two.office.reply(actor(mate), first.id, { text: '第二封' });
+  await turn();
+  await one.office.reply(actor(next), first.id, { text: '回第一封' });
+  await turn();
+  one.sessions.get(next)!.archived = true;
+  await turn();
+  one.sessions.get(next)!.archived = undefined;
+  one.busy.clear();
+  await turn();
+  assert.deepEqual(one.got, ['旧的: 第一封', '新的: 第二封']);
+});
+
+test('a matter marked done stays done when its letter moves', async t => {
+  const { at, busy, handOver, mailbox } = host(t, { [old]: '旧的', [next]: '新的', [mate]: '同伴' });
+  busy.add(old).add(next);
+  const { id } = await at(mate).send({ to: `session:${old}`, text: '不用看了' });
+  await at(mate).done(id);
+  await handOver(old, next);
+  assert.equal(mailbox.round(id)!.round.state, 'done');
+});
+
 test('the new one marks a matter of the old one done', async t => {
   const { one, two, turn } = pair(t), here = await one.at(old).send({ to: `session:${last}`, text: '本机的事' });
   await turn();

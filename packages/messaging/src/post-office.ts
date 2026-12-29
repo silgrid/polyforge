@@ -327,12 +327,15 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         ...(mail.from_agent_name && { name: mail.from_agent_name }), ...(mail.from_machine_name && { host: mail.from_machine_name }) } });
     return 'stored';
   }
+  /** AIHub takes the last one that wrote in a matter for its side. */
+  const lastFrom = (line: Line, conversation: string, address: LocalAddress) => line.box.last(conversation, box => mailbox.now(box) === address)?.from;
   async function returnUnread(line: Line) {
     if (line.stopped || !carries(line) || !agents(line.profile)) return;
     const letters = await mailbox.unread(line.profile);
     if (!letters.length) return;
     line.known = undefined;
-    await line.client.reportMail(letters.map(({ first, id }) => ({ id, agent: `agent:${first.slice('session:'.length)}`, outcome: 'agent_gone' })));
+    await line.client.reportMail(letters.map(({ address, first, conversation, id }) => ({ id, outcome: 'agent_gone',
+      agent: lastFrom(line, conversation, address) ?? `agent:${first.slice('session:'.length)}` })));
     for (const letter of letters) await mailbox.givenBack(letter);
   }
   function giveBack(line: Line, { id, from_agent, to_agent }: api.AgentMail) {
@@ -430,8 +433,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const { profile: over, conversation } = known ?? await fetched(writer, id, profile);
       if (!conversation) throw new PfError('CORE-409', '这封信还没有发到 AIHub，不能标。');
       const line = lineOf(over);
-      try { await answered(line, line.client.setRoundDone(conversation, done,
-        line.box.last(conversation, box => mailbox.now(box) === address)?.from ?? writer.from)); }
+      try { await answered(line, line.client.setRoundDone(conversation, done, lastFrom(line, conversation, address) ?? writer.from)); }
       catch (error) {
         // AIHub refuses an agent it does not know with the same code.
         if (error instanceof AihubError && error.code === 'AUTH-403' && error.detail.startsWith('only the agent acting for')) throw notStarter(error);

@@ -130,7 +130,7 @@ test('a Codex session has an Effort to pick, an Antigravity one still none', asy
   await expect(effort).toHaveCount(0);
 });
 
-test('an agent never runs on Codex: its session does not offer it, nor does its page take Codex\'s permissions', async ({ page }) => {
+test('an agent runs on Codex too: its session offers it, and its page takes the permissions of the first harness', async ({ page }) => {
   await reset(page, { harnesses: installed, workspaces });
   const { permission } = codexDefaults;
   const claude = { ...codexDefaults, harness: 'claude', permission: { ...permission, presets: permission.presets.filter(preset => preset.id === 'guard') } };
@@ -142,11 +142,11 @@ test('an agent never runs on Codex: its session does not offer it, nor does its 
   await expect(agent.getByRole('button', { name: '开始会话', exact: true })).toBeVisible({ timeout: 30_000 });
   const access = agent.getByRole('combobox', { name: '权限', exact: true }).locator('option');
   await expect(access.filter({ hasText: '防误操作' })).toHaveCount(1);
-  await expect(access.filter({ hasText: '全部放行' })).toHaveCount(0);
+  await expect(access.filter({ hasText: '全部放行' })).toHaveCount(1);
   await agent.getByRole('button', { name: '开始会话', exact: true }).click();
   await page.getByRole('menuitem', { name: /^work/ }).click();
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code']);
+  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code', 'Codex']);
 });
 
 test.describe('on a phone', () => {
