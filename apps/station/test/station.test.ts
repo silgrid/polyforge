@@ -563,7 +563,7 @@ test('Claude forks map history rows to native prompts and restore the active pro
   const child = await jsonOf(await fork(raw, id, cookie, rows[4]));
   assert.deepEqual(child, { success: true, sessionId: child.sessionId, harness: 'claude', cwd: workspace });
   const copy = (await readFile(join(project, `${child.sessionId}.jsonl`), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(copy.map(row => row.uuid), [1, 2, 3, 6, 7, 9, 10, 11].map(claudeEntry));
+  assert.deepEqual(copy.map(row => row.uuid), [1, 2, 3, 15, 6, 7, 9, 10, 11].map(claudeEntry));
   assert.ok(copy.every(row => row.sessionId === child.sessionId));
   assert.deepEqual((await api.history(child.sessionId)).messages.map(row => row.text), ['第一问\n原样', '第一答', '[图片]', '已查看']);
   assert.deepEqual((await api.history(child.sessionId)).turns?.map(turn => turn.text), ['第一问\n原样', '']);
@@ -754,15 +754,12 @@ test('a failed Claude fork releases its source lock and rolls back both state ro
   const [, , , , branchRow] = await seedHistory(state, id, claudeRows);
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
-  const originalRead = fs.readFile;
   const sourceFile = join(project, `${id}.jsonl`);
-  const intercept = t.mock.method(fs, 'readFile', async (...args: Parameters<typeof fs.readFile>) => {
-    const [path] = args;
-    if (typeof path === 'string' && path.startsWith(`${project}/`) && path !== sourceFile) {
-      entered.resolve();
-      await release.promise;
-    }
-    return originalRead(...args);
+  const originalLink = fs.link;
+  const intercept = t.mock.method(fs, 'link', async (...args: Parameters<typeof fs.link>) => {
+    await originalLink(...args);
+    entered.resolve();
+    await release.promise;
   });
   syncBuiltinESMExports();
   const pending = fork(raw, id, cookie, branchRow);

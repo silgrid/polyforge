@@ -1485,7 +1485,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (input.editOf !== undefined) {
             const at = /^entry-(\d+)$/.exec(String(input.editOf));
             if (!at || row.context[Number(at[1])]?.role !== 'user') {
-              return json(response, { accepted: false, error: 'Fork point was not found on the active branch.' }, 404);
+              return json(response, { accepted: false, error: '这条消息不能续写：它是「/」命令，或已不在当前对话里。' }, 404);
             }
             row.context.splice(Number(at[1]));
           }

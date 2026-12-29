@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { claude } from './fixtures/claude-adapter.ts';
-import { ClaudeForkError, forkClaudeSession, listClaudeForkEntries } from './claude-fork.ts';
+import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './claude-fork.ts';
 
 const fixture = new URL('./fixtures/claude-fork.jsonl', import.meta.url);
 const executableFixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -88,7 +88,7 @@ test('fork retains only active native ancestors and the existing adapter resumes
     await assert.rejects(forkClaudeSession(h.source, h.destination, id(entry)), failure('invalid-entry'));
   }
   assert.deepEqual(await forkClaudeSession(h.source, h.destination, id(12)), { transcriptPath: h.destinationFile });
-  const expected = parse(sourceBytes).filter(row => [1, 2, 3, 6, 7, 9, 10, 11].some(n => id(n) === row.uuid))
+  const expected = parse(sourceBytes).filter(row => [1, 2, 3, 15, 6, 7, 9, 10, 11].some(n => id(n) === row.uuid))
     .map(row => ({ ...row, sessionId: h.destination.id }));
   assert.deepEqual(parse(await readFile(h.destinationFile)), expected);
   assert.equal(expected.find(row => row.uuid === id(10)).message.content[0].content, `quoted session ${h.source.id}`);
@@ -138,28 +138,37 @@ test('native recordings preserve queued-turn text and image blocks in workstatio
     entryId: prompt.uuid, content: [{ type: 'text', text: prompt.message.content[0].text }, { type: 'image' }],
   }]);
   await h.useRecording('claude-2.1.319/steer-absorbed');
-  assert.equal((await listClaudeForkEntries(h.source)).length, 1);
+  assert.deepEqual((await listClaudeForkEntries(h.source)).map(row => row.content[0]).at(-1),
+    { type: 'text', text: 'Also, end your reply with the word: STEERED' });
 });
 
-test('fork refuses open calls, non-ancestral tool results, and subagent or background state', async t => {
+test('calls made side by side are copied with their results and hook rows, and a replaced branch is not', async t => {
   const h = await setup(t);
-  const edits: ((rows: ReturnType<typeof parse>) => void)[] = [
-    rows => { rows.find(row => row.uuid === id(12)).parentUuid = id(9); },
-    rows => { rows.find(row => row.uuid === id(11)).parentUuid = id(9); },
-    rows => { rows.find(row => row.uuid === id(10)).message.content[0].tool_use_id = 'unknown-call'; },
-    rows => { rows.find(row => row.uuid === id(9)).message.content[0].name = 'Agent'; },
-    rows => { rows.find(row => row.uuid === id(10)).toolUseResult = { agentId: 'some-sidecar' }; },
-  ];
-  for (const edit of edits) {
-    const rows = parse(h.native);
-    edit(rows);
-    await writeFile(h.sourceFile, jsonl(rows));
-    await assert.rejects(forkClaudeSession(h.source, h.destination, id(12)), failure('unsafe-prefix'));
-    await assert.rejects(stat(h.destinationFile), { code: 'ENOENT' });
-  }
+  const rows = parse(h.native);
+  const base = { sessionId: h.source.id, cwd: join(h.source.cwd, 'sub'), isSidechain: false };
+  const call = rows.findIndex(row => row.uuid === id(9));
+  rows.splice(call, 0,
+    { ...base, type: 'assistant', uuid: id(20), parentUuid: id(7), message: { role: 'assistant', id: 'msg_2', content: [{ type: 'tool_use', id: 'toolu_bash', name: 'Bash', input: { command: 'sleep 9', run_in_background: true } }] } });
+  rows[call + 1].parentUuid = id(20);
+  rows.splice(call + 2, 0,
+    { ...base, type: 'attachment', uuid: id(21), parentUuid: id(20), attachment: { type: 'hook_non_blocking_error', hookEvent: 'PreToolUse' } },
+    { ...base, type: 'user', uuid: id(22), parentUuid: id(20), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_bash', content: 'started' }] } });
+  await writeFile(h.sourceFile, jsonl(rows));
+  assert.equal(await claudeRewindPoint(h.source, id(12)), id(11));
+  await forkClaudeSession(h.source, h.destination, id(12));
+  assert.deepEqual(parse(await readFile(h.destinationFile)).map(row => row.uuid), [1, 2, 3, 15, 6, 7, 20, 9, 21, 22, 10, 11].map(id));
+});
+
+test('an unfinished call and a finished background task are left for Claude to read', async t => {
+  const h = await setup(t);
+  const rows = parse(h.native);
+  rows.find(row => row.uuid === id(12)).parentUuid = id(9);
+  await writeFile(h.sourceFile, jsonl(rows));
+  assert.equal(await claudeRewindPoint(h.source, id(12)), id(9));
   const background = await h.useRecording('claude-2.1.319/absorbed-notification');
   const last = background.filter(row => row.type === 'user').at(-1);
-  await assert.rejects(forkClaudeSession(h.source, h.destination, last.uuid), failure('unsafe-prefix'));
+  await forkClaudeSession(h.source, h.destination, last.uuid);
+  assert.ok((await readFile(h.destinationFile, 'utf8')).includes('<task-notification>'));
 });
 
 test('compaction needs complete lineage and keeps its boundary and hidden summary when available', async t => {
@@ -174,6 +183,7 @@ test('compaction needs complete lineage and keeps its boundary and hidden summar
   rows[at + 2].parentUuid = id(14);
   await writeFile(h.sourceFile, jsonl(rows));
   assert.deepEqual((await listClaudeForkEntries(h.source)).map(row => row.entryId), [id(2), id(6), id(12)]);
+  await assert.rejects(claudeRewindPoint(h.source, id(6)), failure('unsafe-prefix'));
   await forkClaudeSession(h.source, h.destination, id(12));
   assert.deepEqual(parse(await readFile(h.destinationFile)).slice(-2).map(row => row.uuid), [id(13), id(14)]);
   await h.useRecording('claude-2.1.312/compact');
@@ -187,8 +197,6 @@ test('refuses malformed JSONL, mismatched ownership, ambiguous project matches a
   await assert.rejects(listClaudeForkEntries({ ...h.source, id: '../elsewhere' }), failure('invalid-input'));
   await writeFile(h.sourceFile, h.native + '{"type":');
   await assert.rejects(listClaudeForkEntries(h.source), failure('invalid-transcript'));
-  await writeFile(h.sourceFile, h.native.replace(h.source.cwd, '/wrong/cwd'));
-  await assert.rejects(forkClaudeSession(h.source, h.destination, id(2)), failure('invalid-transcript'));
   await writeFile(h.sourceFile, h.native.replace(h.source.id, randomUUID()));
   await assert.rejects(listClaudeForkEntries(h.source), failure('invalid-transcript'));
   await writeFile(h.sourceFile, h.native);
@@ -217,6 +225,6 @@ test('destination UUIDs are reserved across projects and publication never overw
   assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
   const rejected = results.find(result => result.status === 'rejected');
   assert.ok(rejected && failure('destination-exists')(rejected.reason));
-  assert.ok([3, 8].includes(parse(await readFile(h.destinationFile)).length));
+  assert.ok([4, 9].includes(parse(await readFile(h.destinationFile)).length));
   assert.deepEqual((await readdir(h.project)).sort(), [`${h.source.id}.jsonl`, `${h.destination.id}.jsonl`].sort());
 });

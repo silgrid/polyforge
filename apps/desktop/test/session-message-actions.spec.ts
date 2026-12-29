@@ -111,13 +111,13 @@ test('新会话 forks from the message\'s history row and opens it in a new tab,
 test('a refused 新会话 shows the workstation\'s reason, and a lost reply an unknown outcome that 已核对 clears', async ({ page }) => {
   let lose = false;
   const posts = await routeForks(page, () => lose ? 'abort'
-    : { status: 404, json: { accepted: false, error: 'Fork point was not found on the active branch.' } });
+    : { status: 404, json: { accepted: false, error: '这条消息不能续写：它是「/」命令，或已不在当前对话里。' } });
   await connect(page);
   await sourceRow(page).click();
   const fork = actions(page, '历史提问').getByRole('button', { name: '新会话' });
   await prompt(page, '历史提问').hover();
   await fork.click();
-  await expect(page.getByRole('alert')).toContainText('Fork point was not found on the active branch.');
+  await expect(page.getByRole('alert')).toContainText('这条消息不能续写：它是「/」命令，或已不在当前对话里。');
   await expect(tab(page, '分支会话')).toHaveCount(0);
   lose = true;
   await prompt(page, '历史提问').hover();
@@ -172,7 +172,7 @@ test('a refused edit puts the history back; 改后重发 brings back the draft a
   await page.route(/\/api\/agent\/seed-pi$/, route => {
     const body = route.request().postDataJSON();
     if (body?.type !== 'prompt' || body.editOf === undefined) return route.fallback();
-    return route.fulfill({ status: 409, json: { accepted: false, error: 'Claude 无法从这条消息续写（首条消息、压缩前的消息或未结束的工具调用），请用「新会话」。' } });
+    return route.fulfill({ status: 409, json: { accepted: false, error: 'Claude 无法从这条消息续写（首条消息或压缩前的消息），请用「新会话」。' } });
   });
   await connect(page);
   await sourceRow(page).click();

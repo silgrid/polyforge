@@ -44,10 +44,59 @@ test('分叉只读一次会话记录：a Claude fork or rewind reads the source 
   const child = await forkSession(store, session, 'branch', () => {});
   assert.equal(reads, 1);
   const copied = (await readFile(join(project, `${child.id}.jsonl`), 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(copied.map(row => row.uuid), [1, 2, 3, 6, 7, 9, 10, 11].map(native));
+  assert.deepEqual(copied.map(row => row.uuid), [1, 2, 3, 15, 6, 7, 9, 10, 11].map(native));
   assert.deepEqual(store.history(child.id, 50).messages, store.history(session.id, 50).messages.slice(0, 4));
 
   reads = 0;
   assert.deepEqual(await rewindSession(store, session, 'branch', '换个问法'), { resumeAt: native(11) });
   assert.equal(reads, 1);
+});
+
+test('a message after a stop, a steer or /compact is still found: the page and Claude list different rows', { timeout: 10_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-fork-')));
+  const home = process.env.HOME;
+  process.env.HOME = root;
+  t.after(async () => {
+    if (home === undefined) delete process.env.HOME; else process.env.HOME = home;
+    await rm(root, { recursive: true, force: true });
+  });
+  const state = join(root, 'state'), project = join(root, '.claude', 'projects', 'fixture');
+  await Promise.all([mkdir(state), mkdir(project, { recursive: true })]);
+  const store = new SessionStore(state);
+  const session = store.create('claude', '/work');
+  const bodies = [
+    { type: 'user', message: { role: 'user', content: 'start' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'working' }] } },
+    { type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'go on' } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } },
+    { type: 'user', message: { role: 'user', content: '<command-name>/compact</command-name>' } },
+    { type: 'user', message: { role: 'user', content: 'go on' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] } },
+    { type: 'user', message: { role: 'user', content: 'go on' } },
+  ];
+  await writeFile(join(project, `${session.id}.jsonl`), bodies.map((body, index) => JSON.stringify({ ...body, uuid: native(index + 1),
+    parentUuid: index ? native(index) : null, sessionId: session.id, cwd: '/work' })).join('\n') + '\n');
+  for (const [id, role, text] of [['start', 'user', 'start'], ['working', 'assistant', 'working'], ['steer', 'user', 'go on'],
+    ['compact', 'user', '/compact'], ['second', 'user', 'go on'], ['done', 'assistant', 'done'], ['third', 'user', 'go on']]) {
+    store.append(session.id, { role, content: [{ type: 'text', text }] }, id);
+  }
+  const point = async (row: string) => (await rewindSession(store, session, row, 'edited')).resumeAt;
+  assert.deepEqual([await point('steer'), await point('second'), await point('third')], [2, 5, 7].map(native));
+  await assert.rejects(point('compact'), /「\/」命令/);
+  const child = await forkSession(store, session, 'third', () => {});
+  assert.deepEqual(store.history(child.id, 50).messages, store.history(session.id, 50).messages.slice(0, 6));
+
+  const pi = store.create('pi', '/work');
+  await mkdir(store.runtimeDir(pi.id), { recursive: true });
+  const timestamp = '2026-12-29T00:00:00.000Z';
+  const said = (id: string, parentId: string | null, role: string, text: string) =>
+    ({ type: 'message', id, parentId, timestamp, message: { role, content: [{ type: 'text', text }] } });
+  await writeFile(join(store.runtimeDir(pi.id), 'pi.jsonl'), [{ type: 'session', version: 3, id: pi.id, timestamp, cwd: '/work' },
+    said('a', null, 'user', 'start'), said('b', 'a', 'assistant', 'done'), said('c', 'b', 'user', 'after')]
+    .map(row => JSON.stringify(row)).join('\n') + '\n');
+  for (const [id, role, text] of [['start', 'user', 'start'], ['done', 'assistant', 'done'], ['compact', 'user', '/compact'], ['after', 'user', 'after']]) {
+    store.append(pi.id, { role, content: [{ type: 'text', text }] }, id);
+  }
+  const branch = await forkSession(store, pi, 'after', () => {});
+  assert.deepEqual(store.history(branch.id, 50).messages, store.history(pi.id, 50).messages.slice(0, 2));
 });
