@@ -55,6 +55,23 @@ test('scenario replay is manual only: no gate round selects it, not even --relea
   }
 });
 
+test('KIT leaves out exactly what its command hides', t => {
+  const [policy] = groupsTsv.match(/(?<=^group\tKIT\t)\S+/m);
+  const [command] = groupsTsv.match(/(?<=^item\tKIT\trelease-selftest\t.*\t)[^\t]+$/m);
+  const hidden = [...command.matchAll(/mount -t tmpfs none (\S+) && /g)].map(([, dir]) => dir);
+  const [, names] = /^tree-except:\^apps\/\(([a-z|]+)\)\/test\/$/.exec(policy);
+  assert.deepEqual(hidden, names.split('|').map(name => `apps/${name}/test`));
+  const { put, commit, shell } = fixture(t);
+  const fingerprint = path => { put(path, `${path} again`); commit(); return shell('gate_group_fingerprint KIT tools'); };
+  let last = fingerprint('root');
+  for (const dir of hidden) assert.equal(fingerprint(`${dir}/deep/new.spec.ts`), last, dir);
+  for (const path of ['tools/release/lib/common.sh', 'packages/ui/src/page.ts', 'apps/desktop/src/main.ts', 'apps/pf/test/a.test.ts']) {
+    const now = fingerprint(path);
+    assert.notEqual(now, last, path);
+    last = now;
+  }
+});
+
 test('only green units with matching transitive trees, shared inputs and toolchain are reused', t => {
   assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
   const { cwd, put, commit, shell } = fixture(t);

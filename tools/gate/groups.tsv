@@ -29,6 +29,7 @@ item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpg
 item	Q	sql-frozen	cmd	host	bash tools/gate/lib/sql-frozen.sh
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
+item	Q	repo-checks	cmd	host	bash tools/release/test/repo-checks.sh
 paths	Q.arch-lint	apps/*,packages/*,cmd/*,internal/*,conformance/*,test/*,tools/*,workflows/*,.polyforge/arch*
 paths	Q.arch-test	tools/archlint/*,.polyforge/arch*
 paths	Q.knob-audit	apps/*,packages/*,tools/release/lib/knob*
@@ -38,6 +39,7 @@ paths	Q.docs-pins	docs/*,README.md,AGENTS.md,skills/*,workflows/*,.polyforge/fra
 paths	Q.sql-frozen	deploy/sql/*,tools/gate/lib/sql-frozen.sh,tools/release/lib/aihub-build.sh
 paths	Q.diff-check	*
 paths	Q.gate-selftest	tools/gate/*,tools/release/lib/common.sh,packages/host/src/channel.ts,packages/contract/src/release-order.mjs,.polyforge/arch.tsv,package.json,*/package.json
+paths	Q.repo-checks	apps/*,tools/release/*,tools/test-station.sh,packages/contract/src/release-order.mjs,internal/docfrag/releaseorder.go,.polyforge/verify-scope.conf
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	testsql	cmd	host	GOWORK=off go test -count=1 -tags aihub_testsql -run '^TestAihubTestSQLRollback$' ./internal/aihub
@@ -63,12 +65,13 @@ group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck --if-present $(ls apps/*/package.json packages/*/package.json | grep -vE '^apps/(desktop|station)/' | sed 's|^|-w |;s|/package.json$||')
 item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh
-item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
+group	KIT	tree-except:^apps/(desktop|station)/test/	always
+item	KIT	release-selftest	cmd	host	mount -t tmpfs none apps/desktop/test && mount -t tmpfs none apps/station/test && exec bash tools/release/test/run-tests.sh
 group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
 queue	before	prep Q G0 AU
 lane	g2	G2
 lane	g365	G3 G6 G5
 lane	g8	G8.verify G8.unit-packages
-lane	g8-release	G8.typecheck-all G8.release-selftest
+lane	g8-release	G8.typecheck-all KIT
 lane	scenario	SC
