@@ -57,6 +57,12 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 | `client`（少见） | Mac 应用（adhoc 签名，zip 与 DMG）、Linux 客户端（用户目录的 tar.gz 与 .desktop，linux-amd64）、Windows 客户端（安装程序 .exe，x64，没有微软签名）、Android APK（有 pin 时） | `mac/`、`linux-client/linux-amd64/`、`windows-client/windows-amd64/`、`android/` |
 | `full` | 两者都发，版本号相同 | 同上 |
 
+`client` 和 `full` 一定带 Windows 应用，没有参数能去掉，工具也不查它的检查结果。所以发之前先看要发的提交上 `pf windows` 有没有一次是绿的（`conclusion` 是 `success`）；没有绿的就不发 Windows 应用，这次只发 `host`。还在跑、一次都没跑过时怎么办，照 [`.polyforge/release-dev.md`](../../.polyforge/release-dev.md)「带 Windows 应用之前」的表。
+
+```bash
+gh run list --commit <提交> --json workflowName,status,conclusion --jq '[.[] | select(.workflowName == "pf windows")]'
+```
+
 每个频道、每个系列保留 5 个版本，加上线上与上一个线上版本（`prune-vm`；pf-channel 与 `stage.mjs retain` 各算一遍，必须一致）。
 
 ## 流程（full）
@@ -299,7 +305,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 ## 目录
 
 - `dev-release.sh`：入口，负责参数、运行目录、步骤循环、steps.tsv、续跑和锁。
-- `dev-packages.sh <提交>`：在本 checkout（HEAD 就是这个提交、干净）打出 `dev-publish --from` 要的全部产物：三个主机包、两个桌面客户端、安卓应用和共享 AIHub，同一个版本号；写到 `raw/` 下的新目录，末行 `OUT-READY <版本> <目录>`。
+- `dev-packages.sh <提交>`：在本 checkout（HEAD 就是这个提交、干净）打出 `dev-publish --from` 要的全部产物：三个主机包、三个桌面客户端、安卓应用和共享 AIHub，同一个版本号；写到 `raw/` 下的新目录，末行 `OUT-READY <版本> <目录>`。
 - `lib/config.sh`：读仓库外的发布配置（见「发布配置」）；`config/release.env.example`：只有占位符的模板。
 - `lib/common.sh`：把配置映射成 kit 的变量、常量（名字、频道）、纯函数、dry-run 感知的执行器、签名与扫描函数、看门狗（`run_watched`、`step_limits`）、`keep_going_step`。
 - `lib/aihub-build.sh`：不读发布配置的共享 AIHub 库（`ARCHES`、`aihub_kit`、`sql_frozen`、`released_versions`、`shipped_revs`、`aihub_image_ok`、`aihub_items`、`aihub_deploy_package`、`aihub_build_images`）与 dry-run 执行器；`common.sh`、`lib/steps/aihub.sh` 与 `tools/dev-build.sh aihub` 共用。
@@ -308,7 +314,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `lib/steps/<step>.sh`：各步骤。
 - `lib/verify-items.sh`：verify 的各项（`VERIFY_ITEMS`）、命令（`verify_item`、`sub`）与输入（`verify_inputs`、`verify_hits`、`verify_diff_hits`），verify 步骤与本地门禁的 G8 共用；common.sh 会 source 它。
 - `lib/smoke/`：host-smoke（`host-smoke.sh` 编排、`host-smoke.ts` 驱动、`host-smoke/` 的容器 Dockerfile 与 Tailscale 替身）、安卓冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建；它只看该有、不该有的短标记，行为由 `apps/desktop/test` 测）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
-- `lib/dev-mac-minos.mjs`、`lib/render-dev-installer.mjs`、`lib/client-package-check.mjs`、`lib/content-digest.mjs`：`dev-publish` 从 DMG 读 Mac 应用的最低 macOS 并渲染 `install-mac-dev.sh`；`client-package-check.mjs` 在交付前检查 DMG、Linux tar.gz 与 Windows 安装程序的外层（含 `app.asar.unpacked`）和 `app.asar` 内实际条目没有 `.node`，且 `app.asar` 存在可读（`dev-build.sh client` 也调用同一检查器）；`content-digest.mjs` 计算五个系列的规范化内容摘要（主机 tar 去 version/commit 字面量、Linux tar 去 `resources/release.json` 的 version、Mac DMG 去 HFS+ 时间/CodeResources/`release.json` version/Mach-O 签名尾，复用 `client-package-check.mjs` 的 DMG 抽取；Android 取源码快照逐文件清单与 `certSha256`，不解析 APK/dex；AIHub 取两架构不带版本号的 `cmd/aihub` 构建、`deploy/Dockerfile` 与部署包除 `released-versions` 外的逐文件清单；模式只取可执行位，文件记 0755/0644、目录记 0755，AIHub 构建用源码 `go.mod` 钉住的 Go 工具链），侧车与 `dev-publish` 选择都用它。
+- `lib/dev-mac-minos.mjs`、`lib/render-dev-installer.mjs`、`lib/client-package-check.mjs`、`lib/content-digest.mjs`：`dev-publish` 从 DMG 读 Mac 应用的最低 macOS 并渲染 `install-mac-dev.sh`；`client-package-check.mjs` 在交付前检查 DMG、Linux tar.gz 与 Windows 安装程序的外层（含 `app.asar.unpacked`）和 `app.asar` 内实际条目没有 `.node`，且 `app.asar` 存在可读（`dev-build.sh client` 也调用同一检查器）；`content-digest.mjs` 计算六个系列的规范化内容摘要（主机 tar 去 version/commit 字面量、Linux tar 去 `resources/release.json` 的 version、Windows 安装程序拆出里面的 `app-64.7z` 再去 `resources/release.json` 的 version、Mac DMG 去 HFS+ 时间/CodeResources/`release.json` version/Mach-O 签名尾，复用 `client-package-check.mjs` 的 DMG 抽取；Android 取源码快照逐文件清单与 `certSha256`，不解析 APK/dex；AIHub 取两架构不带版本号的 `cmd/aihub` 构建、`deploy/Dockerfile` 与部署包除 `released-versions` 外的逐文件清单；模式只取可执行位，文件记 0755/0644、目录记 0755，AIHub 构建用源码 `go.mod` 钉住的 Go 工具链），侧车与 `dev-publish` 选择都用它。
 - `lib/android-source.sh`：`android_snapshot` 生成安卓源码快照（排除构建产物、带 `build/tsbridge/` 的 AAR）；`android-pin.sh`、安卓冒烟、`dev-build.sh android` 共用。安卓冒烟与 `dev-publish` 的同源重建用 `tools/android-env.sh` 的工具（新机器先跑一次 `tools/android-env.sh install`），按 `--offline` 构建，依赖取自 `dev-build.sh android` 下好的缓存。
 - `lib/envelope.mjs`：频道单文件信封 `{key, payload, signature}` 的签名、验签与 key id（`key-id`、`sign`、`verify` 三个子命令，私钥只从 stdin 读）。验签只有一份实现：`packages/contract/src/envelope.ts`（格式和规则写在它的文件头，客户端也用它；向量 `conformance/tables/envelope-vectors.json`），envelope.mjs 只用 Node 的 Ed25519 包一层，所以运行它的树要带上 `packages/contract/src`。stage.mjs、rehearse、publish-vm、门 2、`vm/vm-check.sh`、`native-envelope.mjs` 和主页的 build.mjs 都用它；冻结后用 `W/source/` 里的那份。测试 `test/envelope.test.mjs`（kit 自测里跑）。
 - `native-envelope.mjs`：原生主机信封的签名与验签（`sign` 的私钥只从 stdin 读；`verify` 核对 key id、频道、版本、平台、`minClient`，再用 `readNativeRelease` 比对整包摘要与 `.release.json`）。package 与 bundle-check 调它，`common.sh` 的 `live_native` 用它验镜像目录里线上的原生 tar。

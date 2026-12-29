@@ -54,11 +54,7 @@ test('neither Windows app is installed in a directory whose path begins with the
 test('on Windows the development app offers to import what the released app has saved', async t => {
   const appData = mkdtempSync(join(tmpdir(), 'pf-windows-identity-'));
   t.after(() => rmSync(appData, { recursive: true, force: true }));
-  // Electron names userData after productName, or after name without one.
-  const userData = (dev: boolean) => {
-    const { name, productName } = windowsIdentity(dev, pkg).extraMetadata;
-    return join(appData, productName ?? name);
-  };
+  const userData = (dev: boolean) => join(appData, windowsIdentity(dev, pkg).extraMetadata.productName);
   mkdirSync(userData(false));
   writeFileSync(join(userData(false), 'remote-workstations.json'), '{"schema":1,"workstations":[{}]}');
   assert.deepEqual(await importOffer({ appData, userData: userData(true), appName: DEV_PRODUCT_NAME }),
