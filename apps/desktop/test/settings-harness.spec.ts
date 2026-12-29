@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/account-client.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/models/model-controls.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
@@ -243,7 +244,7 @@ test('a failed settings snapshot keeps the connection snapshot\'s Antigravity av
     return reads === 1 ? route.fulfill({ json: { harnesses } }) : route.fulfill({ status: 503, json: { error: 'Harness snapshot unavailable.' } });
   });
   await signIn(page);
-  await page.getByRole('button', { name: '新建会话', exact: true }).click();
+  await plainSession(page.getByRole('button', { name: '新建会话', exact: true }));
   await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'fixture-1');
   const chip = page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
   await chip.click();

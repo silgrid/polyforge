@@ -24,6 +24,7 @@ const entries: Entry[] = [
   { name: '工单', what: '工单', open: railEntry('工单入口'), shown: page => page.getByRole('main', { name: '工作', exact: true }) },
   { name: '记忆', what: '记忆', open: railEntry('记忆'), shown: page => page.getByRole('main', { name: '记忆', exact: true }) },
   { name: '工作流', what: '工作流', open: railEntry('工作流'), shown: page => page.getByRole('main', { name: '工作流', exact: true }) },
+  { name: '智能体', what: '智能体', open: railEntry('智能体'), shown: page => page.getByRole('main', { name: '智能体', exact: true }) },
   { name: 'AIHub', what: 'AIHub 大盘', open: railEntry('AIHub'), shown: page => page.getByRole('main', { name: 'AIHub', exact: true }) },
   { name: '文件', what: '文件', open: page => tool(page, '文件').click(),
     shown: page => page.getByRole('complementary', { name: '文件', exact: true }).getByRole('tablist', { name: '文件标签' }) },

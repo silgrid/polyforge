@@ -3,6 +3,7 @@ import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { editableHost } from './file-edit-fixture.ts';
 import { side } from './file-explorer-fixture.ts';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
@@ -45,7 +46,7 @@ const listRead = (page: Page) => page.waitForResponse(response => isList(new URL
 async function plus(page: Page, name = '在 work 新建会话') {
   const seen = watch(page);
   const read = listRead(page);
-  await rail(page).getByRole('button', { name, exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name, exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', id);
   await expect(box(page)).toBeFocused();
   await read;
@@ -170,7 +171,7 @@ test.describe('手机', () => {
   const start = async (page: Page, request: APIRequestContext) => {
     await open(page, request);
     await nav(page).tap();
-    await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).tap();
+    await plainSession(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
     await expect(selected(page)).toHaveAttribute('data-session', id);
   };
 
@@ -380,7 +381,7 @@ test('两个空的「对话」在同一目录：关第一个不问，修改还�
   await editableHost(page, { 'a.txt': { text: 'alpha\n' } }, [id, 'fixture-2']);
   const seen = await plus(page, '新建对话');
   const editor = await edited(page);
-  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '新建对话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await tabs(page).first().click();
   await expect(selected(page)).toHaveAttribute('data-session', id);

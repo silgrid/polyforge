@@ -32,8 +32,8 @@ type SessionRowActions =
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
-export function SessionRow({ row, icon: Icon, current, activity, onOpen, actions }: {
-  row: Session; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
+export function SessionRow({ row, place, icon: Icon, current, activity, onOpen, actions }: {
+  row: Session; place?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -77,11 +77,11 @@ export function SessionRow({ row, icon: Icon, current, activity, onOpen, actions
       {status}
       <span className="shell-session-text">
         <span className="shell-session-title">{row.title}</span>
-        <small className="shell-session-meta" title={facts}>
+        <small className="shell-session-meta" title={facts}>{place ?? <>
           {at !== undefined && <><time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time> · </>}
-          {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</small>
+          {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</>}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{[facts, activity && activityText[activity], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[place, facts, activity && activityText[activity], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
