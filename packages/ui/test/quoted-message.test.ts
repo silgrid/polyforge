@@ -74,7 +74,7 @@ test('the sessions and the memory put after a message part from it, and put back
 test('a list of sessions written by hand is the owner\'s own words', () => {
   const [row] = composeMessage('', [], [], mentions.slice(1)).split('\n').slice(1);
   for (const text of ['［要联系的会话］', '［要联系的会话］\n- 部署', '问下\n\n［要联系的会话］\n- 张三（本机）', `问下\n［要联系的会话］\n${row}`,
-    `［要联系的会话］\n${row}\n再加一个`, '正文里提到［引用记忆］不算']) {
+    `［要联系的会话］\n${row}\n再加一个`, `［要联系的会话］\n${row}再补一句`, '正文里提到［引用记忆］不算']) {
     assert.deepEqual(splitAppended(text), { own: text, cards: [] });
     assert.deepEqual(splitLetter(text), { draft: text });
   }

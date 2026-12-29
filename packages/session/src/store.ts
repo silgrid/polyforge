@@ -242,7 +242,7 @@ export class SessionStore {
       if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
       if (value.pinnedAt !== undefined && !(Number.isSafeInteger(value.pinnedAt) && (value.pinnedAt as number) > 0)) delete value.pinnedAt;
       const session = value as Session;
-      // For names stored before #847, which held the letter as it was sent; goes once no such session is left.
+      // Older hosts stored the letter as it was sent for a name; delete once no such session is left.
       if (session.firstMessage?.startsWith('[local message id=')) {
         session.firstMessage = namedBy(this.turns(session.id).find(({ text }) => text)?.text ?? session.firstMessage);
       }
