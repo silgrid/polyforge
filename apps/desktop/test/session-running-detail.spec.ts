@@ -265,7 +265,7 @@ const box = async (locator: Locator) => (await locator.boundingBox())!;
 const jobs = (n: number): Task[] => Array.from({ length: n }, (_, at) => ({ taskId: `job-${at + 1}`, kind: 'bash', label: `npm run job-${at + 1}`,
   status: 'running', startedAt: Date.now() - (n - at) * 1_000, detail: 'output' }));
 
-test('at 900 px the 后台 list has the message box\'s edges, sits on the button row and lays its rows side by side', async ({ page, request }) => {
+test('at 900 px the 后台 list has the message box\'s edges, sits on the button row and lays its rows side by side, a line between two', async ({ page, request }) => {
   await page.setViewportSize({ width: 900, height: 900 });
   await openRunning(page);
   for (const task of jobs(9)) await seed(request, task, { log: 'ok\n' });
@@ -280,10 +280,19 @@ test('at 900 px the 后台 list has the message box\'s edges, sits on the button
   expect(gap).toBeLessThan(10);
   const boxes = await Promise.all((await rows.all()).map(box));
   const columns = boxes.filter(row => row.y === boxes[0].y).length;
-  expect(columns).toBe(Math.floor((list.width - 14 + 4) / 264));
+  expect(columns).toBe(Math.floor((list.width - 14 + 9) / 269));
   expect(columns).toBeGreaterThan(1);
   for (const row of boxes) expect(row.width).toBeGreaterThanOrEqual(260);
   expect(await runningPopover(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  const lines = await runningPopover(page).getByRole('listitem').evaluateAll(items => {
+    const clip = items[0]!.parentElement!.getBoundingClientRect().left;
+    return items.map(item => {
+      const { borderInlineStartStyle, insetInlineStart } = getComputedStyle(item, '::before');
+      const at = item.getBoundingClientRect().left + parseFloat(insetInlineStart);
+      return borderInlineStartStyle === 'solid' && at >= clip;
+    });
+  });
+  expect(lines).toEqual(boxes.map((_, n) => n % columns > 0));
 });
 
 test('by mouse: a row\'s detail opens over the list, another row switches it, 关闭 returns to that row, Esc closes the list; a press outside closes both', async ({ page, request }) => {

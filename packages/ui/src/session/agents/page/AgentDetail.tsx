@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
+import { errorText } from '@polyforge/contract';
 import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
-import { BackIcon, Button, ErrorDetail, GroupField, InlineGroup, InlineSwitch, useAction, useInlineGroup } from '@polyforge/ui/kit/components';
+import { BackIcon, Button, ErrorDetail, GroupField, InlineGroup, InlineSwitch, toast, useAction, useClosed, useInlineGroup } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { keepPromptDraft, promptSaved, usePromptDraft } from '../drafts.ts';
@@ -24,14 +25,21 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
   const { id, builtin, ...own } = agent;
   const [anchor, setAnchor] = useState<HTMLElement>();
   const copying = useAction();
-  const save = async (edit: Edit) => { await change({ action: 'change', id, change: edit }); };
+  const closed = useClosed();
+  const save = async (edit: Edit) => {
+    try { await change({ action: 'change', id, change: edit }); }
+    catch (error) {
+      if (closed.current) toast(`「${own.name}」没存上：${errorText(error)}`, { tone: 'error' });
+      throw error;
+    }
+  };
   const start = (cwd?: string) => () => {
     setAnchor(undefined);
     onStart(id, cwd);
   };
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
-      {onBack && <Button kind="icon" className="agents-back" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />}
+      {onBack && <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />}
       {builtin ? <h1>{own.name}</h1> : <LineField className="agents-name" label="名字" value={own.name} maxLength={agentLimits.name} required
         onSave={name => save({ name })} />}
       <span className="pf-tag" data-tone={builtin ? undefined : 'blue'}>{builtin ? '内置' : '自己定义的'}</span>

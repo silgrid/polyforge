@@ -197,6 +197,20 @@ test('the name and the line below it are saved by Enter or by a click elsewhere,
   expect(sent).toHaveLength(2);
 });
 
+test('a name or a line that was not saved says so, though another agent is open by then', async ({ page }) => {
+  await open(page);
+  await row(page, '整理发布说明').click();
+  for (const [name, text] of [['名字', '写发布说明'], ['一句说明', '写成大白话']] as const) {
+    const error = `无法保存${name}。`;
+    await page.route('**/api/settings/agents', route => route.fulfill({ status: 503, json: { error } }), { times: 1 });
+    await box(page, name).fill(text);
+    await row(page, '查线上日志').click();
+    await expect(page.locator('.desktop-toast')).toHaveText(`「整理发布说明」没存上：${error}`);
+    await expect(box(page, '名字')).toHaveValue('查线上日志');
+    await row(page, '整理发布说明').click();
+  }
+});
+
 test('the prompt: Enter is a line break, only 保存 saves, a draft outlives leaving the agent, and a reload asks', async ({ page }) => {
   await open(page);
   const sent = changes(page);
@@ -234,6 +248,22 @@ test('the prompt: Enter is a line break, only 保存 saves, a draft outlives lea
   await page.reload();
   await expect(row(page, '整理发布说明')).toBeVisible({ timeout: 30_000 });
   expect(asked).toHaveLength(1);
+});
+
+test('a prompt that was not saved is still there after a visit to another page', async ({ page }) => {
+  await open(page);
+  const sent = changes(page);
+  await row(page, '整理发布说明').click();
+  await box(page, '提示词').fill('分三组写。');
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: '记忆', exact: true }).click();
+  await expect(page.getByRole('main', { name: '记忆', exact: true })).toBeVisible();
+  await expect(main(page)).toHaveCount(0);
+  await rail.getByRole('button', { name: '智能体', exact: true }).click();
+  await row(page, '整理发布说明').click();
+  await expect(box(page, '提示词')).toHaveValue('分三组写。');
+  await expect(button(page, '保存')).toBeEnabled();
+  expect(sent).toEqual([]);
 });
 
 test('deleting asks once', async ({ page }) => {
@@ -367,7 +397,7 @@ test('the menu: an ordinary session first, then the agents by kind, and an agent
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 
-  test('the list first, a detail in its place, and back by the arrow or the system', async ({ page }) => {
+  test('the list first, a detail in its place, and back by the arrow or the system, which closes a panel over it first', async ({ page }) => {
     await prepare(page);
     await openPhoneApp(page, { ...world, clientState: { uiFontSizeHighDpi: '18' } });
     await page.reload();
@@ -382,10 +412,17 @@ test.describe('on a phone', () => {
     await expect(row(page, '代码审查')).toBeVisible();
     await row(page, '写文档').click();
     await expect(list(page)).toBeHidden();
-    await page.evaluate(() => {
+    const back = () => page.evaluate(() => {
       const { polyforgeAndroid } = window as unknown as { polyforgeAndroid: { onmessage(event: { data: string }): void } };
       polyforgeAndroid.onmessage({ data: JSON.stringify({ t: 'back', id: 'back-1' }) });
     });
+    const panel = page.getByRole('complementary', { name: '运行态', exact: true });
+    await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true }).click();
+    await expect(panel).toBeVisible();
+    await back();
+    await expect(panel).toBeHidden();
+    await expect(detail(page).getByRole('heading', { name: '写文档' })).toBeVisible();
+    await back();
     await expect(row(page, '代码审查')).toBeVisible();
     await expect(detail(page)).toHaveCount(0);
   });
