@@ -73,6 +73,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | edit a work item / update goal or content / 改一下目标 / 编辑这个票 / 更新优先级 | `verbs/file.md` (edit) | AIHub |
 | show me this work item / 看看这个票 / 详情 | `verbs/file.md` (show) | AIHub |
 | comment on this ticket / add a note / reply to that comment / 在票上补一条评论 / 回复那条评论 | `verbs/file.md` (comment; tells the people concerned, no edit or delete, same write gate as edit) | AIHub |
+| Jira has news on this ticket / what does the Jira issue say / update the ticket from Jira / Jira 上有更新 / 看看 Jira 里怎么说 / 按 Jira 改一下这张票 | `verbs/file.md` (Jira: `pf file jira <id>`, read only; say what differs first, edit after the user's yes) | AIHub |
 | what's ready / what can I claim today / show the queue / 今天有什么活 / 就绪队列 | `verbs/queue.md` | AIHub |
 | list work items / filter by status / 列一下所有票 / 按状态筛 | `verbs/queue.md` | AIHub |
 | cancel it / drop it / abandon it / don't want it anymore / 不要了 / 取消这个票 / 作废 / 放弃 | `verbs/cancel.md` | AIHub |

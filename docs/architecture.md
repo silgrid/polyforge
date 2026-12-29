@@ -420,6 +420,23 @@ agent reaches none of this: it holds no aihub key and no machine key.
 How a ticket ended, and a passed plan review, are read from `wi_events` after `slack_users.event_id`, which starts
 at the moment of binding. No message carries a button that starts a ticket.
 
+## A ticket's issue in Jira
+
+AIHub writes to Jira Cloud and takes no message from it. Every 3 seconds a task beside the server looks for tickets
+whose reporter connected a Jira account and whose project names a Jira project, and brings each issue to
+what the ticket says now: the title, the three-line brief with a link, and one of Jira's three status categories.
+`jira_issues` keeps what was written last, so an unchanged ticket sends nothing, an issue moved by hand stays, and
+after an outage only the newest state goes out. Every call uses the reporter's own login. A host takes no part in the sync:
+it goes on while every host is off.
+
+The issue's text links to `<AIHub>/t/<project>/<number>`, a page anyone can open: it shows the number and where to
+search for it, the same for a ticket that does not exist.
+
+`pf file jira <ticket>` reads the issue through `GET /api/v1/work-items/{id}/jira`, with the login of the
+person who runs it, and only ever sends Jira a GET. Sessions and ticket butlers reach it; a step or a background
+task does not: the station's `/aihub/*` answers only the host's login and the butler, and a step holds no aihub
+key.
+
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped
@@ -556,7 +573,8 @@ before acknowledging the source.
 | `internal/aihub/git` | aihub git surface: per-work-item bare-repo lifecycle, the git-http-backend smart-protocol proxy, session-secret auth (only the work item's live session secret pushes) and the pre-receive hook enforcing the capsule-chain invariants. |
 | `internal/aihub/memory` | Core-side memory store: memories kept in the database (`memories.content`) and FTS5-trigram full-text search. |
 | `internal/aihub/slack` | The Slack client: Web API calls, the Socket Mode connection AIHub dials out (acknowledge, then handle; ping, redial), and the text both ways (escape, cut, read what a person typed). `slacktest` is the fake Slack of the tests. |
-| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay), the messaging API (people's direct and group chats, and the images in them: files of the data directory's `chat-images/`, read by whoever reads the message and deleted by its sender alone; `/messages/ack` moves the caller's read cursor), the agent directory and agent mail (each host reports its sessions; a letter to an agent waits for the host that has it now and reaches it through the inbox, one for a side with no agent waits for its person; a round is read by its two people alone), the read-only project member face (`GET /projects/{id}/members`: the project's human members who share an active project with the caller, the people the caller's agents can write to, as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount; Bearer API key auth on everything else, typed `api.Error` envelope. `slack*.go` connect one Slack workspace: the Tokens in the data directory's `slack.json` (0600, never answered, never in a snapshot or a deploy backup), each user bound to one Slack account by a code, and two tasks beside the server, one receiving and one sending every 3 seconds: a chat's unread messages, once the oldest is 30 seconds old, as one private message, whose replies take the path of any other message; a step agent holds no aihub key and the daemon forwards no such route. |
+| `internal/aihub/jira` | The Jira Cloud client: the OAuth 2.0 (3LO) login and its refresh, the calls that file, change, move, find and read an issue, and the text both ways (the brief as Atlassian's document format). `jiratest` is the fake Jira of the tests. |
+| `internal/aihub/server` | The AIHub HTTP face: business endpoints, the admin face, the signed cross-machine machine face (inbox, query answer, progress/artifact relay), the messaging API (people's direct and group chats, and the images in them: files of the data directory's `chat-images/`, read by whoever reads the message and deleted by its sender alone; `/messages/ack` moves the caller's read cursor), the agent directory and agent mail (each host reports its sessions; a letter to an agent waits for the host that has it now and reaches it through the inbox, one for a side with no agent waits for its person; a round is read by its two people alone), the read-only project member face (`GET /projects/{id}/members`: the project's human members who share an active project with the caller, the people the caller's agents can write to, as id + display name only, gated by the project read — member or global admin, api-key scope applied; a step agent holds no aihub key and the daemon forwards no such route), the `/git/{wi}.git/...` proxy mount; Bearer API key auth on everything else, typed `api.Error` envelope. `slack*.go` connect one Slack workspace: the Tokens in the data directory's `slack.json` (0600, never answered, never in a snapshot or a deploy backup), each user bound to one Slack account by a code, and two tasks beside the server, one receiving and one sending every 3 seconds: a chat's unread messages, once the oldest is 30 seconds old, as one private message, whose replies take the path of any other message; a step agent holds no aihub key and the daemon forwards no such route. `jira*.go` connect Jira: the app and everybody's login in the data directory's `jira.json` (0600, never answered, never in a snapshot or a deploy backup), and one task beside the server that writes the issues every 3 seconds; two routes there need no key, Jira's callback (a one-time `state`) and `/t/`. |
 | `cmd/aihub` | The AIHub binary's entry: it hands its whole argv to `aihub.Main`. The shared server's image runs it as `/aihub`; a host's Bundle carries it as `station/aihub/aihub`. |
 | `internal/common/crashpoint` | The deterministic kill -9 of the crash tests (`PF_CRASH_AT`), at the AIHub store entries' named points. |
 

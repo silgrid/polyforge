@@ -174,6 +174,9 @@ lines (`from`, `to`, `sql`, `backup`, `prune`).
 - **What it keeps.** The old binary as `<root>/aihub-bin-<old version>-<time>` and the backup as
   `aihub-backup-<version>-<time>`, beside the data directory. A backup gets its `.verified` file once
   checked; one without it is never pruned.
+- **What the backup leaves out.** `slack.json` (the Slack Tokens) and `jira.json` (the Jira app's Client Secret and
+  everybody's Jira login) in the data directory. A rollback leaves the data directory alone, so both stay; whoever restores a backup by
+  hand connects [Slack](../install.md#connect-a-teams-slack) and [Jira](../install.md#connect-a-teams-jira) again.
 - **Backup check.** Every active memory in the snapshot carries its content; otherwise the deploy stops with nothing
   changed.
 - **Upgrade SQL** runs one transaction per script. When running it fails, the version's probe runs

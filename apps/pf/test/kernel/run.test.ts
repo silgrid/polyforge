@@ -101,7 +101,7 @@ test('resume requires a single ticket or --host alone', async () => {
 
 test('a missing or unknown sub-command is told what there is', async () => {
   const run = 'run: expected start|show|evidence|check|decide|sync|publish|merge|stop|wrap|landings|known-red|release-object (see `pf help run`)';
-  const file = 'create|edit|comment|show|dep|review|analysis|followup|note|release';
+  const file = 'create|edit|comment|show|jira|dep|review|analysis|followup|note|release';
   for (const [args, said] of [[['run'], run], [['run', 'bogus'], run],
     [['file'], `file: expected ${file} (see \`pf help file\`)`], [['file', 'bogus'], `file: unknown action "bogus" (expected ${file})`]] as const) {
     assert.deepEqual(await runPf([...args], {}), { code: 1, stdout: '', stderr: `pf: ${said}\n` });

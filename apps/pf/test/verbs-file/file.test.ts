@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { go, marshal } from '@polyforge/contract/host';
+import { cli, decode, go, marshal } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { fileShow } from '@polyforge/workitem';
@@ -202,6 +202,51 @@ test('file show lists comments: apart from auto records:', { timeout: 20_000 }, 
     assert.deepEqual([json.thread, json.comments], [wi.thread, wi.comments]);
     assert.doesNotMatch((await run({ ...wi, comments: [], thread: [] })).stdout, /comments:|auto records:/);
   } finally {
+    sc.cleanup();
+  }
+});
+
+test('file show names the Jira issue', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const url = 'https://example.atlassian.net/browse/PLAT-128';
+  const run = async (jira: object | undefined, ...flags: string[]) => {
+    const body = JSON.stringify({ ...JSON.parse(cannedWI), jira });
+    const st = await fakeStation({ 'GET /profiles': noIndex,
+      'GET /aihub/api/v1/work-items/wi_abc': { status: 200, body },
+      'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{}' } });
+    try { return (await runPf([...flags, 'file', 'show', 'wi_abc'], { ...sc.env, PF_DAEMON_SOCKET: st.socket })).stdout; } finally { await st.close(); }
+  };
+  try {
+    for (const [jira, line] of [
+      [{ key: 'PLAT-128', url, error: '' }, `PLAT-128 ${url}`],
+      [{ key: '', url: '', error: '' }, '正在建'],
+      [{ key: '', url: '', error: '连不上 Jira' }, '还没建成：连不上 Jira'],
+      [{ key: 'PLAT-128', url, error: '没有直接到「完成」类的流转' }, `PLAT-128 ${url} 没写进去：没有直接到「完成」类的流转`],
+    ] as const) assert.ok((await run(jira)).includes(`\n  bundle:   -\n  jira:     ${line}\n`), line);
+    assert.doesNotMatch(await run(undefined), /jira/);
+    const issue = { key: 'PLAT-128', url, error: '' };
+    assert.deepEqual(JSON.parse(await run(issue, '--json')).jira, issue);
+    assert.equal(marshal(cli.WIView, decode(cli.WIView, JSON.stringify({ jira: issue }))).includes(`"jira":${JSON.stringify(issue)}`), true);
+  } finally {
+    sc.cleanup();
+  }
+});
+
+test('file jira prints what Jira holds', { timeout: 20_000 }, async () => {
+  const sc = await scratch();
+  const body = '{"key":"PLAT-128","url":"https://example.atlassian.net/browse/PLAT-128","status":"To Do","title":"改按钮","body":"做什么：改","assignee":"","priority":"Medium","updated_at":"2026-12-28T03:00:00Z","comments":[{"author":"李四","created_at":"2026-12-28T02:00:00Z","text":"颜色再深一点"}]}';
+  const st = await fakeStation({ 'GET /profiles': noIndex,
+    'GET /aihub/api/v1/work-items/pf%231/jira': { status: 200, body },
+    'GET /aihub/api/v1/work-items/pf%232/jira': { status: 409, body: '{"code":"CORE-409","detail":"你还没连接 Jira，先在设置里连接","extra":{"reason":"JIRA"}}' } });
+  const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
+  try {
+    for (const args of [['file', 'jira', 'pf#1'], ['--json', 'file', 'jira', 'pf#1']]) assert.deepEqual(await runPf(args, env), { code: 0, stdout: body + '\n', stderr: '' });
+    const refused = await runPf(['file', 'jira', 'pf#2'], env);
+    assert.deepEqual([refused.code, refused.stdout], [1, '']);
+    assert.match(refused.stderr, /你还没连接 Jira，先在设置里连接/);
+    assert.match((await runPf(['file', 'jira'], env)).stderr, /file jira: expected exactly one work item id/);
+  } finally {
+    await st.close();
     sc.cleanup();
   }
 });
