@@ -1,6 +1,6 @@
 // carries: apps/station/src/engine/routes.ts packages/session/src/service/pages.ts packages/messaging/src/mailbox/index.ts
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -239,4 +239,13 @@ test('the session that edits an agent is on no list, and still starts another ag
   latest(child).say('没有问题。');
   latest(child).settle();
   await eventually(() => assert.deepEqual(results(editing), ['没有问题。']));
+});
+
+test('the command the authoring skill gives for the names in use lists them', { timeout: 30_000 }, async t => {
+  const { session, pf, agents } = await agentWorld(t);
+  agents.change({ action: 'create', agent: { name: '代审', note: '审 PR', prompt: '审。' } });
+  const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
+  const [, command] = /先用不带参数的 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
+  const { stdout, stderr } = await pf(await session(), command!.split(' '));
+  for (const name of ['代码审查', '代审']) assert.ok((stdout + stderr).includes(name), stdout + stderr);
 });
