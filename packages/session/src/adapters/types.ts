@@ -2,6 +2,7 @@ import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@pol
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { Access } from '../access/index.ts';
 import type { PiExtensionStatus } from '../pi-extensions.ts';
+import type { McpState } from '../claude-account.ts';
 
 export type InputSource = 'user' | 'agent' | 'workflow-system';
 
@@ -58,6 +59,8 @@ export type NextDispatchInput = {
 
 export type RuntimeProtocol = 'pi' | 'claude' | 'acp';
 
+export type McpServer = { name: string; state: McpState; tools: number; signIn: string };
+
 export interface Runtime {
   protocol?: RuntimeProtocol;
   continuable?: boolean;
@@ -67,6 +70,7 @@ export interface Runtime {
   permissionsBusy?(): boolean;
   account?: string;
   commands?(): Promise<SessionCommand[] | undefined>;
+  mcp?(): Promise<McpServer[]>;
   prompt(text: string, images?: readonly ImageAttachment[], turnId?: string): Promise<void>;
   deliver?(text: string, mode: 'steer' | 'followUp', images?: readonly ImageAttachment[], turnId?: string): Promise<void>;
   abort(): Promise<void>;
@@ -99,6 +103,17 @@ export const compactionNotice = () => ({
 export const accountNotice = (text: string) => ({
   role: 'custom', customType: 'polyforge.account-notification', content: [{ type: 'text', text }], display: true, timestamp: Date.now(),
 });
+
+export function reloadNote(servers: readonly McpServer[]): string {
+  const { connected, 'sign-in': signIn, failed } = Object.groupBy(servers, server => server.state);
+  const names = (rows: readonly McpServer[]) => rows.map(row => row.name).join('、');
+  const ways = Object.entries(Object.groupBy(signIn ?? [], row => row.signIn));
+  return [
+    `已重新加载插件和 MCP${connected ? `：${connected.map(({ name, tools }) => `${name} ${tools} 个工具`).join('，')}` : '，没有连着的 MCP'}。`,
+    signIn && `要登录：${ways.map(([way, rows]) => `${names(rows!)}，${way}`).join('；')}，登录好再加载一次。`,
+    failed && `没连上：${names(failed)}。`,
+  ].filter(Boolean).join('');
+}
 
 export const modelMissing = /issue with the selected model/;
 

@@ -43,6 +43,21 @@ export function claudeAccount(state: string): ClaudeAccount {
     mcpArgs: picked === firstAccount ? [] : userMcpArgs() };
 }
 
+export type McpState = 'connected' | 'sign-in' | 'disabled' | 'failed';
+const mcpStates: Record<string, McpState> = { connected: 'connected', 'needs-auth': 'sign-in', disabled: 'disabled' };
+export const mcpState = (status: unknown): McpState => mcpStates[String(status)] ?? 'failed';
+
+export function claudeMcpSignIn({ env }: ClaudeAccount, name: string): string {
+  const dir = env.CLAUDE_CONFIG_DIR;
+  return dir ? `CLAUDE_CONFIG_DIR='${dir}' claude --mcp-config="$HOME/.claude.json"` : `claude mcp login --no-browser ${name}`;
+}
+
+export function claudeMcpSignInWords(account: ClaudeAccount, name: string): string {
+  const own = account.env.CLAUDE_CONFIG_DIR;
+  if (!own && name.startsWith('claude.ai ')) return '在 Claude 里输入 /mcp 登录';
+  return `在终端运行 ${claudeMcpSignIn(account, name)} ${own ? '，进去后输入 /mcp 登录' : ''}`;
+}
+
 const userConfigFile = () => join(homedir(), '.claude.json');
 
 export function claudeMcpServers(): Record<string, unknown> | undefined {

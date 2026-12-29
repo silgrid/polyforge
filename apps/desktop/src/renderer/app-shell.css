@@ -210,7 +210,7 @@
   --hover: var(--glass-hover); --muted: var(--glass-muted);
   border: var(--hair) solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--glass); backdrop-filter: var(--glass-blur); box-shadow: var(--desktop-menu-shadow);
 }
-.shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
+.shell-group-popover .shell-button { width: 100%; padding: 4px 7px; white-space: nowrap; }
 .shell-group-popover [role='menuitemcheckbox'] { justify-content: space-between; }
 .shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
 .shell-group-popover .shell-button:disabled { color: var(--muted); }

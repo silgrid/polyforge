@@ -12,7 +12,7 @@ import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts
 import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
-import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
+import { claudeAccount, claudeMcpSignInWords, mcpState, withClaudeSettings } from '../claude-account.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
@@ -30,6 +30,7 @@ const count = (value: unknown): value is number => typeof value === 'number' && 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const permissionTimeout = 30 * 60_000;
 const receiptTimeout = 5000;
+const mcpQuestions = 30;
 const maxFrame = 32 * 1024 * 1024;
 const allowSession = '本会话都允许';
 const unsure = "Claude Code can't be sure it read this command";
@@ -837,6 +838,14 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     account: account.key,
     permissionsBusy: background.running,
     commands: async () => closing || exited ? undefined : listed,
+    async mcp() {
+      for (let asked = 1; ; asked++) {
+        const servers = ((await taskRequest({ subtype: 'mcp_status' })).mcpServers as unknown[]).map(record);
+        if (asked < mcpQuestions && servers.some(server => server.status === 'pending')) await new Promise(resolve => setTimeout(resolve, 1000));
+        else return servers.map(({ name, status, tools }) => ({ name: String(name), state: mcpState(status),
+          tools: Array.isArray(tools) ? tools.length : 0, signIn: claudeMcpSignInWords(account, String(name)) }));
+      }
+    },
     options: () => ({ model: model ? { id: model } : undefined, effort, busy: Boolean(turn || interrupt || approvals.size || optionRequest) }),
     async configure(picks) {
       if (picks.model) {

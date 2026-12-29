@@ -219,7 +219,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,
-    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused, patchSession } = sessions;
+    archiveSession, publishSession, reload, eraseSession, recordFork, forkFrom, startSession, deleteUnused, patchSession } = sessions;
 
   const harnessSetup = useHarnessSetup(transport, connected?.key, expireConnection);
   const settingsOpen = Boolean(settings);
@@ -799,7 +799,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    askArchive, setArchived, archiveSession, publishSession, pulledRefresh, listPull, newSession,
+    askArchive, setArchived, archiveSession, publishSession, reload, pulledRefresh, listPull, newSession,
     sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,

@@ -29,6 +29,9 @@ test('SSE decodes fragmented UTF-8 and CRLF and projects documented event fields
   assert.deepEqual(events.map(item => agentEvent(item, 'session')), [{ type: 'delta', index: 0, text: '中文' }]);
   assert.throws(() => agentEvent({ type: 'connected', sessionId: 'elsewhere', isStreaming: false }, 'session'), /不匹配/);
   assert.equal(agentEvent({ type: 'heartbeat' }, 'session'), undefined);
+  const custom = (customType: string) => agentEvent({ type: 'message_end', message: { role: 'custom', customType, content: [{ type: 'text', text: '一行' }] } }, 'session');
+  assert.deepEqual(custom('polyforge.account-notification'), { type: 'noted' });
+  assert.equal(custom('polyforge.wake-notification'), undefined);
   assert.deepEqual(message({ role: 'assistant', content: [{ type: 'thinking' }, { type: 'text', text: '纯文本' }] }), { role: 'assistant', text: '纯文本' });
 });
 

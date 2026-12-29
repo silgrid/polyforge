@@ -120,6 +120,8 @@ export function sessionCommands(input: unknown, fallback: SessionCommandSource =
   return commands;
 }
 
+export const reloadable = (harness: string): boolean => harness === 'pi' || harness === 'claude';
+
 export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   // Claude answers these with `<local-command-stdout>`, which the adapter hides: a listed one would visibly do nothing.
   ['autocompact', 'its output is hidden bookkeeping; the host tracks Claude\'s auto-compaction itself'],
@@ -136,6 +138,8 @@ export const claudeCommandExclusions: ReadonlyMap<string, string> = new Map([
   ['output-style', 'changes a Claude setting the host does not track'],
   ['agents', 'Claude itself marks it "(removed)"'],
   ['mcp', 'Claude\'s MCP servers are Claude\'s own to manage, not the session\'s'],
+  ['reload-plugins', 'the page\'s /reload restarts the session, which also takes new MCP servers and sign-ins'],
+  ['reload-skills', 'the page\'s /reload restarts the session, which also takes new skills'],
   ['__remote-workflow', 'workflow plumbing a server launches, not a session command'],
   ['workflow-launch-exec', 'workflow plumbing a server launches, not a session command'],
 ]);

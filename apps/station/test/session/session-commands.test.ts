@@ -2,13 +2,14 @@
 // carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/claude-options.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { createPiAdapter, piMcpServers } from '@polyforge/session/host';
 import type { Adapter, RuntimeInput } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
@@ -80,9 +81,9 @@ async function fixture(t: TestContext) {
         });
       }).on('error', reject).end();
     });
-    return { post, create, command, userRows };
+    return { post, create, command, userRows, sessions: station.services.sessions };
   }
-  return { serve, log };
+  return { serve, log, home: env.HOME, workspace };
 }
 
 async function eventually<T>(read: () => Promise<T>, found: (value: T) => boolean): Promise<T> {
@@ -255,4 +256,49 @@ test('Antigravity refuses fork and edit before stopping the runtime; a busy stee
     accepted: false, reason: 'steer-unsupported' }]);
   releaseHold?.();
   await eventually(() => station.command(id, 'get_harness_options'), reply => reply.value.locked === false);
+});
+
+const reloadNotes = (messages: unknown[]) => (messages as { source?: string; content?: { text: string }[] }[])
+  .flatMap(row => row.source === 'account' ? [row.content![0]!.text] : []);
+
+test('reload gives a Pi session the MCP added since it started', { timeout: 15_000 }, async t => {
+  const { serve, log, home } = await fixture(t);
+  const launches = `${log}.pi`;
+  process.env.PF_STATION_PI_FIXTURE_ARGS = launches;
+  t.after(() => { delete process.env.PF_STATION_PI_FIXTURE_ARGS; });
+  const withMcp = createPiAdapter(undefined, undefined, undefined, undefined, undefined, () => Object.keys(piMcpServers()).length > 0);
+  const station = await serve({ pi: withMcp, claude });
+  const id = await station.create('pi');
+  assert.equal((await station.command(id, 'resume')).status, 200);
+  await mkdir(join(home, '.pi', 'agent'), { recursive: true });
+  await writeFile(join(home, '.pi', 'agent', 'mcp.json'), JSON.stringify({ mcpServers: { docs: { command: 'docs' } } }));
+  const reloaded = await station.command(id, 'reload');
+  assert.deepEqual([reloaded.status, reloaded.value], [200, { success: true }]);
+  const [before, after] = (await readFile(launches, 'utf8')).trim().split('\n').map(line => JSON.parse(line).args as string[])
+    .filter(args => !args.includes('--no-session'));
+  const tools = (args: string[]) => args[args.indexOf('--tools') + 1]!.split(',');
+  assert.deepEqual([before!, after!].map(args => [args.includes('--no-mcp'), tools(args).includes('codemode')]), [[true, false], [false, true]]);
+  assert.deepEqual(reloadNotes(station.sessions.store.history(id, 50).messages), ['已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。']);
+});
+
+test('reload is refused for Antigravity, butler and workflow sessions, and goes for a Claude one', { timeout: 15_000 }, async t => {
+  const { serve, workspace } = await fixture(t);
+  let starts = 0;
+  const fake = (): Adapter => ({ available: async () => true, async start({ onExit }) {
+    starts++;
+    return { async prompt() {}, async abort() {}, close() { onExit(); } };
+  } });
+  const station = await serve({ pi: fake(), claude, antigravity: fake() });
+  const ordinary = await station.create('claude');
+  assert.deepEqual((await station.command(ordinary, 'reload')).value, { success: true });
+  const notes = async () => reloadNotes(station.sessions.store.history(ordinary, 50).messages);
+  assert.deepEqual(await eventually(notes, found => found.length > 0), ['已重新加载插件和 MCP，没有连着的 MCP。']);
+  const butler = await station.sessions.start({ kind: 'user' }, { harness: 'pi', cwd: workspace,
+    butler: { cell: 'demo', project: 'fixture', wi: 'wi_1', generation: 1 }, profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } } });
+  const workflow = station.sessions.store.create('pi', workspace, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } });
+  for (const id of [await station.create('antigravity'), butler.id, workflow.id]) {
+    const refused = await station.command(id, 'reload');
+    assert.deepEqual([refused.status, refused.value], [400, { error: '此会话不能重新加载插件和 MCP。', accepted: false }]);
+  }
+  assert.equal(starts, 1);
 });

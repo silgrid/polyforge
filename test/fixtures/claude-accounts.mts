@@ -8,7 +8,7 @@ import { claudeSignInEnv } from '@polyforge/contract/host';
 import { accountProviders, createHarnessAccounts } from '@polyforge/session/host';
 import { later } from './teardown.ts';
 
-export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit'; kind: 'session' | 'step' | 'task' | 'probe'; signIn: string; pid: number;
+export type ClaudeRow = { event: 'start' | 'prompt' | 'closing' | 'exit' | 'mcp-status'; kind: 'session' | 'step' | 'task' | 'probe'; signIn: string; pid: number;
   session?: string; resumed?: boolean; args?: string[]; configDir?: string | null; dialog?: string | null; text?: string };
 
 export const gateway = 'token for https://gateway.example.com';
@@ -71,6 +71,7 @@ export function claudeAccounts(t: TestContext, stateAt = 'state') {
     starts: () => rows().filter(row => row.event === 'start'),
     prompts: () => rows().filter(row => row.event === 'prompt').map(row => [row.text, row.signIn]),
     tell: (name: 'go' | 'bg-end' | 'slow' | 'gone') => writeFileSync(join(home, name), ''),
+    mcp: (...replies: (Record<string, unknown>[] | 'refuse' | 'exit')[]) => writeFileSync(join(home, 'mcp-status.json'), JSON.stringify(replies)),
     limit(signIn: string, resetsAt?: number) {
       if (resetsAt === undefined) rmSync(join(home, 'reset'), { force: true });
       else writeFileSync(join(home, 'reset'), String(resetsAt / 1000));

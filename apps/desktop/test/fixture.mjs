@@ -1442,6 +1442,17 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
+        if (input?.type === 'reload') {
+          if (row.running) return json(response, { error: '这一轮还在运行：等它结束或先停止，再重新加载。', accepted: false, reason: 'turn-running' }, 409);
+          const note = text => {
+            const content = [{ type: 'text', text }];
+            row.context.push({ role: 'notice', source: 'account', content });
+            emit(id, { type: 'message_end', message: { role: 'custom', customType: 'polyforge.account-notification', content } });
+          };
+          if (row.harness === 'pi') note('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。');
+          else setTimeout(note, 300, '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。');
+          return json(response, { success: true });
+        }
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [
             { name: 'compact', description: 'Clear conversation history but keep a summary in context', source: 'command' },

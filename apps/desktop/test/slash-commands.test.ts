@@ -43,32 +43,33 @@ test('an empty query lists everything by source, then name', { timeout }, () => 
 test('the palette lists the page\'s own commands first; a Harness command of the same name is the page\'s', { timeout }, () => {
   const listed = paletteCommands([{ name: 'compact', description: 'Claude\'s own', source: 'command' }, { name: 'model', source: 'command' },
     { name: 'review', source: 'command' }, { name: 'skill:pf', source: 'skill' }], { canCreate: true });
-  assert.deepEqual(names(listed), ['compact', 'model', 'new', 'review', 'skill:pf']);
-  assert.deepEqual(listed.slice(0, 3), builtinCommands);
-  assert.deepEqual(names(paletteCommands([], { canCreate: false })), ['compact', 'model']);
+  assert.deepEqual(names(listed), ['compact', 'model', 'new', 'reload', 'review', 'skill:pf']);
+  assert.deepEqual(listed.slice(0, 4), builtinCommands);
+  assert.deepEqual(names(paletteCommands([], { canCreate: false, canReload: false })), ['compact', 'model']);
   const { groups, ordered } = groupCommands(filterCommands(listed, ''));
   assert.deepEqual(groups.map(group => [group.label, group.items.map(item => [item.index, item.command.name])]), [
-    ['内置', [[0, 'compact'], [1, 'model'], [2, 'new']]], ['命令', [[3, 'review']]], ['技能', [[4, 'skill:pf']]],
+    ['内置', [[0, 'compact'], [1, 'model'], [2, 'new'], [3, 'reload']]], ['命令', [[4, 'review']]], ['技能', [[5, 'skill:pf']]],
   ]);
-  assert.deepEqual(names(ordered), ['compact', 'model', 'new', 'review', 'skill:pf']);
+  assert.deepEqual(names(ordered), ['compact', 'model', 'new', 'reload', 'review', 'skill:pf']);
 });
 
-test('a draft that is one of the page\'s commands runs it: /compact takes the rest as its instructions, /model and /new take none', { timeout }, () => {
+test('a draft that is one of the page\'s commands runs it: /compact takes the rest as its instructions, /model, /new and /reload take none', { timeout }, () => {
   const available = paletteCommands([], { canCreate: true });
   assert.deepEqual(builtinDraft('/new', available), { name: 'new', argument: '' });
+  assert.deepEqual(builtinDraft('/reload', available), { name: 'reload', argument: '' });
   assert.deepEqual(builtinDraft('  /model \n', available), { name: 'model', argument: '' });
   assert.deepEqual(builtinDraft('/compact 保留计划\n和待办', available), { name: 'compact', argument: '保留计划\n和待办' });
   for (const draft of ['/new session please', '/model opus', '/compacted', '/skill:pf', 'new', '/']) assert.equal(builtinDraft(draft, available), undefined, draft);
   assert.equal(builtinDraft('/new', paletteCommands([], { canCreate: false })), undefined);
 });
 
-test('a session whose Harness commands are unavailable lists no /compact', { timeout }, () => {
-  assert.deepEqual(names(paletteCommands([], { canCreate: true, canCompact: false })), ['model', 'new']);
-  assert.deepEqual(names(paletteCommands([], { canCreate: false, canCompact: false })), ['model']);
+test('a session whose Harness commands are unavailable lists no /compact and no /reload', { timeout }, () => {
+  assert.deepEqual(names(paletteCommands([], { canCreate: true, canCompact: false, canReload: false })), ['model', 'new']);
+  assert.deepEqual(names(paletteCommands([], { canCreate: false, canCompact: false, canReload: false })), ['model']);
 });
 
 test('Enter runs a page command only when the draft is that command; a tap writes /compact into the box', { timeout }, () => {
-  const [compact, model, created] = builtinCommands;
+  const [compact, model, created, reload] = builtinCommands;
   const skill: PaletteCommand = { name: 'skill:pf', source: 'skill' };
   assert.equal(choiceRuns(compact, '/', 'enter'), false);
   assert.equal(choiceRuns(compact, '/com', 'enter'), false);
@@ -78,6 +79,8 @@ test('Enter runs a page command only when the draft is that command; a tap write
   assert.equal(choiceRuns(compact, '/compact', 'tap'), false);
   assert.equal(choiceRuns(model, '/', 'tap'), true);
   assert.equal(choiceRuns(created, '/n', 'tap'), true);
-  for (const command of [compact, model, created]) assert.equal(choiceRuns(command, `/${command.name}`, 'tab'), false, command.name);
+  assert.equal(choiceRuns(reload, '/reload', 'enter'), true);
+  assert.equal(choiceRuns(reload, '/re', 'tap'), true);
+  for (const command of builtinCommands) assert.equal(choiceRuns(command, `/${command.name}`, 'tab'), false, command.name);
   for (const how of ['tab', 'enter', 'tap'] as const) assert.equal(choiceRuns(skill, '/skill:pf', how), false, how);
 });

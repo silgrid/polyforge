@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { errorText, harnessFacts, harnessLabel, runtimeCapability } from '@polyforge/contract';
+import { errorText, harnessFacts, harnessLabel, reloadable, runtimeCapability } from '@polyforge/contract';
 import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -44,6 +44,7 @@ import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import { reportPrompt } from './session-report.ts';
+import { onSessionReloaded, reloadSession } from './session-reload.ts';
 import { composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
 import { readQuoted, splitLetter } from './quoted-message.ts';
@@ -185,6 +186,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }, [transport, key, id, unavailable, session.harness, reply, record]);
 
   useEffect(() => { api.current?.placed(pending); }, [pending]);
+  useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 
   const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
     !record && !unavailable && !session.archived, leaseKnown, status.running || status.awaiting);
@@ -218,12 +220,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(letter || draft.trim() || attachments.length || references.length || mentions?.length);
-  const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
+  const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession), canReload: reloadable(session.harness) });
   const clearDraft = () => updateComposer(current => ({ ...current, draft: '' }));
   function runCommand(name: BuiltinCommand['name']) {
     if (name === 'compact') { void submit(undefined, '/compact'); return; }
     clearDraft();
     if (name === 'new') { onNewSession?.(); return; }
+    if (name === 'reload') { void reloadSession(transport, key, id); return; }
     const picker = composerForm.current?.querySelector<HTMLButtonElement>('[data-picker="model"]');
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
@@ -540,7 +543,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
-    canCreate: Boolean(onNewSession), slashes: !letter, phone, run: runCommand,
+    canCreate: Boolean(onNewSession), canReload: reloadable(session.harness), slashes: !letter, phone, run: runCommand,
     ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   const latestActions = useRef({ editFrom, cancelEdit, onFork });

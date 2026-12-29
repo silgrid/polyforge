@@ -25,7 +25,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    askArchive, archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
+    askArchive, archiveSession, publishSession, reload, pulledRefresh, listPull, newSession } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
@@ -33,7 +33,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     return rows.map(row => <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
       onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
         ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
-        : { kind: 'listed', onRename: name => renameSession(row, name), onArchive: () => askArchive(row),
+        : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
           onPublish: shared => void publishSession(row, shared),
           onDelete: () => erasure.ask(row) }} />);
   }

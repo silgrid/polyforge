@@ -29,6 +29,7 @@ type Options = {
   input: RefObject<HTMLTextAreaElement | null>;
   enabled: boolean;
   canCreate: boolean;
+  canReload: boolean;
   slashes: boolean;
   phone: boolean;
   run: (name: BuiltinCommand['name']) => void;
@@ -43,7 +44,7 @@ function write(box: HTMLTextAreaElement, start: number, end: number, text: strin
   box.setSelectionRange(start + caret, start + caret);
 }
 
-export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, slashes, phone, run, mention }: Options) {
+export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, canReload, slashes, phone, run, mention }: Options) {
   const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
   const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; files: number; truncated: boolean }>>(nothing);
@@ -78,8 +79,8 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   }, [kind, index.loading, index.at, sessionId]);
 
   const palette = useMemo(() => kind === 'slash' ? groupCommands(filterCommands(paletteCommands(commands.value?.commands ?? [],
-    { canCreate, canCompact: !commands.value?.unavailable }), slash ?? '')) : undefined,
-  [kind, commands.value, canCreate, slash]);
+    { canCreate, canCompact: !commands.value?.unavailable, canReload: canReload && !commands.value?.unavailable }), slash ?? '')) : undefined,
+  [kind, commands.value, canCreate, canReload, slash]);
   const files = useMemo(() => kind === 'at' ? filterFileEntries(index.value?.entries ?? [], at?.query ?? '') : undefined,
     [kind, index.value, at?.query]);
   const sessions = useMentionSearch(sessionId, mention && kind === 'at' ? at?.query : undefined);

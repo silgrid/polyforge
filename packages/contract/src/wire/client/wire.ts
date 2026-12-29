@@ -396,6 +396,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     case 'message_end': {
       const result = message(event.message);
       if (result) return { type: 'message', message: result };
+      if (record(event.message).customType === 'polyforge.account-notification') return { type: 'noted' };
       return;
     }
     case 'message_update': {

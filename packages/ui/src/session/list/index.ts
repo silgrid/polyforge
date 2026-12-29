@@ -9,6 +9,7 @@ import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { ForkAttempt } from '@polyforge/ui/session/pane';
 import { unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
+import { reloadSession } from '../session-reload.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
 
 const listPollMs = 5_000;
@@ -152,6 +153,10 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     else void archiveSession(row, true);
   }
 
+  function reload(row: Session) {
+    if (connection) void reloadSession(transport, connection.key, row.id);
+  }
+
   async function publishSession(row: Session, shared: boolean) {
     if (!connection) return;
     const key = connection.key;
@@ -289,6 +294,6 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
 
   return { created, creating, listError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, refreshList, takeList, patchSession, renameSession,
-    archiving, askArchive, setArchived, archiveSession, publishSession, eraseSession, recordFork, forkFrom,
+    archiving, askArchive, setArchived, archiveSession, publishSession, reload, eraseSession, recordFork, forkFrom,
     startSession, deleteUnused, setListError, reset };
 }

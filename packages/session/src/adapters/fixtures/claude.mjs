@@ -100,6 +100,7 @@ const emit = event => process.stdout.write(`${JSON.stringify({ session_id: id, .
 const stream = event => emit({ type: 'stream_event', event, parent_tool_use_id: null });
 const textFrame = text => ({ type: 'text', text });
 let turn = 0;
+let mcpAsked = 0;
 let pending;
 let prompt;
 let promptUuid;
@@ -1042,6 +1043,13 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
     if (frame.request.subtype === 'get_context_usage') {
       assert.deepEqual(frame.request, { subtype: 'get_context_usage', detail: 'summary' });
       contextUsageReply(frame.request_id);
+      continue;
+    }
+    if (frame.request.subtype === 'mcp_status') {
+      const file = process.env.PF_STATION_CLAUDE_FIXTURE_MCP;
+      const replies = file ? JSON.parse(readFileSync(file, 'utf8')) : [[]];
+      const mcpServers = replies[Math.min(mcpAsked++, replies.length - 1)];
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: frame.request_id, response: { mcpServers } } });
       continue;
     }
     if (frame.request.subtype === 'get_task_output') {

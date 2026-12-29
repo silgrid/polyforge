@@ -5,16 +5,15 @@ import { harnessLabel, object } from '@polyforge/contract';
 import { failure, withUserBin } from '@polyforge/kernel';
 import { probeClaudeMcp } from '../adapters/claude-options.ts';
 import { piMcpServers } from '../adapters/pi-options.ts';
-import { claudeAccount, claudeMcpServers, withClaudeSettings } from '../claude-account.ts';
+import { claudeAccount, claudeMcpServers, claudeMcpSignIn, mcpState, withClaudeSettings } from '../claude-account.ts';
+import type { McpState } from '../claude-account.ts';
 import { launchEnvironment } from '../driver.ts';
 
 export type McpHarness = 'pi' | 'claude';
 type McpServer = { name: string; address: string };
-type McpState = 'connected' | 'sign-in' | 'disabled' | 'failed';
 type NewServer = { name: string; url?: string; command?: string; secrets: string };
 
 const checkMs = { pi: 65_000, claude: 35_000 };
-const states: Record<string, McpState> = { connected: 'connected', 'needs-auth': 'sign-in', disabled: 'disabled' };
 
 function addressOf(value: unknown): string {
   const server = object(value);
@@ -83,14 +82,13 @@ export function createHarnessMcp({ state, executable, piEnv }: {
     const account = claudeAccount(state);
     const rows = await probeClaudeMcp(binary, withClaudeSettings(account.mcpArgs, account.settings), homedir(), { ...env, ...account.env }, checkMs.claude);
     if (!rows) throw failure(502, 'Claude Code 没有报告连接状态。');
-    const dir = account.env.CLAUDE_CONFIG_DIR;
-    return { rows, signIn: name => dir ? `CLAUDE_CONFIG_DIR='${dir}' claude --mcp-config="$HOME/.claude.json"` : `claude mcp login --no-browser ${name}` };
+    return { rows, signIn: name => claudeMcpSignIn(account, name) };
   }
 
   async function check(harness: McpHarness): Promise<{ servers: (McpServer & { state: McpState; signIn?: string })[] }> {
     if (!read(harness).servers.length) return { servers: [] };
     const { rows, signIn } = await reported(harness);
-    const said = new Map((rows as { name: string; status?: string; state?: string }[]).map(row => [row.name, states[row.status ?? row.state ?? '']]));
+    const said = new Map((rows as { name: string; status?: string; state?: string }[]).map(row => [row.name, mcpState(row.status ?? row.state)]));
     return { servers: read(harness).servers.map(server => {
       const state = said.get(server.name) ?? 'failed';
       return { ...server, state, ...(state === 'sign-in' && { signIn: signIn(server.name) }) };
