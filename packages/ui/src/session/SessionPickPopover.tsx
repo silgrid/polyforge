@@ -8,10 +8,11 @@ const searchedFrom = 9;
 const edge = 8, gap = 6;
 const lowScreen = 320;
 
-export function SessionPickPopover({ anchor, title, count, more, rows, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
+export function SessionPickPopover({ anchor, title, count, more, rows, last, empty, describe, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
   count?: number; more?: () => void;
   rows: Session[];
+  last?: string;
   empty: string;
   describe: (row: Session) => string;
   workspaces: MenuWorkspace[] | undefined;
@@ -84,7 +85,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
   const choice = (key: string, name: string, note: string, run: () => void, tip = name) => <button key={key} type="button" data-choice className="shell-button" title={tip}
     onClick={run}><strong>{name}</strong><small>{note}</small></button>;
   const asks = count === undefined ? '想说什么' : '想怎么处理';
-  const { live } = pickerRows(rows, term, describe);
+  const live = pickerRows(rows, term, describe).live.sort((a, b) => Number(b.id === last) - Number(a.id === last));
   const start = () => { if (workspaces?.length === 1) onCreate(workspaces[0]!.path, wish); else setStarting(true); };
   return <div ref={popup} popover="auto" role="dialog" aria-label={title} tabIndex={-1} className="session-pick" onKeyDown={onKeyDown}
     onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') latestClose.current(); }}>
@@ -98,7 +99,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
       <h3>{title}</h3>
       {rows.length >= searchedFrom && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => setTerm(event.target.value)} />}
       <div className="session-pick-rows" data-many={live.length > 2 || undefined}>
-        {live.map(row => choice(row.id, readableTitle(row.title), describe(row), () => onOpen(row, wish), row.title))}
+        {live.map(row => choice(row.id, readableTitle(row.title), `${row.id === last ? '上次 · ' : ''}${describe(row)}`, () => onOpen(row, wish), row.title))}
         {!live.length && <p>{rows.length ? '没有匹配的会话' : empty}</p>}
       </div>
       <button type="button" data-choice className="shell-button session-pick-new" disabled={disabled || !workspaces} onClick={start}><span aria-hidden="true">＋</span>新建会话</button>

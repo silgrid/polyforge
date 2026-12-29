@@ -29,6 +29,7 @@ export type SessionLink = {
   idle: () => boolean;
   stop: () => Promise<'requested' | 'idle'>;
   resume: () => Promise<void>;
+  reloaded: () => Promise<void>;
   refresh: () => Promise<boolean>;
   older: (from?: string) => Promise<OlderPage>;
   answer: (request: OpenDialog, answer: Answer) => Promise<void>;
@@ -262,6 +263,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
         history.add(event.message);
         sending.message(event.message);
         break;
+      case 'noted': void history.read(); break;
       case 'tool': {
         if (event.phase !== 'agent') sending.modelHeard();
         if (event.phase === 'start') activity.endCall(event.toolCallId);
@@ -342,6 +344,10 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       if (scope.closed || !watch.token) throw new Error('会话已切换或断开。');
       try { await call(transport, 'resume', { ...address, watch: watch.token }); }
       finally { if (!scope.closed) void sync(false); }
+    },
+    async reloaded() {
+      await watch.open().catch(() => undefined);
+      if (!scope.closed) await history.read();
     },
     async refresh() {
       view.setError('');

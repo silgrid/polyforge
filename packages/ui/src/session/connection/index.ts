@@ -271,6 +271,7 @@ export class Workstation {
         if (this.active !== state) throw hostSwitched();
         return result;
       }
+      case 'reloadSession': return await state.api.reloadSession(session.id);
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
         if (session.archived) throw new Error('归档会话无法发送。');

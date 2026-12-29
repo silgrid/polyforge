@@ -92,7 +92,7 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   } };
 }
 
-function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
+function ChatAsking({ state, ask: { anchor, asked, last, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const closed = useClosed();
@@ -118,7 +118,7 @@ function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose 
   }
   const { props } = useChoices(state, onClose);
   return <SessionPickPopover {...props} anchor={anchor} title="@ 哪个会话？" count={asked.messages.length} rows={state.pickable.filter(row => !state.placed(row).deletedWorkspace)}
-    {...(onMore && { more: () => { onClose(); onMore(); } })} empty={unreadWorkspaces(state) ?? '还没有会话，可以新建一个。'} disabled={busy || !canStart(state)}
+    {...(last && { last })} {...(onMore && { more: () => { onClose(); onMore(); } })} empty={unreadWorkspaces(state) ?? '还没有会话，可以新建一个。'} disabled={busy || !canStart(state)}
     onOpen={(row, wish) => void give(wish, () => row)} onCreate={(path, wish) => void give(wish, () => create(path))}
     notes={busy ? <p role="status">正在交给会话…</p> : error && <p role="alert">{error}</p>} />;
 }

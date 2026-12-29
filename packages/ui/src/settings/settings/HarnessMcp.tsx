@@ -113,5 +113,5 @@ export function HarnessMcp({ harness, active, disabled }: { harness: 'pi' | 'cla
     {removing && <ConfirmDialog title={`删除 ${removing.name}？`} danger busy={removing.busy} confirmLabel="删除"
       message={<>从 {label} 自己的配置里删掉，终端里也不再有它。{removing.error && <span className="pf-settings-error" role="alert">{removing.error}</span>}</>}
       onConfirm={() => void remove(removing.name)} onCancel={() => setRemoving(undefined)} />}
-  </SettingsSection><p className="pf-settings-muted" role="note">只列对所有项目生效的。对新会话生效，运行中的会话要重开。</p></>;
+  </SettingsSection><p className="pf-settings-muted" role="note">只列对所有项目生效的。对新会话生效；运行中的会话，在会话里输入 /reload 重新加载。</p></>;
 }

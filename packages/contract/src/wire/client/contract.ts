@@ -169,6 +169,7 @@ export type Event =
   | { type: 'background'; task: BackgroundTask }
   | { type: 'snapshot'; blocks: Record<number, string>; thinking?: Record<number, string>; reply?: ReplyStamp }
   | { type: 'message'; message: Message }
+  | { type: 'noted' }
   | { type: 'delta' | 'text-end'; index: number; text: string }
   | { type: 'thinking-delta'; index: number; text: string }
   | { type: 'activity'; index: number; kind: 'thinking' }
@@ -206,6 +207,7 @@ type Operations = {
   harnessOptions: [{ key: string; id: string; catalog?: boolean }, HarnessOptions];
   configureHarness: [{ key: string; id: string; change: HarnessPicks }, HarnessOptions];
   sessionCommands: [{ key: string; id: string }, SessionCommands];
+  reloadSession: [{ key: string; id: string }, void];
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
     requestId?: string; retry?: true }, void];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
