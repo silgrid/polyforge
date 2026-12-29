@@ -2,7 +2,8 @@
 # long-ok: this block is the help.
 # A remote Linux host updates itself: ten throwaway containers side by side, as root and as an ordinary user, each installed at the
 # old version over SSH. From the old page's card (three containers: two devices, a broken version, the disk; a bad network, a killed
-# operation; busy steps, a forced update) and from the desktop app's host management, old and new. About 5 minutes.
+# operation; an update while a step and a session run, and one that waits for a running sync and is cancelled, goes on or is
+# forced) and from the desktop app's host management, old and new. About 6 minutes.
 # Usage: run.sh OLD.tar NEW.tar   Env: MODES (root user), ROUTES (card manage-old manage-new), ONLY (parts of card: a,b),
 # DRILL_OUT (where the logs go; default a new directory under the release config's raw/). Exits 0 when every container passed.
 set -uo pipefail

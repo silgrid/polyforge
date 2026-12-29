@@ -29,14 +29,15 @@ async function think(text) {
     while (!existsSync('/tmp/drill/step-go')) await sleep(200);
     writeFileSync('report.md', '演练步骤做完了。\n'); pf('step', 'handoff', '--status', 'done', '--body', '@report.md'); return '已交接。';
   }
-  const wi = env.PF_WI_ID || /wi_[A-Za-z0-9]+/.exec(text)?.[0], run = JSON.parse(pf('--json', 'run', 'show', wi).stdout || '{}');
+  const wi = env.PF_WI_ID || /wi_[A-Za-z0-9]+/.exec(text)?.[0], show = () => JSON.parse(pf('--json', 'run', 'show', wi).stdout || '{}'); let run = show();
   note({ butler: text.slice(-200), wi, cwd: process.cwd() });
   if (run.status !== 'active' || run.awaiting !== 'butler') return '看过了。';
   if (run.handoff?.status === 'done') {
+    if (run.lane === 'drillsync') { if (pf('run', 'sync', wi).status) return '没同步成。'; run = show(); }
     const cap = readdirSync('/workspace/w1/capsules').map(d => '/workspace/w1/capsules/' + d).find(d => existsSync(d + '/LANE.md') || existsSync(d + '/work-item.md'));
     pf('run', 'check', wi, 'work'); mkdirSync(cap + '/artifacts/wrap', { recursive: true });
     writeFileSync(cap + '/artifacts/wrap.md', '演练完成。\n'); writeFileSync(cap + '/artifacts/wrap/wrap.json', '{"followups":[]}\n');
-    pf('run', 'wrap', wi); pf('run', 'decide', wi, '--done', '--why', '演练步骤已交接', '--expect', 'work@' + run.round); return '收尾了。';
+    pf('run', 'wrap', wi); pf('run', 'decide', wi, '--done', '--why', '演练步骤已交接', '--expect', run.step + '@' + run.round); return '收尾了。';
   }
   pf('agent', 'start', '--role', 'step', wi, 'work', ...(run.step ? ['--resume'] : [])); return '派了步骤。';
 }

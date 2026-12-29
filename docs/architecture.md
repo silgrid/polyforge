@@ -538,9 +538,10 @@ before acknowledging the source.
    `pf run stop` stops every awake member for that moment only, while later mail
    still wakes them (queued letters may wake them immediately), so pausing or
    parking is how a ticket stays stopped. See [the contract](reference/workflow-contract.md).
-   A paused host (an upgrade pauses it) starts no next step. The step, tool
-   or butler round that runs goes on to its end, heavy slots included, and
-   then the host is idle, however many tickets are open or queued. The butler
+   A paused host (an upgrade pauses it) starts no next step and no sync,
+   publish or merge. What runs goes on, heavy slots included, but only a
+   running sync, publish or merge keeps the host from being idle: a step, a
+   butler round, a session or a background task may be interrupted. The butler
    is still woken for a step that stalls, runs over or fails; what would lead
    to a next step waits, and the resume wakes the butler of each ticket that
    waits for one.
@@ -555,7 +556,13 @@ before acknowledging the source.
    interrupted member. Undelivered member letters stay pending and are
    redelivered after the station connects, waking their recipient when needed
    (text already in the session history is not delivered again). The butler
-   checks what completed before continuing. When a butler's turn ends with the
+   checks what completed before continuing. A station that stops while the host
+   is paused, or during a host operation, first stores one system letter for
+   each session it cuts short: one that was answering or had background work,
+   unless it waited for the user, was stopped by the user, is a step, or is the
+   butler of a running ticket. The next start delivers it like any pending
+   letter, and the session goes on. A crash or a restart without a pause stores
+   none. When a butler's turn ends with the
    ticket still waiting on it and nothing under way, the minute check wakes it
    once with `run.stuck`; without progress after that it parks the ticket with
    one question to the owner. Queued hub writes retry on

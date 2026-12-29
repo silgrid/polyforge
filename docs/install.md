@@ -234,11 +234,14 @@ the registration does not stop pf from taking work for an existing mapping.
   whose installed host is not a development version reports that it needs
   reinstalling.
 - **What an upgrade does**, whichever way it was started: the candidate
-  bundle's `hostop` pauses new work and waits for the host to be idle, asking
-  every two seconds. It waits for the step each running ticket is on, not for
-  the ticket: no next step starts meanwhile, and once the upgrade is over the
-  tickets go on from there by themselves. A step can take long; force the
-  upgrade to interrupt it instead, and it is resumed afterwards. It stops the
+  bundle's `hostop` pauses new work and waits only for a sync, publish or merge
+  that a ticket runs with the host's own tool, asking every two seconds.
+  Everything else is interrupted: steps, ticket butlers, sessions, background
+  tasks, and a `git push`, a release script or a gate a session runs itself.
+  Once the upgrade is over the tickets go on from there by themselves, and so
+  does each session that was answering or had background work: it gets one
+  system notice to go on. A session that waited for your answer needs a message
+  from you, and a background task (`pf task`) is not run again. It stops the
   services, snapshots the built-in AIHub, switches `current`, and migrates
   the store if the candidate's AIHub check reports pending schema versions.
   An unrecognized check result stops the upgrade rather than triggering a
