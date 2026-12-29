@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { acceptanceReds, browserReds, goReds, nodeReds } from '../lib/rerun.mjs';
-import { gateDir, groupsTsv, keys, tempDir } from './helpers.mjs';
+import { gateDir, gateRepo, groupsTsv, tempDir } from './helpers.mjs';
 
 const read = (file) => readFileSync(file, 'utf8');
 const text = (...lines) => `${lines.join('\n')}\n`;
@@ -97,21 +97,17 @@ test('each item that is rerun is one of the gate and keeps its isolation', () =>
 });
 
 function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit } = {}) {
-  const root = tempDir(t), state = tempDir(t), bin = join(state, 'bin'), data = join(state, 'data');
-  const put = (file, body, mode = 0o644) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, body, { mode }); };
-  cpSync(gateDir, join(root, 'tools/gate'), { recursive: true, filter: (src) => !src.endsWith('/test') });
-  cpSync(join(repo, 'tools/release/lib'), join(root, 'tools/release/lib'), { recursive: true });
+  const { root, state, records, put, commit: commitAll, run: runGate, verify: verifyResult } = gateRepo(t);
   if (limit) {
     const file = join(root, 'tools/gate/lib/rerun.sh');
     writeFileSync(file, read(file).replace(/^GATE_RERUN_LIMIT=900\b/m, `GATE_RERUN_LIMIT=${limit}`));
   }
-  put(join(root, '.polyforge/verify-scope.conf'), 'env_umask=022\n');
-  put(join(root, 'package-lock.json'), '{}\n');
-  put(join(root, 'tools/gate/groups.tsv'), text(
+  put('package-lock.json', '{}\n');
+  put('tools/gate/groups.tsv', text(
     ['group', 'prep', 'never', 'always'].join('\t'), ['item', 'prep', 'npm', 'cmd', 'host', 'true'].join('\t'),
     ['group', item[0], 'tree', 'always'].join('\t'), ['item', item[0], item[1], 'cmd', item[2], 'sh test/e2e-parallel.sh'].join('\t'),
     'queue\tbefore\tprep', `lane\tone\t${item[0]}`));
-  put(join(root, 'test/e2e-parallel.sh'), `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
+  put('test/e2e-parallel.sh', `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
 [ ! -e "$STATE/leave" ] || sh "$STATE/leave"
 if [ -n "\${E2E_RUN:-}" ] && [ -e "$STATE/hang" ]; then sleep 600 & echo $! > "$STATE/hang"; wait; fi
 if grep -qx "$n" "$STATE/red"; then
@@ -120,37 +116,20 @@ if grep -qx "$n" "$STATE/red"; then
 fi
 printf 'ok\\te2e\\t1 tests (0 skipped)\\t1s (E2E_JOBS=1)\\n'
 `);
-  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
-  git('init', '-q');
-  git('add', '.');
-  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
-  const commit = git('rev-parse', 'HEAD').trim();
-  const { privatePem, publicPem } = keys();
-  put(join(state, 'private.pem'), privatePem, 0o600);
-  put(join(state, 'public.pem'), publicPem);
-  put(join(state, 'release.env'), text(`PF_RELEASE_SIGNING_KEY=${state}/private.pem`, `PF_RELEASE_PUBLIC_KEY=${state}/public.pem`,
-    `PF_RELEASE_DATA_DIR=${data}`, `PF_RELEASE_MIRROR=${state}/mirror`, `PF_RELEASE_STATE_DIR=${state}/state`, `PF_RELEASE_SCRATCH=${state}/scratch`,
-    'PF_RELEASE_DL_ORIGIN=https://dl.example.org', 'PF_RELEASE_SITE_ORIGIN=https://example.org', 'PF_RELEASE_VM_HOST=192.0.2.1',
-    'PF_RELEASE_VM_PUB_USER=pub', `PF_RELEASE_VM_PUB_KEY=${state}/ssh`), 0o600);
-  put(join(state, 'first'), first);
-  put(join(bin, 'unshare'), '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n', 0o755);
-  for (const name of ['mount', 'ip']) put(join(bin, name), '#!/bin/sh\n', 0o755);
+  const commit = commitAll();
+  writeFileSync(join(state, 'first'), first);
   let runs = 0;
   const run = (red, ...args) => {
     writeFileSync(join(state, 'red'), text(...red));
     writeFileSync(join(state, 'n'), '0\n');
     const out = join(state, `out${++runs}`);
-    const r = spawnSync('bash', [join(root, 'tools/gate/gate.sh'), '--out', out, ...args], { cwd: root, encoding: 'utf8', env: {
-      ...process.env, NODE_TEST_CONTEXT: undefined, PATH: `${bin}:${process.env.PATH}`, PF_RELEASE_CONFIG: join(state, 'release.env'),
-      RELEASE_SCRATCH: undefined, RELEASE_SESSIONS: undefined, RELEASE_GATE_RECORDS: undefined, STATE: state } });
+    const { code, log } = runGate(out, ...args);
     const flaky = join(out, 'flaky.tsv');
-    return { code: r.status, log: r.stdout + r.stderr, harness: Number(read(join(state, 'n'))), out,
+    return { code, log, harness: Number(read(join(state, 'n'))), out,
       flaky: existsSync(flaky) ? read(flaky) : null,
-      record: read(join(data, 'gate-records', `${commit}.txt`)).split('\n').filter((l) => l.startsWith(`item\t${item[0]}.`)).map((l) => l.split('\t')) };
+      record: read(join(records, `${commit}.txt`)).split('\n').filter((l) => l.startsWith(`item\t${item[0]}.`)).map((l) => l.split('\t')) };
   };
-  const verify = (...args) => spawnSync(process.execPath, [join(gateDir, 'result.mjs'), 'verify', '--public-key', join(state, 'public.pem'),
-    '--commit', commit, ...args, join(data, 'gate-records', `${commit}.result`)], { encoding: 'utf8' });
-  return { run, verify, commit, state };
+  return { run, verify: (...args) => verifyResult(commit, ...args), commit, state };
 }
 
 test('red once and then green 20 times: flaky, which an ordinary gate passes and a release gate does not', (t) => {

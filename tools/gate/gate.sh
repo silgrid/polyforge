@@ -67,7 +67,7 @@ fi
 release_browsers=$PLAYWRIGHT_BROWSERS_PATH
 unset PLAYWRIGHT_BROWSERS_PATH
 GATE_NODE=$(node -e 'process.stdout.write(process.execPath)')
-export GATE_NODE GATE_BASE=$base GATE_OUT=$out GATE_BIN=$out/bin GATE_REPO=$REPO
+export GATE_NODE GATE_BASE=$base GATE_OUT=$out GATE_RELEASE=$release GATE_BIN=$out/bin GATE_REPO=$REPO
 # the real node first: a version manager's shim finds no configuration under a test's throwaway HOME
 PATH="$(dirname -- "$GATE_NODE"):$PATH"
 export PATH

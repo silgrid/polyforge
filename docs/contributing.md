@@ -360,7 +360,9 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   scenarios). A red scenario blocks release unless the owner explicitly
   authorizes it in their own words. Groups that allow reuse take
   earlier green results on the same inputs and toolchain; package units
-  include their transitive architecture dependencies. A red browser,
+  include their transitive architecture dependencies. When only browser
+  specs changed since the last record, the browser item runs the changed
+  specs and the ones red in it, and takes the rest from it. A red browser,
   service, unit or acceptance test is rerun alone 20 times in the same run:
   if it passes every time, its item is recorded as `flaky` and an ordinary
   gate passes; a `--release` gate refuses it, and so does the check of the
