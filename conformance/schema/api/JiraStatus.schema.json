@@ -1,0 +1,26 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/JiraStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "broken": {
+      "type": "boolean"
+    },
+    "client_id": {
+      "type": "string"
+    },
+    "connected": {
+      "type": "boolean"
+    },
+    "name": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "connected"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.JiraStatus",
+  "type": "object"
+}

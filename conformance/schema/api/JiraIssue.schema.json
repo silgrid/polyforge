@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/JiraIssue.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "error": {
+      "type": "string"
+    },
+    "key": {
+      "type": "string"
+    },
+    "url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "error",
+    "key",
+    "url"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.JiraIssue",
+  "type": "object"
+}
