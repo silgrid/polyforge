@@ -202,12 +202,13 @@ test('runtimeCapability never borrows Claude availability for an unknown harness
   assert.equal(runtimeCapability('antigravity', 'available', [{ id: 'antigravity', state: 'ready', version: '1.6.1' }]), null);
 });
 
-test('a retry names which one it is, of how many; an error the history has a row of says so', { timeout: 5_000 }, () => {
+test('a retry names which one it is, of how many; an error the history has a row of says so, and so does one that its turn outlives', { timeout: 5_000 }, () => {
   assert.deepEqual(agentEvent({ type: 'auto_retry_start', attempt: 2, maxAttempts: 3, delayMs: 300, errorMessage: '503' }, 's'),
     { type: 'retry', attempt: 2, maxAttempts: 3 });
   assert.equal(agentEvent({ type: 'auto_retry_start', attempt: '2', maxAttempts: 3 }, 's'), undefined);
   assert.deepEqual(agentEvent({ type: 'auto_retry_end', success: false, attempt: 3, finalError: '503' }, 's'), { type: 'retry-end' });
   assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503', recorded: true }, 's'), { type: 'notice', text: '503', recorded: true });
   assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503' }, 's'), { type: 'notice', text: '503' });
+  assert.deepEqual(agentEvent({ type: 'extension_error', errorMessage: 'claude 拒绝了 Bash' }, 's'), { type: 'notice', text: 'claude 拒绝了 Bash', ongoing: true });
   assert.equal(historyNotice({ role: 'notice', source: 'error', content: [{ type: 'text', text: '模型限流了' }] }, 'e')?.source, 'error');
 });

@@ -217,6 +217,7 @@ function butlerTarget(value: string, ctx: LocalActorContext): string {
 function reachable(svc: LocalServices, ctx: LocalActorContext, to: string): string {
   const found = svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to });
   const parsed = parseAddress(to);
+  if (parsed?.kind === 'agent' && !parsed.short && svc.mailbox.now(`session:${parsed.id}`) !== `session:${parsed.id}`) return parsed.canonical;
   if (found.kind === 'unavailable' && (ctx.kind === 'session' || ctx.kind === 'butler') && parsed?.kind === 'agent' && !parsed.short &&
       svc.mailbox.gone(`session:${parsed.id}`)) return parsed.canonical;
   return resolutionError(found).address;
@@ -317,10 +318,10 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
   if (typeof id !== 'string' || id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   const letter = id.trim(), { address } = svc.mailbox.actor(ctx.actor), there = svc.office?.status(ctx.actor, letter);
   const status = there ?? await svc.mailbox.local(ctx.actor).status(letter);
-  if (!there && status.from !== address) return status;
-  const came = svc.mailbox.lettersIn(address);
+  if (!there && svc.mailbox.now(status.from as LocalAddress) !== address) return status;
+  const came = svc.mailbox.reached(address);
   if (came.some(({ replyTo }) => replyTo === letter)) return { ...status, answer: 'answered' };
-  if (!there) return { ...status, ...svc.progress?.standing(letter, status.to as LocalAddress) };
+  if (!there) return { ...status, ...svc.progress?.standing(letter, svc.mailbox.now(status.to as LocalAddress)) };
   const stopped = came.some(row => row.id === stoppedOf(letter));
   return { ...status, ...await svc.office!.progressThere(letter, stopped ? stoppedOf(letter) : letter), ...(stopped && { answer: 'stopped' }) };
 }

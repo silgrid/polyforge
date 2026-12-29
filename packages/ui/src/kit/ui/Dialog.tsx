@@ -61,6 +61,13 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
     };
   }, []);
 
+  // A second Escape closes it whatever the page says; a page that keeps it gets it back.
+  function closed() {
+    if (unmountingRef.current) return;
+    onCloseRef.current();
+    setTimeout(() => { if (!unmountingRef.current && !dialogRef.current?.open) dialogRef.current?.showModal(); });
+  }
+
   const content = <>
     <div ref={bodyRef} className="desktop-dialog-body">{children}</div>
     {footer && <footer className="desktop-dialog-footer">{footer}</footer>}
@@ -69,7 +76,7 @@ export function Dialog({ title, onClose, footer, size = 'medium', children, labe
     aria-labelledby={titleId} aria-describedby={describedBy}
     // A cancel the browser will not let us keep (no user activation) ends in close below.
     onCancel={event => { if (event.cancelable) { event.preventDefault(); onCloseRef.current(); } }}
-    onClose={() => { if (!unmountingRef.current) onCloseRef.current(); }}>
+    onClose={closed}>
     <header ref={openWithHead} className="desktop-dialog-head">
       <h2 id={titleId}>{title}</h2>
       <Button ref={closeRef} kind="icon" size="small" className="desktop-dialog-close" aria-label={closeLabel}

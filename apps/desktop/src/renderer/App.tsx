@@ -146,7 +146,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, continueSession, newSession, switchHarness, all, dispatchFromPanes, closing, closeBlank } = state;
+    recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, all, dispatchFromPanes, closing, closeBlank } = state;
   const [updateMark, setUpdateMark] = useState<string>();
   const outbox = sendQueue();
   const queuedBehind = useSyncExternalStore(outbox.subscribe, () => panes.flatMap(pane => pane.tabs.flatMap(tab => {
@@ -275,7 +275,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
-              onForgetFork={() => recordFork(row.id)}
+              onForgetFork={() => recordFork(row.id)} onHandover={(text, harness) => handOver(row, pane.id, text, harness)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: row.agent ? harnessOptions.filter(option => option.id !== 'antigravity') : harnessOptions,

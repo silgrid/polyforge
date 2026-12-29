@@ -220,7 +220,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiving, askArchive, setArchived,
-    archiveSession, publishSession, pinSession, reload, eraseSession, recordFork, forkFrom, startSession, deleteUnused, patchSession } = sessions;
+    archiveSession, publishSession, pinSession, reload, eraseSession, recordFork, forkFrom, handOver, startSession, deleteUnused, patchSession } = sessions;
 
   const harnessSetup = useHarnessSetup(transport, connected?.key, expireConnection);
   const settingsOpen = Boolean(settings);
@@ -829,6 +829,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
-    previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, continueSession,
+    previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

@@ -21,6 +21,7 @@ export type ComposerState = {
   attaching?: boolean;
   pending?: PendingSend;
   paused?: boolean;
+  turnFailed?: boolean;
   editing?: string;
   steering?: Readonly<Record<string, Steering>>;
 };

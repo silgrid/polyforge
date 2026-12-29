@@ -44,6 +44,7 @@ export type SessionOptions = {
   onChange?(): void;
   onEnd?(id: string): void;
   onFork?(fork: Promise<Session>): void;
+  onHandover?(from: string): void;
   workflowCopyDir?(id: string): string | undefined;
 };
 

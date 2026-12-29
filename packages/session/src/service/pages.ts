@@ -14,11 +14,13 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
+import { TranscriptSizes } from '../transcript-size.ts';
+import { handover } from './handover.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, drop, hostFor, hostOf, sessionBusy }: Pick<Turns, 'admit' | 'drop' | 'hostFor' | 'hostOf' | 'sessionBusy'>,
+  { admit, deliver, drop, hostFor, hostOf, sessionBusy }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'hostFor' | 'hostOf' | 'sessionBusy'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -49,9 +51,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       .map(session => hostOf(session.id)?.stopFor('注销')));
   }
 
+  const messageText = (text: unknown): text is string => typeof text === 'string' && text.length <= 100_000 && !text.includes('\0');
   const calledOf = ({ title, firstMessage }: Session) => title ?? firstMessage ?? '新会话';
+  const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
-  const named = ({ agent, startedBy }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }) });
+  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }),
+    ...(handedTo && { handedTo }) });
 
   function rows(_principal: Principal) {
     const root = workspaceRoot(), isPublic = publicSessions();
@@ -67,12 +72,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
-      const lastMessageAt = store.lastMessageAt(session);
+      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = store.tally(session);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: calledOf(session), archived: session.archived === true,
-        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id),
+        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...named(session), ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
@@ -124,6 +129,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const created = store.create(harness, cwd, start);
     return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
   }
+
+  const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
+    deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
 
   function agentNamed(wanted: unknown): Agent {
     const all = agents.read(), found = all.filter(({ id, name }) => id === wanted || name === wanted);
@@ -213,7 +221,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
             { ok: false, outcome: 'refused' });
         }
-      } else if (!input.archived && item.archived) store.update(item, { archived: undefined });
+      } else if (!input.archived && item.archived) store.update(item, { archived: undefined, handedTo: undefined });
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
       if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
@@ -249,7 +257,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
     }
     const transcript = item.harness === 'claude' ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path : undefined;
-    const thread = item.harness === 'codex' ? await codexThread(store.runtimeDir(id)) : undefined;
+    const thread = item.harness === 'codex' ? (await codexThread(store.runtimeDir(id)))?.threadId : undefined;
     if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
     if (transcript) {
@@ -258,6 +266,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
       }
     }
+    for (const row of store.sessions.values()) if (row.handedTo === id) store.update(row, { handedTo: item.handedTo });
     drop(id);
     if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
     // Codex keeps a thread that a fork still reads from.
@@ -385,10 +394,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
         const child = await pending;
         return { success: true, sessionId: child.id, harness: child.harness, cwd: child.cwd };
       }
+      case 'handover': {
+        const { text, harness = session.harness } = input;
+        if (session.kind) throw refused(400, '此会话不能交接。', { accepted: false });
+        if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
+        const pending = handOver(session, text, harness);
+        options.onFork?.(pending);
+        const { id: sessionId, cwd } = await pending;
+        return { success: true, sessionId, harness, cwd };
+      }
       case 'prompt': {
         const message = input.message;
-        if (typeof message !== 'string' || message.length > 100_000 || message.includes('\0') ||
-            (!message.trim() && !images.length)) {
+        if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
         if (input.editOf !== undefined) {

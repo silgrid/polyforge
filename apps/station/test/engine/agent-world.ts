@@ -12,14 +12,14 @@ import { listenStation } from '../../src/faces/socket.ts';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 
-export type Live = { id: string; harness: Harness; agentPrompt?: string; prompts: string[]; say(text: string): void; settle(extra?: object): void;
+export type Live = { id: string; harness: Harness; agentPrompt?: string; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
 export async function agentWorld(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const live: Live[] = [], broken = new Set<Harness>(), stuck = new Set<string>();
+  const live: Live[] = [], broken = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>();
   const adapter = (harness: Harness): Adapter => ({ available: async () => true, accessCapability: async () => ({ refusal: () => undefined }),
     async start({ id, agentPrompt, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness)) throw new Error('no such binary');
@@ -29,12 +29,14 @@ export async function agentWorld(t: TestContext) {
         background(status) { onEvent({ type: 'background_task', taskId: 'b1', kind: 'bash', status, label: 'npm test' }); },
         turn() { onEvent({ type: 'agent_start' }); }, crash() { onExit(new Error('boom')); }, exit: onExit, raw: onEvent };
       live.push(session);
+      await slow.get(harness);
       return {
         async prompt(text: string) {
           session.prompts.push(text);
           onEvent({ type: 'agent_start' });
           onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
         },
+        permissionsBusy: () => session.busy === true,
         async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
       };
     } }) as Adapter;
@@ -61,7 +63,7 @@ export async function agentWorld(t: TestContext) {
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, live, broken, stuck, pf, latest, eventually,
+  return { root, live, broken, stuck, slow, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

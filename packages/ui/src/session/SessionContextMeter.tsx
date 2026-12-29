@@ -4,6 +4,7 @@ import type { ContextUsage } from '@polyforge/contract';
 import type { Session } from '@polyforge/contract';
 import { ContextUsageDetail } from './ContextUsageDetail.tsx';
 import { contextLevel } from './context-level.ts';
+import type { Handover } from './Handover.tsx';
 import { SessionPopover } from './SessionPopover.tsx';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');
@@ -20,8 +21,8 @@ function contextMeter(usage?: ContextUsage) {
   return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio), unknown: false };
 }
 
-export function ContextMeter({ usage, harness, showUnknown = false }: {
-  usage?: ContextUsage; harness: Session['harness']; showUnknown?: boolean;
+export function ContextMeter({ usage, harness, showUnknown = false, age, handover }: {
+  usage?: ContextUsage; harness: Session['harness']; showUnknown?: boolean; age?: Session['age']; handover?: Handover;
 }) {
   const meter = contextMeter(usage);
   const titleId = useId();
@@ -31,6 +32,7 @@ export function ContextMeter({ usage, harness, showUnknown = false }: {
       <span className="session-context-ring" style={{ '--context-used': `${meter.ratio * 100}%` } as CSSProperties} aria-hidden="true" />
       <span><strong>{meter.percent}</strong><small>{meter.tokens}</small></span>
     </>}>
-    {() => <div role="dialog" aria-labelledby={titleId}><ContextUsageDetail usage={usage} harness={harness} titleId={titleId} /></div>}
+    {({ close, focusToggle }) => <div role="dialog" aria-labelledby={titleId}>
+      <ContextUsageDetail usage={usage} harness={harness} titleId={titleId} age={age} handover={handover} close={() => { close(); focusToggle(); }} /></div>}
   </SessionPopover>;
 }

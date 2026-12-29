@@ -311,6 +311,7 @@ test('after a sign-in or a sign-out, an open session\'s next message starts a ne
   later(t, () => host.close());
   const say = async (text: string) => {
     await host.prompt(text);
+    while (host.status().running) await delay(5);
     return (await h.log()).flatMap(({ method }) => method?.startsWith('thread/') ? method : []);
   };
   const notes = () => store.history(id, 100).messages.flatMap(row => {

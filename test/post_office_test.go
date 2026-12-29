@@ -1,4 +1,4 @@
-// carries: packages/messaging/src/post-office.ts, packages/messaging/src/agent-index.ts, packages/messaging/src/directory.ts, packages/messaging/src/mailbox/*, packages/execution/src/station/connect.ts, packages/execution/src/station/members.ts, packages/execution/src/station/watch.ts, packages/contract/src/agent-address.ts, packages/contract/src/letter.ts, packages/ui/src/session/session-mentions.ts, apps/pf/src/verbs/msg/*, apps/station/src/services.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/local.ts, packages/messaging/src/local-mail.ts, packages/execution/src/station/letters.ts, apps/station/src/faces/local.ts, internal/aihub/core/agents.go, internal/aihub/core/agent_mail.go, internal/aihub/server/agent_mail.go, internal/aihub/server/machineinbox.go, packages/hub/src/cells/machineface.ts, packages/hub/src/aihub/client.ts, apps/station/src/engine/routes.ts, test/pf479_butler_e2e_test.go, test/post_office.mjs, test/fixtures/butler/fake-pi.mjs
+// carries: packages/messaging/src/post-office.ts, packages/messaging/src/progress.ts, packages/messaging/src/agent-index.ts, packages/messaging/src/directory.ts, packages/messaging/src/mailbox/*, packages/execution/src/station/connect.ts, packages/execution/src/station/members.ts, packages/execution/src/station/watch.ts, packages/contract/src/agent-address.ts, packages/contract/src/letter.ts, packages/ui/src/session/session-mentions.ts, apps/pf/src/verbs/msg/*, apps/station/src/services.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/local.ts, packages/messaging/src/local-mail.ts, packages/execution/src/station/letters.ts, apps/station/src/faces/local.ts, internal/aihub/core/agents.go, internal/aihub/core/agent_mail.go, internal/aihub/server/agent_mail.go, internal/aihub/server/machineinbox.go, packages/hub/src/cells/machineface.ts, packages/hub/src/aihub/client.ts, apps/station/src/engine/routes.ts, test/pf479_butler_e2e_test.go, test/post_office.mjs, test/fixtures/butler/fake-pi.mjs
 
 package test
 
@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 const postWait = 60 * time.Second
@@ -205,7 +206,8 @@ func (h *postHost) letters(t *testing.T, session, words string) []string {
 	t.Helper()
 	var out []string
 	for _, row := range postRows[struct{ Session, Text string }](t, h, "inputs.jsonl") {
-		if strings.Contains(row.Text, "[local message id=") && strings.Contains(row.Text, words) && (session == "" || row.Session == session) {
+		if strings.Contains(row.Text, "[local message id=") && !strings.Contains(row.Text, "[local message id="+api.StoppedLetterPrefix) &&
+			strings.Contains(row.Text, words) && (session == "" || row.Session == session) {
 			out = append(out, row.Text)
 		}
 	}
@@ -259,16 +261,27 @@ func (h *postHost) round(t *testing.T, group, title string) postRound {
 	return found
 }
 
+// A session that ends its turn before its reply has the host tell the writer so, in a letter of its own.
+func postLetters(t *testing.T, inst *v1Install) int {
+	t.Helper()
+	return w11Count(t, inst, "messages WHERE id NOT LIKE '"+api.StoppedLetterPrefix+"%'")
+}
+
 func (h *postHost) writers(t *testing.T, round postRound) []string {
 	t.Helper()
 	raw, _ := json.Marshal(h.must(t, "GET", "/api/agent-rounds/"+round.ID+"?profile="+url.QueryEscape(round.Profile), nil)["letters"])
-	var letters []struct{ From postParty }
+	var letters []struct {
+		ID   string
+		From postParty
+	}
 	if err := json.Unmarshal(raw, &letters); err != nil {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, letter := range letters {
-		out = append(out, letter.From.Name)
+		if !strings.HasPrefix(letter.ID, api.StoppedLetterPrefix) {
+			out = append(out, letter.From.Name)
+		}
 	}
 	return out
 }
@@ -466,7 +479,7 @@ func TestPostOfficeProfileNamesOneOfTwoAIHubs(t *testing.T) {
 	two.got(t, b, "over the second")
 	two.reply(t, b, id, "and back over it")
 	one.got(t, a, "and back over it")
-	if n, m := w11Count(t, near, "messages"), w11Count(t, far, "messages"); n != 0 || m != 2 {
+	if n, m := postLetters(t, near), postLetters(t, far); n != 0 || m != 2 {
 		t.Fatalf("the first AIHub has %d letters and the second %d, want 0 and 2", n, m)
 	}
 	if n := len(two.letters(t, "", "over which one?")); n != 0 {
@@ -525,7 +538,7 @@ func TestPostOfficeSessionWritesToWhomItsOwnerMentions(t *testing.T) {
 	two.reply(t, b, id, "it did, yesterday")
 	one.got(t, a, "it did, yesterday")
 
-	letters := w11Count(t, one.seats[0].inst, "messages")
+	letters := postLetters(t, one.seats[0].inst)
 	text = one.mention(t, a, butler, "ask how far it is\n"+postOrder("msg", "reply", "{id}", "--text", "still building"))
 	id = one.run(t, a, func() { one.say(t, a, text) }).sent(t)
 	if letter := one.got(t, a, "still building"); strings.Contains(letter, "@aihub") {
@@ -534,7 +547,7 @@ func TestPostOfficeSessionWritesToWhomItsOwnerMentions(t *testing.T) {
 	if row := one.round(t, "local", "@"+butler+" ask how far it is"); row.From.Session != a || row.To.Agent != "butler" || row.State != "answered" {
 		t.Fatalf("the round with this host's butler: %+v", row)
 	}
-	if n := w11Count(t, one.seats[0].inst, "messages"); n != letters {
+	if n := postLetters(t, one.seats[0].inst); n != letters {
 		t.Fatalf("AIHub got %d letters of one host's own", n-letters)
 	}
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, subagentWorktree } from '@polyforge/contract';
-import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
+import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
+import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { accountNotice, DeliveryRefused, reloadNote, turnMark, usageReadyMark } from './adapters/types.ts';
@@ -16,6 +16,7 @@ import { permissionChoice, permissionPresets, permissionRefusal } from './permis
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+import { WorkClock } from './work-clock.ts';
 
 type RuntimeSlot = {
   starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
@@ -42,6 +43,7 @@ type Turn = {
   reply?: LiveReply;
   writing?: Writing;
   since: number;
+  clock: WorkClock;
   source: InputSource;
   sendId?: string;
   dispatch?: string;
@@ -51,7 +53,8 @@ export type HostReservation =
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
 type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
-type Dialog = { nativeId: string; event: Data };
+/** `holds`: the turn waits for the answer; a sub-agent in the background asks beside it. */
+type Dialog = { nativeId: string; event: Data; holds: boolean };
 type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
@@ -458,7 +461,7 @@ export class SessionHost {
     this.stopped = false;
     this.opener = input.sendId;
     this.store.update(this.session, { inFlight: true });
-    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(),
+    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
     this.turn = turn;
     this.dispatching = true;
@@ -614,14 +617,13 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  private stopRefusal(action: '从此处编辑' | '重新加载'): { reason: string; text: string } | undefined {
-    const slot = this.slot;
-    if (this.status().awaitingInput) return { reason: 'awaiting-input', text: `会话在等你答复：答复后再${action}。` };
-    if (this.turn || this.dispatching) return { reason: 'turn-running', text: `这一轮还在运行：等它结束或先停止，再${action}。` };
-    if (this.delivering || this.controlling) return { reason: 'session-busy', text: `会话正在处理另一条命令，请稍后再${action}。` };
-    if (!slot?.retiring && slot?.runtime?.permissionsBusy?.()) {
-      return { reason: 'background-work', text: `后台任务还在运行，${action}会结束它们：等它们结束或先停止，再${action.replace('从此处', '')}。` };
-    }
+  stopRefusal(action: '从此处编辑' | '重新加载' | '交接'): { reason: SessionBusy; text: string } | undefined {
+    const { slot } = this;
+    const reason = this.status().awaitingInput ? 'awaiting-input'
+      : this.turn || this.dispatching ? 'turn-running'
+      : this.delivering || this.controlling ? 'session-busy'
+      : !slot?.retiring && slot?.runtime?.permissionsBusy?.() ? 'background-work' : undefined;
+    return reason && { reason, text: sessionBusyText(reason, action) };
   }
 
   private rejectDuringFork(): void {
@@ -708,6 +710,7 @@ export class SessionHost {
       }
       turn.started = true;
       turn.since = Date.now();
+      turn.clock = new WorkClock();
       this.nameBy(text);
       if (this.session.dispatch === 'step' && runtime.continuable === true) this.boundaryPort?.requestStarted?.(this.session.id);
       await runtime.prompt(text, images, turn.token);
@@ -856,7 +859,7 @@ export class SessionHost {
             this.opener = 'own';
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), source: 'user' };
+            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(), source: 'user' };
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
@@ -1028,7 +1031,9 @@ export class SessionHost {
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
-    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined, this.opener);
+    const clock = message?.role === 'assistant' ? this.turn?.clock : undefined;
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined, this.opener, clock?.worked);
+    if (recorded) clock?.lap();
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
@@ -1266,12 +1271,15 @@ export class SessionHost {
     // Public IDs belong to this request and must not address a later runtime generation.
     const publicId = randomUUID();
     const publicEvent = { ...event, id: publicId };
-    this.dialogs.set(publicId, { nativeId: id, event: publicEvent });
+    const holds = !event.agent || [...this.turn?.tools.values() ?? []].some(call => !call.ended && call.saved.agent);
+    this.dialogs.set(publicId, { nativeId: id, event: publicEvent, holds });
+    if (holds) this.turn?.clock.pause();
     this.publish(publicEvent);
   }
 
   private closeDialog(id: string): void {
     this.dialogs.delete(id);
+    if (![...this.dialogs.values()].some(({ holds }) => holds)) this.turn?.clock.resume();
     this.publish({ type: 'extension_ui_closed', id });
   }
 

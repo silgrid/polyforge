@@ -43,6 +43,8 @@ export type Message = Content & {
   sender?: LetterSender;
   toName?: string;
   was?: { address: LocalAddress; name?: string };
+  /** The box it came for, when another session has taken over since. */
+  first?: LocalAddress;
   toStep?: true;
   task?: LetterTask;
   aihub?: string;

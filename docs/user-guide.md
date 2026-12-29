@@ -146,7 +146,8 @@ to any other.
   写文档. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
   edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
-  sessions opened with it: open, archive or stop one from there.
+  sessions opened with it, how long each worked and how large it is: open, archive
+  or stop one from there.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -179,6 +180,23 @@ session if it is idle. You can ask it to follow up.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick. Deleting it leaves them, listed like any other session.
 - A started session cannot start others, and none runs on Antigravity. For code that is to be merged, file a ticket.
+
+**A long session can hand over to a new one.** The longer a session runs, the slower and more forgetful it gets. The
+ring below the message box opens to how long it worked (without the time between rounds, or waiting for you), how many
+rounds you had and how large its record is; what is not known is left out. An agent's page says the same for each
+session opened with it.
+
+- **Hand over.** Press 「交接给新会话」 there, or above the message box, where it is offered once the context is nearly
+  full. The session writes a note. Open it, change what you like, choose another harness if you want one, and press
+  「交接」: a new session opens and goes on from the note. When no note came out, ask again or write it yourself. Until
+  you confirm nothing has changed, and nothing is ever handed over by itself.
+- **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
+  unless you chose another harness. The old session is archived, and letters written to it reach the new one. A line
+  on top of each leads to the other.
+- **Timers stop.** The dialog lists them; the note asks the new session to set them up again.
+- **Take it back.** Restore the old session from 「已归档」: both go on by themselves, and its letters are its own again.
+- The button is grey while the session answers, waits for you, or has background tasks or started sessions at work; the
+  reason is below it. A started session has none: it hands its result back when it is done.
 
 ## Core concepts
 

@@ -3,6 +3,9 @@ import type { ContextUsage, UsageCategory } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import type { Session } from '@polyforge/contract';
 import { contextLevel } from './context-level.ts';
+import { HandoverButton } from './Handover.tsx';
+import type { Handover } from './Handover.tsx';
+import { ageFacts } from './session-age.ts';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');
 const share = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumFractionDigits: 1 });
@@ -33,8 +36,10 @@ function Categories({ rows, contextWindow, titleId }: { rows: UsageCategory[]; c
   </section>;
 }
 
-export function ContextUsageDetail({ usage, harness, titleId }: { usage?: ContextUsage; harness: Session['harness']; titleId: string }) {
-  const label = harnessLabel(harness);
+export function ContextUsageDetail({ usage, harness, titleId, age, handover, close }: {
+  usage?: ContextUsage; harness: Session['harness']; titleId: string; age?: Session['age']; handover?: Handover; close?: () => void;
+}) {
+  const label = harnessLabel(harness), facts = ageFacts(age);
   const { usedTokens, contextWindow, stats } = usage ?? {};
   const { model, autoCompact, categories, totals } = stats ?? {};
   const ratio = usedTokens !== undefined && contextWindow ? Math.min(usedTokens / contextWindow, 1) : undefined;
@@ -62,6 +67,14 @@ export function ContextUsageDetail({ usage, harness, titleId }: { usage?: Contex
     {typeof autoCompact === 'number' && <p className="session-context-compact">{usedTokens === undefined
       ? `自动压缩阈值 ${tokenCount.format(autoCompact)} tokens`
       : `距自动压缩还剩 ${tokenCount.format(Math.max(autoCompact - usedTokens, 0))} tokens`}</p>}
+    {(facts.length > 0 || handover) && <section className="session-context-section" aria-labelledby={`${titleId}-age`}>
+      <h3 id={`${titleId}-age`}>这个会话</h3>
+      {facts.length > 0 && <dl className="session-context-totals">
+        {facts.map(({ name, value }) => <div key={name} className="session-context-wide"><dt>{name}</dt><dd>{value}</dd></div>)}
+      </dl>}
+      {handover && <HandoverButton handover={handover} className="session-plain session-handover-button" onStart={close} />}
+      {handover?.why && <p className="session-context-note">{handover.why}</p>}
+    </section>}
     {categories && <Categories rows={categories} contextWindow={contextWindow} titleId={`${titleId}-categories`} />}
     {totals && <section className="session-context-section" aria-labelledby={`${titleId}-totals`}>
       <h3 id={`${titleId}-totals`}>{harness === 'claude' ? '本会话累计（含子 Agent）' : '本会话累计'}</h3>

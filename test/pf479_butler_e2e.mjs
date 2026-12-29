@@ -51,11 +51,11 @@ export function createBrain({ sessionId: session, harness }) {
   let memory = '', used = 100;
   return { stop() {}, tokens: () => used,
     prompt(text) {
-      if (text.startsWith('请简要记录')) {
+      if (text.startsWith('请写一份交接说明')) {
         record('handover', { text: memory });
         return memory;
       }
-      if (text.includes('上一代管家交接：')) {
+      if (text.includes('交接说明，来自上一代票管家。')) {
         record('inherit', { text });
         memory = text;
       }

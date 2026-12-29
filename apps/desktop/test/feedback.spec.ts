@@ -360,7 +360,7 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await sessionFeedback(page).click();
   let popover = sessionPopover(page);
-  await expect(popover.getByText('会话正在运行', { exact: true })).toBeVisible();
+  await expect(popover.getByText('这一轮还在运行：等它结束或先停止，再总结。', { exact: true })).toBeVisible();
   await expect(popover.getByRole('button', { name: '总结', exact: true })).toBeDisabled();
   await expect(popover.getByRole('button', { name: '自己写', exact: true })).toBeEnabled();
   await popover.getByRole('button', { name: '自己写', exact: true }).click();
@@ -395,7 +395,7 @@ test('总结 says why it cannot be pressed; 自己写 still can, on a phone too'
   await offlineDialog.getByRole('button', { name: '取消', exact: true }).click();
   await sessionFeedback(page).click();
   popover = sessionPopover(page);
-  await expect(popover.getByText('连接已断开', { exact: true })).toBeVisible();
+  await expect(popover.getByText('连接断了，连上后再试。', { exact: true })).toBeVisible();
   await expect(popover.getByRole('button', { name: '总结', exact: true })).toBeDisabled();
   await expect(popover.getByRole('button', { name: '自己写', exact: true })).toBeEnabled();
   await popover.getByRole('button', { name: '自己写', exact: true }).click();

@@ -1,4 +1,4 @@
-import { parseAgentAddress, readLetter } from '@polyforge/contract';
+import { parseAgentAddress, readHandover, readLetter } from '@polyforge/contract';
 import type { Harness, Message } from '@polyforge/contract';
 
 export type TicketInput = {
@@ -7,6 +7,7 @@ export type TicketInput = {
   line: string;
   raw?: string;
   more?: '看原文' | '看全文';
+  note?: true;
 };
 
 export type TicketWords = {
@@ -22,7 +23,6 @@ export type TicketMembers = ReadonlyMap<string, string>;
 
 const book = '## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n';
 const updated = '手册已更新：以下面这份为准，前文里的旧手册作废。\n\n', handbook = '---\nname: butler-';
-const handover = '上一代管家交接：';
 
 export function membersIn(texts: readonly string[]): TicketMembers {
   const members = new Map<string, string>();
@@ -52,14 +52,20 @@ function preface(text: string, sent: boolean): { parts: TicketInput[]; rest: str
   };
   const renewed = text.startsWith(updated), opens = renewed || text.startsWith(handbook), end = bookEnd(text);
   if (sent ? opens && end !== undefined : opens || text.startsWith(book)) {
-    const next = end ?? text.search(/\n\n(?:上一代管家交接：\{|\{"hub":)/);
+    const next = end ?? text.search(/\n\n(?:\[local message id=handover:|\{"hub":)/);
     take(next < 0 ? text.length : next, '票管家手册', renewed ? '手册更新了，前面的旧手册作废' : '手册和通讯录');
   }
-  if (rest.startsWith(handover)) {
-    const line = rest.split('\n', 1)[0]!;
-    if (Array.isArray(parsed<{ rows?: unknown }>(line.slice(handover.length))?.rows)) take(line.length, '上一代的交接', '上一代票管家留下的记录');
-  }
-  return { parts, rest };
+  const note = readHandover(rest);
+  if (!note) return { parts, rest };
+  return { parts: [...parts, handoverInput(rest.slice(0, rest.length - note.rest.length), note)], rest: note.rest.replace(/^\n+/, '') };
+}
+
+const handoverInput = (raw: string, { name, note }: NonNullable<ReturnType<typeof readHandover>>): TicketInput =>
+  ({ from: 'system', who: `交接说明 · 来自${name === undefined ? '上一代票管家' : `「${name}」`}`, line: note, raw, note: true });
+
+export function plainInput(text: string, words: TicketWords, members: TicketMembers): TicketInput {
+  const handover = readHandover(text);
+  return handover ? handoverInput(text, handover) : letterInput(readLetter(text)!, words, members);
 }
 
 function parsed<T>(json: string): T | undefined {

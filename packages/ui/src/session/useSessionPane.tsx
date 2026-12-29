@@ -2,7 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
-import { errorText, harnessFacts, harnessLabel, reloadable, runtimeCapability } from '@polyforge/contract';
+import { childUnfinishedText, errorText, handoverPrompt, harnessFacts, harnessLabel, reloadable, runtimeCapability, sessionBusyText } from '@polyforge/contract';
 import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
@@ -16,7 +16,7 @@ import type { MessageActions } from './SessionMessage.tsx';
 import { TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import type { Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
-import { recentHistory } from './session-history.ts';
+import { answerTo, recentHistory } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -43,6 +43,9 @@ import { emptyQueue, openLink } from './live/link.ts';
 import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
+import type { Handover } from './Handover.tsx';
+import { nearlyFull } from './context-level.ts';
+import { useStartedWork } from './StartedSessions.tsx';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
 import { composeMessage, messageLimit } from './composer-state.ts';
@@ -56,7 +59,7 @@ import type { PanelProps } from './session-panel-props.ts';
 const noCatalog: readonly never[] = [];
 const noTasks: readonly BackgroundTask[] = [];
 
-export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork,
+export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, onBeforeSend, composer, updateComposer, onFork, fork, onForgetFork, onHandover,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onLetterLeft, onNewSession, readOnly, record = false, landmark = 'region',
   label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false, goTo }: PanelProps) {
   const { id } = session;
@@ -103,9 +106,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const { draft, letter, letterCount, attachments, references, mentions, attaching, editing, pending } = composer;
   const sending = pending?.phase === 'sending';
   const pendingNow = useRef(pending);
-  const paused = Boolean(composer.paused);
+  const paused = Boolean(composer.paused), turnFailed = Boolean(composer.turnFailed);
   const composerUpdate = useRef(updateComposer);
-  const setPaused = (value: boolean) => composerUpdate.current(current => Boolean(current.paused) === value ? current : { ...current, paused: value });
+  const mark = (name: 'paused' | 'turnFailed') => (value: boolean) =>
+    composerUpdate.current(current => Boolean(current[name]) === value ? current : { ...current, [name]: value });
+  const setPaused = mark('paused'), setTurnFailed = mark('turnFailed');
   const adding = useRef(false);
   const [resuming, setResuming] = useState(false);
   const [resumeFailed, setResumeFailed] = useState(false);
@@ -137,7 +142,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [error, setError] = useState('');
   const fileLinks = useFileLinks(session);
   const [streamError, setStreamError] = useState('');
-  const [turnFailed, setTurnFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
@@ -528,11 +532,17 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const place = sessionPlace(location, session.cwd, harness);
   const unstarted = !loading && readFailure === undefined && !history.hasMore && !messages.length && !streaming && !status.running && !status.awaiting && !pending;
   const switching = unstarted && Boolean(harnessChoice?.busy);
-  const summaryRefusal = status.running || status.awaiting ? '会话正在运行'
-    : unavailable || session.archived || readOnly ? '此会话不能发消息'
-    : offline ? '连接已断开'
-    : !(canSend && !noModels && !switching && free && !onAnswer) ? '现在不能发消息'
-    : undefined;
+  const backgroundWork = tasks.some(task => task.kind !== 'cron');
+  const busyWhy = (action: string, stopsWork = false) =>
+    status.awaiting || dialogs.length || onAnswer ? sessionBusyText('awaiting-input', action)
+    : offline ? '连接断了，连上后再试。'
+    : status.running ? sessionBusyText('turn-running', action)
+    : forkPhase === 'submitting' ? '正在创建新会话…'
+    : !free ? '还有消息没发出去，发完再试。'
+    : !canOperate ? sessionBusyText('session-busy', action)
+    : stopsWork && backgroundWork ? sessionBusyText('background-work', action) : undefined;
+  const summaryRefusal = unavailable || session.archived || readOnly ? '此会话不能发消息'
+    : busyWhy('总结') ?? (noModels || switching ? '现在不能发消息' : undefined);
   function summarize(): Promise<string | undefined> {
     if (summaryRefusal || !api.current) return Promise.resolve(undefined);
     const requestId = randomUuid();
@@ -540,18 +550,22 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     sendOutsideDraft(requestId, reportPrompt);
     return summary;
   }
-  const backgroundWork = tasks.some(task => task.kind !== 'cron');
-  const answers = Boolean(onAnswer);
-  const lockedWhy = status.awaiting || dialogs.length ? '在等你答复，先答复再试。'
-    : retrying || streamError ? '连接断了，连上后再试。'
-    : status.running ? '正在回答，答完再试。'
-    : forkPhase === 'submitting' ? '正在创建新会话…'
-    : !free ? '还有消息没发出去，发完再试。'
-    : !canOperate ? '会话正忙，稍后再试。' : undefined;
-  const editWhy = backgroundWork ? '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。'
-    : answers ? '在等你答复，先答复再试。' : lockedWhy;
-  const forkWhy = lockedWhy ?? (fork ? forkUnknownText : undefined);
+  const editWhy = busyWhy('从此处编辑', true);
+  const forkWhy = busyWhy('新开会话') ?? (fork ? forkUnknownText : undefined);
   const messageLocks = useMemo(() => ({ edit: editWhy, fork: forkWhy }), [editWhy, forkWhy]);
+  const started = useStartedWork(id, connection);
+  const [handoverNote, setHandoverNote] = useState<string>();
+  const asked = messages.findLastIndex(message => message.role === 'user');
+  const told = !pending && messages[asked]?.text === handoverPrompt ? answerTo(messages[asked], messages.slice(asked + 1), history) : undefined;
+  const written = !told || told.failed || (!told.woken && (paused || turnFailed)) ? undefined : told.text;
+  const handover: Handover | undefined = !onHandover || loading || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
+    why: busyWhy('交接', true) ?? (started[0] && childUnfinishedText(started[0].row.title)),
+    step: (pending ?? messages[asked])?.text !== handoverPrompt ? undefined
+      : sending || pending?.phase === 'sent' || (status.running && !told?.woken) ? 'writing' : written ? 'written' : 'failed',
+    written, full: nearlyFull(usage), note: handoverNote, choice: harnessChoice,
+    timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
+    start: () => noModels ? setHandoverNote('') : sendOutsideDraft(randomUuid(), handoverPrompt), edit: setHandoverNote, confirm: onHandover,
+  };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -608,7 +622,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
-    shownDetail, messageLocks, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
+    shownDetail, messageLocks, started, handover, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,

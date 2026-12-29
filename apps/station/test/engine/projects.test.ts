@@ -460,14 +460,14 @@ for (const echoUser of [false, true]) {
   test(`a workflow wake hands the next generation its handbooks and handover on direct input (echo ${echoUser})`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { row, station, prompts, wake } = await setup(t, ['pi:local/small'], false, undefined,
-      { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
+      { echoUser, reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
     assert.equal(prompts.length, 0);
     wake();
     t.mock.timers.tick(1_000);
     await t.waitFor(() => { assert.equal(prompts.length, 2); assert.equal(row.view().generation, 2); }, { timeout: 10_000 });
     assert.match(prompts[0], /"kind":"step.stalled","wi":"wi_t"/);
     for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
-    assert.match(prompts[1], /请简要记录本轮交接/);
+    assert.match(prompts[1], /请写一份交接说明/);
     const nextId = row.view().sessionId!;
     assert.equal(row.view().lastHandoverAt, undefined);
     const first = station.sessions.admit({ id: nextId, text: 'first direct mail', source: 'agent' });
@@ -478,10 +478,10 @@ for (const echoUser of [false, true]) {
     await t.waitFor(() => assert.equal(prompts.length, 3), { timeout: 10_000 });
     const handoverPrompt = prompts[2]!;
     assert.match(handoverPrompt, /first direct mail/);
-    assert.match(handoverPrompt, /上一代管家交接/);
+    assert.match(handoverPrompt, /交接说明，来自上一代票管家/);
     assert.match(handoverPrompt, /SUMMARY_578/);
-    assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"step\.stalled"|请简要记录本轮交接/);
-    for (const part of [...manuals, '上一代管家交接：']) {
+    assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"step\.stalled"|请写一份交接说明/);
+    for (const part of [...manuals, '交接说明，来自上一代票管家。']) {
       assert.equal(handoverPrompt.split(part).length - 1, 1, part);
     }
     assert.ok(row.view().lastHandoverAt);
@@ -540,7 +540,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   const summary = Promise.withResolvers<void>();
   let held = 0;
   const { row, station, prompts, wake, logs, root } = await setup(t, ['pi:local/small'], false, { auto_run: false },
-    { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
+    { echoUser, reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
   const oldId = row.view().sessionId!;
@@ -557,7 +557,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.equal(held, 1);
   assert.match(prompts[0], /private mail/);
   for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
-  assert.match(prompts[1], /请简要记录本轮交接/);
+  assert.match(prompts[1], /请写一份交接说明/);
   const during = station.sessions.admit({ id: oldId, text: 'during switch', source: 'agent' });
   assert.equal(during instanceof Promise, false);
   assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
@@ -575,13 +575,13 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 20_000 });
   const batch = prompts.find(prompt => prompt.includes('"kind":"step.stalled"'))!;
   assert.ok(batch);
-  const handoverAt = prompts.findIndex(prompt => prompt.includes('上一代管家交接'));
+  const handoverAt = prompts.findIndex(prompt => prompt.includes('交接说明，来自上一代票管家'));
   const batchAt = prompts.indexOf(batch);
   assert.ok(handoverAt >= 0 && handoverAt <= batchAt);
-  if (handoverAt === batchAt) assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"step.stalled"'));
+  if (handoverAt === batchAt) assert.ok(batch.indexOf('交接说明，来自上一代票管家') < batch.indexOf('"kind":"step.stalled"'));
   const handoverPrompt = prompts[handoverAt]!;
   assert.match(handoverPrompt, /SUMMARY_578/);
-  assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|请简要记录本轮交接/);
+  assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|请写一份交接说明/);
   for (const manual of manuals) assert.equal(handoverPrompt.split(manual).length - 1, 1, manual);
   assert.equal(prompts.filter(prompt => prompt.includes('private mail')).length, 1);
   assert.equal(prompts.filter(prompt => prompt.includes('pending before handover')).length, 1);
@@ -606,7 +606,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   let held = 0;
   let starts = 0;
   const { row, station, prompts, wake, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
-    { echoUser: true, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
+    { echoUser: true, reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   t.after(() => summary.resolve());
   const oldId = row.view().sessionId!;
@@ -633,8 +633,8 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.match(batch, /"kind":"step.stalled"/);
   assert.match(batch, /SUMMARY_578/);
   assert.doesNotMatch(batch, /OLD_REPLY_578|trigger handover/);
-  assert.ok(batch.indexOf('上一代管家交接') >= 0);
-  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"step.stalled"'));
+  assert.ok(batch.indexOf('交接说明，来自上一代票管家') >= 0);
+  assert.ok(batch.indexOf('交接说明，来自上一代票管家') < batch.indexOf('"kind":"step.stalled"'));
   for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
@@ -644,7 +644,7 @@ test('a first write failure keeps the handover for retry and records it only on 
   let fail = false;
   const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser: true, failWrite: (_text, count) => count === 3 && fail,
-      reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
+      reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
   const oldId = row.view().sessionId!;
   const first = station.sessions.admit({ id: oldId, text: 'trigger handover', source: 'agent' });
   assert.equal(first instanceof Promise, false);
@@ -669,7 +669,7 @@ test('a first write failure keeps the handover for retry and records it only on 
   await t.waitFor(() => assert.ok(row.view().lastHandoverAt), { timeout: 20_000 });
   const retryPrompt = prompts.at(-1)!;
   assert.match(retryPrompt, /SUMMARY_578/);
-  assert.doesNotMatch(retryPrompt, /first direct|OLD_REPLY_578|请简要记录本轮交接/);
+  assert.doesNotMatch(retryPrompt, /first direct|OLD_REPLY_578|请写一份交接说明/);
 });
 
 test('direct agent input gets each handbook once on first and restored attach', async t => {

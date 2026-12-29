@@ -10,7 +10,7 @@ export function createSharing(options: SessionOptions, store: SessionStore) {
   function publicSessions(): (session: Session) => boolean {
     const host = publicByDefault();
     return session => {
-      if (!mayBePublic(session)) return false;
+      if (!mayBePublic(session) || session.handedTo) return false;
       const own = session.public ?? (session.kind === 'butler' ? 'host' : false);
       return own === 'host' ? host : own;
     };

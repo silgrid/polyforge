@@ -24,7 +24,7 @@ export type PaneView = {
   setPaused: (value: boolean) => void;
   setStopPending: Setter<boolean>;
   setStopOverdue: Setter<boolean>;
-  setTurnFailed: Setter<boolean>;
+  setTurnFailed: (value: boolean) => void;
   setStreaming: Setter<boolean>;
   setSpeaking: Setter<boolean>;
   setWaitingSince: Setter<number | undefined>;

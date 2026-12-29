@@ -12,7 +12,7 @@ type Work = { letter: string; since: string; earlier: string[]; tools: number; c
 type SessionState = { state: 'busy' | 'awaiting' | 'idle'; since: string };
 export type ProgressPorts = {
   state: string;
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'letter' | 'lettersIn' | 'pending' | 'round' | 'tell' | 'ticketOf'>;
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'letter' | 'now' | 'pending' | 'reached' | 'round' | 'tell' | 'ticketOf'>;
   office(): Pick<PostOffice, 'answered' | 'stopped'>;
   session(id: string): SessionNow | undefined;
   isPublic(id: string): boolean;
@@ -42,7 +42,7 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     if (letter.aihub) return office().answered(letter, id, since);
     const { lastId, state } = mailbox().round(letter.id)!.round;
     return lastId !== letter.id || state === 'done' ||
-      mailbox().lettersIn(letter.from as LocalAddress).some(({ from, source, at }) => from === boxOf(id) && source !== 'system' && at >= since);
+      mailbox().reached(letter.from as LocalAddress).some(({ from, source, at }) => from === boxOf(id) && source !== 'system' && at >= since);
   }
   const leavesHost = (id: string, letter: Message) => letter.sender?.own === true || isPublic(id);
 

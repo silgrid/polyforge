@@ -8,7 +8,7 @@ import { progressOf, type PostOffice, type RoundFilter, type RoundThere } from '
 import type { Progress } from './progress.ts';
 
 export type AgentIndexPorts = {
-  mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
+  mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf' | 'now'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
   drafts: Pick<Drafts, 'list' | 'messages'>;
   progress: Pick<Progress, 'standing'>;
@@ -53,8 +53,9 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
     const id = agent.slice(agent.indexOf(':') + 1);
     if (!agent) return who;
     if (agent.startsWith('butler:')) return { ...who, ...butler(id, name) };
-    const known = mine ? session(id) : undefined, called = name || known?.name;
-    return { ...who, agent: 'session', ...(called && { name: called }), ...(known && { session: id }),
+    const now = mine ? mailbox.now(`session:${id}`).slice('session:'.length) : id, known = mine ? session(now) : undefined;
+    const called = now === id ? name || known?.name : known?.name;
+    return { ...who, agent: 'session', ...(called && { name: called }), ...(known && { session: now }),
       ...(mine && machine_id && machine_id !== at.machine && { host: machine_name ?? machine_id }) };
   }
   function roundThere(at: Seat, row: RoundThere): AgentRound {

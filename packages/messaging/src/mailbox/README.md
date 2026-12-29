@@ -3,7 +3,7 @@
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
 admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
 resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formalRoute, recordFormal,
-formalState, formalUndelivered, members})`. `agent(session)` names an ordinary
+formalState, formalUndelivered, members, heir})`. `agent(session)` names an ordinary
 session and says whether it is archived; undefined is one this host does not have. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
@@ -25,6 +25,15 @@ while formal owner answers stay on `formalUndelivered`. Ordinary
 delivery wraps the model prompt with the source, message id and reply-by-id line;
 formal owner text is kept verbatim. `recover()` rechecks pending ordinary mail without
 reviving archived objects, and an unresolved logical butler stays pending.
+
+`heir(session)` names the session that took over from one, the last of a chain, else the session itself.
+`now(address)` is a box by that rule, and every comparison of a letter's writer or reader with a session goes
+through it: letters to the old address are stored in the new box, the new session answers, follows and closes
+the matters of the old one, and a round shows it as the party. Nothing already delivered moves. What still
+waits in an old box is put into the new one by `flush` of the old address and by `recover()`, with its done
+mark, and the old box takes it again should the handover be undone. A letter over AIHub that nobody read is
+given back under the address that last wrote in its matter, else the box it came for (`first`).
+`reached(address)` lists the letters of the new box and the old ones together, to tell whether an answer came.
 
 Hand the sessions' `session.row` frames, which are not on the bus, to `service.sessionRow(sessionId, event)`: only a user
 `message_end` whose `requestId` matches a stored input confirms delivery, setting
