@@ -183,6 +183,7 @@ test('compaction needs complete lineage and keeps its boundary and hidden summar
   rows[at + 2].parentUuid = id(14);
   await writeFile(h.sourceFile, jsonl(rows));
   assert.deepEqual((await listClaudeForkEntries(h.source)).map(row => row.entryId), [id(2), id(6), id(12)]);
+  await assert.rejects(claudeRewindPoint(h.source, id(6)), failure('unsafe-prefix'));
   await forkClaudeSession(h.source, h.destination, id(12));
   assert.deepEqual(parse(await readFile(h.destinationFile)).slice(-2).map(row => row.uuid), [id(13), id(14)]);
   await h.useRecording('claude-2.1.312/compact');
