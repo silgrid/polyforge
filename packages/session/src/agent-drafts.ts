@@ -24,7 +24,14 @@ export function agentDraftRoot(state: string, cwd: string): string | undefined {
 
 const blank = (value: unknown): value is string => typeof value === 'string' && !value.trim();
 const fields = { ...agentFields,
-  name: (value: unknown) => blank(value) ? { name: '' } : agentFields.name(value),
+  name(value: unknown) {
+    if (!blank(value)) agentFields.name(value);
+    return { name: value as string };
+  },
+  note(value: unknown) {
+    agentFields.note(value);
+    return { note: value as string };
+  },
   prompt: (value: unknown) => blank(value) ? { prompt: value } : agentFields.prompt(value),
 };
 const unreadable = (problem: string) => failure(400, `设置读不出来：${problem}。`);
@@ -127,7 +134,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   function complete(id: string): Content {
     const { problem, fresh: _fresh, untouched: _untouched, ...content } = draftOf(id);
     if (problem) throw unreadable(problem);
-    return { ...content, ...agentFields.name(content.name), ...agentFields.prompt(content.prompt) };
+    return { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
   }
 
   async function save(principal: Principal, id: string): Promise<AgentsReply> {

@@ -44,12 +44,12 @@ export function dropReplaced(drafts: readonly AgentDraft[]) {
 
 export async function writeHeld(id: string, write: (field: DraftField, text: string) => Promise<unknown>) {
   for (let row; (row = [...held.values()].find(row => row.id === id));) {
-    const { field, text, known } = row, key = keyOf(id, field), sent = field === 'prompt' ? text : text.trim();
-    held.set(key, { ...row, known: [...known, sent] });
-    await write(field, sent);
+    const { field, text, known } = row, key = keyOf(id, field);
+    held.set(key, { ...row, known: [...known, text] });
+    await write(field, text);
     const now = held.get(key);
     if (now?.text === text) held.delete(key);
-    else if (now) held.set(key, { ...now, known: [sent] });
+    else if (now) held.set(key, { ...now, known: [text] });
     tell();
   }
 }

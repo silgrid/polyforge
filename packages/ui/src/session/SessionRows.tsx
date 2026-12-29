@@ -81,7 +81,7 @@ export function SessionRow({ row, place, summary, icon: Icon, current, activity,
           {at !== undefined && <><time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time> · </>}
           {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</>}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary] : [place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[

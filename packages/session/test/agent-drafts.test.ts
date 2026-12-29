@@ -251,3 +251,11 @@ test('files handed over become a new draft; what is wrong is refused and nothing
   ] as const) assert.throws(() => service.agents.place(input), { httpStatus: 400, message });
   assert.equal(readdirSync(drafts).length, 2);
 });
+
+test('a draft keeps the name and the note as they are typed; what is saved has no space around it', async t => {
+  const { act } = world(t), id = (await act({ action: 'draft' })).saved!;
+  for (const change of [{ name: ' ' }, { note: ' ' }, { name: '代 审 ' }, { note: ' 审 PR ' }, { prompt: '你负责审查。\n' }]) {
+    assert.partialDeepStrictEqual(draft(await act({ action: 'draft-change', id, change }), id), change);
+  }
+  assert.partialDeepStrictEqual(saved(await act({ action: 'draft-save', id }), id), { name: '代 审', note: '审 PR', prompt: '你负责审查。\n' });
+});

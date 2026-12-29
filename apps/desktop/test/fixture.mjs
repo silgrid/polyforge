@@ -707,7 +707,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (problem) return [{ error: `设置读不出来：${problem}` }, 400];
     if (!content.name.trim()) return [{ error: '名字须为一行文字，1 到 60 个字。' }, 400];
     if (!content.prompt.trim()) return [{ error: '提示词须有 1 到 20000 个字。' }, 400];
-    const made = { ...content, builtin: false }, place = agents.findIndex(row => row.id === made.id);
+    const made = { ...content, name: content.name.trim(), note: content.note.trim(), builtin: false }, place = agents.findIndex(row => row.id === made.id);
     if (place < 0) agents.push(made);
     else agents[place] = made;
     const session = draftSession(input.id);
