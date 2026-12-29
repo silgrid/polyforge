@@ -41,7 +41,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   connections?: (use?: ConnectionUse, add?: ReactNode) => ReactNode;
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
-  const { signOut, ownerOnly, several } = facts || { signOut: false, ownerOnly: false, several: false };
+  const { signOut, ownerOnly, several, apiKey } = facts || { signOut: false, ownerOnly: false, several: false };
   const agy = harness === 'antigravity';
   const enabled = connected && !(ownerOnly && device);
   const [listed, setListed] = useState<HarnessAccounts>();
@@ -185,7 +185,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const many = rows.length > 1 || gateway !== undefined;
   const locked = pending || Boolean(runningId);
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
-    runningId && !session?.link ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
+    runningId && !session?.link && !session?.input ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
   const refreshQuota = quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"
     busy={quota.pending} onClick={() => void quota.refresh()} />;
   const quotaError = quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>;
@@ -211,6 +211,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     const without = quota.quota !== undefined && (!quota.quota.supported || figures?.status === 'unavailable');
     const bare = keyed && !figures?.meters.some(({ type }) => type === 'balance');
     const compact = enabled && signedIn && !bare;
+    const small = (many ? compact && without : !compact || without) ? about : apiKey && account.detail;
     const own = signing === id;
     const running = own && runningId;
     const items: RailMenuItem[] = [
@@ -230,7 +231,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
             {compact && <QuotaAge quota={quota.quota} id={id} />}
             {bare && <small>没有订阅额度</small>}
           </div>
-          {(many ? compact && without : !compact || without) && <p className="pf-settings-muted">{about}</p>}
+          {small && <p className="pf-settings-muted">{small}</p>}
         </div>
         <div className="pf-settings-actions">
           {!many && <>
@@ -258,7 +259,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       {accountError && <p className="pf-settings-error" role="alert">{accountError}</p>}
       {said(id, inUse)}
       {own && pollError && <p className="pf-settings-error" role="status">无法读取登录进度，正在重试。</p>}
-      {own && !submitted && session?.message && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} 登录步骤`}>
+      {own && session?.message && (!submitted || session.state === 'failed') && <pre className="pf-settings-panel pf-settings-terminal" aria-label={`${name} 登录步骤`}>
         {session.message}
         {session.link && <>{'\n'}<a href={session.link} target="_blank" rel="noreferrer noopener">{session.link}</a></>}
         {session.code && <>{'\n设备码：'}<output className="pf-settings-account-code" aria-label="设备码">{session.code}</output></>}
@@ -271,13 +272,13 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
     const canInput = !submitted && Boolean(session?.input);
     return <form className="pf-settings-account-form" onSubmit={submit}>
       {canInput && <>
-        <label htmlFor={inputId}>一次性授权输入</label>
-        <p className="pf-settings-muted">按 CLI 提示完成授权，仅在要求输入时提交。</p>
+        <label htmlFor={inputId}>{apiKey ? 'API key' : '一次性授权输入'}</label>
+        <p className="pf-settings-muted">{apiKey ? '在 platform.openai.com 建的 key，按用量计费' : '按 CLI 提示完成授权，仅在要求输入时提交。'}</p>
       </>}
       <div className="pf-settings-actions">
         {canInput && <>
           <input id={inputId} ref={input} type="password" autoComplete="off" spellCheck={false} autoCapitalize="none"
-            placeholder="粘贴授权码" maxLength={2048} required disabled={pending} />
+            placeholder={apiKey ? '粘贴 API key' : '粘贴授权码'} maxLength={2048} required disabled={pending} />
           <Button type="submit" kind="primary" disabled={pending}>提交</Button>
         </>}
         <Button disabled={pending} onClick={() => {
