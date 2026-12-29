@@ -98,7 +98,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(page.locator('[data-streaming]')).toBeVisible();
   const confirm = { id: 'seed-pi', dialog: { id: 'pi-confirm', method: 'confirm', title: '允许运行 git push？', message: '测试主机的确认' } };
   expect((await request.post('/__fixture/dialog', { data: confirm })).ok()).toBe(true);
-  const allow = page.getByRole('button', { name: '确认', exact: true });
+  const allow = page.getByRole('button', { name: '允许一次', exact: true });
   await expect(allow).toBeVisible();
   await expectFinger(allow, button);
   await expectFinger(page.getByRole('button', { name: '拒绝', exact: true }), button);

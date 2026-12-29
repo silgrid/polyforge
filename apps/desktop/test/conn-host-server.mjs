@@ -162,7 +162,7 @@ async function control(req, res, url) {
     case '/__conn/ask': {
       const turn = await heldTurn(input.id);
       turn.emit({ type: 'extension_ui_request', id: `ask-${input.id}`, ...(input.agent
-        ? { method: 'select', title: 'claude 请求使用 Bash\nnpm test', options: ['允许一次', '拒绝'], agent: input.agent }
+        ? { method: 'confirm', title: 'claude 请求使用 Bash', message: 'npm test', agent: input.agent }
         : { method: 'confirm', title: '继续吗？', message: '确认后继续。' }) });
       return answer(res, 200, { ok: true });
     }

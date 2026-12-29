@@ -164,7 +164,7 @@ const send = async (page: Page, words: string) => {
 };
 const clear = 'rgba(0, 0, 0, 0)';
 
-test('question and approval cards look the same, the answers in rows and the buttons at the end of the last', async ({ page, request }) => {
+test('question and approval cards look the same; a question has its answers in rows and its buttons at the end of the last', async ({ page, request }) => {
   await openLookSession(page, request);
   await send(page, '准备发布');
   const card = page.locator('.session-dialog');
@@ -200,11 +200,49 @@ test('question and approval cards look the same, the answers in rows and the but
     expect(await shell(), theme).toEqual(question);
     const command = card.getByText('git push origin main', { exact: true });
     expect(await style(command, 'font-family')).toContain('Mono');
-    const [refuse, allow, shown] = [await boxOf(button('拒绝')), await endsAt('确认'), await boxOf(command)];
+    const [refuse, allow, shown] = [await boxOf(button('拒绝')), await boxOf(button('允许一次')), await boxOf(command)];
     expect(refuse.y).toBe(allow.y);
+    expect(refuse.x).toBe(shown.x);
     expect(refuse.x + refuse.width).toBeLessThanOrEqual(allow.x);
     expect(allow.y).toBeGreaterThanOrEqual(shown.y + shown.height);
   }
+});
+
+test('an approval keeps its buttons on one row from the left, a third one after them, and a long command scrolls above them', async ({ page, request }) => {
+  await openLookSession(page, request);
+  await send(page, '准备发布');
+  const card = page.locator('.session-dialog'), command = card.locator('.session-dialog-command');
+  const button = (name: string) => card.getByRole('button', { name, exact: true });
+  const approve = async (id: string, message: string, always?: string) => {
+    await post(request, 'dialog', { dialog: { id, method: 'confirm', title: 'claude 请求使用 Bash', message, ...(always && { always }) } });
+    await expect(button('本会话都允许')).toHaveCount(always ? 1 : 0);
+    return Promise.all((always ? ['拒绝', '允许一次', always] : ['拒绝', '允许一次']).map(name => boxOf(button(name))));
+  };
+  const two = await approve('two', 'git push origin main');
+  await expect(card.getByRole('button')).toHaveText(['拒绝', '允许一次']);
+  const three = await approve('three', 'git push origin main', '本会话都允许');
+  expect(three.slice(0, 2)).toEqual(two);
+  expect(new Set(three.map(box => box.y)).size).toBe(1);
+  expect(three[2]!.x).toBeGreaterThanOrEqual(three[1]!.x + three[1]!.width);
+
+  const long = `${'rows.append(check("pkg/service/tasks/part.go", limit=40))\n'.repeat(60)}python3 /tmp/check.py`;
+  for (const height of [900, 560]) {
+    await page.setViewportSize({ width: 1440, height });
+    await approve(`long-${height}`, long, '本会话都允许');
+    await expect(command).toHaveText(long);
+    const [box, held] = [await boxOf(card), await command.evaluate(el => [el.scrollHeight, el.clientHeight, el.getBoundingClientRect().height])];
+    expect(held[0]).toBeGreaterThan(held[1]!);
+    expect(held[2]).toBeLessThanOrEqual(Math.min(300, height * 0.3) + 0.5);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    await expect(button('允许一次')).toBeInViewport({ ratio: 1 });
+    await command.focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => command.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    await expect(button('允许一次')).toBeInViewport({ ratio: 1 });
+  }
+  const answered = page.waitForRequest(request => request.method() === 'POST' && request.postDataJSON()?.type === 'extension_ui_response');
+  await button('本会话都允许').click();
+  expect((await answered).postDataJSON()).toMatchObject({ confirmed: true, always: true });
 });
 
 test('menus and popovers look the same: one grey for what is picked, no coloured ground', async ({ page, request }) => {

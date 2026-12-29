@@ -111,6 +111,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
+    if (trimmed.startsWith('permission-run ')) return trimmed;
     if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
@@ -227,11 +228,11 @@ function main() {
       finishPrompt({ stopReason: 'end_turn' });
       return;
     }
-    if (scenario === 'permission' || scenario === 'permission-allow' || scenario.startsWith('permission-persistent')) {
+    if (scenario === 'permission' || scenario === 'permission-allow' || scenario.startsWith('permission-persistent') || scenario.startsWith('permission-run ')) {
       activePermission = `perm-${++permissionSeq}`;
       pendingPrompt = id;
       activePrompt = { id, scenario };
-      const rawInput = scenario === 'permission-allow' || scenario === 'permission-persistent'
+      const rawInput = scenario.startsWith('permission-run ') ? { CommandLine: scenario.slice(15) } : scenario === 'permission-allow' || scenario === 'permission-persistent'
         ? { CommandLine: 'pf step note' } : scenario === 'permission-persistent-deny' ? { CommandLine: 'git push' } : undefined;
       send({
         id: activePermission,

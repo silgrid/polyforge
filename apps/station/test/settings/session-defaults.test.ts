@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { CatalogModel } from '@polyforge/contract';
 import { createHarnesses } from '@polyforge/host/host';
-import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/host';
+import { createClaudeAdapter, createPiAdapter, SHELL_RULE } from '@polyforge/session/host';
 import { readConfig } from '@polyforge/settings/host';
 import { createStation } from '../../src/station.ts';
 
@@ -225,10 +225,11 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  const launch = log.find(row => row.kind === 'launch').args.slice(7, 17);
+  const launch = log.find(row => row.kind === 'launch').args.slice(7, 19);
   const rules = createHash('sha256').update(launch[7]).digest('hex');
   assert.deepEqual(launch.with(7, rules), ['--model', 'opus', '--effort', 'max',
-    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', '2b0f1e52bbe4890b10f453aa46302db2acfa26154a22e2b784e36477b94ad584', '--permission-mode', 'default']);
+    '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', 'ac0c9e9aa369b00b9773837978da1476cc45e89af4fc48e750620fc7da6ae30f',
+    '--append-subagent-system-prompt', SHELL_RULE, '--permission-mode', 'default']);
 
   await stations[0].close();
   const restarted = await serve();

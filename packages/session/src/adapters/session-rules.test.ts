@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
+import { SESSION_RULES, SHELL_RULE, WORKFLOW_RULES, sessionRules } from './session-rules.ts';
 
 test('the session rules name the static page folder and its bare /files/ link beside the preview rule', { timeout: 5_000 }, () => {
   assert.match(SESSION_RULES, /\/preview\/<port>\//);
@@ -21,6 +21,11 @@ test('the session rules say to ask the user with the question tool', { timeout: 
   assert.match(rule, /a decision or an authorization only the user can give, ask with your question tool/);
   assert.match(rule, /AskUserQuestion in Claude Code, ask_question in Pi/);
   assert.match(rule, /go on with the answer in this session; do not write a hand-off and stop/);
+});
+
+test('the session rules end with the shell rule', { timeout: 5_000 }, () => {
+  assert.ok(SESSION_RULES.replace(/\n +/g, '\n').endsWith(`\n6. ${SHELL_RULE}`));
+  assert.match(SHELL_RULE.replaceAll('\n', ' '), /bash and zsh read the same way.* Delete in a call of its own and wait for the user's answer; .* do not reword it or delete some other way/);
 });
 
 test('the workflow rules name the copy, LANE.md name, user save, validate check and trial run, and append after the session rules', { timeout: 5_000 }, () => {

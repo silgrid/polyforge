@@ -71,7 +71,7 @@ for (const harness of ['pi', 'claude'] as const) {
     } else {
       assert.ok(step.args.includes('dontAsk'));
     }
-    assert.ok(!step.args.includes('--append-system-prompt'));
+    assert.ok(!step.args.includes('--append-system-prompt') && !step.args.includes('--append-subagent-system-prompt'));
   });
 
   test(`${harness} runs a one-turn task with only the task tools`, { timeout }, async t => {
