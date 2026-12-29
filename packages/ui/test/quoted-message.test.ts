@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/messaging/agent-round.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { letterText } from '@polyforge/contract';
 import type { AgentParty } from '@polyforge/contract';
 import { takingWords } from '../src/messaging/agent-round.ts';
 import { ownWords, readQuoted, splitLetter } from '../src/session/quoted-message.ts';
@@ -29,6 +30,13 @@ test('a letter whose trailing blank line the session dropped is handed over agai
 test('a letter cut off as the list of turns has it still names its writer alone', () => {
   const text = letter(theirs, ['说来话长。'.repeat(80)], 'public').slice(0, 300);
   assert.equal(ownWords(text), '来信 · 张三的「登录（二）」');
+});
+
+test('a letter from the system reads as its words alone, a step\'s letter as it came', () => {
+  const said = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
+  assert.equal(ownWords(letterText({ id: 'm-1', from: 'agent:s-1@localhost', source: 'system' }, said)), said);
+  const step = letterText({ id: 'm-2', from: 'session:s-2', source: 'step' }, '补一条测试。');
+  assert.equal(ownWords(step), step);
 });
 
 test('any other text stands as it is written', () => {
