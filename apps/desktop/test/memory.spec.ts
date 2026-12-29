@@ -200,6 +200,33 @@ test('a memory takes comments and replies below its text', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('a comment that did not go and a memory that cannot be read again leave the words on the page', async ({ page }) => {
+  let down = false;
+  await page.route(url => url.pathname === '/api/memory/review', route => down ? route.fulfill({ status: 503, json: { error: '无法读取项目记忆。' } })
+    : route.fulfill({ json: { memory: { ...rows[0], thread: [{ id: 'mc_1', author: '陈默', body: '还对吗？', createdAt: '2026-12-28T15:02:00Z' }] } } }));
+  await page.route(url => url.pathname === '/api/memory/review/comments', route => {
+    down = true;
+    return route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: '回执丢失' } });
+  });
+  await signIn(page, host);
+  await memoryNav(page).click();
+  const comments = memoryDetail(page).getByRole('region', { name: '评论', exact: true });
+  const box = comments.getByRole('textbox', { name: '写一条评论' });
+  await comments.getByRole('button', { name: '回复 陈默' }).click();
+  await box.fill('还对。');
+  await comments.getByRole('button', { name: '评论', exact: true }).click();
+  const unread = memoryDetail(page).locator('.memory-note');
+  await expect(unread).toContainText('无法读取项目记忆。');
+  await expect(memoryDetail(page).getByText(rows[0].text)).toBeVisible();
+  await expect(box).toHaveValue('还对。');
+  await expect(comments.locator('.comment-replying')).toContainText('回复 陈默：还对吗？');
+  await expect(comments.getByRole('alert')).toHaveText('没有收到回音，可能已经发出去了，先看看上面有没有');
+  down = false;
+  await unread.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(unread).toHaveCount(0);
+  await expect(box).toHaveValue('还对。');
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('刷新页面 asks before it loses an unsent comment, also after its memory was left', async ({ page }) => {
@@ -228,6 +255,32 @@ test.describe('on a phone', () => {
     await open('刷新页面');
     await expect(ask).toHaveCount(0);
     await expect(memoryDetail(page)).toHaveCount(0);
+  });
+
+  test('刷新页面 does not ask about a comment that went after its memory was left', async ({ page }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route(url => url.pathname === '/api/memory/review/comments', async route => {
+      await gate.promise;
+      await route.fulfill({ json: { ok: true, comment: { id: 'mc_1', author: '林晓', body: '写进去了。', createdAt: '2026-12-28T15:20:00Z' } } });
+    });
+    await signIn(page, host);
+    const open = async (name: string) => {
+      await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await rail(page).getByRole('button', { name, exact: true }).click();
+    };
+    await open('记忆');
+    await memoryList(page).getByRole('button', { name: /首期平台评审/ }).click();
+    const comments = memoryDetail(page).getByRole('region', { name: '评论', exact: true });
+    await comments.getByRole('textbox', { name: '写一条评论' }).fill('写进去了。');
+    await comments.getByRole('button', { name: '评论', exact: true }).click();
+    await open('工单入口');
+    await expect(comments).toHaveCount(0);
+    const sent = page.waitForResponse(response => response.url().endsWith('/api/memory/review/comments'));
+    gate.resolve();
+    await (await sent).finished();
+    const loaded = page.waitForEvent('load', { timeout: 10_000 });
+    await open('刷新页面');
+    await loaded;
   });
 });
 

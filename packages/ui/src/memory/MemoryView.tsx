@@ -146,22 +146,22 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
       <time dateTime={row.updatedAt} title={row.updatedAt}>{updatedLabel(row.updatedAt)}</time>
     </div>
     {!loading && current?.failure !== undefined ? <MemoryNote kind="error" retry={refresh}>{current.failure}</MemoryNote>
-      : !memory ? <MemoryNote kind="loading">正在读取记忆详情…</MemoryNote>
-        : <>
-          {memory.text ? <div className="memory-text"><SafeSessionMarkdown text={memory.text} /></div>
-            : <p className="memory-text memory-text-empty">此记忆没有正文。</p>}
-          {onToggleReference && <>
-            {!refusal && <Button className="memory-insert" disabled={target === undefined} icon={<Icon name="link" />}
-              title={target === undefined ? undefined : referenced ? `从「${target}」移除此引用` : `引用到「${target}」`}
-              onClick={() => {
-                const { id, title, text } = memory;
-                setAttached(!referenced);
-                onToggleReference({ id, title, text });
-              }}>{referenced ? '取消引用' : '引用到当前会话'}</Button>}
-            <p className="memory-insert-note" role="status">{note}</p>
-          </>}
-          <CommentThread className="memory-comments" path={`${memoryPath(item)}/comments`} place={pair} comments={memory.thread ?? []} reload={refresh} />
-        </>}
+      : !memory && <MemoryNote kind="loading">正在读取记忆详情…</MemoryNote>}
+    {memory && <>
+      {memory.text ? <div className="memory-text"><SafeSessionMarkdown text={memory.text} /></div>
+        : <p className="memory-text memory-text-empty">此记忆没有正文。</p>}
+      {onToggleReference && <>
+        {!refusal && <Button className="memory-insert" disabled={target === undefined} icon={<Icon name="link" />}
+          title={target === undefined ? undefined : referenced ? `从「${target}」移除此引用` : `引用到「${target}」`}
+          onClick={() => {
+            const { id, title, text } = memory;
+            setAttached(!referenced);
+            onToggleReference({ id, title, text });
+          }}>{referenced ? '取消引用' : '引用到当前会话'}</Button>}
+        <p className="memory-insert-note" role="status">{note}</p>
+      </>}
+      <CommentThread className="memory-comments" path={`${memoryPath(item)}/comments`} place={pair} comments={memory.thread ?? []} reload={refresh} />
+    </>}
   </>;
 }
 

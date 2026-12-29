@@ -2995,6 +2995,35 @@ test('评论没发出去时字和引用都在、写明原因，切到别的票�
   expect(said).toHaveLength(3);
 });
 
+test('发送途中切走再回来，先读到的是旧内容：发完后重读一次，自己的评论还是出现', async ({ page }) => {
+  const sending = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>();
+  await mock(page, { thread: { wi_280: [...talk] }, commentGate: sending.promise });
+  await page.goto(url);
+  const isDetail = (address: URL) => address.pathname === '/api/polyforge/work-items/wi_280';
+  const row = (id: string) => list(page).getByRole('button', { name: new RegExp(`#${id}`) });
+  const first = page.waitForResponse(response => isDetail(new URL(response.url())));
+  await row('280').click();
+  const before = await (await first).json();
+  await commentBox(page).fill('手机上也要。');
+  await sendComment(page).click();
+  await row('285').click();
+  await expect(commentBox(page)).toHaveValue('');
+  await page.route(isDetail, async route => {
+    await reading.promise;
+    await route.fulfill({ json: before });
+  }, { times: 1 });
+  const asked = page.waitForRequest(request => isDetail(new URL(request.url())));
+  await row('280').click();
+  await asked;
+  const sent = page.waitForResponse(response => response.url().endsWith('/work-items/wi_280/comments'));
+  sending.resolve();
+  await (await sent).finished();
+  reading.resolve();
+  await expect(comments(page).locator('.comment-row')).toHaveCount(3);
+  await expect(comments(page).locator('.comment-row').last()).toContainText('手机上也要。');
+  await expect(commentBox(page)).toHaveValue('');
+});
+
 test('票在跑时说明它看不到评论，点「运行态」打开这张票的运行态；不在跑时没有这句', async ({ page }) => {
   await mock(page);
   await page.goto(url);

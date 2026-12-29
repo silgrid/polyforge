@@ -111,7 +111,8 @@ directory of the workspace, `capsules/<project>-<number>`, such as
 **gate** is a condition for proceeding; a **rewind** sends work back for a
 correction. The ticket's automatic records are your **decision feed**: each records
 a choice and its basis. Its comments, like a memory's, are for people: whoever
-is concerned gets a team message, and a running step does not see them. See [concepts](concepts.md) for details.
+is concerned gets a team message. A running step does not see the ticket's
+comments. See [concepts](concepts.md) for details.
 
 ## The flow of a work item
 

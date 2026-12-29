@@ -291,7 +291,6 @@ const memoryVerb: Verb = {
       case 'show':
         return memoryShowWith(cli, 'memory show', rest, async (id) => readMemory(await cli.opContext(), id));
       case 'comment': {
-        if (cli.task !== '') throw memoryWriteRefusal('comment', cli.env.PF_TASK_ID ?? '');
         const f = new FlagSet('pf memory comment', cli.stderr);
         const body = new OptString();
         const replyTo = new OptString();
