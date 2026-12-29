@@ -1,22 +1,60 @@
 import { useSyncExternalStore } from 'react';
+import type { AgentDraft } from '@polyforge/contract';
 
-const drafts = new Map<string, string>();
+export type DraftField = 'name' | 'note' | 'prompt';
+type Held = { id: string; field: DraftField; text: string; known: string[] };
+
+const held = new Map<string, Held>();
 const listeners = new Set<() => void>();
+let version = 0;
+const keyOf = (id: string, field: DraftField) => `${id}/${field}`;
+const tell = () => {
+  version++;
+  for (const listener of listeners) listener();
+};
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
 
-export const usePromptDraft = (id: string) => useSyncExternalStore(subscribe, () => drafts.get(id));
-
-export function keepPromptDraft(id: string, text?: string) {
-  if (text === undefined) drafts.delete(id);
-  else drafts.set(id, text);
-  for (const listener of listeners) listener();
+export function useDraftText(draft: AgentDraft) {
+  useSyncExternalStore(subscribe, () => version);
+  return { textOf: (field: DraftField) => held.get(keyOf(draft.id, field))?.text ?? draft[field],
+    unsaved: [...held.values()].some(({ id }) => id === draft.id) };
 }
 
-export function promptSaved(id: string, text: string) {
-  if (drafts.get(id) === text) keepPromptDraft(id);
+export function holdText(draft: AgentDraft, field: DraftField, text: string) {
+  const key = keyOf(draft.id, field), { known } = held.get(key) ?? { known: [draft[field]] };
+  if (text === draft[field] && known.length === 1) held.delete(key);
+  else held.set(key, { id: draft.id, field, text, known });
+  tell();
 }
 
-export const agentPromptDirty = () => drafts.size > 0;
+export function takeTextBack(id: string, field: DraftField) {
+  held.delete(keyOf(id, field));
+  tell();
+}
+
+export function dropReplaced(drafts: readonly AgentDraft[]) {
+  for (const [key, { id, field, known }] of held) {
+    const draft = drafts.find(row => row.id === id);
+    if (!draft || !known.includes(draft[field]) || (draft.problem && field !== 'prompt')) held.delete(key);
+  }
+}
+
+export async function writeHeld(id: string, write: (field: DraftField, text: string) => Promise<unknown>) {
+  for (const field of ['name', 'note', 'prompt'] as const) {
+    const key = keyOf(id, field);
+    for (let row; (row = held.get(key));) {
+      const { text, known } = row, sent = field === 'prompt' ? text : text.trim();
+      held.set(key, { ...row, known: [...known, sent] });
+      await write(field, sent);
+      const now = held.get(key);
+      if (now?.text === text) held.delete(key);
+      else if (now) held.set(key, { ...now, known: [sent] });
+      tell();
+    }
+  }
+}
+
+export const agentTextUnsaved = () => held.size > 0;

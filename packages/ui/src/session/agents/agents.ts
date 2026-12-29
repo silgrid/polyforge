@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, AgentsReply } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentDraft, AgentsReply } from '@polyforge/contract';
 import { connectionLost, useReadAgain } from '@polyforge/ui/kit/browser';
+import { dropReplaced } from './drafts.ts';
 
 export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: AgentChange): Promise<AgentsReply> };
 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
-type Read = { agents: Agent[]; error?: string };
-const none: Read = { agents: [] };
+type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string };
+const none: Read = { agents: [], drafts: [] };
 
 function createStore(client: AgentsClient) {
   let state = none;
-  let writes = 0;
+  let turn = 0;
   const listeners = new Set<() => void>();
   const publish = (next: Read) => {
     state = next;
+    dropReplaced(state.drafts);
     for (const listener of listeners) listener();
   };
   return {
@@ -26,22 +28,22 @@ function createStore(client: AgentsClient) {
       return () => { listeners.delete(listener); };
     },
     async read(lost: () => void) {
-      const before = writes;
+      const mine = ++turn;
       try {
-        const { agents } = await client.agents();
-        if (writes === before) publish({ agents });
+        const { agents, drafts = [] } = await client.agents();
+        if (turn === mine) publish({ agents, drafts });
       } catch (error) {
         if (connectionLost(error)) lost();
         else publish({ ...state, error: errorText(error) });
       }
     },
     async change(input: AgentChange) {
-      writes++;
+      turn++;
       try {
-        const { agents, saved } = await client.changeAgent(input);
-        publish({ agents });
+        const { agents, drafts = [], saved } = await client.changeAgent(input);
+        publish({ agents, drafts });
         return saved;
-      } finally { writes++; }
+      } finally { turn++; }
     },
   };
 }
@@ -57,7 +59,7 @@ function storeOf(client: AgentsClient) {
 const still = () => () => {};
 
 export function useAgents(client: AgentsClient | undefined): {
-  agents: Agent[]; error?: string; change(input: AgentChange): Promise<string | undefined>; reload(): void;
+  agents: Agent[]; drafts: AgentDraft[]; error?: string; change(input: AgentChange): Promise<string | undefined>; reload(): void;
 } {
   const store = client && storeOf(client);
   const state = useSyncExternalStore(store?.subscribe ?? still, store?.snapshot ?? (() => none));

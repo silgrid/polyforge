@@ -143,11 +143,17 @@ to any other.
   below 「工作空间」, and not under the workspace they work in. The line below each
   reads 「代码审查 · osp-ws」: the agent, then the workspace.
 - **The 「智能体」 page** in the sidebar has three built-in agents: 代码审查, 排查问题 and
-  写文档. Their name, note and prompt are fixed; 「复制一份来改」 makes a copy you can
-  edit. 「新建智能体」 asks for a name, a line about it and the prompt. The rest is
-  chosen on the agent's own page, where 「跟随主机设置」 takes what the host has at
-  the moment a session opens. The prompt is saved with 「保存」; a draft you did not save
-  is still there when you come back to the page.
+  写文档. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
+  edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
+  what the host has at the moment a session opens. The page also lists the
+  sessions opened with it: open, archive or stop one from there.
+- **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
+  conversation on the left and the agent on the right; on a phone they are two tabs.
+  Say what it should do: the AI asks what is missing, writes the prompt and picks
+  the settings, and the right side follows as it writes. You can write there
+  yourself too, except while the AI replies. Nothing counts until you press 「保存」,
+  and sessions already open keep the old prompt. What you leave unsaved is under
+  「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
 - **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was

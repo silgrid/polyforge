@@ -23,6 +23,7 @@ export type SessionPanelProps = {
   onSettled?: () => void;
   onActivity?: () => void;
   onToolEnd?: (tool: ToolEnd) => void;
+  onBeforeSend?: () => Promise<string | undefined>;
   onFork?: (entryId: string) => Promise<void>;
   fork?: ForkAttempt;
   onForgetFork?: () => void;

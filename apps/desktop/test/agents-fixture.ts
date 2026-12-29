@@ -1,0 +1,109 @@
+// carries: apps/desktop/test/agents.spec.ts, apps/desktop/test/agent-editor.spec.ts, apps/desktop/test/mobile-agent-editor.spec.ts
+import { expect } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import type { AgentChange } from '@polyforge/contract';
+import { signIn } from './page-fixture.ts';
+import { permissionView } from './permission-views.ts';
+
+export const follow = '跟随主机设置';
+export const lookNote = '不能改文件，可以运行命令；命令也能改文件，这个拦不住。';
+const look = { id: 'look', label: '只看', description: lookNote, access: { autonomy: 'full', files: 'read-only', network: 'open', confirm: [], deny: [] },
+  available: true, strengths: {} };
+const presets = (harness: 'pi' | 'claude', unavailable = {}) =>
+  [look, ...permissionView({ harness, unavailable }).presets.filter(preset => preset.id !== 'look')];
+const efforts = (...levels: string[]) => [{ value: '', label: '沿用原生默认值' }, ...levels.map(value => ({ value, label: value }))];
+const harnessDefaults = [
+  { harness: 'pi', model: '', modelOptions: [], effort: '', effortOptions: [],
+    permission: { requested: look, presets: presets('pi', { guard: '这台主机上的 Pi 太旧。' }) } },
+  { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: efforts('low', 'medium', 'high', 'xhigh'),
+    permission: { requested: look, presets: presets('claude') } },
+];
+const harnessCatalogs = {
+  claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'claude-sonnet-4-5', name: 'Sonnet 4.5', efforts: ['low', 'medium', 'high'] }],
+  pi: [{ id: 'glm-5.3', provider: 'gw', providerName: '网关', name: 'glm-5.3', efforts: ['high'] }],
+};
+export const notes = { id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话', prompt: '分两组写。', harness: 'claude',
+  model: { id: 'claude-opus-5-5' }, effort: 'xhigh', access: 'guard' };
+export const logs = { id: 'logs', name: '查线上日志', note: '找报错，说清影响了谁', prompt: '看线上日志。', access: 'look' };
+export const world = { agents: [notes, logs], settings: { cells: [], publicSessions: true, harnessCatalogs },
+  workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+    { path: '/fixture/site', name: 'site', bindings: [] }] } };
+
+export const main = (page: Page) => page.getByRole('main', { name: '智能体', exact: true });
+export const list = (page: Page) => main(page).getByRole('navigation', { name: '智能体列表' });
+export const row = (page: Page, name: string) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });
+export const detail = (page: Page) => main(page).getByRole('region', { name: '智能体详情' });
+export const select = (page: Page, name: string) => detail(page).getByRole('combobox', { name, exact: true });
+export const editor = (page: Page) => main(page).getByRole('region', { name: '智能体编辑页' });
+export const content = (page: Page) => editor(page).getByRole('article', { name: '智能体内容' });
+export const box = (page: Page, name: string) => content(page).getByRole('textbox', { name, exact: true });
+export const message = (page: Page) => editor(page).getByRole('textbox', { name: '消息', exact: true });
+export const button = (page: Page, name: string) => detail(page).getByRole('button', { name, exact: true });
+export const picked = (page: Page, name: string) => select(page, name).locator('option:checked');
+
+export function changes(page: Page) {
+  const sent: AgentChange[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings/agents') sent.push(request.postDataJSON());
+  });
+  return sent;
+}
+
+export async function prepare(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem('polyforge.reload-place', '{"page":"agents"}'));
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults } }));
+}
+
+export async function open(page: Page, reset: Record<string, unknown> = {}) {
+  expect((await page.request.post('/__fixture/reset', { data: { ...world, ...reset } })).ok()).toBe(true);
+  await prepare(page);
+  await signIn(page);
+  await page.reload();
+  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+}
+
+export const reviewer = { id: 'reviewer', fresh: true, name: '代审', note: '按来信审 PR，审完回信', prompt: '审完回信。', harness: 'pi', access: 'look' };
+export const chat = { id: 'chat', name: '编辑智能体', draft: 'reviewer', harness: 'claude', cwd: '/fixture/data/agent-drafts/reviewer', context: [
+  { role: 'user', content: [{ type: 'text', text: '帮我建一个代审智能体。' }], timestamp: Date.now() - 60_000 },
+  { role: 'assistant', content: [{ type: 'text', text: '写好了，全文就在这一页的智能体内容里。' }], timestamp: Date.now() - 50_000 },
+] };
+export const drafted = { agentDrafts: [reviewer], sessions: [chat] };
+
+export async function fixture(page: Page, path: string, data: object) {
+  expect((await page.request.post(`/__fixture/${path}`, { data })).ok()).toBe(true);
+}
+
+export function prompts(page: Page) {
+  const sent: string[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && /^\/api\/agent\/(?!new$)/.test(new URL(request.url()).pathname) && request.postDataJSON()?.type === 'prompt') {
+      sent.push(request.postDataJSON().message);
+    }
+  });
+  return sent;
+}
+
+export async function refuseWrites(page: Page, error = '主机没有回应。') {
+  const refuse = (route: Route) => route.request().postDataJSON()?.action === 'draft-change'
+    ? route.fulfill({ status: 503, json: { error } }) : route.fallback();
+  await page.route('**/api/settings/agents', refuse);
+  return () => page.unroute('**/api/settings/agents', refuse);
+}
+
+const minute = 60_000;
+export function runsWorld(count = 1) {
+  const agent = { id: 'review', name: '代码审查' }, now = Date.now(), cwd = '/fixture/work';
+  const more = Array.from({ length: count }, (_, at) => ({ id: `old-${at}`, name: `旧的 ${at + 1}`, harness: 'claude', cwd, agent }));
+  return {
+    empty: true, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' }, archived: ['done'], sessions: [
+      { id: 'parent', name: '修登录超时', harness: 'claude', cwd },
+      { id: 'idle', name: '看价格表的改动', harness: 'pi', cwd: '/fixture', agent },
+      { id: 'busy', name: '看登录超时的改动', harness: 'codex', cwd, agent, running: true, startedBy: 'parent' },
+      { id: 'waits', name: '看重试的改动', harness: 'claude', cwd: '/fixture/site', agent, awaiting: true },
+      { id: 'done', name: '看说明书', harness: 'claude', cwd, agent },
+      { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more],
+    lastMessageAt: { idle: now - 5 * minute, busy: now - 30 * minute, waits: now - 20 * minute, done: now - 10 * minute,
+      ...Object.fromEntries(more.map(({ id }, at) => [id, now - (60 + at) * minute])) },
+  };
+}
