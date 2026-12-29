@@ -4,7 +4,7 @@ import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harne
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { allowAll, presets, strictest, type PresetId } from '../access/index.ts';
-import { authoring, createAgentDrafts } from '../agent-drafts.ts';
+import { createAgentDrafts, editsAgent } from '../agent-drafts.ts';
 import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
@@ -57,7 +57,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
-    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && session.agent?.id !== authoring.id).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
       if (status?.running) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);

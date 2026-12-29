@@ -7,16 +7,16 @@ import { errorText, failure, PfError } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { AGENT_DRAFT_RULES } from './adapters/session-rules.ts';
 import { agentFields, type createAgents } from './agents.ts';
-import type { Harness, SessionStore } from './store.ts';
+import type { Harness, Session, SessionStore } from './store.ts';
 
 type Content = Omit<Agent, 'builtin'>;
 type Settings = Omit<Content, 'id' | 'prompt'>;
 
 export const authoring: Agent = { id: 'authoring', builtin: true, name: '编辑智能体', note: '', prompt: AGENT_DRAFT_RULES, public: false };
+export const editsAgent = ({ agent }: Session) => agent?.id === authoring.id;
 const files = { prompt: 'prompt.md', settings: 'agent.json' };
 const root = (state: string) => join(state, 'agent-drafts');
 
-/** The draft directory `cwd` is in. */
 export function agentDraftRoot(state: string, cwd: string): string | undefined {
   const at = root(state), [id] = relative(at, cwd).split(sep);
   return id && id !== '..' ? join(at, id) : undefined;
@@ -122,7 +122,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   const sessionOf = (id: string) => [...store.sessions.values()]
-    .find(({ cwd, agent, archived }) => cwd === join(at, id) && agent?.id === authoring.id && !archived);
+    .find(session => session.cwd === join(at, id) && editsAgent(session) && !session.archived);
 
   function complete(id: string): Content {
     const { problem, fresh: _fresh, untouched: _untouched, ...content } = draftOf(id);
@@ -132,17 +132,15 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
 
   async function save(principal: Principal, id: string): Promise<AgentsReply> {
     complete(id);
-    const session = sessionOf(id);
-    if (session) await archive(principal, session.id);
-    const { saved } = agents.put(id, complete(id));
-    rmSync(join(at, id), { recursive: true });
+    for (let session; (session = sessionOf(id));) await archive(principal, session.id);
+    const draft = dir(id), { saved } = agents.put(id, complete(id));
+    rmSync(draft, { recursive: true });
     return { ...read(), saved };
   }
 
   async function drop(principal: Principal, id: string): Promise<void> {
-    const session = sessionOf(id);
-    if (session) await erase(principal, session.id);
-    rmSync(join(at, id), { recursive: true });
+    for (let session; (session = sessionOf(id));) await erase(principal, session.id);
+    rmSync(dir(id), { recursive: true });
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
@@ -165,7 +163,6 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { ...read(), ...(saved && { saved }) };
   }
 
-  /** What `pf agent draft` hands over. */
   function place(input: Record<string, unknown>): { id: string; name: string } {
     const settings = parseSettings(String(input.agent));
     const { name } = agentFields.name(settings.name);

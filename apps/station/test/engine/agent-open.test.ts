@@ -155,3 +155,19 @@ test('a session hands over an agent as a draft; what is wrong is refused, and a 
   assert.deepEqual(services.sessions.agents.read().drafts!.map(({ name, prompt, access, fresh }) => [name, prompt, access, fresh]),
     Array(2).fill(['代审', '你负责审查。', 'look', true]));
 });
+
+test('the session that edits an agent is on no list, and still starts another agent and hears its answer', { timeout: 30_000 }, async t => {
+  const { services, session, start, latest, results, eventually, pf } = await agentWorld(t);
+  const parent = await session(), { sessions } = services;
+  const { saved: draft } = await sessions.agents.change(owner, { action: 'draft' });
+  const { sessionId: editing } = await sessions.ensure(owner, { type: 'ensure_session', draft }) as { sessionId: string };
+  await sessions.command(owner, { session: sessions.store.sessions.get(editing)!, input: { type: 'prompt', message: '帮我写一个' }, images: [],
+    verify() {}, admitWrite() {} });
+  const { stdout } = await pf(parent, ['agent', 'list']);
+  assert.deepEqual([stdout.includes(parent), stdout.includes(editing)], [true, false]);
+  latest(editing).settle();
+  const child = await start(editing, '--agent', '代码审查', '--text', '看一遍');
+  latest(child).say('没有问题。');
+  latest(child).settle();
+  await eventually(() => assert.deepEqual(results(editing), ['没有问题。']));
+});

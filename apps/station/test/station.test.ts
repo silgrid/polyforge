@@ -3193,6 +3193,7 @@ test("an agent's draft has one session, on this host's page and a phone alike, t
   const [started] = calls.starts;
   assert.deepEqual([started!.cwd, started!.agentPrompt, started!.access], [cwd, AGENT_DRAFT_RULES, presets.guard]);
   assert.deepEqual((await api.list()).sessions, []);
+  assert.deepEqual((await jsonOf(await raw('/api/local-agents', { headers: { cookie } }))).agents, []);
   assert.equal((await postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd })).status, 403);
 
   await writeFile(join(cwd, 'agent.json'), '{"name": "代审"}');
