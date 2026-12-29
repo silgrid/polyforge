@@ -1028,8 +1028,7 @@ export class SessionHost {
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
-    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined,
-      this.session.startedBy === undefined ? undefined : this.opener);
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined, this.opener);
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];

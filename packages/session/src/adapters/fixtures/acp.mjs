@@ -192,7 +192,7 @@ function main() {
     }
     if (scenario === 'tool-result-first') {
       send(update(sessionId, {
-        sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', title: 'Result first', status: 'in_progress',
+        sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', title: 'Result first', kind: 'execute', status: 'in_progress',
         content: [{ type: 'content', content: { type: 'text', text: 'partial result' } }],
       }));
       send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: 'tool-r', status: 'completed' }));

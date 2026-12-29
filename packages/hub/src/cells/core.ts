@@ -58,6 +58,8 @@ export interface HubPorts {
   liveCapabilities(): string[];
   /** null until this AIHub's tickets are read: AIHub takes [] for every question answered. */
   questions(): api.MachineQuestion[] | null;
+  agents(): api.AgentState[];
+  letters(): api.LetterProgress[];
   startQueries(): void;
   log(line: string): void;
   serverHolder(server: string): string;

@@ -7,13 +7,14 @@ import type { api } from '@polyforge/contract/host';
 import { readConfig } from '@polyforge/settings/host';
 import { formatLane } from '@polyforge/workflow/host';
 import { later } from '../../../test/fixtures/teardown.ts';
-import { recordingHub } from '../../../test/ts/hub.mts';
+import { recordingHub, type HubReply, type HubSeen } from '../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../src/engine/index.ts';
 import { production } from '../src/production.ts';
 
 const fakePi = new URL('../../../test/fixtures/butler/fake-pi.mjs', import.meta.url);
 
-export async function sharingHost(t: TestContext, tickets: readonly string[] = []) {
+export async function sharingHost(t: TestContext, tickets: readonly string[] = [],
+  { prompt = "() => 'ok'", answer = () => undefined }: { prompt?: string; answer?(request: HubSeen): HubReply | undefined | Promise<HubReply> } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'sharing-'));
   later(t, () => rmSync(root, { recursive: true, force: true }));
   const factory = join(root, 'lanes'), workspace = join(root, 'ws'), state = join(root, 'state'), pi = join(root, 'fake-pi.mjs');
@@ -21,7 +22,7 @@ export async function sharingHost(t: TestContext, tickets: readonly string[] = [
   copyFileSync(fakePi, pi);
   chmodSync(pi, 0o755);
   writeFileSync(join(root, 'brain.mjs'),
-    "export const guard = () => {};\nexport const createBrain = () => ({ stop() {}, tokens: () => 0, prompt: () => 'ok' });\n");
+    `export const guard = () => {};\nexport const createBrain = () => ({ stop() {}, tokens: () => 0, prompt: ${prompt} });\n`);
   const old = process.env.PF_STATION_PI;
   process.env.PF_STATION_PI = pi;
   later(t, () => { if (old === undefined) delete process.env.PF_STATION_PI; else process.env.PF_STATION_PI = old; });
@@ -33,7 +34,9 @@ export async function sharingHost(t: TestContext, tickets: readonly string[] = [
 
   const pins = new Map<string, unknown>();
   const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });
-  const hub = await recordingHub(t, ({ uri, body }) => {
+  const hub = await recordingHub(t, async seen => {
+    const { uri, body } = seen, answered = await answer(seen);
+    if (answered) return answered;
     if (uri.endsWith('/machines/heartbeat')) {
       return json({ registered: false, machine_id: 'fixture', operator_id: 'usr_me', machine_face_version: 2, telemetry_version: 1 });
     }
@@ -75,6 +78,6 @@ export async function sharingHost(t: TestContext, tickets: readonly string[] = [
     return { station, services: station.services, page };
   }
   const sent = <T>(path: string) => hub.seen.filter(({ uri }) => uri.endsWith(path)).map(({ body }) => JSON.parse(body.toString()) as T);
-  return { start, state, workspace, config,
+  return { start, root, state, workspace, config, sent,
     beats: () => sent<api.MachineHeartbeat>('/machines/heartbeat'), reports: () => sent<api.AgentsReport>('/machines/agents') };
 }

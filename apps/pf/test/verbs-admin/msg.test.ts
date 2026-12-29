@@ -163,3 +163,28 @@ test('msg list and msg ack send their numbers as typed up to 2^53-1; one past it
     await st.close();
   }
 });
+
+test('msg status says how far the other side is, and the first line stays as it was', T, async () => {
+  let standing: object = {};
+  const st = await fakeStation(r => r.path.startsWith('/msg/local/status') ? { body: JSON.stringify({ id: 'msg_1', state: 'delivered', from: 'agent:a@localhost',
+    to: 'agent:b@aihub', read: false, ...standing }) } : noIndex);
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 5_000).toISOString();
+  const first = 'msg_1  delivered  agent:a@localhost -> agent:b@aihub  unread\n';
+  try {
+    for (const [said, lines] of [
+      [{}, ''],
+      [{ progress: { state: 'working', since: ago(19), command: ago(6), tools: 31, said: '测试补好了。' } },
+        '对方在做，已 19 分钟 · 正在运行命令，已 6 分钟 · 用了 31 次工具\n最新一句：「测试补好了。」\n'],
+      [{ progress: { state: 'queued', since: ago(9) } }, '对方在忙别的，还没轮到，已 9 分钟\n'],
+      [{ answer: 'answered' }, '对方已经回了\n'],
+      [{ answer: 'stopped', progress: { state: 'busy', since: ago(5) } }, '停下了，没回信 · 它的会话现在在忙，已 5 分钟\n'],
+      [{ answer: 'stopped' }, '停下了，没回信\n'],
+      [{ answer: 'unreachable' }, '连不上 AIHub，暂时看不到对方的进展\n'],
+    ] as const) {
+      standing = said;
+      assert.deepEqual(await runPf(['msg', 'status', 'msg_1'], { PF_DAEMON_SOCKET: st.socket }), { code: 0, stdout: first + lines, stderr: '' });
+    }
+  } finally {
+    await st.close();
+  }
+});

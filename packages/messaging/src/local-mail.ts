@@ -1,5 +1,5 @@
 import {
-  canonicalAgentAddress, OwnerLocalAddress, parseAddress, parseSendTarget, type SendTargetInput,
+  canonicalAgentAddress, OwnerLocalAddress, parseAddress, parseSendTarget, type LetterStanding, type SendTargetInput,
 } from '@polyforge/contract';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { Directory } from './directory.ts';
@@ -9,9 +9,10 @@ import {
   type LocalSendInput as SendInput, type LocalSendResult, type MailDispatch, type Member, type MemberFilter, type MemberResolution,
   type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from './mailbox/index.ts';
-import type { PostOffice } from './post-office.ts';
+import { stoppedOf, type PostOffice } from './post-office.ts';
+import type { Progress } from './progress.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice };
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice; progress?: Pick<Progress, 'standing'> };
 export type LetterResult = Omit<LocalSendResult, 'from' | 'to'> & { from: string; to: string };
 
 export type LocalActorContext = {
@@ -167,7 +168,8 @@ export async function agentListing(svc: LocalServices, ctx: LocalActorContext, f
     const wi = agent.address.startsWith('butler:') ? agent.address.slice('butler:'.length) : undefined;
     return { address: `${agent.address}@aihub`, role: wi ? 'butler' : 'session', ...(wi && { member: 'butler' }), ...(agent.name && { title: agent.name }),
       ...(agent.harness && { harness: agent.harness }), ...(agent.model && { model: agent.model }), scope: { cell: profile, ...(wi && { wi }) },
-      projects: agent.projects ?? [], own: agent.user_id === user, owner: agent.user_name, host: agent.machine_name, lastActiveAt: agent.last_active_at };
+      projects: agent.projects ?? [], ...(agent.state && { state: agent.state }), own: agent.user_id === user, owner: agent.user_name,
+      host: agent.machine_name, lastActiveAt: agent.last_active_at };
   })).filter(agent => (role ? agent.role === role : agent.role === 'session' || Object.keys(narrowing).length > 0) &&
     (!harness || agent.harness === harness) && (!model || agent.model === model));
   const at = ({ lastActiveAt = '' }: ListedAgent) => lastActiveAt;
@@ -310,9 +312,17 @@ export async function localInbox(svc: LocalServices, ctx: LocalActorContext, que
   return svc.mailbox.local(ctx.actor).inbox(query);
 }
 
-export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<Omit<LocalMessageStatus, 'to'> & { to: string }> {
+export type LetterStatus = Omit<LocalMessageStatus, 'to'> & { to: string } & LetterStanding;
+export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<LetterStatus> {
   if (typeof id !== 'string' || id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
-  return svc.office?.status(ctx.actor, id.trim()) ?? svc.mailbox.local(ctx.actor).status(id.trim());
+  const letter = id.trim(), { address } = svc.mailbox.actor(ctx.actor), there = svc.office?.status(ctx.actor, letter);
+  const status = there ?? await svc.mailbox.local(ctx.actor).status(letter);
+  if ((!there && status.from !== address) || status.state === 'failed') return status;
+  const came = svc.mailbox.lettersIn(address);
+  if (came.some(({ replyTo }) => replyTo === letter)) return { ...status, answer: 'answered' };
+  if (!there) return { ...status, ...svc.progress?.standing(letter, status.to as LocalAddress) };
+  const stopped = came.some(row => row.id === stoppedOf(letter));
+  return { ...status, ...await svc.office!.progressThere(letter, stopped ? stoppedOf(letter) : letter), ...(stopped && { answer: 'stopped' }) };
 }
 
 export async function localDone(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; done?: unknown }): Promise<{ id: string; done: boolean }> {

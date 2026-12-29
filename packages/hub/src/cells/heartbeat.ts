@@ -92,15 +92,16 @@ async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null,
 async function liveChanged(core: HubCore): Promise<boolean> {
   if (core.hb.liveKey === null) return true;
   try {
-    return liveKey(await core.ports.liveJobs(), core.ports.questions()) !== core.hb.liveKey;
+    return liveKey(await core.ports.liveJobs(), core.ports.questions(), [...core.ports.agents(), ...core.ports.letters()]) !== core.hb.liveKey;
   } catch {
     return false;
   }
 }
 
-export function liveKey(jobs: readonly api.MachineLiveJob[], questions: readonly api.MachineQuestion[] | null = null): string {
+export function liveKey(jobs: readonly api.MachineLiveJob[], questions: readonly api.MachineQuestion[] | null = null,
+  states: readonly Pick<api.AgentState, 'id' | 'state'>[] = []): string {
   return [...jobs.map((j) => [j.wi, j.state, j.step ?? '', j.harness ?? '', j.public ? 'public' : ''].join('\t')),
-    ...(questions ?? []).map((q) => q.id)]
+    ...(questions ?? []).map((q) => q.id), ...states.map(({ id, state }) => `${id}\t${state}`)]
     .sort(compareNames)
     .join('\n');
 }
@@ -114,8 +115,9 @@ export function liveDrain(core: HubCore): string {
 export async function liveSummary(core: HubCore): Promise<api.MachineLive> {
   const jobs = await core.ports.liveJobs();
   const slots = await core.ports.liveSlots();
-  const capabilities = core.ports.liveCapabilities();
-  return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs, ...(capabilities.length > 0 ? { capabilities } : {}) };
+  const capabilities = core.ports.liveCapabilities(), agents = core.ports.agents(), letters = core.ports.letters();
+  return { as_of: new Date().toISOString(), slots, drain: liveDrain(core), jobs, ...(capabilities.length > 0 ? { capabilities } : {}),
+    ...(agents.length && { agents }), ...(letters.length && { letters }) };
 }
 
 export async function sendHeartbeat(core: HubCore): Promise<void> {
@@ -123,7 +125,7 @@ export async function sendHeartbeat(core: HubCore): Promise<void> {
   let sent: string | null = null;
   try {
     req.live = await liveSummary(core);
-    sent = liveKey(req.live.jobs ?? [], req.questions);
+    sent = liveKey(req.live.jobs ?? [], req.questions, [...req.live.agents ?? [], ...req.live.letters ?? []]);
   } catch (err) {
     core.ports.log(`daemon: heartbeat live summary unreadable (the beat goes without it): ${errorText(err)}`);
   }

@@ -1,5 +1,5 @@
 import { decode, api, marshal } from '@polyforge/contract/host';
-import { parseSendTarget } from '@polyforge/contract';
+import { parseSendTarget, progressWords, type LetterStanding } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { dispatchTool, textOf } from '../run/index.ts';
@@ -181,8 +181,9 @@ const msgVerb: Verb = {
       case 'status': {
         if (rest.length !== 1) throw new Error('msg status: expected exactly one message id');
         const raw = await (await localClient(cli))(socket.msgLocalStatus, { query: new URLSearchParams({ id: rest[0]! }) });
-        finishRead(cli, raw, JSON.parse, (s: { id: string; state: string; reason?: string; from: string; to: string; read: boolean }) =>
-          cli.stdout.write(`${s.id}  ${s.state}${s.reason ? ` (${s.reason})` : ''}  ${s.from} -> ${s.to}  ${s.read ? 'read' : 'unread'}\n`));
+        finishRead(cli, raw, JSON.parse, (s: { id: string; state: string; reason?: string; from: string; to: string; read: boolean } & LetterStanding) =>
+          cli.stdout.write([`${s.id}  ${s.state}${s.reason ? ` (${s.reason})` : ''}  ${s.from} -> ${s.to}  ${s.read ? 'read' : 'unread'}`, ...standingLines(s)]
+            .map(line => `${line}\n`).join('')));
         return;
       }
       case 'done': {
@@ -235,6 +236,13 @@ const msgVerb: Verb = {
     }
   },
 };
+
+function standingLines({ progress, answer }: LetterStanding): string[] {
+  if (answer === 'answered') return ['对方已经回了'];
+  if (answer === 'unreachable') return ['连不上 AIHub，暂时看不到对方的进展'];
+  const words = [answer === 'stopped' && '停下了，没回信', progress && progressWords(progress, Date.now()), progress?.tools && `用了 ${progress.tools} 次工具`].filter(Boolean);
+  return [...(words.length ? [words.join(' · ')] : []), ...(progress?.said ? [`最新一句：「${progress.said}」`] : [])];
+}
 
 async function msgGroup(cli: CliContext, args: string[]): Promise<void> {
   if (args.length === 0) throw new Error('msg group: expected create|add|leave|delete');

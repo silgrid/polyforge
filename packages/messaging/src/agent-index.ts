@@ -1,15 +1,17 @@
 import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState } from '@polyforge/contract';
-import { OwnerLocalAddress } from '@polyforge/contract';
+import { OwnerLocalAddress, stoppedLetterPrefix } from '@polyforge/contract';
 import type { api, DraftState, MessageDraft } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
 import type { createMailbox, LocalAddress, LocalRound, RoundParty } from './mailbox/index.ts';
-import type { PostOffice, RoundFilter, RoundThere } from './post-office.ts';
+import { progressOf, type PostOffice, type RoundFilter, type RoundThere } from './post-office.ts';
+import type { Progress } from './progress.ts';
 
 export type AgentIndexPorts = {
   mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
   drafts: Pick<Drafts, 'list' | 'messages'>;
+  progress: Pick<Progress, 'standing'>;
   session(id: string): { name?: string } | undefined;
   ticket(wi: string): string | undefined;
 };
@@ -19,7 +21,7 @@ type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 const you: AgentParty = { mine: true };
 const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
-export function createAgentIndex({ mailbox, office, drafts, session, ticket }: AgentIndexPorts) {
+export function createAgentIndex({ mailbox, office, drafts, progress: here, session, ticket }: AgentIndexPorts) {
   function waiting(writer: AgentParty, reader: AgentParty, gone = false): Waiting {
     return { from: writer, to: you, ...(gone && { gone: reader.name ?? '' }) };
   }
@@ -36,7 +38,8 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
   }
   function roundHere({ id, title, state, lastId, lastAt, writer, ...sides }: LocalRound): AgentRound {
     const from = partyHere(sides.from), to = partyHere(sides.to);
-    return { id, title, state, lastId, lastAt, from, to,
+    const { answer, progress } = state === 'waiting' && sides.to.address.startsWith('session:') ? here.standing(lastId, sides.to.address) : {};
+    return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }),
       ...(state === 'pending' && (writer === 'from' ? waiting(from, to, sides.to.gone) : waiting(to, from, sides.from.gone))) };
   }
 
@@ -55,9 +58,11 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
       ...(mine && machine_id && machine_id !== at.machine && { host: machine_name ?? machine_id }) };
   }
   function roundThere(at: Seat, row: RoundThere): AgentRound {
-    const from = partyThere(at, row.from), to = partyThere(at, row.to), state = row.state as AgentRoundState;
+    const from = partyThere(at, row.from), to = partyThere(at, row.to), { progress } = row;
+    const state = row.state === 'answered' && row.last_id.startsWith(stoppedLetterPrefix) ? 'stopped' : row.state as AgentRoundState;
     const last = row.writer ?? ((from.mine !== to.mine ? to.mine : !to.agent || row.to.closed) ? 'from' : 'to');
     return { id: row.id, profile: at.profile, title: row.title, state, lastId: row.last_id, lastAt: row.last_at, from, to,
+      ...(progress && { progress: progressOf(progress) }),
       ...(state === 'pending' && (last === 'from' ? waiting(from, to, row.to.closed) : waiting(to, from, row.from.closed))) };
   }
 

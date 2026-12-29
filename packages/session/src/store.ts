@@ -83,7 +83,7 @@ export type MessageProjection = {
   provider?: string;
 };
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[] };
-/** `opener`: on the answers of a session another one started, who opened the turn. */
+/** `opener`: on an answer, who opened its turn. */
 type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {

@@ -315,8 +315,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
     return typeof slug === 'string' ? slug : undefined;
   }
-  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, session: services.sessionNamed,
-    ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
+  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, progress: services.progress,
+    session: services.sessionNamed, ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {

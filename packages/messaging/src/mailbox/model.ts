@@ -47,6 +47,8 @@ export type Message = Content & {
   task?: LetterTask;
   aihub?: string;
   conversation?: string;
+  /** A letter over AIHub: written by the side that opened the matter. */
+  fromStart?: boolean;
 };
 export type Query = { since?: string; unread?: boolean };
 

@@ -98,6 +98,24 @@ test('a question asked or answered brings the next heartbeat forward; a host sti
   assert.deepEqual(sent(), [null, asked, []]);
 });
 
+test('the state of a letter changing sends a beat', T, async (t) => {
+  const c = liveHub(t, 60_000, 30, 5), since = '2026-12-29T00:00:00Z', letter = { id: 'msg_1', state: 'queued', since };
+  c.start();
+  await waitFor('the first beat', 3_000, () => c.hub.beats.length >= 1);
+  assert.ok(!('letters' in c.hub.beats[0]!.live!) && !('agents' in c.hub.beats[0]!.live!));
+  c.rt.agents = [{ id: 's1', state: 'busy', since }];
+  await waitFor('the beat of a session', 3_000, () => c.hub.beats.length >= 2);
+  c.rt.letters = [letter];
+  await waitFor('the beat of a letter', 3_000, () => c.hub.beats.length >= 3);
+  c.rt.letters = [{ ...letter, state: 'working' }];
+  await waitFor('the beat of its new state', 3_000, () => c.hub.beats.length >= 4);
+  assert.deepEqual(c.hub.beats.slice(1).map(({ live }) => [live!.agents?.[0]?.state, live!.letters?.[0]?.state]),
+    [['busy', undefined], ['busy', 'queued'], ['busy', 'working']]);
+  c.rt.letters = [{ ...letter, state: 'working', said: '在看', tools: 3, command: since }];
+  await sleep(200);
+  assert.equal(c.hub.beats.length, 4, 'what it said and did waits for the next beat');
+});
+
 test('a harness reported after the running step brings the next heartbeat forward', T, async (t) => {
   const c = liveHub(t, 60_000, 30, 5);
   const running = job('wi_a', 'running', 'fix');
