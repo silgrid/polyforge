@@ -1,11 +1,10 @@
 import { createContext, memo, useContext, useId, useMemo, useState } from 'react';
-import { readHandover, readLetter } from '@polyforge/contract';
 import type { Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { InputSender, MessageRow, useTapped } from './SessionMessage.tsx';
 import type { MessageActions } from './SessionMessage.tsx';
-import { letterInput, membersIn, readTicketInput } from './ticket-input.ts';
+import { membersIn, plainInput, readTicketInput } from './ticket-input.ts';
 import type { TicketInput, TicketMembers, TicketWords } from './ticket-input.ts';
 
 export const TicketWordsContext = createContext<TicketWords>({ stepLabel: id => id });
@@ -20,7 +19,7 @@ export const TicketInputRow = memo(function TicketInputRow({ value, ticket, memb
   sessionId: string; actions: MessageActions; edit?: 'ready' | 'editing'; fork?: 'ready' | 'busy'; quietTime?: boolean;
 }) {
   const words = useContext(TicketWordsContext);
-  const inputs = useMemo(() => ticket ? readTicketInput(value, words, members) : [{ ...letterInput(readLetter(value.text)!, words, members), ...(readHandover(value.text) && { raw: value.text }) }], [ticket, value, words, members]);
+  const inputs = useMemo(() => ticket ? readTicketInput(value, words, members) : [plainInput(value.text, words, members)], [ticket, value, words, members]);
   const typed = useMemo(() => ({ ...value, text: inputs.at(-1)!.line }), [value, inputs]);
   return inputs.map((input, index) => {
     const row = index ? {} : { messageKey, targetId, selected };
@@ -36,15 +35,13 @@ function Bubble({ input, at, messageKey, targetId, selected, onError }: {
   const [open, setOpen] = useState(false);
   const { row, shown, tap } = useTapped();
   const rawId = useId();
-  const { from, line, raw, more } = input;
-  const handed = readHandover(raw ?? '');
-  const who = handed ? `交接说明 · 来自${handed.name === undefined ? '上一代票管家' : `「${handed.name}」`}` : input.who;
+  const { from, who, line, raw, more, note } = input;
   return <article ref={row} className="session-message" data-role="user" data-from={from} data-message-key={messageKey} id={targetId}
     tabIndex={targetId ? -1 : undefined} data-selected={selected || undefined} data-actions-shown={open || shown || undefined} onClick={tap}>
     <InputSender who={who} at={at} letter={from === 'other'} />
     <div className="session-message-body">
-      {handed ? <FoldedMarkdown className="session-handover-note" text={handed.note} /> : <p className="session-message-text">{line}</p>}
-      {raw !== undefined && !handed && <button type="button" className="session-input-more" aria-expanded={open} aria-controls={open ? rawId : undefined}
+      {note ? <FoldedMarkdown className="session-handover-note" text={line} /> : <p className="session-message-text">{line}</p>}
+      {more && <button type="button" className="session-input-more" aria-expanded={open} aria-controls={open ? rawId : undefined}
         onClick={() => setOpen(!open)}>{open ? '收起' : more}</button>}
       {open && <pre id={rawId} className="session-input-raw" tabIndex={0}>{raw}</pre>}
     </div>

@@ -37,7 +37,7 @@ test('on a phone the reminder, the facts and the reason of a locked button are w
 });
 
 test('on a phone a note is read, changed and handed over, and both ends say so in full @phone-390-only', async ({ page }) => {
-  await open(page, { context: answered, timers: ['每天 9:00 跑一遍 npm test'] });
+  await open(page, { context: answered, timers: ['每天 9:00 跑一遍 npm test', '看一眼线上报错，'.repeat(60)] });
   const read = notices(page).getByRole('button', { name: '看交接说明' });
   await tappable(read);
   await read.tap();
@@ -46,7 +46,8 @@ test('on a phone a note is read, changed and handed over, and both ends say so i
     await tappable(target);
     await expect(target).toBeInViewport();
   }
-  await expect(dialog(page)).toContainText('这个会话的 1 个定时任务会停掉：每天 9:00 跑一遍 npm test');
+  await expect(dialog(page)).toContainText('这个会话的 2 个定时任务会停掉：每天 9:00 跑一遍 npm test');
+  for (const timer of await dialog(page).getByRole('listitem').all()) expect((await timer.boundingBox())!.height).toBeLessThan(30);
   await body(page).fill('改过的说明');
   await dialog(page).getByRole('button', { name: '交接', exact: true }).tap();
   await expect(link(page)).toContainText('从「修登录超时」交接来');

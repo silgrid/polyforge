@@ -33,9 +33,9 @@ export function HandoverDialog({ handover: { note = '', timers, choice, edit, co
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
-  return <Dialog title="交接给新会话" size="large" onClose={() => edit(undefined)}
+  return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) edit(undefined); }}
     onSubmit={() => void handing.run(() => confirm(text, other))}
-    footer={<><Button size="small" onClick={() => edit(undefined)}>取消</Button>
+    footer={<><Button size="small" disabled={handing.busy} onClick={() => edit(undefined)}>取消</Button>
       <Button kind="primary" size="small" type="submit" busy={handing.busy} disabled={!text.trim()}>交接</Button></>}>
     {handing.error && <ErrorDetail>{handing.error}</ErrorDetail>}
     <Field label="交接说明（可以改）" hint="新会话先读这份说明，再接着做。名字、权限和智能体都沿用；这个会话会归档，写给它的信转给新会话。">
@@ -46,6 +46,7 @@ export function HandoverDialog({ handover: { note = '', timers, choice, edit, co
         {choice.options.map(({ id, blocked }) => <option key={id} value={id} disabled={Boolean(blocked) && id !== choice.current}>
           {harnessLabel(id)}{id === choice.current ? '（和现在一样）' : blocked && `（${blocked}）`}</option>)}
       </select></Field>}
-    {timers.length > 0 && <p className="session-handover-timers">这个会话的 {timers.length} 个定时任务会停掉：{timers.join('；')}</p>}
+    {timers.length > 0 && <div className="session-handover-timers">这个会话的 {timers.length} 个定时任务会停掉：
+      <ul>{timers.map((timer, at) => <li key={at} title={timer}>{timer}</li>)}</ul></div>}
   </Dialog>;
 }

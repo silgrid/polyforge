@@ -32,7 +32,7 @@ export function ContextMeter({ usage, harness, showUnknown = false, age, handove
       <span className="session-context-ring" style={{ '--context-used': `${meter.ratio * 100}%` } as CSSProperties} aria-hidden="true" />
       <span><strong>{meter.percent}</strong><small>{meter.tokens}</small></span>
     </>}>
-    {({ close }) => <div role="dialog" aria-labelledby={titleId}>
-      <ContextUsageDetail usage={usage} harness={harness} titleId={titleId} age={age} handover={handover} close={close} /></div>}
+    {({ close, focusToggle }) => <div role="dialog" aria-labelledby={titleId}>
+      <ContextUsageDetail usage={usage} harness={harness} titleId={titleId} age={age} handover={handover} close={() => { close(); focusToggle(); }} /></div>}
   </SessionPopover>;
 }

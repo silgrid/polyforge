@@ -1526,6 +1526,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
+            if (!row.archived) row.handedTo = undefined;
             const left = [];
             if (row.archived) for (const started of rows.values()) if (started.startedBy === id && !started.archived) {
               if (started.stuck) { left.push(`「${started.name}」`); continue; }

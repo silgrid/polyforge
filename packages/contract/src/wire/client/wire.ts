@@ -420,7 +420,7 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     case 'prompt_error':
     case 'extension_error':
       return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '主机报告了运行错误。').slice(0, 2000),
-        ...(event.recorded === true ? { recorded: true as const } : {}) };
+        ...(event.recorded === true ? { recorded: true as const } : {}), ...(event.type === 'extension_error' ? { ongoing: true as const } : {}) };
   }
 }
 

@@ -1,4 +1,4 @@
-import type { History, HistoryTool, Message } from '@polyforge/contract';
+import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
 
 export function keepLoadedHistory(previous: History, tail: History): History {
   if (!tail.hasMore) return tail;
@@ -104,6 +104,15 @@ function wakeStart({ entryIds, messages, tools, notices = [] }: History): number
     last = row;
   }
   return start;
+}
+
+/** What a session answered to `asked` before it started a turn of its own. */
+export function answerTo(asked: Message, later: readonly Message[], { entryIds, notices = [] }: History): { text?: string; failed: boolean; woken: boolean } {
+  const at = entryIds.indexOf(asked.entryId ?? ''), rows = at < 0 ? [] : entryIds.slice(at + 1);
+  const first = (source: HistoryNotice['source']) => rows.findIndex(id => notices.some(notice => notice.entryId === id && notice.source === source));
+  const wake = first('wake'), woken = wake >= 0, own = woken ? rows.slice(0, wake) : rows, error = first('error');
+  const said = woken ? later.filter(({ entryId = '' }) => own.includes(entryId)) : later;
+  return { text: said.findLast(({ text }) => text.trim())?.text, failed: error >= 0 && error < own.length, woken };
 }
 
 export function historyBefore(history: History, entryId: string): History {

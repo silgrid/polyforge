@@ -132,7 +132,7 @@ test('a butler\'s first input parts from the handbook and the handover ahead of 
   const event = events({ kind: 'run.opened', data: { step: '', round: 0 } });
   assert.deepEqual(shown(read(`${handbook}\n\n${event}`)), [['system', '系统 · 票管家手册', '手册和通讯录'], ['system', '系统 · 开票', '票开跑了，从第一步开始。']]);
   const typed = read(`手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}\n\n${handover}\n\n审查还要多久？`, 'r-1');
-  assert.deepEqual(shown(typed), [['system', '系统 · 票管家手册', '手册更新了，前面的旧手册作废'], ['system', '系统 · 上一代的交接', '上一代票管家留下的记录'], ['you', '你', '审查还要多久？']]);
+  assert.deepEqual(shown(typed), [['system', '系统 · 票管家手册', '手册更新了，前面的旧手册作废'], ['system', '交接说明 · 来自上一代票管家', '第一行\n\n第二行'], ['you', '你', '审查还要多久？']]);
   assert.equal(typed[0]!.raw, `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbook}`);
   assert.equal(typed[1]!.raw, handover);
   assert.deepEqual(shown(read(`${handbook}\n\n${letterText({ id: 'm-1', from: `session:${review}`, source: 'step' }, '在吗')}`, 'm-1')).at(-1), ['other', '审查', '在吗']);

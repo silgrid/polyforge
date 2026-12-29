@@ -129,7 +129,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       return;
     }
     if (currentConnectionKey.current !== key) return;
-    for (const { id } of [row, ...archived ? startedFrom(row, connection) : []]) patchSession(key, id, { archived });
+    for (const { id } of [row, ...archived ? startedFrom(row, connection) : []]) patchSession(key, id, { archived, ...(!archived && { handedTo: undefined }) });
   }
 
   async function archiveSession(row: Session, archived: boolean) {

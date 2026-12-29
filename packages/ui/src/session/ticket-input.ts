@@ -7,6 +7,7 @@ export type TicketInput = {
   line: string;
   raw?: string;
   more?: '看原文' | '看全文';
+  note?: true;
 };
 
 export type TicketWords = {
@@ -55,8 +56,16 @@ function preface(text: string, sent: boolean): { parts: TicketInput[]; rest: str
     take(next < 0 ? text.length : next, '票管家手册', renewed ? '手册更新了，前面的旧手册作废' : '手册和通讯录');
   }
   const note = readHandover(rest);
-  if (note) take(rest.length - note.rest.length, '上一代的交接', '上一代票管家留下的记录');
-  return { parts, rest };
+  if (!note) return { parts, rest };
+  return { parts: [...parts, handoverInput(rest.slice(0, rest.length - note.rest.length), note)], rest: note.rest.replace(/^\n+/, '') };
+}
+
+const handoverInput = (raw: string, { name, note }: NonNullable<ReturnType<typeof readHandover>>): TicketInput =>
+  ({ from: 'system', who: `交接说明 · 来自${name === undefined ? '上一代票管家' : `「${name}」`}`, line: note, raw, note: true });
+
+export function plainInput(text: string, words: TicketWords, members: TicketMembers): TicketInput {
+  const handover = readHandover(text);
+  return handover ? handoverInput(text, handover) : letterInput(readLetter(text)!, words, members);
 }
 
 function parsed<T>(json: string): T | undefined {

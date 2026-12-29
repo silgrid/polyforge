@@ -26,7 +26,7 @@ export function AgentRuns({ agent, rows, running, activity, place, renderRow, on
     return from ? `「${from.title}」` : '已删除的会话';
   };
   const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), place(row), harnessLabel(row.harness),
-    row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ name, value, named }) => named ? `${name} ${value}` : value),
+    row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ text }) => text),
     row.startedBy && `由${starter(row.startedBy)}派出`].filter(Boolean).join(' · ');
   return <section className="agents-runs" aria-label="用它开的会话"><h2>用它开的会话</h2>
     {stopping.error && <ErrorDetail className="desktop-form-error">{stopping.error}</ErrorDetail>}

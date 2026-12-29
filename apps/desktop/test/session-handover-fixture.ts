@@ -24,6 +24,7 @@ export const note = `## 在做什么
 
 ## 定时任务
 - 每天 9:00 跑一遍 \`npm test\`，有失败就告诉我。`;
+export const notice = (source: string, words: string) => ({ ...say('user', words), role: 'notice', source });
 export const letter = handoverText({ from: old, note, session: { name: title, history: `/var/lib/polyforge/sessions/${old}/history.jsonl` } });
 const talk = [say('user', '手机宽度的测试还差哪几条？'), say('assistant', '还差 `login-phone.spec.ts` 一条：390 宽时，键盘弹出来会挡住「重试」按钮。')];
 export const asked = [...talk, say('user', handoverPrompt)], answered = [...asked, say('assistant', note)];
@@ -43,7 +44,7 @@ export function handoverWorld({ context = talk, used = 104_000, autoCompact = 16
 }
 export const started = (more: object = {}) => ({ id: child, name: '看登录超时的改动', harness: 'pi', cwd: '/fixture/work', startedBy: old,
   agent: { id: 'review', name: '代码审查' }, context: [say('user', '看登录超时的改动')], age: { rounds: 1, worked: 3 * minute, bytes: 200_000 }, ...more });
-export const handedOver = { archived: [old], first: { handedTo: next }, more: [{ id: next, name: title, harness: 'claude', cwd: '/fixture/work',
+export const handedOver = { archived: [old], first: { handedTo: next, context: answered }, more: [{ id: next, name: title, harness: 'claude', cwd: '/fixture/work',
   age: { rounds: 1, worked: minute, bytes: 90_000 }, contextUsage: { usedTokens: 21_000, contextWindow: 200_000 },
   context: [say('user', letter), say('assistant', '接上了。先把 `login-phone.spec.ts` 那一条修好。')] }] };
 

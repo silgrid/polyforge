@@ -195,7 +195,7 @@ export type Event =
   | { type: 'activity'; index: number; kind: 'thinking' }
   | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }
   | { type: 'activity-end'; index: number }
-  | { type: 'notice'; text: string; recorded?: true }
+  | { type: 'notice'; text: string; recorded?: true; ongoing?: true }
   | { type: 'lost'; text: string; notRunning?: true; refused?: true }
   | { type: 'terminal-ready'; terminal?: string; offset?: number }
   | { type: 'terminal-output'; data: string }

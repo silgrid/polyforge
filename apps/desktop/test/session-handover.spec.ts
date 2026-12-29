@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { childUnfinishedText } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
-import { age, answered, asked, body, calls, dialog, emit, handedOver, handoverWorld, letter, link, note, notices, old, post, ring, say, started, title } from './session-handover-fixture.ts';
+import { age, answered, asked, body, calls, dialog, emit, handedOver, handoverWorld, letter, link, next, note, notice, notices, old, post, ring, say, started, title } from './session-handover-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -53,6 +53,7 @@ test('one press has the session write its note; the user reads and changes it, m
   await ring(page).click();
   await age(page).getByRole('button', { name: '交接给新会话' }).click();
   await expect(age(page)).toHaveCount(0);
+  await expect(ring(page)).toBeFocused();
   await expect(main(page).getByRole('article').filter({ hasText: '请写一份交接说明' })).toBeVisible();
   await expect(notices(page)).toHaveText('正在写交接说明，写好了在这里给你看。');
   await page.reload();
@@ -63,7 +64,7 @@ test('one press has the session write its note; the user reads and changes it, m
   await button(page, '看交接说明').click();
   await expect(body(page)).toHaveValue(note);
   await expect(body(page)).toBeFocused();
-  await expect(dialog(page)).toContainText('这个会话的 2 个定时任务会停掉：每天 9:00 跑一遍 npm test；每小时看一眼线上报错');
+  await expect(dialog(page).getByText('这个会话的 2 个定时任务会停掉：').getByRole('listitem')).toHaveText(['每天 9:00 跑一遍 npm test', '每小时看一眼线上报错']);
   await dialog(page).getByRole('button', { name: '取消' }).click();
   await expect(dialog(page)).toHaveCount(0);
   expect(await calls(page, 'handover')).toEqual([]);
@@ -116,6 +117,96 @@ test('a note that was not written may be asked for again or written by hand, and
   await post(page, 'release', {});
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(notices(page)).not.toContainText('交接');
+});
+
+const failed = /交接说明没写出来。再写一次自己写$/, ready = /交接说明写好了，看过再交接。看交接说明$/, writing = '正在写交接说明，写好了在这里给你看。';
+const other = { id: next, name: '别的会话', harness: 'claude', cwd: '/fixture/work', context: [say('user', '你好'), say('assistant', '在。')] };
+async function write(page: Page, scene: Parameters<typeof handoverWorld>[0] = {}) {
+  await open(page, { context: asked, ...scene });
+  await button(page, '再写一次').click();
+  await expect(notices(page)).toHaveText(writing);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+}
+
+test('a turn that breaks off has no note, also after a look at another session or in a record read back; the next one may', async ({ page }) => {
+  await write(page, { more: [other] });
+  await emit(page, { type: 'prompt_error', errorMessage: '这一轮断了' });
+  await post(page, 'release', { reply: say('assistant', 'API Error: 500') });
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(notices(page)).toHaveText(failed);
+  await pick(page, '别的会话');
+  await expect(main(page).getByText('在。', { exact: true })).toBeVisible();
+  await pick(page);
+  await expect(main(page).getByText('API Error: 500')).toBeVisible();
+  await expect(notices(page)).toHaveText(failed);
+  await pick(page, '别的会话');
+  await post(page, 'emit', { event: { type: 'agent_start' }, history: asked.at(-1) });
+  await pick(page);
+  await expect(notices(page)).toHaveText(writing);
+  await post(page, 'release', { reply: say('assistant', note) });
+  await expect(notices(page)).toHaveText(ready);
+
+  await open(page, { context: [...asked, say('assistant', '写了一半'), notice('error', '服务出错了')] });
+  await expect(notices(page)).toHaveText(failed);
+});
+
+test('a command refused on the way does not spoil the note', async ({ page }) => {
+  await write(page);
+  await emit(page, { type: 'extension_error', errorMessage: 'claude 拒绝了 Bash' });
+  await expect(main(page).getByText('claude 拒绝了 Bash')).toBeVisible();
+  await post(page, 'release', { reply: say('assistant', note) });
+  await expect(notices(page)).toHaveText(ready);
+});
+
+test('a timer that wakes the session after its note leaves the note as it is, also while it runs', async ({ page }) => {
+  const context = [...answered, notice('wake', '自行开始的一轮'), say('assistant', '每小时检查：线上没有新报错。')];
+  for (const running of [false, true]) {
+    await open(page, { context, first: { running } });
+    await expect(main(page).getByText('线上没有新报错。')).toBeVisible();
+    await expect(page.locator('.session-state')).toHaveText(running ? '运行中' : '空闲');
+    await expect(notices(page)).toHaveText(ready);
+    await button(page, '看交接说明').click();
+    await expect(body(page)).toHaveValue(note);
+  }
+});
+
+test('back at a session that wrote its note meanwhile, no line shows until its record is read', async ({ page }) => {
+  await write(page, { more: [other], used: 156_000 });
+  await pick(page, '别的会话');
+  await expect(main(page).getByText('在。', { exact: true })).toBeVisible();
+  await post(page, 'release', { reply: say('assistant', note) });
+  let read = () => {};
+  const held = new Promise<void>(resolve => { read = resolve; });
+  await page.route(new RegExp(`/api/sessions/${old}(?:/context)?\\?`), async route => { await held; await route.fallback(); });
+  await pick(page);
+  await expect(main(page).getByRole('article').filter({ hasText: '请写一份交接说明' }).first()).toBeVisible();
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(notices(page)).not.toContainText(/交接/);
+  read();
+  await expect(notices(page)).toHaveText(ready);
+});
+
+test('only timers count as stopped, a long one on one line; the dialog stays until the new session answers', async ({ page }) => {
+  await open(page, { context: answered, timers: ['看一眼线上报错，'.repeat(60)] });
+  await post(page, 'background', { task: { taskId: 'bg-1', kind: 'bash', label: 'npm run dev', status: 'running', startedAt: Date.now() } });
+  await expect(page.getByRole('button', { name: /^后台：2 个/ }).first()).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route(`**/api/agent/${old}`, async route => {
+    if (route.request().postDataJSON()?.type !== 'handover') return route.fallback();
+    await held;
+    await route.fulfill({ status: 409, json: { accepted: false, error: '新会话没起来。' } });
+  });
+  await button(page, '看交接说明').click();
+  await expect(dialog(page)).toContainText('这个会话的 1 个定时任务会停掉');
+  expect(await dialog(page).getByRole('listitem').evaluate(item => item.clientHeight)).toBeLessThan(30);
+  await dialog(page).getByRole('button', { name: '交接', exact: true }).click();
+  await expect(dialog(page).getByRole('button', { name: '取消' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  answer();
+  await expect(dialog(page).getByRole('alert')).toHaveText('新会话没起来。');
+  await dialog(page).getByRole('button', { name: '取消' }).click();
+  await expect(dialog(page)).toHaveCount(0);
 });
 
 test('a session that has no model opens an empty note at once', async ({ page }) => {
@@ -202,6 +293,19 @@ test('both ends lead to each other, and the note shows alone while a copy has al
   await expect(link(page)).toHaveText('已交接给「修登录超时」，写给它的信也转过去了去新会话');
   await expect(main(page)).toContainText('已归档会话不可发送消息。');
   await expect(main(page).getByRole('button', { name: '交接给新会话' })).toHaveCount(0);
+  await expect(notices(page)).not.toContainText('交接说明');
   await link(page).getByRole('button', { name: '去新会话' }).click();
   await expect(link(page)).toContainText('交接来');
+});
+
+test('taken back out of the archive, a session no longer says where it went', async ({ page }) => {
+  await open(page, handedOver);
+  await link(page).getByRole('button', { name: '看原来的会话' }).click();
+  await expect(link(page)).toContainText('已交接给');
+  await page.route(/\/api\/sessions(?:\?|$)/, () => undefined);
+  await page.getByRole('button', { name: /^已归档 1$/ }).click();
+  await page.getByRole('button', { name: `恢复会话 ${title}`, exact: true }).click();
+  await expect(main(page).getByRole('textbox', { name: '消息' })).toBeVisible();
+  await expect(link(page)).toHaveCount(0);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
 });

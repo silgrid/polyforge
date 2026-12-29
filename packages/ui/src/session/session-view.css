@@ -2206,9 +2206,21 @@
 }
 
 .session-handover-timers {
-  margin: 0;
+  min-width: 0;
   color: var(--amber);
   font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-handover-timers ul {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-handover-timers li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .session-actions > button {

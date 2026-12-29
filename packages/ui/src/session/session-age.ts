@@ -1,8 +1,9 @@
 import type { SessionAge } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '../kit/format.ts';
 
-export const ageFacts = ({ worked, rounds, bytes }: SessionAge = {}): { name: string; value: string; named?: true }[] => [
-  ...(worked === undefined ? [] : [{ name: '跑了', value: formatDuration(worked, true), named: true as const }]),
-  ...(rounds === undefined ? [] : [{ name: '对话', value: `${rounds} 轮` }]),
-  ...(bytes === undefined ? [] : [{ name: '记录', value: formatBytes(bytes) }]),
-];
+export function ageFacts({ worked, rounds, bytes }: SessionAge = {}): { name: string; value: string; text: string }[] {
+  const fact = (name: string, value: string, text = value) => ({ name, value, text });
+  const time = worked === undefined ? undefined : formatDuration(worked, true);
+  return [...(time === undefined ? [] : [fact('跑了', time, `跑了 ${time}`)]), ...(rounds === undefined ? [] : [fact('对话', `${rounds} 轮`)]),
+    ...(bytes === undefined ? [] : [fact('记录', formatBytes(bytes))])];
+}

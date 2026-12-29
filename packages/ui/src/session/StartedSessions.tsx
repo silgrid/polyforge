@@ -57,6 +57,6 @@ export function RelatedSession({ session: { id, startedBy, handedTo }, connectio
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
     : [`从「${other.title}」交接来`, '看原来的会话'];
   return <div className="session-started-by"><SessionIcon name={startedBy ? 'spark' : 'flow'} />
-    <span title={text}>{text}</span>
+    <span>{text}</span>
     {other && onOpen && <button type="button" className="session-link" onClick={() => onOpen(other)}>{back}</button>}</div>;
 }

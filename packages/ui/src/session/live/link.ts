@@ -103,6 +103,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
 
   function report(value: Lease) {
     leased = true;
+    if (value.running && !current.running) view.setTurnFailed(false);
     const changed = value.running !== current.running || value.awaiting !== current.awaiting;
     current = value;
     if (changed) notify.current.onActivity?.();
@@ -294,7 +295,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       case 'notice':
         sending.notice(event.text);
         if (!event.recorded) view.setError(event.text);
-        if (current.running) view.setTurnFailed(true);
+        if (current.running && !event.ongoing) view.setTurnFailed(true);
         break;
       case 'lost':
         if (record && event.notRunning) {

@@ -16,7 +16,7 @@ import type { MessageActions } from './SessionMessage.tsx';
 import { TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import type { Turn } from './TurnRail.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
-import { recentHistory } from './session-history.ts';
+import { answerTo, recentHistory } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -106,9 +106,11 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const { draft, letter, letterCount, attachments, references, mentions, attaching, editing, pending } = composer;
   const sending = pending?.phase === 'sending';
   const pendingNow = useRef(pending);
-  const paused = Boolean(composer.paused);
+  const paused = Boolean(composer.paused), turnFailed = Boolean(composer.turnFailed);
   const composerUpdate = useRef(updateComposer);
-  const setPaused = (value: boolean) => composerUpdate.current(current => Boolean(current.paused) === value ? current : { ...current, paused: value });
+  const mark = (name: 'paused' | 'turnFailed') => (value: boolean) =>
+    composerUpdate.current(current => Boolean(current[name]) === value ? current : { ...current, [name]: value });
+  const setPaused = mark('paused'), setTurnFailed = mark('turnFailed');
   const adding = useRef(false);
   const [resuming, setResuming] = useState(false);
   const [resumeFailed, setResumeFailed] = useState(false);
@@ -140,7 +142,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [error, setError] = useState('');
   const fileLinks = useFileLinks(session);
   const [streamError, setStreamError] = useState('');
-  const [turnFailed, setTurnFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [queue, setQueue] = useState(emptyQueue);
   const [usage, setUsage] = useState<ContextUsage>();
@@ -555,10 +556,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const started = useStartedWork(id, connection);
   const [handoverNote, setHandoverNote] = useState<string>();
   const asked = messages.findLastIndex(message => message.role === 'user');
-  const written = paused || turnFailed ? undefined : messages.slice(asked + 1).findLast(({ text }) => text.trim())?.text;
-  const handover: Handover | undefined = !onHandover || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
+  const told = !pending && messages[asked]?.text === handoverPrompt ? answerTo(messages[asked], messages.slice(asked + 1), history) : undefined;
+  const written = !told || told.failed || (!told.woken && (paused || turnFailed)) ? undefined : told.text;
+  const handover: Handover | undefined = !onHandover || loading || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
     why: busyWhy('交接', true) ?? (started[0] && childUnfinishedText(started[0].row.title)),
-    step: (pending ?? messages[asked])?.text !== handoverPrompt ? undefined : status.running || sending || pending?.phase === 'sent' ? 'writing' : written ? 'written' : 'failed',
+    step: (pending ?? messages[asked])?.text !== handoverPrompt ? undefined
+      : sending || pending?.phase === 'sent' || (status.running && !told?.woken) ? 'writing' : written ? 'written' : 'failed',
     written, full: nearlyFull(usage), note: handoverNote, choice: harnessChoice,
     timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
     start: () => noModels ? setHandoverNote('') : sendOutsideDraft(randomUuid(), handoverPrompt), edit: setHandoverNote, confirm: onHandover,
