@@ -11,7 +11,7 @@ import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
-import { MessageCounts } from './message-count.ts';
+import { MessageCounts, type Tally } from './message-count.ts';
 import { matchesMime } from '@polyforge/contract/host';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -367,13 +367,8 @@ export class SessionStore {
     catch { return session.createdAt; }
   }
 
-  messageCount(session: Session): number | undefined {
-    return this.messageCounts.of(this.historyFile(session.id))?.messages;
-  }
-
-  age(session: Session): { rounds: number; worked: number } | undefined {
-    const tally = this.messageCounts.of(this.historyFile(session.id));
-    return tally && { rounds: tally.rounds, worked: tally.worked };
+  tally(session: Session): Tally | undefined {
+    return this.messageCounts.of(this.historyFile(session.id));
   }
 
   /** The session that took over last, itself when none did. */

@@ -13,10 +13,7 @@ type TurnRow = { id: string; items: { type: string; content?: { type: string; te
 export type CodexAnchor = { entryId: string; before?: string; steered: boolean; text: string; imageCount: number };
 
 /** Codex keeps a thread only from its first turn on, so a session is given one here no earlier. */
-export const codexThread = async (stateDir: string): Promise<string | undefined> => (await kept(stateDir))?.threadId;
-export const codexTranscript = async (stateDir: string): Promise<string | undefined> => (await kept(stateDir))?.path;
-
-async function kept(stateDir: string): Promise<{ threadId: string; path?: string } | undefined> {
+export async function codexThread(stateDir: string): Promise<{ threadId: string; path?: string } | undefined> {
   try { return JSON.parse(await readFile(join(stateDir, file), 'utf8')) as { threadId: string; path?: string }; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
@@ -51,11 +48,11 @@ export function codexAnchors(binary: string, threadId: string): Promise<CodexAnc
   }, { timeoutMs });
 }
 
-/** `keep` gets the new thread's id; when it fails, the thread goes again. */
-export function forkCodexThread<T>(binary: string, threadId: string, lastTurnId: string, keep: (threadId: string) => T): Promise<T> {
+/** `keep` gets the new thread; when it fails, the thread goes again. */
+export function forkCodexThread<T>(binary: string, threadId: string, lastTurnId: string, keep: (thread: { id: string; path: string }) => T): Promise<T> {
   return codexCall(binary, async rpc => {
-    const { thread } = await rpc.call<{ thread: { id: string } }>('thread/fork', { threadId, lastTurnId, excludeTurns: true });
-    try { return keep(thread.id); }
+    const { thread } = await rpc.call<{ thread: { id: string; path: string } }>('thread/fork', { threadId, lastTurnId, excludeTurns: true });
+    try { return keep(thread); }
     catch (error) {
       await rpc.call('thread/delete', { threadId: thread.id });
       throw error;

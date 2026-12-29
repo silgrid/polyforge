@@ -29,10 +29,12 @@ async function open(t: TestContext) {
   const emit = (event: Record<string, unknown>) => input.onEvent(event as never);
   const pass = (minutes: number) => mock.timers.tick(minutes * minute);
   const speak = (role: string, text: string) => emit({ type: 'message_end', message: { role, content: [{ type: 'text', text }], timestamp: Date.now() } });
-  return { emit, pass, speak,
+  const ask = (id: string, agent?: string) => emit({ type: 'extension_ui_request', id, method: 'confirm', title: '可以吗', message: '改文件', ...(agent && { agent }) });
+  const settled = (id: string) => emit({ type: 'extension_ui_closed', id });
+  return { emit, pass, speak, ask, settled,
     async worked() {
       let age;
-      while (!(age = service.store.age(session))) await new Promise(setImmediate);
+      while (!(age = service.store.tally(session))) await new Promise(setImmediate);
       return age.worked / minute;
     },
     async say(text: string) {
@@ -50,9 +52,9 @@ test('the host records how long a turn worked, without the waits for its user', 
   s.speak('assistant', '要改这个文件');
   assert.equal(await s.worked(), 3);
   s.pass(1);
-  s.emit({ type: 'extension_ui_request', id: 'one', method: 'confirm', title: '可以吗', message: '改文件' });
+  s.ask('one');
   s.pass(50);
-  s.emit({ type: 'extension_ui_closed', id: 'one' });
+  s.settled('one');
   s.pass(2);
   s.speak('assistant', '改好了');
   assert.equal(await s.worked(), 6);
@@ -69,6 +71,55 @@ test('the time before a turn the harness opens by itself is not worked', async t
   s.pass(4);
   s.speak('assistant', '测试过了');
   assert.equal(await s.worked(), 5);
+});
+
+test('of two questions of its own the last one answered lets it go on', async t => {
+  const s = await open(t);
+  await s.say('修一下');
+  s.pass(1);
+  s.ask('one');
+  s.ask('two');
+  s.pass(10);
+  s.settled('one');
+  s.pass(10);
+  s.settled('two');
+  s.pass(2);
+  s.speak('assistant', '改好了');
+  assert.equal(await s.worked(), 3);
+});
+
+test('the question of a sub-agent in the background does not stop the clock, one left from the turn before neither', async t => {
+  const s = await open(t);
+  await s.say('边审边改');
+  s.pass(1);
+  s.ask('agent', '审查');
+  s.pass(40);
+  s.speak('assistant', '改好了');
+  assert.equal(await s.worked(), 41);
+  s.emit({ type: 'agent_settled' });
+  s.pass(300);
+  await s.say('再改一处');
+  s.pass(1);
+  s.ask('own');
+  s.pass(5);
+  s.settled('own');
+  s.pass(30);
+  s.speak('assistant', '好了');
+  assert.equal(await s.worked(), 72);
+});
+
+test('a sub-agent the turn waits for stops the clock with its question', async t => {
+  const s = await open(t);
+  await s.say('派人看一下');
+  s.emit({ type: 'tool_execution_start', toolCallId: 'call', toolName: 'Agent', args: {} });
+  s.emit({ type: 'subagent_update', toolCallId: 'call', toolName: 'Agent', agent: { status: 'running', toolCount: 0, tools: [] } });
+  s.pass(2);
+  s.ask('agent', '审查');
+  s.pass(20);
+  s.settled('agent');
+  s.pass(1);
+  s.speak('assistant', '看完了');
+  assert.equal(await s.worked(), 3);
 });
 
 test('a second question on top of the first stops the clock once', t => {

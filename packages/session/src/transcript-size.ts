@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { claudeConfigDir } from '@polyforge/settings/host';
 import { claudeTranscript } from './adapters/claude-fork.ts';
-import { codexTranscript } from './adapters/codex-threads.ts';
+import { codexThread } from './adapters/codex-threads.ts';
 import type { Session, SessionStore } from './store.ts';
 
 type Seen = { at: number; path?: string; bytes?: number };
@@ -33,7 +33,7 @@ export class TranscriptSizes {
   private async find({ id, harness }: Session): Promise<string | undefined> {
     if (harness === 'claude') return (await claudeTranscript(id, claudeConfigDir()))?.path;
     const dir = this.store.runtimeDir(id);
-    if (harness === 'codex') return codexTranscript(dir);
+    if (harness === 'codex') return (await codexThread(dir))?.path;
     const name = harness === 'pi' && (await readdir(dir)).find(name => name.endsWith('.jsonl'));
     return name ? join(dir, name) : undefined;
   }

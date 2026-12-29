@@ -127,10 +127,9 @@ test('Codex: tells where it keeps the record of a thread when it starts, goes on
   assert.equal(later.path, first.path);
   assert.ok(later.size > first.size);
   const branch = await forkSession(h.store, h.session, 'row-2', () => {}, h.binary);
-  const forked = await h.open(allowAll, { id: branch.id });
-  await forked.say('分叉');
-  await forked.runtime.close();
-  assert.notEqual((await seen(branch.id)).path, first.path);
+  const forked = await seen(branch.id);
+  assert.notEqual(forked.path, first.path);
+  assert.ok(forked.size > 0, 'before its first message');
   const { resumeAt } = await rewindSession(h.store, h.session, 'row-2', '重来', h.binary);
   s = await h.open(allowAll, { resumeAt });
   await s.say('重来');

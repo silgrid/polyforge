@@ -28,7 +28,7 @@ const talk = (count: number, bytes = 10) => Array.from({ length: count }, (_, n)
 async function counted(store: SessionStore, id: string) {
   const until = Date.now() + 20_000;
   while (Date.now() < until) {
-    const count = store.messageCount(store.sessions.get(id)!);
+    const count = store.tally(store.sessions.get(id)!)?.messages;
     if (count !== undefined) return count;
     await sleep(5);
   }
@@ -54,16 +54,16 @@ function bytesRead(t: TestContext, read: () => void): number {
 
 test('a session counts what the user and the AI said: no tool call, no notice, no reply of thinking alone', async t => {
   const { state, store, session } = await fixture(t);
-  assert.equal(store.messageCount(session), 0);
+  assert.equal(store.tally(session)?.messages, 0);
   store.append(session.id, { role: 'user', content: '读一下清单' });
   store.append(session.id, { role: 'assistant', content: [{ type: 'thinking', thinking: '先找文件。' }] });
   store.appendTool(session.id, { type: 'tool', toolKey: 'k1', toolName: 'Read', args: { path: '{"message":{"role":"user"' } });
   store.appendTool(session.id, { type: 'tool', toolKey: 'k1', toolName: 'Read', ended: true, output: '"message":{"role":"assistant"' });
   store.append(session.id, { role: 'custom', customType: 'polyforge.wake-notification', content: '自行开始的一轮' });
   store.append(session.id, { role: 'assistant', content: [{ type: 'thinking', thinking: '够了。' }, { type: 'text', text: '清单有三项。' }] });
-  assert.equal(store.messageCount(session), 2);
+  assert.equal(store.tally(session)?.messages, 2);
   store.append(session.id, { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: '' }] });
-  assert.equal(store.messageCount(session), 3);
+  assert.equal(store.tally(session)?.messages, 3);
   assert.equal(await counted(new SessionStore(state), session.id), 3);
 });
 
@@ -71,15 +71,15 @@ test('a counted history is not read again while its file stays the same, and the
   const { store, session, file } = await fixture(t);
   await writeFile(file, talk(4_000, 500));
   assert.equal(await counted(store, session.id), 4_000);
-  assert.equal(bytesRead(t, () => assert.equal(store.messageCount(session), 4_000)), 0);
+  assert.equal(bytesRead(t, () => assert.equal(store.tally(session)?.messages, 4_000)), 0);
   const added = say('new-1', 'user', '再来') + say('new-2', 'assistant', '好');
   await appendFile(file, added);
   const [half, rest] = [say('new-3', 'user', '半行').slice(0, 30), say('new-3', 'user', '半行').slice(30)];
   await appendFile(file, half);
-  const read = bytesRead(t, () => assert.equal(store.messageCount(session), 4_002));
+  const read = bytesRead(t, () => assert.equal(store.tally(session)?.messages, 4_002));
   assert.ok(read <= Buffer.byteLength(added + half), `read ${read} bytes`);
   await appendFile(file, rest);
-  assert.equal(store.messageCount(session), 4_003);
+  assert.equal(store.tally(session)?.messages, 4_003);
 });
 
 test('the first count of a long history runs behind the answers, which leave the count out until it is there', { timeout: 60_000 }, async t => {
@@ -89,8 +89,8 @@ test('the first count of a long history runs behind the answers, which leave the
   const short = store.create('pi', '/work');
   await writeFile(join(file, '..', '..', short.id, 'history.jsonl'), talk(3));
   assert.equal(bytesRead(t, () => {
-    assert.equal(store.messageCount(session), undefined);
-    assert.equal(store.messageCount(short), undefined);
+    assert.equal(store.tally(session)?.messages, undefined);
+    assert.equal(store.tally(short)?.messages, undefined);
   }), 0);
   let turns = 0;
   const ticking = setInterval(() => { turns++; }, 1);
@@ -111,9 +111,9 @@ test('a history cut by 从此处编辑 is counted again, and one with a broken r
 
   const broken = store.create('claude', '/work');
   await writeFile(join(file, '..', '..', broken.id, 'history.jsonl'), `${say('a', 'user', '好')}{"id":"b","message":{"role":"user",\n`);
-  assert.equal(store.messageCount(broken), undefined);
+  assert.equal(store.tally(broken)?.messages, undefined);
   await sleep(100);
-  assert.equal(store.messageCount(broken), undefined);
+  assert.equal(store.tally(broken)?.messages, undefined);
 });
 
 test('a history that could not be read is read again with the next list, one with a broken row is not', async t => {
@@ -133,21 +133,21 @@ test('a history that could not be read is read again with the next list, one wit
   syncBuiltinESMExports();
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
   refusals = 1;
-  assert.equal(store.messageCount(session), undefined);
+  assert.equal(store.tally(session)?.messages, undefined);
   while (!opens) await sleep(5);
   assert.equal(await counted(store, session.id), 10);
   await appendFile(file, say('new', 'user', '再来'));
   refusals = 1;
-  assert.equal(store.messageCount(session), 10);
-  assert.equal(store.messageCount(session), 11);
+  assert.equal(store.tally(session)?.messages, 10);
+  assert.equal(store.tally(session)?.messages, 11);
 
   const broken = store.create('claude', '/work');
   await writeFile(join(file, '..', '..', broken.id, 'history.jsonl'), '{"id":"b","message":{"role":"user",\n');
   opens = 0;
-  assert.equal(store.messageCount(broken), undefined);
+  assert.equal(store.tally(broken)?.messages, undefined);
   while (!opens) await sleep(5);
   for (let list = 0; list < 5; list++) {
-    assert.equal(store.messageCount(broken), undefined);
+    assert.equal(store.tally(broken)?.messages, undefined);
     await sleep(5);
   }
   assert.equal(opens, 1);
@@ -161,7 +161,7 @@ const row = (role: 'user' | 'assistant' | 'notice', minutes: number, more: objec
 
 async function aged(store: SessionStore, id: string) {
   await counted(store, id);
-  const { rounds, worked } = store.age(store.sessions.get(id)!)!;
+  const { rounds, worked } = store.tally(store.sessions.get(id)!)!;
   return [rounds, worked / minute];
 }
 
@@ -171,7 +171,7 @@ test('a round is a row of the user, a letter too', async t => {
   store.append(session.id, { role: 'user', content: '读一下清单' });
   store.append(session.id, { role: 'assistant', content: '好' });
   store.append(session.id, { role: 'user', content: letterText({ id: 'm-1', from: 'session:x', source: 'agent' }, '看改动') }, undefined, 'm-1');
-  assert.equal(store.age(session)!.rounds, 2);
+  assert.equal(store.tally(session)!.rounds, 2);
   assert.equal(store.turns(session.id).length, 2);
 });
 
@@ -184,8 +184,8 @@ test('time between rounds is not worked', async t => {
 test('a notice adds time and no round', async t => {
   const { store, session, file } = await fixture(t);
   const cut = row('notice', 700).replace('background_task', 'compaction');
-  await writeFile(file, row('user', 0) + row('assistant', 2) + row('notice', 600) + row('assistant', 604) + cut + row('user', 800) + row('assistant', 801));
-  assert.deepEqual(await aged(store, session.id), [2, 7]);
+  await writeFile(file, row('user', 0) + row('assistant', 2) + row('notice', 600) + row('assistant', 604) + row('user', 698) + cut + row('assistant', 701));
+  assert.deepEqual(await aged(store, session.id), [2, 9]);
 });
 
 test('time spent waiting for the user is not worked', async t => {
@@ -197,7 +197,7 @@ test('time spent waiting for the user is not worked', async t => {
 test('a history without recorded time still counts', async t => {
   const { store, session, file } = await fixture(t);
   await writeFile(file, row('user', 0) + row('assistant', 3) + row('user', 10) + row('assistant', 12, { worked: 5 * minute })
-    + say('no-time', 'user', '没有时间') + say('no-time-either', 'assistant', '也没有'));
+    + say('no-time', 'user', '没有时间') + row('assistant', 100) + say('no-time-either', 'assistant', '也没有'));
   assert.deepEqual(await aged(store, session.id), [3, 8]);
 });
 
@@ -209,9 +209,9 @@ test('hundreds of megabytes hold nobody up', { timeout: 60_000 }, async t => {
   }
   const { size } = await stat(file);
   assert.ok(size > 200_000_000);
-  assert.equal(store.age(session), undefined);
+  assert.equal(store.tally(session), undefined);
   let others = 0;
-  while (!store.age(session)) {
+  while (!store.tally(session)) {
     await new Promise(setImmediate);
     others++;
   }
@@ -225,6 +225,6 @@ test('one more row is read alone', async t => {
   assert.deepEqual(await aged(store, session.id), [2_000, 2_000]);
   const added = row('assistant', 19_995);
   await appendFile(file, added);
-  const read = bytesRead(t, () => assert.deepEqual(store.age(session), { rounds: 2_000, worked: 2_004 * minute }));
+  const read = bytesRead(t, () => assert.deepEqual(store.tally(session), { messages: 4_001, rounds: 2_000, worked: 2_004 * minute, at: at(19_995) }));
   assert.ok(read <= Buffer.byteLength(added), `read ${read} bytes`);
 });

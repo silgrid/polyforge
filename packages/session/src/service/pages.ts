@@ -70,12 +70,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
-      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt);
+      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = store.tally(session);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: calledOf(session), archived: session.archived === true,
-        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), age: { ...store.age(session), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
+        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...named(session), ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
@@ -252,7 +252,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
     }
     const transcript = item.harness === 'claude' ? (await claudeTranscript(id, claudeConfigDir()).catch(() => undefined))?.path : undefined;
-    const thread = item.harness === 'codex' ? await codexThread(store.runtimeDir(id)) : undefined;
+    const thread = item.harness === 'codex' ? (await codexThread(store.runtimeDir(id)))?.threadId : undefined;
     if (store.sessions.get(id) !== item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     if (sessionBusy(id)) throw refused(409, '会话又开始运行，未删除，请重试。', { ok: false, outcome: 'refused' });
     if (transcript) {

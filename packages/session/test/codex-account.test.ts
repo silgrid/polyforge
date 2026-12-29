@@ -85,8 +85,8 @@ const answers = {
     : { result: { account: existsSync(auth) ? JSON.parse(readFileSync(auth, 'utf8')) : null, requiresOpenaiAuth: true } },
   'account/login/start': login,
   'account/logout': () => { rmSync(auth, { force: true }); return { result: {} }; },
-  'thread/start': () => ({ result: { thread: { id: 'main', path: '/main.jsonl' }, model: 'gpt-a' } }),
-  'thread/resume': () => ({ result: { thread: { id: 'main', path: '/main.jsonl' }, model: 'gpt-a' } }),
+  'thread/start': () => ({ result: { thread: { id: 'main' }, model: 'gpt-a' } }),
+  'thread/resume': () => ({ result: { thread: { id: 'main' }, model: 'gpt-a' } }),
   'turn/start': () => {
     for (const [method, status] of [['turn/started', 'inProgress'], ['turn/completed', 'completed']]) {
       setImmediate(() => send({ method, params: { threadId: 'main', turn: { id: 'turn', status, error: null } } }));
@@ -311,6 +311,7 @@ test('after a sign-in or a sign-out, an open session\'s next message starts a ne
   later(t, () => host.close());
   const say = async (text: string) => {
     await host.prompt(text);
+    while (host.status().running) await delay(5);
     return (await h.log()).flatMap(({ method }) => method?.startsWith('thread/') ? method : []);
   };
   const notes = () => store.history(id, 100).messages.flatMap(row => {

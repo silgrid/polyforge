@@ -15,7 +15,7 @@ import { projectImageBlocks, toolImages } from '../history-images.ts';
 import { CodexFailures, type CodexTurnError } from '../parse/index.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { boundToolResult, toolTexts } from '../tool-projection.ts';
-import { codexThread, codexTranscript, saveCodexThread } from './codex-threads.ts';
+import { codexThread, saveCodexThread } from './codex-threads.ts';
 import { CODEX_SESSION_RULES, sessionRules } from './session-rules.ts';
 import { compactionNotice, DeliveryRefused, markTurn, roundMark, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
@@ -96,7 +96,8 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   if (!sameAccess(access, allowAll)) input.authorizePermissionApplication?.();
   const guard: CodexGuard = { access, ...(dispatch && { step: dispatch.access ?? {} }), unattended: !!dispatch || input.kind === 'butler', cwd: input.cwd };
   const approval = codexApproval(guard);
-  let threadId = await codexThread(input.stateDir), kept = await codexTranscript(input.stateDir) !== undefined;
+  const saved = await codexThread(input.stateDir);
+  let threadId = saved?.threadId, kept = saved?.path !== undefined;
   if (input.resumeAt !== undefined && !threadId) throw new Error('A truncating resume needs a Codex thread');
 
   const env = dispatch ? launchEnvironment('codex', dispatch, process.env)

@@ -143,10 +143,12 @@ test('Codex goes on from any message that opened a turn, the first too; a messag
     await assert.rejects(forkSession(store, session, row, () => {}, binary), /这条消息不能续写/);
   }
   const history = (id: string) => store.history(id, 100).messages;
-  const mapped = async (id: string) => (JSON.parse(await readFile(join(store.runtimeDir(id), 'codex-session.json'), 'utf8')) as { threadId: string }).threadId;
+  const threadFile = async (id: string) => JSON.parse(await readFile(join(store.runtimeDir(id), 'codex-session.json'), 'utf8')) as { threadId: string; path?: string };
+  const mapped = async (id: string) => (await threadFile(id)).threadId;
   const branch = await forkSession(store, session, 'image', () => {}, binary);
   const { from, turns: copied } = (await threads())[await mapped(branch.id)]!;
   assert.deepEqual([from, copied.map(({ id }) => id)], ['source', ['t1', 't2']]);
+  assert.equal((await threadFile(branch.id)).path, `/rollouts/${await mapped(branch.id)}.jsonl`);
   assert.deepEqual(history(branch.id), history(session.id).slice(0, 4));
   const fresh = await forkSession(store, session, 'first', () => {}, binary);
   assert.deepEqual(history(fresh.id), []);

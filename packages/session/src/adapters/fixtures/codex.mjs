@@ -117,7 +117,7 @@ const methods = {
     known(threadId);
     const { turns } = load()[threadId], id = randomUUID();
     keep(id, thread => Object.assign(thread, { from: threadId, turns: turns.slice(0, turns.findIndex(row => row.id === lastTurnId) + 1) }));
-    return { thread: { id, forkedFromId: threadId } };
+    return { thread: { id, forkedFromId: threadId, path: `/rollouts/${id}.jsonl` } };
   },
   'thread/delete': ({ threadId }) => {
     known(threadId);

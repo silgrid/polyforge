@@ -43,7 +43,7 @@ async function nativePrompt(store: SessionStore, session: Session, rowId: string
   try {
     if (session.harness === 'pi') anchors = listPiForkAnchors(source);
     else if (session.harness === 'codex') {
-      threadId = await codexThread(source.stateDir);
+      threadId = (await codexThread(source.stateDir))?.threadId;
       if (!threadId) throw anchorMissing();
       anchors = await codexAnchors(codexBinary!, threadId);
     } else {
@@ -96,8 +96,8 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
         verify();
         return child.publish(store.historyBefore(session.id, rowId), session.id);
       };
-      return codex.before ? await forkCodexThread(codexBinary!, codex.threadId, codex.before, threadId => {
-        saveCodexThread(child.stateDir, threadId);
+      return codex.before ? await forkCodexThread(codexBinary!, codex.threadId, codex.before, ({ id, path }) => {
+        saveCodexThread(child.stateDir, id, path);
         return publish();
       }) : publish();
     }

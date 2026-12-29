@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
 import { linesWith, withFile } from './history-tail.ts';
 
-/** `at`: when the last row that has a time came. */
+/** `at`: when the row before came, if it has a time; the next answer without `worked` counts from it. */
 export type Tally = { messages: number; rounds: number; worked: number; at?: number };
 type Count = { path: string; size: number; mtime: number; offset: number; tally: Tally; total?: Tally };
 

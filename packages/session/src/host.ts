@@ -53,7 +53,8 @@ export type HostReservation =
   | { outcome: 'deferred'; reason: string; detail: string }
   | { outcome: 'refused'; reason: string; detail: string };
 type KeptRead<T> = { result: Promise<T | null>; account: string | undefined; expiresAt: number };
-type Dialog = { nativeId: string; event: Data };
+/** `holds`: the turn waits for the answer; a sub-agent in the background asks beside it. */
+type Dialog = { nativeId: string; event: Data; holds: boolean };
 type Listener = (event: Data, seq?: number) => void;
 export const journalEvents = 2000;
 export const journalBytes = 2 * 1024 * 1024;
@@ -1270,14 +1271,15 @@ export class SessionHost {
     // Public IDs belong to this request and must not address a later runtime generation.
     const publicId = randomUUID();
     const publicEvent = { ...event, id: publicId };
-    this.dialogs.set(publicId, { nativeId: id, event: publicEvent });
-    this.turn?.clock.pause();
+    const holds = !event.agent || [...this.turn?.tools.values() ?? []].some(call => !call.ended && call.saved.agent);
+    this.dialogs.set(publicId, { nativeId: id, event: publicEvent, holds });
+    if (holds) this.turn?.clock.pause();
     this.publish(publicEvent);
   }
 
   private closeDialog(id: string): void {
     this.dialogs.delete(id);
-    if (!this.dialogs.size) this.turn?.clock.resume();
+    if (![...this.dialogs.values()].some(({ holds }) => holds)) this.turn?.clock.resume();
     this.publish({ type: 'extension_ui_closed', id });
   }
 
