@@ -5,7 +5,9 @@ import { writeAsync } from '@polyforge/kernel';
 
 export type PrivateFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'lstat'>;
 
-const uid = () => process.getuid?.();
+// Windows reports mode 0666 and uid 0 for every file; the user profile's access list keeps others out.
+const own = (st: { mode: number; uid: number }, mode: number) =>
+  process.platform === 'win32' || ((st.mode & 0o777) === mode && st.uid === process.getuid!());
 
 export class PrivateFileError extends Error {}
 
@@ -19,6 +21,7 @@ export function serialQueue(): <T>(task: () => Promise<T>) => Promise<T> {
 }
 
 async function syncDirectory(fs: PrivateFs, path: string): Promise<void> {
+  if (process.platform === 'win32') return;
   const dir = await fs.open(path, constants.O_RDONLY);
   try { await dir.sync(); } finally { await dir.close(); }
 }
@@ -31,7 +34,7 @@ export async function privateDirectory(fs: PrivateFs, path: string, create: bool
     await syncDirectory(fs, dirname(path));
     return true;
   }
-  if (!st.isDirectory() || (st.mode & 0o777) !== 0o700 || st.uid !== uid()) throw new PrivateFileError(message);
+  if (!st.isDirectory() || !own(st, 0o700)) throw new PrivateFileError(message);
   return true;
 }
 
@@ -46,7 +49,7 @@ export async function readPrivateFile(fs: PrivateFs, path: string, maxBytes: num
   });
   try {
     const st = await file.stat();
-    if (!st.isFile() || (st.mode & 0o777) !== 0o600 || st.uid !== uid() || st.nlink !== 1 || st.size > maxBytes) {
+    if (!st.isFile() || !own(st, 0o600) || st.nlink !== 1 || st.size > maxBytes) {
       throw new PrivateFileError(message);
     }
     return await file.readFile();
