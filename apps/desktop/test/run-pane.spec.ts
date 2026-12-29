@@ -335,6 +335,22 @@ test('按 AIHub 筛选时的各句提示：没有在跑的票写 AIHub 名，设
   await expect(hubTab(runCards(page), 'lab')).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('筛着的项目不在了，回到「全部」', async ({ page }) => {
+  let rows = hubRows();
+  await page.route('**/api/butler', route => route.fulfill({ json: { rows } }));
+  await openWorld(page, hubWorld(), [], hubs);
+  await toQueue(page);
+  const cards = region(page);
+  await pickProject(cards, 'acme', 'infra');
+  await expect(refs(cards)).toHaveCount(0);
+  rows = rows.filter(row => row.cell !== 'acme-engineering' || row.project === 'mobile-gateway');
+  await pane(page).getByRole('button', { name: '刷新运行态' }).click();
+  await expect(hubTab(cards, 'acme')).toHaveText('acme-engineering 5');
+  await expect(hubTab(cards, 'acme')).toHaveAttribute('aria-pressed', 'false');
+  await expect(hubTab(cards, '全部')).toHaveAttribute('aria-pressed', 'true');
+  await expect(refs(cards)).toHaveCount(6);
+});
+
 test('同名项目的提示里，内置的写「内置 AIHub」', async ({ page }) => {
   const twins = [hubs[0]!, { name: 'default', projects: ['billing', 'notes'], builtin: 'unknown' }];
   const rows = hubRows(twins).map(row => row.cell === 'default' && row.project === 'billing' ? { ...row, unread: { reason: '设置读不出来' } } : row);

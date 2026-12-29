@@ -67,7 +67,8 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
   const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
-  const [scope, setScope] = useState<RunScope>({});
+  const [picked, setScope] = useState<RunScope>({});
+  const scope = butlers.view?.rows.some(item => inScope(picked, { profile: item.cell, project: item.project })) ? picked : {};
   const [tab, setTab] = useState<'run' | 'queue'>('run');
   const placed = useRef(false);
   const [chosen, setChosen] = useState<{ key: string; own: boolean }>();

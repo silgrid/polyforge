@@ -117,7 +117,7 @@ test('手机上每个 AIHub 一个下拉：标签和每一行都点得准，不�
 
 test('长名字：先缩短 AIHub 名、再缩短项目名，数字和箭头总在；短的 AIHub 名后面不留空', async ({ page }) => {
   const long = 'a-very-long-aihub-name-of-32-cha', wide = 'internal-developer-platform-documentation-and-much-more';
-  const names = [{ name: long, projects: ['web', wide] }, { name: 'gmi', projects: ['a', 'b'] }, { name: `${long.slice(0, 31)}b`, projects: ['only'] }];
+  const names = [{ name: long, projects: ['mobile-gateway-service', wide] }, { name: 'gmi', projects: ['a', 'b'] }, { name: `${long.slice(0, 31)}b`, projects: ['only'] }];
   await openPane(page, { ...world(), rows: hubRows(names).map((row, index) => index ? row : { ...row, unread: { reason: '读不出来' } }) }, [], names);
   const cards = pane(page).getByRole('region', { name: '运行卡片' }), [tab, short, one] = [`${long}`, 'gmi', names[2]!.name].map(hub => hubTab(cards, hub));
   const { width } = page.viewportSize()!;
@@ -136,9 +136,9 @@ test('长名字：先缩短 AIHub 名、再缩短项目名，数字和箭头总�
   await expect(one!).toHaveAttribute('title', names[2]!.name);
   await expect(short!).toHaveAttribute('title', 'gmi');
   await whole();
-  await pickProject(cards, long, 'web');
-  await expect(tab!).toHaveAttribute('title', `${long} · web`);
-  expect(await cut('b')).toBe(false);
+  await pickProject(cards, long, 'mobile');
+  await expect(tab!).toHaveAttribute('title', `${long} · mobile-gateway-service`);
+  expect([await cut('span'), await cut('b')]).toEqual([true, false]);
   await whole();
   await pickProject(cards, long, 'internal');
   await expect(tab!).toHaveAttribute('title', `${long} · ${wide}`);
