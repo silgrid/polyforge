@@ -100,6 +100,7 @@ Save in the editor or run:
 
 ```sh
 pf workflows validate <custom_dir>/notes
+pf workflows trial <custom_dir>/notes
 pf --json workflows show notes
 ```
 
@@ -112,8 +113,30 @@ Validation reads the header and checks the brief references. Try spelling
 It will **not** object to an impractical order, a vague brief or a missing
 human checkpoint. Read the [six body sections](reference/workflow-contract.md#body)
 as a reviewer would: if the command fails, is there enough information to
-choose a next step without guessing? Try the lane with a disposable item
-and inspect its handoffs, evidence, decisions and final artifact.
+choose a next step without guessing?
+
+### Trial run
+
+A trial run walks the lane on paper in a few seconds: no session, no model,
+no real repository or ticket. It uses the merge, completion and rework checks
+a real ticket meets, so it finds what a format check cannot: a file no step
+delivers, or a verification that ran before the last sync. Press **试跑** on
+the Workflows page or run `pf workflows trial`; the page draws each path on the
+flow chart and says where it stopped and why.
+
+It reads `trial.yaml` beside `LANE.md`. The agent that writes the lane writes
+this file too, so you do not have to. When a lane has none, the page offers
+to ask the agent for it. The file has four paths, `normal`, `rework`, `failed`
+(a step fails) and `empty` (nothing to do), or one sentence saying why a path
+does not apply; the format is in the
+[workflow contract](reference/workflow-contract.md#trial-data). It is saved with
+the lane but changes neither its version nor a running ticket.
+
+A trial run does not check the prose, sync conflicts, queueing, whether publish
+and PR checks pass, the wrap registration, steps a project skips, human merges,
+permissions or time limits. Passing does not promise a smooth ticket, and
+failing does not stop you from saving. For the rest, run the lane on a
+disposable item and inspect its handoffs, evidence, decisions and final artifact.
 
 ## Workspace rules and Step access
 
