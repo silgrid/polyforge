@@ -15,13 +15,14 @@
 1. 贴检查结果：`tools/gate/post.sh <提交>`。输出里写 `<提交> success`。写 `failure` 或报没有结果，就是没全绿，停。
 2. 打包，约 6 分钟：`tools/release/dev-packages.sh <提交>`。退出 0，末行 `OUT-READY <版本> <OUT>`。下面的 <版本>、<OUT> 都照抄这一行。
 3. 试发：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交> --dry-run`。
-   - 退出 0：输出里「内容有变化的系列」就是这次要发的。
-   - 退出 1，写着「内容没有变化」：没有东西可发，记「没发：没有变化」，算做完，不用问。
+   应用默认不发。这一批的票里写明「要发应用」的，加上 `--apps <名字,…>`，名字是 `mac`、`linux-client`、`android`。
+   - 退出 0：看开头两行。「这次发」是这次要发的；「有变化、这次不发」是攒着的应用，后面写着要带上时加什么参数。
+   - 退出 1，写着「内容没有变化」：没有东西可发，记「没发：没有变化」，算做完，不用问。后面列出的应用接着攒。
    - 其他：失败。
 4. 演练，约 5 分钟：`tools/host-drills/run.sh <OUT>`。退出 0。
-5. 问人，见下节。
-6. 线上，发布，约 5 分钟：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交>`。退出 0，末行写着「已发布到频道 dev」。
-7. 线上，推版本标签：第 3 步的系列里有 `aihub` 才做，`git push origin v<版本>`。
+5. 定要不要带应用，再问人，见下面两节。定下来的应用和第 3 步写的不一样，先照新的再试发一次。
+6. 线上，发布，约 5 分钟：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交>`，要带应用就加上和试发一样的 `--apps`。退出 0，末行写着「已发布到频道 dev」。
+7. 线上，推版本标签：试发的「这次发」里有 `aihub` 才做，`git push origin v<版本>`。
 8. 核对线上：
 
        curl -fsS https://dl.polyforge.silgrid.ai/channels/dev/index.json | jq -e '.payload | @base64d | fromjson | .version == "<版本>"'
@@ -29,12 +30,32 @@
    退出 0。
 9. 交代要关的票，见「关票」。
 
+## 要不要带应用
+
+满足一条就带，点名哪个发哪个，不把攒着的一起带上。Mac 和 Linux 应用是同一份代码，理由是桌面公共代码时两个一起点。
+
+1. 票里写明了这次要发哪个应用：修的是应用自己的问题，或新功能要用到。下载文件、开新窗口、系统权限、安卓的浏览器内核这类，页面不经过接口就在用应用的本事，只能靠票里写明。
+2. 主机页面开始用应用的新接口。看这条命令，<线上那版的提交> 在第 4 步输出的第一行（旧主机的版本和提交）：
+
+       git diff <线上那版的提交>..<提交> -- packages/ui/src/kit/page-bridge.ts apps/desktop/src/shared/client-app-bridge.ts apps/desktop/src/shared/native-remote-bridge.ts apps/desktop/src/shared/native-remote.ts apps/desktop/src/shared/aihub-upgrade.ts apps/desktop/src/shared/linux-sandbox.ts apps/desktop/test/host-page-calls.ts
+
+   有输出就读一遍：页面多用了一个函数、多传了一个参数，就必须带；只是改注释、搬家、删东西，不用带。
+   它只看接口的写法，看不到第 1 条说的那些，也看不到从别的包借来的类型（例如主机状态）。
+   安卓应用反过来也认主机的页面，靠 `data-pf-boot`、`__pfFatal` 和 `#root` 判断打开了没有：改了这几样，也要带安卓。
+
+两条都没有就不带。只看主机这一段提交就够：每次用到新接口都当场带上应用，线上的应用就不会落后。
+页面不检查应用有没有某个函数，旧应用没有时轻则按钮报错，重则整页空白，版本号也拦不住太旧的应用。所以用到新接口的那一版必须带应用，升级说明里写「先更新应用，再升级主机」。
+
 ## 先问人
 
 只问一次，在第 5 步。一条里写全：
 
-- 要发的版本号，和有变化的是哪几样（主机、Mac 应用、Linux 应用、安卓应用、共享 AIHub）；
+- 要发的版本号；这次发哪几样（主机、Mac 应用、Linux 应用、安卓应用、共享 AIHub）；带哪个应用、为什么；攒着的是哪几个。带 Linux 或安卓时写明要自己下载重装；
 - 带哪些改动：`git log --first-parent --oneline <线上那版的提交>..<提交>`，提交号在第 4 步输出的第一行（旧主机的版本和提交）。按票写成人看得懂的几句，不贴提交列表；
+- 带应用时，写上它攒了什么。改了应用的票在升级说明里写「随下一个应用版本生效」，用线上那个应用版本号里的日期去搜（同一天发过几版会多列几条，按票核对）：
+
+      git log --since=<日期> -G'随下一个应用版本生效' --format= --name-only -- docs/upgrade.d | sort -u
+
 - 有 `aihub` 时，写明会推 `v<版本>` 标签；
 - 还开着、发完要关的票，怎么查见「关票」。
 
@@ -55,7 +76,7 @@
 
 ## 关票
 
-走工作流的票合入时已经自己关了。只看这一批里还开着的，多半是会话里做的。改动只上了一部分的不关。
+走工作流的票合入时已经自己关了。只看这一批里还开着的，多半是会话里做的。只差应用那一部分的照常关，其他只上了一部分的不关。
 票号取自第 5 步那条 `git log` 的标题，一张张看状态：步骤里用 `pf step hub get <票>`，手工用 `pf file show <票>`。
 步骤里关不了：票号和命令写进提问、交接和 `artifacts/integrate/dev-release.md`，由会话一张接一张跑：
 

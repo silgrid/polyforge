@@ -37,9 +37,9 @@ step pf-pty env GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trim
 # Without the Android tools: their Go is another one than the publish recomputes the AIHub's digest with.
 step aihub tools/dev-build.sh aihub --version "$version"
 for arch in amd64 arm64; do
-  step "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$version"
+  step "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$LINE"
 done
-step host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$version" \
+step host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$LINE" \
   --runtime-tarball "$ARTIFACTS/node/$node/node-v$node-darwin-arm64.tar.gz" --pf-pty "$run/pf-pty"
 step client-linux android_env tools/dev-build.sh client --os linux --app-release "$version"
 step client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"
