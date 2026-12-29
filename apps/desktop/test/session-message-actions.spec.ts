@@ -1,6 +1,8 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { body } from './actions-chips.ts';
+import { lockedActionsSayWhy } from './edit-refusal.ts';
 import { signIn } from './page-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 
@@ -124,6 +126,7 @@ test('a refused 新会话 shows the workstation\'s reason, and a lost reply an u
   await fork.click();
   await expect(page.getByRole('alert').filter({ hasText: '新会话结果未知' })).toBeVisible();
   await expect(fork).toBeDisabled();
+  await expect(fork).toHaveAttribute('title', '新会话结果未知，请刷新会话列表核对。');
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
   await expect(page.getByText(/新会话结果未知/)).toHaveCount(0);
   await tab(page, 'Pi 历史').click();
@@ -205,4 +208,10 @@ test('only an idle writable session offers 从此处编辑 and 新会话', async
   const meta = page.locator('.session-meta');
   await expect(meta.getByRole('button')).toHaveText(['总结', '反馈']);
   await expect(meta.locator('.session-state')).toHaveText('等待权限或输入');
+});
+
+test('锁住的「从此处编辑」和「新会话」变灰，点了说原因，回车也一样，情况过去就恢复', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await lockedActionsSayWhy(page, request, { reveal: () => body(page, '第二问').hover(),
+    presses: [button => button.click({ force: true }), button => button.press('Enter')] });
 });

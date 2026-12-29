@@ -186,6 +186,7 @@ test('会话还在打开时写明在打开、输入框不能用；票等答复�
   await expect(composer(page)).toBeEnabled();
   const edit = page.getByRole('region', { name: '票管家会话', exact: true }).getByRole('button', { name: /从此处编辑/ });
   await expect(edit).toBeDisabled();
+  await expect(edit).toHaveAttribute('title', '在等你答复，先答复再试。');
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
   await broadcast(page);
   await expect(edit).toBeEnabled();

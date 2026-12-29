@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { actions, body, buttons, checkPicker, expectKeyboardReach, expectShown, expectTimes, layout, message, openButler, openNewSession, openThread,
   shot } from './actions-chips.ts';
+import { lockedActionsSayWhy } from './edit-refusal.ts';
 import { conversation, steps } from './run-world.ts';
 
 const elsewhere = (page: Page) => ({ tap: () => page.locator('.session-meta').tap({ position: { x: 4, y: 4 } }) });
@@ -56,6 +57,20 @@ test('browser: a tap on a message shows its actions, a second tap or a tap elsew
   await elsewhere(page).tap();
   await expect.poll(() => buttons(page, '第二问').first().evaluate(el => el === document.activeElement)).toBe(false);
   await expectShown(page, '第二问', false, true);
+});
+
+test('browser: 手机上锁住的「从此处编辑」和「新会话」变灰，点了说原因，按钮还露着 @phone-390-only', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await lockedActionsSayWhy(page, request, {
+    reveal: async row => {
+      if (await row.getAttribute('data-actions-shown') === null) await body(page, '第二问').tap();
+      await expectShown(page, '第二问', true);
+    },
+    presses: [async button => {
+      await button.tap({ force: true });
+      await expectShown(page, '第二问', true);
+    }],
+  });
 });
 
 test('browser: the hidden action\'s position takes a finger, not a tap on its button', async ({ page, request }) => {
