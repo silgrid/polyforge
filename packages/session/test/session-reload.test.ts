@@ -39,7 +39,7 @@ function host(t: TestContext) {
   };
 }
 
-test('reload restarts the session\'s process: the old one is gone first, the conversation goes on, and one line names the MCP servers', T, async t => {
+test("reload restarts the session's process: the old one is gone first, the conversation goes on, and one line names the MCP servers", T, async t => {
   const h = host(t);
   h.mcp([server('docs', 'connected', 3), server('jira', 'needs-auth'), server('old', 'disabled'), server('files', 'connected', 5), server('db', 'failed')]);
   const id = await h.open();
