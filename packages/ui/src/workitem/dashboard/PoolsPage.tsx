@@ -6,7 +6,7 @@ import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads
 
 const roles: Readonly<Record<string, string>> = { interactive: '收消息', runner: 'runner' };
 
-const drains: Readonly<Record<string, string>> = { upgrade: '升级前已摘下', connection: '切换密钥中，暂不领新工单', remote: '已摘下' };
+const drains: Readonly<Record<string, string>> = { upgrade: '已暂停接活', connection: '正在换 AIHub 地址，暂不领新工单' };
 
 function slotsText({ live }: DashboardMachine) {
   if (!live) return '—';
@@ -35,7 +35,7 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
         {` ${formatDuration(answer.staleAfter * 1000, true)} `}算失联{(() => {
           const reporting = answer.machines.filter(machine => machine.live && !machine.stale);
           return reporting.length ? ` · 槽位 ${reporting.reduce((sum, machine) => sum + machine.live!.slots.busy, 0)}/${
-            reporting.reduce((sum, machine) => sum + machine.live!.slots.max, 0)} · 已摘下 ${reporting.filter(machine => machine.live!.drain).length}` : '';
+            reporting.reduce((sum, machine) => sum + machine.live!.slots.max, 0)} · 已暂停接活 ${reporting.filter(machine => machine.live!.drain).length}` : '';
         })()}</p>
       <div className="dash-card dash-table-card">{answer.machines.length ? <table className="dash-table" aria-label="机器">
         <thead><tr>{['机器', '操作者', '角色', '启动方式', '版本', '心跳', '槽位', '状态', '正在执行'].map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>

@@ -286,10 +286,10 @@ test('仅看：失联 from 运行态势 and 「机器：X」 from 执行池 narr
   await expect(machines.locator('tbody tr')).toHaveCount(5);
   await expect(machines.getByRole('row', { name: /^mac-test/ })).toContainText('失联 18 分钟');
   await expect(machines.getByRole('row', { name: /^ci-1/ }).locator('td[data-label="槽位"]')).toHaveText('28/28 · 等待 2');
-  await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('升级前已摘下');
+  await expect(machines.getByRole('row', { name: /^gcp-a/ }).locator('td[data-label="状态"]')).toHaveText('已暂停接活');
   await expect(machines.getByRole('row', { name: /^ci-2/ }).locator('td[data-label="状态"]')).toHaveText('正常');
   await expect(machines.getByRole('row', { name: /^mac-test/ }).locator('td[data-label="槽位"]')).toHaveText('—');
-  await expect(dash(page).locator('.dash-summary')).toContainText('槽位 83/112 · 已摘下 1');
+  await expect(dash(page).locator('.dash-summary')).toContainText('槽位 83/112 · 已暂停接活 1');
   await machines.getByRole('row', { name: /^ci-1/ }).getByRole('button', { name: /张 ›$/ }).click();
   await expect(dash(page).locator('.dash-chip')).toContainText('仅看：机器：ci-1');
   await expect(listRows(page)).not.toHaveCount(0);

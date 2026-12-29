@@ -476,6 +476,11 @@
   color: var(--blue);
 }
 
+.session-message-actions .session-plain[aria-disabled]:not([data-active]) {
+  color: color-mix(in srgb, var(--muted) 55%, transparent);
+  cursor: not-allowed;
+}
+
 @media (hover: none) {
   .session-message:is([data-actions-shown], :focus-visible, :has(:focus-visible)) .session-message-actions .session-plain {
     opacity: 1;

@@ -50,6 +50,7 @@ import type { ComposerState } from './composer-state.ts';
 import { readQuoted, splitLetter } from './quoted-message.ts';
 import { messageKey, readingPositions } from './reading-position.ts';
 import { useThreadScroll } from './useThreadScroll.ts';
+import { forkUnknownText } from './session-panel-props.ts';
 import type { PanelProps } from './session-panel-props.ts';
 
 const noCatalog: readonly never[] = [];
@@ -217,7 +218,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const canSend = canCompose && !status.running;
   const canOperate = canSubmit && !status.running && leaseKnown && !dialogs.length && free;
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
-  const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
   const hasDraft = Boolean(letter || draft.trim() || attachments.length || references.length || mentions?.length);
   const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession), canReload: reloadable(session.harness) });
@@ -532,14 +532,18 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     sendOutsideDraft(requestId, reportPrompt);
     return summary;
   }
-  const actionsLocked = !canOperate || forkPhase === 'submitting';
   const backgroundWork = tasks.some(task => task.kind !== 'cron');
   const answers = Boolean(onAnswer);
-  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork || answers,
-    fork: !canFork || forkPhase === 'submitting' || Boolean(fork),
-    ...(backgroundWork ? { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }
-      : answers && { editWhy: '这张票在等你答复，先答复再编辑。' }) }),
-  [answers, canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
+  const lockedWhy = status.awaiting || dialogs.length ? '在等你答复，先答复再试。'
+    : retrying || streamError ? '连接断了，连上后再试。'
+    : status.running ? '正在回答，答完再试。'
+    : forkPhase === 'submitting' ? '正在创建新会话…'
+    : !free ? '还有消息没发出去，发完再试。'
+    : !canOperate ? '会话正忙，稍后再试。' : undefined;
+  const editWhy = backgroundWork ? '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。'
+    : answers ? '在等你答复，先答复再试。' : lockedWhy;
+  const forkWhy = lockedWhy ?? (fork ? forkUnknownText : undefined);
+  const messageLocks = useMemo(() => ({ edit: editWhy, fork: forkWhy }), [editWhy, forkWhy]);
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -599,7 +603,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     shownDetail, messageLocks, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
-    noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
+    noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, composerOpen, composerForm, menus,
     draft, hasDraft, canSend, canDeliver, answering, onAnswer, sendKey, placeholder, inputRef,
