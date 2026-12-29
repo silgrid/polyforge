@@ -105,7 +105,7 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机可更新');
-  const restart = view.getByText('会重启主机，中断了用电脑恢复', { exact: true });
+  const restart = view.getByText('会重启主机，在做的会自己接着做；更新断了用电脑恢复', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(138, 75, 7)');
   await expect(restart).toHaveCSS('font-size', '11px');
@@ -339,7 +339,7 @@ const upgrade = (status: string, rest: Partial<NonNullable<Reply['progress']>> =
 const at = (step: string) => ({ events: [{ step, ev: 'step' }] });
 test('the card shows the download, then the steps, and refreshes once', async ({ page }) => {
   await setup(page, { check: { ok: true, prepared }, polls: [upgrade('running', { download: { received: 45, total: 100 } }),
-    upgrade('running', { download: { received: 45 } }), upgrade('running', at('stop')), upgrade('committed', at('commit'))] });
+    upgrade('running', { download: { received: 45 } }), upgrade('running', at('pause')), upgrade('running', at('stop')), upgrade('committed', at('commit'))] });
   await page.getByRole('button', { name: '更新' }).click();
   const summary = page.locator('.native-host-update-summary'), bar = page.getByRole('progressbar', { name: '主机更新进度' });
   await expect(card(page, '主机更新')).toBeVisible();
@@ -350,6 +350,8 @@ test('the card shows the download, then the steps, and refreshes once', async ({
   await expect(summary).toHaveText('正在下载…');
   await expect(bar).toBeVisible();
   await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await page.clock.fastForward(2000);
+  await expect(summary).toHaveText('等正在同步、合并或发布的票做完…');
   await page.clock.fastForward(2000);
   await expect(summary).toHaveText('停止服务…');
   expect(await reloads(page)).toBe(0);

@@ -114,9 +114,9 @@ export async function followUpdate(page: Page, host: FakeHostUpdate, button: Loc
   page.on('load', () => { loads++; });
   await expect(offer(page)).toBeVisible(slow);
   await expect(summary(page)).toHaveText('新版本：0.3.0-rc.6');
-  const warning = offer(page).getByText('会重启主机，中断了用电脑恢复', { exact: true });
+  const warning = offer(page).getByText('会重启主机，在做的会自己接着做；更新断了用电脑恢复', { exact: true });
   await expect(warning).toBeVisible();
-  expect(await warning.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects().length; }), 'the warning is one line').toBe(1);
+  expect(await warning.evaluate(element => { const range = document.createRange(); range.selectNodeContents(element); return range.getClientRects().length; }), 'the warning is two lines').toBe(2);
   await offer(page).getByRole('button', { name: '更新', exact: true }).click();
   await expect(summary(page)).toHaveText('正在下载 45%', slow);
   host.progress = at('stop');
