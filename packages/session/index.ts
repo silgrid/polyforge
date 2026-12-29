@@ -44,7 +44,7 @@ export { parseCandidate, conciseRule, taskProhibitedActions } from './src/harnes
 export { createHarnessRegistry, resolveHarness, useRefusal } from './src/harness/registry.ts';
 export {
   antigravityId, agyCommand, antigravityFacts, antigravityDefaultMode, antigravityModes,
-  AntigravitySystemPromptAppend, createAntigravityAdapter, createAntigravityRegistration,
+  createAntigravityAdapter, createAntigravityRegistration,
   type AntigravityRegistration,
 } from './src/harness/antigravity.ts';
 export { agyNetworkRefusal, agySessionRefusal, agyStepRefusal, agyToolClass, agyPermission, antigravityPolicy } from './src/access/antigravity.ts';

@@ -51,7 +51,7 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   const picks = (value: object) => ({ action: 'change', id: 'notes', change: { picks: value } });
   await row(page, '整理发布说明').click();
   await expect(picked(page, 'Harness')).toHaveText('Claude Code');
-  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi', 'Codex']);
+  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi', 'Codex', 'Antigravity']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);
@@ -82,6 +82,10 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await select(page, 'Harness').selectOption(follow);
   await expect.poll(last).toEqual(picks({ access: 'guard' }));
   await expect(select(page, '模型')).toBeDisabled();
+  await select(page, 'Harness').selectOption('Antigravity');
+  await expect.poll(last).toEqual(picks({ harness: 'antigravity', access: 'guard' }));
+  await expect(select(page, 'Effort')).toBeDisabled();
+  await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
@@ -151,11 +155,12 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   expect(await started(page)).toHaveLength(2);
 });
 
-test('with Antigravity alone, starting says there is no Harness', async ({ page }) => {
+test('with Antigravity alone, starting opens a session on it', async ({ page }) => {
   await open(page, { harnesses: { antigravity: 'ready' } });
   await button(page, '开始会话').click();
   await page.getByRole('menuitem', { name: /^work/ }).click();
-  await expect(page.getByText('新建会话失败：没有可用的 Harness，请先在设置中安装')).toBeVisible();
+  await expect(page.locator('.conversation-pane [role=textbox], .conversation-pane textarea').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('antigravity');
 });
 
 test('a list that cannot be read says why, and is read again on request', async ({ page }) => {

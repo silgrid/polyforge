@@ -8,7 +8,7 @@ import { claudeModelName, connectionName } from '../../../models/index.ts';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 
 const follow: SettingsChoice = { value: '', label: '跟随主机设置' };
-const harnesses = ['claude', 'pi', 'codex'] as const;
+const harnesses = ['claude', 'pi', 'codex', 'antigravity'] as const;
 const valueOf = ({ id, provider }: ModelRef) => JSON.stringify(provider ? { id, provider } : { id });
 const nameOf = (name: string, provider?: string, providerName?: string) =>
   provider ? `${name} · ${connectionName(provider, providerName)}` : name;
@@ -52,7 +52,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
       onChange={value => change(picks => ({ ...picks, model: value ? JSON.parse(value) as ModelRef : undefined,
         effort: picks.effort && effortsOf(value).includes(picks.effort) ? picks.effort : undefined }))} />
     <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
-      hint={model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
+      hint={harness && !harnessEfforts[harness].length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
       onChange={value => change(picks => ({ ...picks, effort: value || undefined }))} />
     <Pick label="权限" value={access} options={accessOptions}
       hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]

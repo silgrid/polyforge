@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { allowAll, presets } from '../access/index.ts';
 import { createCodexAdapter } from './codex.ts';
-import { CODEX_SESSION_RULES } from './session-rules.ts';
+import { ASK_IN_REPLY_RULES } from './session-rules.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
 
 const T = { timeout: 60_000 };
@@ -85,8 +85,8 @@ test('a new session, one resumed and every turn say the user approves, and carry
   const [start] = await h.sent('thread/start'), [resume] = await h.sent('thread/resume'), turns = await h.sent('turn/start');
   assert.deepEqual([start.cwd, start.sandbox, start.model], [h.cwd, 'danger-full-access', 'gpt-a']);
   assert.deepEqual([resume.threadId, resume.sandbox, resume.model], [threadId, 'danger-full-access', undefined]);
-  assert.ok(start.developerInstructions.startsWith(CODEX_SESSION_RULES) && start.developerInstructions.endsWith('\n只看不改'));
-  assert.equal(resume.developerInstructions, CODEX_SESSION_RULES);
+  assert.ok(start.developerInstructions.startsWith(ASK_IN_REPLY_RULES) && start.developerInstructions.endsWith('\n只看不改'));
+  assert.equal(resume.developerInstructions, ASK_IN_REPLY_RULES);
   assert.deepEqual([start, resume, ...turns].map(row => [row.approvalPolicy, row.approvalsReviewer]),
     [['untrusted', 'user'], ['on-request', 'user'], ['untrusted', 'user'], ['on-request', 'user']]);
   assert.deepEqual(turns.map(row => [row.threadId, row.model, row.effort]), [[threadId, 'gpt-a', 'high'], [threadId, 'gpt-b', undefined]]);

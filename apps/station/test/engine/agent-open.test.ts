@@ -40,7 +40,7 @@ test('the agent is found by name or id, what the command names wins, and --harne
   assert.deepEqual([plain.harness, plain.agent, plain.startedBy], ['codex', undefined, parent]);
 });
 
-test('what cannot start an agent says why, and Antigravity is refused with an agent or without', { timeout: 30_000 }, async t => {
+test('what cannot start an agent says why', { timeout: 30_000 }, async t => {
   const { root, services, makeAgent, session, start, pf } = await agentWorld(t);
   const parent = await session(), { store } = services.sessions, before = store.sessions.size;
   const refused = async (from: string | undefined, args: string[], words: RegExp) => {
@@ -50,14 +50,11 @@ test('what cannot start an agent says why, and Antigravity is refused with an ag
   };
   await refused(undefined, ['--agent', '代码审查', '--text', '看'], /只有会话里能派智能体。/);
   await refused(parent, ['--agent', '审查', '--text', '看'], /没有智能体「审查」。现在有：代码审查（只看不改，把问题列出来）；排查问题（.*）；写文档（.*）/);
-  for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：代码审查（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、codex/);
+  for (const args of [['--text', '看'], []]) await refused(parent, args, /写明 --agent 或 --harness。现在有：代码审查（.*）；排查问题（.*）；写文档（.*）。Harness：pi、claude、antigravity、codex/);
   for (const args of [['--agent', '代码审查', '--text', ' '], ['--harness', 'codex']]) await refused(parent, args, /--text 要写明任务/);
   await refused(parent, ['--harness', 'cursor', '--text', '看'], /没有这个 Harness：cursor/);
   await refused(parent, ['--agent', '代码审查', '--harness', 'pi', '--model', '没有服务商', '--text', '看'], /模型或 Effort 写得不对。/);
   await refused(parent, ['--agent', '代码审查', '--effort', 'enormous', '--text', '看'], /模型或 Effort 写得不对。/);
-  for (const args of [['--harness', 'antigravity'], ['--agent', '代码审查', '--harness', 'antigravity']]) {
-    await refused(parent, [...args, '--text', '看'], /派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。/);
-  }
   const saved = await makeAgent({ name: '代码审查', prompt: '另一个。' });
   await refused(parent, ['--agent', '代码审查', '--text', '看'], new RegExp(`有几个「代码审查」，写编号。代码审查（review）；代码审查（${saved}）`));
   for (const other of [store.create('pi', root, undefined, { kind: 'workflow', workflow: { id: 'wf_0123456789abcdef' } }),

@@ -1398,7 +1398,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (!agentDrafts.some(row => row.id === input.draft)) return json(response, { error: '这份草稿已经不在了。' }, 404);
           let row = draftSession(input.draft);
           if (!row) {
-            const harness = candidateHarnesses.filter(id => id !== 'antigravity').find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
+            const harness = candidateHarnesses.find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
             if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
             const now = Date.now();
             row = { id: `draft-session-${++next}`, harness, draft: input.draft, agent: { id: 'authoring', name: '编辑智能体' },
@@ -1412,15 +1412,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && ready(id));
+          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(ready);
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
           const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
-          if (agent && harness === 'antigravity') {
-            return json(response, { error: `智能体的会话不能换成 ${harnessLabel(harness)}。` }, 409);
-          }
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });

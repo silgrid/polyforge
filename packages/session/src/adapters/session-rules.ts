@@ -44,8 +44,8 @@ export const SESSION_RULES = [
   `6. ${SHELL_RULE.replaceAll('\n', '\n   ')}`,
 ].join('\n');
 
-/** Codex has no question tool to ask with. */
-export const CODEX_SESSION_RULES = SESSION_RULES.replace(askWithTool, askInReply);
+/** For Codex and Antigravity, whose questions do not reach the page. */
+export const ASK_IN_REPLY_RULES = SESSION_RULES.replace(askWithTool, askInReply);
 
 export const WORKFLOW_RULES = [
   'Workflow editing session rules from the Polyforge host:',

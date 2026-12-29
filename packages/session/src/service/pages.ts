@@ -3,7 +3,7 @@ import { failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, type Agent } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
-import { allowAll, presets, strictest, type PresetId } from '../access/index.ts';
+import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsAgent } from '../agent-drafts.ts';
 import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
@@ -29,7 +29,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const agents = createAgents(options.state);
   const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
     archive: (principal, id) => patch(principal, { id, archived: true }), erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
-  const startable = candidateHarnesses.filter(item => item !== 'antigravity');
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
@@ -89,7 +88,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function agentStart(agent: Agent | undefined) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
     let harness: Harness | undefined;
-    for (const candidate of agent.harness ? [agent.harness] : startable) {
+    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses) {
       if (await harnessAvailable(candidate)) { harness = candidate; break; }
     }
     if (!harness) {
@@ -107,9 +106,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function harnessStart(harness: Harness, replaces: unknown) {
     const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
-    if (replaced?.agent && harness === 'antigravity') {
-      throw refused(409, `智能体的会话不能换成 ${harnessLabel(harness)}。`);
-    }
     if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
     return { harness, start: { ...options.initialOptions?.(harness), ...(replaced && { public: replaced.public ?? false }),
       ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }) } };
@@ -138,7 +134,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (found.length === 1) return found[0]!;
     if (found.length) throw refused(409, `有几个「${wanted}」，写编号。${found.map(({ id, name }) => `${name}（${id}）`).join('；')}`);
     throw refused(404, `${wanted === undefined ? '写明 --agent 或 --harness' : `没有智能体「${wanted}」`}。现在有：${
-      all.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}${wanted === undefined ? `。Harness：${startable.join('、')}` : ''}`);
+      all.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}${wanted === undefined ? `。Harness：${candidateHarnesses.join('、')}` : ''}`);
   }
 
   /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
@@ -146,7 +142,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const parent = store.sessions.get(id)!;
     if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
-    if (harness === 'antigravity') throw refused(400, '派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。');
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
     if (!text.trim()) throw refused(400, '--text 要写明任务');
     const { harness: on, start } = agent
@@ -155,8 +150,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const chosen = model === undefined ? undefined : candidatePicksOf({ harness: on, model: String(model), effort: '' })?.requested.model;
     const picks = readPicks({ model: chosen, effort }, on);
     if (!picks || (model !== undefined && !chosen)) throw refused(400, '模型或 Effort 写得不对。');
+    const access = strictest(start.access ?? allowAll, parent.access ?? allowAll);
+    const offline = on === 'antigravity' ? agyNetworkRefusal(access.network) : undefined;
+    if (offline) throw refused(409, `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${offline}）`);
     const child = store.create(on, parent.cwd, { ...start, ...((chosen || effort !== undefined) && { requested: { ...(!chosen && start.requested), ...picks } }),
-      access: strictest(start.access ?? allowAll, parent.access ?? allowAll), public: parent.public ?? false, startedBy: id });
+      access, public: parent.public ?? false, startedBy: id });
     const title = Array.from(text.trim().split(/[。：；！？\n]/u)[0]!).slice(0, 40).join('').trim();
     if (validTitle(title)) store.update(child, { title });
     return child;

@@ -9,7 +9,6 @@ import { runCommand } from './account/command-sign-in.ts';
 
 export const antigravityId = 'antigravity' as const;
 export const agyCommand = 'agy' as const;
-export const AntigravitySystemPromptAppend = 'Follow the instructions in the prompt.';
 export const antigravityDefaultMode = 'default';
 export const antigravityModes = ['default', 'accept-edits', 'plan'] as const;
 
@@ -23,7 +22,6 @@ export interface AntigravityRegistration {
   policy: AcpPolicy;
   defaultMode: string;
   modes: readonly string[];
-  systemPromptAppend: string;
   adapter: ReturnType<typeof createAcpAdapter>;
 }
 
@@ -64,6 +62,6 @@ export function createAntigravityRegistration(select: SelectAcp, state: string):
   return {
     id: antigravityId, command: agyCommand, args: Object.freeze(['acp']), facts: antigravityFacts,
     policy: antigravityPolicy, defaultMode: antigravityDefaultMode, modes: antigravityModes,
-    systemPromptAppend: AntigravitySystemPromptAppend, adapter: createAntigravityAdapter(select, state),
+    adapter: createAntigravityAdapter(select, state),
   };
 }

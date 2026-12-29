@@ -86,7 +86,7 @@ test('a broken agent.json says why, is not saved, and leaves the saved agent and
   for (const [text, problem] of [
     ['{"name": "开发",', /^agent\.json 不是有效的 JSON（.+）$/], ['[]', /^agent\.json 不是有效的 JSON（要写成一个对象）$/],
     [`{"name": "${'字'.repeat(61)}"}`, /^名字须为一行文字，1 到 60 个字$/], ['{"name": "开发", "access": "root"}', /^没有这个权限档：root$/],
-    ['{"name": "开发", "harness": "antigravity"}', /^harness、model 或 effort 写得不对$/], ['{"name": "开发", "public": "yes"}', /^公开状态无效$/],
+    ['{"name": "开发", "harness": "antigravity", "effort": "high"}', /^harness、model 或 effort 写得不对$/], ['{"name": "开发", "public": "yes"}', /^公开状态无效$/],
   ] as const) {
     for (const id of [own, fresh]) write(id, 'agent.json', text);
     write(own, 'prompt.md', '新的提示词');
