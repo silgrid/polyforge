@@ -415,7 +415,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     calls = [];
     const fixtureRows = options.empty ? [] : structuredClone(baseRows);
     rows = new Map(fixtureRows.map(row => [row.id, { ...row, cwd: '/fixture/work', running: false }]));
-    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
+    for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', running: false, ...row, context: row.context ?? [user(message ?? row.name)] });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
@@ -1267,7 +1267,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent }) => ({ id, cwd, harness, agent,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy }) => ({ id, cwd, harness, agent, startedBy,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
