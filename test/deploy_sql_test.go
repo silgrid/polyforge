@@ -791,6 +791,68 @@ func TestDeployV0320SlackSQL(t *testing.T) {
 	})
 }
 
+func threadBodies(t *testing.T, dbPath string) string {
+	t.Helper()
+	py := `import sqlite3, sys
+print(",".join(r[0] for r in sqlite3.connect(sys.argv[1]).execute("select body from thread_comments order by seq")))`
+	out, err := exec.Command("python3", "-I", "-c", py, dbPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("comments: %v\n%s", err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func TestDeployV0321CommentsSQL(t *testing.T) {
+	world := func(t *testing.T, after string) *deployWorld {
+		return newChatWorld(t, "v0.3.20", "v0.3.21", realSQLOf(t, "v0.3.18", "upgrade.sql")+
+			realSQLOf(t, "v0.3.19", "upgrade.sql")+realSQLOf(t, "v0.3.20", "upgrade.sql")+after)
+	}
+	t.Run("good deploy", func(t *testing.T) {
+		d := world(t, "")
+		before := chatRows(t, d.dbPath())
+		out, err := d.run("", "v0.3.21", "--confirm", "v0.3.21")
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		for _, want := range []string{
+			"upgrade SQL v0.3.21: not yet applied (probe: 2) - runs in the window",
+			"upgrade SQL:    applied v0.3.21", "deployed=v0.3.21 previous=v0.3.20",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q\n%s", want, out)
+			}
+		}
+		if cols := dbTableCols(t, d.dbPath(), "thread_comments"); !hasCol(cols, "work_item_id") || !hasCol(cols, "memory_id") {
+			t.Errorf("thread_comments columns after the deploy: %v", cols)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the deploy:\n%s\nwant\n%s", got, before)
+		}
+	})
+	t.Run("comments outlive a post-swap failure and the retry", func(t *testing.T) {
+		d := world(t, realSQLOf(t, "v0.3.21", "upgrade.sql")+`
+INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES ('cmt_1','wi_1','u1','first','2026-12-29T00:00:00Z');
+INSERT INTO thread_comments(id, memory_id, author, body, created_at) VALUES ('cmt_2','mem_1','u2','second','2026-12-29T00:00:01Z');
+`+realSQLOf(t, "v0.3.21", "rollback.sql"))
+		env := d.env
+		d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.21")
+		out, err := d.run("", "v0.3.21", "--confirm", "v0.3.21")
+		if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.21") {
+			t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+		}
+		if got := threadBodies(t, d.dbPath()); got != "first,second" {
+			t.Errorf("comments after the rollback: %q", got)
+		}
+		d.env = env
+		if out, err = d.run("", "v0.3.21", "--confirm", "v0.3.21"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.21") {
+			t.Fatalf("the retry: %v\n%s", err, out)
+		}
+		if got := threadBodies(t, d.dbPath()); got != "first,second" {
+			t.Errorf("comments after the retry: %q", got)
+		}
+	})
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 
