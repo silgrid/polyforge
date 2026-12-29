@@ -245,6 +245,19 @@ test('Codex: a stop ends the commands run side by side; a command that ends whil
   assert.match(usersOf(h.requests.at(-1)!).at(-1)!, /^Background task `.*` failed\ncommand: .* · exit code 7 · duration [\d.]+s\n\nLAST-LINE\n$/);
 });
 
+test('Codex: a sub-agent that outlives the turn runs in the background, and its answer is told to the model in a turn of the host', T, async t => {
+  const h = await setup(t), s = await h.open();
+  const tasks = (events: Row[]) => events.filter(event => event.type === 'background_task').map(event => `${event.kind} ${event.status}`);
+  const { events } = await s.say('AGENT');
+  assert.deepEqual([...new Set(tasks(events))], ['agent running']);
+  const from = s.events.length;
+  await s.until(event => event.type === 'agent_settled', from);
+  assert.equal(tasks(s.events.slice(from)).at(-1), 'agent completed');
+  assert.match(usersOf(h.requests.at(-1)!).at(-1)!, /^Background agent `[^`]+` completed: probe\nduration [\d.]+s\n\n子代理的结论$/);
+  await pause(1000);
+  assert.equal(s.events.filter(event => event.type === 'agent_settled').length, 2, 'Codex adds no turn of its own');
+});
+
 test('Codex: a step is told of no skill and none of the user\'s own rules; a task runs its turn and commands, and is refused a file change', T, async t => {
   const h = await setup(t);
   const s = await h.open();
