@@ -426,6 +426,14 @@ CREATE TABLE IF NOT EXISTS jira_issues (
   error        TEXT NOT NULL DEFAULT ''
 );
 
+-- What became of a person's comment on its way to Jira; no row: not tried.
+CREATE TABLE IF NOT EXISTS jira_comments (
+  comment_id TEXT PRIMARY KEY REFERENCES thread_comments(id) ON DELETE CASCADE,
+  sent       INTEGER NOT NULL DEFAULT 0 CHECK (sent IN (0,1)),
+  retry_at   TEXT NOT NULL DEFAULT '',
+  error      TEXT NOT NULL DEFAULT ''
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   mem_id UNINDEXED, body,
   tokenize='trigram'

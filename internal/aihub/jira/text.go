@@ -9,12 +9,20 @@ type Body struct{ Text, Label, URL string }
 func (b Body) Doc() map[string]any {
 	var lines []any
 	if b.Text != "" {
-		for line := range strings.SplitSeq(b.Text, "\n") {
-			lines = append(lines, paragraph(line))
-		}
+		lines = paragraphs(b.Text)
 	}
-	lines = append(lines, paragraph(b.Label, map[string]any{"type": "link", "attrs": map[string]string{"href": b.URL}}))
-	return map[string]any{"type": "doc", "version": 1, "content": lines}
+	return doc(append(lines, paragraph(b.Label, map[string]any{"type": "link", "attrs": map[string]string{"href": b.URL}})))
+}
+
+func doc(content []any) map[string]any {
+	return map[string]any{"type": "doc", "version": 1, "content": content}
+}
+
+func paragraphs(text string) (out []any) {
+	for line := range strings.SplitSeq(text, "\n") {
+		out = append(out, paragraph(line))
+	}
+	return out
 }
 
 // Jira refuses a text node without text.

@@ -36,9 +36,40 @@ func (db *DB) jiraIssue(wiID string) (*api.JiraIssue, error) {
 	case !synced:
 		out.Error = ""
 	case broken:
-		out.Error = reporter + "的 Jira 登录失效了，要他在设置里重新连接"
+		out.Error = jiraBroken(reporter)
 	}
-	return &out, nil
+	if out.Error == "" {
+		out.Error, err = db.jiraCommentError(wiID)
+	}
+	return &out, err
+}
+
+func jiraBroken(name string) string {
+	return name + "的 Jira 登录失效了，要他在设置里重新连接"
+}
+
+// jiraUnsent is every comment c that is still to go to its work item's issue i, written by a.
+const jiraUnsent = ` FROM thread_comments c JOIN users a ON a.id=c.author
+	JOIN work_items w ON w.id=c.work_item_id
+	JOIN jira_issues i ON i.work_item_id=w.id AND i.issue_id<>''
+	JOIN jira_projects j ON j.project_id=w.project_id AND i.jira_id=j.cloud_id||'/'||j.jira_id
+	JOIN jira_users u ON u.user_id=c.author AND c.created_at>u.since
+	LEFT JOIN jira_comments s ON s.comment_id=c.id
+	WHERE COALESCE(s.sent,0)=0 `
+
+// jiraCommentError is why the oldest comment that failed is not in Jira, "" when none did.
+func (db *DB) jiraCommentError(wiID string) (string, error) {
+	var writer, why string
+	var broken bool
+	err := db.QueryRow(`SELECT a.display_name, u.broken, COALESCE(s.error,'')`+jiraUnsent+`
+		AND w.id=?1 AND (u.broken=1 OR s.error<>'') ORDER BY c.seq LIMIT 1`, wiID).Scan(&writer, &broken, &why)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if broken {
+		why = jiraBroken(writer)
+	}
+	return "评论：" + why, err
 }
 
 type JiraManager struct{ db *DB }
@@ -181,4 +212,34 @@ func (m *JiraManager) Ref(wiID string) (ref JiraRef, err error) {
 		err = nil
 	}
 	return ref, err
+}
+
+// JiraComment is a person's comment to be written under an issue.
+type JiraComment struct{ ID, Author, AuthorName, Body, ReplyTo, IssueID, CloudID, SiteURL string }
+
+// DueComments is every comment Jira lacks, the oldest first, without those waiting for a retry after now.
+func (m *JiraManager) DueComments(now string) ([]JiraComment, error) {
+	rows, err := m.db.Query(`SELECT c.id, c.author, a.display_name, c.body, i.issue_id, j.cloud_id, j.site_url,
+			COALESCE((SELECT o.display_name FROM thread_comments r JOIN users o ON o.id=r.author WHERE r.id=c.reply_to),'')`+jiraUnsent+`
+		AND u.broken=0 AND COALESCE(s.retry_at,'') <= ?1 ORDER BY c.seq`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []JiraComment
+	for rows.Next() {
+		var c JiraComment
+		if err := rows.Scan(&c.ID, &c.Author, &c.AuthorName, &c.Body, &c.IssueID, &c.CloudID, &c.SiteURL, &c.ReplyTo); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// SaveComment records that a comment was sent, or why not and until when it waits.
+func (m *JiraManager) SaveComment(id string, sent bool, why, retryAt string) error {
+	_, err := m.db.Exec(`INSERT INTO jira_comments(comment_id, sent, error, retry_at) VALUES (?1,?2,?3,?4)
+		ON CONFLICT(comment_id) DO UPDATE SET sent=excluded.sent, error=excluded.error, retry_at=excluded.retry_at`, id, sent, why, retryAt)
+	return err
 }

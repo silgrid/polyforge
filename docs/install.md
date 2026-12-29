@@ -607,15 +607,16 @@ What the app may do:
 | Permission | Used for |
 | --- | --- |
 | `read:jira-work` | List projects, issue types and statuses; read an issue and its comments |
-| `write:jira-work` | Create an issue, change its title and text, move it to another status |
+| `write:jira-work` | Create an issue, change its title and text, move it to another status, comment on it |
 | `read:jira-user` | Read your own name in Jira |
 | `offline_access` (asked for when you connect, not in the console) | Keep working after the first hour |
 
 Before connecting, know that:
 
 - **What is stored in Jira:** a ticket's title, its three-line brief (做什么, 为什么, 做完后), its status and a
-  link with its project and number. Everyone who can see the Jira project can read them. The rest of
-  the ticket, its comments, its automatic records and pictures are not sent.
+  link with its project and number, and the comments people write on it, each under its writer's
+  name if they connected. Everyone who can see the Jira project can read them, and the AIHub
+  cannot take them back. The rest of the ticket, its automatic records and pictures are not sent.
 - **The link opens without a login** and shows only the ticket's number and where to search for
   it. It does not say whether the ticket exists.
 - **What is stored on the AIHub:** the Client Secret and everybody's login, in `jira.json` in its data directory.

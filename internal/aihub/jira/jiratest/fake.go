@@ -119,6 +119,16 @@ func (f *Fake) Comment(key, author, created, text string) {
 	})
 }
 
+// Said is an issue's comments, each as "author: text".
+func (f *Fake) Said(key string) (out []string) {
+	f.set(func() {
+		for _, c := range f.comments[key] {
+			out = append(out, c["author"].(map[string]string)["displayName"]+": "+c["body"].(string))
+		}
+	})
+	return out
+}
+
 func (f *Fake) Issues() (out []Issue) {
 	f.set(func() {
 		for _, i := range f.issues {
@@ -233,6 +243,8 @@ func opOf(method, path string) string {
 		return "comments"
 	case strings.HasPrefix(path, "/2/issue/"):
 		return "read"
+	case strings.HasPrefix(path, "/3/issue/") && strings.HasSuffix(path, "/comment"):
+		return "say"
 	case path == "/3/issue":
 		return "create"
 	case strings.HasPrefix(path, "/3/issue/") && method == http.MethodPut:
@@ -319,6 +331,15 @@ func (f *Fake) answer(op, method, cloud, path string, q url.Values, who login, r
 				return reply{204, nil}
 			}
 		}
+	case "say":
+		var body struct{ Body json.RawMessage }
+		_ = json.Unmarshal(raw, &body)
+		text, _, ok := textOf(body.Body)
+		if !ok {
+			return said(400, "INVALID_INPUT")
+		}
+		f.comments[issue.Key] = append(f.comments[issue.Key], map[string]any{"author": map[string]string{"displayName": who.name}, "created": "2026-12-29T10:00:00.000+0800", "body": text})
+		return reply{201, map[string]string{"id": "1"}}
 	case "read":
 		return reply{200, map[string]any{"id": issue.ID, "key": issue.Key, "fields": map[string]any{
 			"summary": issue.Title, "description": issue.Body, "status": statusOf(Statuses[at]), "updated": "2026-12-29T10:00:00.000+0800",
@@ -398,27 +419,34 @@ func (f *Fake) write(issue *Issue, raw []byte, ok int) reply {
 		issue.Title = *title
 	}
 	if raw := body.Fields.Description; raw != nil {
-		var doc node
-		_ = json.Unmarshal(raw, &doc)
-		var lines []string
-		issue.doc = raw
-		issue.Links = nil
-		for _, p := range doc.Content {
-			line := ""
-			for _, t := range p.Content {
-				if t.Text == "" {
-					return said(400, "INVALID_INPUT")
-				}
-				line += t.Text
-				for _, m := range t.Marks {
-					issue.Links = append(issue.Links, m.Attrs.Href)
-				}
-			}
-			lines = append(lines, line)
+		text, links, valid := textOf(raw)
+		if !valid {
+			return said(400, "INVALID_INPUT")
 		}
-		issue.Body = strings.Join(lines, "\n")
+		issue.doc, issue.Body, issue.Links = raw, text, links
 	}
 	return reply{ok, nil}
+}
+
+// textOf is a document's text and links; Jira takes no text node without text.
+func textOf(raw json.RawMessage) (text string, links []string, ok bool) {
+	var doc node
+	_ = json.Unmarshal(raw, &doc)
+	var lines []string
+	for _, p := range doc.Content {
+		line := ""
+		for _, t := range p.Content {
+			if t.Text == "" {
+				return "", nil, false
+			}
+			line += t.Text
+			for _, m := range t.Marks {
+				links = append(links, m.Attrs.Href)
+			}
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n"), links, true
 }
 
 type node struct {

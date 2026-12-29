@@ -426,7 +426,9 @@ AIHub writes to Jira Cloud and takes no message from it. Every 3 seconds a task 
 whose reporter connected a Jira account and whose project names a Jira project, and brings each issue to
 what the ticket says now: the title, the three-line brief with a link, and one of Jira's three status categories.
 `jira_issues` keeps what was written last, so an unchanged ticket sends nothing, an issue moved by hand stays, and
-after an outage only the newest state goes out. Every call uses the reporter's own login. A host takes no part in the sync:
+after an outage only the newest state goes out. Every call uses the reporter's own login. After the tickets come
+the comments people wrote on them (`thread_comments`), oldest first, each once and with its writer's own login;
+`jira_comments` keeps what became of each. One whose answer got lost is sent again. A host takes no part in the sync:
 it goes on while every host is off.
 
 The issue's text links to `<AIHub>/t/<project>/<number>`, a page anyone can open: it shows the number and where to

@@ -11,13 +11,17 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func v0322Schema(t *testing.T, db *sql.DB) (stmts string) {
+func rawTableSQL(t *testing.T, db *sql.DB, table string) (stmt string) {
 	t.Helper()
-	if err := db.QueryRow(`SELECT COALESCE(group_concat(sql, char(10)),'') FROM
-		(SELECT sql FROM sqlite_master WHERE tbl_name LIKE 'jira%' AND sql IS NOT NULL ORDER BY name)`).Scan(&stmts); err != nil {
+	if err := db.QueryRow(`SELECT COALESCE(MAX(sql),'') FROM sqlite_master WHERE type='table' AND name=?1`, table).Scan(&stmt); err != nil {
 		t.Fatal(err)
 	}
-	return stmts
+	return stmt
+}
+
+func v0322Schema(t *testing.T, db *sql.DB) (stmts string) {
+	t.Helper()
+	return rawTableSQL(t, db, "jira_users") + rawTableSQL(t, db, "jira_projects") + rawTableSQL(t, db, "jira_issues")
 }
 
 // v0322Kept is every ticket, comment and Slack account.

@@ -274,13 +274,13 @@ AI-drafted. `--body` takes the text, `-` reads stdin and `@file` reads a file.
 
 ## Jira
 
-AIHub writes a ticket's title, three-line brief and status to Jira for a person
-who connected Jira, in a project that names a Jira project. Nothing comes back by itself,
+AIHub writes a ticket's title, three-line brief and status, and what people comment on it, to Jira for
+a person who connected Jira, in a project that names a Jira project. Nothing comes back by itself,
 and there is no command to sync or retry: AIHub tries again every 10 minutes.
 
 - `pf file show` has a `jira:` line and `--json` a `jira` object, `{key, url, error}`:
   all empty while the issue is being filed (正在建); `error` alone, it could not be filed
-  (还没建成); `error` beside a `key`, the last change did not go through (没写进去).
+  (还没建成); `error` beside a `key`, the last change, or after `评论：` a comment, did not go through (没写进去).
   No `jira`: the ticket is not synced. `pf file edit` cannot change it.
 - `pf file jira <id>` prints JSON with or without `--json`: `key`, `url`, `status`, `title`, `body`,
   `assignee`, `priority`, `updated_at` and the last 50 `comments` (`author`,

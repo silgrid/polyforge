@@ -260,6 +260,9 @@ and those a ticket butler files are not written.
   or failed ticket is "Done", everything between is "In Progress".
 - An issue you move by hand in Jira stays where you put it until the ticket
   moves to another of the three. A text you changed there is replaced when the brief changes.
+- What people write under the ticket becomes comments in Jira, each by its writer, a reply with
+  「回复 ＜name＞：」 on top. Nothing goes there of someone who did not connect or from before they connected, nor
+  the automatic records.
 - The ticket's details show the issue's key; press it to open Jira. When something could not
   be written the reason stands there, and the AIHub tries again by itself every 10 minutes.
 - Nothing comes back from Jira by itself. Tell your session that the issue has news: it reads

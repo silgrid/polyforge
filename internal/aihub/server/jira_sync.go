@@ -25,7 +25,7 @@ func (s *Server) RunJira(ctx context.Context) {
 	repeat(ctx, jiraEvery, s.syncJira)
 }
 
-// syncJira is one round. A work item that fails waits by itself; one whose reporter has to connect again waits for that.
+// syncJira is one round, the comments last. A work item that fails waits by itself; one whose reporter has to connect again waits for that.
 func (s *Server) syncJira(ctx context.Context) {
 	s.jira.mu.Lock()
 	f, err := s.jira.open()
@@ -49,19 +49,27 @@ func (s *Server) syncJira(ctx context.Context) {
 			continue
 		}
 		log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, err)
-		if errors.Is(err, errJiraBroken) || errors.Is(err, errJiraNone) {
+		if needsLogin(err) {
 			continue
 		}
-		wait := jiraRetry
-		var said *jira.Error
-		if errors.As(err, &said) && said.Wait > 0 {
-			wait = said.Wait
-		}
-		t.Issue.Error, t.Issue.RetryAt = jiraWhy(err), jiraTime(s.jira.now().Add(wait))
+		t.Issue.Error, t.Issue.RetryAt = jiraWhy(err), s.jiraRetryAt(err)
 		if err := s.Jira.Save(&t); err != nil {
 			log.Printf("aihub: jira: %s#%d: %v", t.Project, t.Seq, err)
 		}
 	}
+	s.syncJiraComments(ctx)
+}
+
+// needsLogin is whether err waits for the person to connect again, not for a time.
+func needsLogin(err error) bool { return errors.Is(err, errJiraBroken) || errors.Is(err, errJiraNone) }
+
+func (s *Server) jiraRetryAt(err error) string {
+	wait := jiraRetry
+	var said *jira.Error
+	if errors.As(err, &said) && said.Wait > 0 {
+		wait = said.Wait
+	}
+	return jiraTime(s.jira.now().Add(wait))
 }
 
 func jiraTime(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }

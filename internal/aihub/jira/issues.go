@@ -196,6 +196,11 @@ func (c *Client) Move(ctx context.Context, issue, transition string) error {
 		map[string]any{"transition": map[string]string{"id": transition}}, nil)
 }
 
+// Say writes a comment, line by line as it is.
+func (c *Client) Say(ctx context.Context, issue, text string) error {
+	return c.call(ctx, http.MethodPost, "/3/issue/"+url.PathEscape(issue)+"/comment", map[string]any{"body": doc(paragraphs(text))}, nil)
+}
+
 // Content is an issue as version 2 of the API answers it, where every text is plain. Its zero person or priority is none.
 type Content struct {
 	Fields struct {

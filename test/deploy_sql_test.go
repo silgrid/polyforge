@@ -907,6 +907,32 @@ INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES (
 	kept("after the deploy")
 }
 
+func TestDeployV0323JiraCommentsSQL(t *testing.T) {
+	d := newChatWorld(t, "v0.3.22", "v0.3.23", realSQLOf(t, "v0.3.18", "upgrade.sql")+realSQLOf(t, "v0.3.19", "upgrade.sql")+
+		realSQLOf(t, "v0.3.20", "upgrade.sql")+realSQLOf(t, "v0.3.21", "upgrade.sql")+realSQLOf(t, "v0.3.22", "upgrade.sql")+`
+INSERT INTO thread_comments(id, work_item_id, author, body, created_at) VALUES ('cmt_1','wi_1','u1','first','2026-12-29T00:00:00Z');
+`)
+	env := d.env
+	d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.23")
+	out, err := d.run("", "v0.3.23", "--confirm", "v0.3.23")
+	if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.23") {
+		t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "jira_comments"); len(cols) != 0 {
+		t.Errorf("the rollback left jira_comments: %v", cols)
+	}
+	d.env = env
+	if out, err = d.run("", "v0.3.23", "--confirm", "v0.3.23"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.23") {
+		t.Fatalf("the retry: %v\n%s", err, out)
+	}
+	if cols := dbTableCols(t, d.dbPath(), "jira_comments"); !hasCol(cols, "comment_id") {
+		t.Errorf("jira_comments columns after the deploy: %v", cols)
+	}
+	if got := threadBodies(t, d.dbPath()); got != "first" {
+		t.Errorf("comments after the deploy: %q", got)
+	}
+}
+
 // The newest dir the v0.3.0-rc.1 tag shipped: a later dir in the tree would be taken as the scenarios' own schema.
 const rc1SQLThrough = "v0.3.1"
 
