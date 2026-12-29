@@ -13,7 +13,7 @@
 ## 步骤
 
 1. 贴检查结果：`tools/gate/post.sh <提交>`。输出里写 `<提交> success`。写 `failure` 或报没有结果，就是没全绿，停。
-2. 打包，约 6 分钟：`tools/release/dev-packages.sh <提交>`。退出 0，末行 `OUT-READY <版本> <OUT>`。下面的 <版本>、<OUT> 都照抄这一行。
+2. 打包，约 2 分钟：`tools/release/dev-packages.sh <提交>`。退出 0，末行 `OUT-READY <版本> <OUT>`。下面的 <版本>、<OUT> 都照抄这一行。
 3. 试发：`tools/release/dev-release.sh dev-publish --from <OUT> --commit <提交> --dry-run`。
    - 退出 0：输出里「内容有变化的系列」就是这次要发的。
    - 退出 1，写着「内容没有变化」：没有东西可发，记「没发：没有变化」，算做完，不用问。
