@@ -11,7 +11,7 @@ export const said = (item: Item) => (item.content ?? []).map(part => part.text ?
 export const usersOf = ({ input }: Request) => input.filter(item => item.type === 'message' && item.role === 'user').map(said);
 
 /** A model that runs the code after `JS:` and then repeats what came back; it answers anything else with the words it got. */
-export async function fakeCodexApi(t: TestContext): Promise<{ config: string; requests: Request[] }> {
+export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; requests: Request[] }> {
   const requests: Request[] = [];
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -43,15 +43,6 @@ export async function fakeCodexApi(t: TestContext): Promise<{ config: string; re
   later(t, () => { server.closeAllConnections(); server.close(); });
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  return { requests, config: `model = "gpt-6.1-sol"
-model_provider = "fake"
-[model_providers.fake]
-name = "Fake"
-base_url = "http://127.0.0.1:${address.port}/v1"
-wire_api = "responses"
-requires_openai_auth = false
-supports_websockets = false
-request_max_retries = 1
-stream_max_retries = 1
-` };
+  return { requests, config: ['model = "gpt-6.1-sol"', 'model_provider = "fake"', `model_providers.fake = { name = "Fake", base_url = "http://127.0.0.1:${address.port}/v1", `
+    + 'wire_api = "responses", requires_openai_auth = false, supports_websockets = false, request_max_retries = 1, stream_max_retries = 1 }'] };
 }

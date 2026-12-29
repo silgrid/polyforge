@@ -67,6 +67,8 @@ async function play(threadId, turnId, steps) {
   if (!over) end('completed');
 }
 
+const usage = { totalTokens: 310, inputTokens: 300, cachedInputTokens: 100, outputTokens: 10 };
+
 function begin(threadId, input) {
   const id = randomUUID();
   turn = { id, threadId };
@@ -80,7 +82,8 @@ function begin(threadId, input) {
     heard(threadId, id, input);
     const text = input.map(block => block.text ?? '').join('');
     void play(threadId, id, text.startsWith('[') ? JSON.parse(text)
-      : [{ note: 'item/completed', params: { item: { type: 'agentMessage', id: randomUUID(), text: `收到：${text.slice(0, 200)}` } } }]);
+      : [{ note: 'item/completed', params: { item: { type: 'agentMessage', id: randomUUID(), text: `收到：${text.slice(0, 200)}` } } },
+        { note: 'thread/tokenUsage/updated', params: { tokenUsage: { total: usage, last: usage, modelContextWindow: 1000 } } }]);
   });
   return id;
 }

@@ -1,4 +1,4 @@
-// carries: packages/session/src/adapters/codex.ts packages/session/src/adapters/codex-threads.ts packages/session/src/codex-rpc.ts packages/session/src/access/codex.ts packages/session/src/fork.ts
+// carries: packages/session/src/task/codex.ts packages/session/src/parse/codex.ts packages/session/src/adapters/codex.ts packages/session/src/adapters/codex-threads.ts packages/session/src/codex-rpc.ts packages/session/src/access/codex.ts packages/session/src/fork.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
-import { allowAll, createCodexAdapter, forkSession, presets, rewindSession, SessionStore, type Access } from '@polyforge/session/host';
+import { allowAll, createCodexAdapter, forkSession, presets, rewindSession, sessions, SessionStore, type Access } from '@polyforge/session/host';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { fakeCodexApi, said, usersOf, type Request } from './fake-codex-api.ts';
 
 const T = { skip: process.env.PF_STATION_CODEX_TEST_REAL !== '1', timeout: 180_000 };
 type Row = Record<string, any>;
 const rules = 'Session rules from the Polyforge host:';
+const personal = 'PERSONAL-RULES of the user';
 const count = (request: Request, words: string) => JSON.stringify(request).split(words).length - 1;
 const run = (cmd: string, wait = 10_000) => `JS:text(await tools.exec_command(${JSON.stringify({ cmd, yield_time_ms: wait })}))`;
 const add = (path: string) => `JS:text(await tools.apply_patch(${JSON.stringify(`*** Begin Patch\n*** Add File: ${path}\n+hello\n*** End Patch\n`)}))`;
@@ -32,8 +33,9 @@ async function setup(t: TestContext) {
   const { config, requests } = await fakeCodexApi(t);
   for (const dir of [cwd, join(root, 'state'), join(home, '.codex'), join(home, '.agents')]) await mkdir(dir, { recursive: true });
   await writeFile(join(home, 'mcp.cjs'), mcpServer);
-  await writeFile(join(home, '.codex', 'config.toml'), `approvals_reviewer = "auto_review"\n${config}
+  await writeFile(join(home, '.codex', 'config.toml'), `approvals_reviewer = "auto_review"\n${config.join('\n')}
 [mcp_servers.probe]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(join(home, 'mcp.cjs'))}]\n`);
+  await writeFile(join(home, '.codex', 'AGENTS.md'), personal);
   const skills = join(import.meta.dirname, '../../../../skills');
   await symlink(skills, join(home, '.agents', 'skills'));
   const saved = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME };
@@ -78,7 +80,7 @@ async function setup(t: TestContext) {
     };
     return { runtime, events, until, say, exit: exit.promise };
   }
-  return { cwd, home, binary, skills, adapter, store, session, open, requests };
+  return { root, cwd, home, binary, config, skills, adapter, store, session, open, requests };
 }
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 
@@ -192,4 +194,34 @@ test('Codex: a background command is stopped without a word; one that ends tells
   assert.equal(await s.exit, undefined);
   await pause(500);
   assert.equal(gone(left.pid), true);
+});
+
+test('Codex: a step is told of no skill and none of the user\'s own rules; a task runs its turn and commands, and is refused a file change', T, async t => {
+  const h = await setup(t);
+  const s = await h.open();
+  await s.say('会话');
+  assert.equal(count(h.requests[0]!, personal), 1, 'a session has them');
+  await s.runtime.close();
+
+  // The host writes the step directory's config itself, so the fake model comes in as arguments.
+  const binary = join(h.root, 'codex'), principal = { kind: 'user' } as const;
+  await writeFile(binary, `#!/bin/sh\nexec '${h.binary}' "$@" ${h.config.map(line => `-c '${line}'`).join(' ')}\n`, { mode: 0o700 });
+  const codex = createCodexAdapter(() => binary, join(h.root, 'state'), () => true);
+  const service = sessions({ state: join(h.root, 'state'), workspace: h.cwd, adapters: { pi: codex, claude: codex, codex }, limits: { stallWindowMs: -1, stepTimeoutMs: 0 } });
+  later(t, () => Promise.all([...service.hosts.keys()].map(id => service.close(id))));
+  const { id } = await service.start(principal, { harness: 'codex', cwd: h.cwd, profile: { kind: 'step', env: {} } });
+  await service.turn(principal, { id, text: '步骤', source: 'workflow-system' });
+  const step = h.requests.at(-1)!, told = step.input.map(said).join('\n');
+  assert.equal(usersOf(step).at(-1), '步骤');
+  for (const words of [personal, ...await readdir(h.skills)]) assert.ok(!told.includes(words), words);
+
+  const task = (text: string) => service.tasks.run(principal, { harness: 'codex', cwd: h.cwd, requested: { model: { id: 'gpt-6.1-sol' }, effort: 'high' }, text });
+  const ran = await task(run('echo ran > ran.txt; cat ran.txt'));
+  assert.match(ran.text, /^结果：.*ran/s);
+  assert.ok(ran.tokens > 0);
+  assert.equal(h.requests.at(-1)!.reasoning!.effort, 'high');
+  assert.match((await task(add('patched.txt'))).text, /rejected/);
+  assert.deepEqual(await readdir(h.cwd), ['ran.txt']);
+  const kept = await readdir(join(h.root, 'state', 'codex-step', 'sessions'), { recursive: true });
+  assert.equal(kept.filter(name => name.endsWith('.jsonl')).length, 1, 'the step\'s alone');
 });

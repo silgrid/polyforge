@@ -247,7 +247,7 @@ test('a command still running at the end of a turn goes on in the background; it
   assert.equal(s.runtime.permissionsBusy!(), false);
   assert.equal((await s.runtime.taskOutput!('sleeper')).output, `one\ntwo\n${tail}`);
   const own = s.events.slice(from);
-  assert.deepEqual(own.map(event => event.type).filter(type => !type.startsWith('message')), ['background_task', 'agent_start', 'agent_settled']);
+  assert.deepEqual(own.map(event => event.type).filter(type => !type.startsWith('message')), ['background_task', 'agent_start', 'context_usage', 'agent_settled']);
   assert.equal(own[0]!.status, 'failed');
   const [, told] = await h.sent('turn/start');
   const text = told.input[0].text as string;
