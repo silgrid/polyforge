@@ -180,7 +180,7 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   }
   await drawer.locator('.shell-session-item summary').first().click();
   const items = drawer.getByRole('menu').getByRole('menuitem');
-  await expect(items).toHaveText(['重命名', '归档', '删除']);
+  await expect(items).toHaveText(['重命名', '重新加载插件和 MCP', '归档', '删除']);
   for (const item of await items.all()) expect(Math.round((await box(item)).height), String(item)).toBe(44);
   await page.keyboard.press('Escape');
   await expect(items.first()).toBeHidden();

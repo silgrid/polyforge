@@ -249,6 +249,8 @@ function hubAnswer(hubs, cell, method, path, query, body) {
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
   if (method === 'PUT' && path === '/api/v1/machines/agents') return [200, { refused: [] }];
   if (method === 'GET' && path === '/api/v1/agent-conversations') return [200, { conversations: [] }];
+  if (method === 'GET' && path === '/api/v1/jira') return [200, { connected: false }];
+  if (method === 'GET' && /^\/api\/v1\/projects\/[^/]+\/jira$/.test(path)) return [200, {}];
   if (cell === 'default' && method === 'POST' && path === progressPath && !query.size &&
       body === JSON.stringify({ work_item: workRow.id })) return missing(`progress for ${workRow.id}`);
   if (method === 'GET' && cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)\/notes$/.exec(path)) &&
