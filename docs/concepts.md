@@ -138,8 +138,8 @@ threshold, and a later cleanup ticket collects the unclaimed items then.
 
 ### Step
 
-A unit of work named by a lane. A session step gives a Pi, Claude Code or
-Antigravity agent the lane, its own brief, previous handoffs and any note from
+A unit of work named by a lane. A session step gives a Pi, Claude Code,
+Antigravity or Codex agent the lane, its own brief, previous handoffs and any note from
 the butler. From the moment the ticket opens, every session step has a fixed
 member address that survives resumes, rework and restarts; the step brief and
 the ticket butler's opening brief carry the address book (member, address and
@@ -167,9 +167,9 @@ returns, waking their recipient; text already in the session history is not
 delivered again.
 A session step reads the workspace `AGENTS.md` mapped to its project (Pi
 through an appended system prompt when its native ancestor loader does not
-already read the file; Claude Code and Antigravity through the step brief
+already read the file; Claude Code, Antigravity and Codex through the step brief
 once) and the repository's own rules; the global `AGENTS.md` in Settings is
-for interactive sessions and is not read by Pi/Claude steps or tasks, while
+for interactive sessions and is not read by Pi/Claude/Codex steps or tasks, while
 Antigravity's shared HOME makes `~/.gemini/AGENTS.md` visible to its steps too. The agent uses its own shell with a
 restricted environment. A tool step calls sync, publish or merge directly.
 If sync needs help with a conflict, the butler can open its conflict brief

@@ -47,7 +47,7 @@ confirms. The review checks the lane's `fits`.
 | `metric` | no | Summary column the step's rounds fill: `review`, `fixup` or `verification`. A `review` step's handoff `verdict` must be `merge`, `fixup` or `redo`; other steps' `verdict` is unrestricted. |
 | `back` | no | List of existing step IDs. Draw return arrows and advise the butler; **not** a guard constraint. |
 | `owes` | no | List of required files, evidence labels or handoff fields; see [Checking a result](#checking-a-result). |
-| `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. |
+| `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
 Saving a lane and `pf workflows validate` refuse a header or step key that is
@@ -89,9 +89,12 @@ in the step brief. Antigravity steps receive the mapped workspace rules once
 in the step brief as well, and run under its ACP policy with the
 `_meta.antigravity.systemPrompt.append` step-instructions metadata plus the
 step allow-list environment, its dispatch values and the two managed agy
-switches, with no AIHub key. Repository-local `AGENTS.md` files are still read by
+switches, with no AIHub key. Codex steps receive them once in the step brief too; Codex asks the
+host before each command, file change and MCP tool, and the host answers by the step's `files` and
+`deny` without a card. They run on a configuration directory of the host's own, which shares only the
+sign-in of `~/.codex`. Repository-local `AGENTS.md` files are still read by
 the agent inside each repository. Global instructions in Settings are not
-loaded by Pi/Claude steps or tasks; Antigravity's shared HOME exposes
+loaded by Pi/Claude/Codex steps or tasks; Antigravity's shared HOME exposes
 `~/.gemini/AGENTS.md` to its steps too. Missing or empty workspace rules are skipped;
 an unreadable or over-limit workspace rules file fails visibly instead of
 being ignored.
@@ -126,7 +129,7 @@ The host also sets `PATH`, `TMPDIR` (the ticket's own temporary directory)
 and `NODE_COMPILE_CACHE`. A Pi step adds `PI_CODING_AGENT_DIR` and the
 variables given to Pi in Settings › Harness › Environment variables; a Claude
 Code step adds its switches and Bash time limits; an Antigravity step adds the
-two managed agy switches above.
+two managed agy switches above, and a Codex step `CODEX_HOME`.
 
 ### Plan and run
 

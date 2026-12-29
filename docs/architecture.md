@@ -10,7 +10,7 @@ process. The project and ticket butlers are AI sessions, not a second daemon.
 Desktop / host page ── HTTP ─┐                         ┌─ built-in AIHub
                               ├─ station ─ hub client ─┤
 pf CLI ─────── local socket ─┘     │                   └─ shared AIHub
-                                   ├─ session driver → Pi / Claude / Antigravity
+                                   ├─ session driver → Pi / Claude / Antigravity / Codex
                                    └─ workspace → capsules and task repos
 ```
 
@@ -101,7 +101,7 @@ protocol details remain in each adapter: Pi RPC with its extensions and
 policy, Claude Code stream-json with its settings and permission rules.
 The session and task pathways select protocol parsers, translators and
 environment tables explicitly rather than treating every non-Claude harness
-as Pi. The build registers `pi`, `claude` and `antigravity` (`agy`). Antigravity
+as Pi. The build registers `pi`, `claude`, `antigravity` (`agy`) and `codex`. Antigravity
 uses the generic Agent Client Protocol adapter (`packages/session/src/adapters/acp.ts`,
 frames in `packages/session/src/frame/acp.ts`, exercised by the controlled
 subprocess fixture `adapters/fixtures/acp.mjs`): it negotiates
@@ -134,10 +134,10 @@ directory, skill and tool restrictions) and append the mapped workspace
 rules path to the system prompt when Pi's native ancestor loader does not
 already read it; managed Pi subagents do the same once. Claude Code steps
 keep their isolation flags and receive the workspace rules once in the
-step brief; Antigravity steps receive the mapped rules once in the step brief
-too. Repository-local rules are still read by the step inside each
+step brief; Antigravity and Codex steps receive the mapped rules once in the step
+brief too. Repository-local rules are still read by the step inside each
 repository. Global instructions edited in Settings remain for interactive
-sessions and are not read by Pi/Claude steps or tasks; Antigravity's shared
+sessions and are not read by Pi/Claude/Codex steps or tasks; Antigravity's shared
 HOME exposes `~/.gemini/AGENTS.md` to its steps too.
 
 ### Antigravity
@@ -207,6 +207,27 @@ internal task parser (`packages/session/src/parse/agy-task.ts`) keeps real
 `denied_actions` visibility, but `task:false` keeps one-shot tasks unavailable
 until tool restriction is verified; real account, model and tool-restriction
 behavior remains for the isolated device check.
+
+### Codex
+
+Codex (`codex`) is driven through its own program interface, `codex app-server`: JSON-RPC, one
+message a line, on the framing the ACP adapter uses. `packages/session/src/codex-rpc.ts` starts it, shakes
+hands and makes the one-off calls; each part then lies where the other harnesses have theirs: the session
+in `adapters/codex.ts`, the watchdog and the usage in `parse/codex.ts`, sign-in and quota in `harness/account/`
+and `harness/quota/`, the one-shot task in `task/codex.ts`. A session is one process and one Codex
+thread, whose id is `codex-session.json` in the session's runtime directory; editing an earlier message
+reverts the thread and a fork forks it, both done by Codex.
+
+The host judges the permissions. Codex's own sandbox is off, since it cannot start in a container; Codex
+asks before each command, file change and MCP tool, and `access/codex.ts` answers through `access/permit.ts`,
+the one judgement it shares with Antigravity. Every thread and turn says that the user reviews, so an
+automatic review in the user's own configuration does not answer instead. Commands that `~/.codex/rules`
+allows are not asked about.
+
+Sessions and the butler run on `~/.codex`. Steps and tasks run on `<state>/codex-step`, which holds one fixed
+configuration and links to the `auth.json` and `auth.lock` of `~/.codex`: no skills, no MCP servers and no
+instructions of the user's, one sign-in for all. A command that outlives its turn runs on in the
+background; Codex starts no turn when it ends, so the adapter tells it the exit code and the last output.
 
 ## Session input
 

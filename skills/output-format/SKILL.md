@@ -3,7 +3,7 @@ name: output-format
 description: "Apply to every owner-facing reply in a polyforge session. Owner-facing output discipline for a polyforge session's three surfaces: the session face (what the agent says back to the owner), the envelope face (the question card of a decision only the owner can take), and the panel face (the session agent restating a work item's status). Every rule is derived from five cognitive facts about attention and action; each surface carries a Bad/Good pair, and the skill ends with a pre-send first/last-line check and a whole-session persistence clause. It is independent of the polyforge routing skill and never touches it."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
-  harnesses: [pi, claude, antigravity]
+  harnesses: [pi, claude, antigravity, codex]
 ---
 
 # output-format skill

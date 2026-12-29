@@ -242,7 +242,7 @@ test('Codex: a step is told of no skill and none of the user\'s own rules; a tas
   assert.equal(usersOf(step).at(-1), '步骤');
   for (const words of [personal, ...await readdir(h.skills)]) assert.ok(!told.includes(words), words);
 
-  const task = (text: string) => service.tasks.run(principal, { harness: 'codex', cwd: h.cwd, requested: { model: { id: 'gpt-6.1-sol' }, effort: 'high' }, text });
+  const task = (text: string) => service.tasks.run(principal, { harness: 'codex', cwd: h.cwd, env: {}, requested: { model: { id: 'gpt-6.1-sol' }, effort: 'high' }, text });
   const ran = await task(run('echo ran > ran.txt; cat ran.txt'));
   assert.match(ran.text, /^结果：.*ran/s);
   assert.ok(ran.tokens > 0);

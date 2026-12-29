@@ -91,14 +91,15 @@ settings; there is no separate workflow daemon to configure or launch.
 
 ### Harness installations and Step rules
 
-Configure Pi, Claude Code and Antigravity installations and their global
+Configure Pi, Claude Code, Antigravity and Codex installations and their global
 instructions on the host, not in a lane brief. Check availability with
 `pf doctor`.
 Work-item steps read the workspace `AGENTS.md`; Pi steps do so directly,
 Claude Code steps receive it once in the step brief while keeping their
 isolation flags, and Antigravity steps receive the mapped rules once in the
 step brief too while its ACP system-prompt append carries the general step
-instruction. Repository rules remain in each repository's `AGENTS.md`.
+instruction. Codex steps receive them once in the step brief as well.
+Repository rules remain in each repository's `AGENTS.md`.
 The Antigravity installer (`packages/host/src/agy-install.ts`) is injected into
 `createHarnesses` for the command `agy` and id `antigravity`: it reads the
 official flat per-platform manifest (`linux_amd64.json`/`darwin_arm64.json`,
@@ -130,6 +131,12 @@ task path (`packages/session/src/parse/agy-task.ts`, `packages/session/src/task/
 keeps the real `event`/`init`/`step_update`/`result` stream and
 `denied_actions` visibility, but `task:false` keeps one-shot tasks unavailable;
 real permission and tool-restriction behavior remain a device check.
+
+Codex is an npm harness like Pi and Claude Code (`@openai/codex`). Its minimum version, in
+`minimumHarnessVersions` (`packages/host/src/harnesses.ts`), is the one the adapter was tried on, and only 0.x
+releases are offered; raise it, or let another major through, only after `codex.native.test.ts` passed on that
+version. That test runs a real Codex against a local synthetic model. No gate runs it, since a Codex takes 417 MB:
+run it before each development release on the newest Codex (`.polyforge/release-dev.md`).
 
 ### Custom workflow bundles
 

@@ -3,7 +3,7 @@ name: polyforge
 description: "Harness intent-routing skill. Maps natural language to 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet), the machine verbs doctor, version, help, extensions (`pf help extensions`) and follow-up ledger (`followup.md`); data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). Only when the owner says 不走工作流/你直接改: still a ticket, `pf submit --session`, done here. It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
-  harnesses: [pi, claude, antigravity]
+  harnesses: [pi, claude, antigravity, codex]
 ---
 
 # polyforge routing skill
@@ -43,9 +43,9 @@ When filing a second ticket in the same area, 同一区域（同一组文件或�
 This skill ships in the host Bundle (`station/skills/polyforge`, beside the
 output-format, lane-authoring, ticket-talk, polyforge-feedback and project-onboarding skills), and the station links it into the host's harnesses —
 Claude Code's `~/.claude/skills/polyforge`, pi's
-`~/.pi/agent/skills/polyforge` and Antigravity's `~/.agents/skills/polyforge` —
+`~/.pi/agent/skills/polyforge` and `~/.agents/skills/polyforge` of Antigravity and Codex —
 zero copying. Antigravity supports interactive sessions, Steps and the butler;
-one-shot tasks are not offered there. A Bundle switch swaps it;
+one-shot tasks are not offered there. Codex supports all four. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
 no executor skill: the host claims a submitted ticket, and its **ticket butler** reads the
