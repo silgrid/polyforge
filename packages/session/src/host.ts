@@ -644,6 +644,7 @@ export class SessionHost {
       runtime = await this.adapter.start({
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
         ...(this.session.kind ? { kind: this.session.kind } : {}),
+        ...(this.session.agent ? { agentPrompt: this.session.agent.prompt } : {}),
         access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         ...(this.env ? { env: this.env } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),

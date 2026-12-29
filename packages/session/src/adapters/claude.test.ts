@@ -68,10 +68,12 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
   await copyFile(fixture, executable);
   await chmod(executable, 0o700);
   const id = randomUUID();
-  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind'], dispatch?: RuntimeInput['dispatch']) {
+  async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind'], dispatch?: RuntimeInput['dispatch'],
+    agentPrompt?: string) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), ...(dispatch ? { dispatch } : {}), onEvent: event => events.push(event), onExit,
+    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), ...(dispatch ? { dispatch } : {}), ...(agentPrompt ? { agentPrompt } : {}),
+      onEvent: event => events.push(event), onExit,
       ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
     const event = async (type: string, from = 0) => {
@@ -173,9 +175,10 @@ test('native default launches with bypassPermissions; confirm uses the native de
   }
 });
 
-test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt, a workflow session its contract notice too', testOptions, async t => {
+test('every native start, confirm too, appends the host\'s session rules to Claude\'s system prompt, a workflow session its contract notice too, an agent\'s session its prompt', testOptions, async t => {
   const h = await environment(t);
-  const starts: Parameters<typeof h.launch>[] = [[], [presets.ask], [undefined, undefined, 'workflow']];
+  const starts: Parameters<typeof h.launch>[] = [[], [presets.ask], [undefined, undefined, 'workflow'],
+    [undefined, undefined, undefined, undefined, '只看不改。']];
   for (const start of starts) {
     const live = await h.launch(...start);
     await live.runtime.prompt('hello');
@@ -189,7 +192,7 @@ test('every native start, confirm too, appends the host\'s session rules to Clau
     return args[at + 1];
   });
   for (const { args } of launches) assert.equal(args[args.indexOf('--append-subagent-system-prompt') + 1], SHELL_RULE);
-  assert.deepEqual(appended, [SESSION_RULES, SESSION_RULES, sessionRules('workflow')]);
+  assert.deepEqual(appended, [SESSION_RULES, SESSION_RULES, sessionRules('workflow'), sessionRules(undefined, '只看不改。')]);
   assert.ok(appended[2].includes(SESSION_RULES) && appended[2].includes(WORKFLOW_RULES));
 });
 
