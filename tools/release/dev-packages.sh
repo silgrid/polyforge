@@ -21,29 +21,37 @@ say "日志 $run/logs"
 step() {
   local name=$1 began=$SECONDS
   shift
-  "$@" > "$run/logs/$name.log" 2>&1 || { tail -n 15 "$run/logs/$name.log"; die "$name 失败：$run/logs/$name.log"; }
+  "$@" > "$run/logs/$name.log" 2>&1 || return 1
   say "$name $(( SECONDS - began ))s"
 }
+report() { tail -n 15 "$run/logs/$1.log"; printf '错误：%s 失败：%s\n' "$1" "$run/logs/$1.log" >&2; }
+first() { step "$@" || { report "$1"; exit 1; }; }
+names=() pids=()
+together() { step "$@" & names+=("$1") pids+=("$!"); }
 android_env() (android_env_source; exec "$@")
 
-step tags git fetch --tags origin
-step npm-ci npm ci
+first tags git fetch --tags origin
+first npm-ci npm ci
 version=$(node "$LIB/dev-channel-version.mjs" "$LINE" "$(date -u +%Y%m%d)") || exit 1
 say "版本 $version"
 P=$APPS
-step node-darwin runtime_dir darwin-arm64
+first node-darwin runtime_dir darwin-arm64
 node=$(jq -r .version "$P/station/bundle/runtime.json")
-step pf-pty env GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '-s -w -buildid=' -o "$run/pf-pty" ./cmd/pf-pty
+first pf-pty env GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags '-s -w -buildid=' -o "$run/pf-pty" ./cmd/pf-pty
 # Without the Android tools: their Go is another one than the publish recomputes the AIHub's digest with.
-step aihub tools/dev-build.sh aihub --version "$version"
+together aihub tools/dev-build.sh aihub --version "$version"
 for arch in amd64 arm64; do
-  step "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$version"
+  together "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$version"
 done
-step host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$version" \
+together host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$version" \
   --runtime-tarball "$ARTIFACTS/node/$node/node-v$node-darwin-arm64.tar.gz" --pf-pty "$run/pf-pty"
-step client-linux android_env tools/dev-build.sh client --os linux --app-release "$version"
-step client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"
-step android android_env tools/dev-build.sh android --version "$version"
+together client-linux android_env tools/dev-build.sh client --os linux --app-release "$version"
+together client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"
+together android android_env tools/dev-build.sh android --version "$version"
+failed=()
+for i in "${!pids[@]}"; do wait "${pids[i]}" || failed+=("${names[i]}"); done
+for name in "${failed[@]}"; do report "$name"; done
+(( ${#failed[@]} == 0 )) || exit 1
 
 find "$HOME/.polyforge/dev-builds" -type f -name "*$version*" -exec cp -p -t "$run/out" {} + || die "产物没有复制全：$run/out"
 why=$(checkout_clean) || die "打包改动了仓库：$why"

@@ -156,7 +156,7 @@ if [[ $mode == client ]]; then
   tree=$work/tree
   mkdir -p "$tree"
   tar -C "$repo" --exclude='./.git' --exclude='node_modules' --exclude='./apps/desktop/release' \
-    --exclude='./apps/desktop/.cache' --exclude='./apps/desktop/out' --exclude='./test-results' -cf - . | tar -xf - -C "$tree"
+    --exclude='./apps/desktop/.cache' --exclude='./apps/desktop/out' --exclude='./apps/android/build' --exclude='./test-results' -cf - . | tar -xf - -C "$tree"
   (cd "$tree" && npm ci --include=dev --ignore-scripts --no-audit --no-fund)
   if [[ ! -e $tree/apps/desktop/node_modules/electron ]]; then
     mkdir -p "$tree/apps/desktop/node_modules"
