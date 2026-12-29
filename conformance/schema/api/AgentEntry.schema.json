@@ -38,6 +38,12 @@
     "public": {
       "type": "boolean"
     },
+    "state": {
+      "type": "string"
+    },
+    "state_since": {
+      "type": "string"
+    },
     "user_id": {
       "type": "string"
     },

@@ -9,6 +9,29 @@ type MachineLive struct {
 	Drain        string           `json:"drain"`
 	Jobs         []MachineLiveJob `json:"jobs"`
 	Capabilities []string         `json:"capabilities,omitempty"`
+	Agents       []AgentState     `json:"agents,omitempty"`
+	Letters      []LetterProgress `json:"letters,omitempty"`
+}
+
+const (
+	StateBusy     = "busy"
+	StateAwaiting = "awaiting"
+	StateLost     = "lost"
+)
+
+type AgentState struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+	Since string `json:"since"`
+}
+
+type LetterProgress struct {
+	ID      string `json:"id"`
+	State   string `json:"state"`
+	Since   string `json:"since"`
+	Said    string `json:"said,omitempty"`
+	Tools   int    `json:"tools,omitempty"`
+	Command string `json:"command,omitempty"`
 }
 
 type MachineLiveSlots struct {

@@ -38,6 +38,8 @@ type AgentEntry struct {
 	Model        string   `json:"model,omitempty"`
 	LastActiveAt string   `json:"last_active_at"`
 	ClosedAt     string   `json:"closed_at,omitempty"`
+	State        string   `json:"state,omitempty"`
+	StateSince   string   `json:"state_since,omitempty"`
 }
 
 type AgentsList struct {
@@ -65,6 +67,7 @@ type AgentMail struct {
 	SenderName      string `json:"sender_name"`
 	FromMachineName string `json:"from_machine_name,omitempty"`
 	ReplyTo         string `json:"reply_to,omitempty"`
+	FromStart       bool   `json:"from_start,omitempty"`
 	Text            string `json:"text"`
 	CreatedAt       string `json:"created_at"`
 	UndeliveredAt   string `json:"undelivered_at,omitempty"`
@@ -116,7 +119,12 @@ type AgentConversation struct {
 	LastID    string     `json:"last_id"`
 	LastSeq   int64      `json:"last_seq"`
 	LastAt    string     `json:"last_at"`
+
+	Progress *LetterProgress `json:"progress,omitempty"`
 }
+
+// The host of a session that stopped without an answer writes it, once: the prefix, then the letter's own id.
+const StoppedLetterPrefix = "msg_stopped-"
 
 type AgentConversationsList struct {
 	Conversations []AgentConversation `json:"conversations"`
