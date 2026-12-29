@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId } from 'react';
 
-export const unsentKinds = ['团队消息', '工单的答复'] as const;
+export const unsentKinds = ['团队消息', '工单的答复', '评论'] as const;
 export type UnsentKind = typeof unsentKinds[number];
 
 export const UnsentDraftContext = createContext<((box: string, kind?: UnsentKind) => void) | undefined>(undefined);

@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/kit/session-opening.*, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
+// carries: packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/kit/session-opening.*, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/CommentThread.tsx, packages/ui/src/kit/comment-thread.css, packages/ui/src/kit/feedback/context.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/jobs-pane.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/memory/memory-view.css, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/scope-picker.css, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/kit/read-failure.css, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 import { expect, test } from '@playwright/test';
 import { conversation, stepCell, stepFlyout } from './run-world.ts';
 import type { Locator, Page } from '@playwright/test';
@@ -13,6 +13,7 @@ type ListRow = { id: string; slug: string; project: string; goal: string; status
   currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string; version?: string;
   childCount?: number;
   brief?: { what: string; why: string; after: string }; review?: { verdict: string; text: string } };
+type ThreadComment = { id: string; author: string; body: string; createdAt: string; aiDrafted?: true; replyTo?: string };
 const items: ListRow[] = [
   { id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', profile: 'public', bundle_name: 'develop',
     currentStep: 'review', get updatedAt() { return new Date(Date.now() - 120_000).toISOString(); } },
@@ -118,6 +119,9 @@ async function mock(page: Page, options: {
   version?: 'ok' | 'refused';
   bodies?: Record<string, string>;
   comments?: Record<string, unknown[]>;
+  thread?: Record<string, ThreadComment[]>;
+  commentAnswers?: { status: number; body: unknown }[];
+  commentGate?: Promise<void>;
   notes?: Record<string, unknown[] | string>;
   ownerAsk?: boolean;
   ticketButler?: boolean;
@@ -156,6 +160,7 @@ async function mock(page: Page, options: {
       { id: 'wi_314', slug: 'polyforge#314', project: 'polyforge', profile: 'public', status: 'failed', displayStatus: 'failed', goal: '失败的票', bundle_name: 'develop' },
     ] : [])];
   const preps: unknown[] = [];
+  const said: unknown[] = [];
   const acks: unknown[] = [];
   const restarts: unknown[] = [];
   let inbox = options.ownerAsk ? [{ id: 'q1', at, hub: 'public', project: 'polyforge', from: 'butler:public/polyforge',
@@ -241,6 +246,17 @@ async function mock(page: Page, options: {
       if (options.create === 'unknown') return send({ ok: false, outcome: 'unknown', error: '无法确认工单是否已创建，请刷新核对，勿重复提交。' }, 502);
       if (options.create === 'garbled') return send({ ok: true });
       return send({ ok: true, item });
+    }
+    const commented = /^\/api\/polyforge\/work-items\/(\w+)\/comments$/.exec(pathname);
+    if (commented && request.method() === 'POST') {
+      const input = request.postDataJSON();
+      said.push({ wi: commented[1], ...input });
+      await options.commentGate;
+      const answer = options.commentAnswers?.shift();
+      if (answer) return send(answer.body, answer.status);
+      const comment = { id: `tc_new_${said.length}`, author: '林晓', body: input.body, createdAt: at, ...(input.replyTo ? { replyTo: input.replyTo } : {}) };
+      ((options.thread ??= {})[commented[1]!] ??= []).push(comment);
+      return send({ ok: true, comment });
     }
     if (pathname === '/api/inbox/ack' && request.method() === 'POST') {
       const input = request.postDataJSON();
@@ -392,7 +408,7 @@ async function mock(page: Page, options: {
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
         ? send({ item: { ...row, displayStatus: displayOf(row), content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
-          ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}),
+          ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}), thread: options.thread?.[row.id] ?? [],
           ...(typeof options.notes?.[row.id] === 'string' ? { notesError: options.notes[row.id] } : options.notes?.[row.id] ? { notes: options.notes[row.id] } : {}) } })
         : send({}, 404);
     }
@@ -403,7 +419,7 @@ async function mock(page: Page, options: {
     }
     return send({}, 404);
   });
-  return { requests, transcripts, overrides, created, preps, acks, restarts, setWatch(wi: string, answer: unknown) {
+  return { requests, transcripts, overrides, created, preps, said, acks, restarts, setWatch(wi: string, answer: unknown) {
     watches.set(wi, answer);
   }, setRow(wi: string, change: Partial<ListRow>) {
     Object.assign(queue.find(item => item.id === wi)!, change);
@@ -641,14 +657,14 @@ test('记忆在 1440 与 2200 维持列宽（与工单页同一比例），并�
   await expect(detail(page, '记忆').getByRole('button', { name: '引用到当前会话' })).toBeEnabled();
   for (const [width, x, leftWidth, rightWidth] of [[1440, 244, 376.27, 785.73], [2200, 332, 565.37, 1180.63]]) {
     await page.setViewportSize({ width, height: 980 });
-    const [left, right] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail')]);
+    const [left, right, thread] = await Promise.all([box(page, '.memory-list'), box(page, '.memory-detail'), box(page, '.memory-detail > .comment-thread')]);
     expect(left.x).toBeCloseTo(x, 1);
     expect(left.width).toBeCloseTo(leftWidth, 1);
     expect(right.width).toBeCloseTo(rightWidth, 1);
     expect(right.y).toBeCloseTo(96, 0);
     expect(left.y - right.y).toBe(46);
     expect(right.x - left.x - left.width).toBe(14);
-    expect(right.height).toBe(230);
+    expect(right.y + right.height - thread.y - thread.height).toBeCloseTo(1, 0);
     await page.screenshot({ path: testInfo.outputPath(`client-memory-columns-${width}x980.png`) });
   }
   await page.setViewportSize({ width: 721, height: 844 });
@@ -2806,31 +2822,189 @@ test('工单正文里的票号可点：裸票号指本项目、带项目前缀�
   expect(requests.some(request => request.startsWith(`GET /api/polyforge/work-items/${encodeURIComponent('polyforge#343')}?`))).toBe(true);
 });
 
+const comments = (page: Page) => detail(page).getByRole('region', { name: '评论', exact: true });
+const commentBox = (page: Page) => comments(page).getByRole('textbox', { name: '写一条评论' });
+const sendComment = (page: Page) => comments(page).getByRole('button', { name: '评论', exact: true });
+const autoRecords = (page: Page) => detail(page).getByRole('group', { name: '自动记录', exact: true });
+const talk: ThreadComment[] = [
+  { id: 'tc_1', author: '林晓', body: '这里要不要顺手改手机上的？我多半是在手机上翻文件，只改电脑的话还是得一层层点开。', createdAt: '2026-11-29T09:40:00Z' },
+  { id: 'tc_2', author: '王越', aiDrafted: true, createdAt: '2026-11-29T09:45:00Z', replyTo: 'tc_1',
+    body: `要，已经写进验收：\n\n- 电脑和手机都有这一组，最多 8 个；\n- **同名文件**后面带上所在的目录。\n\n${'路径太长的时候只留最后两层，其余的用省略号。'.repeat(8)}` },
+];
+const lineCount = (target: Locator) => target.evaluate(node => Math.round(node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight)));
+
 test('工单评论按时间排、按 Markdown 显示，回复先引出所回的那条；评论里的票号同样可点', async ({ page }, testInfo) => {
-  await mock(page, { comments: { wi_280: [
+  await mock(page, { thread: { wi_280: [
     { id: 'c_1', author: 'owner', body: '## 验收补充\n\n| 项 | 要求 |\n|---|---|\n| 截图 | 1440 与 390 |\n\n先看 #286。', createdAt: '2026-11-29T09:40:00Z' },
     { id: 'c_2', author: '周遥', body: '同意，**今天**补上。', createdAt: '2026-11-29T09:45:00Z', replyTo: 'c_1' },
-    { id: 'c_3', author: 'owner', body: '旧讨论的结论照旧。', createdAt: '2026-11-29T09:50:00Z', replyTo: 'c_0' },
+    { id: 'c_3', author: 'owner', body: '旧讨论的结论照旧。', createdAt: '2026-11-29T09:50:00Z', aiDrafted: true },
   ] } });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#280/ }).click();
-  const thread = detail(page).getByRole('region', { name: '评论' });
+  const thread = comments(page);
   await expect(thread.getByRole('heading', { name: '评论' })).toBeVisible();
-  const comments = thread.getByRole('listitem').filter({ has: page.locator('.work-comment-head') });
-  await expect(comments).toHaveCount(3);
-  await expect(comments.locator('.work-comment-head strong')).toHaveText(['owner', '周遥', 'owner']);
-  await expect(comments.nth(0).getByRole('heading', { name: '验收补充' })).toBeVisible();
-  await expect(comments.nth(0).getByRole('table')).toContainText('1440 与 390');
-  await expect(comments.nth(1).locator('.work-comment-reply')).toHaveText(/^回复 owner（.+）：验收补充$/);
-  await expect(comments.nth(1).locator('.session-markdown strong')).toHaveText('今天');
-  await expect(comments.nth(2).locator('.work-comment-reply')).toHaveText('回复一条较早的评论');
+  const rows = thread.getByRole('listitem').filter({ has: page.locator('.comment-head') });
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator('.comment-head strong')).toHaveText(['owner', '周遥', 'owner']);
+  await expect(rows.nth(0).getByRole('heading', { name: '验收补充' })).toBeVisible();
+  await expect(rows.nth(0).getByRole('table')).toContainText('1440 与 390');
+  await expect(rows.nth(1).locator('.comment-quote')).toHaveText(/^回复 owner（.+）：验收补充 项 要求 截图 1440 与 390 先看 #286。$/);
+  await expect(rows.nth(1).locator('.session-markdown strong')).toHaveText('今天');
+  await expect(rows.nth(2).locator('.comment-quote')).toHaveCount(0);
+  await expect(rows.getByText('AI 生成')).toHaveCount(1);
+  await expect(rows.nth(2).getByText('AI 生成')).toBeVisible();
   const head = thread.locator('header');
   expect(await bare(head)).toBe(true);
-  expect((await ink(head.getByRole('heading'))).left).toBeCloseTo((await ink(comments.nth(1).locator('.session-markdown'))).left, 0);
+  expect((await ink(head.getByRole('heading'))).left).toBeCloseTo((await ink(rows.nth(1).locator('.session-markdown'))).left, 0);
   await page.screenshot({ path: testInfo.outputPath('client-work-comments-1440x980.png') });
-  await comments.nth(0).getByRole('button', { name: '#286', exact: true }).click();
+  await rows.nth(0).getByRole('button', { name: '#286', exact: true }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
-  await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
+  await expect(comments(page).getByText('还没有评论', { exact: true })).toBeVisible();
+  await expect(comments(page).getByRole('listitem')).toHaveCount(0);
+});
+
+for (const phone of [false, true]) test(`票下面能写评论、回复，自动记录收在最下面（${phone ? '手机 390' : '电脑 1440'}）`, async ({ browser }) => {
+  const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 980 } });
+  const page = await context.newPage();
+  const auto = [1, 2].map(n => ({ id: `c_${n}`, author: 'u_7f3a', body: `决定 ${n}：沿用现有的**列表行**。`, createdAt: at }));
+  const { said } = await mock(page, { comments: { wi_280: auto }, thread: { wi_280: [...talk] },
+    notes: { wi_280: [{ id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守的默认值', notedAt: at }] } });
+  await page.goto(url);
+  const row = (id: string) => list(page).getByRole('button', { name: new RegExp(`#${id}`) });
+  const leave = async () => { if (phone) await detail(page).getByRole('button', { name: '返回列表' }).click(); };
+  await row('285').click();
+  await expect(comments(page).getByText('还没有评论', { exact: true })).toBeVisible();
+  await expect(sendComment(page)).toBeDisabled();
+  await expect(autoRecords(page)).toHaveCount(0);
+  await commentBox(page).fill('先看一眼现在的样子。');
+  await sendComment(page).click();
+  await expect(comments(page).locator('.comment-body')).toHaveText(['先看一眼现在的样子。']);
+  await expect(commentBox(page)).toHaveValue('');
+  await expect(comments(page).locator('header small')).toHaveText('1');
+  expect(said).toEqual([{ wi: 'wi_285', profile: 'lab', workspace: home, body: '先看一眼现在的样子。' }]);
+
+  await leave();
+  await row('280').click();
+  await expect(comments(page).locator('.comment-row')).toHaveCount(2);
+  const [execution, thread, notes, records] = await Promise.all([detail(page).getByRole('region', { name: '执行步骤', exact: true }), comments(page),
+    detail(page).getByRole('region', { name: '运行记录' }), autoRecords(page)].map(async part => (await part.boundingBox())!));
+  expect(execution!.y).toBeLessThan(thread!.y);
+  expect(thread!.y).toBeLessThan(notes!.y);
+  expect(notes!.y).toBeLessThan(records!.y);
+
+  const quote = comments(page).locator('.comment-quote');
+  await expect(quote).toHaveText(/^回复 林晓（.+）：这里要不要顺手改手机上的？/);
+  expect(await lineCount(quote.locator('p'))).toBeLessThanOrEqual(2);
+  const answer = comments(page).getByRole('button', { name: '回复 王越' });
+  await answer.click();
+  await expect(commentBox(page)).toBeFocused();
+  const replying = comments(page).locator('.comment-replying');
+  await expect(replying).toContainText('回复 王越：要，已经写进验收： 电脑和手机都有这一组，最多 8 个； 同名文件后面带上所在的目录。');
+  expect(await lineCount(replying.locator('p'))).toBe(2);
+  const cancel = replying.getByRole('button', { name: '取消' });
+  if (phone) {
+    const reach = async (target: Locator) => {
+      await target.evaluate(node => node.scrollIntoView({ block: 'center' }));
+      return await target.evaluate(node => {
+        const { x, y, width, height } = node.getBoundingClientRect(), centre = y + height / 2;
+        const mine = (at: number) => node.contains(document.elementFromPoint(x + width / 2, at));
+        let top = centre, bottom = centre;
+        while (mine(top - 1)) top--;
+        while (mine(bottom + 1)) bottom++;
+        return Math.round(bottom - top + 1);
+      });
+    };
+    await commentBox(page).fill('占位');
+    for (const target of [answer, cancel, sendComment(page)]) expect(await reach(target)).toBeGreaterThanOrEqual(44);
+    await expect(commentBox(page)).toHaveCSS('font-size', '16px');
+    await expect(comments(page).locator('form')).toHaveCSS('position', 'static');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await commentBox(page).fill('同名文件带目录可以。');
+  await sendComment(page).click();
+  await expect(comments(page).locator('.comment-row')).toHaveCount(3);
+  await expect(comments(page).locator('.comment-row').last().locator('.comment-body')).toHaveText('同名文件带目录可以。');
+  await expect(comments(page).locator('.comment-row').last().locator('.comment-quote')).toContainText('回复 王越');
+  await expect(replying).toHaveCount(0);
+  await answer.click();
+  await cancel.click();
+  await expect(replying).toHaveCount(0);
+  await expect(commentBox(page)).toBeFocused();
+  await commentBox(page).fill('不带引用的一句。');
+  await sendComment(page).click();
+  await expect(comments(page).locator('.comment-row')).toHaveCount(4);
+  await expect(comments(page).locator('.comment-row').last().locator('.comment-quote')).toHaveCount(0);
+  expect(said.slice(1)).toEqual([{ wi: 'wi_280', profile: 'public', workspace: home, body: '同名文件带目录可以。', replyTo: 'tc_2' },
+    { wi: 'wi_280', profile: 'public', workspace: home, body: '不带引用的一句。' }]);
+
+  const lines = autoRecords(page).getByRole('listitem');
+  await expect(autoRecords(page).locator('summary')).toHaveText('自动记录2');
+  await expect(lines).toHaveCount(0);
+  await autoRecords(page).locator('summary').click();
+  await expect(lines).toHaveCount(2);
+  await expect(lines.nth(0).locator('.session-markdown strong')).toHaveText('列表行');
+  await expect(autoRecords(page)).not.toContainText('u_7f3a');
+  await expect(autoRecords(page).getByRole('button')).toHaveCount(0);
+  await context.close();
+});
+
+test('评论没发出去时字和引用都在、写明原因，切到别的票再回来也还在；没等到回音就重读一次', async ({ page }) => {
+  const gate = Promise.withResolvers<void>();
+  const refusal = '你在这个项目里只能看，不能评论。';
+  const options = { thread: { wi_280: [...talk] }, commentGate: gate.promise as Promise<void> | undefined, commentAnswers: [
+    { status: 403, body: { ok: false, outcome: 'refused', error: refusal } }, { status: 502, body: { ok: false, outcome: 'unknown', error: '回执丢失' } }] };
+  const { requests, said } = await mock(page, options);
+  await page.goto(url);
+  const row = (id: string) => list(page).getByRole('button', { name: new RegExp(`#${id}`) });
+  await row('280').click();
+  await comments(page).getByRole('button', { name: '回复 林晓' }).click();
+  await commentBox(page).fill('手机上也要。');
+  await sendComment(page).click();
+  await expect(sendComment(page)).toHaveAttribute('aria-busy', 'true');
+  await expect(commentBox(page)).not.toBeEditable();
+  await row('285').click();
+  await expect(commentBox(page)).toHaveValue('');
+  await row('280').click();
+  await expect(sendComment(page)).toHaveAttribute('aria-busy', 'true');
+  options.commentGate = undefined;
+  gate.resolve();
+  const alert = comments(page).getByRole('alert');
+  await expect(alert).toHaveText(refusal);
+  const kept = async () => {
+    await expect(commentBox(page)).toHaveValue('手机上也要。');
+    await expect(comments(page).locator('.comment-replying')).toContainText('回复 林晓：这里要不要顺手改');
+    await expect(comments(page).locator('.comment-row')).toHaveCount(2);
+  };
+  await kept();
+  await row('285').click();
+  await expect(alert).toHaveCount(0);
+  await row('280').click();
+  await kept();
+  await expect(alert).toHaveText(refusal);
+
+  const reads = () => requests.filter(line => line.startsWith('GET /api/polyforge/work-items/wi_280?')).length;
+  const before = reads();
+  await sendComment(page).click();
+  await expect(alert).toHaveText('没有收到回音，可能已经发出去了，先看看上面有没有');
+  await expect.poll(reads).toBe(before + 1);
+  await kept();
+  await sendComment(page).click();
+  await expect(comments(page).locator('.comment-row')).toHaveCount(3);
+  await expect(alert).toHaveCount(0);
+  await expect(commentBox(page)).toHaveValue('');
+  expect(said).toHaveLength(3);
+});
+
+test('票在跑时说明它看不到评论，点「运行态」打开这张票的运行态；不在跑时没有这句', async ({ page }) => {
+  await mock(page);
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#286/ }).click();
+  await expect(comments(page).locator('.comment-send p')).toHaveText('这张票正在跑，它看不到评论。要对它说话，去「运行态」里的对话。');
+  await comments(page).getByRole('button', { name: '运行态', exact: true }).click();
+  await expect(page.getByRole('status', { name: '打开的运行工单' })).toHaveText('wi_286');
+  await list(page).getByRole('button', { name: /#285/ }).click();
+  await expect(sendComment(page)).toBeVisible();
+  await expect(comments(page)).not.toContainText('它看不到评论');
 });
 
 test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾；没有就不显示，读不到写原因', async ({ page }, testInfo) => {

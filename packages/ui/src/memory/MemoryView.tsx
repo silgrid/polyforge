@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { errorText } from '@polyforge/contract';
 import { record } from '@polyforge/contract';
+import type { ThreadComment } from '@polyforge/contract';
+import { CommentThread } from '../kit/CommentThread.tsx';
 import { ListEnd, usePagedRead } from '../kit/PagedList.tsx';
 import { ListNote } from '../kit/ReadFailure.tsx';
 import type { ListNoteProps } from '../kit/ReadFailure.tsx';
@@ -18,7 +20,7 @@ import '../kit/list-filters.css';
 import './memory-view.css';
 
 type MemoryItem = { id: string; title: string; project: string; type: string; updatedAt: string };
-type Memory = MemoryItem & { text: string };
+type Memory = MemoryItem & { text: string; thread?: ThreadComment[] };
 type Listing = { rows: MemoryItem[]; next?: string; unavailable?: string };
 type Pair = Readonly<Record<string, string>>;
 type Filters = { pair: Pair; q: string };
@@ -90,7 +92,8 @@ async function readListing(path: string, cursor: string | undefined, signal: Abo
 }
 
 const memoryKey = ({ id, project }: MemoryItem) => JSON.stringify([project, id]);
-const detailPath = ({ id }: MemoryItem, pair: Pair) => `/api/memory/${encodeURIComponent(id)}?${new URLSearchParams(pair)}`;
+const memoryPath = ({ id }: MemoryItem) => `/api/memory/${encodeURIComponent(id)}`;
+const detailPath = (item: MemoryItem, pair: Pair) => `${memoryPath(item)}?${new URLSearchParams(pair)}`;
 
 async function readDetail(item: MemoryItem, pair: Pair, signal: AbortSignal): Promise<Memory> {
   const { memory } = await getMemory(detailPath(item, pair), signal);
@@ -157,6 +160,7 @@ function MemoryDetail({ item, pair, workspace, target, sessionWorkspace, referen
               }}>{referenced ? '取消引用' : '引用到当前会话'}</Button>}
             <p className="memory-insert-note" role="status">{note}</p>
           </>}
+          <CommentThread className="memory-comments" path={`${memoryPath(item)}/comments`} place={pair} comments={memory.thread ?? []} reload={refresh} />
         </>}
   </>;
 }

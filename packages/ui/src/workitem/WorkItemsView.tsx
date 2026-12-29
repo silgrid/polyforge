@@ -4,13 +4,13 @@ import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { defaultWorkflow, errorText } from '@polyforge/contract';
-import { Note, WorkBody, WorkComments, WorkRunNotes } from './WorkDetails.tsx';
+import { Note, WorkAutoRecords, WorkBody, WorkRunNotes } from './WorkDetails.tsx';
 import {
   runningTask, taskElapsed, validWorkItem, workListing, workRow,
 } from '@polyforge/contract';
 import type { TicketBrief, WorkListing, WorkRow } from '@polyforge/contract';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
+import { CheckboxSelect, ChoiceSelect, CommentThread, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
 import { FailureReason } from '@polyforge/ui/kit/components';
 import { topics } from '@polyforge/events';
@@ -182,7 +182,8 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
   catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; onFileInSession?: Props['onFileInSession'];
 }) {
   const phone = usePhone();
-  const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
+  const at = `${api}/${section}/${encodeURIComponent(row.id)}`, place = { profile: row.profile, ...(workspace ? { workspace } : {}) };
+  const path = `${at}?${new URLSearchParams(place)}`;
   const { read, retry } = useRead(path, readDetail);
   useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), retry, [], false);
   const item = read?.value ?? row;
@@ -248,8 +249,10 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
         : read?.error && !read.value ? <Note>读取工单详情后才能查看执行步骤。</Note>
           : steps ? <div className="work-execution-body">{steps(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
     </section>}
+    {!task && read?.value && <CommentThread className="work-card" path={`${at}/comments`} place={place} comments={item.thread ?? []} reload={retry}
+      onOpenRunning={canOpen ? () => onOpenRunning(item.id) : undefined} />}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
-    {!task && item.comments && <WorkComments comments={item.comments} />}
+    {!task && item.comments && <WorkAutoRecords comments={item.comments} />}
   </>;
 }
 

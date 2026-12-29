@@ -49,6 +49,7 @@
 .memory-insert .shell-icon { width: 16px; height: 16px; }
 .memory-insert-note { margin-top: 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .memory-insert-note:empty { margin: 0; }
+.memory-detail > .memory-comments { margin: 16px -16px -15px; border-top: var(--hair) solid var(--line); }
 .memory-note { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px; }
 .memory-note p, .memory-detail-empty { color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .memory-detail .memory-note { padding-inline: 0; }
@@ -80,6 +81,7 @@
   .memory-detail { padding: 12px; }
   .memory-detail h2 { margin-bottom: 6px; font-size: calc(17px * var(--pf-ui-scale, 1)); line-height: 24px; }
   .memory-text { margin-top: 6px; }
+  .memory-detail > .memory-comments { --comment-pad: 12px; margin: 12px -12px -12px; }
 }
 
 .memory-detail .memory-detail-back { display: none; }

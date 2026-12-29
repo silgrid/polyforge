@@ -866,6 +866,8 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   await resetHost(page);
   await connect(page);
   const detail = await openWorkItem(page);
+  // The popover sits where the run is on screen: hold every entry in view, so that no click scrolls.
+  await detail.locator('.run-view').evaluate(node => node.scrollIntoView({ block: 'start' }));
   const runBox = (await detail.locator('.run-view').boundingBox())!;
   const runningRow = detail.getByRole('button', { name: /正在运行的步骤/ });
   await runningRow.click();
