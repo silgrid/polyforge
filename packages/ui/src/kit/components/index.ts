@@ -1,4 +1,5 @@
 export * from '../CheckboxSelect.tsx';
+export * from '../CommentThread.tsx';
 export * from '../ContextMenu.tsx';
 export * from '../PagedList.tsx';
 export * from '../RailMenu.tsx';
