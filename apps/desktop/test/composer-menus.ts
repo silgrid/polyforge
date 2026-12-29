@@ -53,9 +53,9 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   await message.pressSequentially('/');
   const menu = palette(page);
   await checkPlaced(page, menu);
-  await expect(menu.getByRole('status')).toHaveText('命令 · 6 个');
-  expect(await names(menu)).toEqual(['/compact', '/model', '/new', '/review', '/skill:dataviz', '/skill:polyforge']);
-  expect(await menu.locator('.composer-menu-group-title').allTextContents()).toEqual(['内置3', '扩展1', '技能2']);
+  await expect(menu.getByRole('status')).toHaveText('命令 · 7 个');
+  expect(await names(menu)).toEqual(['/compact', '/model', '/new', '/reload', '/review', '/skill:dataviz', '/skill:polyforge']);
+  expect(await menu.locator('.composer-menu-group-title').allTextContents()).toEqual(['内置4', '扩展1', '技能2']);
   await expect(chosen(menu)).toHaveText('/compact');
   await expect(menu.getByRole('option', { name: /\/skill:polyforge/ })).toContainText('把自然语言路由到 pf 动词');
 
@@ -151,6 +151,14 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
   await expect(models).toHaveCount(0);
 
   await message.click();
+  await message.pressSequentially(kind === 'keys' ? '/reload' : '/re');
+  const [reload] = await Promise.all([page.waitForRequest(item => item.url().endsWith('/api/agent/seed-pi') && item.postDataJSON()?.type === 'reload'),
+    choose(page, menu, '/reload', kind)]);
+  expect(reload.postDataJSON()).toEqual({ type: 'reload' });
+  await expect(message).toHaveValue('');
+  await expect(page.locator('.desktop-toast')).toHaveText('正在重新加载…');
+
+  await message.click();
   await message.pressSequentially('/new');
   await choose(page, menu, '/new', kind);
   await expect.poll(async () => (await trace(request)).filter(row => row.pathname === '/api/agent/new').length).toBe(1);
@@ -235,7 +243,7 @@ export async function checkPaletteWithoutHostList(page: Page, request: APIReques
   await box(page).pressSequentially('/');
   const menu = palette(page);
   await expect(menu.locator('.composer-menu-note')).toContainText('未能读取此会话的命令');
-  expect(await names(menu)).toEqual(['/compact', '/model', '/new']);
+  expect(await names(menu)).toEqual(['/compact', '/model', '/new', '/reload']);
 }
 
 export async function checkFileMenu(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {

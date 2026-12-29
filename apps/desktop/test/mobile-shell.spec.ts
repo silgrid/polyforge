@@ -582,3 +582,18 @@ test('the soft keyboard keeps the composer in view, whether the page shrinks or 
   const box = await page.locator('.session-composer').boundingBox();
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height - 340 + 1);
 });
+
+test('the session menu in the drawer reloads plugins and MCP, and the line fits the width @phone-390-only', async ({ page }, info) => {
+  await signIn(page);
+  await navButton(page).tap();
+  await rail(page).getByRole('button', { name: 'Claude 历史' }).tap();
+  await navButton(page).tap();
+  await rail(page).locator('summary[aria-label="Claude 历史 会话菜单"]').tap();
+  const reload = rail(page).getByRole('menuitem', { name: '重新加载插件和 MCP', exact: true });
+  await expect(reload).toBeInViewport({ ratio: 1 });
+  await shot(page, info, '12-reload-menu');
+  await reload.tap();
+  await expect(page.locator('.desktop-toast')).toHaveText('正在重新加载…');
+  await expect(page.locator('.session-account-note')).toContainText('已重新加载插件和 MCP：docs 3 个工具');
+  await fitsWidth(page);
+});

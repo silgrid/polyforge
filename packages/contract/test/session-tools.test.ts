@@ -47,9 +47,9 @@ test('sessionCommands keeps rows a 「/」 can name, once each, with a one-line 
 
 test('Claude\'s commands leave out the exclusion table, compact and the names only a terminal runs', { timeout: 10_000 }, () => {
   assert.deepEqual([...claudeCommandExclusions.keys()].sort(), ['__remote-workflow', 'agents', 'autocompact', 'clear', 'config', 'context',
-    'effort', 'fast', 'list-agents', 'mcp', 'model', 'output-style', 'rename', 'usage', 'workflow-launch-exec']);
+    'effort', 'fast', 'list-agents', 'mcp', 'model', 'output-style', 'reload-plugins', 'reload-skills', 'rename', 'usage', 'workflow-launch-exec']);
   for (const [name, reason] of claudeCommandExclusions) assert.ok(reason.length > 20, name);
-  const listed = sessionCommands(['compact', 'clear', 'review', 'doctor', 'model', 'deep-research', 'workflow-launch-exec']);
+  const listed = sessionCommands(['compact', 'clear', 'review', 'doctor', 'model', 'deep-research', 'workflow-launch-exec', 'reload-plugins', 'reload-skills']);
   assert.deepEqual(claudeCommands(listed).map(command => command.name), ['review', 'doctor', 'deep-research']);
   assert.deepEqual(claudeCommands(listed, ['doctor', 'color']).map(command => command.name), ['review', 'deep-research']);
 });

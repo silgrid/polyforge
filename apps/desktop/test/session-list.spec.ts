@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts, packages/ui/src/session/model/session-groups.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-reload.ts, packages/ui/src/session/live/link.ts, packages/ui/src/kit/session-time.ts, apps/desktop/src/renderer/app-shell.css, packages/ui/src/kit/settings/inline.tsx, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, packages/ui/src/session/list/index.ts, packages/ui/src/workspace/workspace-read.ts, packages/ui/src/session/model/session-groups.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page, Request } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
@@ -500,4 +500,78 @@ test('the menu of the last row of a list that scrolls opens in view', async ({ p
   await items.last().scrollIntoViewIfNeeded();
   const open = await menu(page, title);
   await expect(open.getByRole('menuitem').last()).toBeInViewport({ ratio: 1 });
+});
+
+const reloadItem = '重新加载插件和 MCP';
+const said = '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 `claude mcp login --no-browser jira`，登录好再加载一次。';
+const thread = (page: Page) => selected(page).getByRole('region', { name: '会话历史' });
+const note = (page: Page) => thread(page).locator('.session-account-note');
+const toasts = (page: Page) => page.locator('.desktop-toast');
+const send = async (page: Page, text: string) => {
+  await page.getByRole('textbox', { name: '消息', exact: true }).fill(text);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+};
+
+test('the session menu reloads plugins and MCP: a line comes after the last turn, outside its fold, and the next message goes below it', async ({ page, request }) => {
+  await start(page, request);
+  await row(page, 'Claude 历史 Claude Code').click();
+  await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
+  const open = await menu(page, 'Claude 历史');
+  const height = async (name: string) => (await open.getByRole('menuitem', { name, exact: true }).boundingBox())!.height;
+  expect(await height(reloadItem)).toBe(await height('重命名'));
+  await open.getByRole('menuitem', { name: reloadItem, exact: true }).click();
+  await expect(toasts(page)).toHaveText('正在重新加载…');
+  await expect(note(page)).toHaveText(said);
+  await expect(note(page)).toBeVisible();
+  await send(page, '接着聊');
+  await expect(selected(page).locator('.session-state')).toHaveText('运行中');
+  const top = async (text: string) => (await thread(page).getByText(text, { exact: true }).boundingBox())!.y;
+  expect(await top('Claude 历史回答')).toBeLessThan(await top(said));
+  expect(await top(said)).toBeLessThan(await top('接着聊'));
+  await menu(page, 'Claude 历史', reloadItem);
+  await expect(toasts(page)).toHaveText('这一轮还在运行：等它结束或先停止，再重新加载。');
+  await expect(toasts(page)).toHaveAttribute('role', 'alert');
+  await expect(note(page)).toHaveCount(1);
+});
+
+test('a message sent while the session reloads waits in the send list and goes once by itself', async ({ page, request }) => {
+  await start(page, request);
+  await row(page, 'Claude 历史 Claude Code').click();
+  await expect(thread(page).getByText('Claude 历史回答')).toBeVisible();
+  const reloaded = Promise.withResolvers<void>();
+  let reloading = false;
+  await page.route('**/api/agent/seed-claude', async route => {
+    const { type } = route.request().postDataJSON();
+    if (type === 'reload') {
+      reloading = true;
+      await reloaded.promise;
+    } else if (type === 'prompt' && reloading) {
+      return route.fulfill({ status: 409, json: { error: '会话正在处理另一条命令，请稍后再试。', accepted: false, reason: 'session-busy' } });
+    }
+    return route.continue();
+  });
+  await menu(page, 'Claude 历史', reloadItem);
+  await expect.poll(() => reloading).toBe(true);
+  await send(page, '加载中发的');
+  const waiting = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
+  await expect(waiting).toHaveText(/加载中发的/);
+  await expect(waiting).toHaveAttribute('data-state', 'held');
+  reloading = false;
+  reloaded.resolve();
+  await expect(selected(page).locator('.session-state')).toHaveText('运行中', { timeout: 10_000 });
+  await expect(waiting).toHaveCount(0);
+  await expect(thread(page).getByText('加载中发的', { exact: true })).toHaveCount(1);
+});
+
+test('an Antigravity session has no reload, in its menu or among its commands', async ({ page, request }) => {
+  const ready = { state: 'ready', version: '1.6.1' };
+  await start(page, request, { harnesses: { pi: ready, claude: ready, antigravity: ready },
+    sessions: [{ id: 'agy', name: 'Agy 会话', harness: 'antigravity', cwd: '/fixture/work' }] });
+  await rail(page).locator('.shell-session-item').filter({ has: page.locator('summary[aria-label="Agy 会话 会话菜单"]') }).locator('.shell-session-row').click();
+  await expect((await menu(page, 'Agy 会话')).getByRole('menuitem')).toHaveText(['重命名', '归档', '删除']);
+  await page.keyboard.press('Escape');
+  await page.getByRole('textbox', { name: '消息', exact: true }).pressSequentially('/');
+  const commands = page.locator('.composer-menu[data-menu="slash"] .composer-menu-name');
+  await expect(commands).toContainText(['/compact', '/model', '/new', '/review']);
+  await expect(commands.filter({ hasText: '/reload' })).toHaveCount(0);
 });

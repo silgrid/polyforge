@@ -63,7 +63,7 @@ test('each harness lists its own servers at once and their states when they come
   await expect(row(page, 'docs').locator('code')).toHaveText('pi mcp login docs');
   await expect(row(page, 'docs').getByRole('button', { name: '复制', exact: true })).toHaveAttribute('title', '复制 docs 的登录命令');
   await expect(row(page, 'docs')).not.toContainText('/mcp');
-  await expect(settingsPage(page).getByText('只列对所有项目生效的。对新会话生效，运行中的会话要重开。', { exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByText('只列对所有项目生效的。对新会话生效；运行中的会话，在会话里输入 /reload 重新加载。', { exact: true })).toBeVisible();
   expect(fixture.calls.filter(([harness]) => harness !== 'pi')).toEqual([]);
 
   await pickSettings(page, 'Harness', 'Claude Code');

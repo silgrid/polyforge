@@ -334,6 +334,29 @@ for (const [who, launch] of [['ticket butler', { kind: 'butler' }], ['step', { d
   });
 }
 
+test('the MCP states are asked again while a server connects, and only names, states and tool counts come out', testOptions, async t => {
+  const h = await environment(t);
+  const file = join(h.root, 'mcp.json');
+  process.env.PF_STATION_CLAUDE_FIXTURE_MCP = file;
+  t.after(() => { delete process.env.PF_STATION_CLAUDE_FIXTURE_MCP; });
+  const server = (name: string, status: string, tools?: string[]) => ({ name, status, scope: 'user', error: 'S-ERROR',
+    config: { command: 'S-COMMAND', env: { TOKEN: 'S-TOKEN' } }, ...(tools && { tools: tools.map(tool => ({ name: tool })) }) });
+  await writeFile(file, JSON.stringify([
+    [server('docs', 'pending'), server('jira', 'needs-auth')],
+    [server('docs', 'connected', ['search', 'read']), server('jira', 'needs-auth'), server('off', 'disabled'), server('db', 'failed')],
+  ]));
+  const live = await h.launch();
+  const before = live.events.length;
+  const servers = await live.runtime.mcp!();
+  const signIn = (name: string) => `claude mcp login --no-browser ${name}`;
+  assert.deepEqual(servers, [
+    { name: 'docs', state: 'connected', tools: 2, signIn: signIn('docs') }, { name: 'jira', state: 'sign-in', tools: 0, signIn: signIn('jira') },
+    { name: 'off', state: 'disabled', tools: 0, signIn: signIn('off') }, { name: 'db', state: 'failed', tools: 0, signIn: signIn('db') },
+  ]);
+  assert.equal(live.events.length, before);
+  assert.equal((await h.records()).filter(row => row.frame?.request?.subtype === 'mcp_status').length, 2);
+});
+
 test('reported Claude tasks hold the session\'s permissions after the parent turn settles, until they end', testOptions, async t => {
   const h = await environment(t);
   const live = await h.launch();

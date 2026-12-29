@@ -3,7 +3,7 @@ import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel,
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
-import { accountNotice, DeliveryRefused, turnMark, usageReadyMark } from './adapters/types.ts';
+import { accountNotice, DeliveryRefused, reloadNotice, turnMark, usageReadyMark } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, InputSource, NextDispatchInput, Runtime } from './adapters/types.ts';
 import { authorizedCwd } from '@polyforge/settings/host';
 import { toolImages } from './history-images.ts';
@@ -469,12 +469,18 @@ export class SessionHost {
 
   async edit(text: string, images: readonly ImageAttachment[], rowId: string, rewind: () => Promise<{ resumeAt?: string }>,
     verify: () => void, sendId?: string): Promise<void> {
+    const { resumeAt } = await this.stopIdle('从此处编辑', verify, rewind);
+    this.controlling = false;
+    void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
+  }
+
+  /** Returns still holding `controlling`, so that nothing comes between the stop and what the caller starts. */
+  private async stopIdle<T>(action: '从此处编辑' | '重新加载', verify: () => void, then: () => Promise<T>): Promise<T> {
     this.authorizeCommand();
     this.rejectDuringFork();
-    const refusal = this.editRefusal();
+    const refusal = this.stopRefusal(action);
     if (refusal) throw failure(409, refusal.text, { accepted: false, reason: refusal.reason });
     this.controlling = true;
-    let resumeAt: string | undefined;
     try {
       await this.slot?.starting?.catch(() => undefined);
       const slot = this.slot;
@@ -482,14 +488,31 @@ export class SessionHost {
       else if (slot?.runtime) await this.stop(slot);
       verify();
       this.authorizeCommand();
-      ({ resumeAt } = await rewind());
+      return await then();
     } catch (error) {
       this.controlling = false;
       this.onIdle?.();
       throw error;
     }
+  }
+
+  async reload(verify: () => void): Promise<void> {
+    await this.stopIdle('重新加载', verify, async () => {});
     this.controlling = false;
-    void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
+    await this.resume();
+    this.forgetCatalog();
+    void this.noteReload(this.slot!);
+  }
+
+  private async noteReload(slot: RuntimeSlot): Promise<void> {
+    const runtime = slot.runtime!;
+    const notice = !runtime.mcp ? accountNotice('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。')
+      : await runtime.mcp().then(reloadNotice, () => accountNotice('已重新加载插件和 MCP，没能读到 MCP 的状态。'));
+    if (this.slot === slot && !slot.retiring) this.note(notice);
+  }
+
+  private note(message: ReturnType<typeof accountNotice>): void {
+    this.publish(this.recordMessage(this.stamp({ type: 'message_end', message }, randomUUID())));
   }
 
   private async stop(slot: RuntimeSlot, message = 'The session is continuing from an earlier message.',
@@ -579,13 +602,13 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  private editRefusal(): { reason: string; text: string } | undefined {
+  private stopRefusal(action: '从此处编辑' | '重新加载'): { reason: string; text: string } | undefined {
     const slot = this.slot;
-    if (this.turn || this.dispatching) return { reason: 'turn-running', text: '这一轮还在运行：等它结束或先停止，再从此处编辑。' };
-    if (this.status().awaitingInput) return { reason: 'awaiting-input', text: '会话在等你答复：答复后再从此处编辑。' };
-    if (this.delivering || this.controlling) return { reason: 'session-busy', text: '会话正在处理另一条命令，请稍后再从此处编辑。' };
+    if (this.status().awaitingInput) return { reason: 'awaiting-input', text: `会话在等你答复：答复后再${action}。` };
+    if (this.turn || this.dispatching) return { reason: 'turn-running', text: `这一轮还在运行：等它结束或先停止，再${action}。` };
+    if (this.delivering || this.controlling) return { reason: 'session-busy', text: `会话正在处理另一条命令，请稍后再${action}。` };
     if (!slot?.retiring && slot?.runtime?.permissionsBusy?.()) {
-      return { reason: 'background-work', text: '后台任务还在运行，从此处编辑会结束它们：等它们结束或先停止，再编辑。' };
+      return { reason: 'background-work', text: `后台任务还在运行，${action}会结束它们：等它们结束或先停止，再${action.replace('从此处', '')}。` };
     }
   }
 
@@ -703,17 +726,15 @@ export class SessionHost {
   }
 
   private async onAccountInUse(slot: RuntimeSlot, runtime: Runtime, turn: Turn): Promise<RuntimeSlot> {
-    const note = (text: string) =>
-      this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
     if (runtime.permissionsBusy?.()) {
-      note('后台任务还在跑，这条先用原来的账号');
+      this.note(accountNotice('后台任务还在跑，这条先用原来的账号'));
       return slot;
     }
     this.slot = undefined;
     this.endBackground();
     await this.closeRuntime(runtime);
     if (this.closed || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'session-stopped' });
-    note(`已改用「${this.adapter.account!().name}」`);
+    this.note(accountNotice(`已改用「${this.adapter.account!().name}」`));
     return this.slot ?? {};
   }
 

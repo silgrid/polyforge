@@ -460,6 +460,14 @@ export class PageClient {
       ? { unavailable: response.unavailable.slice(0, 200) } : {}) };
   }
 
+  async reloadSession(id: string): Promise<void> {
+    try { await this.json(pageAgent.command, { params: { id }, body: { type: 'reload' }, timeoutMs: 30_000 }); }
+    catch (error) {
+      const words = error instanceof HttpError && error.payload.accepted === false ? string(error.payload.error) : '';
+      throw words ? new WriteRefused(words) : error;
+    }
+  }
+
   async configureHarness(id: string, input: unknown) {
     const change = harnessChange(input);
     if (!change) throw new Error('请选择一个有效的模型或 Effort。');

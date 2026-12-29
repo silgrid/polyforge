@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, harnessFacts, matchWorkspace } from '@polyforge/contract';
+import { backgroundId, harnessFacts, matchWorkspace, reloadable } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
@@ -310,6 +310,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
         return { success: true };
       }
       case 'resume': await host.resume(); return { success: true };
+      case 'reload':
+        if (session.kind || !reloadable(session.harness)) throw refused(400, '此会话不能重新加载插件和 MCP。', { accepted: false });
+        await host.reload(verify);
+        return { success: true };
       case 'abort': await host.abort(); return { success: true };
       case 'extension_ui_response':
         if (!validId(input.id)) throw refused(400, 'Invalid input request ID.');

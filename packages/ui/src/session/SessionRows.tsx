@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { harnessLabel } from '@polyforge/contract';
+import { harnessLabel, reloadable } from '@polyforge/contract';
 import type { Session } from '@polyforge/contract';
 import { RailMenu, type RailIcon } from '../kit/RailMenu.tsx';
 import { activityText } from './session-activity.ts';
@@ -26,7 +26,7 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
 }
 
 type SessionRowActions =
-  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void }
+  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onReload: () => void; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void }
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
@@ -82,6 +82,7 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
     </button>}
     {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} items={[
       { label: '重命名', run: () => setRenaming(true) },
+      ...(reloadable(row.harness) ? [{ label: '重新加载插件和 MCP', run: listed.onReload }] : []),
       { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive },
       { label: '删除', run: listed.onDelete, danger: true },

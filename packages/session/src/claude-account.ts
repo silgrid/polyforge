@@ -43,6 +43,15 @@ export function claudeAccount(state: string): ClaudeAccount {
     mcpArgs: picked === firstAccount ? [] : userMcpArgs() };
 }
 
+export type McpState = 'connected' | 'sign-in' | 'disabled' | 'failed';
+const mcpStates: Record<string, McpState> = { connected: 'connected', 'needs-auth': 'sign-in', disabled: 'disabled' };
+export const mcpState = (status: unknown): McpState => mcpStates[String(status)] ?? 'failed';
+
+export function claudeMcpSignIn({ env }: ClaudeAccount, name: string): string {
+  const dir = env.CLAUDE_CONFIG_DIR;
+  return dir ? `CLAUDE_CONFIG_DIR='${dir}' claude --mcp-config="$HOME/.claude.json"` : `claude mcp login --no-browser ${name}`;
+}
+
 const userConfigFile = () => join(homedir(), '.claude.json');
 
 export function claudeMcpServers(): Record<string, unknown> | undefined {

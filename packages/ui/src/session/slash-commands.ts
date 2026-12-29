@@ -1,6 +1,6 @@
 import type { SessionCommand } from '@polyforge/contract';
 
-export type BuiltinCommand = { name: 'compact' | 'model' | 'new'; description: string; source: 'builtin' };
+export type BuiltinCommand = { name: 'compact' | 'model' | 'new' | 'reload'; description: string; source: 'builtin' };
 export type PaletteCommand = SessionCommand | BuiltinCommand;
 type Source = PaletteCommand['source'];
 
@@ -8,14 +8,17 @@ export const builtinCommands: readonly BuiltinCommand[] = [
   { name: 'compact', description: '压缩上下文；按 Tab 补全后可以写压缩说明', source: 'builtin' },
   { name: 'model', description: '选择模型', source: 'builtin' },
   { name: 'new', description: '新建会话', source: 'builtin' },
+  { name: 'reload', description: '重新加载插件和 MCP，对话接着聊', source: 'builtin' },
 ];
 
 const sourceOrder: Record<Source, number> = { builtin: 0, extension: 1, command: 2, skill: 3 };
 const sourceLabels: Record<Source, string> = { builtin: '内置', extension: '扩展', command: '命令', skill: '技能' };
 const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
 
-export function paletteCommands(session: readonly SessionCommand[], { canCreate, canCompact = true }: { canCreate: boolean; canCompact?: boolean }): PaletteCommand[] {
-  const own = builtinCommands.filter(command => (command.name !== 'new' || canCreate) && (command.name !== 'compact' || canCompact));
+export function paletteCommands(session: readonly SessionCommand[], { canCreate, canCompact = true, canReload = true }:
+  { canCreate: boolean; canCompact?: boolean; canReload?: boolean }): PaletteCommand[] {
+  const offered = { compact: canCompact, model: true, new: canCreate, reload: canReload };
+  const own = builtinCommands.filter(command => offered[command.name]);
   return [...own, ...session.filter(command => !own.some(builtin => builtin.name === command.name))];
 }
 
