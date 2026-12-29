@@ -163,9 +163,10 @@ or 「换 Codex 跑一遍测试」. The session opens another one in the same di
 an ordinary one, and goes on without waiting. The result comes back by itself as a letter, which wakes the
 session if it is idle. You can ask it to follow up.
 
-- **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」;
-  the same words above its message box open the list. On top of a started session, 「回到那个会话」 leads back.
-- **They ask you, not the session.** 「1 个待确认」 in those two places means that one waits for your answer: open it.
+- **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
+  Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
+  go to one, or to stop one that runs. On top of a started session, 「回到那个会话」 leads back.
+- **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
 - **Permissions** are the agent's, never wider than those of the session that started it. One that is public
   to teammates hands on less: what it starts asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only

@@ -83,14 +83,19 @@ export const executionRoutes = [
   hostRoute(socket.agentOpen, async ({ services, body, req }) => {
     const id = stationSessionID(services, req.headers);
     if (id === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体。');
-    if (typeof body.text !== 'string' || !body.text.trim()) throw bad('--text 要写明任务');
-    const child = await services.sessions.startFrom(owner, id, body);
-    const letter = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).send({ to: `session:${child.id}`, text: body.text });
+    const text = String(body.text ?? ''), child = await services.sessions.startFrom(owner, id, { ...body, text });
+    const letter = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).send({ to: `session:${child.id}`, text });
     if (letter.state === 'failed') {
       const { reason } = await services.mailbox.local({ kind: 'agent', address: `session:${id}` }).status(letter.id);
       throw new PfError('CORE-409', `会话开了，任务没送进去：${reason}`);
     }
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
+  }),
+  hostRoute(socket.agentStop, async ({ services, body, req }) => {
+    const id = stationSessionID(services, req.headers);
+    if (id === undefined) throw new PfError('AUTH-403', '只有会话里能停派出去的会话。');
+    const child = services.sessions.startedNamed(id, String(body.session));
+    return { address: `agent:${child.id}@localhost`, session: child.id, name: child.title ?? child.firstMessage, ...await services.stopAgent(child.id) };
   }),
   hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {

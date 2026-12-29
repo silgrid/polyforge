@@ -24,7 +24,8 @@ type Frame = Record<string, unknown>;
 type Turn = { id?: string; token?: string; own?: boolean; compact?: boolean; stopping?: boolean; begun: PromiseWithResolvers<void> };
 type Command = { line: string; output: string; bytes: number; startedAt: number; left?: boolean; background?: boolean; stopped?: boolean; over?: boolean;
   ended?: { item: CodexItem; at: number; called?: boolean } };
-type Agent = { toolCallId: string; name: string; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string };
+type Agent = { toolCallId: string; name: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string;
+  ended?: { called?: boolean } };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
@@ -38,6 +39,7 @@ const keptCommands = 32;
 const toldOutput = 2000;
 const shownOutput = 7000;
 const allowSession = '本会话都允许';
+const seconds = (from: number, to = Date.now()) => ((to - from) / 1000).toFixed(1);
 const finals = { completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
 
 const text = (value: string) => ({ type: 'text', text: value, text_elements: [] });
@@ -118,7 +120,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   const agents = new Map<string, Agent>();
   const approvals = new Map<string, Approval>();
   const steers = new Map<string, () => void>();
-  let ended: string[] = [];
+  let ended: { kind: 'bg-task' | 'subagent'; line: string }[] = [];
   let telling = false;
 
   const emit = (event: Frame) => { if (!closing) input.onEvent(event); };
@@ -213,26 +215,30 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     emit(markTurn({ type: 'agent_settled', aborted: status === 'interrupted' }, current.token));
     current.begun.resolve();
     for (const [id, command] of commands) if (command.ended && !command.over) commandEnded(id, command, command.ended.item, command.ended.at);
+    for (const [id, agent] of agents) if (agent.ended) {
+      if (current.stopping) agent.ended = undefined;
+      else agentEnded(id, agent);
+    }
     tell();
   }
 
-  /** Codex starts no turn when a background command ends, so the host says it: into the running turn, or as one of its own. */
+  /** Codex starts no turn when a background command or a sub-agent ends, so the host says it: into the running turn, or as one of its own. */
   function tell(): void {
     if (closing || telling || !ended.length) return;
     const told = ended;
     const show = () => {
       ended = ended.slice(told.length);
-      for (const line of told) notice({ role: 'custom', customType: 'polyforge.bg-task-notification', content: [{ type: 'text', text: line }],
+      for (const { kind, line } of told) notice({ role: 'custom', customType: `polyforge.${kind}-notification`, content: [{ type: 'text', text: line }],
         display: true, timestamp: Date.now() });
     };
     if (!turn) {
       const current = begin();
       current.own = true;
       show();
-      openTurn(told.map(text)).catch(refusedTurn(current)).catch(fail);
+      openTurn(told.map(({ line }) => text(line))).catch(refusedTurn(current)).catch(fail);
     } else if (turn.id && !turn.compact && !turn.stopping) {
       telling = true;
-      rpc.call('turn/steer', { threadId, expectedTurnId: turn.id, input: told.map(text) }).then(show, () => {})
+      rpc.call('turn/steer', { threadId, expectedTurnId: turn.id, input: told.map(({ line }) => text(line)) }).then(show, () => {})
         .finally(() => { telling = false; if (!turn) tell(); });
     }
   }
@@ -250,9 +256,8 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     const over = [...commands].filter(([, { over }]) => over);
     if (over.length > keptCommands) commands.delete(over[0]![0]);
     if (command.stopped) return;
-    const seconds = ((at - command.startedAt) / 1000).toFixed(1);
-    ended = [...ended, `Background task \`${id}\` ${status}\ncommand: ${oneLine(command.line)}${item.exitCode === null ? '' : ` · exit code ${item.exitCode}`}`
-      + ` · duration ${seconds}s\n\n${command.output.slice(-toldOutput)}`];
+    ended = [...ended, { kind: 'bg-task', line: `Background task \`${id}\` ${status}\ncommand: ${oneLine(command.line)}${item.exitCode === null ? '' : ` · exit code ${item.exitCode}`}`
+      + ` · duration ${seconds(command.startedAt, at)}s\n\n${command.output.slice(-toldOutput)}` }];
     tell();
   }
 
@@ -274,11 +279,16 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   }
 
   function openAgent(toolCallId: string, agentThread: string, name: string): void {
-    const agent: Agent = { toolCallId, name, status: 'running', toolCount: 0 };
+    const agent: Agent = { toolCallId, name, startedAt: Date.now(), status: 'running', toolCount: 0 };
     agents.set(agentThread, agent);
     startCall({ id: toolCallId, name: 'Agent', args: { description: name } });
     showAgent(agentThread, agent);
     endCall({ id: toolCallId, name: 'Agent', args: undefined }, [], false);
+    reportAgent(agentThread, agent);
+  }
+
+  function reportAgent(taskId: string, { toolCallId, name, status, startedAt }: Agent): void {
+    emit({ type: 'background_task', taskId, kind: 'agent', label: name, status, startedAt, toolCallId });
   }
 
   function showAgent(agentThread: string, { toolCallId, status, toolCount, result }: Agent): void {
@@ -298,11 +308,25 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     else if (method === 'item/completed' && callsOf(item!).length) agent.toolCount++;
     else return;
     showAgent(agentThread, agent);
+    if (!method.startsWith('turn/')) return;
+    reportAgent(agentThread, agent);
+    agent.ended = agent.status === 'running' || agent.status === 'stopped' ? undefined : {};
+    if (agent.ended && !turn) agentEnded(agentThread, agent);
+  }
+
+  function agentEnded(id: string, agent: Agent): void {
+    agent.ended = undefined;
+    ended = [...ended, { kind: 'subagent', line: `Background agent \`${id}\` ${agent.status}: ${oneLine(agent.name)}`
+      + `\nduration ${seconds(agent.startedAt)}s\n\n${(agent.result ?? '').slice(-toldOutput)}` }];
+    tell();
   }
 
   function itemStarted(item: CodexItem): void {
-    // Codex tells the model of a command that ended in this turn when it calls it again.
-    if (item.type !== 'userMessage') for (const [id, { ended, background }] of commands) if (ended?.called && !background) commands.delete(id);
+    // Codex tells the model of a command or a sub-agent that ended in this turn when it calls it again.
+    if (item.type !== 'userMessage') {
+      for (const [id, { ended, background }] of commands) if (ended?.called && !background) commands.delete(id);
+      for (const agent of agents.values()) if (agent.ended?.called) agent.ended = undefined;
+    }
     if (item.type === 'agentMessage') return startReply();
     if (item.type === 'reasoning') return update('thinking_start');
     if (item.type === 'subAgentActivity' && item.kind === 'started') return openAgent(item.id, item.agentThreadId as string, agentName(item.agentPath as string));
@@ -402,6 +426,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
           if (command.ended) command.ended.called = true;
           else if (!turn?.stopping) command.left = true;
         }
+        for (const { ended } of agents.values()) if (ended) ended.called = true;
         return showUsage(params.tokenUsage as Parameters<typeof showUsage>[0]);
       case 'error': {
         const [, attempt, maxAttempts] = params.willRetry ? /(\d+)\/(\d+)/.exec((params.error as CodexTurnError).message) ?? [] : [];

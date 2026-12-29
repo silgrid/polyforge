@@ -51,6 +51,6 @@ function SessionBody(props: WithEnd<PanelProps>) {
     {session.startedBy && <StartedBy id={session.startedBy} connection={props.connection} onOpen={props.onOpenSession} />}
     <SessionList state={state} end={props.transcriptEnd} />
     {props.beforeComposer}
-    <Composer state={state} started={props.started} />
+    <Composer state={state} panel={props} />
   </Root></ShowThinking.Provider>;
 }

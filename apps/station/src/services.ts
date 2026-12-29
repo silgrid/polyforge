@@ -56,21 +56,15 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     onChange() { options.onChange?.(); office.sessionsChanged(); },
     onBackground(session, task) {
       options.onBackground?.(session, task);
-      // A harness may start a turn of its own to report the work that ended; that turn hands back instead.
-      if (session.startedBy && task.status !== 'running') setTimeout(() => { if (!service.hosts.get(session.id)?.closed) handBack(session.id); }, 2_000).unref();
+      if (task.status !== 'running' && task.kind !== 'cron') handBack.backgroundEnded(session.id);
     }, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
     publish(topic, kind, data) {
       const id = topic.slice('session/'.length);
       if (kind === 'session.row') {
         mailbox.sessionRow(id, data);
-        if (data.type === 'prompt_error') stopped.set(id, `出错停下了：${String(data.errorMessage)}`);
-        if (data.type === 'agent_start') stopped.delete(id);
-        if (data.type === 'agent_settled' || data.type === 'prompt_done') {
-          if (data.aborted && !stopped.has(id)) stopped.set(id, '被停止了，没做完。');
-          handBack(id);
-          queueMicrotask(() => recheckForSession(id));
-        }
+        handBack.row(id, data);
+        if (data.type === 'agent_settled' || data.type === 'prompt_done') queueMicrotask(() => recheckForSession(id));
         return;
       }
       bus.publish(topic, kind, data);
@@ -103,19 +97,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         break;
       }
     } });
-  const stopped = new Map<string, string>();
   const handBack = createHandBack({ log, mailbox: () => mailbox, session(id) {
-    const session = service.store.sessions.get(id), status = service.hosts.get(id)?.status();
-    if (!session?.startedBy || service.store.sessions.get(session.startedBy)?.archived) return undefined;
-    const why = stopped.get(id) ?? (session.inFlight && !status?.running ? '主机中途退出，没做完。' : undefined);
-    const said = service.store.history(id, 200).messages.reduceRight<{ text?: string; over?: true }>((found, row) => {
-      if (found.over || found.text || !('role' in row)) return found;
-      if (row.role === 'user') return { over: true };
-      const text = row.role === 'assistant' ? row.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').trim() : '';
-      return text ? { text } : found;
-    }, {}).text;
-    return { startedBy: session.startedBy, busy: Boolean(status?.running || status?.background), ...(said && { said }), ...(why && { stopped: why }) };
+    const { store, hosts } = service, { startedBy } = store.sessions.get(id) ?? {}, host = hosts.get(id), status = host?.status();
+    return startedBy === undefined ? undefined : { startedBy, away: store.sessions.get(startedBy)?.archived === true, running: status?.running === true,
+      background: Boolean(status?.background), closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
+      opener: host?.opener, answers: since => store.answersSince(id, since) };
   } });
+  for (const { id, startedBy, inFlight } of service.store.sessions.values()) if (startedBy && inFlight) handBack.cut(id);
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
@@ -242,10 +230,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all([...hubs.values()].map(connection => connection.reconcile().catch(error => log(errorText(error)))));
     await mailbox.recover().catch(error => log(errorText(error)));
   }
-  /** What a stop left unanswered. A session with a letter still to come answers in the turn that letter opens. */
+  /** What a stop left unanswered, except by a session archived since. */
   async function catchUp() {
     await reconcile();
-    for (const { id } of service.store.sessions.values()) if (!mailbox.pending([`session:${id}`]).length) handBack(id);
+    for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id);
   }
   /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
   function leaveGoOn() {
@@ -258,7 +246,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         at: new Date().toISOString(), source: 'system' });
     }
   }
-  return { catchUp, leaveGoOn, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
+  const stopAgent = (id: string) => handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
+  return { catchUp, leaveGoOn, stopAgent, recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
     bus, sessions: service, slots, mailbox, directory, office, drafts, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },

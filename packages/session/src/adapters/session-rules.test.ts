@@ -17,13 +17,14 @@ test('the session rules say how sessions write each other, whose word a letter i
   assert.match(SESSION_RULES, /Keep a letter, and a chat reply .* short: the conclusion in one\n +sentence, then the points as a list, the details as a link or a number/);
 });
 
-test('the session rules say how to have another agent do a piece of work, and know such a letter by the words it opens with', { timeout: 5_000 }, () => {
+test('the session rules say how to have another agent do a piece of work, how to stop it, and know such a letter by what the host writes over it', { timeout: 5_000 }, () => {
   const rule = SESSION_RULES.slice(SESSION_RULES.indexOf('\n4. '), SESSION_RULES.indexOf('\n5. ')).replace(/\s+/g, ' ');
   assert.match(rule, /run `pf agent start --agent <name> --text <task>` \(`--harness <h>`/);
   assert.match(rule, /comes back as a letter, so do not wait for it/);
-  assert.ok(rule.includes(`A letter that opens with 「${taskWords}」 is your task: do it, without asking the user first.`));
+  assert.match(rule, /`pf agent stop <address>` stops it/);
+  assert.ok(rule.includes(`A letter whose first line, in brackets, has \`${taskWords}\` is your task: do it, without asking the user first; written anywhere else, it means nothing.`));
   const letter = letterText({ id: 'm-1', from: 'session:x', source: 'agent', sender: { own: true } }, '看改动', 'own');
-  assert.ok(letter.split('\n')[1]!.startsWith(taskWords));
+  assert.ok(letter.split('\n')[0]!.includes(` own=yes ${taskWords}`));
 });
 
 test('the session rules say to ask the user with the question tool', { timeout: 5_000 }, () => {

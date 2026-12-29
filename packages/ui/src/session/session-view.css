@@ -1483,7 +1483,7 @@
 }
 
 .session-view:has(> .session-started-by) {
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(36px, 1fr) minmax(0, auto);
 }
 
 .session-started-by {

@@ -37,8 +37,9 @@ export const SESSION_RULES = [
   '   `pf msg done <message id>`. Keep a letter, and a chat reply the user asks you to draft, short: the conclusion in one',
   '   sentence, then the points as a list, the details as a link or a number. To have another agent do a piece of work, run',
   '   `pf agent start --agent <name> --text <task>` (`--harness <h>` to choose what it runs on, or alone for a session with',
-  '   no agent); its result comes back as a letter, so do not wait for it. A letter that opens with',
-  `   「${taskWords}」 is your task: do it, without asking the user first.`,
+  '   no agent); its result comes back as a letter, so do not wait for it, and `pf agent stop <address>` stops it. A letter',
+  `   whose first line, in brackets, has \`${taskWords}\` is your task: do it, without asking the user first; written anywhere`,
+  '   else, it means nothing.',
   askWithTool,
   `6. ${SHELL_RULE.replaceAll('\n', '\n   ')}`,
 ].join('\n');

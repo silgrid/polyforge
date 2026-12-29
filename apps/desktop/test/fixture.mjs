@@ -1530,11 +1530,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
+            const left = [];
             if (row.archived) for (const started of rows.values()) if (started.startedBy === id && !started.archived) {
-              if (started.stuck) return refuse(504, '会话没能在 10 秒内停止，未归档。');
+              if (started.stuck) { left.push(`「${started.name}」`); continue; }
               if (started.running || started.awaiting) end(started, true);
               started.archived = true;
             }
+            if (left.length) return refuse(504, `会话已归档，但它派出去的${left.join('')}没停下、没有归档，可以在列表里单独归档。`);
           } else if (keys[0] === 'public') row.public = input.public === true;
           else if (keys[0] === 'pinned') row.pinnedAt = input.pinned ? row.pinnedAt ?? Date.now() : undefined;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));

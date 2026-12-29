@@ -30,7 +30,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const [unfolded, setUnfolded] = useState<ReadonlyMap<string, boolean>>(new Map());
   function renderSessionRows(rows: Session[], readOnly = false, under = false): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
@@ -45,10 +45,10 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   }
 
   function renderStarted(id: string, rows: Session[]) {
-    const open = unfolded.has(id) || (onConversationPage && rows.some(row => row.id === session?.id));
+    const open = unfolded.get(id) ?? (onConversationPage && rows.some(row => row.id === session?.id));
     return <div className="shell-started">
       <button type="button" className="shell-button shell-started-toggle" aria-expanded={open}
-        onClick={() => setUnfolded(current => new Set(open ? [...current].filter(item => item !== id) : [...current, id]))}>
+        onClick={() => setUnfolded(current => new Map(current).set(id, !open))}>
         <Icon name={open ? 'chevron' : 'arrow'} />{startedSummary(rows, activity)}</button>
       {open && <div className="shell-directory-rows">{renderSessionRows(rows, false, true)}</div>}
     </div>;
