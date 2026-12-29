@@ -15,12 +15,12 @@ import { accountProviders, createHarnessAccounts, createHarnessQuota, createAnti
 import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
-import { workspacePlaceId, type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
+import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile, defaultConfigPath } from '@polyforge/settings';
 import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
-import { refreshNotes, registeredWorkspacePaths } from '@polyforge/workspace';
+import { refreshNotes, registeredWorkspacePaths, workspacePlaceId } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
@@ -215,7 +215,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   harnesses.onSettled(() => catalogsChanged(undefined));
   const readHost = (session: Session) => session.dispatch === 'step' ? hosts.get(session.id) : hostFor(session);
   const events = createEventStreams({ bus: services.bus, active: token => auth.active(token),
-    device: token => devices.sessionDevice(token) !== undefined, session: id => store.sessions.get(id),
+    device: token => devices.sessionDevice(token) !== undefined, session: id => store.sessions.get(id), place: id => filePlace(id),
     host: session => readHost(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   function revokeInactive(eventsToo = true) {

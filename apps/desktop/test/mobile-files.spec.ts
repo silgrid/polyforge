@@ -7,6 +7,7 @@ import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { expectFinger } from './finger-target.ts';
 import { editableHost } from './file-edit-fixture.ts';
 import type { HostFile } from './file-edit-fixture.ts';
+import { work } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 declare global {
@@ -35,7 +36,7 @@ const phoneApp = (page: Page, saves: boolean) => fakeAndroidApp(page, (_app, sav
 }, saves);
 
 async function routeDownloads(page: Page, files: Record<string, HostFile>) {
-  await page.route(/\/api\/sessions\/seed-pi\/file-download\?/, route => {
+  await page.route(/\/api\/sessions\/(?:seed-pi|workspace-\w+)\/file-download\?/, route => {
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const found = files[path];
     if (!found) return route.fulfill({ status: 404, json: { error: 'Fixture file not found' } });
@@ -88,7 +89,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
   expect(panel.width).toBe(width);
   expect(panel.y).toBe((await box(page.locator('.shell-topbar'))).y + (await box(page.locator('.shell-topbar'))).height);
   await expect(explorer(page).getByRole('tab')).toHaveCount(0);
-  await expect(explorer(page).getByRole('heading', { name: 'work', level: 2 })).toBeVisible();
+  await expect(explorer(page).getByRole('heading', { name: '文件', level: 2 })).toBeVisible();
   await expectFinger(row(page, 'plan.md'), { box: 40 });
   await shot(page, 'mfiles-01-tree');
 
@@ -183,7 +184,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   await more(page).tap();
   await menu.getByRole('menuitem', { name: '下载', exact: true }).tap();
   await expect.poll(() => page.evaluate(() => window.__fileSaves)).toEqual([
-    { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
+    { url: `/api/sessions/${work}/file-download?${new URLSearchParams({ path: 'plan.md' })}`, name: 'plan.md', mime: '' },
   ]);
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByText('已开始下载')).toHaveCount(0);

@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { work } from './file-explorer-fixture.ts';
 import { fileHost } from './file-host-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
@@ -67,7 +68,7 @@ test('a file row and the open file download the file as it is on the host; a ref
   expect(fromView).toEqual({ name: packageName, sha: sha(packageBytes), failure: null });
   await shoot(page, '02-file-view-download-1440');
 
-  await explorer(page).getByRole('tab', { name: 'work' }).click();
+  await explorer(page).getByRole('tab', { name: '文件' }).click();
   rmSync(join(host.work, 'notes.txt'));
   let started = false;
   page.on('download', () => { started = true; });
@@ -116,7 +117,7 @@ test('with a phone app that saves files the row hands the app the host route; it
   await downloadButton(page, packageName).click();
   const saves = () => page.evaluate(() => (window as unknown as { __saves: unknown[] }).__saves);
   await expect.poll(saves).toEqual([{
-    source: { url: `/api/sessions/seed-pi/file-download?${new URLSearchParams({ path: `迁移/${packageName}` })}` }, name: packageName, mime: '',
+    source: { url: `/api/sessions/${work}/file-download?${new URLSearchParams({ path: `迁移/${packageName}` })}` }, name: packageName, mime: '',
   }]);
   await expect(explorer(page).getByRole('alert')).toHaveCount(0);
   await expect(explorer(page).getByRole('status').filter({ hasText: '已开始下载' })).toHaveCount(0);

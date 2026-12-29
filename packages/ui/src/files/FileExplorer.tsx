@@ -1,12 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, matchWorkspace } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
 import { ContextMenu, type ContextMenuItem } from '../kit/ContextMenu.tsx';
-import { maxFileTabs } from '../kit/client-state.ts';
+import { maxFileTabs, withFileTree } from '../kit/client-state.ts';
 import type { FileTabs } from '../kit/client-state.ts';
 import { downloadSessionFile } from '../kit/file-download.ts';
-import { fileEdits, isDirty, useDirtyPaths } from './file-edit.ts';
+import { fileEdits, isDirty, useDirtyFiles } from './file-edit.ts';
+import type { FileAt } from './file-edit.ts';
 import { changeFileEntry, parentPath, within } from './file-entry.ts';
 import type { EntryKind } from './file-entry.ts';
 import { fileIdeLayout, scrollIntoContainer } from './file-ide-layout.ts';
@@ -14,7 +15,7 @@ import { fileIcon } from './file-types.ts';
 import type { FileIconName } from './file-types.ts';
 import { FileView } from './FileView.tsx';
 import { usePhone } from '../kit/mobile-shell.ts';
-import type { FileReveal } from '../kit/open-in-files.ts';
+import type { FileReveal, FilesWorkspace } from '../kit/open-in-files.ts';
 import { readSessionRoute, sessionRouteFailure } from '../kit/session-upload.ts';
 import { InlineField } from '../kit/settings/inline.tsx';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
@@ -29,10 +30,10 @@ type Entry = { name: string; path: string; kind: 'directory' | 'file' };
 type Listing = { path: string; entries: Entry[]; truncated: boolean };
 type Resource<T> = { value: T } | { error: string };
 type Icon = ComponentType<{ name: 'chevron' | 'close' | 'refresh' }>;
-type Session = { id: string; cwd: string; label: string; workspace?: string };
+type Located = { place: FilesWorkspace; path: string };
 
 const tree = '';
-const noTabs: FileTabs = { paths: [], active: tree };
+const gone = '这个文件所在的目录已经不在这台主机上。';
 
 // Inline: the CSP's img-src refuses an icon set served by URL.
 const fileIconPaths: Record<FileIconName | 'folder', string> = {
@@ -73,17 +74,18 @@ function decodeListing(body: unknown): Listing | undefined {
   }
 }
 
-function useListing(sessionId: string, path: string, revision: number) {
+function useListing({ place, path }: Located, revision: string) {
   const [resource, setResource] = useState<Resource<Listing>>();
   const outage = useAfterOutage();
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      const { ok, status, body } = await readSessionRoute(sessionId, 'files', path, controller.signal);
+      const { ok, status, body } = await readSessionRoute(place.id, 'files', path, controller.signal);
       if (!ok) throw new Error(sessionRouteFailure(status, '目录'));
       const value = decodeListing(body);
       if (!value) throw new Error('主机返回了无效的文件数据。');
-      if (!controller.signal.aborted) setResource({ value });
+      const entries = value.entries.map(entry => ({ ...entry, path: `${place.path}/${entry.path}` }));
+      if (!controller.signal.aborted) setResource({ value: { ...value, entries } });
     }
     void load().catch(error => {
       if (controller.signal.aborted) return;
@@ -91,17 +93,19 @@ function useListing(sessionId: string, path: string, revision: number) {
       else setResource({ error: errorText(error) });
     });
     return () => controller.abort();
-  }, [sessionId, path, revision, outage.again]);
+  }, [place.id, path, revision, outage.again]);
   return resource;
 }
 
-type MenuTarget = Entry | { name: string; path: ''; kind: 'root' };
-type MenuAt = { target: MenuTarget; x: number; y: number; origin: HTMLElement | null; opener?: HTMLElement };
+type MenuAt = { target: Entry; x: number; y: number; origin: HTMLElement | null; opener?: HTMLElement };
 type Editing = { mode: 'create'; parent: string; kind: EntryKind } | { mode: 'rename'; path: string };
 
 type TreeProps = {
-  sessionId: string;
-  revision: number;
+  root: string;
+  rootOf: (path: string) => string | undefined;
+  at: (path: string) => Located | undefined;
+  cwd?: string;
+  revision: string;
   icon: Icon;
   activePath?: string;
   onOpen: (path: string) => void;
@@ -119,13 +123,12 @@ type TreeProps = {
   onEditDone: (focus?: string) => void;
 };
 
-function menuEvents(entry: MenuTarget, onMenu: TreeProps['onMenu']) {
+function menuEvents(entry: Entry, onMenu: TreeProps['onMenu']) {
   return {
     onContextMenu(event: ReactMouseEvent<HTMLElement>) {
       event.preventDefault();
       event.stopPropagation();
-      const origin = entry.kind === 'root' ? document.activeElement as HTMLElement | null
-        : event.currentTarget.querySelector<HTMLElement>('.file-explorer-row');
+      const origin = event.currentTarget.querySelector<HTMLElement>('.file-explorer-row');
       const box = event.currentTarget.getBoundingClientRect();
       const keyed = event.clientX === 0 && event.clientY === 0;
       onMenu({ target: entry, x: keyed ? box.left + 24 : event.clientX, y: keyed ? box.bottom : event.clientY, origin });
@@ -157,10 +160,10 @@ function NameField({ label, value, onSave, onDone }: { label: string; value: str
   </div>;
 }
 
-function useRevealRow(path: string, reveal: RefObject<string | undefined>, focus: RefObject<string | undefined>) {
+function useRevealRow(path: string, { reveal, focus, root, rootOf }: TreeProps) {
   const row = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
-    if (!row.current?.getClientRects().length) return;
+    if (!row.current?.getClientRects().length || rootOf(path) !== root) return;
     if (focus.current === path) {
       focus.current = undefined;
       row.current.focus({ preventScroll: true });
@@ -174,7 +177,7 @@ function useRevealRow(path: string, reveal: RefObject<string | undefined>, focus
 }
 
 function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: number }) {
-  const row = useRevealRow(entry.path, props.reveal, props.focus);
+  const row = useRevealRow(entry.path, props);
   if (props.editing?.mode === 'rename' && props.editing.path === entry.path) {
     return <li className="file-explorer-item" style={indent(depth)}>
       <NameField label={`${entry.name} 的新名称`} value={entry.name} onSave={name => props.onRename(entry, name)}
@@ -195,8 +198,8 @@ function FileRow({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: 
 
 const indent = (depth: number) => ({ marginInlineStart: depth * 14 });
 
-function Directory({ path, depth = 0, ...props }: TreeProps & { path: string; depth?: number }) {
-  const listing = useListing(props.sessionId, path, props.revision);
+function Directory({ path, depth, ...props }: TreeProps & { path: string; depth: number }) {
+  const listing = useListing(props.at(path)!, props.revision);
   const note = { style: indent(depth) };
   if (!listing) return <p className="file-explorer-note" role="status" {...note}>正在读取目录…</p>;
   if ('error' in listing) return <p className="file-explorer-note" role="alert" {...note}>{listing.error}</p>;
@@ -220,14 +223,15 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
   const Icon = props.icon;
   const open = props.expanded.has(entry.path);
   const id = useId();
-  const row = useRevealRow(entry.path, props.reveal, props.focus);
+  const row = useRevealRow(entry.path, props);
   const menuOpen = props.menuPath === entry.path;
   return <li>
     {props.editing?.mode === 'rename' && props.editing.path === entry.path ? <div className="file-explorer-item" style={indent(depth)}>
       <NameField label={`${entry.name} 的新名称`} value={entry.name} onSave={name => props.onRename(entry, name)}
         onDone={saved => props.onEditDone(saved ? undefined : entry.path)} />
     </div> : <div className="file-explorer-item" style={indent(depth)} data-menu={menuOpen || undefined} {...menuEvents(entry, props.onMenu)}>
-      <button ref={row} type="button" className="shell-button file-explorer-row" aria-expanded={open} aria-controls={id}
+      <button ref={row} type="button" className="shell-button file-explorer-row" data-here={props.cwd === entry.path || undefined}
+        aria-description={props.cwd === entry.path ? '当前会话的目录' : undefined} aria-expanded={open} aria-controls={id}
         title={entry.path} onClick={() => props.onToggle(entry.path, !open)}>
         <span className="file-explorer-twisty"><Icon name="chevron" /></span><FileTypeIcon name="folder" /><span>{entry.name}</span>
       </button>
@@ -241,24 +245,28 @@ function Folder({ entry, depth, ...props }: TreeProps & { entry: Entry; depth: n
 
 function tabLabel(path: string, paths: readonly string[]) {
   const parts = path.split('/');
-  const name = parts.at(-1) ?? path;
-  const twin = paths.some(other => other !== path && other.split('/').at(-1) === name);
-  return twin && parts.length > 1 ? `${name} · ${parts.at(-2)}` : name;
+  const name = parts.at(-1)!;
+  const twins = paths.filter(other => other !== path).map(other => other.split('/')).filter(other => other.at(-1) === name);
+  if (!twins.length) return name;
+  const apart = parts.slice(1, -1).findLast((folder, index, folders) => twins.every(twin => twin.at(index - folders.length - 1) !== folder));
+  return `${name} · ${apart ?? parts.at(-2)}`;
 }
 
-function foldersTo(path: string, kind: FileReveal['kind']) {
-  const parts = path ? path.split('/') : [];
-  return parts.slice(0, kind === 'directory' ? parts.length : -1).map((_, index) => parts.slice(0, index + 1).join('/'));
+function foldersTo(root: string, path: string) {
+  const folders = [root];
+  for (const name of path.slice(root.length + 1).split('/').filter(Boolean)) folders.push(`${folders.at(-1)}/${name}`);
+  return folders;
 }
 
-export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, expanded: paths = [], onExpandedChange,
-  tabs = noTabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
-  onRevealDone, onLeaveWorkspace, onOpenTerminal }: {
-  session?: Session; hidden: boolean; icon: Icon; onClose: () => void; onInsert: (reference: string) => void;
-  onOpenTerminal?: (folder: string) => void;
-  onLeaveWorkspace?: () => void;
-  expanded?: readonly string[]; onExpandedChange: (paths: string[]) => void;
-  tabs?: FileTabs; onTabsChange: (tabs: FileTabs) => void;
+export function FileExplorer({ places, roots, unread, session, hidden, icon: Icon, onClose, onRefresh, onInsert, expanded: paths, onExpandedChange,
+  tabs, onTabsChange, viewport, width: expectedWidth, treeWidth, onTreeWidthChange, treeHidden = false, onTreeHiddenChange, reveal,
+  onRevealDone, onOpenTerminal }: {
+  places: readonly FilesWorkspace[]; roots: readonly FilesWorkspace[]; unread?: string;
+  session?: { id: string; cwd: string }; hidden: boolean; icon: Icon; onClose: () => void; onRefresh: () => void;
+  onInsert: (reference: string) => void;
+  onOpenTerminal: (place: FilesWorkspace, folder: string) => void;
+  expanded: readonly string[]; onExpandedChange: (paths: readonly string[]) => void;
+  tabs: FileTabs; onTabsChange: (tabs: FileTabs) => void;
   viewport: number;
   width?: number;
   treeWidth?: number; onTreeWidthChange: (width: number) => void;
@@ -274,7 +282,8 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const viewSerial = useRef(0);
   const focusTab = useRef(false);
   const [revision, setRevision] = useState(0);
-  const open = session ? tabs : noTabs;
+  const dirty = useDirtyFiles();
+  const open: FileTabs = { paths: [...tabs.paths, ...dirty.filter(path => !tabs.paths.includes(path))], active: tabs.active };
   const opened = open.paths.includes(open.active) ? open.active : tree;
 
   const [panelWidth, setPanelWidth] = useState(expectedWidth ?? 0);
@@ -291,7 +300,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     return () => observer.disconnect();
   }, []);
   const phone = usePhone();
-  const layout = session && !phone ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
+  const layout = !phone ? fileIdeLayout(panelWidth, viewport, treeWidth) : { split: false } as const;
 
   const [lastFile, setLastFile] = useState<string>();
   const lastOpen = lastFile && open.paths.includes(lastFile) ? lastFile : undefined;
@@ -309,24 +318,38 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     aside.current?.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   }, [active]);
 
-  const expanded = new Set(paths);
-  const toggle = (path: string, isOpen: boolean) => onExpandedChange([...paths.filter(item => item !== path), ...isOpen ? [path] : []]);
+  const missing = unread ?? gone;
+  const rootOf = (path: string) => matchWorkspace(roots, path);
+  const at = (path: string): Located | undefined => {
+    const owner = matchWorkspace(places, path);
+    const place = places.find(item => item.path === owner);
+    return place && { place, path: path.slice(place.path.length + 1) };
+  };
+  const save = (path: string, overwrite = false) => {
+    const file = at(path);
+    const to: FileAt = file ? { id: file.place.id, path: file.path } : { missing };
+    return fileEdits.save(path, to, { overwrite });
+  };
 
-  const dirty = useDirtyPaths(session?.id);
+  const cwd = session?.cwd.replace(/\/+$/, '') || undefined;
+  const home = cwd && rootOf(cwd);
+  const here = home && cwd ? foldersTo(home, cwd) : [];
+  const [folded, setFolded] = useState<readonly string[]>([]);
+  const expanded = new Set([...paths, ...here].filter(path => !folded.includes(path)));
+  const unfold = (folders: readonly string[]) => {
+    setFolded(list => list.filter(path => !folders.includes(path)));
+    const added = folders.filter(path => !expanded.has(path));
+    if (added.length) onExpandedChange(withFileTree([...paths, ...added]));
+  };
+  const toggle = (path: string, isOpen: boolean) => {
+    if (isOpen) return unfold([path]);
+    if (here.includes(path)) setFolded(list => [...list, path]);
+    if (paths.includes(path)) onExpandedChange(paths.filter(item => item !== path));
+  };
+
   const [closing, setClosing] = useState<{ path: string; saving: boolean }>();
   const asking = useRef<string>(undefined);
   asking.current = closing?.path;
-  const current = useRef(session);
-  current.current = session;
-  useEffect(() => {
-    const missing = session ? fileEdits.dirtyPaths(session.id).filter(path => !open.paths.includes(path)) : [];
-    if (missing.length && open.paths.length + missing.length <= maxFileTabs) onTabsChange({ paths: [...open.paths, ...missing], active: open.active });
-    return () => {
-      const left = current.current;
-      const count = left ? fileEdits.dirtyPaths(left.id).length : 0;
-      if (left && count) toast(`「${left.label}」里有 ${count} 个文件的改动未保存：已保留，回到该会话的文件栏即可保存。`);
-    };
-  }, []);
 
   function openFile(path: string) {
     let next = open.paths.includes(path) ? [...open.paths] : [...open.paths, path];
@@ -353,10 +376,16 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const [linked, setLinked] = useState<string>();
   useEffect(() => { if (hidden) setLinked(undefined); }, [hidden]);
   useEffect(() => {
-    if (!reveal || !session || applied.current === reveal.serial) return;
+    setFolded([]);
+    revealRow.current = cwd;
+    setRevealed(value => value + 1);
+  }, [session?.id, cwd]);
+  useEffect(() => {
+    if (!reveal || !at(reveal.path) || applied.current === reveal.serial) return;
     applied.current = reveal.serial;
-    const folders = foldersTo(reveal.path, reveal.kind).filter(path => !paths.includes(path));
-    if (folders.length) onExpandedChange([...paths, ...folders]);
+    const root = rootOf(reveal.path);
+    const folders = root ? foldersTo(root, reveal.path) : [];
+    unfold(reveal.kind === 'file' ? folders.slice(0, -1) : folders);
     setLinked(reveal.kind === 'file' ? reveal.path : undefined);
     if (reveal.kind === 'file') {
       openFile(reveal.path);
@@ -364,19 +393,20 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     } else if (!layout.split) {
       onTabsChange({ paths: open.paths, active: tree });
     }
-    revealRow.current = reveal.path || undefined;
+    revealRow.current = reveal.path;
     setRevealed(value => value + 1);
     onRevealDone(reveal.serial);
   });
 
   async function download(path: string) {
-    if (!session || downloading.has(path)) return;
+    const file = at(path);
+    if (!file || downloading.has(path)) return;
     const name = path.split('/').at(-1) ?? path;
     const note = (text: string, failed: boolean) => setDownloadNote(last => ({ text, failed, serial: (last?.serial ?? 0) + 1 }));
     setDownloading(paths => new Set(paths).add(path));
     setDownloadNote(undefined);
     try {
-      const saved = await downloadSessionFile(session.id, path);
+      const saved = await downloadSessionFile(file.place.id, file.path);
       if (saved.ok && saved.via === 'browser') note(`已开始下载 ${name}。`, false);
     } catch (error) {
       note(`无法下载 ${name}：${errorText(error)}`, true);
@@ -393,7 +423,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     const index = open.paths.indexOf(path);
     const next = open.paths.filter(item => item !== path);
     viewed.current.delete(path);
-    if (session) fileEdits.discard(session.id, path);
+    fileEdits.discard(path);
     onTabsChange({ paths: next, active: active === path ? next[index] ?? next[index - 1] ?? tree : active });
   }
 
@@ -403,10 +433,9 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   }
 
   async function saveAndClose(path: string) {
-    if (!session) return;
     setClosing({ path, saving: true });
-    await fileEdits.save(session.id, path);
-    const saved = !isDirty(fileEdits.get(session.id, path));
+    await save(path);
+    const saved = !isDirty(fileEdits.get(path));
     const stillAsking = asking.current === path;
     if (stillAsking) setClosing(undefined);
     if (saved && stillAsking) removeTab(path);
@@ -422,70 +451,72 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
   const [entryNote, setEntryNote] = useState<{ text: string; serial: number }>();
   const focusRow = useRef<string>(undefined);
   const announce = (text: string) => setEntryNote(last => ({ text, serial: (last?.serial ?? 0) + 1 }));
-  const folderOf = (target: MenuTarget) => target.kind === 'directory' ? target.path : target.kind === 'root' ? '' : parentPath(target.path);
+  const folderOf = (target: Entry) => target.kind === 'directory' ? target.path : parentPath(target.path);
 
   function startCreate(parent: string, kind: EntryKind) {
-    if (parent && !paths.includes(parent)) onExpandedChange([...paths, parent]);
+    unfold([parent]);
     if (!layout.split && active !== tree) onTabsChange({ paths: open.paths, active: tree });
     setEditing({ mode: 'create', parent, kind });
   }
 
   async function createEntry(parent: string, kind: EntryKind, name: string) {
-    if (!session) return;
-    const made = await changeFileEntry(session.id, { op: 'create', parent, name, kind });
-    focusRow.current = made.path;
+    const folder = at(parent)!;
+    const made = await changeFileEntry(folder.place.id, { op: 'create', parent: folder.path, name, kind });
+    focusRow.current = `${folder.place.path}/${made.path}`;
     setRevision(value => value + 1);
     announce(`已新建${kind === 'directory' ? '文件夹' : '文件'} ${made.path}`);
   }
 
   async function renameEntry(entry: Entry, name: string) {
-    if (!session || name === entry.name) return;
+    if (name === entry.name) return;
     if (dirty.some(path => within(path, entry.path))) throw new Error('有未保存的改动：先保存或关闭这些文件再重命名。');
-    const moved = await changeFileEntry(session.id, { op: 'rename', path: entry.path, name });
-    const move = (path: string) => within(path, entry.path) ? moved.path + path.slice(entry.path.length) : path;
+    const from = at(entry.path)!;
+    const moved = await changeFileEntry(from.place.id, { op: 'rename', path: from.path, name });
+    const to = `${from.place.path}/${moved.path}`;
+    const move = (path: string) => within(path, entry.path) ? to + path.slice(entry.path.length) : path;
     if (open.paths.some(path => within(path, entry.path))) onTabsChange({ paths: open.paths.map(move), active: move(open.active) });
     if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.map(move));
-    focusRow.current = moved.path;
+    focusRow.current = to;
     setRevision(value => value + 1);
     announce(`已重命名为 ${moved.path}`);
   }
 
   async function deleteEntry(entry: Entry) {
-    if (!session) return;
+    const file = at(entry.path)!;
     setDeleting({ entry, busy: true });
     try {
-      await changeFileEntry(session.id, { op: 'delete', path: entry.path });
+      await changeFileEntry(file.place.id, { op: 'delete', path: file.path });
     } catch (error) {
       setDeleting(undefined);
       toast(`无法删除 ${entry.path}：${errorText(error)}`, { tone: 'error' });
       return;
     }
     setDeleting(undefined);
-    const gone = open.paths.filter(path => within(path, entry.path));
-    for (const path of gone) fileEdits.discard(session.id, path);
-    if (gone.length) onTabsChange({ paths: open.paths.filter(path => !gone.includes(path)), active: gone.includes(open.active) ? tree : open.active });
+    const deleted = open.paths.filter(path => within(path, entry.path));
+    for (const path of deleted) fileEdits.discard(path);
+    if (deleted.length) onTabsChange({ paths: open.paths.filter(path => !deleted.includes(path)), active: deleted.includes(open.active) ? tree : open.active });
     if (paths.some(path => within(path, entry.path))) onExpandedChange(paths.filter(path => !within(path, entry.path)));
-    focusRow.current = parentPath(entry.path) || undefined;
+    focusRow.current = parentPath(entry.path);
     setRevision(value => value + 1);
     announce(`已删除 ${entry.path}`);
   }
 
-  function copyPath(target: MenuTarget) {
-    if (!session) return;
-    const absolute = target.path ? `${session.cwd.replace(/\/+$/, '')}/${target.path}` : session.cwd;
-    void copyText(absolute).then(() => toast(`已复制路径 ${absolute}`), () => toast('浏览器拒绝了复制，请重试。', { tone: 'error' }));
+  function copyPath({ path }: Entry) {
+    void copyText(path).then(() => toast(`已复制路径 ${path}`), () => toast('浏览器拒绝了复制，请重试。', { tone: 'error' }));
   }
 
-  const menuItems = (target: MenuTarget): ContextMenuItem[] => [
+  const menuItems = (target: Entry): ContextMenuItem[] => [
     { label: '新建文件', run: () => startCreate(folderOf(target), 'file') },
     { label: '新建文件夹', run: () => startCreate(folderOf(target), 'directory') },
-    ...target.kind === 'root' ? [] : [
+    ...places.some(place => place.path === target.path) ? [] : [
       { label: '重命名', run: () => setEditing({ mode: 'rename', path: target.path }) },
       { label: '删除', danger: true, run: () => setDeleting({ entry: target, busy: false }) },
     ],
     { label: '复制路径', focusBack: true, run: () => copyPath(target) },
-    { label: '在终端打开', disabled: !onOpenTerminal, title: onOpenTerminal ? undefined : '终端只在会话目录中打开',
-      run: () => onOpenTerminal?.(folderOf(target)) },
+    { label: '在终端打开', run: () => {
+      const folder = at(folderOf(target))!;
+      onOpenTerminal(folder.place, folder.path);
+    } },
   ];
 
   const fileTabs: SidePanelTab[] = open.paths.map(path => {
@@ -494,39 +525,48 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       badge: dirty.includes(path) ? <span className="file-tab-dirty" role="img" aria-label="未保存" title="有未保存的改动">●</span> : undefined };
   });
   const sideTabs: SidePanelTab[] = layout.split ? fileTabs : [
-    { id: tree, label: session?.label ?? '文件', title: session?.cwd || '会话目录', icon: <FileTypeIcon name="folder" />, pinned: true },
+    { id: tree, label: '文件', title: '所有工作空间的文件', icon: <FileTypeIcon name="folder" />, pinned: true },
     ...fileTabs,
   ];
   const activeIndex = sideTabs.findIndex(tab => tab.id === active);
-  const refresh = session && <button type="button" className="shell-button shell-icon-button" aria-label="刷新文件" title="刷新文件"
-    onClick={() => setRevision(value => value + 1)}><Icon name="refresh" /></button>;
+  const refresh = <button type="button" className="shell-button shell-icon-button" aria-label="刷新文件" title="刷新文件"
+    onClick={() => {
+      setRevision(value => value + 1);
+      onRefresh();
+    }}><Icon name="refresh" /></button>;
   const header = (actions: ReactNode) => <SidePanelTabs label="文件标签" tabs={sideTabs} active={active} panelId={panelId}
     closeIcon={<Icon name="close" />} onSelect={id => onTabsChange({ paths: open.paths, active: id })} onClose={closeFile}
     actions={actions} collapseLabel="关闭文件栏" onCollapse={onClose} />;
-  const treeNav = session && <nav className="file-explorer-tree" aria-label="项目文件树" {...menuEvents({ name: session.label, path: '', kind: 'root' }, setMenu)}>
-    <Directory path="" sessionId={session.id} revision={revision} icon={Icon}
-      activePath={active !== tree ? active : lastOpen} onOpen={path => {
-        setLinked(undefined);
-        openFile(path);
-      }} expanded={expanded} onToggle={toggle}
-      downloading={downloading} onDownload={path => void download(path)} reveal={revealRow}
-      onMenu={setMenu} focus={focusRow} menuPath={menu?.target.kind === 'root' ? undefined : menu?.target.path} editing={editing}
-      onCreate={createEntry} onRename={renameEntry} onEditDone={focus => {
-        if (focus !== undefined) focusRow.current = focus;
-        setEditing(undefined);
-      }} /></nav>;
-  const fileView = session && active !== tree && <FileView key={active} sessionId={session.id} path={active} revision={revision}
-    onInsert={onInsert} referenceRoot={session.workspace !== undefined ? session.cwd : undefined}
+  const reading = `${revision}:${session?.id ?? ''}`;
+  const note = unread ?? (roots.length ? undefined : '这台主机还没有工作空间。');
+  const editingIn = editing && rootOf(editing.mode === 'create' ? editing.parent : editing.path);
+  const treeNav = <nav className="file-explorer-tree" aria-label="项目文件树">
+    {note ? <p className="file-explorer-note" role="status">{note}</p> : <ul className="file-explorer-list" role="list">
+      {roots.map(root => <Folder key={root.path} entry={{ name: root.name, path: root.path, kind: 'directory' }} depth={0}
+        root={root.path} rootOf={rootOf} at={at} cwd={cwd} revision={reading} icon={Icon}
+        activePath={active !== tree ? active : lastOpen} onOpen={path => {
+          setLinked(undefined);
+          openFile(path);
+        }} expanded={expanded} onToggle={toggle}
+        downloading={downloading} onDownload={path => void download(path)} reveal={revealRow}
+        onMenu={setMenu} focus={focusRow} menuPath={menu?.target.path} editing={editingIn === root.path ? editing : undefined}
+        onCreate={createEntry} onRename={renameEntry} onEditDone={focus => {
+          if (focus !== undefined) focusRow.current = focus;
+          setEditing(undefined);
+        }} />)}
+    </ul>}</nav>;
+  const reference = (path: string) => {
+    const name = cwd && within(path, cwd) ? path.slice(cwd.length + 1) : path;
+    return `@${/[\s"\\]/.test(name) ? JSON.stringify(name) : name}`;
+  };
+  const fileView = active !== tree && <FileView key={active} path={active} place={at(active)?.place} missing={missing} revision={reading}
+    onSave={overwrite => void save(active, overwrite)} onInsert={session && (() => onInsert(reference(active)))}
     downloading={downloading.has(active)} onDownload={() => void download(active)}
     target={target?.path === active ? target : undefined} phone={phone ? { active: !hidden, linked: linked === active, back: () => {
       setLinked(undefined);
       focusTab.current = true;
       onTabsChange({ paths: open.paths, active: tree });
     } } : undefined} />;
-  const origin = session?.workspace !== undefined && <div className="file-explorer-origin" role="note">
-    <span title={session.cwd}>来自工作空间 {session.workspace}</span>
-    {onLeaveWorkspace && <button type="button" onClick={onLeaveWorkspace}>回到会话目录</button>}
-  </div>;
   const panel = (content: ReactNode) => <div id={panelId} className="file-explorer-panel"
     role={activeIndex >= 0 ? 'tabpanel' : undefined} aria-labelledby={activeIndex >= 0 ? sidePanelTabId(panelId, activeIndex) : undefined}>
     {content}
@@ -536,12 +576,12 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
     data-layout={layout.split ? 'split' : undefined} data-phone={phone || undefined} onKeyDown={event => {
       if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
-      if (session && active !== tree && dirty.includes(active)) void fileEdits.save(session.id, active);
+      if (dirty.includes(active)) void save(active);
     }}>
-    {session && layout.split ? <div className="file-ide">
+    {layout.split ? <div className="file-ide">
       {!treeHidden && <section className="file-ide-tree" aria-label="文件树" style={{ width: layout.treeWidth }}>
         <header className="file-ide-tree-head">
-          <span className="file-ide-tree-title" title={session.cwd || '会话目录'}><FileTypeIcon name="folder" /><span>{session.label}</span></span>
+          <span className="file-ide-tree-title" title="所有工作空间的文件"><FileTypeIcon name="folder" /><span>文件</span></span>
           <button type="button" className="shell-button shell-icon-button" aria-label="隐藏文件树" title="隐藏文件树"
             onClick={() => onTreeHiddenChange(true)}><TreeToggleIcon /></button>
         </header>
@@ -555,29 +595,26 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
             onClick={() => onTreeHiddenChange(false)}><TreeToggleIcon /></button>}
           {refresh}
         </>)}
-        {origin}
         {panel(fileView || <EmptyState icon={<FileTypeIcon name="file" />}>{treeHidden ? '未打开文件。' : '在左侧文件树中选择文件。'}</EmptyState>)}
       </div>
     </div> : phone ? <>
       {active === tree && <header className="file-phone-head">
-        <div className="file-phone-title"><h2>{session?.label ?? '文件'}</h2>{session?.cwd && <span title={session.cwd}>{session.cwd}</span>}</div>
+        <div className="file-phone-title"><h2>文件</h2></div>
         {refresh}
         <button type="button" className="shell-button shell-icon-button" aria-label="关闭文件栏" title="关闭文件栏" onClick={onClose}>
           <Icon name="close" /></button>
       </header>}
-      {origin}
       <div id={panelId} className="file-explorer-panel">
         <div className="file-explorer-body" hidden={active !== tree}>
-          {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+          {treeNav}
         </div>
         {fileView}
       </div>
     </> : <>
       {header(refresh)}
-      {origin}
       {panel(<>
         <div className="file-explorer-body" hidden={active !== tree}>
-          {treeNav || <div className="shell-panel-empty"><FileTypeIcon name="folder" /><p>未打开会话</p></div>}
+          {treeNav}
         </div>
         {fileView}
       </>)}
@@ -587,7 +624,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭提示" title="关闭提示"
         onClick={() => setDownloadNote(undefined)}><Icon name="close" /></button>
     </div>}
-    {closing && session && <Dialog size="small" title={`关闭 ${tabLabel(closing.path, open.paths)}？`} onClose={() => setClosing(undefined)}
+    {closing && <Dialog size="small" title={`关闭 ${tabLabel(closing.path, open.paths)}？`} onClose={() => setClosing(undefined)}
       footer={<>
         <Button onClick={() => setClosing(undefined)}>取消</Button>
         <Button kind="danger" disabled={closing.saving} onClick={() => {
@@ -599,7 +636,7 @@ export function FileExplorer({ session, hidden, icon: Icon, onClose, onInsert, e
       </>}>
       <p className="desktop-dialog-message">{closing.path} 有未保存的改动。不保存就关闭会丢掉这些改动。</p>
     </Dialog>}
-    {menu && <ContextMenu className="file-explorer-menu" at={menu} opener={menu.opener} items={menuItems(menu.target)} label={menu.target.kind === 'root' ? '文件夹操作' : `${menu.target.name} 的操作`}
+    {menu && <ContextMenu className="file-explorer-menu" at={menu} opener={menu.opener} items={menuItems(menu.target)} label={`${menu.target.name} 的操作`}
       onClose={focus => {
         if (focus) menu.origin?.focus({ preventScroll: true });
         setMenu(undefined);

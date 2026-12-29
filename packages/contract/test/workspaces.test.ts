@@ -15,8 +15,8 @@ test('matchWorkspace: the registered path that equals cwd or holds it, the longe
 test('takenProjects: what a Cell maps to other directories, registered ones by name', { timeout: 10_000 }, () => {
   const index = {
     workspaces: [
-      { path: '/w/a', name: 'a', bindings: [{ profile: 'default', projects: ['p1'] }, { profile: 'other', projects: ['p2'] }] },
-      { path: '/w/b', name: 'b', bindings: [{ profile: 'default', projects: ['p3'] }] },
+      { id: 'workspace-a', path: '/w/a', name: 'a', bindings: [{ profile: 'default', projects: ['p1'] }, { profile: 'other', projects: ['p2'] }] },
+      { id: 'workspace-b', path: '/w/b', name: 'b', bindings: [{ profile: 'default', projects: ['p3'] }] },
     ],
     unregistered: [{ path: '/w/c', profile: 'default', projects: ['p4'] }],
   };

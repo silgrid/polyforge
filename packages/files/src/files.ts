@@ -295,10 +295,6 @@ export async function searchSessionFiles(workspace: string, cwd: string, query: 
 export type WorkspacePlace = { id: string; name: string; path: string };
 export type WorkspaceMatch = { workspace: string; name: string; root: string; path: string };
 
-export function workspacePlaceId(path: string): string {
-  return `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
-}
-
 const workspaceSearchMs = 5_000;
 
 export async function searchWorkspaces(workspace: string | ((cwd: string) => string), places: readonly WorkspacePlace[], query: string, skip?: string,

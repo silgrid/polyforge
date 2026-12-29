@@ -75,29 +75,8 @@
 .file-explorer-name .pf-inline-input { min-height: 22px; padding: 1px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .file-explorer-name .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-group-popover.file-explorer-menu { position: fixed; inset: auto; z-index: 30; min-width: 132px; }
-.file-explorer-origin {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  flex: none;
-  padding: 4px 10px;
-  border-bottom: var(--hair) solid var(--line);
-  color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  line-height: 18px;
-}
-.file-explorer-origin > span { min-width: 0; overflow-wrap: anywhere; }
-.file-explorer-origin > button {
-  min-height: 24px;
-  padding: 0 2px;
-  border: 0;
-  background: transparent;
-  color: var(--blue);
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
+.file-explorer-row[data-here] .file-type-icon { color: var(--blue); }
+.file-explorer-tree > ul > li > .file-explorer-item > .file-explorer-row { font-weight: var(--pf-ui-medium); }
 .file-explorer-download-failure {
   display: flex;
   align-items: flex-start;

@@ -12,7 +12,7 @@ import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
 import { json } from './page-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture, fixtureAssets } from './fixture.mjs';
+import { createFixture, fixtureAssets, placeId } from './fixture.mjs';
 
 export function fileHost({ places = () => [], assets = async () => fixtureAssets() }: {
   places?: () => { id: string; name: string; path: string }[]; assets?: (info: TestInfo) => Promise<string> } = {}) {
@@ -38,7 +38,7 @@ export function fileHost({ places = () => [], assets = async () => fixtureAssets
       const { root, work } = host;
       const [, id, endpoint] = /^\/api\/sessions\/(seed-pi|workspace-[0-9a-f]{32})\/(files|file-preview|file-image|file-download|file-search|workspace-search)$/
         .exec(url.pathname) ?? [];
-      const cwd = id === 'seed-pi' ? work : places().find(place => place.id === id)?.path;
+      const cwd = id === 'seed-pi' || id === placeId('/fixture/work') ? work : places().find(place => place.id === id)?.path;
       if (!cwd) return fallback.call(http, req, res);
       try {
         res.setHeader('cache-control', 'no-store');

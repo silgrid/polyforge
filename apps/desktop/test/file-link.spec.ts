@@ -6,15 +6,16 @@ import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { workspacePlaceId } from '@polyforge/files';
 import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { fileHost } from './file-host-fixture.ts';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { placeId } from './fixture.mjs';
 import { signIn } from './page-fixture.ts';
 
 const shots = process.env.PF_FILELINK_SHOTS;
 const places = () => [['work', 'work'], ['gmi-ws', 'gmi-ws'], ['alpha', 'alpha']].map(([folder, name]) =>
-  ({ id: workspacePlaceId(join(host.root, folder)), name, path: join(host.root, folder) }));
+  ({ id: placeId(join(host.root, folder)), name, path: join(host.root, folder) }));
 const host = fileHost({ places });
 
 const reply = [
@@ -99,7 +100,7 @@ test('a path not where it says opens its one match, offers several, and says a m
   await openReply(page);
   await fileLink(page, 'indexer/traits.rs').click();
   await expect(tab(page, 'traits.rs')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('lib/kv_router/indexer/traits.rs');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('work/lib/kv_router/indexer/traits.rs');
 
   await fileLink(page, 'routing_host.rs').click();
   const choices = page.getByRole('group', { name: '选择要打开的 routing_host.rs', exact: true });
@@ -112,7 +113,7 @@ test('a path not where it says opens its one match, offers several, and says a m
   await choices.getByRole('button', { name: 'b/routing_host.rs', exact: true }).click();
   await expect(choices).toHaveCount(0);
   await expect(tab(page, 'routing_host.rs')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('b/routing_host.rs');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('work/b/routing_host.rs');
 
   await fileLink(page, 'missing_file.rs').click();
   await expect(notice(page, '本主机的工作空间里都找不到 missing_file.rs。')).toBeVisible();
@@ -131,26 +132,29 @@ const ownerReply = () => [
   '',
   '两边都有的配置：`tools/shared.toml`。',
 ].join('\n');
-const originNote = (page: Page) => explorer(page).getByRole('note');
+const treeRow = (page: Page, path: string) => explorer(page).locator(`.file-explorer-row[title="${join(host.root, path)}"]`);
 
-test('the owner\'s case: a path of another registered workspace opens there, marked, and the way back is the session\'s directory', async ({ page }) => {
-  const absolute = join(host.root, 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
+test('a link into another workspace unfolds the tree to it, also one this page has not read yet', async ({ page }) => {
+  const cargo = 'gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml', absolute = join(host.root, cargo);
+  await host.reset(page, { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: join(host.root, 'alpha'), name: 'alpha', bindings: [] }],
+    directories: [join(host.root, 'gmi-ws')] } });
   await openReply(page, { text: ownerReply(), first: 'ieops-datachain/kv-indexer/Cargo.toml' });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '文件', exact: true }).click();
+  await expect(treeRow(page, 'alpha')).toBeVisible();
+  expect((await page.request.post(`${host.origin}/api/workspaces/register`, { headers: { origin: host.origin }, data: { path: join(host.root, 'gmi-ws') } })).ok()).toBe(true);
   await fileLink(page, 'ieops-datachain/kv-indexer/Cargo.toml').click();
-  await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('.repo/ieops-datachain/kv-indexer/Cargo.toml');
+  await expect(treeRow(page, cargo)).toHaveAttribute('aria-current', 'true');
+  await expect(treeRow(page, cargo)).toBeInViewport();
+  await expect(treeRow(page, 'alpha')).toHaveAttribute('aria-expanded', 'false');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('gmi-ws/.repo/ieops-datachain/kv-indexer/Cargo.toml');
   await expect(fileView(page)).toContainText('name = "kv-indexer"');
   await expect(page.locator('.session-notices')).toBeEmpty();
   await shoot(page, 'filelink2-1280-other-workspace');
   await fileView(page).getByRole('button', { name: '插入草稿', exact: true }).click();
   await expect(page.locator('.session-composer textarea')).toHaveValue(`@${absolute} `);
-  await originNote(page).getByRole('button', { name: '回到会话目录', exact: true }).click();
-  await expect(originNote(page)).toHaveCount(0);
-  await expect(explorer(page).getByRole('navigation', { name: '项目文件树' })).toContainText('scheduling');
 
   await fileLink(page, `${absolute} 第 2 行`).click();
-  await expect(originNote(page)).toContainText('来自工作空间 gmi-ws');
   await expect(tab(page, 'Cargo.toml')).toHaveAttribute('aria-selected', 'true');
   await expect(currentLine(page)).toHaveText('2');
 
@@ -160,7 +164,8 @@ test('the owner\'s case: a path of another registered workspace opens there, mar
   await expect(choices.getByRole('button')).toHaveText(['gmi-ws tools/shared.toml', 'alpha tools/shared.toml', '取消']);
   await shoot(page, 'filelink2-1280-choose');
   await choices.getByRole('button', { name: 'alpha tools/shared.toml', exact: true }).click();
-  await expect(originNote(page)).toContainText('来自工作空间 alpha');
+  await expect(treeRow(page, 'alpha/tools/shared.toml')).toHaveAttribute('aria-current', 'true');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('alpha/tools/shared.toml');
   await expect(fileView(page)).toContainText('alpha');
 });
 
@@ -178,7 +183,7 @@ test('a web link to a repository file still opens the page; the icon after it op
   await shoot(page, 'uifix-1280-web-link-icon');
   await icon.click();
   await expect(tab(page, 'traits.rs')).toHaveAttribute('aria-selected', 'true');
-  await expect(fileView(page).locator('.file-view-path')).toHaveText('lib/kv_router/indexer/traits.rs');
+  await expect(fileView(page).locator('.file-view-path')).toHaveText('work/lib/kv_router/indexer/traits.rs');
   await expect(currentLine(page)).toHaveText('7');
 });
 

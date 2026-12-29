@@ -370,7 +370,6 @@
 :is(.shell-sidepanel, .file-ide-main) > header { display: flex; flex: none; justify-content: space-between; align-items: center; height: var(--shell-tabs-height); min-height: 0; padding-inline: 8px 4px; border-bottom: var(--hair) solid var(--line); background: var(--surface); }
 .shell-sidepanel > header > .shell-icon-button { width: 24px; min-height: 24px; border-radius: var(--r6); }
 .shell-sidepanel > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); }
-.shell-panel-empty { display: flex; gap: 9px; align-items: center; padding: 10px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .lazy-panel-head { display: flex; justify-content: flex-end; align-items: center; height: var(--shell-tabs-height); padding-inline: 8px max(4px, (var(--phone-tap) - var(--phone-button)) / 2); border-bottom: var(--hair) solid var(--line); background: var(--surface); }
 .lazy-load-state { margin: 16px; }
 .shell-shell-panel { background: var(--pf-term-bg); color: var(--pf-term-fg); }

@@ -13,13 +13,8 @@ export type { ThemeChoice };
 // Not browser storage: the desktop app opens workstations in memory-only profiles.
 export const clientStatePath = '/api/client-state';
 const saveDelayMs = 300;
-const maxFileTrees = 16;
 const maxExpandedPaths = 128;
-const maxFileTreeBytes = 32 * 1024;
 export const maxFileTabs = 10;
-const maxFileTabSessions = 16;
-const maxFileTabBytes = 32 * 1024;
-const maxFileTabPath = 4_096;
 
 export type DashboardTab = 'overview' | 'active' | 'pools' | 'agents' | 'projects' | 'models';
 export const isDashboardTab = (value: unknown): value is DashboardTab =>
@@ -53,12 +48,12 @@ export type ClientState = ShellPreferences & {
   sessionRecentDays: number;
   deletedWorkspacesFolded?: boolean;
   polyforgeFolded?: boolean;
-  fileTrees: Readonly<Record<string, readonly string[]>>;
-  fileTabs: Readonly<Record<string, FileTabs>>;
+  fileTrees: readonly string[];
+  fileTabs: FileTabs;
 };
 
 export const defaultClientState: ClientState = {
-  ...defaultPreferences, theme: 'system', fileTrees: {}, fileTabs: {},
+  ...defaultPreferences, theme: 'system', fileTrees: [], fileTabs: { paths: [], active: '' },
   sessionHideRules: [], showFilteredSessions: false, sessionRecentDays: defaultRecentDays,
 };
 
@@ -97,40 +92,15 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
   if (typeof saved.polyforgeFolded === 'boolean') result.polyforgeFolded = saved.polyforgeFolded;
   const days = recentDays(saved.sessionRecentDays);
   if (days !== undefined) result.sessionRecentDays = days;
-  const trees = saved.fileTrees;
-  if (isRecord(trees)) {
-    result.fileTrees = Object.fromEntries(Object.entries(trees).flatMap(([id, paths]) => {
-      const list = strings(paths)?.filter(Boolean);
-      return list ? [[id, list]] : [];
-    }));
-  }
-  const tabs = saved.fileTabs;
-  if (isRecord(tabs)) {
-    result.fileTabs = Object.fromEntries(Object.entries(tabs).flatMap(([id, value]) => {
-      const paths = [...new Set(strings(record(value).paths)?.filter(path => path && path.length <= maxFileTabPath))].slice(-maxFileTabs);
-      if (!paths.length) return [];
-      const active = record(value).active;
-      return [[id, { paths, active: typeof active === 'string' && paths.includes(active) ? active : '' }]];
-    }));
-  }
+  const folders = strings(saved.fileTrees);
+  if (folders) result.fileTrees = folders;
+  const { paths, active } = record(saved.fileTabs);
+  const files = strings(paths);
+  if (files) result.fileTabs = { paths: files, active: typeof active === 'string' ? active : '' };
   return result;
 }
 
-export function withFileTree(trees: ClientState['fileTrees'], session: string, expanded: readonly string[]): Record<string, readonly string[]> {
-  const entries = [...Object.entries(trees).filter(([key]) => key !== session), [session, expanded.slice(-maxExpandedPaths)] as const]
-    .slice(-maxFileTrees);
-  while (entries.length > 1 && JSON.stringify(Object.fromEntries(entries)).length > maxFileTreeBytes) entries.shift();
-  return Object.fromEntries(entries);
-}
-
-export function withFileTabs(all: ClientState['fileTabs'], session: string, tabs: FileTabs): Record<string, FileTabs> {
-  const paths = tabs.paths.slice(-maxFileTabs);
-  const entries: [string, FileTabs][] = Object.entries(all).filter(([key]) => key !== session);
-  if (paths.length) entries.push([session, { paths, active: paths.includes(tabs.active) ? tabs.active : '' }]);
-  const kept = entries.slice(-maxFileTabSessions);
-  while (kept.length > 1 && JSON.stringify(Object.fromEntries(kept)).length > maxFileTabBytes) kept.shift();
-  return Object.fromEntries(kept);
-}
+export const withFileTree = (expanded: readonly string[]) => expanded.slice(-maxExpandedPaths);
 
 function same(a: unknown, b: unknown) {
   return Object.is(a, b) || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null &&

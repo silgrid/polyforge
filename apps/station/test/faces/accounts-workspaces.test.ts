@@ -12,7 +12,7 @@ import type { TestContext } from 'node:test';
 import { configFile, dataDir, defaultConfigPath } from '@polyforge/settings';
 import { workspaceBrowse } from '@polyforge/contract';
 import { json } from '../../src/http.ts';
-import type { WorkspaceActivity } from '@polyforge/workspace';
+import { workspacePlaceId, type WorkspaceActivity } from '@polyforge/workspace';
 import { createWorkspaces, workspacePages } from '../../src/faces/accounts.ts';
 import { signedIn } from './accounts-page.ts';
 import { fakeStation, ok, refuse } from '../station-fake.ts';
@@ -139,7 +139,7 @@ test('register and deregister persist canonical paths and leave the workspace an
   const hub = configFile(f.path).read({ hub: 'default' });
   const before = await stat(path);
   assert.deepEqual(await registerPath(call, alias), { status: 200, body: {
-    workspace: { path, name: 'project', bindings: [] },
+    workspace: { id: workspacePlaceId(path), path, name: 'project', bindings: [] },
   } });
   const entries = await readdir(path);
   assert.ok(entries.includes('AGENTS.md'));
@@ -278,7 +278,7 @@ test('a failed init keeps the registration and returns pf\'s own text', async t 
   assert.equal(enrolled.body.init.ok, false);
   const failed = await call('POST', '/api/workspaces/init', { path, profile: null });
   assert.deepEqual(failed.body, { init: { ok: false, profile: null, error: `read ${join(path, 'AGENTS.md')}: is a directory` } });
-  assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, [{ path, name: 'proj', bindings: [] }]);
+  assert.deepEqual((await call('GET', '/api/workspaces')).body.workspaces, [{ id: workspacePlaceId(path), path, name: 'proj', bindings: [] }]);
   await rm(join(path, 'AGENTS.md'), { recursive: true });
   const retried = await call('POST', '/api/workspaces/init', { path, profile: null });
   assert.deepEqual(retried.body, { init: { ok: true, profile: null, notesFile: 'AGENTS.md', memoryPolicy: 'unmapped' } });
@@ -314,7 +314,7 @@ test('binding checks every project, writes with the expected hash, then initiali
   const bound = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: ['alpha', 'beta'], expectHash: hash });
   assert.equal(bound.status, 200, JSON.stringify(bound.body));
   assert.deepEqual(bound.body, {
-    workspace: { path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] },
+    workspace: { id: workspacePlaceId(path), path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] },
     init: { ok: true, profile: 'default', notesFile: 'AGENTS.md', memoryPolicy: 'unchanged' },
     configHash: bound.body.configHash,
   });
@@ -329,7 +329,7 @@ test('binding checks every project, writes with the expected hash, then initiali
   assert.equal(bound.body.configHash, next);
   f.reset();
   const cleared = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: [], expectHash: next });
-  assert.deepEqual(cleared.body, { workspace: { path, name: 'proj', bindings: [] }, init: null, configHash: await hashOf(call) });
+  assert.deepEqual(cleared.body, { workspace: { id: workspacePlaceId(path), path, name: 'proj', bindings: [] }, init: null, configHash: await hashOf(call) });
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), { [elsewhere]: ['gamma'] });
 
@@ -353,7 +353,7 @@ test('disabling and enabling change the registry only: pf keeps the mapping, the
   f.reset();
   const disabled = await call('PATCH', '/api/workspaces', { path, disabled: true });
   assert.equal(disabled.status, 200, JSON.stringify(disabled.body));
-  assert.deepEqual(disabled.body.workspaces, [{ path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha'] }], disabled: true }]);
+  assert.deepEqual(disabled.body.workspaces, [{ id: workspacePlaceId(path), path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha'] }], disabled: true }]);
   assert.equal((await f.registry()).workspaces[0].disabled, true);
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), { [path]: ['alpha'] });
@@ -365,7 +365,7 @@ test('disabling and enabling change the registry only: pf keeps the mapping, the
   const restarted = await f.start();
   assert.equal((await restarted.call('GET', '/api/workspaces')).body.workspaces[0].disabled, true);
   const enabled = await restarted.call('PATCH', '/api/workspaces', { path, disabled: false });
-  assert.deepEqual(enabled.body.workspaces, [{ path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha'] }] }]);
+  assert.deepEqual(enabled.body.workspaces, [{ id: workspacePlaceId(path), path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha'] }] }]);
   assert.equal((await f.registry()).workspaces[0].disabled, false);
   assert.equal(restarted.service.disabledAt(path), false);
   for (const body of [{ path, disabled: 'yes' }, { path, disabled: true, name: 'x' }]) {
@@ -455,7 +455,7 @@ test('clearing a Cell\'s only workspace leaves the Cell unbound: its tables go f
   f.reset();
   const cleared = await call('PUT', '/api/workspaces/binding', { path, profile: 'default', projects: [], expectHash: current });
   assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
-  assert.deepEqual(cleared.body, { workspace: { path, name: 'proj', bindings: [] }, init: null, configHash: await hashOf(call) });
+  assert.deepEqual(cleared.body, { workspace: { id: workspacePlaceId(path), path, name: 'proj', bindings: [] }, init: null, configHash: await hashOf(call) });
   assert.deepEqual(f.writes(), ['default']);
   assert.deepEqual(f.mappings('default'), {});
 });
@@ -506,7 +506,7 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   f.clock.now += 10_000;
   const degraded = (await call('GET', '/api/workspaces')).body;
   assert.match(degraded.unavailable, /DAEMON-410/);
-  assert.deepEqual(degraded.workspaces, [{ path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] }]);
+  assert.deepEqual(degraded.workspaces, [{ id: workspacePlaceId(path), path, name: 'proj', bindings: [{ profile: 'default', projects: ['alpha', 'beta'] }] }]);
   assert.deepEqual(degraded.cells, []);
   assert.deepEqual(await service.scope.pairs(), [
     { workspace: path, profile: 'default', project: 'alpha' }, { workspace: path, profile: 'default', project: 'beta' }]);

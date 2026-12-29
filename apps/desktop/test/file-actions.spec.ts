@@ -1,7 +1,7 @@
 // carries: packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/file-explorer.css, packages/ui/src/files/file-entry.ts, packages/ui/src/files/WorkspaceShell.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
-import { routeFiles } from './file-explorer-fixture.ts';
+import { routeFiles, side, twoWorkspaces, work } from './file-explorer-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const explorer = (page: Page) => page.getByRole('complementary', { name: '文件', exact: true });
@@ -17,13 +17,17 @@ async function fakeTree(page: Page) {
   const parentOf = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const nameOf = (path: string) => path.split('/').at(-1)!;
   await routeFiles(page, async request => {
-    if (request.id !== 'seed-pi' || request.endpoint !== 'files') return undefined;
+    if (request.id !== work) return undefined;
+    if (request.endpoint === 'file-preview' && entries.get(request.path!) === 'file') {
+      return { json: { path: request.path, text: '# 指南\n', truncated: false, size: 9, version: 'a'.repeat(64), writable: true } };
+    }
+    if (request.endpoint !== 'files') return undefined;
     const children = [...entries].filter(([path]) => parentOf(path) === request.path)
       .map(([path, kind]) => ({ path, name: nameOf(path), kind }))
       .sort((a, b) => a.kind !== b.kind ? (a.kind === 'directory' ? -1 : 1) : a.name.localeCompare(b.name));
     return { json: { path: request.path, entries: children, truncated: false } };
   });
-  await page.route(/\/api\/sessions\/seed-pi\/file-entry/, async route => {
+  await page.route(/\/api\/sessions\/(?:seed-pi|workspace-\w+)\/file-entry/, async route => {
     const method = route.request().method();
     const url = new URL(route.request().url());
     const body = method === 'DELETE' ? undefined : route.request().postDataJSON() as Record<string, unknown>;
@@ -58,7 +62,7 @@ async function fakeTree(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: { ...twoWorkspaces, clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
   await signIn(page);
 });
 
@@ -98,6 +102,8 @@ test('a right click opens the row menu; 新建文件 and 新建文件夹 type th
   await expect(row(page, 'assets')).toBeVisible();
   expect(changes.at(-1)?.body).toEqual({ parent: '', name: 'assets', kind: 'directory' });
   await explorer(page).locator('.file-explorer-tree').click({ button: 'right', position: { x: 60, y: 300 } });
+  await expect(menu(page)).toHaveCount(0);
+  await row(page, 'work').click({ button: 'right' });
   await expect(menu(page).getByRole('menuitem')).toHaveText(['新建文件', '新建文件夹', '复制路径', '在终端打开']);
   await menu(page).getByRole('menuitem', { name: '新建文件', exact: true }).click();
   const again = explorer(page).getByRole('textbox', { name: '新文件的名称' });
@@ -133,13 +139,42 @@ test('重命名 edits the name in place: Enter saves, a taken name is refused an
     { path: 'README.md', name: 'docs' }, { path: 'README.md', name: 'INTRO.md' }]);
 });
 
+test('重命名 of a folder moves the open files below it: the tab, the path shown and where a save goes', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openTree(page);
+  const saved: string[] = [];
+  await page.route(/\/api\/sessions\/[^/?]+\/file-text\?/, route => {
+    const url = new URL(route.request().url());
+    saved.push(`${url.pathname.split('/')[3]} ${url.searchParams.get('path')}`);
+    return route.fulfill({ json: { path: url.searchParams.get('path'), version: 'b'.repeat(64) } });
+  });
+  await explorer(page).getByRole('button', { name: 'docs', exact: true }).click();
+  await explorer(page).getByRole('button', { name: 'guide.md', exact: true }).click();
+  const tab = explorer(page).getByRole('tab', { name: 'guide.md', exact: true });
+  await expect(tab).toHaveAttribute('title', '/fixture/work/docs/guide.md');
+  await explorer(page).getByRole('tab', { name: '文件', exact: true }).click();
+  await row(page, 'docs').click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '重命名', exact: true }).click();
+  const field = explorer(page).getByRole('textbox', { name: 'docs 的新名称' });
+  await field.fill('manual');
+  await field.press('Enter');
+  await expect(explorer(page).getByRole('button', { name: 'manual', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(tab).toHaveAttribute('title', '/fixture/work/manual/guide.md');
+  await tab.click();
+  await expect(explorer(page).locator('.file-view-path')).toHaveText('work/manual/guide.md');
+  await explorer(page).getByRole('button', { name: '源码', exact: true }).click();
+  await explorer(page).getByRole('textbox', { name: '编辑 guide.md', exact: true }).fill('# 手册\n');
+  await explorer(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => saved).toEqual([`${work} manual/guide.md`]);
+});
+
 test('删除 asks first, naming the path and that a folder goes with all inside it; 取消 deletes nothing', async ({ page }) => {
   test.setTimeout(60_000);
   const changes = await openTree(page);
   await row(page, 'docs').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '删除', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '删除 docs？' });
-  await expect(dialog).toContainText('将删除 docs，会删除文件夹里的全部内容。删除后无法恢复，不会放进回收站。');
+  await expect(dialog).toContainText('将删除 /fixture/work/docs，会删除文件夹里的全部内容。删除后无法恢复，不会放进回收站。');
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   expect(changes.filter(change => change.method === 'DELETE')).toEqual([]);
@@ -151,7 +186,7 @@ test('删除 asks first, naming the path and that a folder goes with all inside 
   expect(changes.filter(change => change.method === 'DELETE')).toEqual([{ method: 'DELETE', body: undefined, path: 'docs' }]);
   await row(page, 'README.md').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '删除', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '删除 README.md？' })).toContainText('将删除 README.md。删除后无法恢复');
+  await expect(page.getByRole('dialog', { name: '删除 README.md？' })).toContainText('将删除 /fixture/work/README.md。删除后无法恢复');
 });
 
 test('the keyboard opens the same menu from a row\'s 「⋯」: arrows move, Esc closes it back on the 「⋯」', async ({ page }) => {
@@ -179,9 +214,7 @@ test('the keyboard opens the same menu from a row\'s 「⋯」: arrows move, Esc
   await expect(more).toBeFocused();
 });
 
-test('在终端打开 opens a terminal in the folder, or a file\'s folder', async ({ page }) => {
-  test.setTimeout(60_000);
-  await openTree(page);
+function terminalsOpened(page: Page) {
   const opened: Record<string, unknown>[] = [];
   page.on('request', (request: Request) => {
     if (/\/api\/stream\/[^/]+\/shell$/.test(new URL(request.url()).pathname)) {
@@ -189,6 +222,13 @@ test('在终端打开 opens a terminal in the folder, or a file\'s folder', asyn
       if (body.type === 'open') opened.push(body);
     }
   });
+  return opened;
+}
+
+test('在终端打开 opens a terminal in the folder, or a file\'s folder', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openTree(page);
+  const opened = terminalsOpened(page);
   await explorer(page).getByRole('button', { name: 'docs', exact: true }).click();
   await row(page, 'guide.md').click({ button: 'right' });
   await menu(page).getByRole('menuitem', { name: '在终端打开', exact: true }).click();
@@ -196,8 +236,22 @@ test('在终端打开 opens a terminal in the folder, or a file\'s folder', asyn
   await expect(terminal).toBeVisible();
   await expect(terminal.getByRole('tab')).toHaveCount(1);
   await expect.poll(() => opened.map(body => body.path)).toEqual(['docs']);
-  expect(opened[0].session).toBe('seed-pi');
+  expect(opened[0].session).toBe(work);
   await expect(terminal.getByRole('tab').first()).toHaveAttribute('title', /\/fixture\/work\/docs/);
+});
+
+test('在终端打开 in another workspace sends its place id and the folder below it', async ({ page }) => {
+  test.setTimeout(60_000);
+  await openTree(page);
+  const opened = terminalsOpened(page);
+  await explorer(page).getByRole('button', { name: 'side', exact: true }).click();
+  await explorer(page).locator('.file-explorer-row[title="/fixture/side/docs"]').click({ button: 'right' });
+  await menu(page).getByRole('menuitem', { name: '在终端打开', exact: true }).click();
+  const terminal = page.getByRole('complementary', { name: '终端', exact: true });
+  await expect(terminal.getByRole('tab')).toHaveCount(1);
+  await expect.poll(() => opened.map(({ session, path }) => ({ session, path }))).toEqual([{ session: side, path: 'docs' }]);
+  await expect(terminal.getByRole('tab').first()).toHaveAttribute('title', /\/fixture\/side\/docs/);
+  await expect(terminal.getByText('会话不在当前主机的列表中。')).toHaveCount(0);
 });
 
 test('a row lights up whole under the pointer and with keyboard focus; its 「⋯」 adds a layer', async ({ page }) => {

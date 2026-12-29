@@ -38,6 +38,8 @@ function host() {
   return { sent, send, answer };
 }
 
+const a = '/w/one/a.txt';
+const at = { id: 'workspace-one', path: 'a.txt' };
 const base = (text: string, version = v1, eol: EditBase['eol'] = 'lf'): EditBase => ({ text, version, eol });
 
 test('an edit is dirty until saved; the save sends the file\'s line breaks against the version it started from', quick, async () => {
@@ -45,32 +47,32 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
   const edits = createFileEdits(send);
   let notified = 0;
   edits.subscribe(() => notified++);
-  edits.load('s1', 'a.txt', base('one\ntwo\n', v1, 'crlf'));
-  assert.equal(isDirty(edits.get('s1', 'a.txt')), false);
-  assert.deepEqual(edits.dirtyPaths('s1'), []);
-  await edits.save('s1', 'a.txt');
+  edits.load(a, base('one\ntwo\n', v1, 'crlf'));
+  assert.equal(isDirty(edits.get(a)), false);
+  assert.deepEqual(edits.dirtyFiles(), []);
+  await edits.save(a, at);
   assert.equal(sent.length, 0);
-  edits.edit('s1', 'a.txt', 'one\n2\n');
-  assert.equal(isDirty(edits.get('s1', 'a.txt')), true);
-  assert.deepEqual(edits.dirtyPaths('s1'), ['a.txt']);
+  edits.edit(a, 'one\n2\n');
+  assert.equal(isDirty(edits.get(a)), true);
+  assert.deepEqual(edits.dirtyFiles(), [a]);
   assert.equal(edits.anyDirty(), true);
-  assert.equal(edits.dirtyPaths('s1'), edits.dirtyPaths('s1'));
-  edits.edit('s1', 'a.txt', 'one\ntwo\n');
-  assert.deepEqual(edits.dirtyPaths('s1'), []);
-  edits.edit('s1', 'a.txt', 'one\n2\n');
+  assert.equal(edits.dirtyFiles(), edits.dirtyFiles());
+  edits.edit(a, 'one\ntwo\n');
+  assert.deepEqual(edits.dirtyFiles(), []);
+  edits.edit(a, 'one\n2\n');
 
-  const saving = edits.save('s1', 'a.txt');
-  assert.equal(edits.get('s1', 'a.txt')?.saving, true);
-  await edits.save('s1', 'a.txt');
-  assert.deepEqual(sent, [{ id: 's1', path: 'a.txt', text: 'one\r\n2\r\n', version: v1 }]);
+  const saving = edits.save(a, at);
+  assert.equal(edits.get(a)?.saving, true);
+  await edits.save(a, at);
+  assert.deepEqual(sent, [{ ...at, text: 'one\r\n2\r\n', version: v1 }]);
   await answer({ kind: 'saved', version: v2 });
   await saving;
-  const saved = edits.get('s1', 'a.txt')!;
+  const saved = edits.get(a)!;
   assert.deepEqual([saved.base, saved.saving, saved.outcome, isDirty(saved)], [base('one\n2\n', v2, 'crlf'), false, { kind: 'saved' }, false]);
   assert.equal(edits.anyDirty(), false);
-  edits.edit('s1', 'a.txt', 'one\n2\n3\n');
-  assert.equal(edits.get('s1', 'a.txt')?.outcome, undefined);
-  const next = edits.save('s1', 'a.txt');
+  edits.edit(a, 'one\n2\n3\n');
+  assert.equal(edits.get(a)?.outcome, undefined);
+  const next = edits.save(a, at);
   await answer({ kind: 'saved', version: v3 });
   await next;
   assert.equal(sent[1].version, v2);
@@ -80,13 +82,13 @@ test('an edit is dirty until saved; the save sends the file\'s line breaks again
 test('typing during a save stays unsaved on the saved text', quick, async () => {
   const { sent, send, answer } = host();
   const edits = createFileEdits(send);
-  edits.load('s1', 'a.txt', base('a'));
-  edits.edit('s1', 'a.txt', 'ab');
-  const saving = edits.save('s1', 'a.txt');
-  edits.edit('s1', 'a.txt', 'abc');
+  edits.load(a, base('a'));
+  edits.edit(a, 'ab');
+  const saving = edits.save(a, at);
+  edits.edit(a, 'abc');
   await answer({ kind: 'saved', version: v2 });
   await saving;
-  const edit = edits.get('s1', 'a.txt')!;
+  const edit = edits.get(a)!;
   assert.deepEqual([edit.base.text, edit.base.version, edit.text, isDirty(edit)], ['ab', v2, 'abc', true]);
   assert.equal(sent[0].text, 'ab');
 });
@@ -94,64 +96,78 @@ test('typing during a save stays unsaved on the saved text', quick, async () => 
 test('a file changed elsewhere: the save answers changed; 仍然覆盖 sends * and 重新载入 drops the edit', quick, async () => {
   const { sent, send, answer } = host();
   const edits = createFileEdits(send);
-  edits.load('s1', 'a.txt', base('a'));
-  edits.edit('s1', 'a.txt', 'mine');
-  const first = edits.save('s1', 'a.txt');
+  edits.load(a, base('a'));
+  edits.edit(a, 'mine');
+  const first = edits.save(a, at);
   await answer({ kind: 'changed' });
   await first;
-  assert.deepEqual(edits.get('s1', 'a.txt')?.outcome, { kind: 'changed' });
-  assert.equal(isDirty(edits.get('s1', 'a.txt')), true);
-  const forced = edits.save('s1', 'a.txt', { overwrite: true });
+  assert.deepEqual(edits.get(a)?.outcome, { kind: 'changed' });
+  assert.equal(isDirty(edits.get(a)), true);
+  const forced = edits.save(a, at, { overwrite: true });
   await answer({ kind: 'saved', version: v2 });
   await forced;
   assert.deepEqual(sent.map(item => item.version), [v1, '*']);
-  assert.equal(isDirty(edits.get('s1', 'a.txt')), false);
+  assert.equal(isDirty(edits.get(a)), false);
 
-  edits.edit('s1', 'a.txt', 'mine again');
-  const again = edits.save('s1', 'a.txt');
+  edits.edit(a, 'mine again');
+  const again = edits.save(a, at);
   await answer({ kind: 'changed' });
   await again;
-  edits.discard('s1', 'a.txt');
-  assert.equal(edits.get('s1', 'a.txt'), undefined);
+  edits.discard(a);
+  assert.equal(edits.get(a), undefined);
   assert.equal(edits.anyDirty(), false);
-  edits.load('s1', 'a.txt', base('theirs', v3));
-  assert.deepEqual(edits.get('s1', 'a.txt')?.text, 'theirs');
+  edits.load(a, base('theirs', v3));
+  assert.deepEqual(edits.get(a)?.text, 'theirs');
 });
 
 test('a failed save keeps the edit and says why; a save discarded meanwhile changes nothing', quick, async () => {
   const { send, answer } = host();
   const edits = createFileEdits(send);
-  edits.load('s1', 'a.txt', base('a'));
-  edits.edit('s1', 'a.txt', 'b');
-  const failed = edits.save('s1', 'a.txt');
+  edits.load(a, base('a'));
+  edits.edit(a, 'b');
+  const failed = edits.save(a, at);
   await answer({ kind: 'failed', message: '文件已不存在，未保存。' });
   await failed;
-  assert.deepEqual(edits.get('s1', 'a.txt')?.outcome, { kind: 'failed', message: '文件已不存在，未保存。' });
-  assert.equal(edits.get('s1', 'a.txt')?.text, 'b');
-  const late = edits.save('s1', 'a.txt');
-  edits.discard('s1', 'a.txt');
-  edits.load('s1', 'a.txt', base('fresh', v2));
+  assert.deepEqual(edits.get(a)?.outcome, { kind: 'failed', message: '文件已不存在，未保存。' });
+  assert.equal(edits.get(a)?.text, 'b');
+  const late = edits.save(a, at);
+  edits.discard(a);
+  edits.load(a, base('fresh', v2));
   await answer({ kind: 'saved', version: v3 });
   await late;
-  assert.deepEqual(edits.get('s1', 'a.txt')?.base, base('fresh', v2));
-  assert.equal(edits.get('s1', 'a.txt')?.outcome, undefined);
+  assert.deepEqual(edits.get(a)?.base, base('fresh', v2));
+  assert.equal(edits.get(a)?.outcome, undefined);
 });
 
-test('a new read replaces a clean edit and keeps an unsaved one; edits are per session', quick, () => {
+test('a save goes to where the file is now, and without such a place fails with the reason', quick, async () => {
+  const { sent, send, answer } = host();
+  const edits = createFileEdits(send);
+  edits.load(a, base('a'));
+  edits.edit(a, 'b');
+  await edits.save(a, { missing: '目录不在了。' });
+  assert.deepEqual([sent.length, edits.get(a)?.outcome, edits.get(a)?.text], [0, { kind: 'failed', message: '目录不在了。' }, 'b']);
+  const saving = edits.save(a, { id: 'talk-2', path: 'one/a.txt' });
+  await answer({ kind: 'saved', version: v2 });
+  await saving;
+  assert.deepEqual(sent, [{ id: 'talk-2', path: 'one/a.txt', text: 'b', version: v1 }]);
+});
+
+test('a new read replaces a clean edit and keeps an unsaved one; edits are per file', quick, () => {
   const edits = createFileEdits(async () => ({ kind: 'changed' }));
-  edits.load('s1', 'a.txt', base('a'));
-  edits.load('s1', 'a.txt', base('a2', v2));
-  assert.equal(edits.get('s1', 'a.txt')?.text, 'a2');
-  edits.edit('s1', 'a.txt', 'mine');
-  edits.load('s1', 'a.txt', base('agent', v3));
-  assert.deepEqual([edits.get('s1', 'a.txt')?.text, edits.get('s1', 'a.txt')?.base.version], ['mine', v2]);
-  edits.load('s2', 'a.txt', base('other'));
-  assert.equal(edits.get('s2', 'a.txt')?.text, 'other');
-  edits.load('s2', 'b.txt', base('b'));
-  edits.edit('s2', 'b.txt', 'b!');
-  assert.deepEqual([edits.dirtyPaths('s1'), edits.dirtyPaths('s2')], [['a.txt'], ['b.txt']]);
-  edits.discard('s1', 'a.txt');
-  assert.deepEqual([edits.dirtyPaths('s1'), edits.anyDirty()], [[], true]);
+  const twin = '/w/two/a.txt', b = '/w/two/b.txt';
+  edits.load(a, base('a'));
+  edits.load(a, base('a2', v2));
+  assert.equal(edits.get(a)?.text, 'a2');
+  edits.edit(a, 'mine');
+  edits.load(a, base('agent', v3));
+  assert.deepEqual([edits.get(a)?.text, edits.get(a)?.base.version], ['mine', v2]);
+  edits.load(twin, base('other'));
+  assert.equal(edits.get(twin)?.text, 'other');
+  edits.load(b, base('b'));
+  edits.edit(b, 'b!');
+  assert.deepEqual(edits.dirtyFiles(), [a, b]);
+  edits.discard(a);
+  assert.deepEqual([edits.dirtyFiles(), edits.anyDirty()], [[b], true]);
 });
 
 test('a save is a PUT of the text with If-Match; its answer maps to saved, changed or a reason', quick, async t => {

@@ -29,7 +29,7 @@ async function openTabs(page: Page) {
   await files.getByRole('button', { name: 'docs', exact: true }).click();
   const tabs = files.getByRole('tablist', { name: '文件标签', exact: true }).getByRole('tab');
   for (const name of ['README.md', 'upgrade.md']) {
-    const tree = files.getByRole('tab', { name: 'work', exact: true });
+    const tree = files.getByRole('tab', { name: '文件', exact: true });
     if (await tree.count()) await tree.click();
     await files.getByRole('button', { name, exact: true }).click();
     await expect(tabs.filter({ hasText: name })).toHaveAttribute('aria-selected', 'true');

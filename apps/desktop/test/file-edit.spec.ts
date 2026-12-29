@@ -16,7 +16,7 @@ const literal = (text: string) => text.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
 const tab = (page: Page, name: string) => explorer(page).getByRole('tab', { name: new RegExp(`^${literal(name)}( 未保存)?$`) });
 
 async function open(page: Page, name: string) {
-  const treeTab = explorer(page).getByRole('tab', { name: 'work', exact: true });
+  const treeTab = explorer(page).getByRole('tab', { name: '文件', exact: true });
   if (await treeTab.count()) await treeTab.click();
   await explorer(page).getByRole('navigation', { name: '项目文件树' }).getByRole('button', { name, exact: true }).click();
   await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true');
@@ -292,7 +292,7 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     expect(saves.map(save => save.status)).toEqual([200]);
   });
 
-  test('Ctrl+S on the tabs saves the shown file; another session keeps the edit and says so', async ({ page }) => {
+  test('Ctrl+S on the tabs saves the shown file; an edit stays in its tab when another session is opened', async ({ page }) => {
     await open(page, 'b.txt');
     await editor(page, 'b.txt').focus();
     await page.keyboard.press('Control+End');
@@ -305,13 +305,10 @@ for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns'
     await editor(page, 'b.txt').focus();
     await page.keyboard.type('2');
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
-    const sessions = page.getByRole('complementary', { name: '会话导航' });
-    await sessions.getByRole('button', { name: 'Claude 历史' }).click();
-    await expect(page.getByText('「work」里有 1 个文件的改动未保存：已保留，回到该会话的文件栏即可保存。')).toBeVisible();
-    await expect(tab(page, 'b.txt')).toHaveCount(0);
-    await sessions.getByRole('button', { name: 'Pi 历史' }).click();
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Claude 历史' }).click();
+    await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-claude');
     await expect(tab(page, 'b.txt').getByRole('img', { name: '未保存' })).toBeVisible();
-    await tab(page, 'b.txt').click();
+    await expect(page.locator('.desktop-toast')).toHaveCount(0);
     await expect(editor(page, 'b.txt')).toHaveValue('beta\n12');
     expect(files['b.txt'].text).toBe('beta\n1');
   });

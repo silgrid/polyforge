@@ -1,6 +1,6 @@
 export {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, files, maxEditBytes,
-  workspacePlaceId, type WorkspacePlace,
+  type WorkspacePlace,
 } from './files.ts';
 export { maxSessionCommandBytes, readImages } from './images.ts';
 export { createPreview, hostPorts, isPreviewTarget, previewPort, parseListeners, type Verdict, type PreviewOptions } from './preview.ts';

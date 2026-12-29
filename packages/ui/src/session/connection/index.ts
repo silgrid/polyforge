@@ -138,7 +138,7 @@ export class Workstation {
     if (action === 'closeTerminal') return this.connection.closeTerminal(state.host, input as Input<'closeTerminal'>);
     if (action === 'openTerminal') {
       const { id, terminal } = input as Input<'openTerminal'>;
-      if (id !== undefined && !state.sessions.has(id)) throw new Error('会话不在当前主机的列表中。');
+      if (id !== undefined && !id.startsWith('workspace-') && !state.sessions.has(id)) throw new Error('会话不在当前主机的列表中。');
       if (state.watches.has(terminal)) throw new Error('终端标识无效或已被使用。');
       return this.connection.openTerminal(state.host, input as Input<'openTerminal'>);
     }

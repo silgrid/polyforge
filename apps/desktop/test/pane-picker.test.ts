@@ -48,7 +48,7 @@ test('the search matches every word in the title, its readable form, workspace, 
 
 test('a workspace of several projects counts for each of them, one out of use for none', { timeout: 5_000 }, () => {
   const bound = (path: string, projects: string[], disabled = false) =>
-    ({ path, name: path, bindings: [{ profile: 'default', projects }], ...(disabled && { disabled }) });
+    ({ id: `workspace-${path}`, path, name: path, bindings: [{ profile: 'default', projects }], ...(disabled && { disabled }) });
   const all = [bound('/a', ['x', 'y']), bound('/b', ['y']), bound('/c', ['x'], true)];
   const paths = (profile: string, project: string) => projectWorkspaces(all, { profile, project }).map(item => item.path);
   assert.deepEqual(paths('default', 'x'), ['/a']);

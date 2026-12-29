@@ -91,6 +91,8 @@ function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex |
 
 export { deskTools, phoneTools, panelLabels, panelIcons, workspaceTags };
 
+const directoryPath = ({ cwd }: Session) => cwd.replace(/\/+$/, '');
+
 export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const { origin } = transport;
   const hosts = useClientWorkstations();
@@ -174,7 +176,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [keptFiles, setKeptFiles] = useState<string>();
   const [fileReveal, setFileReveal] = useState<FileReveal>();
   const [terminalRequest, setTerminalRequest] = useState<{ at: { id: string; cwd: string; path?: string }; serial: number }>();
-  const [fileWorkspace, setFileWorkspace] = useState<FilesWorkspace & { sessionId: string }>();
   const revealSerial = useRef(0);
   const toolButtons = useRef<Partial<Record<SidePanel, HTMLButtonElement>>>({});
   const focusPanel = useRef<SidePanel>(undefined);
@@ -336,8 +337,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const saidNothing = ({ id, blank }: Session) => blank || (blank === false && !known(id));
   const pendingOf = (id: string) => composers?.sessions.get(id)?.pending;
   const sendingIn = (id: string) => ['sending', 'sent'].includes(pendingOf(id)?.phase ?? '');
-  const unsentIn = (id: string) => unsentContent(composers?.sessions.get(id) ?? emptyComposer) ||
-    sendQueue().list(id).some(item => item.state !== 'sending' && item.state !== 'delivered') || fileEdits.dirtyPaths(id).length > 0;
+  const filesOnlyIn = (row: Session) => {
+    const directory = directoryPath(row);
+    if (matchWorkspace(registered, directory) || all.some(other => other.id !== row.id && directoryPath(other) === directory)) return [];
+    return fileEdits.dirtyFiles().filter(file => matchWorkspace([...filePlaces, { path: directory }], file) === directory);
+  };
+  const unsentIn = (row: Session) => unsentContent(composers?.sessions.get(row.id) ?? emptyComposer) ||
+    sendQueue().list(row.id).some(item => item.state !== 'sending' && item.state !== 'delivered') || filesOnlyIn(row).length > 0;
   useLayoutEffect(() => {
     if (!connection) return;
     for (const { id, blank, title } of all) {
@@ -352,7 +358,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   useEffect(() => {
     if (!connection) return;
     for (const pane of panes) for (const tab of pane.tabs) {
-      if (!isSessionTab(tab) || !saidNothing(tab) || known(tab.id) || sendingIn(tab.id) || unsentIn(tab.id)) continue;
+      if (!isSessionTab(tab) || !saidNothing(tab) || known(tab.id) || sendingIn(tab.id) || unsentIn(tab)) continue;
       dispatchPanes({ type: 'close-tab', pane: pane.id, id: tab.id });
     }
   }, [connection?.list]);
@@ -361,7 +367,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const row = action.type === 'close-tab' ? panes.flatMap(pane => pane.tabs).find(tab => tab.id === action.id) : undefined;
     if (action.type !== 'close-tab' || !isSessionTab(row) || !saidNothing(row) || sendingIn(row.id) || running.has(row.id) || awaiting.has(row.id)) {
       dispatchPanes(action);
-    } else if (unsentIn(row.id)) closing.ask({ row, pane: action.pane });
+    } else if (unsentIn(row)) closing.ask({ row, pane: action.pane });
     else void closeBlank({ row, pane: action.pane });
   }
   // The tab goes first: one whose session left the list reads as deleted elsewhere.
@@ -370,7 +376,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     dispatchPanes({ type: 'close-tab', pane, id });
     dropComposer(id);
     for (const item of sendQueue().list(id)) sendQueue().remove(id, item.requestId);
-    for (const path of fileEdits.dirtyPaths(id)) fileEdits.discard(id, path);
+    for (const path of filesOnlyIn(row)) fileEdits.discard(path);
     if (connection && known(id)) void deleteUnused(connection.key, row);
   }
   const selected = panes.find(pane => pane.id === layout.selected);
@@ -417,12 +423,20 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const runningJobsLabel = [runningJobs > 0 ? `${runningJobs} 个工单进行中` : '', attention > 0 ? `${attention} 件待你处理` : '']
     .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
-  const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
-  const filesPlace = filesWorkspace?.id ?? session?.id;
-  const filesKey = JSON.stringify([connection?.key, layout.selected, session?.id, session?.cwd, filesWorkspace?.id]);
-  const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void }>(undefined);
+  const filePlaces: FilesWorkspace[] = !workspaceIndex ? [] : [...registered,
+    ...[...all.filter(row => row.id === session?.id), ...all].filter(row => row.cwd && !matchWorkspace(registered, row.cwd))
+      .map(row => {
+        const path = directoryPath(row);
+        return { id: row.id, name: session && directoryPath(session) === path ? '会话目录' : path, path };
+      })];
+  const filesHome = session && matchWorkspace(filePlaces, session.cwd);
+  const fileRoots = [...filePlaces.filter(place => place.path === filesHome).slice(0, 1),
+    ...registered.filter(place => !place.disabled && place.path !== filesHome)];
+  const filesKey = JSON.stringify([connection?.key, session?.id]);
+  const openInFilesPlace = useRef<{ connected: boolean; selected: number; panes: typeof panes; showFiles: () => void; readWorkspaces: () => void }>(undefined);
   openInFilesPlace.current = {
     connected: Boolean(connection), selected: layout.selected, panes, showFiles: () => { setMobileNav(false); setPanel('files'); },
+    readWorkspaces: scopeWorkspaces.reload,
   };
   const openInFiles = useCallback<OpenInFiles>(async request => {
     const find = () => {
@@ -441,8 +455,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (!place || !now) return openInFilesFailure('no-session', request.path);
     if (now.pane !== place.selected) dispatchPanes({ type: 'select', pane: now.pane });
     place.showFiles();
-    setFileWorkspace(request.workspace && { ...request.workspace, sessionId: request.sessionId });
-    setFileReveal({ place: request.workspace?.id ?? request.sessionId, path: result.path, kind: result.kind, line: targetLine(request.line),
+    if (request.workspace) place.readWorkspaces();
+    const root = request.workspace?.path ?? directoryPath(now.row);
+    setFileReveal({ path: result.path ? `${root}/${result.path}` : root, kind: result.kind, line: targetLine(request.line),
       serial: ++revealSerial.current });
     return result;
   }, []);
@@ -792,12 +807,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, scopeWorkspaces, erasingSession,
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
-    setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
+    setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
     jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
-    addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
+    addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, continueSession,

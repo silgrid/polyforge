@@ -108,7 +108,7 @@ test('a grown count reaches every open stream of an active login as one frame wi
   const dir = await roots(t);
   await writeFile(dir.events, events(1));
   const logins = new Set(['alive', 'ended']);
-  const streams = createEventStreams({ active: token => logins.has(token), session: () => undefined,
+  const streams = createEventStreams({ active: token => logins.has(token), session: () => undefined, place: () => undefined,
     host: () => { throw new Error('no sessions'); }, shells: {} as WorkspaceShell, backgrounds: () => [] });
   const server = createServer((req, res) => streams.open(res, String(req.headers.authorization)));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
