@@ -1,4 +1,4 @@
-// carries: packages/ui/src/workitem/dashboard/*, packages/contract/src/dashboard.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/workitem/dashboard/*, packages/contract/src/dashboard.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/client-state.ts, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { hide, outage } from './page-requests.ts';
@@ -114,7 +114,7 @@ test('只看我的: mine only, my queue counted and listed too; the choice is sa
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
   await expect(dash(page).getByRole('group', { name: '状态' }).getByRole('button', { name: /^就绪/ })).toHaveText('就绪（可执行） 8');
   await expect(listRows(page)).toHaveCount(8);
-  await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–8 条，共 8 条');
+  await expect(dash(page).locator('.pf-pager span')).toHaveText('第 1–8 条，共 8 条');
   expect(requests.filter(call => call.path === '/api/dashboard/active').at(-1)?.params).toEqual({ profile: 'default', status: 'ready', lens: 'mine' });
   await expect(dash(page)).not.toContainText('dev.31 起提供 · 摘要行');
   await lens.getByRole('button', { name: '运维视角' }).click();
@@ -148,7 +148,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
   expect((await toolbar.boundingBox())!.height, 'one line at 1440').toBeLessThan(40);
-  const pager = dash(page).locator('.dash-pager');
+  const pager = dash(page).locator('.pf-pager');
   await expect(pager.locator('span')).toHaveText('第 1–25 条，共 112 条');
   await dash(page).getByRole('combobox', { name: '机器' }).selectOption('本机');
   await expect(listRows(page)).toHaveCount(1);
@@ -483,13 +483,13 @@ test('dev.31 执行·运行中 from the live view: step, harness · 模型 and �
   await expect(list(page).locator('thead th')).toHaveText(['工单', '项目 · 工作流', '机器', '已运行', '步骤', 'harness · 模型', '标记']);
   await dash(page).getByRole('combobox', { name: '模型' }).selectOption('Pi · glm-5.3');
   await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Pi · glm-5.3' })).toHaveCount(0);
-  await expect(dash(page).locator('.dash-pager span')).toHaveText('第 1–25 条，共 56 条');
+  await expect(dash(page).locator('.pf-pager span')).toHaveText('第 1–25 条，共 56 条');
   await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('构建');
   await expect(list(page).locator('td[data-label="步骤"]').filter({ hasNotText: /^构建/ })).toHaveCount(0);
   await dash(page).getByRole('combobox', { name: '步骤' }).selectOption('');
   await dash(page).getByRole('combobox', { name: '模型' }).selectOption('');
   await dash(page).getByRole('combobox', { name: '分组' }).selectOption('model');
-  const pager = dash(page).locator('.dash-pager');
+  const pager = dash(page).locator('.pf-pager');
   const counts: number[] = [];
   for (let page_ = 0; page_ < 5; page_++) {
     for (const text of await list(page).locator('.dash-group th').allInnerTexts()) {

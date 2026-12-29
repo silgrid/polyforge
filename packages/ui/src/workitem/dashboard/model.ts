@@ -128,9 +128,3 @@ export function filtered(rows: readonly Row[], filter: LiveFilter, label?: (step
   const keys = Object.entries(filter).filter((entry): entry is [keyof LiveFilter, string] => Boolean(entry[1]));
   return rows.filter(row => keys.every(([key, value]) => groupValue(row, key, label) === value));
 }
-
-export function rangeText(page: number, shown: number, perPage: number, total?: string) {
-  if (!shown) return total === undefined ? '' : `共 ${total} 条`;
-  const first = page * perPage + 1;
-  return `第 ${first}–${first + shown - 1} 条${total === undefined ? '' : `，共 ${total} 条`}`;
-}

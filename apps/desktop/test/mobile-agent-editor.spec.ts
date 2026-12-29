@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { box, changes, content, detail, drafted, editor, list, main, message, prepare, refuseWrites, row, runsWorld, world } from './agents-fixture.ts';
@@ -76,4 +76,21 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   await expect(lines.filter({ hasText: '看价格表的改动' })).toContainText('已归档');
   await lines.getByRole('button', { name: '看重试的改动 Claude Code' }).click();
   await expect(main(page)).toHaveCount(0);
+});
+
+test('on a phone the list of an agent\'s sessions turns its pages from one line @phone-390-only', async ({ page }) => {
+  await open(page, runsWorld(24));
+  await row(page, '代码审查').click();
+  const runs = detail(page).getByRole('region', { name: '用它开的会话' });
+  const range = runs.getByText(/^第 .* 条$/), back = runs.getByRole('button', { name: '上一页' }), next = runs.getByRole('button', { name: '下一页' });
+  await next.tap();
+  await expect(range).toHaveText('第 11–20 条，共 28 条');
+  const middles = await Promise.all([range, back, next].map(async part => {
+    const { y, height } = (await part.boundingBox())!;
+    return y + height / 2;
+  }));
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
+  expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  await back.tap();
+  await expect(range).toHaveText('第 1–10 条，共 28 条');
 });

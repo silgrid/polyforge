@@ -1,14 +1,15 @@
-// carries: packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
+// carries: packages/ui/src/kit/page-range.ts, packages/ui/src/workitem/dashboard/model.ts, packages/ui/src/workitem/dashboard/reads.ts, packages/ui/src/workitem/dashboard/*.tsx
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
 import type { DashboardLiveJob, Row, RowLive } from '@polyforge/contract';
 import {
-  byModel, countText, filtered, groupPage, groupValue, itemNumber, modelText, rangeText, sinceText, sortPage,
+  byModel, countText, filtered, groupPage, groupValue, itemNumber, modelText, sinceText, sortPage,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged,
 } from '../src/workitem/dashboard/model.ts';
 import { formatDuration } from '../src/kit/format.ts';
+import { rangeText } from '../src/kit/page-range.ts';
 import { shownLens } from '../src/workitem/dashboard/model.ts';
 import { dashboardPaths } from '../src/workitem/dashboard/reads.ts';
 

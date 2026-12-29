@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
 import { workflowLabel } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
-import { Button } from '@polyforge/ui/kit/components';
+import { Pager } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {
-  activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, machineLabel, modelText, rangeText, sinceText,
+  activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, machineLabel, modelText, sinceText,
   sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged,
 } from './model.ts';
 import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
@@ -148,12 +148,9 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
       {answer && <GapNote gap={answer} retry={read.refresh} />}
       {read.error && answer && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
       <div className="dash-card dash-table-card">{body}</div>
-      {answer?.items && <div className="dash-pager">
-        <span>{rangeText(paging.page, pageRows, perPage, total)}</span>
-        <Button size="small" disabled={paging.page === 0} onClick={() => turn(paging.page - 1)}>上一页</Button>
-        <Button size="small" disabled={running ? (paging.page + 1) * perPage >= shown.length : !answer.nextCursor} onClick={() => turn(paging.page + 1,
-          running ? paging.cursors : [...paging.cursors.slice(0, paging.page + 1), answer.nextCursor])}>下一页</Button>
-      </div>}
+      {answer?.items && <Pager page={paging.page} shown={pageRows} perPage={perPage} total={total}
+        more={running ? (paging.page + 1) * perPage < shown.length : Boolean(answer.nextCursor)}
+        onTurn={next => turn(next, running || next < paging.page ? paging.cursors : [...paging.cursors.slice(0, next), answer.nextCursor])} />}
       {running && answer?.capped && <p className="dash-foot">只读了前 200 张运行中的工单。</p>}
     </div>
     {selected ? <ItemDetail key={selected.id} phone={phone} profile={profile} row={selected} now={now} project={projectOf(selected.project)}

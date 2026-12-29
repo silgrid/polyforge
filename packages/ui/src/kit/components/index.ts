@@ -2,6 +2,7 @@ export * from '../CheckboxSelect.tsx';
 export * from '../CommentThread.tsx';
 export * from '../ContextMenu.tsx';
 export * from '../PagedList.tsx';
+export * from '../Pager.tsx';
 export * from '../RailMenu.tsx';
 export * from '../ReadFailure.tsx';
 export * from '../SafeSessionMarkdown.tsx';

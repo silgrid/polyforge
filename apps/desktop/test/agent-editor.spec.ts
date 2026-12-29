@@ -1,8 +1,8 @@
-// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { box, button, changes, content, detail, drafted, editor, fixture, follow, list, main, message, notes, open, picked, prompts, refuseWrites,
-  reviewer, row, runsWorld } from './agents-fixture.ts';
+  reviewer, row, runsWorld, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -495,12 +495,37 @@ test('a session with a new message says so to a screen reader', async ({ page })
   await expect(lines(page).getByRole('button', { name: '看价格表的改动 Pi' })).toHaveAccessibleDescription('空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB · 有新消息');
 });
 
-test('ten sessions are listed until 显示全部, and an agent without one says so', async ({ page }) => {
-  await open(page, runsWorld(9));
+test('ten sessions a page, and an agent without one says so', async ({ page }) => {
+  await open(page, runsWorld(24));
+  const range = runs(page).getByText(/^第 .* 条$/), back = runs(page).getByRole('button', { name: '上一页' }), next = runs(page).getByRole('button', { name: '下一页' });
   await expect(lines(page)).toHaveCount(10);
-  await runs(page).getByRole('button', { name: '显示全部 13 个' }).click();
-  await expect(lines(page)).toHaveCount(13);
+  await expect(range).toHaveText('第 1–10 条，共 28 条');
+  await expect(back).toBeDisabled();
   await expect(runs(page).getByRole('button', { name: /^显示全部/ })).toHaveCount(0);
+  await next.click();
+  await expect(range).toHaveText('第 11–20 条，共 28 条');
+  await next.click();
+  await expect(range).toHaveText('第 21–28 条，共 28 条');
+  await expect(lines(page)).toHaveCount(8);
+  await expect(next).toBeDisabled();
+
+  await fixture(page, 'reset', { ...world, ...runsWorld(17) });
+  await page.reload();
+  await next.click();
+  await next.click();
+  await expect(range).toHaveText('第 21–21 条，共 21 条');
+  await lines(page).hover();
+  await lines(page).getByLabel('旧的 17 会话菜单').first().click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await page.getByRole('dialog', { name: '删除会话' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(range).toHaveText('第 11–20 条，共 20 条');
+  await expect(lines(page)).toHaveCount(10);
+  await expect(next).toBeDisabled();
+
+  await fixture(page, 'reset', { ...world, ...runsWorld(6) });
+  await page.reload();
+  await expect(lines(page)).toHaveCount(10);
+  await expect(next).toHaveCount(0);
   await row(page, '整理发布说明').click();
   await expect(runs(page)).toContainText('还没有用它开过会话。');
   await button(page, '编辑').click();
