@@ -6,8 +6,7 @@ import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 
 import {
-  EnvCapsule, EnvCell, EnvCellServer, EnvCommitTrailer, EnvContainerEngine, EnvLaneDir,
-  EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow,
+  EnvCapsule, EnvCommitTrailer, EnvLaneDir, EnvRound, EnvStep, EnvStepAccess, EnvToolWindow,
 } from '../spawn/step-env-names.ts';
 import { EnvStepToken, EnvTaskToken } from '@polyforge/identity';
 import { agyManagedEnv } from '@polyforge/contract';
@@ -15,9 +14,8 @@ import { daemonEnvAllowed, envNameRe } from './env.ts';
 
 /** Closed, never a PF_* glob: the station's own environment carries PF_STATION_PASSWORD. */
 export const STEP_ENV_PF_NAMES: readonly string[] = Object.freeze([
-  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvSpawn, EnvToolWindow,
-  EnvCapsule, EnvLaneDir, EnvSharedDir, EnvPython,
-  EnvCell, EnvCellServer, EnvContainerEngine,
+  'PF_WI_ID', 'PF_DAEMON_ID', 'PF_DAEMON_SOCKET', EnvRound, EnvStep, EnvToolWindow,
+  EnvCapsule, EnvLaneDir,
   'PF_TASK_ID', EnvScratchDir, EnvScratchRawDir,
   EnvStepToken, EnvTaskToken, EnvStepAccess, EnvCommitTrailer, 'POLYFORGE_CONFIG_DIR', 'PF_STATION_WORKSPACES',
   'PF_STEP_WORKSPACE_RULES',
@@ -69,26 +67,7 @@ export function agyStepEnv(input: StepEnvInput): Record<string, string> {
   return stepEnv({ ...input, additions: { ...input.additions, ...agyManagedEnv } });
 }
 
-export interface StepEnv {
-  commandPath: string;
-  pfDir: string;
-  python: string;
-  hub: string;
-  hubServer: string;
-  containerEngine: string;
-}
-
-export function stepEnvVars(e: StepEnv): Record<string, string> {
-  const vars: Record<string, string> = {
-    [EnvPython]: e.python,
-    [EnvCell]: e.hub,
-    [EnvCellServer]: e.hubServer,
-  };
-  if (e.containerEngine !== '') vars[EnvContainerEngine] = e.containerEngine;
-  return vars;
-}
-
-export async function stepPath(e: Pick<StepEnv, 'pfDir' | 'commandPath'>, harnessBin: string, path?: string): Promise<string> {
+export async function stepPath(e: { pfDir: string; commandPath: string }, harnessBin: string, path?: string): Promise<string> {
   if (e.commandPath === '') return '';
   return joinPath(e.pfDir, await harnessDir(harnessBin, path), e.commandPath);
 }

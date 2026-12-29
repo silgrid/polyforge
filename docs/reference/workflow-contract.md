@@ -114,15 +114,19 @@ header keys.
 | `PF_STATION_WORKSPACES` | Registered workspace paths (JSON array) for sub-agent worktree isolation. |
 | `PF_STEP_WORKSPACE_RULES` | Absolute path of the mapped workspace `AGENTS.md`; a Pi step and its managed subagents append it when the native ancestor loader does not already read it. |
 | `PF_PARAM_<NAME>` | Effective string parameter, with the name uppercased. |
+| `PF_DAEMON_ID` | This host's machine ID. |
+| `PF_DAEMON_SOCKET` | Station socket `pf` connects to. |
+| `POLYFORGE_CONFIG_DIR` | Host configuration directory, when the station has one set. |
+| `PF_STEP_TOKEN` | This dispatch's local credential. `pf` reads it; never print it. |
+| `PF_COMMIT_TRAILER` | `Co-Authored-By` line that names the step's model and harness. |
+| `PF_STEP_ACCESS` | Only for a Pi step whose `access` limits files or denies actions: the limits its policy extension enforces. |
+| `PF_TOOL_WINDOW_MS` | Longest one tool call may run, only when the station runs with `--tool-window`. |
 
-The deploy procedure uses the connection's protocol names (Cell means hub).
-Check the target with the work item's Cell facts: `PF_CELL` and `PF_CELL_SERVER`.
-See [deployment rules](release.md).
-
-| Variable | Meaning |
-| --- | --- |
-| `PF_CELL` | the Cell the work item belongs to: `default`, else the named Cell's profile |
-| `PF_CELL_SERVER` | that Cell's server as configured |
+The host also sets `PATH`, `TMPDIR` (the ticket's own temporary directory)
+and `NODE_COMPILE_CACHE`. A Pi step adds `PI_CODING_AGENT_DIR` and the
+variables given to Pi in Settings › Harness › Environment variables; a Claude
+Code step adds its switches and Bash time limits; an Antigravity step adds the
+two managed agy switches above.
 
 ### Plan and run
 

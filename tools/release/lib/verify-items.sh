@@ -79,7 +79,7 @@ verify_item() {
       sub service-typecheck "$apps/station" npm run typecheck ;;
     service-test) inputs test/fixtures/teardown.ts test/fixtures/project-settings.ts test/fixtures/update-channel.ts test/fixtures/agy-package.ts test/fixtures/claude-accounts.mts test/fixtures/claude-accounts-cli.mjs \
         test/fixtures/agy-accounts.mts test/fixtures/harness-mcp.mts test/fixtures/agy-accounts-cli.mjs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
-        test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json tools/unit-env.mjs &&
+        test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json docs/reference/workflow-contract.md tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;
     bundle-test) inputs test/fixtures/teardown.ts 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' tools/third-party.mjs 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
