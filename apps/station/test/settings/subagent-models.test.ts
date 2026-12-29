@@ -12,7 +12,7 @@ const catalog: Catalog = { models: [
 ] };
 
 test('resolution without a catalog takes the first Pi candidate; candidates are split as pf does', () => {
-  assert.deepEqual(resolvePiModel('default', ['codex:x', 'pi:prov/qwen3:32b', 'pi:prov/b:low'], null), { kind: 'chain', model: 'prov/qwen3:32b', label: 'prov/qwen3:32b' });
+  assert.deepEqual(resolvePiModel('default', ['opencode:x', 'pi:prov/qwen3:32b', 'pi:prov/b:low'], null), { kind: 'chain', model: 'prov/qwen3:32b', label: 'prov/qwen3:32b' });
   assert.deepEqual(resolvePiModel('default', ['pi:swift:xhigh'], catalog), { kind: 'chain', model: 'swift', label: 'Fast Model · fixture', thinking: 'xhigh' });
   assert.deepEqual(resolvePiModel('parent', ['pi:swift:xhigh'], catalog), { kind: 'parent' });
 });

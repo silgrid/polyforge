@@ -41,6 +41,17 @@ export const capabilities: CapabilityMatrix = Object.freeze({
     confirm: cell('extension', 'commands-direct-only'),
     deny: cell('extension', 'commands-direct-only'),
   }),
+  codex: Object.freeze({
+    autonomy: Object.freeze({ full: cell('native'), edits: cell('extension'), ask: cell('extension') }),
+    files: Object.freeze({
+      any: cell('native'),
+      workspace: cell('extension', 'soft-not-shell'),
+      'read-only': cell('extension', 'soft-not-shell'),
+    }),
+    network: Object.freeze({ open: cell('native'), off: cell('native', 'soft-not-shell') }),
+    confirm: cell('extension', 'commands-direct-only'),
+    deny: cell('extension', 'commands-direct-only'),
+  }),
 });
 
 export function enforcement(harness: AccessHarness, access: Access): Enforcement {

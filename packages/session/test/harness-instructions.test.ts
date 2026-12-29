@@ -254,7 +254,7 @@ test('what cannot be edited here is said and left alone; a malformed save is ref
   await mkdir(fx.claudeDir, { recursive: true });
   const service = createHarnessInstructions();
   const version = service.read().claude.version;
-  for (const body of [{ harness: 'codex', content: '', version }, { harness: 'claude', content: 1, version },
+  for (const body of [{ harness: 'opencode', content: '', version }, { harness: 'claude', content: 1, version },
     { harness: 'claude', content: 'x' }, { harness: 'claude', content: 'x', version, extra: 1 }, { harness: 'claude', content: 'a\0b', version },
     { harness: 'claude', content: 'x'.repeat(256 * 1024 + 1), version }]) {
     assert.throws(() => service.write(body), status(400), JSON.stringify(body).slice(0, 80));
@@ -278,11 +278,20 @@ test('Antigravity instructions live at ~/.gemini/AGENTS.md and are read and writ
   await assert.rejects(lstat(join(fx.home, '.gemini')), { code: 'ENOENT' });
   const service = createHarnessInstructions();
   const read = service.read();
-  assert.deepEqual(serviceKeys(read), ['antigravity', 'claude', 'pi']);
+  assert.deepEqual(serviceKeys(read), ['antigravity', 'claude', 'codex', 'pi']);
   assert.equal(read.antigravity.file, '~/.gemini/AGENTS.md');
   const saved = service.write({ harness: 'antigravity', content: '# Antigravity rules\n', version: read.antigravity.version });
   assert.equal(saved.antigravity.content, '# Antigravity rules\n');
   assert.equal(await readFile(agyInstructionsPath(fx.home), 'utf8'), '# Antigravity rules\n');
+});
+
+test('Codex instructions live at ~/.codex/AGENTS.md and are read and written like the others', async t => {
+  const fx = await isolated(t);
+  const service = createHarnessInstructions();
+  const { codex } = service.read();
+  assert.deepEqual([codex.file, codex.exists], ['~/.codex/AGENTS.md', false]);
+  assert.equal(service.write({ harness: 'codex', content: '# Codex rules\n', version: codex.version }).codex.content, '# Codex rules\n');
+  assert.equal(await readFile(join(fx.home, '.codex', 'AGENTS.md'), 'utf8'), '# Codex rules\n');
 });
 
 function serviceKeys(value: object) { return Object.keys(value).sort(); }

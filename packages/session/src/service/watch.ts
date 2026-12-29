@@ -1,4 +1,4 @@
-import { AcpTranslator, ClaudeTranslator, decodePi, PiTranslator } from '../parse/index.ts';
+import { AcpTranslator, ClaudeTranslator, CodexTranslator, decodePi, PiTranslator } from '../parse/index.ts';
 import type { Translator } from '../parse/index.ts';
 import { clockStart, fillDefaults, judge, silenceFor, stalestTool, Tracker } from '../supervise/index.ts';
 import type { Harness } from '../store.ts';
@@ -33,6 +33,7 @@ export function watchTurn(harness: Harness | 'acp', limits: TurnLimits, notify: 
     case 'claude': translator = new ClaudeTranslator(tracker); break;
     case 'acp': translator = new AcpTranslator(tracker); break;
     case 'antigravity': translator = new AcpTranslator(tracker); break;
+    case 'codex': translator = new CodexTranslator(tracker); break;
     default: {
       const unhandled: never = harness;
       throw new Error(`Unsupported harness protocol: ${String(unhandled)}`);

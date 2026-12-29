@@ -42,7 +42,7 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
   await expect(rows(page)).toHaveText(['界面', '外观', '使用偏好', '终端', '主机', 'Harness', 'AIHub', '', '工作空间', '']);
   await expect(current(page)).toHaveText('外观');
   const objects = { 界面: ['外观', '使用偏好', '终端'], 主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问'],
-    Harness: ['Pi', 'Claude Code', 'Antigravity'], AIHub: ['default', 'team'], 工作空间: ['work', 'old', '未登记的映射'] };
+    Harness: ['Pi', 'Claude Code', 'Antigravity', 'Codex'], AIHub: ['default', 'team'], 工作空间: ['work', 'old', '未登记的映射'] };
   for (const group of [...heads.slice(1), heads[0]]) {
     await settingsHead(page, group).click();
     for (const other of heads) await expect(settingsHead(page, other), other).toHaveAttribute('aria-expanded', String(other === group));

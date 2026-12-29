@@ -11,7 +11,7 @@ import { createGitHub, createHarnesses, createHostHealth, createHostUpdate, mini
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { authorize } from '@polyforge/identity';
-import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter } from '@polyforge/session/host';
+import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
 import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
@@ -99,7 +99,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
   const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
-    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), state, () => harnesses.ready('antigravity')) };
+    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), state, () => harnesses.ready('antigravity')),
+    codex: nativeAdapters.codex ?? createCodexAdapter(() => executable('codex'), state, () => harnesses.ready('codex')) };
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
@@ -179,7 +180,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
   const settings = createSettingsService({ pf, cwd: workspace, state,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
-    catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), piConnectionNames,
+    catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), catalogCodex: cwd => adapters.codex.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, onCellsChanged: () => workspaces.invalidate(), onSharingChanged: () => services.office.sessionsChanged() });
   const launch = runtime?.launch;
   const stepAdapters: Partial<Record<Harness, Adapter>> = {

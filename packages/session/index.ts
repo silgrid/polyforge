@@ -24,6 +24,7 @@ export { createPiAdapter } from './src/adapters/pi.ts';
 export { piMcpServers } from './src/adapters/pi-options.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { createAcpAdapter } from './src/adapters/acp.ts';
+export { createCodexAdapter } from './src/adapters/codex.ts';
 export { nodeCompileCacheEnv } from './src/compile-cache.ts';
 export { DeliveryRefused } from './src/adapters/types.ts';
 export {

@@ -63,6 +63,24 @@ test('the matrix: Claude enforces every soft value natively, Pi the confirmation
       confirm: { strength: 'extension', reasons: ['commands-direct-only'] },
       deny: { strength: 'extension', reasons: ['commands-direct-only'] },
     },
+    codex: {
+      autonomy: {
+        full: { strength: 'native', reasons: [] },
+        edits: { strength: 'extension', reasons: [] },
+        ask: { strength: 'extension', reasons: [] },
+      },
+      files: {
+        any: { strength: 'native', reasons: [] },
+        workspace: { strength: 'extension', reasons: ['soft-not-shell'] },
+        'read-only': { strength: 'extension', reasons: ['soft-not-shell'] },
+      },
+      network: {
+        open: { strength: 'native', reasons: [] },
+        off: { strength: 'native', reasons: ['soft-not-shell'] },
+      },
+      confirm: { strength: 'extension', reasons: ['commands-direct-only'] },
+      deny: { strength: 'extension', reasons: ['commands-direct-only'] },
+    },
   });
 });
 
@@ -83,8 +101,13 @@ test('enforcement: every preset on both harnesses, with its strengths', T, () =>
       ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
       guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
     },
+    codex: {
+      'allow-all': { strengths: { autonomy: 'native', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      ask: { strengths: { autonomy: 'extension', files: 'native', network: 'native', confirm: 'native', deny: 'native' } },
+      guard: { strengths: { autonomy: 'native', files: 'extension', network: 'native', confirm: 'extension', deny: 'native' } },
+    },
   };
-  for (const harness of ['claude', 'pi', 'antigravity'] as const) {
+  for (const harness of ['claude', 'pi', 'antigravity', 'codex'] as const) {
     for (const id of presetIds) assert.deepEqual(enforcement(harness, presets[id]), want[harness][id], `${harness} ${id}`);
   }
 });

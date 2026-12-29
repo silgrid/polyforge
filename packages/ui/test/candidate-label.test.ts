@@ -25,9 +25,11 @@ test('a chain candidate reads as its model, its connection and its effort, never
   assert.equal(text('antigravity:gemini-4-neon-low'), 'gemini-4-neon-low · Antigravity');
   assert.equal(text('codex:gpt'), 'gpt · Codex');
   assert.deepEqual(candidateName('codex:gpt'), { name: 'gpt', connection: 'Codex', listed: false });
-  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity']);
-  assert.equal(isCandidateHarness('codex'), false);
-  assert.equal(readCandidate('codex:gpt').ok, false);
+  assert.deepEqual([...candidateHarnesses], ['pi', 'claude', 'antigravity', 'codex']);
+  assert.equal(text('codex:gpt:high'), 'gpt · Codex · 思考 高');
+  assert.equal(text('codex:gpt:ultra'), 'gpt:ultra · Codex');
+  assert.equal(isCandidateHarness('opencode'), false);
+  assert.equal(readCandidate('opencode:gpt').ok, false);
   assert.equal(text('pi:ollama/qwen3:32b'), 'qwen3:32b');
   assert.equal(text('glm-5.3'), 'glm-5.3');
   assert.deepEqual(candidateName(`pi:${managed}/glm-5.3:high`, catalogs), { name: 'GLM 5.3', connection: 'gmi-sub2', effort: 'high', listed: true });

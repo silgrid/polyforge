@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { candidateHarnesses, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
 import { LiveReply } from '@polyforge/session';
 import { createButler } from './butler-fixture.mjs';
+import { createCodex } from './codex-fixture.mjs';
 
 export const placeId = path => `workspace-${createHash('sha256').update(path).digest('hex').slice(0, 32)}`;
 
@@ -380,7 +381,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   let settingsRead;
   let rows, streams, calls, next, reject, eventFailures, offline, outageRejected, losePrompt, loseAnswer, startFails, lagEcho;
   let agents, agentSerial;
-  let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
+  let butler, codex, job, jobMode, harnesses, harnessRegistry, clientState, spaces, deleteRefusals, background, detachable;
   let debugOptions;
   let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
   let loginStreams;
@@ -440,11 +441,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (options.timestamp && rows.has('seed-pi')) rows.get('seed-pi').context[0].timestamp = options.timestamp;
     next = 0;
     const claude = options.claude ?? true;
-    harnesses = options.harnesses || claude !== 'unknown' ? new Map(['pi', 'claude', 'antigravity'].map(id => {
+    harnesses = options.harnesses || claude !== 'unknown' ? new Map(candidateHarnesses.map(id => {
       const initial = options.harnesses ? options.harnesses[id]
-        : id === 'antigravity' ? 'missing' : id === 'pi' || claude === true ? 'ready' : 'missing';
+        : id === 'pi' || id === 'claude' && claude === true ? 'ready' : 'missing';
       return [id, typeof initial === 'object' ? { id, ...initial } : { id, state: initial ?? 'missing' }];
     })) : undefined;
+    codex = createCodex(options.codex, () => harnesses?.get('codex').state === 'ready' || harnesses?.get('codex').updateStatus === 'updating');
     harnessRegistry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
     agents = structuredClone([...builtinAgents, ...(options.agents ?? []).map(row => ({ builtin: false, note: '', prompt: '', ...row }))]);
     agentSerial = 0;
@@ -559,7 +561,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     });
     const running = [...streams.values()].flatMap(page => [...page.channels.values()].filter(channel => channel.terminal)).length;
     const idle = { dispatching: false, delivering: false, controlling: false, forking: false };
-    const sessions = [...rows.values()].filter(row => ['pi', 'claude', 'antigravity'].includes(row.harness) && (row.running || watchers(row.id).length))
+    const sessions = [...rows.values()].filter(row => candidateHarnesses.includes(row.harness) && (row.running || watchers(row.id).length))
       .map(row => ({ id: row.id, harness: row.harness, kind: 'chat', runtime: row.running ? 'ready' : 'none', runtimeSince: row.running ? now - 1_000 : null,
         starts: row.running ? 1 : 0, turn: row.running ? 'running' : 'idle', turnSince: row.running ? now - 1_000 : null, abortRequested: false, queued: 0,
         tools: 0, awaitingInput: row.dialog ? 1 : 0, background: 0, watchers: watchers(row.id).length, busy: idle,
@@ -956,6 +958,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         row.version = input.error ? undefined : '0.1.0-fixture';
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/codex-sign-in' && method === 'POST') {
+        codex.outside(input.event);
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1194,7 +1200,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             steps: [{ name: 'build', status: 'in_progress' }, { name: 'review', status: 'queued' }],
           } });
         }
-        if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
+        if (pathname === '/api/settings' && method === 'GET') return json(response, codex.settings(settingsRead));
+        const codexAnswer = codex.route(method, pathname, searchParams, input);
+        if (codexAnswer) return json(response, ...codexAnswer);
         if (pathname === '/api/settings/agents') {
           if (method === 'GET') return json(response, { agents });
           if (input.action === 'create') {
@@ -1326,13 +1334,15 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && ready(id));
+          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(id => id !== 'antigravity' && id !== 'codex' && ready(id));
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
           const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
-          if (agent && harness === 'antigravity') return json(response, { error: '智能体的会话不能换成 Antigravity。' }, 409);
+          if (agent && (harness === 'antigravity' || harness === 'codex')) {
+            return json(response, { error: `智能体的会话不能换成 ${harnessLabel(harness)}。` }, 409);
+          }
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });
@@ -1490,6 +1500,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (row.harness === 'pi') note('已重新加载插件和 MCP。连没连上，看「设置 › Harness › MCP」。');
           else setTimeout(note, 300, '已重新加载插件和 MCP：docs 3 个工具，files 5 个工具。要登录：jira，在终端运行 claude mcp login --no-browser jira ，登录好再加载一次。');
           return json(response, { success: true });
+        }
+        if (row.harness === 'codex' && (input?.type === 'get_harness_options' || input?.type === 'set_harness_options')) {
+          return json(response, codex.options(row, input.change, input.catalog));
         }
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [

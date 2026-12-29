@@ -4,6 +4,7 @@ import { object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
 import { cleanup, cleanupBoundMs, commitTrailer, harnessDir, linkStepTMP, stepPath, stepTMPDir, stepTMPLink } from '../runtime/proc/index.ts';
 import { claudeConfigDir, readClaudeSettingsEnv } from '@polyforge/settings/host';
+import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
@@ -372,6 +373,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
             Number(env.PF_TOOL_WINDOW_MS) || 0, false));
           break;
         case 'antigravity': break;
+        case 'codex': env.CODEX_HOME = await codexStepHome(options.state); break;
         default: {
           const unhandled: never = item.harness;
           throw new PfError('', `Unsupported harness: ${String(unhandled)}`);

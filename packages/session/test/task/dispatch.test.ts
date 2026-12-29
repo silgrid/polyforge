@@ -97,8 +97,8 @@ test('TestExecRunnerNoUsageAndFailure', opts, async (t) => {
   r = runner({ piBin: 'E8-no-such-pi' });
   out = await r.run(never, await piSpec(t, 100));
   assert.equal(out.err?.message, 'cannot start E8-no-such-pi: not found on PATH');
-  out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'codex', model: 'm', effort: '' } });
-  assert.equal(out.err?.message, 'candidate codex:m cannot report token usage, so a task cannot start on it');
+  out = await r.run(never, { ...await piSpec(t, 100), candidate: { harness: 'opencode', model: 'm', effort: '' } });
+  assert.equal(out.err?.message, 'candidate opencode:m cannot report token usage, so a task cannot start on it');
 });
 
 test('a task refuses ACP protocols and never falls back to Pi or reuses session decoding', opts, async t => {

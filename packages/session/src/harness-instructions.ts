@@ -3,6 +3,7 @@ import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { failure, PfError } from '@polyforge/kernel';
+import { codexHome } from './codex-rpc.ts';
 import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
 import { isCandidateHarness, type CandidateHarness } from '@polyforge/contract';
@@ -40,6 +41,7 @@ function isFile(path: string): boolean {
 function locate(harness: InstructionsHarness): { path: string; shown: string } {
   if (harness === 'claude') return { path: join(homedir(), '.claude', 'AGENTS.md'), shown: '~/.claude/AGENTS.md' };
   if (harness === 'antigravity') return { path: agyInstructionsPath(homedir()), shown: agyInstructionsLocation.shown };
+  if (harness === 'codex') return { path: join(codexHome(), 'AGENTS.md'), shown: '~/.codex/AGENTS.md' };
   const dir = join(homedir(), '.pi', 'agent');
   const name = CONTEXT_CANDIDATES.find(candidate => isFile(join(dir, candidate))) ?? 'AGENTS.md';
   return { path: join(dir, name), shown: `~/.pi/agent/${name}` };
@@ -123,7 +125,7 @@ function claudeSide(): InstructionsSide {
 export function createHarnessInstructions() {
   function read(verify: () => void = () => {}): InstructionsRead {
     verify();
-    return { claude: claudeSide(), pi: side(load('pi')), antigravity: side(load('antigravity')) };
+    return { claude: claudeSide(), pi: side(load('pi')), antigravity: side(load('antigravity')), codex: side(load('codex')) };
   }
 
   function write(input: Data, verify: () => void = () => {}): InstructionsRead {

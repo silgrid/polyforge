@@ -62,7 +62,7 @@ function restoreEnv(keys: string[]) {
 
 test('an override or an operator-installed command is reported from its version; overrides are never installed over', async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-detect-'));
-  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_CODEX']);
   t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
   const workspace = join(root, 'workspace');
   const home = join(root, 'home');
@@ -73,11 +73,12 @@ test('an override or an operator-installed command is reported from its version;
   await writeFile(native, '#!/bin/sh\nprintf "2.1.330 (Claude Code)\\n"\n', { mode: 0o700 });
   await symlink(native, join(home, '.local', 'bin', 'claude'));
   delete process.env.PF_STATION_CLAUDE;
+  delete process.env.PF_STATION_CODEX;
   process.env.PF_STATION_PI = compat;
   const harnesses = createHarnesses({ workspace }, async () => assert.fail('a detected harness must not be installed'), noLookup, home);
   t.after(() => harnesses.close());
   assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'ready', version: '1.4.3' },
-    { id: 'claude', state: 'ready', version: '2.1.330' }, { id: 'antigravity', command: 'agy', state: 'missing' }]);
+    { id: 'claude', state: 'ready', version: '2.1.330' }, { id: 'antigravity', command: 'agy', state: 'missing' }, { id: 'codex', state: 'missing' }]);
   await harnesses.initialize('pi', () => {});
   await harnesses.initialize('claude', () => {});
   assert.equal(harnesses.executable('pi'), compat);
@@ -101,10 +102,11 @@ test('an override or an operator-installed command is reported from its version;
 
 test('a command at ~/.local/bin the workstation did not install is neither installed nor updated over', async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-foreign-'));
-  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_CODEX']);
   t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
   delete process.env.PF_STATION_PI;
   delete process.env.PF_STATION_CLAUDE;
+  delete process.env.PF_STATION_CODEX;
   const workspace = join(root, 'workspace');
   const home = join(root, 'home');
   const bin = join(home, '.local', 'bin');
@@ -117,7 +119,7 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   t.after(() => harnesses.close());
   assert.deepEqual((await harnesses.snapshot()).harnesses, [{ id: 'pi', state: 'failed', error: 'Pi 的命令没有报告受支持的版本。' },
     { id: 'claude', state: 'failed', error: 'Claude Code 的命令没有报告受支持的版本。' },
-    { id: 'antigravity', command: 'agy', state: 'missing' }]);
+    { id: 'antigravity', command: 'agy', state: 'missing' }, { id: 'codex', state: 'missing' }]);
   for (const id of ['pi', 'claude'] as const) {
     await harnesses.initialize(id, () => {});
     await harnesses.update(id, () => {});
@@ -125,7 +127,7 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   assert.equal(harnesses.busy, false);
   assert.deepEqual((await harnesses.snapshot()).harnesses, [
     ...['pi', 'claude'].map(id => ({ id, state: 'failed', error: foreignInstall(id), updateStatus: 'failed' })),
-    { id: 'antigravity', command: 'agy', state: 'missing' },
+    { id: 'antigravity', command: 'agy', state: 'missing' }, { id: 'codex', state: 'missing' },
   ]);
   assert.equal(await readFile(join(bin, 'pi'), 'utf8'), pi);
   assert.equal(await readlink(join(bin, 'claude')), wrapper);

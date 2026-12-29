@@ -165,7 +165,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: /^Pi/, level: 2 })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
-  await expect(harnessList(page).getByRole('button')).toHaveText(['Harness', 'Pi', 'Claude Code', 'Antigravity']);
+  await expect(harnessList(page).getByRole('button')).toHaveText(['Harness', 'Pi', 'Claude Code', 'Antigravity', 'Codex']);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectHarnessSections(page);
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveCSS('background-color', blueBg);

@@ -15,14 +15,14 @@ import { SessionHost } from '../src/host.ts';
 import { SessionStore } from '../src/store.ts';
 
 const options = { timeout: 60_000 };
-const adapters: Record<Harness, (binary: string) => Adapter> = {
+const adapters: Record<Exclude<Harness, 'codex'>, (binary: string) => Adapter> = {
   pi: binary => createPiAdapter(() => binary),
   claude: binary => createClaudeAdapter(() => binary, '/nonexistent-test-state'),
   antigravity: binary => createAcpAdapter(() => binary),
 };
-const fixtures: Record<Harness, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs' };
+const fixtures: Record<keyof typeof adapters, string> = { pi: 'pi.mjs', claude: 'claude.mjs', antigravity: 'acp.mjs' };
 
-async function session(t: TestContext, harness: Harness) {
+async function session(t: TestContext, harness: keyof typeof adapters) {
   const dir = await mkdtemp(join(tmpdir(), 'turn-error-'));
   const cwd = join(dir, 'work');
   const binary = join(dir, 'harness.mjs');

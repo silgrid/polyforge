@@ -32,6 +32,7 @@ const interactiveEnvDenied: Readonly<Record<LaunchHarness, readonly string[]>> =
   pi: ['PF_PI_POLICY'],
   claude: ['CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE'],
   antigravity: [],
+  codex: ['CODEX_HOME'],
 };
 
 export function launchEnvironment(harness: LaunchHarness, profile: TaskPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>): Record<string, string>;
@@ -42,6 +43,7 @@ export function launchEnvironment(harness: LaunchHarness, profile: EnvPolicy | T
     case 'pi': owner = ownerEnv(variables); break;
     case 'claude': break;
     case 'antigravity': break;
+    case 'codex': break;
     default: {
       const unhandled: never = harness;
       throw new Error(`Unsupported harness environment: ${String(unhandled)}`);

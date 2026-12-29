@@ -276,12 +276,12 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const editConnection = saved(onEditConnection);
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
-  const connectionCards = (use?: ConnectionUse) => harness === 'antigravity' ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled} use={use}
+  const connectionCards = (use?: ConnectionUse) => harness !== 'pi' && harness !== 'claude' ? [] : authRows.map(connection => <ConnectionCard key={connection.id} connection={connection} harness={harness} disabled={disabled} use={use}
     fold={phone ? undefined : fold(connection.id)} badge={connection.status && <StatusBadge label={connection.status.label} tone={connection.status.tone} />} onEdit={editConnection}
     onRemove={removeConnection && (() => removeConnection({ id: connection.id, version: connection.version }))} links={links} test={{
       pending: test.pending && testing === connection.id, error: testing === connection.id ? test.error : undefined,
       detail: testing === connection.id ? test.detail : undefined, run: onTestConnection && (() => runTest(connection)) }} />);
-  const addConnectionForm = harness !== 'antigravity' && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels}
+  const addConnectionForm = (harness === 'pi' || harness === 'claude') && <AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels}
     onAdded={harness === 'pi' ? name => { setTab('models'); setSource(name); setPicking(name); } : undefined} />;
   const piKeys = harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading || (!phone && authRows.length > 0)}
     onUpdate={!disabled ? setProviderKey : undefined} />;
@@ -422,7 +422,7 @@ export function SettingsModels({ props, active, harness: initial, place, account
       <TabPanel id="env">
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
       </TabPanel>
-      {harness !== 'antigravity' && <TabPanel id="mcp">
+      {(harness === 'pi' || harness === 'claude') && <TabPanel id="mcp">
         <HarnessMcp key={harness} harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'mcp')} />
       </TabPanel>}
       <TabPanel id="instructions">

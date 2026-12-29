@@ -57,7 +57,7 @@ export type NextDispatchInput = {
   dispatch?: unknown;
 };
 
-export type RuntimeProtocol = 'pi' | 'claude' | 'acp';
+export type RuntimeProtocol = 'pi' | 'claude' | 'acp' | 'codex';
 
 export type McpServer = { name: string; state: McpState; tools: number; signIn: string };
 

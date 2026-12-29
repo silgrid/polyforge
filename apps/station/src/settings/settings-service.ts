@@ -69,6 +69,7 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
   pf: Pf; cwd: string; state: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
   catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined;
+  catalogCodex?: (cwd: string) => Promise<Catalog | null> | undefined;
   piConnectionNames?: () => ReadonlyMap<string, string>;
   engineIssue?: () => string | undefined;
   onCellsChanged?: () => void;

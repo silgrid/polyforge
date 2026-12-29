@@ -25,7 +25,7 @@ test('TestEffortArgs', { timeout: 5_000 }, () => {
   ];
   for (const [c, want] of cases) assert.equal((harness.effortArgs(c) ?? []).join(' '), want);
   assert.equal(harness.effortArgs({ harness: Pi, model: 'x', effort: '' }), null);
-  assert.equal(harness.effortArgs({ harness: 'codex', model: 'x', effort: 'high' }), null);
+  assert.equal(harness.effortArgs({ harness: 'opencode', model: 'x', effort: 'high' }), null);
 });
 
 test('Of: an absent harness is pi', { timeout: 5_000 }, () => {
