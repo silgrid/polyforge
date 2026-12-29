@@ -6,12 +6,13 @@ import { failure } from '@polyforge/kernel';
 export type PermissionChoice = { id: PresetId | 'custom'; label: string; tag?: '软约束'; description: string; access: Access };
 export type PermissionPreset = PermissionChoice & { available: boolean; reason?: string; strengths: AccessStrengths };
 
-const labels: Readonly<Record<PresetId | 'custom', string>> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', custom: '自定义' };
+const labels: Readonly<Record<PresetId | 'custom', string>> = { 'allow-all': '全部放行', ask: '按需确认', guard: '防误操作', look: '只看', custom: '自定义' };
 const actionNames: Readonly<Record<string, string>> = { push: 'push', destructive: '删除类命令', install: '装包命令' };
 const actions = (list: readonly Action[]) => list.map(action => actionNames[action] ?? `「${action.slice('cmd:'.length)}」`).join('、');
 const noCapability = '运行时未报告可选的权限。';
 
 function describe(harness: AccessHarness, access: Access): string {
+  if (sameAccess(access, presets.look)) return '不能改文件，可以运行命令；命令也能改文件，这个拦不住。';
   const { autonomy, files, network, confirm, deny } = access;
   const web = harness === 'claude' && network === 'open';
   const parts = [

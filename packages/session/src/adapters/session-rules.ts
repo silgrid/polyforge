@@ -40,6 +40,8 @@ export const WORKFLOW_RULES = [
   '   再按 lane-authoring 技能走读一遍文字；告诉用户结果时写明试跑没有查什么。写法见该技能。',
 ].join('\n');
 
-export function sessionRules(kind?: 'butler' | 'workflow'): string {
-  return kind === 'workflow' ? `${SESSION_RULES}\n\n${WORKFLOW_RULES}` : SESSION_RULES;
+/** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
+export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string): string {
+  const rules = kind === 'workflow' ? `${SESSION_RULES}\n\n${WORKFLOW_RULES}` : SESSION_RULES;
+  return agentPrompt ? `${rules}\n\nThe user opened this session with an agent. The agent's instructions:\n${agentPrompt}` : rules;
 }

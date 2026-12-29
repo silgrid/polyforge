@@ -166,8 +166,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const presets = { ask: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] } };
   const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
     row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
-  assert.deepEqual(startable(piDefaults), ['allow-all', 'ask', 'guard']);
-  assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard']);
+  assert.deepEqual(startable(piDefaults), ['allow-all', 'ask', 'guard', 'look']);
+  assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard', 'look']);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'permission', value: 'confirm' })).status, 400);
   const piValue = JSON.stringify(['fixture', 'pi-standard']);
   assert.deepEqual(piDefaults.modelOptions[0], { value: '', label: '沿用原生默认值 · Pi Standard · fixture' });

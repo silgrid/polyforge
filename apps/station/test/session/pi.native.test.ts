@@ -13,6 +13,7 @@ import {
   SESSION_RULES, type PiExtensionStatus, type ImageAttachment, type Runtime,
 } from '@polyforge/session/host';
 import { pi } from './adapters.ts';
+import { agentPromptEverywhere, type Sent } from './agent-prompt.ts';
 import { extensionsRoot, piHome, processEnv, real, textOf, toolsOf, until, versionOf, type Reply, type Wire } from './real-pi.ts';
 
 function untimed(event: ReturnType<typeof agentEvent>) {
@@ -631,4 +632,16 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
   const broken = join(root, 'broken-policy.ts');
   await writeFile(broken, 'export default function () { throw new Error("fixture policy refuses to load"); }\n');
   await assert.rejects(start(access, broken), /fixture policy refuses to load|Failed to load extension/);
+});
+
+test("Pi CLI RPC: an agent's prompt reaches the model once, after the session rules, in every start, and 只看 has no tool that edits files", {
+  skip: !real, timeout: 180_000,
+}, async t => {
+  const sent: Sent[] = [];
+  const { cwd, stateDir } = await stationHome(t, (body, { say }) => {
+    const { system = [], rest = [] } = Object.groupBy(body.messages as Wire[], ({ role }) => role === 'system' || role === 'developer' ? 'system' : 'rest');
+    sent.push({ system: system.map(textOf).join('\n'), tools: toolsOf(body), text: JSON.stringify(rest) });
+    say('好'.repeat(2_000));
+  }, { settings: { compaction: { enabled: true, reserveTokens: 1_000, keepRecentTokens: 200 } } });
+  await agentPromptEverywhere(t, 'pi', { state: stateDir, cwd, sent, writers: ['edit', 'write'] });
 });

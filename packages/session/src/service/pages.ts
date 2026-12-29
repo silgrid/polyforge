@@ -1,8 +1,10 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, harnessFacts, matchWorkspace, reloadable } from '@polyforge/contract';
+import { backgroundId, candidateHarnesses, harnessFacts, harnessLabel, matchWorkspace, reloadable } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
+import { presets, type PresetId } from '../access/index.ts';
+import { createAgents } from '../agents.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
 import { claudeBackgroundTranscript } from '../claude-background.ts';
@@ -20,6 +22,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
+  const agents = createAgents(options.state);
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
 
@@ -41,6 +44,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const seenSince = new Map<string, number>();
+  const named = ({ agent }: Session) => agent && { agent: { id: agent.id, name: agent.name } };
 
   function rows(_principal: Principal) {
     const root = workspaceRoot(), isPublic = publicSessions();
@@ -63,15 +67,43 @@ export function createPages(options: SessionOptions, store: SessionStore,
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...(store.blank(session) && { blank: true }),
+        workspace, general: session.cwd === root, ...named(session), ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
+  async function agentStart(id: unknown) {
+    const agent = agents.read().find(row => row.id === id);
+    if (!agent) throw refused(404, '这个智能体已经不在了。');
+    let harness: Harness | undefined;
+    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses.filter(item => item !== 'antigravity')) {
+      if (await harnessAvailable(candidate)) { harness = candidate; break; }
+    }
+    if (!harness) {
+      throw refused(409, agent.harness ? `${harnessLabel(agent.harness)} 尚未就绪，请查看模型设置中的安装状态。` : '没有可用的 Harness，请先在设置中安装');
+    }
+    const defaults = options.initialOptions?.(harness);
+    const model = agent.model ?? defaults?.requested?.model;
+    const effort = agent.effort ?? (agent.model ? undefined : defaults?.requested?.effort);
+    return { harness, start: {
+      ...(model || effort ? { requested: { ...(model && { model }), ...(effort && { effort }) } } : {}),
+      access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
+      public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, prompt: agent.prompt },
+    } };
+  }
+
+  async function harnessStart(harness: Harness, replaces: unknown) {
+    const replaced = validId(replaces) ? store.sessions.get(replaces) : undefined;
+    if (replaced?.agent && harness === 'antigravity') throw refused(409, '智能体的会话不能换成 Antigravity。');
+    if (!await harnessAvailable(harness)) throw refused(503, 'Session harness is unavailable.');
+    return { harness, start: { ...options.initialOptions?.(harness), ...(replaced && { public: replaced.public ?? false }),
+      ...(replaced?.agent && { agent: replaced.agent, access: replaced.access }) } };
+  }
+
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
-    if (!isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
+    if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = authorizedCwd('/', input.cwd);
     if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
     const root = workspaceRoot();
@@ -79,10 +111,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(403, '会话只能建在工作空间或主机根目录。');
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
-    const replaced = validId(input.replaces) ? store.sessions.get(input.replaces) : undefined;
-    const created = store.create(input.harness, cwd, { ...options.initialOptions?.(input.harness), ...(replaced && { public: replaced.public ?? false }) });
-    return { success: true, sessionId: created.id, harness: created.harness, cwd };
+    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(input.agent);
+    const created = store.create(harness, cwd, start);
+    return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
   }
 
   function removeUnused(_principal: Principal, { id }: Ref) {
