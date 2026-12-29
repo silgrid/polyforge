@@ -35,6 +35,9 @@
     "state": {
       "type": "string"
     },
+    "state_since": {
+      "type": "string"
+    },
     "step": {
       "type": "string"
     },

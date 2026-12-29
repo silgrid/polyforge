@@ -52,6 +52,7 @@ type MachineLiveJob struct {
 	Model         string   `json:"model,omitempty"`
 	Effort        string   `json:"effort,omitempty"`
 	StepStartedAt string   `json:"step_started_at,omitempty"`
+	StateSince    string   `json:"state_since,omitempty"`
 	Throttled     bool     `json:"throttled"`
 	ContextPct    *float64 `json:"context_pct,omitempty"`
 	Public        bool     `json:"public,omitempty"`

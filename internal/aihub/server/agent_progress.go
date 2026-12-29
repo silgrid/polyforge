@@ -38,9 +38,9 @@ func (h hostsHeard) agent(machine, address string) (state, since string) {
 	for _, j := range live.Jobs {
 		if api.ButlerAddress+j.WI == address {
 			if j.State == "paused" {
-				return api.StateAwaiting, j.StepStartedAt
+				return api.StateAwaiting, j.StateSince
 			}
-			return api.StateBusy, j.StepStartedAt
+			return api.StateBusy, j.StateSince
 		}
 	}
 	return "", ""
@@ -50,8 +50,7 @@ func (h hostsHeard) agent(machine, address string) (state, since string) {
 // and once it stopped without an answer, no more than its session's state.
 func (h hostsHeard) progress(c *api.AgentConversation, caller string) *api.LetterProgress {
 	stopped := c.State == api.RoundAnswered && strings.HasPrefix(c.LastID, api.StoppedLetterPrefix)
-	if c.From.UserID != caller || (c.State != api.RoundWaiting && !stopped) ||
-		(c.To.UserID != caller && !c.ToPublic && !h.publicButler(c.To)) {
+	if c.From.UserID != caller || !c.ToVisible || (c.State != api.RoundWaiting && !stopped) {
 		return nil
 	}
 	state, since := h.agent(c.To.MachineID, c.To.Agent)
@@ -66,13 +65,4 @@ func (h hostsHeard) progress(c *api.AgentConversation, caller string) *api.Lette
 		}
 	}
 	return nil
-}
-
-func (h hostsHeard) publicButler(p api.AgentParty) bool {
-	for _, j := range h.live[p.MachineID].live.Jobs {
-		if j.Public && api.ButlerAddress+j.WI == p.Agent {
-			return true
-		}
-	}
-	return false
 }

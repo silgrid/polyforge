@@ -113,6 +113,29 @@ func TestPrivateSessionShowsNothingToATeammate(t *testing.T) {
 	shows("lost", b.round(t, own.ConversationID), api.StateLost)
 }
 
+func TestProgressEndsWithTheSharedProject(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb")
+	wi := newRunningWI(t, e, "m-b")
+	session, butler := a.writes(t, "agent:sa", "agent:sb", "look"), a.writes(t, "agent:sa", "butler:"+wi, "look")
+	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b", "live": api.MachineLive{AsOf: time.Now().UTC().Format(time.RFC3339Nano),
+		Jobs: []api.MachineLiveJob{{WI: wi, State: "running", Public: true}}, Letters: []api.LetterProgress{working(session), working(butler)}}}, nil)
+	reads := func(when string, want bool) {
+		t.Helper()
+		for _, letter := range []api.Message{session, butler} {
+			if got := a.round(t, letter.ConversationID).Progress; (got != nil) != want {
+				t.Fatalf("%s: %+v", when, got)
+			}
+		}
+	}
+	reads("in the project", true)
+	e.sql(t, `DELETE FROM project_members WHERE user_id=?1`, a.user)
+	reads("taken out of the project", false)
+	e.heard(t, "m-b", time.Hour)
+	reads("the host lost as well", false)
+}
+
 func TestButlersProgressFollowsItsTicketsSharing(t *testing.T) {
 	e, a, b := mailPeople(t)
 	a.reports(t, "sa")
@@ -154,11 +177,11 @@ func TestAgentStateInTheDirectory(t *testing.T) {
 	b.reports(t, "busy", "asks", "idle", "unsaid")
 	runs, waits := newRunningWI(t, e, "m-b"), newRunningWI(t, e, "m-b")
 	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b", "live": api.MachineLive{AsOf: time.Now().UTC().Format(time.RFC3339Nano),
-		Jobs:   []api.MachineLiveJob{{WI: runs, State: "running", StepStartedAt: since, Public: true}, {WI: waits, State: "paused", StepStartedAt: since, Public: true}},
+		Jobs:   []api.MachineLiveJob{{WI: runs, State: "running", StepStartedAt: since, Public: true}, {WI: waits, State: "paused", StateSince: since, Public: true}},
 		Agents: []api.AgentState{{ID: "busy", State: "busy", Since: since}, {ID: "asks", State: "awaiting", Since: since}, {ID: "idle", State: "idle", Since: since}}}}, nil)
 	got := a.states(t)
 	for address, want := range map[string]string{"agent:busy": "busy " + since, "agent:asks": "awaiting " + since, "agent:idle": "idle " + since,
-		"agent:unsaid": "", "butler:" + runs: "busy " + since, "butler:" + waits: "awaiting " + since} {
+		"agent:unsaid": "", "butler:" + runs: "busy", "butler:" + waits: "awaiting " + since} {
 		if state, listed := got[address]; !listed || state != want {
 			t.Errorf("%s is %q (listed %v), want %q", address, state, listed, want)
 		}
@@ -166,6 +189,27 @@ func TestAgentStateInTheDirectory(t *testing.T) {
 	at := e.heard(t, "m-b", time.Hour)
 	if state := a.states(t)["agent:busy"]; state != "lost "+at {
 		t.Errorf("on a lost host: %q, want lost %s", state, at)
+	}
+}
+
+func TestPrivateButlerFoundByItsTicketHasNoState(t *testing.T) {
+	e, a, b := mailPeople(t)
+	wi := newRunningWI(t, e, "m-b")
+	b.runs(t, since, api.MachineLiveJob{WI: wi, State: "paused", StateSince: since})
+	reads := func(who mailHost) string {
+		var list api.AgentsList
+		who.person().must(t, "GET", "/api/v1/agents?wi="+wi, nil, &list)
+		if len(list.Agents) != 1 {
+			t.Fatalf("%s finds %+v", who.machine, list.Agents)
+		}
+		return list.Agents[0].State
+	}
+	if own, other := reads(b), reads(a); own != api.StateAwaiting || other != "" {
+		t.Fatalf("its person reads %q, a teammate %q", own, other)
+	}
+	e.heard(t, "m-b", time.Hour)
+	if own, other := reads(b), reads(a); own != api.StateLost || other != "" {
+		t.Fatalf("on a lost host its person reads %q, a teammate %q", own, other)
 	}
 }
 
@@ -199,4 +243,18 @@ func TestStoppedLetterLeavesADoneMatterDone(t *testing.T) {
 	if c := a.round(t, letter.ConversationID); c.State != api.RoundAnswered {
 		t.Fatalf("a real answer opens it again: %+v", c)
 	}
+}
+
+func TestStoppedLetterLeavesALaterOneWaiting(t *testing.T) {
+	_, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb")
+	first := a.writes(t, "agent:sa", "agent:sb", "look")
+	second := a.writes(t, "agent:sa", first.ID, "and this")
+	b.refused(t, api.ErrCoreConflict, "POST", "/api/v1/agent-messages", api.AgentLetter{ID: api.StoppedLetterPrefix + "x", FromAgent: "agent:sb", ReplyTo: first.ID, Text: "no answer"})
+	b.beats(t, nil, working(second))
+	if c := a.round(t, first.ConversationID); c.State != api.RoundWaiting || c.LastID != second.ID || c.Progress == nil {
+		t.Fatalf("the later letter: %+v", c)
+	}
+	b.stops(t, "agent:sb", second)
 }

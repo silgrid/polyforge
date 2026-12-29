@@ -23,9 +23,9 @@ function lasted(since: string, now: number): string {
   return minutes < 1 ? '不到 1 分钟' : minutes < 60 ? `已 ${minutes} 分钟` : `已 ${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
 }
 
-export function agentStateWords(state: string | undefined, since: string, now: number): string {
+export function agentStateWords(state: string | undefined, since: string | undefined, now: number): string {
   const word = state === 'busy' ? '在忙' : state === 'awaiting' ? '在等主人确认' : state === 'lost' ? '主机失联' : '空闲';
-  return `${word}，${lasted(since, now)}`;
+  return since === undefined ? word : `${word}，${lasted(since, now)}`;
 }
 
 export function progressWords({ state, since, command }: AgentProgress, now: number, short = false): string {

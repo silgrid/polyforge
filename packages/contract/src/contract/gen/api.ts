@@ -529,6 +529,7 @@ export interface FleetLiveJob {
   model?: string; // MachineLiveJob.Model string
   effort?: string; // MachineLiveJob.Effort string
   step_started_at?: string; // MachineLiveJob.StepStartedAt string
+  state_since?: string; // MachineLiveJob.StateSince string
   throttled: boolean; // MachineLiveJob.Throttled bool
   context_pct?: number | null; // MachineLiveJob.ContextPct *float64
   public?: boolean; // MachineLiveJob.Public bool
@@ -545,6 +546,7 @@ export const FleetLiveJob: GoType<FleetLiveJob> = go.struct("api.FleetLiveJob", 
   go.field("model", go.string, 'omitempty'),
   go.field("effort", go.string, 'omitempty'),
   go.field("step_started_at", go.string, 'omitempty'),
+  go.field("state_since", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
   go.field("public", go.bool, 'omitempty'),
@@ -1089,6 +1091,7 @@ export interface MachineLiveJob {
   model?: string; // Model string
   effort?: string; // Effort string
   step_started_at?: string; // StepStartedAt string
+  state_since?: string; // StateSince string
   throttled: boolean; // Throttled bool
   context_pct?: number | null; // ContextPct *float64
   public?: boolean; // Public bool
@@ -1103,6 +1106,7 @@ export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLive
   go.field("model", go.string, 'omitempty'),
   go.field("effort", go.string, 'omitempty'),
   go.field("step_started_at", go.string, 'omitempty'),
+  go.field("state_since", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
   go.field("public", go.bool, 'omitempty'),

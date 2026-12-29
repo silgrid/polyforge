@@ -1058,6 +1058,12 @@
           "omitempty": true
         },
         {
+          "name": "state_since",
+          "go": "MachineLiveJob.StateSince",
+          "type": "string",
+          "omitempty": true
+        },
+        {
           "name": "throttled",
           "go": "MachineLiveJob.Throttled",
           "type": "bool"
@@ -2198,6 +2204,12 @@
         {
           "name": "step_started_at",
           "go": "StepStartedAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "state_since",
+          "go": "StateSince",
           "type": "string",
           "omitempty": true
         },

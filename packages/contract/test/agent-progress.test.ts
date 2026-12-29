@@ -31,5 +31,6 @@ test('the words for a session in the directory', () => {
   assert.equal(agentStateWords('awaiting', ago(4), now), '在等主人确认，已 4 分钟');
   assert.equal(agentStateWords('lost', ago(18), now), '主机失联，已 18 分钟');
   assert.equal(agentStateWords(undefined, ago(120), now), '空闲，已 2 小时 0 分');
+  assert.equal(agentStateWords('awaiting', undefined, now), '在等主人确认');
   assert.equal(agentStateWords('idle', ago(-2), now), '空闲，不到 1 分钟');
 });

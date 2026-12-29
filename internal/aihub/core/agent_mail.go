@@ -2,6 +2,7 @@ package core
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -255,12 +256,12 @@ func roundSideTx(tx *sql.Tx, convID, agent string, answersStart bool) (bool, err
 func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (convID string, fromStart bool, err error) {
 	var seq int64
 	var fromAgent, toAgent, fromPerson, toPerson string
-	var byStart, closed, done bool
-	err = tx.QueryRow(`SELECT c.id, c.done_at IS NOT NULL, msg.seq, msg.from_start, `+agentGoneSQL("?2")+`, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
+	var byStart, closed, settled bool
+	err = tx.QueryRow(`SELECT c.id, c.done_at IS NOT NULL OR EXISTS (SELECT 1 FROM messages n WHERE n.conversation_id=c.id AND n.seq>msg.seq), msg.seq, msg.from_start, `+agentGoneSQL("?2")+`, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
 		roundPersonSQL("c.from_agent", "c.created_by")+`, `+roundPersonSQL("c.to_agent", "c.to_user")+`
 		FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
 		WHERE msg.id=?1 AND c.kind='agent'`, req.ReplyTo, req.FromAgent).
-		Scan(&convID, &done, &seq, &byStart, &closed, &fromAgent, &toAgent, &fromPerson, &toPerson)
+		Scan(&convID, &settled, &seq, &byStart, &closed, &fromAgent, &toAgent, &fromPerson, &toPerson)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, Fail(api.ErrCoreNotFound, "", "reply_to letter %s", req.ReplyTo)
 	}
@@ -278,8 +279,8 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 	default:
 		return "", false, Fail(api.ErrAuthForbidden, "", "letter %s is in a round of two other people", req.ReplyTo)
 	}
-	if done && strings.HasPrefix(req.ID, api.StoppedLetterPrefix) {
-		return "", false, Fail(api.ErrCoreConflict, "", "conversation %s is done", convID)
+	if settled && strings.HasPrefix(req.ID, api.StoppedLetterPrefix) {
+		return "", false, Fail(api.ErrCoreConflict, "", "conversation %s is done, or has a later letter than %s", convID, req.ReplyTo)
 	}
 	acting, receiving, other, side := fromAgent, toAgent, toPerson, `created_by=?2, from_agent=?3`
 	if !fromStart {
@@ -453,7 +454,7 @@ var roundsSQL = `WITH sides AS (
 		WHERE ?1 IN (s.from_person, s.to_person)
 	) `
 
-func (m *MessageManager) ListRounds(callerID, state string, before int64, limit int) (*api.AgentConversationsList, error) {
+func (m *MessageManager) ListRounds(callerID, state string, before int64, limit int, publicButlers []string) (*api.AgentConversationsList, error) {
 	switch state {
 	case "", api.RoundPending, "open", api.RoundDone:
 	default:
@@ -465,16 +466,24 @@ func (m *MessageManager) ListRounds(callerID, state string, before int64, limit 
 		Scan(&out.Pending, &out.Open, &out.Done); err != nil {
 		return nil, err
 	}
+	public, err := json.Marshal(append([]string{}, publicButlers...))
+	if err != nil {
+		return nil, err
+	}
 	limit = pageSize(limit)
 	rows, err := m.db.Query(roundsSQL+`SELECT r.id, (SELECT text FROM messages WHERE conversation_id=r.id ORDER BY seq LIMIT 1),
 			r.from_person, fu.display_name, COALESCE(r.from_agent,''), `+agentNameSQL("r.from_agent")+`, COALESCE(`+agentMachineSQL("r.from_agent")+`,''), r.from_gone,
 			r.to_person, tu.display_name, COALESCE(r.to_agent,''), `+agentNameSQL("r.to_agent")+`, COALESCE(`+agentMachineSQL("r.to_agent")+`,''), r.to_gone,
 			r.state, r.created_at, COALESCE(r.done_at,''), r.last_id, r.last_seq, r.last_at,
-			EXISTS (SELECT 1 FROM agents a WHERE '`+api.AgentAddress+`'||a.id=r.to_agent AND a.public=1)
+			r.to_person=?1
+				OR EXISTS (SELECT 1 FROM agents a WHERE r.to_agent='`+api.AgentAddress+`'||a.id AND a.public=1
+					AND EXISTS (`+sharedProjectsSQL("a.project_ids", "?1", "r.to_person")+`))
+				OR EXISTS (SELECT 1 FROM work_items w JOIN json_each(?5) p ON p.value=w.id WHERE r.to_agent='`+api.ButlerAddress+`'||w.id
+					AND EXISTS (`+sharedProjectsSQL("json_array(w.project_id)", "?1", "r.to_person")+`))
 		FROM (SELECT * FROM rounds
 			WHERE (?2='' OR ?2=CASE WHEN state IN ('pending','done') THEN state ELSE 'open' END) AND (?3<=0 OR last_seq<?3)
 			ORDER BY last_seq DESC LIMIT ?4) r JOIN users fu ON fu.id=r.from_person JOIN users tu ON tu.id=r.to_person
-		ORDER BY r.last_seq DESC`, callerID, state, before, limit+1)
+		ORDER BY r.last_seq DESC`, callerID, state, before, limit+1, string(public))
 	if err != nil {
 		return nil, err
 	}
@@ -484,7 +493,7 @@ func (m *MessageManager) ListRounds(callerID, state string, before int64, limit 
 		if err := rows.Scan(&c.ID, &c.Title,
 			&c.From.UserID, &c.From.UserName, &c.From.Agent, &c.From.AgentName, &c.From.MachineID, &c.From.Closed,
 			&c.To.UserID, &c.To.UserName, &c.To.Agent, &c.To.AgentName, &c.To.MachineID, &c.To.Closed,
-			&c.State, &c.CreatedAt, &c.DoneAt, &c.LastID, &c.LastSeq, &c.LastAt, &c.ToPublic); err != nil {
+			&c.State, &c.CreatedAt, &c.DoneAt, &c.LastID, &c.LastSeq, &c.LastAt, &c.ToVisible); err != nil {
 			return nil, err
 		}
 		c.Title = roundTitle(c.Title)
