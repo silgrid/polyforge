@@ -2176,7 +2176,11 @@
   max-height: min(30dvh, 300px);
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--sub);
+  /* The first layer moves with the text and hides the shadow at its end. */
+  background:
+    linear-gradient(var(--sub), var(--sub)) bottom / 100% 14px no-repeat local,
+    linear-gradient(transparent, color-mix(in srgb, var(--text) 24%, transparent)) bottom / 100% 14px no-repeat scroll,
+    var(--sub);
   font-family: var(--pf-font-mono);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   overflow-wrap: anywhere;

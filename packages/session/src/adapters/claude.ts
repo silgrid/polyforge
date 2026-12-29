@@ -130,7 +130,7 @@ function sessionUpdates(request: Frame, native: boolean): Frame[] {
 }
 
 function approvalText(request: Frame, input: Frame): { title: string; note?: string; message: string } {
-  const summary = typeof input.command === 'string' ? input.command
+  const summary = request.tool_name === 'Bash' && typeof input.command === 'string' ? input.command
     : typeof input.file_path === 'string' ? input.file_path : JSON.stringify(input);
   const message = summary === '{}' ? '' : summary;
   const oneLine = message.replace(/\s+/g, ' ').trim();

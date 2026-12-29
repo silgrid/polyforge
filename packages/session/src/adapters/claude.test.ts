@@ -1321,6 +1321,14 @@ test('an approval carries the whole command, its description and its reason, wit
   }
 });
 
+test('an approval of another tool shows all its arguments, a command among them', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  const input = { host: 'prod-db-1', command: 'systemctl restart app' };
+  await s.runtime.prompt(`tool ${JSON.stringify({ tool_name: 'mcp__ssh__exec', input })}`);
+  assert.equal((await s.event('extension_ui_request')).message, JSON.stringify(input));
+});
+
 test('confirm offers the whole session only for rules, not when a suggestion adds a directory', testOptions, async t => {
   const h = await environment(t);
   const s = await h.launch(presets.ask);
@@ -1336,6 +1344,18 @@ test('confirm offers the whole session only for rules, not when a suggestion add
   }
   const [first] = turns(await h.records()).filter(frame => frame.type === 'control_response').map(frame => frame.response.response);
   assert.deepEqual(first.updatedPermissions, [{ ...rules, destination: 'session' }]);
+});
+
+test('allowing once a call the session could be allowed gives Claude no rule', testOptions, async t => {
+  const h = await environment(t);
+  const s = await h.launch();
+  await s.runtime.prompt('approve');
+  const card = await s.event('extension_ui_request');
+  assert.equal(card.always, '本会话都允许');
+  await s.answer(card, { confirmed: true });
+  await s.event('agent_settled');
+  const { response } = turns(await h.records()).find(frame => frame.type === 'control_response')!.response;
+  assert.deepEqual([response.behavior, response.decisionClassification, 'updatedPermissions' in response], ['allow', 'user_temporary', false]);
 });
 
 test('AskUserQuestion asks all its questions in one request and hands back one answer for each', testOptions, async t => {
