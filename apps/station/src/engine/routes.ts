@@ -92,6 +92,7 @@ export const executionRoutes = [
     }
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.agent?.name, harness: child.harness, letter: letter.id };
   }),
+  hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {
     const { id, state } = services.drafts.write(stationSessionID(services, req.headers), body);
     return { id, state };

@@ -14,7 +14,7 @@ import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
 import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
-import { createAgents, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
+import { agentDraftRoot, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
 import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
@@ -118,7 +118,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
   }
   function directoryRoot(cwd: string, history = false): string {
     if (cwd === workspace) return workspace;
-    const draft = draftRoot(cwd);
+    const draft = draftRoot(cwd) ?? agentDraftRoot(state, cwd);
     if (draft) return draft;
     const root = workspaces.workspaceOf(cwd) ?? (history ? workspaces.removedWorkspace(cwd)?.path : undefined);
     if (!root || workspaces.protectedPath(root)) throw new HttpError(403, '目录不在可用的工作空间内。');
@@ -350,7 +350,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,
-      agents: createAgents(state), settings, clientState, native: !!config.native, catalogsChanged }),
+      agents: services.sessions.agents, settings, clientState, native: !!config.native, catalogsChanged }),
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,
     ...accountFace.pages,

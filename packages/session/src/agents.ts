@@ -40,7 +40,7 @@ const builtins: Saved['own'] = [
 
 const length = (text: string) => Array.from(text).length;
 
-const fields = {
+export const agentFields = {
   name(value: unknown) {
     const name = typeof value === 'string' ? value.trim() : '';
     if (!name || length(name) > 60 || /\p{Cc}/u.test(name)) throw failure(400, '名字须为一行文字，1 到 60 个字。');
@@ -92,18 +92,18 @@ export function createAgents(state: string) {
     return { agents: list(saved) };
   }
 
-  function create(agent: Record<string, unknown>): AgentsReply {
-    const saved = load(), id = randomUUID();
-    saved.own.push({ id, ...fields.name(agent.name), ...fields.note(agent.note), ...fields.prompt(agent.prompt), ...fields.picks(agent),
-      ...(agent.public === undefined ? {} : fields.public(agent.public)) });
+  function put(id: string, agent: Record<string, unknown>): AgentsReply {
+    const saved = load(), at = saved.own.findIndex(row => row.id === id);
+    saved.own[at < 0 ? saved.own.length : at] = { id, ...agentFields.name(agent.name), ...agentFields.note(agent.note),
+      ...agentFields.prompt(agent.prompt), ...agentFields.picks(agent), ...(agent.public === undefined ? {} : agentFields.public(agent.public)) };
     return { ...write(saved), saved: id };
   }
 
   function change(input: Record<string, unknown>): AgentsReply {
     const { action, id } = input;
-    if (action === 'create' && record(input.agent)) return create(record(input.agent)!);
+    if (action === 'create' && record(input.agent)) return put(randomUUID(), record(input.agent)!);
     const [[key, value] = ['', undefined], ...more] = Object.entries(record(input.change) ?? {});
-    const edits = action === 'change' && Object.hasOwn(fields, key) && !more.length;
+    const edits = action === 'change' && Object.hasOwn(agentFields, key) && !more.length;
     if (!edits && action !== 'delete') throw failure(400, '智能体请求无效。');
     const saved = load();
     const builtin = builtins.find(agent => agent.id === id);
@@ -111,9 +111,9 @@ export function createAgents(state: string) {
     if (builtin && !(edits && (key === 'picks' || key === 'public'))) throw failure(400, '内置的智能体只能改四项设置和公开。');
     if (!builtin && at < 0) throw failure(404, '这个智能体已经不在了。');
     if (!edits) saved.own.splice(at, 1);
-    else Object.assign(builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, fields[key as keyof typeof fields](value));
+    else Object.assign(builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, agentFields[key as keyof typeof agentFields](value));
     return write(saved);
   }
 
-  return { read: () => list(load()), change };
+  return { read: () => list(load()), change, put };
 }

@@ -1,7 +1,7 @@
 import type { createHarnesses } from '@polyforge/host/host';
 import { authorize } from '@polyforge/identity';
-import { isHarness, maxAgentRequestBytes, maxInstructionsRequestBytes, type Adapter, type createAgents, type createHarnessInstructions, type createHarnessMcp,
-  type createSessionDefaults, type createSubagentSettings, type Harness } from '@polyforge/session/host';
+import { isHarness, maxAgentRequestBytes, maxInstructionsRequestBytes, type Adapter, type createHarnessInstructions, type createHarnessMcp,
+  type createSessionDefaults, type createSubagentSettings, type Harness, type Sessions } from '@polyforge/session/host';
 import { maxClientStateRequestBytes, maxHarnessEnvRequestBytes, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
   type createClientState, type createHarnessEnv, type createModelConnections } from '@polyforge/settings/host';
 import { HttpError, json, readJson, requestAborted } from '../http.ts';
@@ -19,7 +19,7 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
   harnessInstructions: ReturnType<typeof createHarnessInstructions>;
   subagentSettings: ReturnType<typeof createSubagentSettings>;
   sessionDefaults: Pick<ReturnType<typeof createSessionDefaults>, 'read' | 'write'>;
-  agents: ReturnType<typeof createAgents>;
+  agents: Sessions['agents'];
   settings: ReturnType<typeof createSettingsService>;
   clientState: ReturnType<typeof createClientState>;
   native: boolean;
@@ -138,10 +138,10 @@ export function settingsPages({ harnesses, pi, modelConnections, harnessEnv, har
   async function agentsPage(call: PageCall) {
     const { req, res, url, verify } = call;
     if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
-    if (call.operation.method === 'GET') return json(res, 200, { agents: agents.read() });
+    if (call.operation.method === 'GET') return json(res, 200, agents.read());
     const body = await readJson(req, maxAgentRequestBytes);
     verify();
-    return json(res, 200, agents.change(body));
+    return json(res, 200, await agents.change(call.principal, body));
   }
 
   async function settingsPage(call: PageCall) {

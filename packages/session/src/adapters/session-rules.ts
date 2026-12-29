@@ -56,6 +56,13 @@ export const WORKFLOW_RULES = [
   '   再按 lane-authoring 技能走读一遍文字；告诉用户结果时写明试跑没有查什么。写法见该技能。',
 ].join('\n');
 
+export const AGENT_DRAFT_RULES = [
+  '这是智能体编辑会话，当前目录是一个智能体的草稿：prompt.md 是提示词全文，agent.json 是名字、说明和设置。按 agent-authoring 技能做。',
+  '1. 用户在页面的「智能体内容」里看得到这两个文件，也会自己改。每次动手前先重新读，只改要改的地方，不要整份重写他改过的。',
+  '2. 只改这两个文件。写不了文件时，请用户在输入框下面把权限换一档。',
+  '3. 保存只由用户在页面上点「保存」，你没有保存的办法，不要说已经保存。',
+].join('\n');
+
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
 export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES): string {
   const rules = kind === 'workflow' ? `${session}\n\n${WORKFLOW_RULES}` : session;
