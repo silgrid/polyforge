@@ -56,6 +56,14 @@ below as a blocking finding.
   item; a maintainer's direct push names one in its subject. Reasons and
   procedures: [release](docs/reference/release.md),
   [CI](docs/contributing.md#repository-checks).
+- **Apps change rarely.** A new feature lives on the host, whose pages every
+  app shows. A ticket that changes the Mac, Linux or Android app's own code
+  says why the host cannot do it, and whether the next release must carry the
+  app. A dev release leaves a changed app out unless `--apps` names it; it
+  names the app when the interface between the host's pages and the app gains
+  a function or an argument, used yet or not. The upgrade note of what an app
+  must bring says it takes effect with the next app release
+  (`.polyforge/release-dev.md`).
 - **Module boundaries.** Follow `.polyforge/arch.tsv`. Use another package's
   index, not its internals. Keep models independent of Node, stores and
   services; no service imports in stores, no apps or HTTP in packages.
@@ -196,6 +204,7 @@ keeps one row per rule and every path and test a row names real.
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | `packages/host/test/health-registry.test.ts` pins check order and the `skills/polyforge/verbs/doctor.md` enumeration; `packages/host/test/verbs-doctor/host.test.ts` checks the probes |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go` and `test/deploy_sql_ahead_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/aihub-build.sh`, sql_frozen), retired v2.x excepted; the local gate's `Q.sql-frozen` runs `sql_frozen` at merge time (`tools/gate/lib/sql-frozen.sh`), and `internal/contracttest` pins the one retired-version regex in deploy.sh, aihub-build.sh and internal/aihub/migrate.go; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestTicketRefCIJob` pins its name); a maintainer's direct push: review |
+| Apps change rarely | test, review | `dev-publish` ships an app only when `--apps` names it: `tools/release/test/run-tests.sh`; the ticket's reason, and an app whose interface grew: review |
 | Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` in `Q.arch-lint` — import edges and layers, an application's production code (`src`) importing no other application (test harnesses boot the apps they test), no relative import into another package (a package is reached by its name or its declared exports); `tools/archlint/arch.test.mjs` exercises the checks |
 | Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint-all` item (`tools/gate/groups.tsv`): a work item number, a ruling date, a design section number, a retired source's path, a banner line or a block over 3 lines without `long-ok: <reason>` fails, a version warns |

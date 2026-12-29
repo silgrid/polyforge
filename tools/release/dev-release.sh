@@ -8,20 +8,22 @@
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh full --rehearsal --version V --min-client V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel release|rc|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
-#        dev-release.sh dev-publish --from DIR [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
+#        dev-release.sh dev-publish --from DIR [--apps APP,...] [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
 #   V       a release version of this line (packages/contract/src/release-order.mjs), newer than everything live on the channel
 #   host    the native host Bundles and the shared AIHub; never ships a client
 #   client  the Mac app, the Linux client and the pinned APK
 #   full    host + client in one run, one version for both
 #   site    only the home page, built from the channel's live signed envelopes: uploads the changed site/ files. Never signs or
 #           reads the private key. --version is the live index's (optional). Nothing changed: stops after stage.
-#   dev-publish  the changed series of the dev-build files in --from, to channel dev; no build, preflight or gates. The version
-#           is read from the files and must be newer than the channel's. Refuses when no series differs from the live channel
-#           (--resume skips that).
+#   dev-publish  the changed host Bundles and shared AIHub of the dev-build files in --from, and the changed apps --apps names,
+#           to channel dev; no build, preflight or gates. The version is read from the files and must be newer than the
+#           channel's. Prints what it ships and which changed apps it leaves out; refuses when there is nothing to ship.
 #   A host, full or dev-publish run that publishes the AIHub series creates the annotated tag v<VERSION> in this clone (never
 #   on channel test); it is never pushed.
 #   --from DIR          the six files with their .sha256 and .content-digest sidecars and the Android source snapshot; AIHub
 #                       files are optional, but all five or none
+#   --apps APP,...      dev-publish: the apps to ship if they changed (mac, linux-client, android); default: none. A resumed
+#                       run keeps its choice
 #   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --min-client V      host, full (required): the oldest client the host Bundles accept; an older one is told to update first
 #   --commit SHA        the commit this release must be; default: whatever HEAD is
@@ -61,11 +63,11 @@ usage() {
 MODE=${1:-}
 [[ $MODE == host || $MODE == client || $MODE == full || $MODE == site || $MODE == dev-publish ]] || usage
 shift
-VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0 MIN_CLIENT='' FROM=''
+VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0 MIN_CLIENT='' FROM='' DEV_APPS=''
 declare -A seen_value=()
 while (( $# )); do
   case $1 in
-    --version|--commit|--only|--resume|--until|--channel|--min-client|--from)
+    --version|--commit|--only|--resume|--until|--channel|--min-client|--from|--apps)
       if [[ -z ${2:-} || $2 == -* || -v seen_value[$1] ]]; then
         printf '错误：%s 必须给出一个非空值，且只能给出一次\n' "$1" >&2
         exit 2
@@ -80,6 +82,7 @@ while (( $# )); do
         --channel) cli_channel=$2 ;;
         --min-client) MIN_CLIENT=$2 ;;
         --from) FROM=$2 ;;
+        --apps) DEV_APPS=$2 ;;
       esac
       shift 2 ;;
     --dry-run) DRY=1; shift ;;
@@ -92,6 +95,14 @@ while (( $# )); do
 done
 # shellcheck source=lib/common.sh
 . "$KIT/lib/common.sh"
+if [[ -n $DEV_APPS ]]; then
+  [[ $MODE == dev-publish ]] || die '--apps 只用于 dev-publish'
+  [[ -z $RESUME ]] || die '续跑沿用该运行的 --apps，不能再写'
+  IFS=, read -r -a names <<< "$DEV_APPS"
+  for n in "${names[@]}"; do
+    case $n in mac|linux-client|android) ;; *) die "--apps：不认识的应用 '$n'（可选：mac、linux-client、android）" ;; esac
+  done
+fi
 if (( REHEARSAL )); then
   [[ $MODE == full ]] || die '--rehearsal 只用于 full（演练整条发布流程）'
   [[ -z $RESUME ]] || die '演练不续跑：每次从头跑（去掉 --resume）'
@@ -146,8 +157,9 @@ if [[ $MODE == dev-publish ]]; then
     dev_version_newer "$MIRROR_ROOT" "$VERSION" || die "版本 $VERSION 不比开发频道已有版本新"
   if [[ -z $RESUME ]]; then
     dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
-    selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
+    selected=$(dev_ship_series "$FROM" "$VERSION" "$MIRROR_ROOT" "$DEV_APPS") || exit 1
+    say "这次发：${selected%%$'\n'*}"
+    say "有变化、这次不发：${selected#*$'\n'}"
   fi
 fi
 if [[ $MODE == client || $MODE == site || $MODE == dev-publish ]]; then

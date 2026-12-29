@@ -359,6 +359,17 @@ dev_selected_series() {
   fi
   printf '%s\n' "${picked# }"
 }
+dev_ship_series() {
+  local changed s held_text=无
+  local -a ship=() held=()
+  changed=$(dev_selected_series "$1" "$2" "$3") || die "dev-publish：读不了输入侧车或线上摘要（$1）"
+  for s in $changed; do
+    if [[ $s == native-host || $s == aihub || ,$4, == *",$s,"* ]]; then ship+=("$s"); else held+=("$s"); fi
+  done
+  (( ! ${#held[@]} )) || held_text="${held[*]}（要带上就加 --apps ${4:+$4,}$(IFS=,; echo "${held[*]}")）"
+  (( ${#ship[@]} )) || die "dev-publish：内容没有变化（主机、共享 AIHub 和点名的应用均与线上一致），拒绝发布。有变化、这次不发：$held_text"
+  printf '%s\n' "${ship[*]}" "$held_text"
+}
 release_tag_check() {
   local repo=$1 commit=$2 tag=$3 got
   if git -C "$repo" rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
@@ -795,12 +806,12 @@ key_id() {
   openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | sha256sum | cut -c1-16 | sed "s/^/$2-/"
 }
 
-CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT FROM
+CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT FROM DEV_APPS
   LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL)
 need_context() {
   local name
   : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
-  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}" "${MIN_CLIENT:=}" "${FROM:=}"
+  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}" "${MIN_CLIENT:=}" "${FROM:=}" "${DEV_APPS:=}"
   : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}" "${LAST_CHANNEL:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done

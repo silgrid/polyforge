@@ -256,6 +256,7 @@ dev_release() { dev_release_in "$REPO" "$@"; }
 dev_release_corrupt() { FAKE_CURL_CORRUPT=1 dev_release_in "$@"; }
 dev_resume_in() { local repo=$1 run=$2; shift 2; RUN_DIR="$run" dev_release_in "$repo" "$@"; }
 today=$(date -u +%Y%m%d)
+all_apps=mac,linux-client,android
 v1=0.3.0-dev.$today.1
 v2=0.3.0-dev.$today.2
 make_input "$T/in1" "$v1" seed1
@@ -293,14 +294,14 @@ blocked 'dev-publish：安卓 APK 侧车过期 → 拒绝（从快照与证书�
 ok 'dev-publish dry-run：列出签名/build、安卓同源重建与固定跳过 Redroid 的原因，不建运行目录' bash -c '
   before=$(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l)
   out=$(env HOME="$2/home" RELEASE_SESSIONS="$2/sessions" RELEASE_RAW="$2/raw" RELEASE_RUN_LOCK="$2/run.lock" \
-    RELEASE_STATE_DIR="$2/state" DIST_MAX_DISK_PCT=101 bash "$1/dev-release.sh" dev-publish --from "$2/in1" --dry-run 2>&1)
+    RELEASE_STATE_DIR="$2/state" DIST_MAX_DISK_PCT=101 bash "$1/dev-release.sh" dev-publish --from "$2/in1" --apps mac,linux-client,android --dry-run 2>&1)
   rc=$?
   [[ $rc == 0 && $out == *"native-envelope.mjs sign"*"--channel dev "*"--min-client 0.3.0-rc.5 "* &&
      $out == *"same-source-arm64"* && $out == *"本机无 binder/KVM"* &&
      $out == *"stage.mjs build"* && $out != *"--site-builder"* && $out == *"$3"* ]] &&
   (( $(find "$2/sessions" -mindepth 1 -maxdepth 1 | wc -l) == before ))' _ "$KITDIR" "$T" "$v1"
 
-ok 'dev-publish v1：stage → rehearse → publish-vm → prune-vm' dev_release --from "$T/in1"
+ok 'dev-publish v1：stage → rehearse → publish-vm → prune-vm' dev_release --from "$T/in1" --apps "$all_apps"
 R1=$(for d in "$T/sessions"/*-286-dev-"$today"-1-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 ok 'v1：运行目录名、计划四步全 0、无 handoff、无发布状态' bash -c '
   [[ -n $1 && $(awk -F "\t" "!/^#/ { print \$1 }" "$1/steps.tsv" | paste -sd " ") == "stage rehearse publish-vm prune-vm" ]] &&
@@ -362,7 +363,7 @@ ok 'v1：VM 与镜像目录一致，快照存在' bash -c '
   diff <(cd "$1/dl" && find . -type f -exec sha256sum {} + | sort) <(cd "$2/dl" && find . -type f -exec sha256sum {} + | sort) &&
   ls "$3/snapshots/"*.json > /dev/null' _ "$VMROOT" "$MIRROR/root" "$MIRROR"
 
-ok 'dev-publish v2：跑到 publish-vm（版本已进频道）' dev_release --from "$T/in2" --until publish-vm
+ok 'dev-publish v2：跑到 publish-vm（版本已进频道）' dev_release --from "$T/in2" --apps "$all_apps" --until publish-vm
 R2=$(find "$T/sessions" -mindepth 1 -maxdepth 1 -name "*-286-dev-$today-2-*" | sort | tail -n 1)
 ok 'v2：publish-vm 后没跑 prune-vm' bash -c '[[ $(awk -F "\t" "!/^#/ { print \$1 }" "$1/steps.tsv" | paste -sd " ") == "stage rehearse publish-vm" ]]' _ "$R2"
 ok_resume() { local n=$1; shift; if ( RUN_DIR="$R2" "$@" ) > "$T/out" 2>&1; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL（应成功）%s\n' "$n"; tail -n 12 "$T/out" | sed 's/^/    /'; fi; }
@@ -382,9 +383,9 @@ ok '失败后 VM 的 dev 指针仍是 v2，发布状态仍未写' bash -c '
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
 
 B=$T/bad-node-mac; make_input "$B" "$v3"; repack_file "$B" "$v3" mac out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
-blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
+blocked '客户端检查：Mac ASAR 含 .node → 拒绝并指出路径' 'FAIL mac .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B" --apps "$all_apps"
 B=$T/bad-node-linux; make_input "$B" "$v3"; repack_file "$B" "$v3" linux out/main/index.js out/main/chunks/sshcrypto-CA0Cccz8.node
-blocked '客户端检查：Linux ASAR 含 .node → 拒绝并指出路径' 'FAIL linux .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B"
+blocked '客户端检查：Linux ASAR 含 .node → 拒绝并指出路径' 'FAIL linux .*app\.asar.*out/main/chunks/sshcrypto-CA0Cccz8\.node' dev_release --from "$B" --apps "$all_apps"
 ln -s "$KITDIR" "$T/kit-link"
 blocked '客户端检查：经目录软链接调用坏包仍拒绝' 'FAIL linux .*sshcrypto-CA0Cccz8\.node' node "$T/kit-link/lib/client-package-check.mjs" "$B/Polyforge-$v3-linux-amd64.tar.gz"
 B=$T/bad-unpacked; make_input "$B" "$v3"; TMPU=$(mktemp -d); tar -xzf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU"
@@ -392,19 +393,19 @@ mkdir -p "$TMPU/0.3.0-dev/resources/app.asar.unpacked"; : > "$TMPU/0.3.0-dev/res
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPU" 0.3.0-dev; rm -rf "$TMPU"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
 write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
-blocked '客户端检查：外层 unpacked 含 .node → 拒绝并指出路径' 'FAIL linux .*resources/app\.asar\.unpacked/optional\.node' dev_release --from "$B"
+blocked '客户端检查：外层 unpacked 含 .node → 拒绝并指出路径' 'FAIL linux .*resources/app\.asar\.unpacked/optional\.node' dev_release --from "$B" --apps "$all_apps"
 B=$T/bad-asar; make_input "$B" "$v3"; TMPC=$(mktemp -d); mkdir -p "$TMPC/0.3.0-dev/resources"; printf 'not an asar\n' > "$TMPC/0.3.0-dev/resources/app.asar"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPC" 0.3.0-dev; rm -rf "$TMPC"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
 write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
-blocked '客户端检查：app.asar 不可读 → 拒绝' 'FAIL linux .*unreadable app\.asar' dev_release --from "$B"
+blocked '客户端检查：app.asar 不可读 → 拒绝' 'FAIL linux .*unreadable app\.asar' dev_release --from "$B" --apps "$all_apps"
 B=$T/bad-truncated; make_input "$B" "$v3"; TRUNCATE=1 repack_file "$B" "$v3" linux out/main/index.js out/main/ssh-session-test.js
-blocked '客户端检查：app.asar 正文被截断 → 拒绝' 'FAIL linux .*invalid app\.asar file range out/main/index\.js' dev_release --from "$B"
+blocked '客户端检查：app.asar 正文被截断 → 拒绝' 'FAIL linux .*invalid app\.asar file range out/main/index\.js' dev_release --from "$B" --apps "$all_apps"
 B=$T/bad-missing; make_input "$B" "$v3"; TMPM=$(mktemp -d); mkdir -p "$TMPM/0.3.0-dev/resources"
 tar -czf "$B/Polyforge-$v3-linux-amd64.tar.gz" -C "$TMPM" 0.3.0-dev; rm -rf "$TMPM"
 (cd "$B" && sha256sum "Polyforge-$v3-linux-amd64.tar.gz") > "$B/Polyforge-$v3-linux-amd64.tar.gz.sha256"
 write_content_digest "$B" "Polyforge-$v3-linux-amd64.tar.gz"
-blocked '客户端检查：缺 app.asar → 拒绝' 'FAIL linux .*missing app\.asar' dev_release --from "$B"
+blocked '客户端检查：缺 app.asar → 拒绝' 'FAIL linux .*missing app\.asar' dev_release --from "$B" --apps "$all_apps"
 ok '被拒的客户端包没有上线（dev 指针仍是 v2）' bash -c '
   python3 -I -c "import base64,json,sys; p=json.loads(base64.b64decode(json.load(open(sys.argv[1]))[\"payload\"])); assert p[\"version\"]==sys.argv[2]" "$1/dl/channels/dev/mac/manifest.json" "$2" &&
   [[ ! -e $3/state/last-release.env && ! -e $3/state/releases.tsv ]]' _ "$VMROOT" "$v2" "$T"
@@ -431,7 +432,7 @@ dry_host=$(env HOME="$T/home" RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw
   RELEASE_STATE_DIR="$T/state" RELEASE_HEAVY_LOCK="$T/heavy.lock" DIST_MAX_DISK_PCT=101 \
   bash "$KITDIR/dev-release.sh" dev-publish --from "$T/in4" --dry-run 2>&1); dry_host_rc=$?
 ok 'host-only dry-run：只列主机签名与 digest，不列 Mac 渲染' bash -c '
-  [[ $1 == 0 && $2 == *"内容有变化的系列 native-host"* && $2 == *"native-envelope.mjs sign"*"--content-digest "* &&
+  [[ $1 == 0 && $2 == *"这次发：native-host"*"有变化、这次不发：无"* && $2 == *"native-envelope.mjs sign"*"--content-digest "* &&
      $2 != *"render-dev-installer.mjs"* && $2 != *"Linux 客户端"* ]]' _ "$dry_host_rc" "$dry_host"
 install_sha=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
 ok 'host-only v4：只发主机三平台' dev_release --from "$T/in4"
@@ -467,7 +468,7 @@ v5=0.3.0-dev.$today.5
 make_input "$T/in5" "$v5" seed2
 make_host "$T/in5" "$v5" host4
 make_mac "$T/in5" "$v5" mac5
-ok 'mac-only v5：只发 Mac 应用与 install-mac-dev.sh' dev_release --from "$T/in5"
+ok 'mac-only v5：只发 Mac 应用与 install-mac-dev.sh' dev_release --from "$T/in5" --apps "$all_apps"
 R5=$(for d in "$T/sessions"/*-286-dev-"$today"-5-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 ok 'mac-only v5：Mac 到 v5、主机留 v4、Linux 留 v2；install-mac-dev.sh 随 mac 更新；只上传 mac 与安装脚本' bash -c '
   mac=$1/dl/channels/dev/mac/manifest.json
@@ -494,7 +495,7 @@ make_host "$T/in6" "$v6" host4
 make_mac "$T/in6" "$v6" mac5
 make_linux "$T/in6" "$v6" linux6
 install_sha5=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
-ok 'linux-only v6：只发 Linux 客户端' dev_release --from "$T/in6"
+ok 'linux-only v6：只发 Linux 客户端' dev_release --from "$T/in6" --apps "$all_apps"
 R6=$(for d in "$T/sessions"/*-286-dev-"$today"-6-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 ok 'linux-only v6：Linux 到 v6、主机留 v4、Mac 留 v5；install-mac-dev.sh 不再重渲染；只上传 Linux' bash -c '
   lin=$1/dl/channels/dev/linux-client/linux-amd64/manifest.json
@@ -546,7 +547,7 @@ make_input "$T/in8" "$v8" seed2
 make_host "$T/in8" "$v8" host4
 make_mac "$T/in8" "$v8" mac5
 make_linux "$T/in8" "$v8" linux6
-ok 'live 缺 contentDigest 视为有变化：内容与线上相同也只补发 Mac 系列' dev_release --from "$T/in8"
+ok 'live 缺 contentDigest 视为有变化：内容与线上相同也只补发 Mac 系列' dev_release --from "$T/in8" --apps "$all_apps"
 R8=$(for d in "$T/sessions"/*-286-dev-"$today"-8-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 v8_digest=$(cut -d' ' -f1 "$T/in8/Polyforge-$v8-arm64.dmg.content-digest")
 ok 'live 缺 digest：Mac 到 v8 且带 contentDigest，主机留 v4、Linux 留 v6，只上传 Mac 与安装脚本' bash -c '
@@ -569,7 +570,7 @@ make_mac "$T/in9" "$v9" mac5
 make_linux "$T/in9" "$v9" linux6
 make_android "$T/in9" "$v9" seed9
 install_sha8=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
-ok 'android-only v9：只发安卓系列，不碰 install-mac-dev.sh' dev_release --from "$T/in9"
+ok 'android-only v9：只发安卓系列，不碰 install-mac-dev.sh' dev_release --from "$T/in9" --apps "$all_apps"
 R9=$(for d in "$T/sessions"/*-286-dev-"$today"-9-*; do grep -q $'^prune-vm\t0\t' "$d/steps.tsv" 2>/dev/null && echo "$d"; done | head -n 1)
 v9_date=${v9#*-dev.}; v9_date=${v9_date%.*}; v9_N=${v9##*.}
 v9_code=$(( 10#${v9_date:2:6} * 100 + 10#$v9_N ))
@@ -602,19 +603,19 @@ B=$T/bad-pkg; make_input "$B" "$v10" seed10
 apk=polyforge-android-$v10-arm64.apk
 sed -i 's/^package=.*/package=dev.polyforge.android/' "$B/$apk"
 (cd "$B" && sha256sum "$apk") > "$B/$apk.sha256"
-blocked 'dev-publish：APK 包名不是 dev 包 → 拒绝' '包名是 dev\.polyforge\.android' dev_release --from "$B"
+blocked 'dev-publish：APK 包名不是 dev 包 → 拒绝' '包名是 dev\.polyforge\.android' dev_release --from "$B" --apps "$all_apps"
 B=$T/bad-vname; make_input "$B" "$v10" seed10
 sed -i "s/^version=.*/version=0.3.0-dev.$today.9/" "$B/$apk"
 (cd "$B" && sha256sum "$apk") > "$B/$apk.sha256"
-blocked 'dev-publish：APK versionName 与发布版本不符 → 拒绝' 'versionName 是 0\.3\.0-dev\..*9，应为' dev_release --from "$B"
+blocked 'dev-publish：APK versionName 与发布版本不符 → 拒绝' 'versionName 是 0\.3\.0-dev\..*9，应为' dev_release --from "$B" --apps "$all_apps"
 ok '被拒的安卓发布没有改 android 指针（仍是 v9）' bash -c '
   [[ $(jq -r .payload "$1/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version) == "$2" ]]' _ "$VMROOT" "$v9"
 v11=0.3.0-dev.$today.11
 B=$T/no-pin; make_input "$B" "$v11" gatefail
-blocked 'dev-publish：APK 安全门失败 → 拒绝' '安卓 APK 安全门失败' dev_release --from "$B"
+blocked 'dev-publish：APK 安全门失败 → 拒绝' '安卓 APK 安全门失败' dev_release --from "$B" --apps "$all_apps"
 ok '被拒的 APK 不被存档（无 android.json）' test ! -e "$T/data/artifacts/android/$v11/android.json"
 B=$T/reuse-version; make_input "$B" "$v11" seed11
-ok '同一版本重建不报存档冲突并发布成功' dev_release --from "$B"
+ok '同一版本重建不报存档冲突并发布成功' dev_release --from "$B" --apps "$all_apps"
 ok '同版本重试后 android 指针为 v11' test "$(jq -r .payload "$VMROOT/dl/channels/dev/android/manifest.json" | base64 -d | jq -r .version)" = "$v11"
 
 v12=0.3.0-dev.$today.12
@@ -668,7 +669,7 @@ old_head=$(git -C "$TAG" rev-parse HEAD); printf 'second\n' > "$TAG/second.txt";
 blocked 'AIHub 发布：tag 已存在但指向别的提交 → 拒绝' '标签 .* 已存在并指向' dev_release_in "$TAG" --from "$T/in15"
 ok '被拒后 aihub 指针仍是 v14，tag v15 仍指向旧提交' bash -c '[[ $(jq -r .payload "$1/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$2" && $(git -C "$3" rev-parse "refs/tags/v$4^{commit}") == "$5" ]]' _ "$VMROOT" "$v14" "$TAG" "$v15" "$old_head"
 v16=0.3.0-dev.$today.16; make_input "$T/in16" "$v16" seed16
-ok '不含 AIHub 的 dev 发布（临时仓库）：不发 aihub，不打 tag' dev_release_in "$TAG" --from "$T/in16"
+ok '不含 AIHub 的 dev 发布（临时仓库）：不发 aihub，不打 tag' dev_release_in "$TAG" --from "$T/in16" --apps "$all_apps"
 R16=$(run_at 16)
 ok '无 AIHub 发布没有 tag v16，plan 不含 aihub 指针' bash -c '! git -C "$1" rev-parse -q --verify "refs/tags/v$3" > /dev/null && ! jq -e ".pointers | keys | any(startswith(\"dl/channels/dev/aihub/\"))" "$2/channel/plan.json" > /dev/null' _ "$TAG" "$R16" "$v16"
 v17=0.3.0-dev.$today.17; make_input "$T/in17" "$v17" seed16; make_aihub "$REPO" "$T/in17" "$v17" ai14
@@ -677,6 +678,44 @@ v18=0.3.0-dev.$today.18; make_input "$T/in18" "$v18" seed18; make_aihub "$REPO" 
 ok 'AIHub 存在但内容未变：只发有变化系列，跳过 aihub，不打 tag' dev_release_in "$TAG" --from "$T/in18"
 R18=$(run_at 18)
 ok 'AIHub 未变：plan 不含 aihub 指针，线上 aihub 留 v14，无 tag v18' bash -c '! git -C "$1" rev-parse -q --verify "refs/tags/v$4" > /dev/null && ! jq -e ".pointers | keys | any(startswith(\"dl/channels/dev/aihub/\"))" "$2/channel/plan.json" > /dev/null && [[ $(jq -r .payload "$3/dl/channels/dev/aihub/arm64/manifest.json" | base64 -d | jq -r .version) == "$5" ]]' _ "$TAG" "$R18" "$VMROOT" "$v18" "$v14"
+
+live_is() { local want=$1 s; shift; for s; do [[ $(jq -r .payload "$VMROOT/dl/channels/dev/$s/manifest.json" | base64 -d | jq -r .version) == "$want" ]] || return 1; done; }
+prints() {
+  local out=$1 ship=$2 held=$3; shift 3
+  dev_release "$@" > "$out" 2>&1 || { tail -n 12 "$out"; return 1; }
+  [[ $(grep '这次发：' "$out") == "这次发：$ship" && $(grep '有变化、这次不发：' "$out") == "有变化、这次不发：$held" ]]
+}
+v19=0.3.0-dev.$today.19; make_input "$T/in19" "$v19" seed19
+install_sha16=$(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1)
+all_held="mac linux-client android（要带上就加 --apps $all_apps）"
+host_only19() {
+  prints "$T/apps.out" native-host "$all_held" --from "$T/in19" --dry-run && prints "$T/apps.out" native-host "$all_held" --from "$T/in19" &&
+    live_is "$v19" bundle/linux-amd64 bundle/linux-arm64 bundle/darwin-arm64 && live_is "$v16" mac linux-client/linux-amd64 android &&
+    [[ $(sha256sum "$VMROOT/site/install-mac-dev.sh" | cut -d' ' -f1) == "$install_sha16" ]]
+}
+ok '不写 --apps：只发主机，列出攒着的三个应用' host_only19
+v20=0.3.0-dev.$today.20; make_input "$T/in20" "$v20" seed20
+mac20() {
+  prints "$T/apps.out" 'native-host mac' "linux-client android（要带上就加 --apps $all_apps）" --from "$T/in20" --apps mac &&
+    live_is "$v20" bundle/linux-amd64 mac && live_is "$v16" linux-client/linux-amd64 android && grep -q "$v20" "$VMROOT/site/install-mac-dev.sh"
+}
+ok '--apps mac：只多发 Mac' mac20
+v21=0.3.0-dev.$today.21; make_input "$T/in21" "$v21" seed21
+resume21() {
+  dev_release --from "$T/in21" --apps mac --until stage && live_is "$v20" mac && dev_release --resume stage > "$T/apps.out" 2>&1 || return 1
+  ! grep -q '这次发：\|这次不发：' "$T/apps.out" && live_is "$v21" bundle/linux-amd64 mac && live_is "$v16" linux-client/linux-amd64 android
+}
+ok '--apps mac 停在 stage，--resume stage 后发的还是 Mac' resume21
+v22=0.3.0-dev.$today.22; make_input "$T/in22" "$v22" seed21
+before=$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)
+held22='内容没有变化.*有变化、这次不发：linux-client android（要带上就加 --apps linux-client,android）'
+blocked '只有应用变了、没点名 → 拒绝并列出' "$held22" dev_release --from "$T/in22"
+blocked '只有应用变了、没点名：试发也拒绝并列出' "$held22" dev_release --from "$T/in22" --dry-run
+ok '只有应用变了、没点名：不建运行目录' test "$(find "$T/sessions" -mindepth 1 -maxdepth 1 | wc -l)" = "$before"
+blocked '--apps：不认识的名字 → 拒绝' '不认识的应用' dev_release --from "$T/in22" --apps mac,ios
+blocked '--apps：用空格隔开 → 拒绝' '不认识的应用' dev_release --from "$T/in22" --apps 'mac linux-client'
+blocked '--apps：续跑时再写 → 拒绝' '续跑沿用该运行的 --apps' dev_release --resume stage --apps mac
+blocked '--apps：别的模式 → 拒绝' '--apps 只用于 dev-publish' bash "$KITDIR/dev-release.sh" client --apps mac
 
 openssl genpkey -algorithm ed25519 -out "$T/test-key.pem" 2> /dev/null
 openssl pkey -in "$T/test-key.pem" -pubout -out "$T/test-pub.pem" 2> /dev/null

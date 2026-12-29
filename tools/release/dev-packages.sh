@@ -43,9 +43,9 @@ mkdir -p apps/android/build || exit 1
 # Without the Android tools: their Go is another one than the publish recomputes the AIHub's digest with.
 together aihub tools/dev-build.sh aihub --version "$version"
 for arch in amd64 arm64; do
-  together "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$version"
+  together "host-linux-$arch" android_env tools/dev-build.sh host --os linux --arch "$arch" --version "$version" --min-client "$LINE"
 done
-together host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$version" \
+together host-darwin-arm64 android_env tools/dev-build.sh host --os darwin --arch arm64 --version "$version" --min-client "$LINE" \
   --runtime-tarball "$ARTIFACTS/node/$node/node-v$node-darwin-arm64.tar.gz" --pf-pty "$run/pf-pty"
 together client-linux android_env tools/dev-build.sh client --os linux --app-release "$version"
 together client-darwin android_env tools/dev-build.sh client --os darwin --app-release "$version" --rcodesign "$RCODESIGN" --dmg-tools "$DMG_TOOLS"

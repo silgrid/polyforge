@@ -105,9 +105,9 @@ if [[ ${MODE:-} == dev-publish ]]; then
   apk=$FROM/$(dev_android_apk "$VERSION")
   say 'android：dev-publish 固定不跑 Redroid 冒烟（本机无 binder/KVM），只做同源重建比对与 APK 安全门'
   if dry; then
-    selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-    [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
-    note "dev-publish：内容有变化的系列 $selected；输入 $FROM 的 6 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
+    selected=$(dev_ship_series "$FROM" "$VERSION" "$MIRROR_ROOT" "$DEV_APPS") || exit 1
+    selected=${selected%%$'\n'*}
+    note "dev-publish：输入 $FROM 的 6 件（各带 .sha256 与 .content-digest）和 Android 源码快照"
     if [[ " $selected " == *" native-host "* ]]; then
       note "签 3 个 native-host 信封（channel dev，minClient 取自 tar 的 .release.json，content-digest 取自侧车）"
       for platform in "${PLATFORMS[@]}"; do
@@ -146,9 +146,8 @@ if [[ ${MODE:-} == dev-publish ]]; then
   fi
   check "签名器 $ENVELOPE_MJS 存在" test -f "$ENVELOPE_MJS"
   dev_input_check "$FROM" "$VERSION" || die "dev-publish 输入不符合要求（$FROM）"
-  selected=$(dev_selected_series "$FROM" "$VERSION" "$MIRROR_ROOT") || die "dev-publish：读不了输入侧车或线上摘要（$FROM）"
-  [[ -n $selected ]] || die 'dev-publish：内容没有变化（native-host/mac-app/linux-client/android/aihub 均与线上一致），拒绝发布'
-  say "内容有变化的系列：$selected"
+  selected=$(dev_ship_series "$FROM" "$VERSION" "$MIRROR_ROOT" "$DEV_APPS") || exit 1
+  selected=${selected%%$'\n'*}
   mac=$FROM/Polyforge-$VERSION-arm64.dmg
   linux_client=$FROM/Polyforge-$VERSION-linux-amd64.tar.gz
   check_files=()
