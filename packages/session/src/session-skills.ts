@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isWithin } from './pi-extensions/common.ts';
 
-const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk', 'skills/polyforge-feedback', 'skills/project-onboarding'];
+const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/lane-authoring', 'skills/ticket-talk', 'skills/polyforge-feedback', 'skills/project-onboarding', 'skills/agent-authoring'];
 
 export type SkillLink = {
   target: string;

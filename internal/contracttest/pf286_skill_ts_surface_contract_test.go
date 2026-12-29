@@ -1,4 +1,4 @@
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md, skills/agent-authoring/SKILL.md
 
 package test
 
@@ -28,6 +28,7 @@ var pf286TSActions = map[string]map[string]bool{
 	},
 	"fleet":    {"live": true},
 	"feedback": {"preview": true, "issue": true},
+	"agent":    {"start": true, "self": true, "list": true, "show": true, "draft": true},
 }
 
 func pf286SkillFiles(t *testing.T) []string {
