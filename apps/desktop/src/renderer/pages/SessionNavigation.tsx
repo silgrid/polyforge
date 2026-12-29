@@ -1,11 +1,11 @@
-import { useContext } from 'react';
+import { Fragment, useContext } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { useRefreshAsk } from '../refresh-ask.tsx';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
-import { deletedKey, directoryKey, directoryLabel, groupKey, workspaceKey } from '@polyforge/ui/session/model';
+import { deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
 import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -25,17 +25,20 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    askArchive, archiveSession, publishSession, reload, pulledRefresh, listPull, newSession } = state;
+    askArchive, archiveSession, publishSession, pinSession, reload, pulledRefresh, listPull, newSession } = state;
   const feedback = useContext(FeedbackContext);
   const { askRefresh, refreshDialog } = useRefreshAsk();
   const foldLabel = railFolded ? `展开侧栏${updateMark ? `，${updateMark}` : ''}` : '收起侧栏';
   function renderSessionRows(rows: Session[], readOnly = false) {
-    return rows.map(row => <SessionRow key={row.id} row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
-      onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
-        ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
-        : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
-          onPublish: shared => void publishSession(row, shared),
-          onDelete: () => erasure.ask(row) }} />);
+    return rows.map((row, at) => <Fragment key={row.id}>
+      {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
+      <SessionRow row={row} icon={Icon} current={onConversationPage && row.id === session?.id} activity={activity(row.id)}
+        onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
+          ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
+          : { kind: 'listed', onRename: name => renameSession(row, name), onReload: () => reload(row), onArchive: () => askArchive(row),
+            onPublish: shared => void publishSession(row, shared), onPin: pinned => void pinSession(row, pinned),
+            onDelete: () => erasure.ask(row) }} />
+    </Fragment>);
   }
 
   const pageLinks = <>

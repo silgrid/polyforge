@@ -1228,8 +1228,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived }) => ({ id, cwd, harness,
-                name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt }) => ({ id, cwd, harness,
+                name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
@@ -1393,7 +1393,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             return json(response, { ok: true, sessionId: id });
           }
           const keys = Object.keys(input ?? {});
-          if (keys.length !== 1) return refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
+          if (keys.length !== 1) return refuse(400, '请只修改会话名称、归档状态、是否公开、是否固定或已读位置中的一项。');
           if (keys[0] === 'name') {
             const name = String(input.name).trim();
             if (name.length > 200) return refuse(400, '会话名称须为一行文字，最多 200 个字符。');
@@ -1402,8 +1402,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
           } else if (keys[0] === 'public') row.public = input.public === true;
+          else if (keys[0] === 'pinned') row.pinnedAt = input.pinned ? row.pinnedAt ?? Date.now() : undefined;
           else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
-          else return refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
+          else return refuse(400, '请只修改会话名称、归档状态、是否公开、是否固定或已读位置中的一项。');
           return json(response, { ok: true, sessionId: id, name: row.name ?? row.context[0]?.content[0].text ?? '新会话', archived: row.archived,
             seenAt: row.seenAt });
         }

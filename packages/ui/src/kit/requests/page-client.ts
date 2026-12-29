@@ -134,16 +134,16 @@ export class PageClient {
   async list(): Promise<SessionList> {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
-        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; blank?: boolean }[];
+        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, messageCount, seenAt, blank }): Session => ({ id, title: name || '未命名会话', cwd,
+      lastMessageAt, messageCount, seenAt, pinnedAt, blank }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
-      ...(seenAt !== undefined && { seenAt }), ...(blank && { blank }) }));
+      ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
       background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }
@@ -336,7 +336,7 @@ export class PageClient {
     }
   }
 
-  async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
+  async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { pinned: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
       response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 'archived' in change ? 30_000 : 15_000 });

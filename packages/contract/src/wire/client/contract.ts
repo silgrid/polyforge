@@ -39,6 +39,7 @@ export type Session = {
   lastMessageAt?: number;
   messageCount?: number;
   seenAt?: number;
+  pinnedAt?: number;
   kind?: 'workflow';
   blank?: boolean;
 };
@@ -199,6 +200,7 @@ type Operations = {
   renameSession: [{ key: string; id: string; name: string }, string];
   archiveSession: [{ key: string; id: string; archived: boolean }, void];
   publishSession: [{ key: string; id: string; public: boolean }, void];
+  pinSession: [{ key: string; id: string; pinned: boolean }, void];
   markSessionSeen: [{ key: string; id: string; at: number }, void];
   deleteSessionWithHistory: [{ key: string; id: string; removeWorktrees?: boolean }, void];
   sessionWorktrees: [{ key: string; id: string }, SubagentWorktreeState[]];

@@ -212,7 +212,7 @@ export class Workstation {
     if (!session) throw new Error('会话不在当前主机的列表中。');
     if (action === 'sessionWorktrees') return session.harness === 'pi' ? state.api.sessionWorktrees(session.id) : [];
     if (!listed && (action === 'deleteSession' || action === 'deleteSessionWithHistory' || action === 'renameSession' ||
-        action === 'archiveSession' || action === 'publishSession' || action === 'markSessionSeen')) {
+        action === 'archiveSession' || action === 'publishSession' || action === 'pinSession' || action === 'markSessionSeen')) {
       throw new Error('工作流会话不在会话列表中。');
     }
     if (workflow && action === 'fork') throw new Error('工作流会话不能分叉。');
@@ -235,6 +235,10 @@ export class Workstation {
     }
     if (action === 'publishSession') {
       await state.api.updateSession(session.id, { public: input.public as boolean });
+      return;
+    }
+    if (action === 'pinSession') {
+      await state.api.updateSession(session.id, { pinned: input.pinned as boolean });
       return;
     }
     if (action === 'markSessionSeen') {

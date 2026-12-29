@@ -37,6 +37,7 @@ export type Session = {
   archived?: boolean;
   public?: boolean | 'host';
   seenAt?: number;
+  pinnedAt?: number;
   kind?: 'butler' | 'workflow';
   butler?: ButlerSessionKey;
   workflow?: WorkflowSessionKey;
@@ -238,6 +239,7 @@ export class SessionStore {
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
       if (value.public !== undefined && value.public !== 'host' && typeof value.public !== 'boolean') delete value.public;
       if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
+      if (value.pinnedAt !== undefined && !(Number.isSafeInteger(value.pinnedAt) && (value.pinnedAt as number) > 0)) delete value.pinnedAt;
       this.sessions.set(entry.name, value as Session);
     }
     for (const [kind, { found, failed }] of leftovers) {
@@ -296,7 +298,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'butler'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
