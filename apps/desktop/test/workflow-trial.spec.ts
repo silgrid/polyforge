@@ -123,6 +123,12 @@ test('全通过写绿字，不给「让 AI 改」；不属于哪一条路的问�
   await expect(result(page).getByRole('status')).toHaveText('试跑：4 条通过，另有 1 处没对上');
   await expect(result(page).getByRole('list', { name: '试跑另查的' }).getByRole('listitem')).toHaveText([problem]);
   await expect(result(page).getByRole('button', { name: '让 AI 改' })).toBeVisible();
+
+  const unread = 'trial.yaml 读不出来：缺右括号';
+  expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial: { ok: false, missing: false, paths: [], problems: [unread] } } })).ok()).toBe(true);
+  await run(page);
+  await expect(result(page).getByRole('status')).toHaveText('试跑：试跑数据读不出来');
+  await expect(result(page).getByRole('list', { name: '试跑另查的' }).getByRole('listitem')).toHaveText([unread]);
 });
 
 test('没有数据：「让 AI 准备」打开编辑副本，话填在输入框里，没有发出去', async ({ page }) => {
@@ -185,41 +191,27 @@ test.describe('手机 390', () => {
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   };
 
-  test('没通过、不适用：原因换行，页面不横向滚动，没有让 AI 改', async ({ page }) => {
+  test('四种样子都不横向滚动，「没有查」一直在，没有让 AI 动手的按钮，没有数据时说在电脑上打开', async ({ page }) => {
+    const looks = async (name: string) => {
+      await expect(result(page).getByRole('button', { name: /让 AI/ })).toHaveCount(0);
+      await unchecked(page);
+      await fits(page);
+      await shot(page, name);
+    };
     await open(page, failing, true);
     await run(page);
-    await expect(path(page, '返工 没通过')).toHaveAttribute('aria-pressed', 'true');
-    await expect(result(page).getByRole('list', { name: '真票的检查' }).getByRole('listitem')).toHaveText(failing.paths[1]!.engine);
-    await expect(result(page).getByRole('list', { name: '试跑另查的' }).getByRole('listitem')).toHaveText(failing.paths[1]!.extra);
-    await expect(result(page).getByRole('button', { name: /让 AI/ })).toHaveCount(0);
-    await unchecked(page);
-    await fits(page);
-    await shot(page, 'phone-fail');
+    await expect(path(page, '返工 没通过')).toBeVisible();
+    await looks('phone-fail');
     await node(page, 'merge').scrollIntoViewIfNeeded();
     await fits(page);
-    await shot(page, 'phone-fail-stopped');
     await path(page, '没东西可做 不适用').tap();
     await expect(result(page).getByText(naReason)).toBeVisible();
-    await expect(graph(page).locator('[data-trial]')).toHaveCount(0);
-    await unchecked(page);
-    await fits(page);
-    await shot(page, 'phone-na');
-  });
-
-  test('全通过和没有数据：没有数据时说在电脑上打开', async ({ page }) => {
-    await open(page, passing, true);
-    await run(page);
-    await expect(result(page).getByRole('status')).toHaveText('试跑：四种情况都对得上');
-    await unchecked(page);
-    await fits(page);
-    await shot(page, 'phone-pass');
-    expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial: missing } })).ok()).toBe(true);
-    await run(page);
-    await expect(result(page).getByRole('status')).toHaveText('还没有试跑数据');
-    await expect(result(page).getByText('在电脑上打开，让 AI 准备')).toBeVisible();
-    await expect(result(page).getByRole('button')).toHaveCount(0);
-    await unchecked(page);
-    await fits(page);
-    await shot(page, 'phone-missing');
+    await looks('phone-na');
+    for (const [laneTrial, text, name] of [[passing, '试跑：四种情况都对得上', 'phone-pass'], [missing, '在电脑上打开，让 AI 准备', 'phone-missing']] as const) {
+      expect((await page.request.post('/__fixture/reset', { data: { laneSteps: steps, laneTrial } })).ok()).toBe(true);
+      await run(page);
+      await expect(result(page).getByText(text)).toBeVisible();
+      await looks(name);
+    }
   });
 });

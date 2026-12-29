@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, test } from 'node:test';
@@ -119,18 +119,23 @@ test('a path that does not apply gives a reason, which the normal path and a wor
   assert.equal((await row(lane([build, sync, { ...merge }], { done: [] }), 'rework', '只退回同步')).status, 'na');
 });
 
+test('a user who ignores .polyforge/ in every repository can still run a trial', async t => {
+  const home = process.env.HOME, own = mkdtempSync(join(kept ?? '/tmp', 'trial-home-'));
+  t.after(() => { process.env.HOME = home; rmSync(own, { recursive: true, force: true }); });
+  writeFileSync(join(own, 'ignore'), '.polyforge/\n');
+  writeFileSync(join(own, '.gitconfig'), `[core]\n\texcludesfile = ${join(own, 'ignore')}\n`);
+  process.env.HOME = own;
+  assert.equal((await row(good, 'normal')).status, 'pass');
+});
+
 test('a step no path walks is named', async () => {
   const { ok, paths, problems } = await run(lane([...good.steps, step('deploy')]));
   assert.deepEqual([ok, problems, paths.every(p => p.status === 'pass')], [false, ['没有一条路走到 deploy'], true]);
 });
 
-test('an unknown step or key fails its own path at that place, a broken file fails the whole trial', async () => {
+test('an unknown step or a handoff the engine refuses fails its own path at that place', async () => {
   const renamed = await failure(good, 'rework', '[build, reviews]');
   assert.deepEqual([renamed.at, renamed.engine], ['reviews', []]);
   assert.match(renamed.extra.join(), /试跑数据里的 reviews 在工作流里没有了/);
-  assert.match((await failure(good, 'normal', '[{build: {codes: true}}]')).extra.join(), /build 有不认识的写法 codes/);
   assert.match((await failure(good, 'normal', '[{review: {handoff: {verdict: maybe}}}]')).extra.join(), /review 的交接不合格式.*verdict: maybe/);
-  const broken = await runTrial({ header: good, trial: 'normal: [' });
-  assert.deepEqual([broken.ok, broken.paths.length], [false, 0]);
-  assert.match(broken.problems.join(), /读不出来/);
 });

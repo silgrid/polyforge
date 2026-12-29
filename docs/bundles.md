@@ -119,10 +119,10 @@ choose a next step without guessing?
 
 A trial run walks the lane on paper in a few seconds: no session, no model,
 no real repository or ticket. It uses the merge, completion and rework checks
-a real ticket meets, so it finds what a format check cannot: a file no step
-delivers, or a verification that ran before the last sync. Press **试跑** on
-the Workflows page or run `pf workflows trial`; the page draws each path on the
-flow chart and says where it stopped and why.
+a real ticket meets, so it finds what a format check cannot: a file one of the
+paths never delivers, or a verification that ran before the last sync. Press
+**试跑** on the Workflows page or run `pf workflows trial`; the page draws each
+path on the flow chart and says where it stopped and why.
 
 It reads `trial.yaml` beside `LANE.md`. The agent that writes the lane writes
 this file too, so you do not have to. When a lane has none, the page offers

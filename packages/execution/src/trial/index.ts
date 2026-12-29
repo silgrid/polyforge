@@ -39,7 +39,7 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
 
   async function commit(path: string, text: string) {
     put(code, path, text);
-    await git(code, 'add', '.');
+    await git(code, 'add', '-f', '.');
     await git(code, ...identity, 'commit', '-qm', 'trial');
     versions.push((await git(code, 'rev-parse', 'HEAD')).trim());
   }
