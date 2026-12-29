@@ -90,7 +90,7 @@ export class SessionHost {
   private catalogRead?: KeptRead<Catalog>;
   private commandRead?: KeptRead<SessionCommand[]>;
   private forkLock?: { changed: boolean };
-  private closed = false;
+  closed = false;
   private stopped = false;
   private exiting = false;
   private readonly listeners = new Set<Listener>();

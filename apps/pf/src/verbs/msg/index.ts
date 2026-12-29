@@ -2,7 +2,7 @@ import { decode, api, marshal } from '@polyforge/contract/host';
 import { parseSendTarget } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
-import { dispatchTool } from '../run/index.ts';
+import { dispatchTool, textOf } from '../run/index.ts';
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow, sendRoute } from '@polyforge/messaging';
@@ -303,8 +303,24 @@ type DirectoryRow = { address: string; role: string; member?: string; title?: st
 type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & { workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string };
 type Listing = { agents: ListedRow[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
+async function startAgent(cli: CliContext, args: readonly string[]): Promise<void> {
+  const f = subFlags(cli, 'agent start');
+  const agent = f.string('agent', '', 'the agent, by name or id');
+  const text = f.string('text', '', 'the task, or @file');
+  const harness = f.string('harness', '', "instead of the agent's own; with no --agent: an ordinary session");
+  const model = f.string('model', '', "instead of the agent's own");
+  const effort = f.string('effort', '', "instead of the agent's own");
+  if (parseCommandArgs(f, args).length) throw new Error('agent start: no positional arguments');
+  const chosen = Object.entries({ agent, harness, model, effort }).filter(([, flag]) => flag.value !== '').map(([key, flag]) => [key, flag.value]);
+  const raw = await (await localClient(cli))(socket.agentOpen, { body: { ...Object.fromEntries(chosen), text: textOf(text.value) } });
+  finishRead(cli, raw, JSON.parse, (r: { address: string; name?: string; harness: string }) =>
+    cli.stdout.write(`started ${r.name ?? '普通会话'} (${r.harness}) ${r.address}\n` +
+      `它做完会自己来信，叫醒这个会话：不用等，也不用查。追问：pf msg send --to ${r.address} --text "…"\n`));
+}
+
 const agentVerb: Verb = {
-  usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
+  usage: 'pf agent start (--agent <name> [--harness H] | --harness H) --text <task|@file> [--model M] [--effort E]\n' +
+    '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent self\n' +
     '       pf agent list [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
@@ -319,7 +335,8 @@ const agentVerb: Verb = {
           cli.stdout.write(`${agentVerb.usage}\n`);
           return;
         }
-        return dispatchTool(cli, ['agent', 'start', ...rest]);
+        if (rest.some(arg => arg === '--role' || arg.startsWith('--role='))) return dispatchTool(cli, ['agent', 'start', ...rest]);
+        return startAgent(cli, rest);
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);

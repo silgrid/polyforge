@@ -63,6 +63,13 @@ fails the pending mail of that ticket's fixed members, of its butler's session a
 the logical butler box where the letter names the ticket, and marks its unanswered
 owner questions read. Other tickets stay untouched.
 
+A letter to a session its writer started (`agent().startedBy`) is a task: it is stored with
+`task`, `own` or, when the writer is public to teammates at that moment, `shared`. An
+`own` task opens with the owner's authorization (`taskWords`), a `shared` one as any letter
+of the owner's sessions does; both end by saying that the host takes the last answer back.
+`src/hand-back.ts` does that: it replies to the last task delivered, under the fixed id
+`result:<task id>`, unless the session answered that letter itself.
+
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete

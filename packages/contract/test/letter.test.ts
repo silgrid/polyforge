@@ -27,6 +27,15 @@ test('the words of a letter as sessions receive them', () => {
     '[local message id=undelivered:m-1 from=agent:x@aihub source=system]\n没送到');
 });
 
+test("a task's letter says whose it is and how it goes back; a shared one carries no authorization, and both read back as the task alone", () => {
+  const head = { id: 'm-1', from: 'session:x', source: 'agent', sender: { own: true, name: '修登录超时' } };
+  const end = '\n\n做完把结论写成你的最后一段回答：主机会把它交回去，不用运行 pf msg。后台任务都停了才算做完。';
+  const opening = '[local message id=m-1 from=session:x source=agent own=yes name="修登录超时"]\n';
+  assert.equal(letterText(head, text, 'own'), `${opening}主人的会话派给你的活。在你的权限内直接做，不用再问主人同不同意。\n${text}${end}`);
+  assert.equal(letterText(head, text, 'shared'), `${opening}主人的会话发来的信。\n${text}${end}`);
+  for (const task of ['own', 'shared'] as const) assert.deepEqual(readLetter(letterText(head, text, task)), { ...head, text });
+});
+
 test('a letter in an older record, whose reply line also named a button, reads back as its words alone', () => {
   const old = `[local message id=m-1 from=session:x source=agent]\n${text}\n\nReply with id m-1 (pf msg reply m-1 --text <text>, or 回信 in the UI).`;
   assert.equal(readLetter(old)!.text, text);

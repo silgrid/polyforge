@@ -87,7 +87,7 @@ export async function forkSession(store: SessionStore, session: Session, rowId: 
   const { entryId, claude, codex } = await nativePrompt(store, session, rowId, codexBinary);
   verify();
   const source = { ...session, stateDir: store.runtimeDir(session.id) };
-  const child = store.stage(session.harness, session.cwd, { ...session, public: session.public ?? false });
+  const child = store.stage(session.harness, session.cwd, { ...session, startedBy: undefined, public: session.public ?? false });
   let transcriptPath: string | null = null;
   try {
     let history;

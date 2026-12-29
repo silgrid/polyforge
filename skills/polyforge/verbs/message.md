@@ -20,15 +20,20 @@ verb does it.
   inbox / any messages for me / read that message / who can I message / list my contacts /
   this matter is done /
   start a group with X and Y / add Z to the group / leave the group /
-  delete the group / post to the group / who is in this conversation
+  delete the group / post to the group / who is in this conversation /
+  have Pi review this / get the review agent to look at it / let Codex run the tests /
+  hand this to another agent / ask that reviewer again
 - 中文: 给 X 发消息 / 发私信 / 联系某人 / 收信 / 看看有没有消息 / 有哪些消息 /
   看那条消息 / 我能联系谁 / 联系人列表 /
   问问 X 的 AI / 这件事办完了 /
-  建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁
+  建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁 /
+  让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查
 
 ## Command
 
 ```
+pf agent start --agent <name> --text <task|@file> [--harness H] [--model M] [--effort E]
+pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self
 pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
@@ -141,7 +146,37 @@ acknowledges only its own ticket's mail.
 **Questions.** `--title` with repeated `--option` asks; keep the message ID for the owner's
 decision. A question alone does not park a run. Never invent an answer.
 
-## Starting a step (`pf agent start`)
+## Having another agent do it (`pf agent start --agent`)
+
+Opens a real session on this host, in this session's directory, and sends it the task. Use it
+when the user names a harness or an agent (智能体, the 「智能体」 page), or an instruction of yours
+does. Not for code meant to be merged (file a ticket), not for a small errand nobody was named
+for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
+
+- `--agent` is the exact name, or the id (built in: `review`, `debug`, `docs`). A name that was
+  changed is refused with the names there are now: pick the one meant, or ask the user.
+- With `--harness` the agent runs on that one, without its own model and effort. Alone,
+  `--harness` opens an ordinary session. `pi`, `claude` and `codex` work, Antigravity does not.
+- Write the task so that it stands alone: what to look at, what to answer. The other session
+  sees the files, not this conversation. How the answer comes back is added by the host.
+- Then go on. **Do not wait or poll**: its last answer comes back as a letter and wakes this
+  session, also when it failed or was stopped. Ask further with the `pf msg send` line the
+  command printed; that answer comes back the same way.
+- It may do no more than this session may, and it cannot start others. When it needs the
+  user's confirmation the user sees it in the list and answers there.
+- From a session that is public to teammates the task is an ordinary letter: the other one asks
+  the user before it changes anything.
+
+| Refusal | What to do |
+|---|---|
+| 「只有会话里能派智能体。」 | A terminal cannot start one: run it in a session. |
+| 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Take a name from the list. |
+| 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
+| 「你是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
+| 「派出去的会话现在支持 Pi、Claude Code 和 Codex，不支持 Antigravity。」 | Use one of the three. |
+| 「会话开了，任务没送进去：…」 | The session is there: send the task again with `pf msg send`. |
+
+## Starting a step (`pf agent start --role step`)
 
 A ticket butler starts by itself with its run and may only start steps of its own ticket; a
 step cannot call this.
