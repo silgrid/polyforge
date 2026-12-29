@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useState } from 'react';
 import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
-import { useBackLayer } from '@polyforge/ui/kit/browser';
+import { useNarrow } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, ListSearch, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { agentKinds } from '../AgentMenu.tsx';
@@ -9,13 +9,6 @@ import type { AgentsClient, AgentsIcon } from '../agents.ts';
 import { keepPromptDraft } from '../drafts.ts';
 import { AgentDetail, agentLimits, promptProblem } from './AgentDetail.tsx';
 import './agents-page.css';
-
-const oneColumn = '(max-width: 900px)';
-const watchWidth = (change: () => void) => {
-  const media = matchMedia(oneColumn);
-  media.addEventListener('change', change);
-  return () => media.removeEventListener('change', change);
-};
 
 export function AgentsPage({ client, icon: Icon, onStart, ...detail }: {
   client: AgentsClient;
@@ -27,14 +20,13 @@ export function AgentsPage({ client, icon: Icon, onStart, ...detail }: {
   onStart: (agent: string, cwd?: string) => void;
 }) {
   const { agents, error, change, reload } = useAgents(client);
-  const narrow = useSyncExternalStore(watchWidth, () => matchMedia(oneColumn).matches);
+  const narrow = useNarrow();
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const deleting = useConfirmAction<Agent>();
   const agent = agents.find(row => row.id === selected) ?? (narrow ? undefined : agents[0]);
   const back = () => setSelected(undefined);
-  useBackLayer('panel-level', narrow && Boolean(agent), back);
   const words = query.trim().toLowerCase();
   const kinds = agentKinds(agents.filter(({ name, note }) => `${name}\n${note}`.toLowerCase().includes(words)));
 

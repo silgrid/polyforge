@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneRead } from '@polyforge/contract';
-import { connectionLost, failedText, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
+import { connectionLost, failedText, useNarrow, usePhone, useReadAgain } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, ListSearch, useScope, type ScopeActions, type ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { isBuiltin, pendingSave } from '../index.ts';
 import { improvementPrompt, trialPrompt } from './lane-analysis-client.ts';
@@ -12,18 +12,6 @@ import './workflow-view.css';
 const searchIcon = <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3"
   strokeLinecap="round"><path d="M11 11l3 3M12 7.4a4.6 4.6 0 1 1-9.2 0 4.6 4.6 0 0 1 9.2 0Z" /></svg>;
 const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '克隆' };
-
-function useNarrow(limit = 900) {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(`(max-width:${limit}px)`).matches);
-  useEffect(() => {
-    const media = window.matchMedia(`(max-width:${limit}px)`);
-    const update = () => setNarrow(media.matches);
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, [limit]);
-  return narrow;
-}
 
 type EntryDialog = { kind: 'new' | 'clone'; source?: string; name: string; summary: string; error?: string; busy?: boolean };
 type Discard = { copy: LaneCopySummary; busy?: boolean; error?: string; conflict?: boolean };

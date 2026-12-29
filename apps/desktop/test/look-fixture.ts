@@ -79,7 +79,7 @@ async function openRail(page: Page) {
   await page.getByRole('button', { name: /^会话导航/ }).click();
 }
 
-export async function openPage(page: Page, name: '工单入口' | '记忆' | '工作流' | 'AIHub') {
+export async function openPage(page: Page, name: '工单入口' | '记忆' | '工作流' | '智能体' | 'AIHub') {
   await openRail(page);
   await page.locator('#session-navigation').getByRole('button', { name, exact: true }).click();
 }
