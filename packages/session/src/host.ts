@@ -1131,9 +1131,10 @@ export class SessionHost {
   }
 
   private endBackground(): void {
-    for (const task of this.background.values()) this.publishBackground({ ...task, status: 'stopped' });
+    const ended = this.backgroundTasks();
     this.background.clear();
     this.agentCalls.clear();
+    for (const task of ended) this.publishBackground({ ...task, status: 'stopped' });
   }
 
   async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {

@@ -587,9 +587,9 @@ before acknowledging the source.
    is paused, or during a host operation, first stores one system letter for
    each session it cuts short: one that was answering or had background work,
    unless it waited for the user, was stopped by the user, is a step, or is the
-   butler of a running ticket. The next start delivers it like any pending
-   letter, and the session goes on. A crash or a restart without a pause stores
-   none. When a butler's turn ends with the
+   butler of a running ticket. The next start delivers it before the
+   other letters that wait for that session, which goes on. A crash or a
+   restart without a pause stores none. When a butler's turn ends with the
    ticket still waiting on it and nothing under way, the minute check wakes it
    once with `run.stuck`; without progress after that it parks the ticket with
    one question to the owner. Queued hub writes retry on

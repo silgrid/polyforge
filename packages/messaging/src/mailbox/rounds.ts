@@ -1,5 +1,5 @@
 import { OwnerLocalAddress } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
+import { clip, PfError } from '@polyforge/kernel';
 import { formalOwner, type LocalAddress, type LocalRound, type Message, type MessageState, type RoundParty, type RoundState } from './model.ts';
 
 const titleChars = 80;
@@ -76,8 +76,7 @@ export function localRounds(ports: RoundPorts) {
       : (reader.address === OwnerLocalAddress || reader.gone) && !taken ? 'pending'
       : arrived === 'failed' ? 'undelivered'
       : last.start ? 'waiting' : 'answered';
-    const line = opening.text.trim().split('\n', 1)[0]!, chars = Array.from(line);
-    return { id: opening.id, title: chars.length > titleChars ? `${chars.slice(0, titleChars).join('')}…` : line,
+    return { id: opening.id, title: clip(opening.text.trim().split('\n', 1)[0]!, titleChars),
       from: sides.from!, to: sides.to!, state, at: opening.at, lastId: last.message.id, lastAt: last.message.at,
       writer: last.start ? 'from' : 'to' };
   }

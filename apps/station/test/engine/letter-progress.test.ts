@@ -76,6 +76,44 @@ test('a turn the harness opens itself still counts', { timeout }, async t => {
   assert.deepEqual([progress.state, progress.said, progress.tools], ['working', '后台的测试过了。', 1]);
 });
 
+test('what is said after the user put a word in stays here', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关'), letter = await w.write(a, b, '一'), session = w.latest(b);
+  session.background('running');
+  session.say('在看。');
+  await w.services.sessions.deliver(owner, { id: b, text: '顺便说下我的工资', mode: 'steer' });
+  session.raw({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: '顺便说下我的工资' }] } });
+  session.say('你的工资是三万。');
+  w.runs(session, 'c1');
+  const { state, said, tools } = (await w.standing(a, letter)).progress;
+  assert.deepEqual([state, said, tools], ['working', '在看。', 1]);
+  session.settle();
+  session.background('completed');
+  session.turn();
+  session.say('工资单也发你了。');
+  assert.equal((await w.standing(a, letter)).progress.said, '在看。');
+  session.settle();
+  await w.eventually(() => assert.equal(w.notices(a).length, 1));
+  assert.match(w.notices(a)[0]!, /它最后说：「在看。」/);
+});
+
+test('work that ran before the letter came is not told as its own', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关');
+  await w.services.sessions.deliver(owner, { id: b, text: '后台跑我的私事' });
+  await w.eventually(() => assert.equal(w.latest(b).prompts.length, 1));
+  const session = w.latest(b);
+  session.background('running');
+  session.settle();
+  const letter = await w.write(a, b, '一');
+  session.say('看过了。');
+  session.raw({ type: 'background_task', taskId: 'b2', kind: 'bash', status: 'running', label: 'npm test' });
+  session.settle();
+  session.background('completed');
+  session.turn();
+  session.say('你的私事：余额 3 元。');
+  assert.equal((await w.standing(a, letter)).answer, 'stopped');
+  assert.match(w.notices(a)[0]!, /它转去做别的事了，没有写回信。\n它最后说：「看过了。」/);
+});
+
 test('a background command counts as one that runs', { timeout }, async t => {
   const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关'), letter = await w.write(a, b, '一'), session = w.latest(b);
   const startedAt = Date.now() - 6 * 60_000;

@@ -386,12 +386,14 @@ test('a task finished after a planned update is not called cut off when another 
   await delay(100);
   services.leaveGoOn();
   await restart({ stop: true });
-  for (const [letter, text] of [[/再看文档/, '文档没问题。'], [/主机刚重启过/, '改动也看完了，没有问题。']] as const) {
+  for (const [letter, text] of [[/主机刚重启过/, '改动也看完了，没有问题。'], [/再看文档/, '文档没问题。']] as const) {
     await eventually(() => assert.match(latest(id).prompts.at(-1)!, letter));
     latest(id).say(text);
     latest(id).settle();
+    await eventually(() => assert.equal(results(parent).at(-1), text));
+    latest(parent).settle();
   }
-  await eventually(() => assert.deepEqual(results(parent), ['看到一半。\n\n文档没问题。\n\n改动也看完了，没有问题。']));
+  assert.equal(results(parent).length, 2);
 });
 
 test('an archived session gets no result, and once it is back the next start brings the answer', { timeout: 30_000 }, async t => {

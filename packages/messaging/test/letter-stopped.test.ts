@@ -17,7 +17,7 @@ const [A, B] = ['1faf1898-ea66-41bb-8a09-6fa48381bdee', '2faf1898-ea66-41bb-8a09
 function host(t: TestContext, own: string, isPublic: boolean) {
   const state = mkdtempSync(join(tmpdir(), 'letter-stopped-')), got: Message[] = [], said: { opener: string; text: string }[] = [];
   t.after(() => rmSync(state, { recursive: true, force: true }));
-  const now: SessionNow = { running: false, awaiting: false, background: false, away: false, closed: false, gone: false, stopped: false, answers: () => said };
+  const now: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => said };
   const session = (id: string) => id === own ? now : undefined, box = `session:${own}` as LocalAddress;
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => undefined,
     agent: id => id === own ? { name: id.slice(0, 1) } : undefined,
@@ -40,7 +40,7 @@ function host(t: TestContext, own: string, isPublic: boolean) {
   const actor = { kind: 'agent', address: box } as const;
   return { mailbox, office, progress, got, actor,
     say(text: string) { said.push({ opener: now.opener!, text }); row({ type: 'message_end', message: { role: 'assistant' } }); },
-    async settle(background = false) { Object.assign(now, { running: false, background }); row({ type: 'agent_settled' }); await mailbox.flush(box); },
+    async settle(background: string[] = []) { Object.assign(now, { running: false, background }); row({ type: 'agent_settled' }); await mailbox.flush(box); },
     rounds: () => createAgentIndex({ mailbox, office, progress, drafts: { list: () => [], messages: () => undefined }, session: () => ({}), ticket: () => undefined })
       .list({ pending: 9, away: 9, local: 9, done: 9 }, true),
     status: (id: string) => localStatus({ mailbox, office, progress, directory: undefined! }, localSessionContext(own), id) };
@@ -164,14 +164,61 @@ test('a real answer still arrives', async t => {
   assert.deepEqual((await one.rounds()).groups.away!.rows.map(row => row.state), ['answered']);
 });
 
-test('the next letter of one writer takes the place of the one before', async t => {
-  const { hub, two, turn, write } = pair(t);
-  await write('一');
+test('a further letter takes the place of the one before in its matter alone', async t => {
+  const { hub, one, two, turn, write } = pair(t), first = await write('一');
   await turn();
-  await two.settle(true);
-  const next = await write('二');
+  await two.settle(['b1']);
+  const { id: further } = await one.office.reply(one.actor, first, { text: '二' });
   await turn();
-  assert.deepEqual(two.progress.letters('red').map(({ id }) => id), [next]);
+  assert.deepEqual(two.progress.letters('red').map(({ id }) => id), [further]);
   await turn();
   assert.deepEqual(hub.letters.map(row => row.text), ['一', '二']);
+
+  await two.settle(['b1', 'b2']);
+  const other = await write('三');
+  await turn();
+  assert.deepEqual(two.progress.letters('red').map(({ id }) => id), [other]);
+  await turn();
+  assert.match(hub.letters.at(-1)!.text, /你写的信「二」对方没有回：它转去做别的事了/);
+});
+
+test('an older letter to the writer and a refused answer are no answer', async t => {
+  const { hub, two, turn, write } = pair(t), notices = () => hub.letters.filter(({ id }) => id.startsWith(stoppedLetterPrefix)).length;
+  await turn();
+  await two.office.send(two.actor, { to: `agent:${A}@aihub`, text: '以前的事' });
+  await turn();
+  await write('一');
+  await turn();
+  await two.settle();
+  await turn();
+  assert.equal(notices(), 1);
+
+  const next = await write('二');
+  await turn();
+  hub.refuse = ({ text }) => text === '好了' ? new AihubError('CORE-409', 'no') : undefined;
+  await assert.rejects(two.office.reply(two.actor, next, { text: '好了' }));
+  await two.settle();
+  await turn();
+  assert.equal(notices(), 2);
+});
+
+test('a session that stops while AIHub is away tells it later', async t => {
+  const { hub, two, turn, write } = pair(t), first = await write('一');
+  await turn();
+  two.office.detach('red');
+  await two.settle();
+  assert.deepEqual(hub.letters.map(({ id }) => id), [first]);
+  two.office.attach('red', hub.line('m-two'));
+  await turn();
+  assert.equal(hub.letters.length, 2);
+});
+
+test('an AIHub hears of its own letters alone', async t => {
+  const { two, turn, write } = pair(t), first = await write('一');
+  await turn();
+  two.mailbox.accept({ ...two.got[0]!, id: 'msg_blue', aihub: 'blue', conversation: 'conv_blue' });
+  const told = (profile: string) => two.progress.letters(profile).map(({ id }) => id);
+  assert.deepEqual([told('red'), told('blue')], [[first], ['msg_blue']]);
+  await two.settle();
+  assert.deepEqual([told('red'), told('blue')], [[], ['msg_blue']]);
 });
