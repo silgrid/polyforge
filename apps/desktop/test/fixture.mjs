@@ -693,6 +693,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const at = agentDrafts.findIndex(row => row.id === input.id);
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
+      if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
       agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks) : { ...agentDrafts[at], ...input.change };
       return [agentsReply()];
     }

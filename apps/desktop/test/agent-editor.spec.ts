@@ -1,0 +1,477 @@
+// carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
+import { expect, test } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
+import { box, button, changes, content, detail, drafted, editor, fixture, follow, list, main, message, notes, open, picked, prompts, refuseWrites,
+  reviewer, row, runsWorld } from './agents-fixture.ts';
+
+test.use({ viewport: { width: 1360, height: 880 } });
+
+const head = (page: Page, name: string) => editor(page).getByRole('button', { name, exact: true });
+const tag = (page: Page) => editor(page).locator('header').getByRole('status');
+const unsaved = (page: Page) => list(page).getByRole('region', { name: '没保存的' });
+const resume = async (page: Page, name = '代审') => {
+  await unsaved(page).getByRole('group', { name }).getByRole('button', { name: '继续编辑' }).click();
+  await expect(message(page)).toBeVisible();
+};
+const locked = (page: Page) => expect(tag(page)).toHaveText('AI 正在回复 · 回复完才能改');
+const say = async (page: Page, text: string) => {
+  await message(page).fill(text);
+  await message(page).press('Enter');
+  await locked(page);
+};
+const finish = async (page: Page) => {
+  await fixture(page, 'release', { id: 'chat' });
+  await expect(content(page)).not.toHaveAttribute('inert');
+};
+const drafts = async (page: Page) => (await (await page.request.get('/api/settings/agents')).json()).drafts;
+const hold = async (page: Page, action: string) => {
+  const held: { route?: Route } = {};
+  await page.route('**/api/settings/agents', route => {
+    if (held.route || route.request().postDataJSON()?.action !== action) return route.fallback();
+    held.route = route;
+  });
+  return held;
+};
+const change = (value: object, id = 'reviewer') => ({ action: 'draft-change', id, change: value });
+
+test('a new agent opens beside a conversation the user starts, can be written by hand, and is selected once saved', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), said = prompts(page);
+  await main(page).getByRole('button', { name: '新建智能体' }).click();
+  await expect(editor(page).getByRole('heading', { name: '新建智能体' })).toBeVisible();
+  await expect(message(page)).toBeVisible();
+  await expect(tag(page)).toHaveText('还是空的');
+  await expect(head(page, '保存')).toBeDisabled();
+  await expect(box(page, '提示词')).toHaveAttribute('placeholder', /^在左边告诉 AI 你想让它做什么/);
+  expect(said).toEqual([]);
+  await box(page, '名字').fill('检查接口');
+  await box(page, '一句说明').fill('看接口和文档对不对得上');
+  await expect(head(page, '保存')).toBeDisabled();
+  await box(page, '提示词').fill('对照接口文档检查代码。');
+  await expect(tag(page)).toHaveText('没保存');
+  const refuse = (route: Route) => route.request().postDataJSON()?.action === 'draft-save'
+    ? route.fulfill({ status: 500, json: { error: '写不进 agents.json。' } }) : route.fallback();
+  await page.route('**/api/settings/agents', refuse);
+  await head(page, '保存').click();
+  await expect(editor(page).getByRole('alert')).toHaveText('写不进 agents.json。');
+  await page.unroute('**/api/settings/agents', refuse);
+  await head(page, '保存').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('已保存。');
+  await expect(editor(page)).toHaveCount(0);
+  await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail(page).getByRole('heading', { name: '检查接口' })).toBeVisible();
+  await expect(detail(page).getByText('对照接口文档检查代码。')).toBeVisible();
+  for (const name of ['Harness', '模型', 'Effort', '权限']) await expect(picked(page, name)).toHaveText(follow);
+  await expect(unsaved(page)).toHaveCount(0);
+  expect(sent[0]).toEqual({ action: 'draft' });
+  expect(sent.at(-1)).toMatchObject({ action: 'draft-save' });
+});
+
+test('the content follows as soon as one tool ends, is locked while the AI replies, and can be changed after', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '再加一条');
+  await expect(content(page)).toHaveAttribute('inert');
+  for (const name of ['保存', '丢弃']) await expect(head(page, name)).toBeDisabled();
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', harness: 'codex' } });
+  await expect(box(page, '提示词')).toHaveValue('审完回信。\n没有问题就直接说。');
+  await expect(box(page, '名字')).toHaveValue('代审 PR');
+  await expect(content(page).getByRole('combobox', { name: 'Harness' }).locator('option:checked')).toHaveText('Codex');
+  await locked(page);
+  await finish(page);
+  await expect(tag(page)).toHaveText('没保存');
+  await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Pi');
+  await content(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
+  await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ harness: 'pi', public: false, name: '代审 PR' })]);
+});
+
+test('a message waits for the unsaved text, once, and is not sent when it cannot be written', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const said = prompts(page), sent = changes(page);
+  let held: Route | undefined;
+  await page.route('**/api/settings/agents', route => {
+    if (route.request().postDataJSON()?.action !== 'draft-change') return route.fallback();
+    held = route;
+  });
+  await message(page).fill('看看我改的');
+  await box(page, '提示词').fill('审完回信，先说结论。');
+  await message(page).press('Enter');
+  await expect.poll(() => held?.request().postDataJSON()).toEqual(change({ prompt: '审完回信，先说结论。' }));
+  await expect(editor(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await message(page).press('Enter');
+  expect(said).toEqual([]);
+  await expect(message(page)).toHaveValue('看看我改的');
+  await held!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await expect(editor(page).getByRole('alert').filter({ hasText: '智能体内容还没存上，没有发送' })).toBeVisible();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(message(page)).toHaveValue('看看我改的');
+  await expect(box(page, '提示词')).toHaveValue('审完回信，先说结论。');
+  expect(said).toEqual([]);
+
+  held = undefined;
+  await message(page).press('Enter');
+  await expect.poll(() => Boolean(held)).toBe(true);
+  expect(said).toEqual([]);
+  await held!.fallback();
+  await expect.poll(() => said).toEqual(['看看我改的']);
+  await expect(content(page).getByRole('alert')).toHaveCount(0);
+  expect((await drafts(page))[0].prompt).toBe('审完回信，先说结论。');
+  expect(sent).toHaveLength(2);
+});
+
+test('a setting still on its way is written before the message goes', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const said = prompts(page);
+  let held: Route | undefined;
+  await page.route('**/api/settings/agents', route => {
+    if (route.request().postDataJSON()?.action !== 'draft-change') return route.fallback();
+    held = route;
+  });
+  await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+  await expect.poll(() => Boolean(held)).toBe(true);
+  await message(page).fill('换好了吗');
+  await message(page).press('Enter');
+  await expect(editor(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  expect(said).toEqual([]);
+  await held!.fallback();
+  await expect.poll(() => said).toEqual(['换好了吗']);
+});
+
+test('what the AI wrote takes the place of text that was not written, and is not written over', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '先看看');
+  await finish(page);
+  const allow = await refuseWrites(page);
+  await box(page, '提示词').fill('旧字');
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await fixture(page, 'emit', { id: 'chat', event: { type: 'agent_start' } });
+  await locked(page);
+  await expect(box(page, '提示词')).toHaveValue('旧字');
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { prompt: 'AI 写的。' } });
+  await expect(box(page, '提示词')).toHaveValue('AI 写的。');
+  await expect(content(page).getByRole('alert')).toHaveCount(0);
+  await finish(page);
+  await allow();
+  const sent = changes(page);
+  await box(page, '名字').click();
+  await say(page, '好');
+  expect(sent).toEqual([]);
+  expect((await drafts(page))[0].prompt).toBe('AI 写的。');
+});
+
+test('the name and the line below it keep their titles, are written by Enter or by a click elsewhere, and Esc takes a change back', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const sent = changes(page);
+  for (const title of ['名字', '一句说明', '提示词']) await expect(content(page).getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await box(page, '名字').fill('审 PR ');
+  await box(page, '名字').press('Enter');
+  await expect.poll(() => sent).toEqual([change({ name: '审 PR' })]);
+  await box(page, '一句说明').fill('审完就回信');
+  const written = page.waitForResponse(response => response.request().postDataJSON()?.change?.note === '审完就回信');
+  await box(page, '提示词').click();
+  await (await written).finished();
+  await expect.poll(() => sent).toEqual([change({ name: '审 PR' }), change({ note: '审完就回信' })]);
+  await box(page, '名字').fill('不要了');
+  await box(page, '名字').press('Escape');
+  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await box(page, '名字').fill('');
+  await expect(head(page, '保存')).toBeDisabled();
+  await box(page, '名字').press('Escape');
+  await expect(head(page, '保存')).toBeEnabled();
+  expect(sent).toHaveLength(2);
+});
+
+test('the prompt: Enter is a line break, it is written once typing stops, and one too long says so', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const sent = changes(page);
+  await box(page, '提示词').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('拿不准的先问我。');
+  await expect.poll(() => sent).toEqual([change({ prompt: '审完回信。\n拿不准的先问我。' })]);
+  await expect(box(page, '提示词')).toBeFocused();
+  await page.keyboard.type('别猜。');
+  await expect(box(page, '提示词')).toHaveValue('审完回信。\n拿不准的先问我。别猜。');
+  await expect.poll(() => sent.at(-1)).toEqual(change({ prompt: '审完回信。\n拿不准的先问我。别猜。' }));
+  const before = sent.length;
+  await box(page, '提示词').fill('长'.repeat(20_001));
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：提示词最多 20000 字，现在 20001 字。');
+  expect(sent).toHaveLength(before);
+  await box(page, '提示词').fill('');
+  await expect(head(page, '保存')).toBeDisabled();
+});
+
+test('text that was not written says so after leaving, is there on the way back, and a reload asks', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const allow = await refuseWrites(page);
+  await box(page, '名字').fill('审 PR');
+  await box(page, '提示词').fill('分三组写。');
+  await head(page, '返回列表').click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「代审」没存上：主机没有回应。');
+  await resume(page);
+  await expect(box(page, '名字')).toHaveValue('审 PR');
+  await expect(box(page, '提示词')).toHaveValue('分三组写。');
+  const asked: string[] = [];
+  page.on('dialog', dialog => { asked.push(dialog.type()); void dialog.dismiss(); });
+  await page.reload({ timeout: 3000 }).catch(() => undefined);
+  expect(asked).toEqual(['beforeunload']);
+  await allow();
+  await head(page, '返回列表').click();
+  await expect(unsaved(page).getByRole('group', { name: '审 PR' })).toBeVisible();
+  await page.reload();
+  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  expect(asked).toHaveLength(1);
+});
+
+test('leaving loses nothing: the draft is listed, with its conversation, after another page and a reload', async ({ page }) => {
+  await open(page, { ...drafted, agentDrafts: [{ ...notes }, reviewer] });
+  await expect(unsaved(page).getByRole('group')).toHaveText(['代审新建继续编辑丢弃']);
+  await resume(page);
+  await box(page, '提示词').fill('分三组写。');
+  const rail = page.getByRole('complementary', { name: '会话导航' });
+  await rail.getByRole('button', { name: '记忆', exact: true }).click();
+  await expect(main(page)).toHaveCount(0);
+  await expect.poll(async () => (await drafts(page))[1].prompt).toBe('分三组写。');
+  await page.reload();
+  await expect(row(page, '代码审查')).toBeVisible({ timeout: 30_000 });
+  await resume(page);
+  await expect(box(page, '提示词')).toHaveValue('分三组写。');
+  await expect(editor(page).getByText('写好了，全文就在这一页的智能体内容里。')).toBeVisible();
+  await expect(rail.getByText('编辑智能体')).toHaveCount(0);
+});
+
+test('an agent of one\'s own is changed in its draft, which 编辑 opens again; one only looked at is not listed', async ({ page }) => {
+  await open(page);
+  const sent = changes(page);
+  await row(page, '整理发布说明').click();
+  await expect(detail(page).getByRole('textbox')).toHaveCount(0);
+  await button(page, '编辑').click();
+  await expect(editor(page).getByRole('heading', { name: '编辑「整理发布说明」' })).toBeVisible();
+  await expect(tag(page)).toHaveText('还没改动');
+  await expect(head(page, '放弃修改')).toBeVisible();
+  await head(page, '返回列表').click();
+  await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+  await expect(unsaved(page)).toHaveCount(0);
+  await button(page, '编辑').click();
+  await box(page, '提示词').fill('分三组写。');
+  await head(page, '返回列表').click();
+  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await expect(detail(page).getByText('分两组写。')).toBeVisible();
+  await button(page, '编辑').click();
+  await expect(box(page, '提示词')).toHaveValue('分三组写。');
+  await head(page, '保存').click();
+  await expect(detail(page).getByText('分三组写。')).toBeVisible();
+  await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+  expect(sent.filter(({ action }) => action === 'draft')).toHaveLength(3);
+});
+
+test('discarding asks once, from the list and from the editor; deleting an agent says its draft goes too', async ({ page }) => {
+  await open(page, { ...drafted, agentDrafts: [{ ...notes, prompt: '分三组写。' }, reviewer] });
+  const points = '这份草稿和这里的聊天都会删掉，已保存的不受影响。';
+  await resume(page);
+  await head(page, '丢弃').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(points);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(box(page, '提示词')).toHaveValue('审完回信。');
+  await head(page, '丢弃').click();
+  await dialog.getByRole('button', { name: '丢弃', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(unsaved(page).getByRole('group')).toHaveText(['整理发布说明修改继续编辑丢弃']);
+  await row(page, '整理发布说明').click();
+  await button(page, '删除').click();
+  await expect(dialog).toContainText('没保存的修改和编辑它的聊天一起删掉。');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await unsaved(page).getByRole('button', { name: '丢弃' }).click();
+  await expect(dialog).toContainText(points);
+  await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(unsaved(page)).toHaveCount(0);
+  await expect(row(page, '整理发布说明')).toBeVisible();
+});
+
+test('settings that cannot be read say why and cannot be saved, with the prompt still there', async ({ page }) => {
+  await open(page, { ...drafted, agentDrafts: [{ ...reviewer, name: '', problem: '第 3 行少了逗号' }] });
+  await resume(page, '未命名');
+  await expect(content(page).getByRole('alert')).toHaveText('设置读不出来：第 3 行少了逗号。让 AI 改好，或者放弃这份草稿。');
+  await expect(box(page, '提示词')).toHaveValue('审完回信。');
+  await expect(content(page).getByRole('combobox')).toHaveCount(0);
+  await expect(head(page, '保存')).toBeDisabled();
+  await say(page, '改好它');
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审', problem: null } });
+  await expect(box(page, '名字')).toHaveValue('代审');
+  await finish(page);
+  await expect(head(page, '保存')).toBeEnabled();
+});
+
+test('without a Harness the conversation says why, and the content is still written and saved', async ({ page }) => {
+  await open(page, { harnesses: { antigravity: 'ready' } });
+  await main(page).getByRole('button', { name: '新建智能体' }).click();
+  await expect(editor(page).getByRole('complementary').getByRole('alert')).toHaveText('没有可用的 Harness，请先在设置中安装');
+  await box(page, '名字').fill('检查接口');
+  await box(page, '提示词').fill('对照接口文档检查代码。');
+  await head(page, '保存').click();
+  await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('what the AI wrote while the page was away is there on the way back, and typing adds to it', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '写长一点');
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { prompt: 'AI 在你离开时写的全文。' } });
+  await fixture(page, 'release', { id: 'chat' });
+  await resume(page);
+  await expect(box(page, '提示词')).toHaveValue('AI 在你离开时写的全文。');
+  await box(page, '提示词').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('我加一句。');
+  await expect.poll(async () => (await drafts(page))[0].prompt).toBe('AI 在你离开时写的全文。我加一句。');
+});
+
+test('a turn that ends while the connection is down unlocks the content as the AI left it', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '写长一点');
+  await fixture(page, 'mute', { id: 'chat' });
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { prompt: 'AI 在断线时写的全文。' } });
+  await fixture(page, 'release', { id: 'chat' });
+  await fixture(page, 'drop', {});
+  await expect(content(page)).not.toHaveAttribute('inert', { timeout: 15_000 });
+  await expect(box(page, '提示词')).toHaveValue('AI 在断线时写的全文。');
+});
+
+test('保存 waits for all that was typed, and nothing can be typed until the host answers', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const writing = await hold(page, 'draft-change'), saving = await hold(page, 'draft-save');
+  await box(page, '提示词').fill('先说结论。');
+  await expect.poll(() => Boolean(writing.route)).toBe(true);
+  await box(page, '名字').fill('审 PR');
+  await head(page, '保存').click();
+  await expect(content(page)).toHaveAttribute('inert');
+  expect(saving.route).toBeUndefined();
+  await writing.route!.fallback();
+  await expect.poll(() => Boolean(saving.route)).toBe(true);
+  await expect(content(page)).toHaveAttribute('inert');
+  await saving.route!.fallback();
+  await expect(detail(page).getByRole('heading', { name: '审 PR' })).toBeVisible();
+  await expect(detail(page).getByText('先说结论。')).toBeVisible();
+});
+
+test('保存 does not save when the text cannot be written, and the text stays, also when the file is read again', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await say(page, '先看看');
+  await finish(page);
+  const sent = changes(page);
+  await refuseWrites(page);
+  await box(page, '提示词').fill('写不进去的。');
+  await head(page, '保存').click();
+  await expect(content(page).getByRole('alert')).toHaveText('没存上：主机没有回应。');
+  await expect(content(page)).not.toHaveAttribute('inert');
+  expect(sent.filter(({ action }) => action === 'draft-save')).toEqual([]);
+  await fixture(page, 'emit', { id: 'chat', event: { type: 'agent_start' } });
+  await locked(page);
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { note: 'AI 改的说明' } });
+  await expect(box(page, '一句说明')).toHaveValue('AI 改的说明');
+  await expect(box(page, '提示词')).toHaveValue('写不进去的。');
+});
+
+test('a name typed while the prompt is being written is written before the message goes', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  const said = prompts(page), writing = await hold(page, 'draft-change');
+  await box(page, '提示词').fill('先说结论。');
+  await expect.poll(() => Boolean(writing.route)).toBe(true);
+  const naming = await hold(page, 'draft-change');
+  await box(page, '名字').fill('审 PR');
+  await message(page).fill('看看名字');
+  await message(page).press('Enter');
+  await writing.route!.fallback();
+  await expect.poll(() => naming.route?.request().postDataJSON()).toEqual(change({ name: '审 PR' }));
+  expect(said).toEqual([]);
+  await naming.route!.fallback();
+  await expect.poll(() => said).toEqual(['看看名字']);
+});
+
+test('what could not be written says so after leaving, by the name the agent has now: a setting as well as text', async ({ page }) => {
+  await open(page);
+  await main(page).getByRole('button', { name: '新建智能体' }).click();
+  await expect(message(page)).toBeVisible();
+  await box(page, '名字').fill('检查接口');
+  await box(page, '名字').press('Enter');
+  await expect.poll(async () => (await drafts(page))[0].name).toBe('检查接口');
+  const setting = await hold(page, 'draft-change');
+  await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+  await expect.poll(() => Boolean(setting.route)).toBe(true);
+  await head(page, '返回列表').click();
+  await expect(editor(page)).toHaveCount(0);
+  await setting.route!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await expect(page.locator('.desktop-toast')).toHaveText('「检查接口」没存上：主机没有回应。');
+});
+
+test('Esc that ends the choice of a Chinese character leaves the name as typed', async ({ page }) => {
+  await open(page, drafted);
+  await resume(page);
+  await box(page, '名字').fill('审 PR');
+  await box(page, '名字').evaluate(input => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 229, bubbles: true })));
+  await expect(box(page, '名字')).toHaveValue('审 PR');
+});
+
+const runs = (page: Page) => detail(page).getByRole('region', { name: '用它开的会话' });
+const lines = (page: Page) => runs(page).getByRole('listitem');
+
+test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
+  await open(page, runsWorld());
+  await expect(lines(page)).toContainText([
+    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出/,
+    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前/, /^看说明书已归档 · work · Claude Code · 10分钟前/, /^旧的 1空闲/]);
+  await expect(lines(page).nth(1).getByRole('button', { name: '看登录超时的改动 Codex' }))
+    .toHaveAccessibleDescription('在跑 · work · Codex · 30分钟前 · 由「修登录超时」派出');
+  const [settings, sessions, prompt] = await Promise.all([detail(page).getByRole('switch'), runs(page), detail(page).getByRole('region', { name: '提示词' })]
+    .map(async part => (await part.boundingBox())!.y));
+  expect(settings).toBeLessThan(sessions!);
+  expect(sessions).toBeLessThan(prompt!);
+  await lines(page).getByRole('button', { name: '停止会话 看登录超时的改动' }).click();
+  await expect(lines(page).filter({ hasText: '看登录超时的改动' })).toContainText('空闲');
+  await lines(page).getByRole('button', { name: '停止会话 看重试的改动' }).click();
+  await expect(lines(page).filter({ hasText: '看重试的改动' })).toContainText('空闲');
+  await expect(lines(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
+
+  await lines(page).filter({ hasText: '看价格表的改动' }).hover();
+  await lines(page).getByLabel('看价格表的改动 会话菜单').first().click();
+  await page.getByRole('menuitem', { name: '归档' }).click();
+  await expect(lines(page).filter({ hasText: '看价格表的改动' })).toContainText('已归档');
+  await lines(page).filter({ hasText: '看重试的改动' }).getByRole('button', { name: '看重试的改动 Claude Code' }).click();
+  await expect(main(page)).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '当前会话' })).toContainText('看重试的改动');
+});
+
+test('a session whose turn is over has nothing to stop, also when a sub-agent of it asks', async ({ page }) => {
+  await open(page, runsWorld());
+  await fixture(page, 'dialog', { id: 'idle', dialog: { id: 'ask', method: 'confirm', title: '运行这条命令？', agent: { id: 'sub', name: '查价格' } } });
+  await page.reload();
+  const asking = lines(page).filter({ hasText: '看价格表的改动' });
+  await expect(asking).toContainText('待确认');
+  await expect(asking.getByRole('button', { name: /^停止/ })).toHaveCount(0);
+});
+
+test('ten sessions are listed until 显示全部, and an agent without one says so', async ({ page }) => {
+  await open(page, runsWorld(9));
+  await expect(lines(page)).toHaveCount(10);
+  await runs(page).getByRole('button', { name: '显示全部 13 个' }).click();
+  await expect(lines(page)).toHaveCount(13);
+  await expect(runs(page).getByRole('button', { name: /^显示全部/ })).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await expect(runs(page)).toContainText('还没有用它开过会话。');
+  await button(page, '编辑').click();
+  await expect(box(page, '提示词')).toBeVisible();
+  await expect(main(page).getByText('用它开的会话', { exact: true })).toHaveCount(0);
+});

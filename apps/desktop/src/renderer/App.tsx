@@ -24,7 +24,7 @@ import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=@polyforge/ui/workflow/page';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
 import './lazy-styles.ts?of=@polyforge/ui/session/agents/page';
-import { agentPromptDirty } from '@polyforge/ui/session/agents';
+import { agentTextUnsaved } from '@polyforge/ui/session/agents';
 import { appendedDraft, emptyComposer, SessionPanel, SessionSender, SessionView, toggleReference, unsentContent, unsentSteering, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from './sidebar-width.ts';
@@ -44,6 +44,7 @@ import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from './ThemeMenu.tsx';
 import './app-shell.css';
+import { ListedSession } from './pages/ListedSession.tsx';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
@@ -55,8 +56,7 @@ import { useAgentWriting, useChatAsking, useRoundTaking } from './session-choose
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
-const workflowSessionTitle = '工作流编辑会话';
-function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList: () => void }) {
+function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...props }: Omit<ComponentProps<typeof SessionPanel>, 'sessionId' | 'onSettled' | 'onActivity'> & { title: string; session: Session; statusTick?: number; onBusy: (busy: boolean) => void; onRefresh: () => void; onList?: () => void }) {
   const serial = useRef(0);
   const read = () => {
     const apply = latestRead(serial);
@@ -66,8 +66,8 @@ function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }
     );
   };
   useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
-  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title: workflowSessionTitle }} label={workflowSessionTitle} showLocation={false}
-    onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
+  return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false}
+    onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
 }
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
@@ -115,7 +115,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
-    const offAgents = registerRefreshParticipant({ id: '智能体提示词', dirty: agentPromptDirty });
+    const offAgents = registerRefreshParticipant({ id: '智能体内容', dirty: agentTextUnsaved });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => [...composerRef.current?.sessions.values() ?? []].some(unsentContent) });
     const offSteering = registerRefreshParticipant({ id: '插话', dirty: () => {
       const { live, sessions } = hostBackground();
@@ -156,6 +156,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   })).join(' ')).split(' ');
   const senders = connection ? all.filter(row => queuedBehind.includes(row.id) &&
     !['failed', 'unknown'].includes(composers?.sessions.get(row.id)?.pending?.phase ?? '')) : [];
+  const editingSession = (connection: Connection, session: Session) => ({
+    transport, connection, session, composer: composers?.sessions.get(session.id) ?? emptyComposer,
+    updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, session.id, update),
+    sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
+    onManageConnections: () => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' }),
+  });
   const paneProps = (connection: Connection, row: Session) => ({
     transport, connection,
     session: placed(row).deletedWorkspace ? { ...row, archived: true } : row,
@@ -336,14 +342,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
             addToDraft={connection ? (sessionId, text) => updateSessionComposer(connection.key, sessionId, current =>
               ({ ...current, draft: appendedDraft(current.draft, text) })) : undefined}
             sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
-            renderSession={(session, _copyId, onBusy, statusTick) => connection && <WorkflowSessionSlot transport={transport} connection={connection} session={session} composer={composers?.sessions.get(session.id) ?? emptyComposer}
-              updateComposer={update => updateSessionComposer(connection.key, session.id, update)} sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking} statusTick={statusTick} onBusy={onBusy}
-              onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} onManageConnections={() => openSettings('models', { harness: session.harness === 'unknown' ? 'pi' : session.harness, section: 'auth' })} />} />
+            renderSession={(session, _copyId, onBusy, statusTick) => connection && <EditingSessionSlot title="工作流编辑会话" {...editingSession(connection, session)} statusTick={statusTick} onBusy={onBusy}
+              onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
         </div>}
         {agentsOpen && <div className="shell-center-page">
           {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered.filter(item => !item.disabled)}
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
             publicSessions={workstationSettings.publicSessions === true}
+            sessions={{ rows: all, running: connection?.list.running ?? [], activity, place: groupLabel, renderRow: (row, summary) => <ListedSession state={state} row={row} summary={summary} />,
+              onStop: async row => { await call(transport, 'stop', { key: connection!.key, id: row.id }); await readList(connection!.key); } }}
+            sessionShare={clientState.workflowSessionShare} onSessionShare={share => clientStore.update({ workflowSessionShare: share })}
+            ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}
+            renderSession={(session, { onBusy, onChanged, onBeforeSend }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingSession(connection, session)}
+              onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
             onStart={(agent, cwd = root) => newSession(layout.selected, cwd, undefined, { agent })} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}

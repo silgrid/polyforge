@@ -32,7 +32,7 @@ export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
 }
 
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
-const byLatest = (rows: readonly Session[]) => rows.toSorted((a, b) => latest(b) - latest(a));
+export const byLatest = (rows: readonly Session[]) => rows.toSorted((a, b) => latest(b) - latest(a));
 
 export const isPinned = (row: Session) => row.pinnedAt !== undefined && !row.archived && !row.deletedWorkspace;
 const pinnedFirst = (rows: readonly Session[]) =>

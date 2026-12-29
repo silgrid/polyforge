@@ -5,19 +5,16 @@ import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { toast } from '../kit/ui/index.ts';
 import { ActivityMark } from './SessionRows.tsx';
-import { backgroundSessions, sessionActivity } from './session-activity.ts';
+import { backgroundSessions, sessionActivity, workText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 
 type Activity = (id: string) => SessionActivity | undefined;
-export type StartedWork = { row: Session; activity: SessionActivity };
-
-const stateText = (activity?: SessionActivity) =>
-  activity === 'awaiting' ? '待确认' : activity === 'running' || activity === 'background' ? '在跑' : undefined;
+export type StartedWork = { row: Session; activity: SessionActivity; running: boolean };
 
 export const startedWith = ({ agent, harness }: Session) => [agent?.name, harnessLabel(harness)].filter(Boolean).join(' · ');
 
 export function startedSummary(rows: readonly Session[], activity: Activity) {
-  const states = rows.map(row => stateText(activity(row.id)));
+  const states = rows.map(row => workText(activity(row.id)));
   const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
   return `派出 ${rows.length} 个${most ? ` · ${states.filter(state => state === most).length} 个${most}` : ''}`;
 }
@@ -27,11 +24,11 @@ export function useStartedWork(id: string, { list }: Connection): StartedWork[] 
   const activityOf = sessionActivity([], list, new Set(), backgroundSessions(list, host));
   return list.sessions.filter(row => row.startedBy === id && !row.archived).flatMap(row => {
     const activity = activityOf(row.id);
-    return activity ? [{ row, activity }] : [];
+    return activity ? [{ row, activity, running: list.running.includes(row.id) }] : [];
   });
 }
 
-export function StartedItem({ row, activity, onOpen, onStop }: StartedWork & { onOpen: () => void; onStop: () => Promise<unknown> }) {
+export function StartedItem({ row, activity, running, onOpen, onStop }: StartedWork & { onOpen: () => void; onStop: () => Promise<unknown> }) {
   const [stopping, setStopping] = useState(false);
   async function stop() {
     setStopping(true);
@@ -44,9 +41,9 @@ export function StartedItem({ row, activity, onOpen, onStop }: StartedWork & { o
       <ActivityMark activity={activity} />
       <span className="session-running-name">{row.title}</span>
       <span className="session-running-time">{startedWith(row)}</span>
-      <span className="session-running-time">{stateText(activity)}</span>
+      <span className="session-running-time">{workText(activity)}</span>
     </button>
-    {activity === 'running' && <button type="button" aria-label={`停止「${row.title}」`} disabled={stopping} onClick={() => void stop()}>
+    {running && <button type="button" aria-label={`停止「${row.title}」`} disabled={stopping} onClick={() => void stop()}>
       <SessionIcon name="stop" />停止</button>}
   </li>;
 }

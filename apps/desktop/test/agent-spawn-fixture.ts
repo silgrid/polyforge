@@ -22,7 +22,7 @@ export function spawnWorld({ testing = 'running', reviewing = false, archived = 
       session(review, '看登录超时的改动', 'pi', [letter('letter-1', parent, '修登录超时', '看登录超时的改动：git diff main。'), text('assistant', findings)],
         { startedBy: parent, agent: { id: 'review', name: '代码审查' }, stuck, running: reviewing }),
       session(tests, '手机宽度跑测试', 'codex', [letter('letter-2', parent, '修登录超时', '手机宽度跑测试：npm test -- login --width 390。')],
-        { startedBy: parent, running: testing === 'running', awaiting: testing === 'awaiting' }),
+        { startedBy: parent, running: testing !== 'done', awaiting: testing === 'awaiting' }),
       session('price', '价格表支持多币种', 'claude', [text('user', '价格表支持多币种')]),
     ],
     lastMessageAt: { [parent]: now - 2 * minute, [review]: now - 3 * minute, [tests]: now - minute, price: now - 190 * minute },
