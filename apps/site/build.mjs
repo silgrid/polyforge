@@ -1,6 +1,6 @@
 // A site-only release has just apps/site, envelope.mjs and packages/contract (stage.sh SITE_FILES): import nothing else.
 // Usage: node apps/site/build.mjs --mac-envelope CH=FILE … [--android-envelope CH=FILE …] [--linux-client-envelope CH=FILE …]
-//  --public-key dev.pem --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]
+//  [--windows-client-envelope CH=FILE …] --public-key dev.pem --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]
 import { createHash, createPublicKey } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -83,20 +83,23 @@ export function readAndroidEnvelope(text, keys, channel) {
   return p;
 }
 
-export function readLinuxClientEnvelope(text, keys, channel) {
-  const p = readEnvelope(text, keys, 'linux-client ');
-  const want = (cond, field) => { if (!cond) fail(`linux-client payload: bad ${field}`); };
+function readClientEnvelope(text, keys, channel, os, file) {
+  const p = readEnvelope(text, keys, `${os}-client `);
+  const want = (cond, field) => { if (!cond) fail(`${os}-client payload: bad ${field}`); };
   want(p.schema === 2, 'schema');
-  want(p.kind === 'linux-client', 'kind');
+  want(p.kind === `${os}-client`, 'kind');
   want(servedBy(channel).includes(p.channel), 'channel');
   want(release(p.version), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
-  want(p.platform === 'linux/amd64', 'platform');
-  want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$/.test(p.file), 'file');
+  want(p.platform === `${os}/amd64`, 'platform');
+  want(typeof p.file === 'string' && file.test(p.file), 'file');
   want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GiB, 'size');
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   return p;
 }
+
+export const readLinuxClientEnvelope = (text, keys, channel) => readClientEnvelope(text, keys, channel, 'linux', /^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$/);
+export const readWindowsClientEnvelope = (text, keys, channel) => readClientEnvelope(text, keys, channel, 'windows', /^[A-Za-z0-9][A-Za-z0-9._+-]*\.exe$/);
 
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
@@ -131,6 +134,25 @@ function linuxBlock(client, dl, id = 'linux') {
             ${head(`版本 <strong>${esc(client.version)}</strong> · x86-64 · ${mb(client.size)} MB`)}
             <p><a class="button primary" href="${esc(`${base}/latest`)}" download>下载 Linux 版</a></p>
             <p class="note">解压到 <code>~/.local/lib/polyforge-client/</code>，把其中的 .desktop 放进 <code>~/.local/share/applications/</code></p>
+            <dl class="facts">
+              <dt>文件</dt><dd><code>${esc(client.file)}</code></dd>
+              <dt>sha256</dt><dd><code>${client.sha256}</code></dd>
+            </dl>
+          </article>`;
+}
+
+function windowsBlock(client, dl, id = 'windows') {
+  const head = (title, sub) => `<header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M12 3.5v17M3.5 12h17"/></svg>
+              <div><h4>${title}</h4><p class="p-sub">${sub}</p></div>
+            </header>`;
+  if (!client) return `<article id="${id}" class="platform platform-soon">
+            ${head('Windows <span class="soon">即将推出</span>', 'Windows 桌面应用')}
+          </article>`;
+  return `<article id="${id}" class="platform">
+            ${head('Windows', `版本 <strong>${esc(client.version)}</strong> · Windows 10 或更新 · x64 · ${mb(client.size)} MB`)}
+            <p><a class="button primary" href="${esc(`${dl}/channels/${client.channel}/windows-client/windows-amd64/latest`)}" download>下载 Windows 版</a></p>
+            <p class="note">未签名：被拦时点「更多信息」→「仍要运行」</p>
             <dl class="facts">
               <dt>文件</dt><dd><code>${esc(client.file)}</code></dd>
               <dt>sha256</dt><dd><code>${client.sha256}</code></dd>
@@ -229,13 +251,15 @@ function channelPanel(ch, entry, { dl, site, primary }) {
             <p><a class="button primary" href="${esc(`${macBase}/latest.dmg`)}" download>下载 ${esc(mac.dmg.file)}</a></p>
             <p class="note">或下载 <a href="${esc(`${macBase}/latest`)}" download>zip 包</a></p>
           </article>`;
+  const windowsCard = entry.windows ? `
+          ${windowsBlock(entry.windows, dl, `${ch}-windows`)}` : '';
   const androidCard = android ? `
           <article id="${ch}-android" class="platform">
             ${androidHead(`版本 <strong>${esc(android.versionName ?? android.version)}</strong> · arm64 · ${androidMin(android)} · ${mb(android.size)} MB`)}
             <p><a class="button primary" href="${esc(`${dl}/channels/${android.channel}/android/latest`)}" download>下载 Android 版（APK）</a></p>
           </article>` : '';
   return `${open}        <div class="platforms">
-${macCard}
+${macCard}${windowsCard}
           ${linuxBlock(entry.linux, dl, `${ch}-linux`)}${androidCard}
         </div>
       </section>`;
@@ -256,6 +280,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     mac: readMacEnvelope(given.envelopeText, keys, ch),
     android: given.androidEnvelopeText === undefined ? null : readAndroidEnvelope(given.androidEnvelopeText, keys, ch),
     linux: given.linuxClientEnvelopeText === undefined ? null : readLinuxClientEnvelope(given.linuxClientEnvelopeText, keys, ch),
+    windows: given.windowsClientEnvelopeText === undefined ? null : readWindowsClientEnvelope(given.windowsClientEnvelopeText, keys, ch),
   }]));
   const channel = primary;
   const { mac, android } = read[primary];
@@ -318,6 +343,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     githubLink: `<a class="gh" href="${GITHUB}" target="_blank" rel="noopener noreferrer" aria-label="GitHub 上的 Polyforge 源码" title="GitHub 上的 Polyforge 源码"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="${GITHUB_MARK}"/></svg></a>`,
     docs: DOCS,
     androidBlock: blocks.index,
+    windowsBlock: windowsBlock(read[primary].windows, dl),
     linuxBlock: linuxBlock(read[primary].linux, dl),
     androidVerifyBlock: blocks.verify,
     browserHint: `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`,
@@ -355,11 +381,11 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] [--linux-client-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
+  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] [--linux-client-envelope CH=FILE ...] [--windows-client-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
   let values;
   try {
     ({ values } = parseArgs({ options: { 'mac-envelope': { type: 'string', multiple: true }, 'android-envelope': { type: 'string', multiple: true },
-      'linux-client-envelope': { type: 'string', multiple: true },
+      'linux-client-envelope': { type: 'string', multiple: true }, 'windows-client-envelope': { type: 'string', multiple: true },
       'public-key': { type: 'string' }, out: { type: 'string' }, primary: { type: 'string', default: PRIMARY },
       'dl-origin': { type: 'string', default: 'https://dl.polyforge.silgrid.ai' },
       'site-origin': { type: 'string', default: 'https://polyforge.silgrid.ai' } } }));
@@ -376,11 +402,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   try {
     const macs = pairs(values['mac-envelope'], 'mac'), androids = pairs(values['android-envelope'], 'android');
-    const linuxes = pairs(values['linux-client-envelope'], 'linux-client');
+    const linuxes = pairs(values['linux-client-envelope'], 'linux-client'), windows = pairs(values['windows-client-envelope'], 'windows-client');
     for (const ch of Object.keys(androids)) if (!(ch in macs)) throw new BuildError(`android envelope of ${ch} without its mac envelope`);
     for (const ch of Object.keys(linuxes)) if (!(ch in macs)) throw new BuildError(`linux-client envelope of ${ch} without its mac envelope`);
+    for (const ch of Object.keys(windows)) if (!(ch in macs)) throw new BuildError(`windows-client envelope of ${ch} without its mac envelope`);
     const channels = Object.fromEntries(Object.entries(macs).map(([ch, envelopeText]) => [ch,
-      { envelopeText, androidEnvelopeText: androids[ch], linuxClientEnvelopeText: linuxes[ch] }]));
+      { envelopeText, androidEnvelopeText: androids[ch], linuxClientEnvelopeText: linuxes[ch], windowsClientEnvelopeText: windows[ch] }]));
     const result = build({ channels, primary: values.primary, publicKeyPem: readFileSync(values['public-key'], 'utf8'),
       out: values.out, dl: values['dl-origin'], site: values['site-origin'] });
     console.log(JSON.stringify({ version: result.mac.version, file: result.mac.file, android: result.android?.file ?? null, keyId: result.keyId,
