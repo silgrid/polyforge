@@ -831,7 +831,7 @@ test('the rounds that ended before the upgrade count as done; steps, questions a
 });
 
 const indexOf = ({ mailbox, office, sessions }: Host, drafts: AgentIndexPorts['drafts'] = { list: () => [], messages: () => undefined }) =>
-  createAgentIndex({ mailbox, office, drafts, ticket: wi => wi.replace('wi_', 'demo#'),
+  createAgentIndex({ mailbox, office, drafts, progress: { standing: () => ({}) }, ticket: wi => wi.replace('wi_', 'demo#'),
   session: id => { const row = sessions.get(id); return row && { ...(row.title && { name: row.title }) }; } });
 const all = { pending: 50, away: 50, local: 50, done: 50 };
 

@@ -723,6 +723,20 @@ test('ACP projection keeps completed-first and late tool results together with m
   assert.equal(await live.exit, undefined);
 });
 
+test('a tool call carries its kind', opts, async t => {
+  const h = await environment(t), live = await h.launch();
+  await live.runtime.prompt('tool-hang');
+  await live.runtime.abort();
+  for (const prompt of ['tool-result-first', 'tool-complete']) {
+    await live.runtime.prompt(prompt);
+    await waitIdle(live.runtime);
+  }
+  assert.deepEqual(live.events.filter(event => event.type === 'tool_execution_start').map(event => [event.toolName, event.kind]),
+    [['Stuck tool', 'execute'], ['Result first', 'execute'], ['Done first', undefined]]);
+  await live.runtime.close();
+  assert.equal(await live.exit, undefined);
+});
+
 test('ACP usage totals persist across processes and cancellation releases a silent turn', opts, async t => {
   const h = await environment(t);
   const first = await h.launch();

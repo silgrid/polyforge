@@ -70,6 +70,15 @@ func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identi
 	if err != nil {
 		return err
 	}
+	hosts, err := s.hostsHeard()
+	if err != nil {
+		return err
+	}
+	for i := range out.Agents {
+		if a := &out.Agents[i]; a.Public || a.UserID == idn.UserID {
+			a.State, a.StateSince = hosts.agent(a.MachineID, a.Address)
+		}
+	}
 	return reply(w, http.StatusOK, out)
 }
 
@@ -105,9 +114,16 @@ func (s *Server) hListRounds(w http.ResponseWriter, r *http.Request, idn *identi
 	q := r.URL.Query()
 	before, _ := strconv.ParseInt(q.Get("before"), 10, 64)
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	out, err := s.Messages.ListRounds(idn.UserID, q.Get("state"), before, limit)
+	out, err := s.Messages.ListRounds(idn.UserID, q.Get("state"), before, limit, s.live.publicButlers(s.machinesStaleAfter()))
 	if err != nil {
 		return err
+	}
+	hosts, err := s.hostsHeard()
+	if err != nil {
+		return err
+	}
+	for i := range out.Conversations {
+		out.Conversations[i].Progress = hosts.progress(&out.Conversations[i], idn.UserID)
 	}
 	return reply(w, http.StatusOK, out)
 }

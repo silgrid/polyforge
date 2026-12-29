@@ -1028,8 +1028,7 @@ export class SessionHost {
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
-    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined,
-      this.session.startedBy === undefined ? undefined : this.opener);
+    const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined, this.opener);
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
@@ -1132,9 +1131,10 @@ export class SessionHost {
   }
 
   private endBackground(): void {
-    for (const task of this.background.values()) this.publishBackground({ ...task, status: 'stopped' });
+    const ended = this.backgroundTasks();
     this.background.clear();
     this.agentCalls.clear();
+    for (const task of ended) this.publishBackground({ ...task, status: 'stopped' });
   }
 
   async backgroundOutput(taskId: string): Promise<{ text: string; startByte: number; endByte: number; totalBytes: number }> {

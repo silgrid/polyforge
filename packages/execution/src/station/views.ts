@@ -21,6 +21,7 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
         change.kind === 'step.started' && change.session === run.session)?.at;
       return { wi: run.wi, state: active(run) ? 'running' : 'paused', step: run.step, round: startsOf(guard.ledger(run.wi), run.step), harness: session?.harness, step_started_at: started,
         model: model?.provider ? `${model.provider}/${model.id}` : model?.id, throttled: false,
+        state_since: guard.ledger(run.wi).findLast(({ change: { kind } }) => active(run) ? kind === 'run.opened' || kind === 'run.resumed' : kind === 'decision')?.at,
         public: sessions.butlerPublic({ cell: hub, project: run.lane.project, wi: run.wi }) };
     });
   }

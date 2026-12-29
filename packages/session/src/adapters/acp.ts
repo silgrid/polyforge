@@ -388,7 +388,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
           else delete state.images;
         }
         tools.set(tool.id, state);
-        emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
+        emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}), ...(tool.kind && { kind: tool.kind }) });
         if (tool.status === 'completed' || tool.status === 'failed') {
           state.ended = true;
           emit({ type: 'tool_execution_end', toolCallId: tool.id, toolName: tool.name, result: state.result ?? { content: [] },
@@ -408,7 +408,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
           flushSegment();
           state = { name, args: tool.args, ended: false };
           tools.set(tool.id, state);
-          emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: name, ...(tool.args !== undefined ? { args: tool.args } : {}) });
+          emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: name, ...(tool.args !== undefined ? { args: tool.args } : {}), ...(tool.kind && { kind: tool.kind }) });
         }
         const content = acpToolContent(value);
         if (content.length || value.rawOutput !== undefined) {

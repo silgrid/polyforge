@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/messaging/agent-round.ts
+// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/messaging/agent-round.ts, packages/ui/src/kit/agent-party.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText } from '@polyforge/contract';

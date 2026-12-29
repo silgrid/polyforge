@@ -73,7 +73,8 @@ The panel's 「Agent」 reads `GET /api/agent-rounds?pending=&away=&local=&done=
 of each group the latest rounds, as many as asked for (0: only the count), from
 this host's mailboxes and the owner's rounds at every AIHub but the built-in one
 (`packages/messaging/src/agent-index.ts`), with the system reminders and the
-AIHubs that gave none (`missing`). With `?profile=` it reads and counts that
+AIHubs that gave none (`missing`). A round that waits for an answer has `progress` where the reading host
+tells it, and one whose reader stopped without an answer is `stopped`. With `?profile=` it reads and counts that
 AIHub's rounds alone: no `local` group and no reminders. `GET /api/agent-rounds/{id}` is a round's
 letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false}` marks
 it, both with `?profile=` for one at an AIHub. A paired device reads the AIHubs'

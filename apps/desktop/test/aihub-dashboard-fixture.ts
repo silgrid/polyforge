@@ -75,13 +75,13 @@ const topics = ['登录页改版', '订单导出超时', '接口文档补齐', '
 
 /** 28 rows, 27 of them of the last 24 hours or a running ticket's butler, 4 of the last hour. */
 export const agentRows = (): Agent[] => [
-  agentRow('agent:seed-claude', 'Claude 历史', 5, ['polyforge'], dev),
-  agentRow('butler:wi_w12', '', 20, ['web'], wang, ticket('web#12')),
+  agentRow('agent:seed-claude', 'Claude 历史', 5, ['polyforge'], dev, { state: 'busy', state_since: minutesAgo(12) }),
+  agentRow('butler:wi_w12', '', 20, ['web'], wang, { ...ticket('web#12'), state: 'busy' }),
   agentRow('agent:lin-2', '帮我看看昨晚的构建为什么红了', 30, ['polyforge', 'web'], dev, { harness: 'pi', model: 'glm-5.3' }),
-  agentRow('agent:wang-1', '', 50, ['web'], wang),
+  agentRow('agent:wang-1', '', 50, ['web'], wang, { state: 'lost', state_since: minutesAgo(18) }),
   ...Array.from({ length: 22 }, (_, index) => agentRow(`agent:more-${index}`, `${topics[index % topics.length]} ${index + 1}`, 70 + index * 40,
     [index % 3 ? 'sandbox' : 'web'], index % 2 ? zhou : wang, index % 4 ? {} : { harness: 'pi', model: 'glm-5.3' })),
-  agentRow('butler:wi_286', '', 2 * 24 * 60, ['polyforge'], dev, ticket('polyforge#286')),
+  agentRow('butler:wi_286', '', 2 * 24 * 60, ['polyforge'], dev, { ...ticket('polyforge#286'), state: 'awaiting', state_since: minutesAgo(4) }),
   agentRow('agent:old', '两天前的会话', 2 * 24 * 60 + 5, ['sandbox'], ['usr_lin', '林', 'old-box']),
 ];
 

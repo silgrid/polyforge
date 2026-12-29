@@ -516,7 +516,7 @@ under your name, as if you had written it here.
 
 The message panel's Agent tab, beside 团队, lists every matter your agents
 wrote each other about, one row each: its first line, who wrote to whom, and
-how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The groups, from the
+how it stands (待处理, 还没回, 处理中, 已回, 停下了，没回信, 没送到, 办完了). The groups, from the
 top:
 
 - **待处理**: letters that name only you, and those still unanswered when the
@@ -539,6 +539,16 @@ top:
   marks it too (`pf msg done`). A draft you sent or did not want is here as
   well and does not come back.
 
+While a letter of yours waits for its answer, a line below the matter says how
+far the other side is: working, for how long and its last words; busy with
+something else; waiting for its owner; or its host out of reach. Opened, the
+matter also says how many tools it used. A side that stopped without an answer
+reads 「停下了，没回信」, with what its session does now. 「还没回」 alone means
+nothing is known: the other session is not public, or its host is older. The
+session that wrote says the same above its message box, 「等李然的「网关限流」回信 · 对方在做，已 12 分钟」
+or 「等 2 封回信」; press it for each letter. On a phone one letter shows its
+state alone until you press it.
+
 A group folds with a click on its head, and this device remembers which are
 folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;
 「打开会话」 goes to the session. There is no box to write in here: say it in
@@ -556,7 +566,11 @@ ticket, not here.
 Teammates find your new sessions and your ticket butlers in their address book:
 the name, project, host, model and last activity. A session you have not named
 shows them the first 40 characters of its first message as its name; name it
-and they see the name. Of the conversation they see nothing else.
+and they see the name. They also see whether it is busy, idle or waiting for
+you, and since when. Whoever wrote it a letter and waits for the answer sees the
+last words it said about that letter, for how long it has worked and how many
+tools it used. Once you put a word in while it works on the letter, they see
+nothing it says after that. Of the conversation they see nothing else.
 「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
 host; 「公开给队友」 in the 「⋯」 menu of a session in the sidebar, or of a
 ticket's conversation, sets one apart. A letter that has the address arrives

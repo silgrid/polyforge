@@ -81,7 +81,7 @@ process.stdin.on('data', chunk => {
         void queue(async () => {
           if (command.type === 'prompt') respond({ disposition: 'started' });
           begin(command.message);
-          const text = brain.prompt(command.message);
+          const text = await brain.prompt(command.message);
           if (command.type === 'follow_up') respond({ disposition: 'queued' });
           end(text);
         });

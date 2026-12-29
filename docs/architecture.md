@@ -410,6 +410,11 @@ for the butler. Each connection attaches to the office, and leaves it, with its 
   it is reported `stored`, once per id; for a session that is no longer here `agent_gone` is
   reported, and AIHub keeps the letter for its owner. A letter AIHub gave up after seven days
   comes back the same way; the host tells the writer and reports `sender_told`.
+- **How far.** The heartbeat's `live` carries `agents`, the state of each registered session and since when,
+  and `letters`, what is done about each letter from another host that waits for an answer
+  (`packages/messaging/src/progress.ts`); a changed state brings the next heartbeat forward. AIHub keeps both in memory and
+  shows a letter's progress to its writer alone. A session that stopped without an answer has its
+  host send one notice, `msg_stopped-<letter>`, which the writer's host takes as a system notice.
 - **Which AIHub.** An answer goes back over the AIHub its letter came by. A new letter goes over
   the one AIHub that can have its reader; when several may, the command refuses and
   asks for `--profile`.
@@ -582,9 +587,9 @@ before acknowledging the source.
    is paused, or during a host operation, first stores one system letter for
    each session it cuts short: one that was answering or had background work,
    unless it waited for the user, was stopped by the user, is a step, or is the
-   butler of a running ticket. The next start delivers it like any pending
-   letter, and the session goes on. A crash or a restart without a pause stores
-   none. When a butler's turn ends with the
+   butler of a running ticket. The next start delivers it before the
+   other letters that wait for that session, which goes on. A crash or a
+   restart without a pause stores none. When a butler's turn ends with the
    ticket still waiting on it and nothing under way, the minute check wakes it
    once with `run.stuck`; without progress after that it parks the ticket with
    one question to the owner. Queued hub writes retry on

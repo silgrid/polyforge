@@ -1,8 +1,13 @@
 import { errorText } from '@polyforge/kernel';
 import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
+import type { Progress } from './progress.ts';
 
-export type StartedSession = {
-  running: boolean; background: boolean;
+export type SessionNow = {
+  running: boolean;
+  /** The ids of its background tasks. */
+  background: string[];
+  /** It waits for its user to confirm or answer something. */
+  awaiting: boolean;
   /** Its starter takes no letter now. */
   away: boolean;
   /** The host is going down. */
@@ -13,8 +18,8 @@ export type StartedSession = {
   stopped: boolean;
   /** Who opened the running turn, or the last one: the id of a letter, `own` for the harness itself, nothing for the user. */
   opener?: string;
-  /** What was answered since a letter came, each with the opener of its turn. */
-  answers(since: string): { opener: string; text: string }[];
+  /** What was answered since a letter came, each with the opener of its turn. `aside`: somebody had put a word in by then. */
+  answers(since: string): { opener: string; text: string; aside?: true }[];
 };
 /** `why`: what cut a task off, by the id of its letter. */
 type State = { why: Map<string, string>; error?: string; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
@@ -24,14 +29,28 @@ const afterBackgroundMs = 2_000;
 
 /** Whether a turn works on these letters: one of them opened it, or the word to go on after an update, or the harness itself, to report work that
  *  ended. A turn the user or another letter opened does not, whatever is said in it; words put into a running turn leave it what it is. */
-const worksOn = (letters: readonly Pick<Message, 'id'>[], opener: string | undefined) =>
+export const worksOn = (letters: readonly Pick<Message, 'id'>[], opener: string | undefined) =>
   opener === 'own' || opener?.startsWith('go-on:') === true || letters.some(({ id }) => id === opener);
+
+/** The last answer; to several letters at once, the last one to each and the last one of the turns that went on after it. */
+export function said(letters: readonly Pick<Message, 'id'>[], session: Pick<SessionNow, 'answers'>): string[] {
+  const last = letters.map((): { own?: string; after?: string } => ({}));
+  let at = 0;
+  for (const { opener, text } of letters.length ? session.answers(letters[0]!.id) : []) {
+    const letter = letters.findIndex(({ id }) => id === opener);
+    if (letter >= 0) last[at = letter]!.own = text;
+    else if (worksOn(letters, opener)) last[at]!.after = text;
+  }
+  return last.map(({ own, after }) => letters.length > 1 ? [own, after].filter(Boolean).join('\n\n') : after ?? own ?? '');
+}
 
 const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停下前写到：\n\n${words}`}` : words || '做完了，没有写结论。';
 
-/** Replies to the tasks of the sessions other sessions started. The reply is keyed by the last letter it answers, so a letter is answered once. */
-export function createHandBack({ mailbox, session, log }: {
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy'>; session(id: string): StartedSession | undefined; log(line: string): void;
+/** Sees when a session stopped, and replies to the tasks of those other sessions started. The reply is keyed by the last letter it answers, so a
+ *  letter is answered once. */
+export function createHandBack({ mailbox, session, letters, log }: {
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy'>; session(id: string): SessionNow | undefined;
+  letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
 }) {
   const states = new Map<string, State>();
   const stateOf = (id: string) => states.get(id) ?? states.set(id, { why: new Map() }).get(id)!;
@@ -47,19 +66,7 @@ export function createHandBack({ mailbox, session, log }: {
     if (task) stateOf(id).why.set(task.id, why);
   }
 
-  /** The last answer; to several tasks at once, the last one to each and the last one of the turns that went on after it. */
-  function said(tasks: Message[], child: StartedSession): string[] {
-    const last = tasks.map((): { own?: string; after?: string } => ({}));
-    let at = 0;
-    for (const { opener, text } of tasks.length ? child.answers(tasks[0]!.id) : []) {
-      const task = tasks.findIndex(({ id }) => id === opener);
-      if (task >= 0) last[at = task]!.own = text;
-      else if (worksOn(tasks, opener)) last[at]!.after = text;
-    }
-    return last.map(({ own, after }) => tasks.length > 1 ? [own, after].filter(Boolean).join('\n\n') : after ?? own ?? '');
-  }
-
-  function result(tasks: Message[], child: StartedSession, why: State['why']): string {
+  function result(tasks: Message[], child: SessionNow, why: State['why']): string {
     const words = said(tasks, child);
     if (tasks.length === 1) return report(words[0]!, why.get(tasks[0]!.id));
     if (!tasks.some(({ id }) => why.has(id))) return report(words.filter(Boolean).join('\n\n'));
@@ -72,11 +79,13 @@ export function createHandBack({ mailbox, session, log }: {
   /** Does nothing while the answer may still come: work goes on, a wait runs, or the word to go on is still to be delivered. */
   function attempt(id: string): void {
     const child = session(id);
-    if (!child || child.away || child.running || child.background) return;
+    if (!child || child.running) return;
     const { why, timer, halting } = stateOf(id);
-    if (timer || halting) return;
+    if (timer || halting || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
+    letters().over(id);
+    if (child.background.length) return;
     const tasks = unanswered(id), asked = tasks.at(-1);
-    if (!asked || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
+    if (!asked || child.away) return;
     reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
   }
 
@@ -110,6 +119,7 @@ export function createHandBack({ mailbox, session, log }: {
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
       const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
       state.error = undefined;
+      if (failed) letters().failed(id, failed);
       if (failed && worksOn(unanswered(id), opener)) cutOff(id, failed);
       if (state.ended) {
         state.ended = false;
@@ -121,18 +131,21 @@ export function createHandBack({ mailbox, session, log }: {
       if (!child || child.closed) return;
       if (child.running) stateOf(id).ended = true;
       else if (child.gone) {
-        cutOff(id, child.stopped ? stoppedWords : '出错停下了：它的进程退出了，后台任务没做完。');
+        const why = child.stopped ? stoppedWords : '出错停下了：它的进程退出了，后台任务没做完。';
+        cutOff(id, why);
+        letters().failed(id, why);
         queueMicrotask(() => attempt(id));
       } else later(id);
     },
     /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
     async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string }> {
-      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background || state.timer !== undefined;
+      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background.length > 0 || state.timer !== undefined;
       const tasks = unanswered(id), asked = tasks.at(-1);
       state.halting = true;
       try {
         if (stopped) {
           await halt();
+          letters().failed(id, stoppedWords);
           if (asked) state.why.set(asked.id, stoppedWords);
         }
         clearTimeout(state.timer);

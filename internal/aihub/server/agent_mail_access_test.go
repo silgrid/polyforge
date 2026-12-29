@@ -558,7 +558,7 @@ func TestAgentDirectory(t *testing.T) {
 	slug := "alpha#" + e.slugSeq(t, wi)
 	want := []api.AgentEntry{
 		{Address: "agent:sb", Name: "Release", Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", Harness: "claude", Model: "opus", LastActiveAt: "2030-01-01T03:00:00Z"},
-		{Address: butler, Name: slug, WorkItem: slug, Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", LastActiveAt: "2030-01-01T02:30:00Z"},
+		{Address: butler, Name: slug, WorkItem: slug, Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", LastActiveAt: "2030-01-01T02:30:00Z", State: "busy"},
 		{Address: "agent:sa", Name: "Fix THE build", Projects: []string{"alpha"}, UserID: a.user, UserName: "alice", MachineID: "m-a", MachineName: "a", Harness: "claude", Model: "opus", LastActiveAt: "2030-01-01T02:00:00Z"},
 		{Address: "agent:sb2", Public: true, Projects: []string{"alpha"}, UserID: b.user, UserName: "bob", MachineID: "m-b", MachineName: "b", Harness: "claude", Model: "opus", LastActiveAt: "2030-01-01T01:00:00Z"},
 	}

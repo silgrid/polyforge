@@ -16,6 +16,8 @@ export class FakeAihub {
   readonly tickets = new Map<string, { project: string; machine?: string }>();
   readonly agents = new Map<string, Agent>();
   readonly letters: Letter[] = [];
+  /** By the last letter of a matter. */
+  readonly progress = new Map<string, api.LetterProgress>();
   readonly reports: { machine: string; rows: api.AgentRow[] }[] = [];
   readonly posts: api.AgentLetter[] = [];
   readonly receipts: api.MailReceipt[] = [];
@@ -113,13 +115,14 @@ export class FakeAihub {
     const state = round.done === rows.length ? 'done' : reader.user === user && !this.#machineOf(reader.agent) && (last.from_start || !last.delivered_at) ? 'pending'
       : last.undelivered ? 'undelivered' : !last.from_start ? 'answered' : round.from.user === user ? 'waiting' : 'working';
     return [{ id: round.id, title: rows[0]!.text.split('\n', 1)[0]!, from: party(round.from), to: party(round.to), state, created_at: rows[0]!.created_at,
-      last_id: last.id, last_seq: last.seq, last_at: last.created_at }];
+      last_id: last.id, last_seq: last.seq, last_at: last.created_at,
+      ...(round.from.user === user && this.progress.has(last.id) && { progress: this.progress.get(last.id) }) }];
   }
   #mail(row: Letter): api.AgentMail {
     const { from, to } = row.conversation, sender = this.agents.get(row.from_agent!.slice('agent:'.length));
     return { id: row.id, seq: Number(row.seq), conversation_id: row.conversation_id, to_agent: (row.from_start ? to : from).agent ?? '',
       from_agent: row.from_agent!, ...(sender?.name && { from_agent_name: sender.name }), sender_id: row.sender_id, sender_name: `名字-${row.sender_id}`,
-      from_machine_name: (sender?.machine ?? '').replace(/^m-/, ''), ...(row.reply_to && { reply_to: row.reply_to }), text: row.text,
+      from_machine_name: (sender?.machine ?? '').replace(/^m-/, ''), ...(row.reply_to && { reply_to: row.reply_to }), ...(row.from_start && { from_start: true }), text: row.text,
       created_at: row.created_at, ...(row.undelivered && { undelivered_at: row.undelivered }) };
   }
   inbox(machine: string): api.MachineInbox {

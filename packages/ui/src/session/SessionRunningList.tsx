@@ -61,13 +61,15 @@ export function SessionBackground(props: BackgroundProps) {
   return props.items.length + props.started.length > 0 ? <BackgroundButton {...props} /> : null;
 }
 
+export const dockPopover = { buttonClassName: 'session-background', popoverClassName: 'session-running-popover session-popover',
+  wide: true, above: '.session-notices:has(> .session-dialog)' };
+
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   const count = items.length + list.started.length;
   const awaiting = list.started.filter(({ activity }) => activity === 'awaiting').length;
   const asks = awaiting ? `${awaiting} 个待确认` : '';
-  return <SessionPopover label={`后台：${count} 个子 Agent、任务或派出的会话在运行${asks && `，${asks}`}`} buttonClassName="session-background"
-    buttonContent={`后台 ${count}${asks && ` · ${asks}`}`} popoverClassName="session-running-popover session-popover" onGone={onGone}
-    wide above=".session-notices:has(> .session-dialog)" under=".session-running-detail">
+  return <SessionPopover {...dockPopover} label={`后台：${count} 个子 Agent、任务或派出的会话在运行${asks && `，${asks}`}`}
+    buttonContent={`后台 ${count}${asks && ` · ${asks}`}`} onGone={onGone} under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;
 }

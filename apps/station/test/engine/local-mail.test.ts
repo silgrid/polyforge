@@ -739,7 +739,7 @@ for (const [reason, outcome] of [
       admit.mock.restore();
       subscribed.mock.restore();
       for (let i = 0; i < 2; i++) await mailbox.flush(`session:${reader.id}`);
-      assert.equal(prompts.filter(prompt => prompt.includes(sent.id)).length, waits ? 1 : 0, `${text}: sent once or never`);
+      assert.equal(prompts.filter(prompt => prompt.startsWith(`[local message id=${sent.id} `)).length, waits ? 1 : 0, `${text}: sent once or never`);
       assert.equal((await box.inbox()).filter(row => row.id === `failure:${sent.id}`).length, waits ? 0 : 1, 'its writer is told of a letter that was not delivered');
     }
   });
