@@ -131,7 +131,7 @@ function harnessNodeRow(found: HarnessNodeHealth): HealthRow {
   if (!found.node || !found.version) {
     const why = found.node ? found.error ?? `${found.node} 不能运行。` : 'PATH 上没有 Node.js。';
     return { ...base, status: found.requirements.length ? 'fail' : 'warn',
-      summary: `${why}${wants ? `${wants}。` : 'Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。'}${install}` };
+      summary: `${why}${wants ? `${wants}。` : 'Pi、Claude Code 和 Codex 要用 PATH 上的 node 和 npm 安装和运行。'}${install}` };
   }
   const where = `${found.version}（${found.node}）${found.npm ? '' : '，没有 npm'}`;
   const unmet = found.requirements.filter(item => item.ok === false);

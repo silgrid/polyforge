@@ -1,7 +1,8 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/models/model-label.ts, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/workitem/dashboard/dashboard.css, packages/ui/src/workflow/page/workflow-view.css
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/NewSession.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/models/model-label.ts, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/session/model/session-groups.ts, packages/ui/src/workitem/work-items-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/workitem/dashboard/dashboard.css, packages/ui/src/workflow/page/workflow-view.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { button as finger, expectFinger, missed } from './finger-target.ts';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { settingsPage } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
@@ -90,9 +91,9 @@ test('work-item navigation opens a full-width central page and the toolbar contr
     .toHaveValue('返回会话后的草稿');
 });
 
-test('四个页面内容一样宽: 1800px in a 2560 window, the full pane at 1440, the same edges on each', async ({ page }) => {
+test('五个页面内容一样宽: 1800px in a 2560 window, the full pane at 1440, the same edges on each', async ({ page }) => {
   await signIn(page);
-  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.dash-content'], ['工作流', '.wf-content']];
+  const pages = [['工单入口', '.work-content:not(.wf-content)'], ['记忆', '.memory-content'], ['AIHub', '.dash-content'], ['工作流', '.wf-content'], ['智能体', '.agents-content']];
   for (const width of [2560, 1440]) {
     await page.setViewportSize({ width, height: 980 });
     const pane = (await page.locator('.shell-main').boundingBox())!;
@@ -177,7 +178,7 @@ test('the sidebar\'s top block ends where the session tab bar ends, at the defau
   await page.screenshot({ path: testInfo.outputPath('rail-top-390.png'), clip: { x: 0, y: 0, width: 390, height: 160 } });
 });
 
-test('sidebar plus opens a tab directly in the selected pane and preserves navigation ownership', async ({ page }) => {
+test('sidebar plus and 普通会话 open a tab in the selected pane, once on a double click, and preserve navigation ownership', async ({ page }) => {
   await signIn(page);
   const dialog = page.getByRole('dialog');
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -200,7 +201,8 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   const generalRows = rail(page).locator('.shell-general-rows');
 
   await expect(projectAdd).toBeEnabled();
-  await projectAdd.evaluate(button => {
+  await projectAdd.click();
+  await page.getByRole('menuitem', { name: /^普通会话/ }).evaluate(button => {
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
   });
@@ -217,7 +219,7 @@ test('sidebar plus opens a tab directly in the selected pane and preserves navig
   await expect(projectRows.getByRole('button', { name: '新会话 Pi', exact: true })).toHaveCount(0);
   await expect(page.locator('.conversation-pane').first()).toHaveAttribute('data-session', 'seed-pi');
 
-  await generalAdd.click();
+  await plainSession(generalAdd);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-2');
   await expect(composer(page)).toBeFocused();
   await expect(dialog).toHaveCount(0);
@@ -543,10 +545,10 @@ test('the jobs tool counts running work items; the top bar has no breadcrumb', a
   await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
 });
 
-test('without a workspace the sidebar says so in one line, and an empty list adds no line of its own', async ({ page, request }) => {
+test('without a workspace the sidebar says so in one line under 智能体, and an empty list adds no line of its own', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [] } } })).ok()).toBe(true);
   await signIn(page);
-  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('暂无工作空间');
+  await expect(rail(page).getByRole('region', { name: '工作空间', exact: true })).toHaveText('智能体智能体的会话都在这里0暂无工作空间');
   await expect(rail(page).getByText('暂无会话')).toHaveCount(0);
 });
 
@@ -621,7 +623,7 @@ test('workspace groups expand one at a time, follow the opened session, and the 
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
   await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'false');
   await expect(rail(page).locator('.shell-general-group').getByText('暂无对话', { exact: true })).toBeVisible();
-  await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(project(page, '/fixture/alpha')).toHaveAttribute('aria-expanded', 'true');
@@ -692,7 +694,7 @@ test('the sidebar groups sessions into workspaces with their Cell projects, gene
   } })).ok()).toBe(true);
   await signIn(page);
   const spaces = rail(page).getByRole('region', { name: '工作空间', exact: true });
-  await expect(spaces.locator('.shell-directory-toggle')).toHaveText([/^work.*default·polyforge default·sandbox.*3$/, /^alpha.*未配置项目.*0$/]);
+  await expect(spaces.locator('.shell-directory-toggle')).toHaveText(['智能体智能体的会话都在这里0', /^work.*default·polyforge default·sandbox.*3$/, /^alpha.*未配置项目.*0$/]);
   await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
   await expect(spaces.getByRole('button', { name: 'Pi 历史', exact: false })).toBeVisible();
   await expect(rail(page).locator('.shell-general-rows').getByRole('button', { name: '根目录闲聊 Pi', exact: true })).toBeVisible();
@@ -803,7 +805,7 @@ test('a new tab takes its workspace from the context and starts general outside 
   await expect(rail(page).locator('.shell-general-rows')).toHaveText('暂无对话');
   await plus().click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-3');
-  await rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(requests).toEqual([
@@ -844,7 +846,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   await expect(selected(page).getByRole('button', { name: '选择模型', exact: true })).toBeVisible();
   await expect(chip).toHaveCount(0);
 
-  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(tabs).toHaveText(['Pi 历史', '新会话']);
   await expect(chip).toHaveText('pi');
@@ -906,7 +908,7 @@ test('before its first message a new tab switches Harness in the composer, delet
 
   await split(page);
   await selected(page).getByRole('button', { name: '选择会话', exact: true }).click();
-  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }).click();
+  await plainSession(page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }));
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-7');
   await expect(page.locator('.conversation-pane')).toHaveCount(2);
@@ -953,7 +955,7 @@ test('a real Antigravity App session switches back, picks a strength model and p
   });
   await signIn(page);
   const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
-  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await chip.click();
   await page.getByRole('option', { name: 'antigravity', exact: true }).click();
@@ -1006,7 +1008,7 @@ test('a refused delete of the left session keeps the new one, keeps the old one 
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
   await signIn(page);
   const chip = selected(page).getByRole('button', { name: '选择 Harness', exact: true });
-  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await composer(page).fill('草稿');
   await chip.click();
@@ -1446,4 +1448,186 @@ test.describe('on a phone', () => {
       await shot(page, 'filled');
     }
   });
+});
+
+const startMenu = (page: Page) => page.getByRole('menu', { name: '新建会话', exact: true });
+const pick = (page: Page, name: string) => startMenu(page).getByRole('menuitem', { name: new RegExp(`^${name}`) }).click();
+const agentsGroup = (page: Page) => rail(page).locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
+const agentsToggle = (page: Page) => agentsGroup(page).locator('.shell-directory-toggle');
+const agentRow = (page: Page, title: string) => agentsGroup(page).locator('.shell-session-item').filter({ hasText: title });
+
+function newSessions(page: Page) {
+  const requests: unknown[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') requests.push(request.postDataJSON()); });
+  return requests;
+}
+
+async function say(page: Page, id: string, text: string) {
+  await expect(selected(page)).toHaveAttribute('data-session', id);
+  await composer(page).fill(text);
+  await selected(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(selected(page).locator('[data-streaming]')).toBeVisible();
+  expect((await page.request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
+}
+
+test('the four ways to a new session open one menu; a session of an agent goes to 智能体 only, with its agent and workspace under its name', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { agents: [{ id: 'notes', name: '整理发布说明', note: '把这一版的改动写成大白话' }],
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  const requests = newSessions(page);
+  await signIn(page);
+  await expect(agentsToggle(page)).toHaveText('智能体智能体的会话都在这里0');
+  await expect(agentsGroup(page).getByRole('button')).toHaveCount(1);
+  await expect(rail(page).locator('.shell-workspace').first()).toContainText('智能体的会话都在这里');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'true');
+  await agentsToggle(page).click();
+  await expect(agentsGroup(page)).toContainText('还没有智能体的会话。点工作空间的加号就能开一个。');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('aria-expanded', 'false');
+  await expect(project(page, '/fixture/work')).toContainText('3');
+
+  await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(startMenu(page).getByRole('menuitem').locator('strong')).toHaveText(['普通会话', '代码审查', '排查问题', '写文档', '整理发布说明', '管理智能体…']);
+  await pick(page, '普通会话');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await expect(composer(page)).toBeFocused();
+
+  const plus = rail(page).getByRole('button', { name: '在 work 新建会话', exact: true });
+  await plus.click();
+  await expect(startMenu(page)).toBeVisible();
+  await plus.click();
+  await expect(startMenu(page)).toHaveCount(0);
+  await plus.click();
+  await pick(page, '代码审查');
+  await expect(startMenu(page)).toHaveCount(0);
+  await say(page, 'fixture-2', '审查设置页');
+  await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(agentsToggle(page)).toHaveAttribute('data-current', 'true');
+  await expect(project(page, '/fixture/work')).toHaveAttribute('data-current', 'false');
+  const review = agentRow(page, '审查设置页');
+  await expect(review.locator('.shell-session-meta')).toHaveText('代码审查 · work');
+  await expect(review.locator('.shell-session-meta')).toHaveAttribute('title', '刚刚 · 2 条消息 · pi');
+  await expect(review.locator('.shell-session-row')).toHaveAccessibleDescription('代码审查 · work · 刚刚 · 2 条消息 · pi');
+  await expect(project(page, '/fixture/work')).toContainText('3');
+
+  await rail(page).getByRole('button', { name: '工作空间', exact: true }).click();
+  await expect(agentsGroup(page)).toHaveCount(0);
+  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await pick(page, '写文档');
+  await say(page, 'fixture-3', '写上手说明');
+  await expect(agentRow(page, '写上手说明').locator('.shell-session-meta')).toHaveText('写文档');
+  await expect(rail(page).locator('.shell-general-rows')).toHaveText('暂无对话');
+  await expect(agentsToggle(page)).toContainText('2');
+
+  await selected(page).getByRole('button', { name: '新建标签', exact: true }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-4');
+  await expect(startMenu(page)).toHaveCount(0);
+
+  await split(page);
+  await selected(page).getByRole('button', { name: '选择会话', exact: true }).click();
+  const chooser = page.getByRole('dialog', { name: '在当前窗格打开会话' });
+  await expect(chooser.getByRole('button', { name: /审查设置页/ }).locator('small')).toHaveText('代码审查 · work · Pi · 已在窗格 1 打开');
+  await chooser.getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(startMenu(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(startMenu(page)).toHaveCount(0);
+  await expect(chooser).toBeVisible();
+  await chooser.getByRole('button', { name: '新建会话', exact: true }).click();
+  await pick(page, '整理发布说明');
+  await expect(chooser).toHaveCount(0);
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
+  expect(requests).toEqual([
+    { type: 'ensure_session', harness: 'pi', cwd: '/fixture' },
+    { type: 'ensure_session', agent: 'review', cwd: '/fixture/work' },
+    { type: 'ensure_session', agent: 'docs', cwd: '/fixture' },
+    { type: 'ensure_session', harness: 'pi', cwd: '/fixture' },
+    { type: 'ensure_session', agent: 'notes', cwd: '/fixture' },
+  ]);
+
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await pick(page, '管理智能体');
+  await expect(page.getByRole('main', { name: '智能体', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: '智能体', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('智能体 lists its pinned sessions first, is searched by the agent, and stands apart in 已归档', async ({ page, request }) => {
+  const review = { agent: { id: 'review', name: '代码审查' } }, docs = { agent: { id: 'docs', name: '写文档' } };
+  expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] }, sessions: [
+    { id: 'ag-1', name: '审查登录页', cwd: '/fixture/work', ...review }, { id: 'ag-2', name: '写新人说明', cwd: '/fixture', ...docs },
+    { id: 'plain-1', name: '普通闲聊', cwd: '/fixture' },
+  ] } })).ok()).toBe(true);
+  await signIn(page);
+  await agentsToggle(page).click();
+  const titles = agentsGroup(page).locator('.shell-session-title');
+  await expect(titles).toHaveText(['审查登录页', '写新人说明']);
+  await agentRow(page, '写新人说明').hover();
+  await agentsGroup(page).locator('summary[aria-label="写新人说明 会话菜单"]').click();
+  await expect(agentsGroup(page).getByRole('menuitem')).toHaveText(['重命名', '固定', '重新加载插件和 MCP', '归档', '删除']);
+  await agentsGroup(page).getByRole('menuitem', { name: '固定', exact: true }).click();
+  await expect(titles).toHaveText(['写新人说明', '审查登录页']);
+
+  await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
+  const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
+  await filter.fill('代码审查');
+  await expect(rail(page).locator('.shell-session-title')).toHaveText(['审查登录页']);
+  await filter.fill('普通闲聊');
+  await expect(agentsGroup(page)).toHaveCount(0);
+  await expect(rail(page).locator('.shell-session-title')).toHaveText(['普通闲聊']);
+  await filter.fill('');
+
+  expect((await page.request.patch('/api/sessions/ag-1', { data: { archived: true } })).ok()).toBe(true);
+  await page.reload();
+  await rail(page).getByRole('button', { name: '已归档 1', exact: true }).click();
+  await expect(rail(page).getByRole('region', { name: '智能体', exact: true }).locator('.shell-session-meta')).toHaveText('代码审查 · work');
+});
+
+test('an unused session of an agent changes its Harness within its agent, never to Antigravity', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready', claude: 'ready', antigravity: 'ready' },
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  const requests = newSessions(page);
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await pick(page, '代码审查');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await selected(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText([/^pi/, /^Claude Code/]);
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await say(page, 'fixture-2', '审查设置页');
+  await expect(agentRow(page, '审查设置页').locator('.shell-session-meta')).toHaveText('代码审查 · work');
+  expect(requests.at(-1)).toEqual({ type: 'ensure_session', harness: 'claude', cwd: '/fixture/work', replaces: 'fixture-1' });
+});
+
+test('with only Antigravity installed a session of an agent does not open, and a toast says why', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { harnesses: { antigravity: 'ready' },
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] } } })).ok()).toBe(true);
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await pick(page, '代码审查');
+  await expect(page.locator('.desktop-toast')).toHaveText('新建会话失败：没有可用的 Harness，请先在设置中安装');
+  await expect(selected(page)).toHaveAttribute('data-session', '');
+});
+
+test('in the folded rail the menu opens from the flyout, keeps it open, and closes it with a choice', async ({ page }) => {
+  await signIn(page);
+  await rail(page).getByRole('button', { name: '收起侧栏', exact: true }).click();
+  await rail(page).locator('.shell-fold-strip').getByRole('button', { name: '工作空间', exact: true }).hover();
+  const flyout = rail(page).locator('.shell-flyout');
+  await expect(flyout.locator('.shell-workspace').first()).toContainText('智能体的会话都在这里');
+  await flyout.getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(startMenu(page)).toHaveCount(0);
+  await expect(flyout).toBeVisible();
+  await flyout.getByRole('button', { name: '在 work 新建会话', exact: true }).click();
+  await startMenu(page).getByRole('menuitem', { name: /^代码审查/ }).hover();
+  await page.waitForTimeout(500);
+  await expect(flyout).toBeVisible();
+  await pick(page, '代码审查');
+  await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
+  await page.mouse.move(900, 500);
+  await expect(flyout).toHaveCount(0);
+  for (const [card, plus] of [['工作空间', '在 work 新建会话'], ['对话', '新建对话']] as const) {
+    await rail(page).locator('.shell-fold-strip').getByRole('button', { name: card, exact: true }).hover();
+    await flyout.getByRole('button', { name: plus, exact: true }).click();
+    await pick(page, '管理智能体');
+    await page.mouse.move(900, 500);
+    await expect(flyout, card).toHaveCount(0);
+  }
 });

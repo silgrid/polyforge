@@ -344,7 +344,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(defaults.getByLabel('思考')).toHaveValue('high');
   const permission = defaults.getByRole('combobox', { name: '权限' });
   await expect(permission).toHaveValue('allow-all');
-  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束']);
+  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束', '只看 · 软约束']);
   await expect(permission.locator('option[value="ask"]')).toHaveAttribute('disabled', '');
   const permissionRow = defaults.locator('.pf-set-row').filter({ hasText: '权限' });
   await permissionRow.getByRole('button', { name: /^说明：/ }).click();

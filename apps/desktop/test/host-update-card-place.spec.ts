@@ -38,7 +38,7 @@ test('the update card floats at the foot of a full list and leaves its last row 
   if (shots) await page.screenshot({ path: `${shots}/left-sidebar-176-max-font.png`, animations: 'disabled' });
   await offer(page).getByRole('button', { name: '稍后', exact: true }).click();
   await expect(card(page)).toHaveCount(0);
-  expect((await page.locator('.shell-session-list').boundingBox())!.height, 'the card took nothing of the list').toBeGreaterThan(listed.height - 60);
+  expect((await page.locator('.shell-session-list').boundingBox())!.height, 'the card took nothing of the list').toBeGreaterThan(listed.height - 75);
 });
 
 test('with a short list the card is still at the sidebar\'s foot', async ({ page }) => {

@@ -5,6 +5,7 @@ import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
 import { button, expectFinger } from './finger-target.ts';
 import { checkCompactBox, tailnet } from './composer-layout.ts';
 import { routeFiles } from './file-explorer-fixture.ts';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 
 test.use({ launchOptions: { args: tailnet.args } });
@@ -78,7 +79,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
 
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
-  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['工单入口', '记忆', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await expect(rail(page).getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /数据迁移/ })).toHaveCount(0);
@@ -154,7 +155,7 @@ test('the page links show on a phone though folded on a computer, where they sta
   expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
   await signIn(page);
   await navButton(page).click();
-  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  for (const name of ['工单入口', '记忆', '工作流', '智能体', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
   await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
   await expect(rail(page)).toBeHidden();
 
@@ -267,9 +268,29 @@ test('a new session closes the panel over it', async ({ page }) => {
   const panels = page.locator('#workstation-panels');
   await expect(panels).toBeVisible();
   await navButton(page).click();
-  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
+  await plainSession(rail(page).getByRole('button', { name: '新建对话', exact: true }));
   await expect(rail(page)).toBeHidden();
   await expect(panels).toBeHidden();
+  await expect(composer(page)).toBeVisible();
+});
+
+test('the new-session menu closes on back, Esc and its own button with the drawer left open; an agent picked closes the drawer @phone-390-only', async ({ page }) => {
+  await signIn(page);
+  await navButton(page).click();
+  const plus = rail(page).getByRole('button', { name: '在 work 新建会话', exact: true });
+  const menu = page.getByRole('menu', { name: '新建会话', exact: true });
+  for (const [how, close] of [['back', () => pressBack(page)], ['Esc', () => page.keyboard.press('Escape')], ['its button', () => plus.tap()]] as const) {
+    await plus.tap();
+    await expect(menu, how).toBeVisible();
+    for (const item of await menu.getByRole('menuitem').all()) expect((await item.boundingBox())!.height, how).toBeGreaterThanOrEqual(44);
+    await close();
+    await expect(menu, how).toBeHidden();
+    await expect(rail(page), how).toBeVisible();
+  }
+  await plus.tap();
+  await menu.getByRole('menuitem', { name: /^代码审查/ }).tap();
+  await expect(menu).toBeHidden();
+  await expect(rail(page)).toBeHidden();
   await expect(composer(page)).toBeVisible();
 });
 

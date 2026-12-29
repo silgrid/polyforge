@@ -1780,6 +1780,7 @@ async function openCrowded(page: Page) {
   const sessions = [
     ...Array.from({ length: 33 }, (_, n) => ({ id: `many-${n}`, name: n ? `${['文档', '登录', '发布'][n % 3]} ${n}` : '主会话', cwd: home, ago: n ? 10 * n : 1 })),
     ...Array.from({ length: 6 }, (_, n) => ({ id: `other-${n}`, name: n ? `首页 ${n}` : '登录弹窗', cwd: other, ago: 10 * n + 5 })),
+    { id: 'review', name: '接口变慢', cwd: home, ago: 700, agent: { id: 'review', name: '代码审查' } },
     { id: 'general', name: '随便聊聊', cwd: '/fixture', ago: .5 }, { id: 'loose', name: '临时看看', cwd: '/fixture/loose', ago: .2 },
   ];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { empty: true, sessions, workspaces: { list: workspaceIndex.workspaces },
@@ -1791,11 +1792,12 @@ async function openCrowded(page: Page) {
 test('ask AI: the sessions stand under their workspaces, ten of each at first and ten more at every 「…」, in a search too', async ({ page }) => {
   await openCrowded(page);
   const home = pickGroup(page, 'fixture').getByRole('button'), more = moreOf(page, 'fixture'), search = picker(page).getByRole('searchbox', { name: '搜索会话', exact: true });
-  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '对话2']);
+  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '智能体1', '对话2']);
   await expect(home).toHaveCount(11);
   await expect(home.first()).toHaveText(/^主会话[^·]+$/);
   await expect(more).toHaveText('…还有 23 个');
   await expect(pickGroup(page, '另一个').getByRole('button')).toHaveCount(6);
+  await expect(pickGroup(page, '智能体').getByRole('button')).toHaveText(/^接口变慢代码审查 · fixture · [^·]+$/);
   await expect(pickGroup(page, '对话').getByRole('button')).toHaveText([/^临时看看loose · [^·]+$/, /^随便聊聊[^·]+$/]);
 
   for (let n = 0; n < 11; n++) await page.keyboard.press('ArrowDown');
@@ -1829,14 +1831,14 @@ test('ask AI: the sessions stand under their workspaces, ten of each at first an
   await expect(pickHeads(page)).toHaveText(['fixture10']);
   await expect(home).toHaveCount(10);
   await search.fill('');
-  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '对话2']);
+  await expect(pickHeads(page)).toHaveText(['fixture33', '另一个6', '智能体1', '对话2']);
   await expect(more).toHaveText('…还有 23 个');
 
   await home.first().click();
   await expect(picker(page)).toHaveCount(0);
   await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
   await expect(pickRows(page).getByRole('button').first()).toHaveText(/^主会话上次 · fixture · [^·]+$/);
-  await expect(pickHeads(page)).toHaveText(['fixture32', '另一个6', '对话2']);
+  await expect(pickHeads(page)).toHaveText(['fixture32', '另一个6', '智能体1', '对话2']);
   await expect(home.first()).toHaveText(/^登录 1/);
   await expect(more).toHaveText('…还有 22 个');
   await search.fill('主会话');

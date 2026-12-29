@@ -4,6 +4,7 @@ import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contrac
 import { harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
+import { NewSession } from './NewSession.tsx';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { ConnectionBar } from './ConnectionBar.tsx';
 import './lazy-styles.ts?of=./settings/AddHostDialog.tsx';
@@ -138,7 +139,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setCenterPage, conversations, stationMenu, connection, harnessOptions, reportTeamUnread,
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, agentsOpen, agentsClient, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex,
-    removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
+    removedWorkspaceTitle, registered, placed, panes, session, groupLabel, placeLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
@@ -282,11 +283,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
                 <h1>{connection ? (panes.length > 1 ? '在此窗格打开会话' : '选择会话') : '连接主机'}</h1>
                 {panes.length === 1 && restoring && <p role="status">正在检查主机登录状态…</p>}
                 <div className="pane-empty-actions">
-                  <Button kind="primary" size="small" className="pane-empty-choose" icon={<Icon name={connection ? 'plus' : 'settings'} />}
+                  <NewSession state={state} pane={pane.id}>{start => <Button kind="primary" size="small" className="pane-empty-choose"
+                    icon={<Icon name={connection ? 'plus' : 'settings'} />}
                     disabled={restoring || hosts?.signingIn || (connection && panes.length === 1 && !canCreate)}
-                    onClick={() => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : newSession(pane.id)}>
+                    onClick={event => !connection ? signIn() : panes.length > 1 ? open('choose', pane.id) : start(event)}>
                     {connection ? (panes.length > 1 ? '选择会话' : '新建会话') : hosts ? WORKSTATION_COPY.expiredAction : '设置主机'}
-                  </Button>
+                  </Button>}</NewSession>
                   {connection && panes.length > 1 && <NewSessionMenu icon={Icon} disabled={!canCreate}
                     workspaces={workspaceIndex && registered.filter(item => !item.disabled).map(item => ({
                       path: item.path, name: item.name, projects: workspaceTags(item, workspaceIndex) }))}
@@ -428,8 +430,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onManage={() => { const row = liveCheckRow; setHostCheck(undefined); void openNativeManage(row); }}
       onStarted={() => hosts?.refresh()} onClose={() => setHostCheck(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" size="large" onClose={() => setDialog(undefined)}
-      footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
-      <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}
+      footer={<NewSession state={state} pane={dialogPane.current}>{start =>
+        <Button kind="primary" disabled={!canCreate} onClick={start}>新建会话</Button>}</NewSession>}>
+      <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${placeLabel(row)} · ${harnessLabel(row.harness)}`}
         status={row => {
           const owner = panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
           return owner >= 0 && panes[owner].id !== dialogPane.current ? `已在窗格 ${owner + 1} 打开` : undefined;

@@ -102,8 +102,9 @@ const row = 36;
 const titleRow = 32;
 const footIcon = 40;
 const iconWidth = 44;
-const pages = ['工单入口', '记忆', '工作流', 'AIHub'];
-test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
+const pageRow = 44;
+const pages = ['工单入口', '记忆', '工作流', '智能体', 'AIHub'];
+test('the drawer\'s rows: the five pages in one row, icon over name, 44 px, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signInByTouch(page);
   await navButton(page).click();
   const drawer = rail(page);
@@ -115,10 +116,14 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
   const cells = await Promise.all(links.map(link => link.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)));
   for (const [at, cell] of cells.entries()) {
-    expect(Math.round(cell.height), pages[at]).toBe(row);
+    expect(Math.round(cell.height), pages[at]).toBe(pageRow);
     expect(cell.top, pages[at]).toBe(cells[0].top);
     expect(Math.abs(cell.width - cells[0].width), pages[at]).toBeLessThanOrEqual(1);
     if (at) expect(Math.abs(cell.left - cells[at - 1].right), pages[at]).toBeLessThanOrEqual(1);
+  }
+  for (const link of links) {
+    const [icon, name] = await Promise.all([box(link.locator('svg')), box(link.locator('.shell-rail-label'))]);
+    expect(icon.bottom, String(link)).toBeLessThanOrEqual(name.top);
   }
   expect(cells[0].top - brand.bottom).toBe(2);
   expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
@@ -193,12 +198,12 @@ test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, s
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 
-test('the first session starts high: at most 160 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
+test('the first session starts high: at most 205 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
   await signInByTouch(page);
   await navButton(page).click();
   const first = rail(page).locator('.shell-session-row').first();
   await expect(first).toBeVisible();
-  expect((await box(first)).top).toBeLessThanOrEqual(160);
+  expect((await box(first)).top).toBeLessThanOrEqual(205);
 });
 
 test('the page links at the largest interface font stand in two rows, none cut, inside the drawer', async ({ page, request }, info) => {
@@ -227,7 +232,7 @@ test('the page links at the largest interface font stand in two rows, none cut, 
     expect(cell.text.bottom, pages[at]).toBeLessThanOrEqual(cell.bottom);
     expect(cell.right, pages[at]).toBeLessThanOrEqual(edge);
   }
-  expect(cells.map(cell => Math.round(cell.top - cells[0].top))).toEqual([0, 0, 1, 1].map(line => line * Math.round(cells[0].bottom - cells[0].top)));
+  expect(cells.map(cell => Math.round(cell.top - cells[0].top))).toEqual([0, 0, 0, 1, 1].map(line => line * Math.round(cells[0].bottom - cells[0].top)));
   await page.screenshot({ path: info.outputPath(`drawer-largest-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 

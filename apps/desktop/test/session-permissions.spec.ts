@@ -61,13 +61,15 @@ test('the host\'s presets, worded by the host, can be requested when it can star
   await chip.click();
   await expect(menu).toContainText('（下次启动生效）');
   const item = (name: string) => menu.getByRole('menuitemradio', { name: new RegExp(`^${name}`) });
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(3);
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(4);
   await expect(item('全部放行')).toHaveAccessibleName('全部放行');
   await expect(item('按需确认')).toHaveAttribute('aria-checked', 'true');
   await expect(item('按需确认')).toHaveAccessibleName('按需确认 · 软约束，当前生效');
   await expect(item('防误操作')).toHaveAccessibleName('防误操作 · 软约束');
   await expect(item('防误操作')).toHaveAttribute('aria-disabled', 'true');
   await expect(item('防误操作')).toContainText('本机不可用：所选模型不支持防误操作。');
+  await expect(item('只看')).toHaveAccessibleName('只看 · 软约束');
+  await expect(item('只看')).toHaveAttribute('aria-description', '不能改文件，可以运行命令；命令也能改文件，这个拦不住。');
   await item('防误操作').dispatchEvent('click');
   await expect(menu).toBeVisible();
   expect(changes).toEqual([]);

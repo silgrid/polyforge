@@ -46,12 +46,12 @@ async function expectReadOnly(page: Page) {
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
-test('the rail opens AIHub after 工作流; 运行态势 counts what it can, read-only', async ({ page }, info) => {
+test('the rail opens AIHub after 智能体; 运行态势 counts what it can, read-only', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   const requests = await openDashboard(page);
   const links = rail(page).locator('.shell-rail-links .shell-button');
-  await expect(links).toHaveText(['工单', '记忆', '工作流', 'AIHub']);
+  await expect(links).toHaveText(['工单', '记忆', '工作流', '智能体', 'AIHub']);
   await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: '面包屑' })).toHaveCount(0);
   await expect(dash(page).getByRole('heading', { level: 1 })).toHaveText('AIHub');
