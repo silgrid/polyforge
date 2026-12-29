@@ -1448,7 +1448,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
-            if (row.archived) for (const started of rows.values()) if (started.startedBy === id) {
+            if (row.archived) for (const started of rows.values()) if (started.startedBy === id && !started.archived) {
+              if (started.stuck) return refuse(504, '会话没能在 10 秒内停止，未归档。');
               if (started.running || started.awaiting) end(started, true);
               started.archived = true;
             }

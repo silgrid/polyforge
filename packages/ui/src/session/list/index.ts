@@ -63,6 +63,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       if (signal?.aborted || request.current !== revision || currentConnectionKey.current !== key) return;
       setListError('');
       if (JSON.stringify(result) !== JSON.stringify(latestList.current)) takeListRef.current(key, result);
+      return result;
     } catch {}
   }
   usePoll(async signal => {
@@ -113,7 +114,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     if (currentConnectionKey.current === key) patchSession(key, row.id, { title, blank: undefined });
   }
 
-  const startedFrom = (row: Session, { list }: Connection) => list.sessions.filter(item => item.startedBy === row.id && !item.archived);
+  const startedFrom = (row: Session, { list }: Pick<Connection, 'list'>) => list.sessions.filter(item => item.startedBy === row.id && !item.archived);
 
   async function setArchived(row: Session, archived: boolean) {
     if (!connection) return;
@@ -122,7 +123,11 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       await call(transport, 'archiveSession', { key, id: row.id, archived });
     } catch (error) {
       if (currentConnectionKey.current !== key) return;
-      throw error;
+      const list = archived ? await readList(key) : undefined;
+      const left = list?.sessions.some(item => item.id === row.id && item.archived) ? startedFrom(row, { list }) : [];
+      if (!left.length) throw error;
+      toast(`「${row.title}」已归档，它派出去的${left.map(item => `「${item.title}」`).join('')}没能一起归档：${errorText(error)}可以在列表里再单独归档。`, { tone: 'error' });
+      return;
     }
     if (currentConnectionKey.current !== key) return;
     for (const { id } of [row, ...archived ? startedFrom(row, connection) : []]) patchSession(key, id, { archived });

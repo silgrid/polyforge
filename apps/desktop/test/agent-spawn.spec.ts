@@ -134,6 +134,17 @@ test('archiving asks when a started session runs, says that all go along, and on
   await expect(fold(page)).toHaveCount(0);
 });
 
+test('a started session that does not stop is named, stays in the list, and is archived by itself later', async ({ page }) => {
+  await open(page, { stuck: true });
+  await menu(page, '修登录超时', '归档');
+  const confirm = page.getByRole('dialog', { name: '归档会话？' });
+  await confirm.getByRole('button', { name: '归档', exact: true }).click();
+  await expect(page.locator('.desktop-toast')).toHaveText('「修登录超时」已归档，它派出去的「手机宽度跑测试」没能一起归档：会话没能在 10 秒内停止，未归档。可以在列表里再单独归档。');
+  await expect(confirm).toHaveCount(0);
+  await expect(items(page)).toHaveText(['手机宽度跑测试', '价格表支持多币种']);
+  await expect(rail(page).getByRole('button', { name: '已归档 2', exact: true })).toBeVisible();
+});
+
 test('archiving asks nothing when no started session runs', async ({ page }) => {
   await open(page, { testing: 'done' });
   await menu(page, '修登录超时', '归档');
