@@ -1443,9 +1443,9 @@ test('a history page goes gzip-compressed to a request that accepts it and plain
     assert.equal(refused.headers.get('content-encoding'), null, accept);
     assert.equal(await refused.text(), expected, accept);
   }
-  const small = await raw(`/api/sessions/${id}?tail=1`, { headers: { cookie, 'accept-encoding': 'gzip' } });
+  const small = await raw(`/api/sessions/${id}/context?tail=1&before=${rows[29]}`, { headers: { cookie, 'accept-encoding': 'gzip' } });
   assert.equal(small.headers.get('content-encoding'), null);
-  assert.equal(JSON.parse(await small.text()).context.entryIds[0], rows[29]);
+  assert.equal(JSON.parse(await small.text()).context.entryIds[0], rows[28]);
 });
 
 test('a session\'s read names every turn, an earlier page none', { timeout: 10_000 }, async t => {

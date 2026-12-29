@@ -320,11 +320,9 @@ test('a press held anywhere on a row opens it, this Mac\'s and a saved host\'s a
       await expect(row.locator('.host')).toBeEnabled();
       await page.mouse.move(x, y);
       await page.mouse.down();
-      await page.waitForTimeout(150);
-      const pressed = await row.evaluate(item => getComputedStyle(item).transform);
+      await expect.poll(() => row.evaluate(item => getComputedStyle(item).transform), 'the whole row sinks').toBe('matrix(1, 0, 0, 1, 0, 1)');
       await page.mouse.up();
       await expect.poll(async () => (await launcherCalls(page)).slice(before), { timeout: 20_000 }).toEqual([['open', id]]);
-      expect.soft(pressed, 'the whole row sinks').toBe('matrix(1, 0, 0, 1, 0, 1)');
     };
     const name = (await row.locator('.host').boundingBox())!, hint = (await row.locator('.host-hint').boundingBox())!, whole = (await row.boundingBox())!;
     await press(name.x + 6, name.y + name.height / 2);
