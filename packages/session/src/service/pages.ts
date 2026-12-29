@@ -14,6 +14,7 @@ import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscript
 import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
+import { TranscriptSizes } from '../transcript-size.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
@@ -50,8 +51,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const calledOf = ({ title, firstMessage }: Session) => title ?? firstMessage ?? '新会话';
+  const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
-  const named = ({ agent, startedBy }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }) });
+  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }),
+    ...(handedTo && { handedTo }) });
 
   function rows(_principal: Principal) {
     const root = workspaceRoot(), isPublic = publicSessions();
@@ -67,12 +70,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
-      const lastMessageAt = store.lastMessageAt(session);
+      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: calledOf(session), archived: session.archived === true,
-        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id),
+        ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: store.messageCount(session), age: { ...store.age(session), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...named(session), ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),

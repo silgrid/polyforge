@@ -13,16 +13,19 @@ type TurnRow = { id: string; items: { type: string; content?: { type: string; te
 export type CodexAnchor = { entryId: string; before?: string; steered: boolean; text: string; imageCount: number };
 
 /** Codex keeps a thread only from its first turn on, so a session is given one here no earlier. */
-export async function codexThread(stateDir: string): Promise<string | undefined> {
-  try { return (JSON.parse(await readFile(join(stateDir, file), 'utf8')) as { threadId: string }).threadId; }
+export const codexThread = async (stateDir: string): Promise<string | undefined> => (await kept(stateDir))?.threadId;
+export const codexTranscript = async (stateDir: string): Promise<string | undefined> => (await kept(stateDir))?.path;
+
+async function kept(stateDir: string): Promise<{ threadId: string; path?: string } | undefined> {
+  try { return JSON.parse(await readFile(join(stateDir, file), 'utf8')) as { threadId: string; path?: string }; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
   }
 }
 
-export const saveCodexThread = (stateDir: string, threadId: string): void =>
-  write(join(stateDir, file), Buffer.from(JSON.stringify({ version: 1, threadId })), 0o600);
+export const saveCodexThread = (stateDir: string, threadId: string, path?: string): void =>
+  write(join(stateDir, file), Buffer.from(JSON.stringify({ version: 1, threadId, path })), 0o600);
 
 /** Every message the user sent, with the turn it opened or was put into. */
 export function codexAnchors(binary: string, threadId: string): Promise<CodexAnchor[]> {

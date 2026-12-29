@@ -76,8 +76,8 @@ test('a new session, one resumed and every turn say the user approves, and carry
   const first = await h.launch({ requested: { model: { id: 'gpt-a' }, effort: 'high' }, access: presets.ask, agentPrompt: '只看不改' });
   await assert.rejects(readFile(join(h.stateDir, 'codex-session.json')), { code: 'ENOENT' }, 'Codex keeps no thread before its first turn');
   await first.say('你好');
-  const { version, threadId } = JSON.parse(await readFile(join(h.stateDir, 'codex-session.json'), 'utf8'));
-  assert.equal(version, 1);
+  const { version, threadId, path } = JSON.parse(await readFile(join(h.stateDir, 'codex-session.json'), 'utf8'));
+  assert.deepEqual([version, path], [1, `/rollouts/${threadId}.jsonl`]);
   await first.runtime.close();
   assert.equal(await first.exit, undefined);
   const second = await h.launch();
@@ -93,6 +93,18 @@ test('a new session, one resumed and every turn say the user approves, and carry
   const launches = (await h.log()).filter(line => line.argv);
   assert.deepEqual(launches.map(line => line.env.CODEX_HOME), [null, null]);
   assert.ok(launches[0]!.env.PF_STATION_SESSION);
+});
+
+test('a thread kept without the place of its record has it after the next turn', T, async t => {
+  const h = await setup(t);
+  const first = await h.launch();
+  await first.say('你好');
+  await first.runtime.close();
+  const file = join(h.stateDir, 'codex-session.json');
+  const { threadId } = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ version: 1, threadId }));
+  await (await h.launch()).say('再来');
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { version: 1, threadId, path: `/rollouts/${threadId}.jsonl` });
 });
 
 test('a reply streams, comes with the thinking before it, and is shown too when it arrives whole', T, async t => {

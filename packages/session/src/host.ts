@@ -16,6 +16,7 @@ import { permissionChoice, permissionPresets, permissionRefusal } from './permis
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
+import { WorkClock } from './work-clock.ts';
 
 type RuntimeSlot = {
   starting?: Promise<Runtime>; runtime?: Runtime; retiring?: boolean;
@@ -42,6 +43,7 @@ type Turn = {
   reply?: LiveReply;
   writing?: Writing;
   since: number;
+  clock: WorkClock;
   source: InputSource;
   sendId?: string;
   dispatch?: string;
@@ -458,7 +460,7 @@ export class SessionHost {
     this.stopped = false;
     this.opener = input.sendId;
     this.store.update(this.session, { inFlight: true });
-    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(),
+    const turn: Turn = { token: randomUUID(), started: false, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(),
       source: input.source ?? 'user', ...(input.sendId ? { sendId: input.sendId } : {}), ...(input.dispatch ? { dispatch: input.dispatch } : {}) };
     this.turn = turn;
     this.dispatching = true;
@@ -707,6 +709,7 @@ export class SessionHost {
       }
       turn.started = true;
       turn.since = Date.now();
+      turn.clock = new WorkClock();
       this.nameBy(text);
       if (this.session.dispatch === 'step' && runtime.continuable === true) this.boundaryPort?.requestStarted?.(this.session.id);
       await runtime.prompt(text, images, turn.token);
@@ -855,7 +858,7 @@ export class SessionHost {
             this.opener = 'own';
             const queued = this.turn;
             if (!this.session.inFlight) this.store.update(this.session, { inFlight: true });
-            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), source: 'user' };
+            this.turn = { token: randomUUID(), started: true, abortRequested: false, tools: new Map(), since: Date.now(), clock: new WorkClock(), source: 'user' };
             if (queued && !queued.abortRequested) {
               this.publish({ type: 'prompt_error', errorMessage: 'A native turn is already running. The prompt was not sent.' });
             }
@@ -1027,8 +1030,10 @@ export class SessionHost {
   private recordMessage(event: Data): Data {
     const message = record(event.message);
     const { entryId, requestId, ...input } = message ?? {};
+    const clock = message?.role === 'assistant' ? this.turn?.clock : undefined;
     const recorded = this.store.append(this.session.id, input, entryId as string, requestId as string | undefined,
-      this.session.startedBy === undefined ? undefined : this.opener);
+      this.session.startedBy === undefined ? undefined : this.opener, clock?.worked);
+    if (recorded) clock?.lap();
     if (!recorded && message) event = { ...event, message: { ...input, ...(requestId ? { requestId } : {}) } };
     if (recorded && message?.role === 'user') {
       const blocks = Array.isArray(message.content) ? message.content : [{ type: 'text', text: message.content }];
@@ -1266,11 +1271,13 @@ export class SessionHost {
     const publicId = randomUUID();
     const publicEvent = { ...event, id: publicId };
     this.dialogs.set(publicId, { nativeId: id, event: publicEvent });
+    this.turn?.clock.pause();
     this.publish(publicEvent);
   }
 
   private closeDialog(id: string): void {
     this.dialogs.delete(id);
+    if (!this.dialogs.size) this.turn?.clock.resume();
     this.publish({ type: 'extension_ui_closed', id });
   }
 

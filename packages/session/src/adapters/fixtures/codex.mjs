@@ -101,7 +101,7 @@ const models = [
     supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map(reasoningEffort => ({ reasoningEffort })) },
 ];
 
-const opened = (id, params) => ({ thread: { id }, model: params.model ?? 'gpt-b', reasoningEffort: null, approvalPolicy: params.approvalPolicy });
+const opened = (id, params) => ({ thread: { id, path: `/rollouts/${id}.jsonl` }, model: params.model ?? 'gpt-b', reasoningEffort: null, approvalPolicy: params.approvalPolicy });
 class Refusal extends Error {}
 const known = id => { if (!load()[id]) throw new Refusal(`no rollout found for thread id ${id}`); };
 

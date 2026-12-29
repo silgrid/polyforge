@@ -15,7 +15,7 @@ import { projectImageBlocks, toolImages } from '../history-images.ts';
 import { CodexFailures, type CodexTurnError } from '../parse/index.ts';
 import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { boundToolResult, toolTexts } from '../tool-projection.ts';
-import { codexThread, saveCodexThread } from './codex-threads.ts';
+import { codexThread, codexTranscript, saveCodexThread } from './codex-threads.ts';
 import { CODEX_SESSION_RULES, sessionRules } from './session-rules.ts';
 import { compactionNotice, DeliveryRefused, markTurn, roundMark, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
@@ -96,7 +96,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   if (!sameAccess(access, allowAll)) input.authorizePermissionApplication?.();
   const guard: CodexGuard = { access, ...(dispatch && { step: dispatch.access ?? {} }), unattended: !!dispatch || input.kind === 'butler', cwd: input.cwd };
   const approval = codexApproval(guard);
-  let threadId = await codexThread(input.stateDir);
+  let threadId = await codexThread(input.stateDir), kept = await codexTranscript(input.stateDir) !== undefined;
   if (input.resumeAt !== undefined && !threadId) throw new Error('A truncating resume needs a Codex thread');
 
   const env = dispatch ? launchEnvironment('codex', dispatch, process.env)
@@ -105,8 +105,9 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   const child = spawn(binary, args, { cwd: input.cwd, env, detached: true, stdio: 'pipe' });
   const stop = groupStopper(child);
 
-  let started = false, closing = false, exited = false, kept = threadId !== undefined;
+  let started = false, closing = false, exited = false;
   let failure: Error | undefined;
+  let transcript: string | undefined;
   let stopTimer: NodeJS.Timeout | undefined;
   let turn: Turn | undefined;
   let model: string | undefined, effort: string | undefined;
@@ -399,7 +400,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
         turn!.begun.resolve();
         if (!kept) {
           kept = true;
-          saveCodexThread(input.stateDir, threadId!);
+          saveCodexThread(input.stateDir, threadId!, transcript);
         }
         input.onDeliverable?.();
         return tell();
@@ -479,9 +480,10 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
     await codexHandshake(rpc, { timeoutMs: startMs });
     const options = { cwd: input.cwd, sandbox: 'danger-full-access', ...approval, ...(input.requested?.model && { model: input.requested.model.id }),
       ...(!dispatch && { developerInstructions: sessionRules(input.kind, input.agentPrompt, CODEX_SESSION_RULES) }) };
-    const opened = await rpc.call<{ thread: { id: string }; model: string; reasoningEffort: string | null }>(threadId ? 'thread/resume' : 'thread/start',
+    const opened = await rpc.call<{ thread: { id: string; path: string | null }; model: string; reasoningEffort: string | null }>(threadId ? 'thread/resume' : 'thread/start',
       threadId ? { ...options, threadId, excludeTurns: true } : options, { timeoutMs: startMs });
     threadId = opened.thread.id;
+    transcript = opened.thread.path ?? undefined;
     model = opened.model;
     effort = input.requested?.effort ?? opened.reasoningEffort ?? undefined;
     if (input.resumeAt !== undefined) await rpc.call('thread/revert', { threadId, beforeTurnId: input.resumeAt }, { timeoutMs: startMs });

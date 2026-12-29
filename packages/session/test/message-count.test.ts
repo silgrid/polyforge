@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { letterText } from '@polyforge/contract';
 import { SessionStore } from '../src/store.ts';
 
 async function fixture(t: TestContext) {
@@ -150,4 +151,80 @@ test('a history that could not be read is read again with the next list, one wit
     await sleep(5);
   }
   assert.equal(opens, 1);
+});
+
+const minute = 60_000;
+const start = Date.UTC(2026, 11, 29);
+const at = (minutes: number) => start + minutes * minute;
+const row = (role: 'user' | 'assistant' | 'notice', minutes: number, more: object = {}) =>
+  `${JSON.stringify({ id: `${role}-${minutes}`, message: { role, content: [{ type: 'text', text: 'x' }], ...(role === 'notice' && { source: 'background_task' }) }, at: at(minutes), ...more })}\n`;
+
+async function aged(store: SessionStore, id: string) {
+  await counted(store, id);
+  const { rounds, worked } = store.age(store.sessions.get(id)!)!;
+  return [rounds, worked / minute];
+}
+
+test('a round is a row of the user, a letter too', async t => {
+  const { store, session } = await fixture(t);
+  assert.deepEqual(await aged(store, session.id), [0, 0]);
+  store.append(session.id, { role: 'user', content: '读一下清单' });
+  store.append(session.id, { role: 'assistant', content: '好' });
+  store.append(session.id, { role: 'user', content: letterText({ id: 'm-1', from: 'session:x', source: 'agent' }, '看改动') }, undefined, 'm-1');
+  assert.equal(store.age(session)!.rounds, 2);
+  assert.equal(store.turns(session.id).length, 2);
+});
+
+test('time between rounds is not worked', async t => {
+  const { store, session, file } = await fixture(t);
+  await writeFile(file, row('user', 0) + row('assistant', 2) + row('assistant', 5) + row('user', 600) + row('assistant', 601));
+  assert.deepEqual(await aged(store, session.id), [2, 6]);
+});
+
+test('a notice adds time and no round', async t => {
+  const { store, session, file } = await fixture(t);
+  const cut = row('notice', 700).replace('background_task', 'compaction');
+  await writeFile(file, row('user', 0) + row('assistant', 2) + row('notice', 600) + row('assistant', 604) + cut + row('user', 800) + row('assistant', 801));
+  assert.deepEqual(await aged(store, session.id), [2, 7]);
+});
+
+test('time spent waiting for the user is not worked', async t => {
+  const { store, session, file } = await fixture(t);
+  await writeFile(file, row('user', 0) + row('assistant', 90, { worked: 3 * minute }) + row('assistant', 95, { worked: minute }));
+  assert.deepEqual(await aged(store, session.id), [1, 4]);
+});
+
+test('a history without recorded time still counts', async t => {
+  const { store, session, file } = await fixture(t);
+  await writeFile(file, row('user', 0) + row('assistant', 3) + row('user', 10) + row('assistant', 12, { worked: 5 * minute })
+    + say('no-time', 'user', '没有时间') + say('no-time-either', 'assistant', '也没有'));
+  assert.deepEqual(await aged(store, session.id), [3, 8]);
+});
+
+test('hundreds of megabytes hold nobody up', { timeout: 60_000 }, async t => {
+  const { store, session, file } = await fixture(t);
+  const tool = `${JSON.stringify({ id: 't', tool: { type: 'tool', toolKey: 'k', toolName: 'Bash', output: 'x'.repeat(20_000) } })}\n`;
+  for (let part = 0; part < 20; part++) {
+    await appendFile(file, Array.from({ length: 50 }, (_, n) => row('user', part * 1_000 + n * 10) + tool.repeat(10) + row('assistant', part * 1_000 + n * 10 + 4)).join(''));
+  }
+  const { size } = await stat(file);
+  assert.ok(size > 200_000_000);
+  assert.equal(store.age(session), undefined);
+  let others = 0;
+  while (!store.age(session)) {
+    await new Promise(setImmediate);
+    others++;
+  }
+  assert.ok(others > size / (256 * 1024) / 2, `others had ${others} turns`);
+  assert.deepEqual(await aged(store, session.id), [1_000, 4_000]);
+});
+
+test('one more row is read alone', async t => {
+  const { store, session, file } = await fixture(t);
+  await writeFile(file, Array.from({ length: 2_000 }, (_, n) => row('user', n * 10) + row('assistant', n * 10 + 1)).join(''));
+  assert.deepEqual(await aged(store, session.id), [2_000, 2_000]);
+  const added = row('assistant', 19_995);
+  await appendFile(file, added);
+  const read = bytesRead(t, () => assert.deepEqual(store.age(session), { rounds: 2_000, worked: 2_004 * minute }));
+  assert.ok(read <= Buffer.byteLength(added), `read ${read} bytes`);
 });

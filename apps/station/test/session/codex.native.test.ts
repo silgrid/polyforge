@@ -104,6 +104,39 @@ test("Codex: an agent's prompt reaches the model once, after the rules, on every
   assert.deepEqual((await s.say(add('new.txt'))).ends.map(([, failed]) => failed), [true]);
 });
 
+test('Codex: tells where it keeps the record of a thread when it starts, goes on, forks and goes back, and the record grows', T, async t => {
+  const h = await setup(t);
+  const kept = async (id = h.session.id) => JSON.parse(await readFile(join(h.store.runtimeDir(id), 'codex-session.json'), 'utf8')) as { threadId: string; path: string };
+  const seen = async (id?: string) => {
+    const { threadId, path } = await kept(id);
+    assert.ok(path.startsWith(join(h.home, '.codex', 'sessions')) && path.endsWith(`${threadId}.jsonl`), path);
+    return { threadId, path, size: (await lstat(path)).size };
+  };
+  let s = await h.open();
+  await s.say('一');
+  const first = await seen();
+  assert.ok(first.size > 0);
+  await s.runtime.close();
+  await writeFile(join(h.store.runtimeDir(h.session.id), 'codex-session.json'), JSON.stringify({ version: 1, threadId: first.threadId }));
+  s = await h.open();
+  await s.say('二');
+  await s.say('/compact');
+  await s.say('三');
+  await s.runtime.close();
+  const later = await seen();
+  assert.equal(later.path, first.path);
+  assert.ok(later.size > first.size);
+  const branch = await forkSession(h.store, h.session, 'row-2', () => {}, h.binary);
+  const forked = await h.open(allowAll, { id: branch.id });
+  await forked.say('分叉');
+  await forked.runtime.close();
+  assert.notEqual((await seen(branch.id)).path, first.path);
+  const { resumeAt } = await rewindSession(h.store, h.session, 'row-2', '重来', h.binary);
+  s = await h.open(allowAll, { resumeAt });
+  await s.say('重来');
+  assert.equal((await seen()).path, first.path);
+});
+
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 
 test('Codex: a session goes on after a kill, from its first message and in a fork, with the rules in it once, after a compaction too', T, async t => {

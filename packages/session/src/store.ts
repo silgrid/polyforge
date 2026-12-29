@@ -84,8 +84,8 @@ export type MessageProjection = {
   provider?: string;
 };
 export type NoticeProjection = { role: 'notice'; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; content: { type: 'text'; text: string }[] };
-/** `opener`: on the answers of a session another one started, who opened the turn. */
-type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string } | { tool: ToolProjection });
+/** `opener`: on the answers of a session another one started, who opened the turn. `worked`: on an answer, the milliseconds since the one before it in its turn. */
+type Entry = { id: string } & ({ message: MessageProjection | NoticeProjection; at?: number; requestId?: string; opener?: string; worked?: number } | { tool: ToolProjection });
 
 function messageTime(input: unknown): number | undefined {
   const value = record(input)?.timestamp;
@@ -166,7 +166,8 @@ const parseRow = (line: Buffer) => JSON.parse(line.toString('utf8')) as Entry;
 const endedMark = Buffer.from('"ended":true');
 const userMark = Buffer.from('"message":{"role":"user"');
 const noticeMark = Buffer.from('"message":{"role":"notice"');
-const roundOpener = (row: Entry) => 'message' in row && (row.message.role === 'user' ||
+const isRound = (row: Entry): row is Extract<Entry, { message: unknown }> & { message: MessageProjection } => 'message' in row && row.message.role === 'user';
+const roundOpener = (row: Entry) => 'message' in row && (isRound(row) ||
   (row.message.role === 'notice' && row.message.source !== 'compaction' && row.message.source !== 'error')) ? row.message : undefined;
 const turnTextLimit = 800;
 const toolKeyMark = Buffer.from('"tool":{"type":"tool","toolKey":"');
@@ -188,9 +189,14 @@ export class SessionStore {
   private readonly root: string;
   private readonly prepared = new Set<string>();
   private readonly imageUse = new Map<string, number>();
-  private readonly messageCounts = new MessageCounts('"message":{"role":"', line => {
+  private readonly messageCounts = new MessageCounts('"message":{"role":"', (line, tally) => {
     const row = parseRow(line);
-    return 'message' in row && row.message.role !== 'notice' && spoken(row.message).length > 0;
+    if (!('message' in row)) return;
+    if (row.message.role !== 'notice' && spoken(row.message).length > 0) tally.messages++;
+    if (isRound(row)) tally.rounds++;
+    if (row.message.role === 'assistant') tally.worked += row.worked ?? (row.at && tally.at ? Math.max(0, row.at - tally.at) : 0);
+    else if (!roundOpener(row)) return;
+    tally.at = row.at;
   });
 
   constructor(state: string) {
@@ -362,7 +368,12 @@ export class SessionStore {
   }
 
   messageCount(session: Session): number | undefined {
-    return this.messageCounts.of(this.historyFile(session.id));
+    return this.messageCounts.of(this.historyFile(session.id))?.messages;
+  }
+
+  age(session: Session): { rounds: number; worked: number } | undefined {
+    const tally = this.messageCounts.of(this.historyFile(session.id));
+    return tally && { rounds: tally.rounds, worked: tally.worked };
   }
 
   /** The session that took over last, itself when none did. */
@@ -373,12 +384,12 @@ export class SessionStore {
 
   historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
 
-  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string, opener?: string): boolean {
+  append(id: string, input: unknown, entryId: string = randomUUID(), requestId?: string, opener?: string, worked?: number): boolean {
     const message = projectMessage(input) ?? projectNotice(input);
     const at = messageTime(input);
     if (!message) return false;
     this.appendEntry(id, { id: entryId, message, ...(at ? { at } : {}),
-      ...(requestId && message.role === 'user' ? { requestId } : {}), ...(opener && message.role === 'assistant' ? { opener } : {}) });
+      ...(requestId && message.role === 'user' ? { requestId } : {}), ...(message.role === 'assistant' ? { ...(opener && { opener }), ...(worked !== undefined && { worked }) } : {}) });
     return true;
   }
 
@@ -541,7 +552,7 @@ export class SessionStore {
     const turns: { entryId: string; text: string; requestId?: string }[] = [];
     withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
       const row = parseRow(line);
-      if (!('message' in row) || row.message.role !== 'user') return;
+      if (!isRound(row)) return;
       const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
       turns.push({ entryId: row.id, text: text.slice(0, turnTextLimit), ...(row.requestId && { requestId: row.requestId }) });
     }));
