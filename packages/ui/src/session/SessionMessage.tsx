@@ -11,7 +11,7 @@ import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { fileKind, previewSessionFile, sentAttachments } from '../kit/session-upload.ts';
 import { QuotedCard } from './QuotedCard.tsx';
-import { readQuoted } from './quoted-message.ts';
+import { readQuoted, splitAppended } from './quoted-message.ts';
 import type { TurnActivity } from './TurnActivity.tsx';
 import { TokenEstimate, rateTier, streamRateKey, streamRateStart, streamTokensPerSecond } from './stream-token-rate.ts';
 import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
@@ -249,8 +249,8 @@ function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: n
   </div>;
 }
 
-export function InputSender({ who, at }: { who: string; at?: number }) {
-  return <div className="session-input-who"><h2>{who}</h2>
+export function InputSender({ who, at, letter }: { who: string; at?: number; letter?: boolean }) {
+  return <div className="session-input-who">{letter && <SessionIcon name="letter" />}<h2>{who}</h2>
     {at !== undefined && <time dateTime={new Date(at).toISOString()} title={dateMinute(at)}>{clockMinute(at)}</time>}</div>;
 }
 
@@ -291,8 +291,9 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const assistant = value.role === 'assistant';
   const showThinking = useContext(ShowThinking);
   const thinking = assistant && showThinking ? value.thinking : undefined;
-  const quoted = assistant ? undefined : readQuoted(value.text);
-  const sent = assistant ? undefined : sentAttachments(quoted?.own ?? value.text);
+  const { own, cards } = assistant ? { own: value.text, cards: [] } : splitAppended(value.text);
+  const quoted = assistant ? undefined : readQuoted(own);
+  const sent = assistant ? undefined : sentAttachments(quoted?.own ?? own);
   const timed = value.timestamp !== undefined && (!assistant || final) && !streaming;
   const canCopy = !streaming && Boolean(value.text.trim());
   const { row, shown, tap: press } = useTapped();
@@ -301,7 +302,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   const tap = canCopy || edit || fork || (timed && quietTime) ? press : undefined;
   if (assistant && !value.text && !value.images && !thinking) return null;
   const toolbar = (canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
-    {canCopy && <CopyButton className="session-plain" title="复制消息" text={quoted ? [quoted.body, quoted.own].filter(Boolean).join('\n\n') : value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
+    {canCopy && <CopyButton className="session-plain" title="复制消息" text={quoted ? [quoted.body, quoted.own, value.text.slice(own.length).trim()].filter(Boolean).join('\n\n') : value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
     {edit && actions && (edit === 'editing'
       ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
       : <EditButton value={value} actions={actions} />)}
@@ -314,11 +315,12 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
     data-pending={pending?.phase} onClick={tap}>
     {named && <InputSender who="你" at={value.timestamp} />}
-    {(assistant || sent?.text || quoted) && <div className="session-message-body">
+    {(assistant || sent?.text || quoted || cards.length > 0) && <div className="session-message-body">
       {!assistant && !named && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
       {thinking && <ThinkingFold text={thinking} durationMs={value.thinkingMs} live={streaming && !value.text} />}
       {quoted && <QuotedCard quoted={quoted} />}
+      {cards.map(card => <QuotedCard key={card.title} quoted={card} />)}
       {assistant ? value.text && <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
         : sent?.text && <p className="session-message-text">{sent.text}</p>}
     </div>}

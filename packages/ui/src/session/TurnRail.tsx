@@ -23,7 +23,7 @@ export function TurnRail({ turns, seeking, targetPrefix, rail, thread, follow, t
   const current = at < 0 ? turns.length - 1 : at;
   const labels = useMemo(() => turns.map(({ text, message }, index) => {
     const input = ticketInputs && message ? readTicketInput(message, words, members).at(-1)! : undefined;
-    const said = input ? `${input.who}：${sentAttachments(input.line).text}` : ticketInputs ? '' : sentAttachments(ownWords(text)).text;
+    const said = input ? `${input.who}：${sentAttachments(ownWords(input.line)).text}` : ticketInputs ? '' : sentAttachments(ownWords(text)).text;
     const preview = excerpt(said, 72);
     return `第 ${index + 1} 轮${preview ? `：${preview}` : ''}`;
   }), [turns, ticketInputs, words, members]);

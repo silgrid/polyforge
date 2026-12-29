@@ -17,6 +17,7 @@ export type TicketWords = {
   harnessOf?: (session: string) => Harness | undefined;
 };
 
+type Letter = NonNullable<ReturnType<typeof readLetter>>;
 export type TicketMembers = ReadonlyMap<string, string>;
 
 const book = '## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n';
@@ -109,9 +110,11 @@ const member = (id: string, words: TicketWords) => id === 'butler' ? '票管家'
 
 function sentInput(text: string, requestId: string, words: TicketWords, members: TicketMembers): TicketInput {
   const early = text.startsWith('还没轮到你\n'), letter = readLetter(early ? text.slice(text.indexOf('\n') + 1) : text);
-  if (letter?.id !== requestId) return { from: 'you', who: '你', line: text };
-  const { from, source, sender } = letter;
-  if (source !== 'system' && (from === 'owner' || from === 'user:owner@localhost')) return { from: 'you', who: '你', line: letter.text };
+  return letter?.id === requestId ? letterInput(letter, words, members, early) : { from: 'you', who: '你', line: text };
+}
+
+export function letterInput({ from, source, sender, text }: Letter, words: TicketWords, members: TicketMembers, early = false): TicketInput {
+  if (source !== 'system' && (from === 'owner' || from === 'user:owner@localhost')) return { from: 'you', who: '你', line: text };
   const id = from.slice(from.indexOf(':') + 1).replace(/@(?:localhost|aihub)$/, ''), known = words.members?.get(id) ?? members.get(id);
   const whose = sender && !sender.own && sender.owner ? `${sender.owner}的` : '';
   const who = source === 'system' ? '系统 · 通知'
@@ -120,7 +123,7 @@ function sentInput(text: string, requestId: string, words: TicketWords, members:
     : from.startsWith('user:') ? from.slice('user:'.length).replace(/@.*$/, '')
     : source === 'step' ? '别的步骤'
     : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '别的会话';
-  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: letter.text };
+  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text };
 }
 
 function systemInput(text: string, words: TicketWords): TicketInput {

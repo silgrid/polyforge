@@ -34,8 +34,8 @@ export function readLetter(input: string): LetterHead & { text: string } | undef
 const appended = new RegExp(`^(?:${mentionMark}|${referenceMark})`, 'mu');
 
 export function firstWords(message: string): string {
-  const at = readLetter(message) ? -1 : message.search(appended);
-  return ((at < 0 ? '' : message.slice(0, at).trim()) || message.trim()).slice(0, 160);
+  const said = readLetter(message)?.text ?? message, at = said.search(appended);
+  return ((at < 0 ? '' : said.slice(0, at).trim()) || said.trim()).slice(0, 160);
 }
 
 export const pictureName = '图片';

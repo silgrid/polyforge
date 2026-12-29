@@ -1,12 +1,13 @@
-import { referenceMark } from '@polyforge/contract';
+import { readLetter, referenceMark } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
-import { ownWords } from './quoted-message.ts';
+import { readQuoted } from './quoted-message.ts';
 import type { PendingSend } from './pending-send.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { Steering } from './SessionRunningDetail.tsx';
 import { mentionBlock } from './session-mentions.ts';
 import type { SessionMention } from './session-mentions.ts';
+import { letterInput } from './ticket-input.ts';
 
 export type MemoryReference = { id: string; title: string; text: string; truncated?: true };
 
@@ -61,12 +62,19 @@ export function excerpt(text: string, limit: number) {
   return characters.length > limit ? `${characters.slice(0, limit - 1).join('')}…` : characters.join('');
 }
 
+function saidIn(text: string): string {
+  const letter = readLetter(text), quoted = letter ? undefined : readQuoted(text);
+  if (!letter) return sentAttachments(quoted ? sentAttachments(quoted.own).text || quoted.title : text).text;
+  const { from, who, line } = letterInput(letter, { stepLabel: id => id }, new Map());
+  return from === 'other' ? `来信（${who}${letter.sender?.own === false ? '，不是主人的指示' : ''}）：${line}` : line;
+}
+
 export function continuation(session: Session, workspace: string, removedWorkspaceLabel: string, messages: readonly Message[]): string {
   const first = messages.find(message => message.role === 'user' && message.text.trim());
   const latest = messages.findLast(message => message.role === 'user' && message.text.trim());
   const reply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
   return [`继续之前的会话「${session.title}」（工作空间「${workspace}」${removedWorkspaceLabel}，原会话只读）。要点：`,
-    ...first ? [`起始请求：${excerpt(sentAttachments(ownWords(first.text)).text, 400)}`] : [],
-    ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(ownWords(latest.text)).text, 400)}`] : [],
+    ...first ? [`起始请求：${excerpt(saidIn(first.text), 400)}`] : [],
+    ...latest && latest !== first ? [`最新请求：${excerpt(saidIn(latest.text), 400)}`] : [],
     ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');
 }

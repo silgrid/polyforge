@@ -273,5 +273,28 @@ test('a session is named by the owner\'s words, not by what the page appended', 
   assert.equal(await named('正文里提到［引用记忆］不算'), '正文里提到［引用记忆］不算');
   assert.equal(await named('长'.repeat(200)), '长'.repeat(160));
   const letter = letterText({ id: 'm-1', from: 'owner' }, `请看\n${memory}`);
-  assert.equal(await named(letter), letter);
+  assert.equal(await named(letter), '请看');
+});
+
+test('a session opened by a letter, its name stored as the letter came, is named by the letter\'s words when read again', async t => {
+  const state = await stateDir(t);
+  const store = new SessionStore(state);
+  const memory = '［引用记忆］验收清单\n第一步';
+  const opened = async (letter: string, first = letter.slice(0, 160)) => {
+    const session = store.stage('pi', state).publish([{ id: 'row', message: { role: 'user', content: [{ type: 'text', text: letter }] } }]);
+    const meta = join(state, 'sessions', session.id, 'meta.json');
+    await writeFile(meta, JSON.stringify({ ...JSON.parse(await readFile(meta, 'utf8')), firstMessage: first }));
+    return { id: session.id, meta, stored: await readFile(meta, 'utf8') };
+  };
+  const sender = { own: false, owner: '张三', name: '把登录页的联调脚本换成新的测试密钥'.repeat(10), host: 'lib2' };
+  const letters = [
+    await opened(letterText({ id: 'msg_1', from: 'agent:ab1fdba4-4d32-4eb5-9222-a929fb24601c@aihub', source: 'agent', sender }, `看下 #507\n\n${memory}`)),
+    await opened(letterText({ id: 'm-2', from: 'session:s-2', source: 'step' }, '补一条测试。')),
+  ];
+  const typed = await opened('自己写的第一句', '自己写的第一句');
+
+  const { store: again } = start(t, state);
+  assert.deepEqual(letters.map(({ id }) => again.sessions.get(id)!.firstMessage), ['看下 #507', '补一条测试。']);
+  assert.equal(again.sessions.get(typed.id)!.firstMessage, '自己写的第一句');
+  for (const { meta, stored } of letters) assert.equal(await readFile(meta, 'utf8'), stored);
 });

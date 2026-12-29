@@ -24,10 +24,10 @@ export type PendingSend = {
 
 export function draftOf(entry: Pick<QueuedMessage, 'text' | 'images' | 'editOf'>): PendingDraft {
   return {
+    references: [],
     ...splitLetter(entry.text),
     attachments: entry.images.map((image, index) => ({ kind: 'image' as const, image, name: `图片 ${index + 1}`,
       size: Math.floor(image.data.length * 3 / 4) })),
-    references: [],
     ...(entry.editOf !== undefined && { editing: entry.editOf }),
   };
 }

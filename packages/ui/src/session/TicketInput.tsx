@@ -1,9 +1,10 @@
 import { createContext, memo, useContext, useId, useMemo, useState } from 'react';
+import { readLetter } from '@polyforge/contract';
 import type { Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { InputSender, MessageRow, useTapped } from './SessionMessage.tsx';
 import type { MessageActions } from './SessionMessage.tsx';
-import { membersIn, readTicketInput } from './ticket-input.ts';
+import { letterInput, membersIn, readTicketInput } from './ticket-input.ts';
 import type { TicketInput, TicketMembers, TicketWords } from './ticket-input.ts';
 
 export const TicketWordsContext = createContext<TicketWords>({ stepLabel: id => id });
@@ -13,17 +14,17 @@ export function useTicketMembers(messages: readonly Message[], active: boolean):
   return useMemo(() => membersIn(books), [books.length, books.at(-1)]);
 }
 
-export const TicketInputRow = memo(function TicketInputRow({ value, members, messageKey, targetId, selected, onError, sessionId, actions, edit, fork }: {
-  value: Message; members: TicketMembers; messageKey: string; targetId: string; selected?: boolean; onError: (message: string) => void;
-  sessionId: string; actions: MessageActions; edit?: 'ready' | 'editing'; fork?: 'ready' | 'busy';
+export const TicketInputRow = memo(function TicketInputRow({ value, ticket, members, messageKey, targetId, selected, onError, sessionId, actions, edit, fork, quietTime }: {
+  value: Message; ticket: boolean; members: TicketMembers; messageKey: string; targetId: string; selected?: boolean; onError: (message: string) => void;
+  sessionId: string; actions: MessageActions; edit?: 'ready' | 'editing'; fork?: 'ready' | 'busy'; quietTime?: boolean;
 }) {
   const words = useContext(TicketWordsContext);
-  const inputs = useMemo(() => readTicketInput(value, words, members), [value, words, members]);
+  const inputs = useMemo(() => ticket ? readTicketInput(value, words, members) : [letterInput(readLetter(value.text)!, words, members)], [ticket, value, words, members]);
   const typed = useMemo(() => ({ ...value, text: inputs.at(-1)!.line }), [value, inputs]);
   return inputs.map((input, index) => {
     const row = index ? {} : { messageKey, targetId, selected };
     return input.from === 'you'
-      ? <MessageRow key={index} {...row} value={typed} named onError={onError} sessionId={sessionId} actions={actions} edit={edit} fork={fork} />
+      ? <MessageRow key={index} {...row} value={typed} named={ticket} onError={onError} sessionId={sessionId} actions={actions} edit={edit} fork={fork} quietTime={quietTime} />
       : <Bubble key={index} {...row} input={input} at={value.timestamp} onError={onError} />;
   });
 });
@@ -37,7 +38,7 @@ function Bubble({ input, at, messageKey, targetId, selected, onError }: {
   const { from, who, line, raw, more } = input;
   return <article ref={row} className="session-message" data-role="user" data-from={from} data-message-key={messageKey} id={targetId}
     tabIndex={targetId ? -1 : undefined} data-selected={selected || undefined} data-actions-shown={open || shown || undefined} onClick={tap}>
-    <InputSender who={who} at={at} />
+    <InputSender who={who} at={at} letter={from === 'other'} />
     <div className="session-message-body">
       <p className="session-message-text">{line}</p>
       {raw !== undefined && <button type="button" className="session-input-more" aria-expanded={open} aria-controls={open ? rawId : undefined}
