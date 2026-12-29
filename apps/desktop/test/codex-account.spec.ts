@@ -8,13 +8,20 @@ import { shot } from './run-world.ts';
 import { pickSettings, settingsDialog, settingsNav, settingsPage } from './settings-nav.ts';
 
 const key = 'sk-fixture-not-a-key';
-const link = 'https://auth.openai.com/codex/device';
+const back = 'http://127.0.0.1:1455/auth/callback';
+const wrong = '这不是这次登录的网址。请复制登录后停住的那一页的整条网址，再贴一次。';
+const ways = ['打开链接', '设备码', 'API key'];
 const card = (page: Page) => settingsPage(page).getByRole('region', { name: 'Codex 登录', exact: true });
 const state = (page: Page) => card(page).getByRole('status').first();
 const steps = (page: Page) => card(page).getByLabel('Codex 登录步骤', { exact: true });
-const field = (page: Page) => card(page).getByLabel('API key', { exact: true });
+const field = (page: Page, name: string) => card(page).getByRole('textbox', { name, exact: true });
+const keyField = (page: Page) => card(page).getByPlaceholder('粘贴 API key', { exact: true });
+const choice = (page: Page) => card(page).getByRole('group', { name: '登录方式', exact: true });
+const way = (page: Page, name: string) => choice(page).getByRole('radio', { name, exact: true });
+const begin = (page: Page) => card(page).getByRole('button', { name: '开始登录', exact: true });
+const waiting = (page: Page) => card(page).getByText('等待你完成授权', { exact: true });
 const press = (page: Page, name: string) => card(page).getByRole('button', { name, exact: true }).click();
-const outside = async (page: Page, event: 'approve' | 'refuse') =>
+const outside = async (page: Page, event: 'approve' | 'refuse' | 'restart') =>
   expect((await page.request.post('/__fixture/codex-sign-in', { data: { event } })).ok()).toBe(true);
 
 async function open(page: Page, codex = {}, phone = false) {
@@ -38,79 +45,152 @@ async function open(page: Page, codex = {}, phone = false) {
 
 for (const [width, phone] of [['电脑', false], ['手机', true]] as const) test.describe(width, () => {
   if (phone) test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  const fits = async (page: Page) => {
+  const look = async (page: Page, name: string) => {
     await expectFits(card(page));
     if (phone) expect(await missed(card(page))).toEqual([]);
+    await card(page).evaluate(node => node.scrollIntoView({ block: 'center' }));
+    await shot(page, `${width}-${name}`);
   };
 
-  test('one card offers the key field at once and the device code beside it; the web page finishes it, with the plan and its limits', async ({ page }) => {
+  test('the link is the first way: a wrong address can be pasted again, the right one signs in, with the plan and its limits', async ({ page }) => {
     const posts = await open(page, {}, phone);
     await expect(state(page)).toHaveText('未登录');
-    await fits(page);
-    await shot(page, `${width}-没登录`);
-    await press(page, '开始登录');
-    await expect(field(page)).toBeVisible();
-    await expect(card(page).getByText('在 platform.openai.com 建的 key，按用量计费', { exact: true })).toBeVisible();
-    await expect(steps(page).getByRole('link', { name: link, exact: true })).toHaveAttribute('href', link);
-    await expect(card(page).getByLabel('设备码', { exact: true })).toHaveText('ABCD-12345');
-    await fits(page);
-    await shot(page, `${width}-设备码和key`);
-    await outside(page, 'approve');
+    await expect(choice(page)).toHaveCount(0);
+    await look(page, '没登录');
+    await begin(page).click();
+    await expect(steps(page)).toHaveText('点链接登录。登录后网页会打不开，这是正常的：复制它的整条网址，贴到下面。\nhttps://auth.openai.com/oauth/authorize');
+    await expect(steps(page).getByRole('link')).toHaveAttribute('href', /^https:\/\/auth\.openai\.com\/oauth\/authorize\?.*&state=fixture$/);
+    await expect(choice(page).locator('label')).toHaveText(ways);
+    await expect(way(page, '打开链接')).toBeChecked();
+    await expect(waiting(page)).toBeVisible();
+    await expect(begin(page)).toHaveCount(0);
+    const address = field(page, '登录后的网址');
+    await expect(address).toHaveAttribute('placeholder', '粘贴网址');
+    await expect(address).toHaveAttribute('type', 'text');
+    await expect(card(page).getByText('以 http://127.0.0.1 开头。如果这里自己变成「已登录」，就不用贴。', { exact: true })).toBeVisible();
+    await look(page, '打开链接');
+    for (const pasted of ['https://chatgpt.com/', `${back}?code=x&state=earlier`]) {
+      await address.fill(pasted);
+      await press(page, '提交');
+      await expect(card(page).getByRole('alert')).toHaveText(wrong);
+      await expect(address).toHaveValue('');
+    }
+    await expect(steps(page).getByRole('link')).toBeVisible();
+    const [row, input, cancel, alert] = await Promise.all([choice(page).locator('.pf-inline-segments'), address,
+      card(page).getByRole('button', { name: '取消登录', exact: true }), card(page).getByRole('alert')].map(async part => (await part.boundingBox())!));
+    expect(alert!.y).toBeGreaterThanOrEqual(cancel!.y + cancel!.height);
+    expect(row!.x).toBeCloseTo(input!.x, 0);
+    if (phone) {
+      expect(row!.width).toBeCloseTo(input!.width, 0);
+      expect(cancel!.y).toBeGreaterThanOrEqual(input!.y + input!.height);
+    }
+    await look(page, '贴错了');
+    await address.fill(`${back}?code=x&state=fixture`);
+    await press(page, '提交');
     await expect(state(page)).toHaveText('已登录');
     await expect(card(page).getByText('me@example.com · Plus', { exact: true })).toBeVisible();
     await expect(meter(card(page), '5 小时')).toContainText('已用 12%');
     await expect(meter(card(page), '每周')).toContainText('已用 34%');
-    await expect(field(page)).toHaveCount(0);
-    await fits(page);
-    await shot(page, `${width}-ChatGPT已登录`);
+    await expect(choice(page)).toHaveCount(0);
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+    await look(page, 'ChatGPT已登录');
     await press(page, '退出登录');
     await expect(state(page)).toHaveText('未登录');
-    expect(posts).toEqual([{ action: 'start' }, { action: 'sign-out' }]);
+    expect(posts).toEqual([{ action: 'start', way: 'link' }, ...['https://chatgpt.com/', `${back}?code=x&state=earlier`, `${back}?code=x&state=fixture`]
+      .map(input => ({ action: 'input', id: 'codex-login-1', input })), { action: 'sign-out' }]);
   });
 
-  test('without a device code the card says why and what to do; a key signs in, stays unsaid, and has no plan\'s limits', async ({ page }) => {
-    const posts = await open(page, { noCode: 'device code login is not enabled' }, phone);
-    await press(page, '开始登录');
-    await expect(steps(page)).toHaveText('拿不到设备码：device code login is not enabled。可以先在 ChatGPT 的安全设置里打开设备码登录，或在下面填 API key。');
-    await expect(card(page).getByText('正在等待官方授权链接…', { exact: true })).toHaveCount(0);
-    await fits(page);
-    await shot(page, `${width}-拿不到设备码`);
-    await expect(field(page)).toHaveAttribute('type', 'password');
-    await field(page).fill(key);
+  test('another way cancels the one under way and starts; a key stays unsaid, has no plan\'s limits and can be replaced', async ({ page }) => {
+    const posts = await open(page, {}, phone);
+    await begin(page).click();
+    await expect(waiting(page)).toBeVisible();
+    const starts = Promise.withResolvers<void>();
+    await page.route('**/api/settings/accounts/codex/sign-in', async route => {
+      if (route.request().postDataJSON().action === 'start') await starts.promise;
+      return route.fallback();
+    });
+    await way(page, '设备码').click();
+    await expect.poll(() => posts.length).toBe(3);
+    await expect(way(page, '设备码')).toBeChecked();
+    await expect(way(page, 'API key')).toBeDisabled();
+    await expect(begin(page)).toHaveCount(0);
+    await expect(card(page).getByText(/已取消/)).toHaveCount(0);
+    starts.resolve();
+    await expect(steps(page)).toHaveText('打开下面的网页，输入设备码。\n网页要你联系管理员的话，改选「打开链接」。\nhttps://auth.openai.com/codex/device\n设备码：ABCD-12345');
+    await expect(waiting(page)).toBeVisible();
+    await expect(card(page).getByRole('button', { name: '提交', exact: true })).toHaveCount(0);
+    await look(page, '设备码');
+    await way(page, 'API key').click();
+    await expect(keyField(page)).toHaveAttribute('type', 'password');
+    await expect(card(page).getByText('在 platform.openai.com 建的 key，按用量计费', { exact: true })).toBeVisible();
+    await expect(steps(page)).toHaveCount(0);
+    await expect(waiting(page)).toHaveCount(0);
+    await look(page, 'API key');
+    await keyField(page).fill(key);
     await press(page, '提交');
     await expect(state(page)).toHaveText('使用密钥');
     await expect(card(page).getByText('没有订阅额度', { exact: true })).toBeVisible();
     await expect(card(page).getByRole('meter')).toHaveCount(0);
     expect(await page.content()).not.toContain(key);
-    await fits(page);
-    await shot(page, `${width}-用key登录`);
-    expect(posts).toEqual([{ action: 'start' }, { action: 'input', id: expect.any(String), input: key }]);
+    await look(page, '用key登录');
+    await begin(page).click();
+    await expect(way(page, 'API key')).toBeChecked();
+    await expect(keyField(page)).toBeVisible();
+    expect(posts).toEqual([{ action: 'start', way: 'link' }, { action: 'cancel', id: 'codex-login-1' }, { action: 'start', way: 'code' },
+      { action: 'cancel', id: 'codex-login-2' }, { action: 'start', way: 'key' }, { action: 'input', id: 'codex-login-3', input: key }, { action: 'start', way: 'key' }]);
+  });
+
+  test('a failure is one sentence; the ways stay, the button tries the same one again and another starts at once', async ({ page }) => {
+    const posts = await open(page, { noCode: 'device code login is not enabled' }, phone);
+    await begin(page).click();
+    await field(page, '登录后的网址').fill(`${back}?error=access_denied&state=fixture`);
+    await press(page, '提交');
+    await expect(steps(page)).toHaveText('Codex 登录失败：Login server error: Sign-in failed: The user denied。');
+    await expect(card(page).getByText('登录未完成', { exact: true })).toHaveCount(0);
+    await expect(way(page, '打开链接')).toBeChecked();
+    await look(page, '失败');
+    await way(page, '设备码').click();
+    await expect(steps(page)).toHaveText('Codex 登录失败：device code login is not enabled。可以改选「打开链接」。');
+    await expect(way(page, '设备码')).toBeChecked();
+    await look(page, '拿不到设备码');
+    await begin(page).click();
+    await expect.poll(() => posts.slice(2)).toEqual([{ action: 'start', way: 'code' }, { action: 'start', way: 'code' }]);
   });
 });
 
-test('a key Codex refuses is told with its reason, and the card can start again', async ({ page }) => {
+test('a sign-in another page stopped is put away here, and starting again joins the one under way in its way', async ({ page }) => {
   await open(page);
-  await page.route('**/api/settings/accounts/codex/sign-in?*', async route => {
-    const answer = await (await route.fetch()).json();
-    return route.fulfill({ json: answer.state === 'done' ? { ...answer, state: 'failed', message: 'Codex 登录失败：API key login is disabled。' } : answer });
-  });
-  await press(page, '开始登录');
-  await field(page).fill(key);
+  await begin(page).click();
+  await field(page, '登录后的网址').fill('https://chatgpt.com/');
   await press(page, '提交');
-  await expect(steps(page)).toHaveText('Codex 登录失败：API key login is disabled。');
-  await expect(field(page)).toHaveCount(0);
+  await expect(card(page).getByRole('alert')).toHaveText(wrong);
+  await outside(page, 'restart');
+  await expect(begin(page)).toBeEnabled();
+  await expect(choice(page)).toHaveCount(0);
+  await expect(steps(page)).toHaveCount(0);
+  await expect(card(page).getByText('无法读取登录进度，正在重试。', { exact: true })).toHaveCount(0);
+  await expect(state(page)).toHaveText('未登录');
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+  await begin(page).click();
+  await expect(way(page, '设备码')).toBeChecked();
+  await expect(card(page).getByLabel('设备码', { exact: true }).last()).toHaveText('ABCD-12345');
 });
 
-test('a refusal on the web page and a cancel leave the card as it was, ready to start', async ({ page }) => {
+test('a sign-in finished in the browser takes a refused address\'s words away; a cancel puts the ways away', async ({ page }) => {
   const posts = await open(page);
-  await press(page, '开始登录');
-  await expect(card(page).getByLabel('设备码', { exact: true })).toBeVisible();
-  await outside(page, 'refuse');
-  await expect(steps(page)).toHaveText('Codex 登录失败。');
-  await press(page, '开始登录');
+  await begin(page).click();
+  await field(page, '登录后的网址').fill('https://chatgpt.com/');
+  await press(page, '提交');
+  await expect(card(page).getByRole('alert')).toHaveText(wrong);
+  await outside(page, 'approve');
+  await expect(state(page)).toHaveText('已登录');
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+  await press(page, '退出登录');
+  await begin(page).click();
   await press(page, '取消登录');
   await expect(steps(page)).toHaveText('已取消 Codex 登录。');
+  await expect(choice(page)).toHaveCount(0);
   await expect(state(page)).toHaveText('未登录');
-  await expect(card(page).getByRole('button', { name: '开始登录', exact: true })).toBeEnabled();
-  expect(posts).toEqual([{ action: 'start' }, { action: 'start' }, { action: 'cancel', id: expect.any(String) }]);
+  await expect(begin(page)).toBeEnabled();
+  expect(posts.at(-1)).toEqual({ action: 'cancel', id: 'codex-login-2' });
 });

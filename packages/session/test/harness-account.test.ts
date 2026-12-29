@@ -113,13 +113,33 @@ test('a harness with one account has no others to name, add or switch to', T, as
   await accounts.close();
 });
 
+test('a sign-in goes the way asked for or the first, says which, and stays the same one when started again', T, async () => {
+  const { state, provider } = deviceCodeHarness();
+  const asked: unknown[] = [];
+  const several: AccountProvider = { ...provider, ways: ['link', 'code'], signIn: (report, account, way) => { asked.push(way); return provider.signIn(report, account); } };
+  const accounts = createHarnessAccounts({ fixture: several, plain: provider }, () => true);
+  const go = (way?: string, harness = 'fixture') => accounts.act(harness, 'owner', { action: 'start', ...(way && { way }) }) as Promise<SignInStatus>;
+  await assert.rejects(go('code', 'plain'), { httpStatus: 400 });
+  await assert.rejects(go('key'), { httpStatus: 400 });
+  assert.equal(state.report, undefined);
+  const first = await go();
+  assert.equal(first.way, 'link');
+  assert.deepEqual(await go('code'), first, 'another way joins the one under way');
+  await accounts.act('fixture', 'owner', { action: 'cancel', id: first.id });
+  const second = await go('code');
+  assert.deepEqual([second.way, second.id === first.id, asked], ['code', false, ['link', 'code']]);
+  assert.equal('way' in await go(undefined, 'plain'), false);
+  await accounts.close();
+});
+
 test('the contract says of each harness what its provider can do', () => {
   const providers: Record<string, AccountProvider> = accountProviders(() => undefined, '/nonexistent');
   for (const harness of candidateHarnesses) {
     const { account } = harnessFacts[harness];
     assert.equal(harness in providers, account !== false, harness);
-    if (account) assert.deepEqual([providers[harness]!.signOut, providers[harness]!.several].map(part => part !== undefined),
-      [account.signOut, account.several], harness);
+    if (!account) continue;
+    const { signOut, several, ways } = providers[harness]!;
+    assert.deepEqual([signOut !== undefined, several !== undefined, ways], [account.signOut, account.several, account.ways], harness);
   }
   assert.deepEqual(Object.keys(providers).filter(harness => !(candidateHarnesses as readonly string[]).includes(harness)), []);
 });
