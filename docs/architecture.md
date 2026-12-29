@@ -249,7 +249,7 @@ separate from a Step's supervision events; restoration of an ordinary
 session shares one runtime start across concurrent callers. A ticket
 butler's threshold check and generation switch run from the session lifecycle
 end callback after any normal round, not from one driver turn: the round's
-waiter is released while ordinary admission is paused, and the summary and
+waiter is released while ordinary admission is paused, and the note and
 new-generation handover preface run serially on the reserved lifecycle channel
 without triggering another check. The generation comes from the bound session
 record, and a pending workflow-system batch waits until the switch succeeds.
@@ -398,6 +398,8 @@ for the butler. Each connection attaches to the office, and leaves it, with its 
   named and whose workspace has a project of that AIHub (id, projects, name, harness, model,
   last activity, whether it is public), once its sessions are read and again when they, or the
   host's own setting, change.
+  A session handed over to another one stays reported, never as public and with 「（已交接）」 after
+  its name, as long as the one that has its letters now is: letters to its address still arrive.
   Sessions and ticket butlers are public as that setting says (`session-sharing.json` in the
   host's state; public without it), except the ones set on their own. A ticket's butler is not
   reported here: AIHub knows which host holds the ticket, and that host's heartbeat says, for
@@ -587,9 +589,9 @@ before acknowledging the source.
    is paused, or during a host operation, first stores one system letter for
    each session it cuts short: one that was answering or had background work,
    unless it waited for the user, was stopped by the user, is a step, or is the
-   butler of a running ticket. The next start delivers it like any pending
-   letter, and the session goes on. A crash or a restart without a pause stores
-   none. When a butler's turn ends with the
+   butler of a running ticket. The next start delivers it before the
+   other letters that wait for that session, which goes on. A crash or a
+   restart without a pause stores none. When a butler's turn ends with the
    ticket still waiting on it and nothing under way, the minute check wakes it
    once with `run.stuck`; without progress after that it parks the ticket with
    one question to the owner. Queued hub writes retry on

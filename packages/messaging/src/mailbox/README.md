@@ -3,7 +3,7 @@
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
 admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
 resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formalRoute, recordFormal,
-formalState, formalUndelivered, members})`. `agent(session)` names an ordinary
+formalState, formalUndelivered, members, heir})`. `agent(session)` names an ordinary
 session and says whether it is archived; undefined is one this host does not have. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
@@ -25,6 +25,14 @@ while formal owner answers stay on `formalUndelivered`. Ordinary
 delivery wraps the model prompt with the source, message id and reply-by-id line;
 formal owner text is kept verbatim. `recover()` rechecks pending ordinary mail without
 reviving archived objects, and an unresolved logical butler stays pending.
+
+`heir(session)` names the session that took over from one, the last of a chain, else the session itself.
+`now(address)` is a box by that rule, and every comparison of a letter's writer or reader with a session goes
+through it: letters to the old address are stored in the new box, the new session answers, follows and closes
+the matters of the old one, and a round shows it as the party. Nothing already delivered moves. What still
+waits in an old box is put into the new one by `flush` of the old address and by `recover()`; a letter over
+AIHub keeps the box it came for (`first`), under which it is given back. `reached(address)` lists the letters
+of the new box and the old ones together, to tell whether an answer came.
 
 Hand the sessions' `session.row` frames, which are not on the bus, to `service.sessionRow(sessionId, event)`: only a user
 `message_end` whose `requestId` matches a stored input confirms delivery, setting
@@ -81,8 +89,10 @@ in hand for the next start. `standing(letter, reader)` is what the writer may kn
 `createHandBack` says when a session stopped, for both. A letter then left without an answer is
 told to its writer once, never one a ticket's butler read: here as the system notice `stopped:<letter>`, over
 AIHub as an answer whose id is `msg_stopped-<letter>`, which the writer's host stores as a
-notice. Another turn ends the letter before it at once, but for a further letter of the same writer, which takes
-its place. What goes over AIHub about a session that is not public concerns the letters of the
+notice. Another turn ends the letter before it at once, but for a further letter of the same matter, which takes
+its place. Background work that ran before the letter came is not the letter's: it holds the notice back no
+longer than the turn, and while there was any, a turn the harness opens by itself ends the letter. Once the
+user has put a word into the turn, the last words told stay those said before it. What goes over AIHub about a session that is not public concerns the letters of the
 user's own other hosts alone.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`

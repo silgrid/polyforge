@@ -332,7 +332,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     const letters = await mailbox.unread(line.profile);
     if (!letters.length) return;
     line.known = undefined;
-    await line.client.reportMail(letters.map(({ address, id }) => ({ id, agent: `agent:${address.slice('session:'.length)}`, outcome: 'agent_gone' })));
+    await line.client.reportMail(letters.map(({ first, id }) => ({ id, agent: `agent:${first.slice('session:'.length)}`, outcome: 'agent_gone' })));
     for (const letter of letters) await mailbox.givenBack(letter);
   }
   function giveBack(line: Line, { id, from_agent, to_agent }: api.AgentMail) {
@@ -430,7 +430,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const { profile: over, conversation } = known ?? await fetched(writer, id, profile);
       if (!conversation) throw new PfError('CORE-409', '这封信还没有发到 AIHub，不能标。');
       const line = lineOf(over);
-      try { await answered(line, line.client.setRoundDone(conversation, done, writer.from)); }
+      try { await answered(line, line.client.setRoundDone(conversation, done,
+        line.box.last(conversation, box => mailbox.now(box) === address)?.from ?? writer.from)); }
       catch (error) {
         // AIHub refuses an agent it does not know with the same code.
         if (error instanceof AihubError && error.code === 'AUTH-403' && error.detail.startsWith('only the agent acting for')) throw notStarter(error);
@@ -456,7 +457,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const { address } = mailbox.actor(actor);
       for (const { box } of lines.values()) {
         const own = box.get(id);
-        if (!own || own.letter.box !== address) continue;
+        if (!own || mailbox.now(own.letter.box) !== address) continue;
         const { letter, state } = own;
         return { id, state: state.state, ...(state.state === 'failed' && { reason: state.reason }), at: letter.at, read: false,
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };

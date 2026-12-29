@@ -587,7 +587,8 @@ shows them the first 40 characters of its first message as its name; name it
 and they see the name. They also see whether it is busy, idle or waiting for
 you, and since when. Whoever wrote it a letter and waits for the answer sees the
 last words it said about that letter, for how long it has worked and how many
-tools it used. Of the conversation they see nothing else.
+tools it used. Once you put a word in while it works on the letter, they see
+nothing it says after that. Of the conversation they see nothing else.
 「会话公开给队友」 in Settings › 主机 › 此主机 turns this off for the
 host; 「公开给队友」 in the 「⋯」 menu of a session in the sidebar, or of a
 ticket's conversation, sets one apart. A letter that has the address arrives

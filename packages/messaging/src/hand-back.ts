@@ -3,7 +3,9 @@ import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
 import type { Progress } from './progress.ts';
 
 export type SessionNow = {
-  running: boolean; background: boolean;
+  running: boolean;
+  /** The ids of its background tasks. */
+  background: string[];
   /** It waits for its user to confirm or answer something. */
   awaiting: boolean;
   /** Its starter takes no letter now. */
@@ -16,8 +18,8 @@ export type SessionNow = {
   stopped: boolean;
   /** Who opened the running turn, or the last one: the id of a letter, `own` for the harness itself, nothing for the user. */
   opener?: string;
-  /** What was answered since a letter came, each with the opener of its turn. */
-  answers(since: string): { opener: string; text: string }[];
+  /** What was answered since a letter came, each with the opener of its turn. `aside`: somebody had put a word in by then. */
+  answers(since: string): { opener: string; text: string; aside?: true }[];
 };
 /** `why`: what cut a task off, by the id of its letter. */
 type State = { why: Map<string, string>; error?: string; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
@@ -77,10 +79,11 @@ export function createHandBack({ mailbox, session, letters, log }: {
   /** Does nothing while the answer may still come: work goes on, a wait runs, or the word to go on is still to be delivered. */
   function attempt(id: string): void {
     const child = session(id);
-    if (!child || child.running || child.background) return;
+    if (!child || child.running) return;
     const { why, timer, halting } = stateOf(id);
     if (timer || halting || mailbox().lettersIn(boxOf(id)).some(row => row.id.startsWith('go-on:') && row.status === 'pending')) return;
     letters().over(id);
+    if (child.background.length) return;
     const tasks = unanswered(id), asked = tasks.at(-1);
     if (!asked || child.away) return;
     reply(id, asked, result(tasks, child, why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
@@ -136,7 +139,7 @@ export function createHandBack({ mailbox, session, letters, log }: {
     },
     /** Its starter stops it: the answer to that is the result, and stands in the letters as one already read. */
     async stop(id: string, halt: () => Promise<unknown>): Promise<{ stopped: boolean; text: string }> {
-      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background || state.timer !== undefined;
+      const child = session(id)!, state = stateOf(id), stopped = child.running || child.background.length > 0 || state.timer !== undefined;
       const tasks = unanswered(id), asked = tasks.at(-1);
       state.halting = true;
       try {

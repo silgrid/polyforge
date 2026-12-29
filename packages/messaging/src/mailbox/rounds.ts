@@ -1,5 +1,5 @@
 import { OwnerLocalAddress } from '@polyforge/contract';
-import { PfError } from '@polyforge/kernel';
+import { clip, PfError } from '@polyforge/kernel';
 import { formalOwner, type LocalAddress, type LocalRound, type Message, type MessageState, type RoundParty, type RoundState } from './model.ts';
 
 const titleChars = 80;
@@ -11,6 +11,7 @@ export type RoundPorts = {
   done(address: LocalAddress, id: string): string | null | undefined;
   since: string;
   step(message: Message): boolean;
+  now(address: LocalAddress): LocalAddress;
   ticket(address: LocalAddress): string | undefined;
   agent(address: LocalAddress): { name?: string; gone?: boolean };
   ended(message: Message, wi: string): boolean;
@@ -20,11 +21,11 @@ type Placed = Kept & { root: string; start: boolean; depth: number };
 
 export function localRounds(ports: RoundPorts) {
   const who = (address: string, message: Message) =>
-    address.startsWith('butler:') ? message.workItem ?? message.ref?.wi ?? address : ports.ticket(address as LocalAddress) ?? address;
+    address.startsWith('butler:') ? message.workItem ?? message.ref?.wi ?? address : ports.ticket(address as LocalAddress) ?? ports.now(address as LocalAddress);
 
   function collect(): Map<string, Placed[]> {
     const letters = new Map<string, Kept>();
-    const rank = ({ address, message }: Kept) => message.was ? 2 : address.startsWith('butler:') ? 0 : 1;
+    const rank = ({ address, message }: Kept) => message.was ? 2 : address.startsWith('butler:') || ports.now(address) !== address ? 0 : 1;
     for (const { address, message } of ports.letters()) {
       if (message.notice || message.aihub || message.source === 'system' || formalOwner(message) || message.from === 'owner' || message.to === 'owner' ||
           message.from.endsWith('@aihub') || (message.from === OwnerLocalAddress && message.to === OwnerLocalAddress) || ports.step(message)) continue;
@@ -52,7 +53,8 @@ export function localRounds(ports: RoundPorts) {
     return rounds;
   }
 
-  function party(address: LocalAddress, message: Message, name?: string): RoundParty {
+  function party(given: LocalAddress, message: Message, name?: string): RoundParty {
+    const address = ports.now(given);
     if (address === OwnerLocalAddress) return { address };
     const wi = address.startsWith('butler:') ? message.workItem ?? message.ref?.wi : ports.ticket(address);
     const known: { name?: string; gone?: boolean } = wi ? { gone: ports.ended(message, wi) } : ports.agent(address), called = known.name ?? name;
@@ -76,8 +78,7 @@ export function localRounds(ports: RoundPorts) {
       : (reader.address === OwnerLocalAddress || reader.gone) && !taken ? 'pending'
       : arrived === 'failed' ? 'undelivered'
       : last.start ? 'waiting' : 'answered';
-    const line = opening.text.trim().split('\n', 1)[0]!, chars = Array.from(line);
-    return { id: opening.id, title: chars.length > titleChars ? `${chars.slice(0, titleChars).join('')}…` : line,
+    return { id: opening.id, title: clip(opening.text.trim().split('\n', 1)[0]!, titleChars),
       from: sides.from!, to: sides.to!, state, at: opening.at, lastId: last.message.id, lastAt: last.message.at,
       writer: last.start ? 'from' : 'to' };
   }

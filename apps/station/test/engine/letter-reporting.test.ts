@@ -81,6 +81,19 @@ test('letters of a private session stay on the host', T, async t => {
   assert.ok(w.host.beats().every(({ live }) => live?.letters?.every(row => row.id !== 'msg_1') !== false));
 });
 
+test('the beat goes on once a session is deleted, and while a letter waits for a butler not up yet', T, async t => {
+  const w = await world(t, ['wi_one']), id = await w.session('网关');
+  await w.services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_one' });
+  w.arrives(mail('msg_1', id));
+  await w.reads(() => assert.equal(w.live()!.letters?.length, 1));
+  w.finish();
+  await w.reads(() => assert.equal(w.live()!.letters, undefined));
+  w.services.mailbox.accept({ id: 'msg_2', from: 'agent:11111111-1111-4111-8111-111111111111@aihub', to: 'butler:default/demo', text: '问票', at: since,
+    source: 'agent', workItem: 'wi_2', aihub: 'default', conversation: 'conv_2', fromStart: true, sender: { own: false, owner: '李然' } });
+  await w.services.sessions.erase(owner, { id, removeWorktrees: false });
+  await w.reads(() => assert.deepEqual([w.live()?.jobs?.length, w.live()?.agents?.some(row => row.id === id) ?? false, w.live()?.letters], [1, false, undefined]));
+});
+
 test('the list of rounds carries progress', T, async t => {
   const w = await world(t), a = await w.session('甲'), b = await w.session('乙'), { id } = await w.local(a, b, '看一下');
   w.rounds.push({ id: 'conv_1', title: '网关限流', state: 'working', created_at: since, last_id: 'msg_9', last_seq: 1, last_at: since,
