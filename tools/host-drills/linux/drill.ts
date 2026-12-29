@@ -153,8 +153,9 @@ async function twoDevices() {
   check('停服务少于 10 秒', h.times(end.op.id).stopMs < 10_000, h.times(end.op.id));
   check('两台设备同时点只跑一次', h.ops().length === before + 1 && downloads === 1 && new Set(all.map(p => p.op.id)).size === 1, { 新增操作: h.ops().length - before, 下载次数: downloads });
   await logins('自己更新后'); await sleep(2500); check('更新完不再提示', await candidate() === null && await pcTab.card.count() === 0);
+  await until('一直开着的页面更新后自动刷新', () => idle.loads() > idleLoads, 60_000);
   const live = watched && await say1(`更新后从页面发的话`);
-  check('一直开着的页面连接恢复，不刷新就能接着发话、收到回答', live && idle.loads() === idleLoads, { 会话打开了: watched, 事件流: idle.streams.length }); await idle.shot(join(raw, '4-一直开着的页面.png'));
+  check('一直开着的页面自动刷新一次，回到原会话，能接着发话、收到回答', live && idle.loads() === idleLoads + 1, { 会话打开了: watched, 刷新次数: idle.loads() - idleLoads, 事件流: idle.streams.length }); await idle.shot(join(raw, '4-一直开着的页面.png'));
   for (const x of [idle, pcTab, phoneTab]) await x.close();
 }
 async function broken() {
