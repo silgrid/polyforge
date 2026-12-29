@@ -99,6 +99,36 @@ intent has an exact verb underneath (`pf queue`, `pf submit`, `pf watch`,
 and `pf help <verb>` prints them. When you already know the verb, the terminal
 is fine; the chat path is the main road.
 
+## Agents: sessions with a fixed brief
+
+An agent (智能体) is a saved way to open a session: a prompt, and the Harness,
+model, Effort and permissions to start with. Use one for work you would
+otherwise explain each time, such as a code review. You talk to its session as
+to any other.
+
+- **Open one.** Press 「+」 on a workspace and pick 「普通会话」 or an agent; it
+  works in that workspace. 「+」 on 「对话」 and 「新建会话」 on the 「选择会话」 page open the
+  same menu; from 「对话」 the session has no workspace. The 「+」 of the tab bar
+  opens an ordinary session at once.
+- **Find it again.** Its sessions are listed under 「智能体」, the first entry
+  below 「工作空间」, and not under the workspace they work in. The line below each
+  reads 「代码审查 · osp-ws」: the agent, then the workspace.
+- **The 「智能体」 page** in the sidebar has three built-in agents: 代码审查, 排查问题 and
+  写文档. Their name, note and prompt are fixed; 「复制一份来改」 makes a copy you can
+  edit. 「新建智能体」 asks for a name, a line about it and the prompt. The rest is
+  chosen on the agent's own page, where 「跟随主机设置」 takes what the host has at
+  the moment a session opens. The prompt is saved with 「保存」; a draft you did not save
+  is still there when you come back to the page.
+- **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
+  can run commands. A command can change files too, and nothing stops that.
+- **A change is for new sessions.** A session keeps the name and prompt it was
+  opened with, also when the agent is changed or deleted. The settings can be
+  changed in the session as usual.
+
+Agents stay on this host and teammates do not see them. Their sessions follow
+「会话公开给队友」 of the host until you move an agent's own 「公开给队友」 switch.
+Claude Code and Pi can run an agent, Antigravity cannot.
+
 ## Core concepts
 
 A **work item** tracks a goal. An execution ticket names a workflow bundle
@@ -372,8 +402,8 @@ direct chats and in groups:
   「取消」, and the message you send names it.
 - **@AI** has one of your sessions draft a reply. Pick a session or start a new
   one, say how to answer if you like, or take more messages along with
-  「再选几条」. The sessions are grouped by workspace, ten of each at first;
-  「…」 lists ten more. The session you last picked in this chat comes first, marked
+  「再选几条」. The sessions are grouped by workspace, those of agents under
+  「智能体」, ten of each at first; 「…」 lists ten more. The session you last picked in this chat comes first, marked
   「上次」. The messages go into that session at once, as if you had typed
   them there, and you stay in the chat.
 
