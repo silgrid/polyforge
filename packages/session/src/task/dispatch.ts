@@ -10,8 +10,9 @@ import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/workspace';
 import { attachOnce, type Stdio } from '../frame/index.ts';
 import { AgyTaskTranslator, ClaudeTranslator, CodexTranslator, PiTranslator, StreamParser, supportsUsage, type Translator } from '../parse/index.ts';
 import { claudeAccount, withClaudeSettings } from '../claude-account.ts';
-import { codexArgs } from '../codex-rpc.ts';
+import { codexArgs, codexStepHome } from '../codex-rpc.ts';
 import { launchEnvironment } from '../driver.ts';
+import { attachCodexOnce } from './codex.ts';
 import { recordPage, type Row } from '../model/index.ts';
 import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeToolArgs, startHarness,
@@ -273,7 +274,8 @@ export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Read
   }
 }
 
-export function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): HarnessCmd {
+export async function onAccountInUse(harness: string, state: string, cmd: HarnessCmd): Promise<HarnessCmd> {
+  if (harness === harnessCodex) return { ...cmd, env: { ...cmd.env, CODEX_HOME: await codexStepHome(state) } };
   if (harness !== harnessClaude) return cmd;
   const { env, settings } = claudeAccount(state);
   return { ...cmd, args: withClaudeSettings(cmd.args, settings), env: { ...cmd.env, ...env } };
@@ -329,7 +331,9 @@ export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCm
     const input = h === harnessAntigravity
       ? `${JSON.stringify({ event: 'user', message: { content: spec.prompt } })}\n` : spec.prompt;
     try {
-      d = await startHarness(cmd, child => attachOnce(child, input, onLine));
+      d = await startHarness(cmd, child => h === harnessCodex
+        ? attachCodexOnce(child, { prompt: spec.prompt, model: c.model, effort: c.effort, cwd: cmd.cwd }, onLine)
+        : attachOnce(child, input, onLine));
     } catch (err) {
       return { result: noResult(), err: startError(cmd.bin, err) };
     }

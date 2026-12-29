@@ -28,6 +28,19 @@ test('a Claude step brief carries the workspace AGENTS.md once and a Pi step car
   assert.equal(starts.at(-1)?.PF_STEP_WORKSPACE_RULES, join(w.root, 'AGENTS.md'));
 });
 
+test('a Codex step brief carries the workspace AGENTS.md once', async t => {
+  const w = world(t, header);
+  w.options.workspaceOf = () => w.root;
+  save(w.root, 'AGENTS.md', 'WS-MARKER-CODEX');
+  const starts: Array<Record<string, string> | undefined> = [];
+  const start = w.options.sessions!.start;
+  w.options.sessions!.start = (p, input, signal) => { starts.push(input.profile?.env); return start(p, input, signal); };
+  await w.start();
+  await w.tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work', harness: 'codex', model: 'gpt-6.1-sol' });
+  assert.equal(w.calls.at(-1)!.split('WS-MARKER-CODEX').length - 1, 1);
+  assert.equal(starts.at(-1)?.PF_STEP_WORKSPACE_RULES, undefined);
+});
+
 test('a resumed step receives workspace rules by its saved harness', async t => {
   const w = world(t, header);
   w.options.workspaceOf = () => w.root;

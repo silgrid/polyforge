@@ -107,7 +107,7 @@ export interface Config {
 function taskCandidate(raw: string, facts?: HarnessFactsTable): Candidate {
   const colon = raw.indexOf(':');
   const prefix = colon < 0 ? '' : raw.slice(0, colon).trim();
-  if (prefix !== '' && facts && Object.hasOwn(facts, prefix) && prefix !== 'pi' && prefix !== 'claude') {
+  if (prefix !== '' && facts && Object.hasOwn(facts, prefix) && !facts[prefix]!.efforts.length) {
     const model = raw.slice(colon + 1).trim();
     if (model === '') throw new PfError('', `task spawn refused: candidate ${raw}: needs a model`);
     return { harness: prefix as Candidate['harness'], model, effort: '' };
