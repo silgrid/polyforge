@@ -316,14 +316,17 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
     }
     return result;
   }
+  /** The word to go on after an update comes first: the rest waited behind the turn it takes up again. */
+  const undelivered = (address: LocalAddress) => store.inbox(address)
+    .filter(({ id, notice }) => !notice && store.status(address, id)?.state === 'pending')
+    .sort((a, b) => Number(b.id.startsWith('go-on:')) - Number(a.id.startsWith('go-on:')));
   function flush(given: LocalAddress, opts: { formal?: boolean; onBoundary?: () => void } = {}) {
     const address = present(given);
     return serialized(address, async () => {
-      for (const message of store.inbox(address)) {
-        if (claimed.has(message.id) || message.notice) continue;
+      for (const message of undelivered(address)) {
+        if (claimed.has(message.id)) continue;
         if (opts.formal && !formalOwner(message)) continue;
-        if (isHeld(address) && !message.notice && !(opts.formal && formalOwner(message))) continue;
-        if (store.status(address, message.id)?.state !== 'pending') continue;
+        if (isHeld(address) && !(opts.formal && formalOwner(message))) continue;
         await attemptDelivery(address, message, opts.onBoundary);
       }
     });
@@ -832,18 +835,9 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
 
   async function recover() {
     for (const address of new Set(store.pending().map(row => row.address))) present(address);
-    const byAddress = new Map<LocalAddress, string[]>();
-    for (const { address, id } of store.pending()) {
-      if (!address.startsWith('session:')) continue;
-      const list = byAddress.get(address) ?? [];
-      list.push(id);
-      byAddress.set(address, list);
-    }
-    await Promise.all([...byAddress].map(([address, ids]) => serialized(address, async () => {
-      for (const id of ids) {
-        const message = store.get(address, id);
-        if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
-      }
+    const addresses = new Set(store.pending().map(({ address }) => address).filter(address => address.startsWith('session:')));
+    await Promise.all([...addresses].map(address => serialized(address, async () => {
+      for (const message of undelivered(address)) await attemptDelivery(address, message);
     })));
     for (const { address, id } of store.failed()) {
       await serialized(address, async () => {

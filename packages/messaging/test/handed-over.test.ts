@@ -33,7 +33,7 @@ function host(t: TestContext, named: Record<string, string>) {
     agents: () => [...sessions].filter(([id]) => !sessions.get(heir(id))!.archived)
       .map(([id, { name }]) => ({ id, projects: ['demo'], name, public: true, harness: 'claude', last_active_at: '2026-12-29T00:00:00Z' })) });
   t.after(() => office.detach('red'));
-  const idle: SessionNow = { running: false, awaiting: false, background: false, away: false, closed: false, gone: false, stopped: false, answers: () => [] };
+  const idle: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => [] };
   const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session: () => idle, isPublic: () => true, registered: () => true });
   const index = createAgentIndex({ mailbox, office, progress, drafts: { list: () => [], messages: () => undefined }, session: id => sessions.get(id), ticket: () => undefined });
   return { mailbox, office, got, busy, sessions,

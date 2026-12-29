@@ -89,8 +89,10 @@ in hand for the next start. `standing(letter, reader)` is what the writer may kn
 `createHandBack` says when a session stopped, for both. A letter then left without an answer is
 told to its writer once, never one a ticket's butler read: here as the system notice `stopped:<letter>`, over
 AIHub as an answer whose id is `msg_stopped-<letter>`, which the writer's host stores as a
-notice. Another turn ends the letter before it at once, but for a further letter of the same writer, which takes
-its place. What goes over AIHub about a session that is not public concerns the letters of the
+notice. Another turn ends the letter before it at once, but for a further letter of the same matter, which takes
+its place. Background work that ran before the letter came is not the letter's: it holds the notice back no
+longer than the turn, and while there was any, a turn the harness opens by itself ends the letter. Once the
+user has put a word into the turn, the last words told stay those said before it. What goes over AIHub about a session that is not public concerns the letters of the
 user's own other hosts alone.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`

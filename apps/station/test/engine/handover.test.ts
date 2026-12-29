@@ -170,15 +170,19 @@ test('a letter that opens a matter of its own still answers what the old one ask
   assert.equal((await w.standing(next, asked)).answer, undefined);
 });
 
-test('a further letter of the new one takes the place of what the old one asked', T, async t => {
+test('a follow-up of the new one takes the place of what the old one asked', T, async t => {
   const { w, old, settle, handOver, heard } = await world(t), reader = await w.session('pi', '数据库');
-  await w.write(old, reader, '看一下迁移');
+  const asked = await w.write(old, reader, '看一下迁移');
   const next = await handOver(old);
   settle(next);
-  await w.ask(next, reader, '连注释一起看');
+  await w.pf(next, ['msg', 'reply', asked, '--text', '连注释一起看']);
   settle(reader);
   await heard(reader, '连注释一起看');
   assert.deepEqual([w.notices(old), w.notices(next)], [[], []]);
+  await w.ask(next, reader, '另一件：看一下索引');
+  settle(reader);
+  await heard(reader, '另一件：看一下索引');
+  assert.deepEqual([w.notices(old).length, w.notices(next).length], [0, 1]);
 });
 
 test('a letter still in the old box reaches the new one after a restart', T, async t => {

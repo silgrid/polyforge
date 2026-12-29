@@ -114,12 +114,71 @@ test('another letter ends the one before it', { timeout }, async t => {
   session.background('running');
   session.settle();
   await w.write(a, b, '四');
-  assert.equal(w.notices(a).length, 1, 'the next letter of the same writer takes its place');
+  assert.match(w.notices(a)[1]!, /你写的信「三」/, 'another matter of the same writer does too');
+  const fourth = w.services.mailbox.lettersIn(`session:${b}`).at(-1)!.id;
+  assert.equal((await w.pf(a, ['msg', 'reply', fourth, '--text', '五'])).code, 0);
   session.background('completed');
   session.settle();
+  await w.eventually(() => assert.match(session.prompts.at(-1)!, /五/));
+  session.settle();
+  await w.eventually(() => assert.match(w.notices(a).at(-1)!, /你写的信「五」/));
+  assert.equal(w.notices(a).length, 3, 'a further letter of the same matter takes its place');
+});
+
+test('work that ran before the letter came holds nothing back', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关');
+  await w.services.sessions.deliver(owner, { id: b, text: '起开发服务器' });
+  await w.eventually(() => assert.equal(w.latest(b).prompts.length, 1));
+  const session = w.latest(b), checks = (status: string) => session.raw({ type: 'background_task', taskId: 'b2', kind: 'bash', status, label: 'npm test' });
+  session.background('running');
+  session.settle();
+  await w.write(a, b, '一');
+  session.settle();
+  await w.eventually(() => assert.equal(w.notices(a).length, 1));
+  await w.write(a, b, '二');
+  checks('running');
+  session.settle();
+  await delay(100);
+  assert.equal(w.notices(a).length, 1, 'its own work does');
+  checks('completed');
   await delay(afterBackground);
   assert.equal(w.notices(a).length, 2);
-  assert.match(w.notices(a)[1]!, /你写的信「四」/);
+});
+
+test('a letter of long ago is no answer', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关');
+  await w.write(b, a, '以前的事');
+  w.latest(a).settle();
+  await w.eventually(() => assert.equal(w.latest(b).prompts.length, 1));
+  w.latest(b).settle();
+  await w.write(a, b, '一');
+  w.latest(b).settle();
+  await w.eventually(() => assert.equal(w.notices(a).length, 1));
+});
+
+test('a harness that exits with work in the background says why, and its session is idle', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关'), letter = await w.write(a, b, '一');
+  w.latest(b).background('running');
+  w.latest(b).settle();
+  w.latest(b).crash();
+  await w.eventually(() => assert.equal(w.notices(a).length, 1));
+  assert.match(w.notices(a)[0]!, /对方没有回：出错停下了：它的进程退出了，后台任务没做完。/);
+  assert.equal((await w.standing(a, letter)).progress.state, 'idle');
+});
+
+test('a deleted session leaves nothing to report, nor after a restart', { timeout }, async t => {
+  const w = await letterWorld(t), b = await w.session('claude', '网关');
+  w.services.mailbox.accept({ id: 'msg_1', from: 'agent:11111111-1111-4111-8111-111111111111@aihub', to: `session:${b}`, text: '一', at: new Date().toISOString(),
+    source: 'agent', aihub: 'red', conversation: 'c', fromStart: true, sender: { own: true, owner: '我' } });
+  await w.eventually(() => assert.equal(w.latest(b).prompts.length, 1));
+  w.latest(b).background('running');
+  w.latest(b).settle();
+  w.latest(b).background('completed');
+  assert.equal(w.services.progress.letters('red').length, 1);
+  await w.services.sessions.erase(owner, { id: b, removeWorktrees: false });
+  assert.deepEqual(w.services.progress.letters('red'), []);
+  await w.restart();
+  assert.deepEqual(w.services.progress.letters('red'), []);
 });
 
 test('work that ended inside the turn waits', { timeout }, async t => {
@@ -157,6 +216,41 @@ test('a planned update tells nothing', { timeout }, async t => {
   w.latest(b).settle();
   await w.eventually(() => assert.equal(w.notices(a).length, 1));
   assert.match(w.notices(a)[0]!, /它做完了这一轮，没有写回信。\n它最后说：「接着做完了。」/);
+});
+
+test('after a planned update what was under way goes on before a letter that waited', { timeout }, async t => {
+  const w = await letterWorld(t), a = await w.session(), b = await w.session('claude', '网关'), c = await w.session('claude', '第三个'), first = await w.write(a, b, '甲的事');
+  w.latest(b).say('甲做到一半。');
+  await w.ask(c, b, '乙的事');
+  w.services.leaveGoOn();
+  await w.restart({ stop: true });
+  await w.eventually(() => assert.match(w.latest(b).prompts.at(-1)!, /重启过/));
+  w.latest(b).say('甲的密钥放在保险箱。');
+  assert.equal((await w.pf(b, ['msg', 'reply', first, '--text', '甲做完了'])).code, 0);
+  w.latest(b).settle();
+  await w.eventually(() => assert.match(w.latest(b).prompts.at(-1)!, /乙的事/));
+  w.latest(b).say('乙好了。');
+  w.latest(b).settle();
+  await w.eventually(() => assert.equal(w.notices(c).length, 1));
+  assert.match(w.notices(c)[0]!, /它最后说：「乙好了。」/);
+  assert.deepEqual(w.notices(a), []);
+});
+
+test('after a planned update a letter that waited behind the user is told nothing of the user', { timeout }, async t => {
+  const w = await letterWorld(t), b = await w.session('claude', '网关'), c = await w.session('claude', '第三个');
+  await w.services.sessions.deliver(owner, { id: b, text: '我的私事' });
+  await w.eventually(() => assert.equal(w.latest(b).prompts.length, 1));
+  await w.ask(c, b, '乙的事');
+  w.services.leaveGoOn();
+  await w.restart({ stop: true, ready: services => services.mailbox.hold(b) });
+  w.services.mailbox.resume(b);
+  await w.eventually(() => assert.match(w.latest(b).prompts.at(-1)!, /重启过/));
+  w.latest(b).say('你的体检报告有三处异常。');
+  w.latest(b).settle();
+  await w.eventually(() => assert.match(w.latest(b).prompts.at(-1)!, /乙的事/));
+  w.latest(b).settle();
+  await w.eventually(() => assert.equal(w.notices(c).length, 1));
+  assert.ok(!w.notices(c)[0]!.includes('它最后说'), w.notices(c)[0]);
 });
 
 test('a ticket butler tells nothing', { timeout }, async t => {

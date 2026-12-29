@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { messageImageLimits, messageImageTypes, object as record, type Principal } from '@polyforge/contract';
 import { matchesMime, PfRefusal, pfStatus, type api, type Mime } from '@polyforge/contract/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { clip, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { Drafts } from './drafts.ts';
 
 type Data = Record<string, unknown>;
@@ -135,10 +135,7 @@ function withoutSeq({ seq: _seq, from: _from, ...message }: Sequenced): Message 
   return message;
 }
 
-export function headOf(text: string): string {
-  const chars = Array.from(text.replace(/\s+/g, ' ').trim());
-  return chars.length > previewChars ? `${chars.slice(0, previewChars).join('')}…` : chars.join('');
-}
+export const headOf = (text: string) => clip(text.replace(/\s+/g, ' ').trim(), previewChars);
 
 function preview(message: Sequenced): Preview & { seq: number } {
   return { text: headOf(message.text), createdAt: message.createdAt, mine: message.mine, seq: message.seq };

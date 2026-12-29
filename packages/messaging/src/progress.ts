@@ -2,13 +2,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AgentProgress, LetterStanding } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
-import { mask, write } from '@polyforge/kernel';
+import { clip, mask, write } from '@polyforge/kernel';
 import { said, worksOn, type SessionNow } from './hand-back.ts';
 import type { createMailbox, LocalAddress, Message } from './mailbox/index.ts';
 import type { PostOffice } from './post-office.ts';
 
-/** `said`: undefined until read again, '' when nothing was said yet. */
-type Work = { letter: string; since: string; tools: number; commands: Map<string, string>; said?: string; why?: string };
+/** `said`: undefined until read again, '' when nothing was said yet. `earlier`: the background tasks that ran when it came. */
+type Work = { letter: string; since: string; earlier: string[]; tools: number; commands: Map<string, string>; said?: string; why?: string };
 type SessionState = { state: 'busy' | 'awaiting' | 'idle'; since: string };
 export type ProgressPorts = {
   state: string;
@@ -21,15 +21,14 @@ export type ProgressPorts = {
 
 const boxOf = (id: string): LocalAddress => `session:${id}`;
 const idOf = (box: LocalAddress) => box.slice('session:'.length);
-const cut = (text: string, max: number) => { const chars = Array.from(text); return chars.length > max ? `${chars.slice(0, max).join('')}…` : text; };
-const lastWords = (text: string) => cut(mask(text).trim().split(/\n\s*\n/u).at(-1)!.replace(/\s+/gu, ' '), 200);
+const lastWords = (text: string) => clip(mask(text).trim().split(/\n\s*\n/u).at(-1)!.replace(/\s+/gu, ' '), 200);
 
 /** What each session does about the letter that opened its turn, until it stops; its writer is told once when that was without an answer. */
 export function createProgress({ state, mailbox, office, session, isPublic, registered }: ProgressPorts) {
   const file = join(state, 'letters-in-hand.json');
   const states = new Map<string, SessionState>();
   const works = new Map<string, Work>((existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as [string, string, string][] : [])
-    .map(([id, letter, since]) => [id, { letter, since, tools: 0, commands: new Map(), why: '对方主机中途退出，没做完。' }]));
+    .map(([id, letter, since]) => [id, { letter, since, earlier: [], tools: 0, commands: new Map(), why: '对方主机中途退出，没做完。' }]));
   const keep = () => write(file, Buffer.from(JSON.stringify([...works].map(([id, { letter, since }]) => [id, letter, since]))), 0o600);
 
   /** Only the side that opened a matter waits for an answer; a task's result is handed back by itself. */
@@ -49,13 +48,13 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
 
   function over(id: string, turned?: { to?: Message }): void {
     const work = works.get(id);
-    if (!work) return;
+    if (!work || (!turned && session(id)!.background.some(task => !work.earlier.includes(task)))) return;
     const letter = mailbox().letter(work.letter, boxOf(id))!;
-    const writer = ({ from }: Message) => mailbox().now(from as LocalAddress);
-    const replaced = [turned?.to, ...mailbox().pending([boxOf(id)]).map(({ message }) => message)].some(next => next && writer(next) === writer(letter) && asks(next));
+    const replaced = letter.aihub && [turned?.to, ...mailbox().pending([boxOf(id)]).map(({ message }) => message)]
+      .some(next => next !== undefined && next.conversation === letter.conversation && asks(next));
     if (!replaced && !mailbox().ticketOf(boxOf(id)) && !settled(letter, id, work.since)) {
       const last = lastSaid(id, work);
-      const text = [`你写的信「${cut(letter.text.trim().split('\n', 1)[0]!, 40)}」对方没有回：${work.why ?? (turned ? '它转去做别的事了，没有写回信。' : '它做完了这一轮，没有写回信。')}`,
+      const text = [`你写的信「${clip(letter.text.trim().split('\n', 1)[0]!, 40)}」对方没有回：${work.why ?? (turned ? '它转去做别的事了，没有写回信。' : '它做完了这一轮，没有写回信。')}`,
         ...(last ? [`它最后说：「${last}」`] : []),
         `只通知这一次，不用回这条通知。先告诉主人；主人要接着问，再用 pf msg reply ${letter.id} --text "…"。`].join('\n');
       if (!letter.aihub) mailbox().tell(letter.from as LocalAddress, { id: `stopped:${letter.id}`, from: boxOf(id), text });
@@ -68,18 +67,18 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
   function row(id: string, event: Record<string, unknown>): void {
     const current = session(id);
     if (!current) return;
-    const now = new Date().toISOString(), next = current.awaiting ? 'awaiting' : current.running || current.background ? 'busy' : 'idle';
+    const now = new Date().toISOString(), next = current.awaiting ? 'awaiting' : current.running || current.background.length ? 'busy' : 'idle';
     if (states.get(id)?.state !== next) states.set(id, { state: next, since: now });
     const { opener } = current, message = event.type === 'message_end' ? event.message as { role?: string; requestId?: string } : undefined;
     const before = works.get(id);
     if (before && current.running) {
-      if (worksOn([{ id: before.letter }], opener)) before.why = undefined;
+      if (worksOn([{ id: before.letter }], opener) && !(opener === 'own' && before.earlier.length)) before.why = undefined;
       else over(id, { to: opener === undefined ? undefined : mailbox().letter(opener, boxOf(id)) });
     }
     if (message?.role === 'user' && opener !== undefined && message.requestId === opener) {
       const letter = mailbox().letter(opener, boxOf(id));
       if (letter && asks(letter)) {
-        works.set(id, { letter: letter.id, since: now, tools: 0, commands: new Map() });
+        works.set(id, { letter: letter.id, since: now, earlier: current.background, tools: 0, commands: new Map() });
         keep();
       }
     }
@@ -97,7 +96,8 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
     }
   }
 
-  const lastSaid = (id: string, work: Work) => work.said ??= lastWords(said([{ id: work.letter }], session(id)!)[0]!);
+  const lastSaid = (id: string, work: Work) => work.said ??= lastWords(said([{ id: work.letter }],
+    { answers: since => session(id)!.answers(since).filter(({ aside }) => !aside) })[0]!);
   function progressOf(id: string, work: Work): AgentProgress {
     const { since, tools, commands } = work, now = states.get(id), last = lastSaid(id, work), command = [...commands.values()].sort()[0];
     return { ...(now?.state === 'awaiting' ? { state: 'awaiting', since: now.since } : { state: 'working', since }), tools,
@@ -121,11 +121,11 @@ export function createProgress({ state, mailbox, office, session, isPublic, regi
       return { ...(waits && { progress: { state: 'queued', since: waits.message.at } }) };
     },
     /** For the heartbeat to one AIHub. */
-    agents: (profile: string): api.AgentState[] => [...states].filter(([id]) => registered(profile, id)).map(([id, now]) => ({ id, ...now })),
+    agents: (profile: string): api.AgentState[] => [...states].filter(([id]) => session(id) && registered(profile, id)).map(([id, now]) => ({ id, ...now })),
     letters: (profile: string): api.LetterProgress[] => [
       ...[...works].map(([id, work]) => ({ id, letter: mailbox().letter(work.letter, boxOf(id))!, now: () => progressOf(id, work) })),
       ...queued().map(({ address, message }) => ({ id: idOf(address), letter: message, now: (): AgentProgress => ({ state: 'queued', since: message.at }) })),
-    ].filter(({ id, letter }) => letter.aihub === profile && leavesHost(id, letter)).map(({ letter, now }) => ({ id: letter.id, ...now() })),
+    ].filter(({ id, letter }) => session(id) && letter.aihub === profile && leavesHost(id, letter)).map(({ letter, now }) => ({ id: letter.id, ...now() })),
   };
 }
 export type Progress = ReturnType<typeof createProgress>;

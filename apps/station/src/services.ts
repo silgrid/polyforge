@@ -103,7 +103,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
     const host = hosts.get(id), status = host?.status();
     return known && { away: starter?.archived === true, running: status?.running === true, awaiting: status?.awaitingInput === true,
-      background: Boolean(status?.background), closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
+      background: (host?.backgroundTasks() ?? []).flatMap(({ kind, taskId }) => kind === 'cron' ? [] : [taskId]),
+      closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
       opener: host?.opener, answers: since => store.answersSince(id, since) };
   }
   const handBack = createHandBack({ log, mailbox: () => mailbox, session: sessionNow, letters: () => progress });

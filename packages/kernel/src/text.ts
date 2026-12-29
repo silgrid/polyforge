@@ -43,6 +43,11 @@ export function line(value: unknown, max = 256): string | undefined {
   return value.trim() || undefined;
 }
 
+export function clip(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
+
 export function utf8Prefix(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
   const bytes = Buffer.from(value, 'utf8');

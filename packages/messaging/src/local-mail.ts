@@ -318,7 +318,7 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
   if (typeof id !== 'string' || id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   const letter = id.trim(), { address } = svc.mailbox.actor(ctx.actor), there = svc.office?.status(ctx.actor, letter);
   const status = there ?? await svc.mailbox.local(ctx.actor).status(letter);
-  if ((!there && svc.mailbox.now(status.from as LocalAddress) !== address) || status.state === 'failed') return status;
+  if (!there && svc.mailbox.now(status.from as LocalAddress) !== address) return status;
   const came = svc.mailbox.reached(address);
   if (came.some(({ replyTo }) => replyTo === letter)) return { ...status, answer: 'answered' };
   if (!there) return { ...status, ...svc.progress?.standing(letter, svc.mailbox.now(status.to as LocalAddress)) };
