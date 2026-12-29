@@ -8,10 +8,13 @@ export const removedWorkspaceLabel = '已注销';
 export const workspaceKey = (path: string) => `w:${path}`;
 export const deletedKey = (name: string) => `x:${name}`;
 export const directoryKey = (cwd: string) => `d:${cwd}`;
+export const agentsKey = 'agents';
+export const agentsLabel = '智能体';
 
 export const directoryLabel = (path: string) => path.split(/[/\\]+/).filter(Boolean).at(-1) || path;
 
 export function groupKey(row: Session) {
+  if (row.agent && !row.deletedWorkspace) return agentsKey;
   if (row.workspace) return workspaceKey(row.workspace);
   if (row.general) return '';
   return row.deletedWorkspace ? deletedKey(row.deletedWorkspace) : directoryKey(row.cwd);
@@ -21,6 +24,11 @@ export function groupLabel(row: Session, workspaces: readonly Workspace[]) {
   if (row.workspace) return workspaces.find(item => item.path === row.workspace)?.name ?? directoryLabel(row.workspace);
   if (row.general) return '对话';
   return row.deletedWorkspace ? `${row.deletedWorkspace}（${removedWorkspaceLabel}）` : directoryLabel(row.cwd);
+}
+
+export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
+  if (!row.agent) return groupLabel(row, workspaces);
+  return row.general ? row.agent.name : `${row.agent.name} · ${groupLabel(row, workspaces)}`;
 }
 
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
@@ -44,22 +52,27 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const disabledPaths = new Set(workspaces.filter(item => item.disabled).map(item => item.path));
   const shown = (row: Session) => !row.workspace || !disabledPaths.has(row.workspace);
   const matches = (row: Session) => !term
-    || `${row.title} ${row.cwd} ${groupLabel(row, workspaces)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
+    || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
   const current = sessions.filter(row => !row.archived);
   const { visible, filtered: filteredCount, aged: agedCount } = filterSessions(current, filter,
     new Set([...inUse, ...current.filter(isPinned).map(row => row.id)]));
   const archived = sessions.filter(row => row.archived && shown(row));
   const archivedGroups = [...Map.groupBy(archived.filter(matches), groupKey)]
-    .map(([key, rows]) => ({ key, label: groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
+    .map(([key, rows]) => ({ key, label: key === agentsKey ? agentsLabel : groupLabel(rows[0], workspaces), rows: byLatest(rows) }))
     .sort((a, b) => latest(b.rows[0]) - latest(a.rows[0]));
 
   const workspaceRows = new Map<string, Session[]>(enabled.map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
+  const agentRows: Session[] = [];
   for (const row of byLatest(visible)) {
     if (!shown(row) || !matches(row)) continue;
+    if (groupKey(row) === agentsKey) {
+      agentRows.push(row);
+      continue;
+    }
     if (row.general) {
       generalRows.push(row);
       continue;
@@ -76,10 +89,10 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   return {
     pickable: current.filter(shown),
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
-    generalRows: pinnedFirst(generalRows),
+    generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
-      ...[...deletedRows.keys()].map(deletedKey)],
-    shownCount: [generalRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
+      ...[...deletedRows.keys()].map(deletedKey), ...(!term || agentRows.length ? [agentsKey] : [])],
+    shownCount: [generalRows, agentRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
       .reduce((count, rows) => count + rows.length, 0),
     archivedGroups, archivedCount: archived.length, filteredCount, agedCount,
   };

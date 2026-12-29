@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/**, apps/desktop/src/shared/**, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/session-panes.css, packages/ui/src/session/tab-drag.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings } from './settings-nav.ts';
 import { checkTabs, dragTab, longTitles, setScale, tabSessions } from './session-tabs.ts';
@@ -54,7 +55,7 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await lower.getByRole('button', { name: '选择会话', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await sidebar(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
+  await plainSession(sidebar(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(lower).toHaveAttribute('data-session', 'fixture-1');
   await message(lower).fill('右下新会话的草稿');

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
+import { plainSession } from './new-session.ts';
 import { pickSettings, settingsGroup, settingsPage } from './settings-nav.ts';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
@@ -455,7 +456,7 @@ async function verifyImageExchange(page, reply) {
 
 async function createSession(page, workspaceName, harness) {
   let created = await postResponse(page, '/api/agent/new', 'ensure_session',
-    () => page.getByRole('button', { name: `在 ${workspaceName} 新建会话`, exact: true }).click());
+    () => plainSession(page.getByRole('button', { name: `在 ${workspaceName} 新建会话`, exact: true })));
   assert.equal(created.status(), 200);
   if (harness !== 'pi') {
     const { sessionId: left } = await created.json();
@@ -734,13 +735,13 @@ async function run() {
       const table = await permissionsRead.json();
       const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
       assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
-        ['guard', '防误操作 · 软约束']]);
-      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id), ['allow-all', 'ask', 'guard']);
+        ['guard', '防误操作 · 软约束'], ['look', '只看 · 软约束']]);
+      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id), ['allow-all', 'ask', 'guard', 'look']);
       assert.equal(table.requested.id, 'allow-all');
       assert.equal(table.active, null);
       await permission.click();
       const permissionMenu = page.getByRole('menu', { name: `${pi ? 'pi' : 'Claude Code'} · 会话权限`, exact: true });
-      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(3);
+      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(4);
       for (const preset of table.presets) {
         const item = permissionMenu.getByRole('menuitemradio', { name: caption(preset), exact: true });
         await check(item).toHaveAttribute('aria-checked', String(preset.id === 'allow-all'));
@@ -774,7 +775,7 @@ async function run() {
     const tablist = page.getByRole('tablist', { name: '会话标签', exact: true });
     const initialTabs = await tablist.getByRole('tab').count();
     for (const name of ['在 project 新建会话', '新建对话']) {
-      await page.getByRole('button', { name, exact: true }).click();
+      await plainSession(page.getByRole('button', { name, exact: true }));
       await check(tablist.getByRole('tab')).toHaveCount(initialTabs + 1);
       await check(page.getByRole('dialog', { name: '新建会话', exact: true })).toHaveCount(0);
       const createdTab = tablist.getByRole('tab', { selected: true });
@@ -782,7 +783,7 @@ async function run() {
       await createdTab.locator('..').getByRole('button', { name: /关闭/ }).click();
       await check(tablist.getByRole('tab')).toHaveCount(initialTabs);
     }
-    console.log('PASS sidebar workspace and ordinary chat plus buttons create tabs directly');
+    console.log('PASS sidebar workspace and ordinary chat plus buttons create tabs through 普通会话');
 
     const piId = ids.get('pi');
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();

@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/models/useHarnessSetup.ts, packages/ui/src/kit/transport.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/contract/src/wire/client/contract.ts, packages/ui/src/kit/requests/page-transport.ts, packages/ui/src/kit/requests/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/host-connection.ts, apps/desktop/src/renderer/useHostConnection.ts, packages/ui/src/settings/read/harness-choice.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { plainSession } from './new-session.ts';
 import { signIn } from './page-fixture.ts';
 import { goToSettings, pickSettings, settingsPage } from './settings-nav.ts';
 import { screens } from './screens.ts';
@@ -166,7 +167,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('status')).toHaveText('已安装 · 0.1.0-fixture');
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  await plainSession(page.getByRole('button', { name: '新建对话', exact: true }));
   await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
   await expect(harnessChip(page)).toHaveText('pi');
   expect((await trace(page)).filter(call => call.pathname === '/api/agent/new').map(call => call.harness)).toEqual(['claude', 'pi']);
@@ -351,7 +352,7 @@ test('keeps session creation available when an update fails and the old version 
   await expect(pi.getByRole('button', { name: '重试安装 Pi' })).toHaveCount(0);
   await expect(update).toBeEnabled();
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
-  await page.getByRole('button', { name: '新建对话', exact: true }).click();
+  await plainSession(page.getByRole('button', { name: '新建对话', exact: true }));
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
 

@@ -46,7 +46,7 @@ export function SessionChooser({ state, title, rows, empty, create, before, afte
   return <Dialog title={title} size="large" className="ticket-chat" onClose={onClose} footer={create}>
     {before}
     <SessionPicker rows={rows} empty={empty} removedWorkspaceTitle={state.removedWorkspaceTitle} icon={Icon}
-      describe={row => `${state.groupLabel(state.placed(row))} · ${harnessLabel(row.harness)}`}
+      describe={row => `${state.placeLabel(state.placed(row))} · ${harnessLabel(row.harness)}`}
       status={row => {
         const at = state.panes.findIndex(pane => pane.tabs.some(tab => tab.id === row.id));
         return at >= 0 ? `已在窗格 ${at + 1} 打开` : undefined;
@@ -86,7 +86,7 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   const now = useNow();
   const workspaces = state.registered.filter(row => !row.disabled && usable(row));
   return { workspaces, props: {
-    describe: (row: Session) => [state.groupLabel(state.placed(row)), row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now)].filter(Boolean).join(' · '),
+    describe: (row: Session) => [state.placeLabel(state.placed(row)), row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now)].filter(Boolean).join(' · '),
     workspaces: state.workspaceIndex && workspaces.map(item => ({ path: item.path, name: item.name, projects: workspaceTags(item, state.workspaceIndex) })),
     onAddWorkspace: () => { onClose(); state.openSettings('workspaces'); }, onClose,
   } };
