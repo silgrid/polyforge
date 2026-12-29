@@ -177,6 +177,7 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 - With `--harness` the agent runs on that one, without its own model and effort. Alone,
   `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
   Antigravity cannot be kept off the network: for work that must stay offline take another.
+  It takes no `--effort`: its strength is part of the model's name.
 - Write the task so that it stands alone: what to look at, what to answer. The other session
   sees the files, not this conversation. How the answer comes back is added by the host.
 - Then go on. **Do not wait or poll**: its last answer comes back as a letter and wakes this
