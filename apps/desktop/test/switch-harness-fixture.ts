@@ -5,7 +5,7 @@ import { handoverWorld, old, post, say, title } from './session-handover-fixture
 export { calls, old, picture, post, say, title } from './session-handover-fixture.ts';
 const minute = 60_000;
 export const words = '把手机宽度那条测试补上';
-export const cron = { kind: 'cron', label: '每天 9:00 跑一遍 npm test' }, shell = { kind: 'bash', label: 'npm run dev' };
+export const cron = { taskId: 'c1', kind: 'cron', label: '每天 9:00 跑一遍 npm test' }, shell = { taskId: 'b1', kind: 'bash', label: 'npm run dev' };
 const reply = (text: string) => ({ ...say('assistant', text), model: 'claude-opus-5-6', timestamp: Date.now() - 4 * minute });
 export const talk = [say('user', '手机宽度的测试还差哪几条？'), reply('还差一条：键盘弹出来会挡住「重试」按钮。')];
 
@@ -33,7 +33,7 @@ export async function ask(page: Page, text = words, name = 'Codex') {
 }
 export const release = (page: Page, id: string, text = '补上了，390 宽全过。') => post(page, 'release', { id, reply: { ...say('assistant', text), timestamp: Date.now(), model: 'gpt-6.3-astra' } });
 /** What the host was asked to change, each request once per try. */
-export const asked = async (page: Page) => (await (await page.request.get('/__fixture/trace')).json() as { type?: string; harness?: string; message?: string; stops?: true; key?: string; pathname: string }[])
+export const asked = async (page: Page) => (await (await page.request.get('/__fixture/trace')).json() as { type?: string; harness?: string; message?: string; stops?: string[]; key?: string; pathname: string }[])
   .filter(call => call.type === 'prompt');
 export async function switched(page: Page, id: string, name = 'Codex') {
   await expect(page.locator(`.conversation-pane[data-selected="true"][data-session="${id}"]`)).toBeVisible({ timeout: 15_000 });

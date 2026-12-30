@@ -616,7 +616,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           if (sendId && store.stretches(session.id).some(id => store.sessions.get(id)!.switchedBy === sendId)) return changed(session);
           if (input.harness !== session.harness) {
             if (input.editOf !== undefined) throw refused(409, '正在编辑旧消息，不能换 Harness，先取消编辑。', { accepted: false, reason: 'not-switched' });
-            const pending = handOver.change(session, input.harness, input.stops === true, { text: message, images, sendId }, verify);
+            const pending = handOver.change(session, input.harness, Array.isArray(input.stops) ? input.stops : undefined, { text: message, images, sendId }, verify);
             options.onFork?.(pending);
             const next = await pending.catch(error => { auto.idle(session.id); throw error; });
             auto.forget(session.id);

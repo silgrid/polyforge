@@ -18,9 +18,12 @@ type Active = {
   sessions: Map<string, Session>;
   workflowSessions: Map<string, Session>;
   watches: Map<string, Watch>;
-  sending: Set<string>;
+  sending: Map<string, Prompt | undefined>;
   cursors: Map<string, Cursor>;
 };
+
+/** Words that start a turn, till the host answers; `sent` once they were handed over. */
+type Prompt = { stopped?: true; sent?: true | Promise<unknown> };
 
 const denied = (error: unknown): error is HttpError => error instanceof HttpError && error.status >= 400 && error.status < 500;
 
@@ -40,7 +43,7 @@ export class Workstation {
     this.connection = new HostConnection(makeApi, {
       opened: (host, list) => {
         this.active = { host, api: host.api, sessions: new Map(list.sessions.map(session => [session.id, session])), workflowSessions: new Map(),
-          watches: new Map(), sending: new Set(), cursors: new Map() };
+          watches: new Map(), sending: new Map(), cursors: new Map() };
       },
       closed: () => { this.active = undefined; },
       emit,
@@ -291,7 +294,8 @@ export class Workstation {
         const { requestId, retry, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
         if (session.archived && !session.continued) throw new Error('归档会话无法发送。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
-        state.sending.add(session.id);
+        const prompt: Prompt | undefined = delivery ? undefined : {};
+        state.sending.set(session.id, prompt);
         try {
           // A resend of an unknown outcome is not checked: if the first one ran, the session moved on.
           if (retry !== true) {
@@ -300,12 +304,14 @@ export class Workstation {
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
           }
-          await state.api.command(session.id, {
+          if (prompt?.stopped) throw new WriteRefused('已停止，没有发出。');
+          const taken = state.api.command(session.id, {
             type: 'prompt', message: text, ...(images?.length ? { images } : {}),
             ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }),
           }, requestId);
+          if (prompt) prompt.sent = harness ? taken : true;
+          return await taken;
         } finally { state.sending.delete(session.id); }
-        return;
       }
       case 'resume': {
         this.watched(state, session.id, input.watch);
@@ -314,7 +320,14 @@ export class Workstation {
         return;
       }
       case 'stop': {
-        if (!state.sending.has(session.id) && !(await state.api.status(session.id)).running) return 'idle';
+        const sending = state.sending.has(session.id), prompt = state.sending.get(session.id);
+        if (prompt && !prompt.sent) {
+          prompt.stopped = true;
+          return 'idle';
+        }
+        // The host stops the new harness's turn only once it has the words that change it.
+        await Promise.allSettled([prompt?.sent]);
+        if (!sending && !(await state.api.status(session.id)).running) return 'idle';
         if (this.active !== state) throw hostSwitched();
         await state.api.command(session.id, { type: 'abort' });
         return 'requested';

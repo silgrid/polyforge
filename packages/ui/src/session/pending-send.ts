@@ -25,7 +25,7 @@ export type PendingSend = {
   asked?: { in: string; after?: string };
   harness?: Harness;
   /** What changing it would stop: the user is asked. */
-  tasks?: readonly Pick<BackgroundTask, 'kind' | 'label'>[];
+  tasks?: readonly Pick<BackgroundTask, 'taskId' | 'kind' | 'label'>[];
 };
 
 const told = /(?:做完的不要重做|这份说明是主机写的)。\n\n(?:最后的要求：\n\n([^]*))?/u;
@@ -53,13 +53,14 @@ export function fromQueued(entry: QueuedMessage, restore = draftOf(entry)): Pend
 }
 
 const going = (harness?: Harness) => ({ text: harness ? `正在换到 ${harnessLabel(harness)}…` : '正在发送…', alert: false });
+const notSent = (harness?: Harness) => harness ? '没换成' : '未送达';
 
 export function pendingStatus(pending: Pick<PendingSend, 'phase' | 'error' | 'harness'>): { text: string; alert: boolean } | undefined {
   switch (pending.phase) {
     case 'sending': return going(pending.harness);
     case 'sent': return;
     case 'unknown': return { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
-    case 'failed': return { text: `${pending.harness ? '没换成' : '未送达'}：${pending.error || '主机没有收下这条消息。'}`, alert: true };
+    case 'failed': return { text: `${notSent(pending.harness)}：${pending.error || '主机没有收下这条消息。'}`, alert: true };
   }
 }
 
@@ -93,7 +94,7 @@ export function queueLine(entries: readonly QueuedMessage[], index: number, now:
   switch (entry.state) {
     case 'sending': return going(entry.harness);
     case 'delivered': return { text: '', alert: false };
-    case 'failed': return { text: `未送达：${entry.error || '主机没有收下这条消息。'}`, alert: true };
+    case 'failed': return { text: `${notSent(entry.harness)}：${entry.error || '主机没有收下这条消息。'}`, alert: true };
     case 'unknown': return { text: entry.error ? `${entry.error}。` : '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
   }
   if (now.offline) return { text: entry.went ? '网络中断，发送结果未知；恢复后自动重发，不会重复。' : '离线 · 恢复后发送', alert: false };

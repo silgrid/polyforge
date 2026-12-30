@@ -224,13 +224,13 @@ test('on duty, a round of a timer that runs out of its allowance meanwhile chang
 test('a leave to stop the tasks is for the stretch it was given for', T, async t => {
   const { w, old, refused, task } = await world(t);
   task(old, 'b1', 'bash', '旧任务');
-  const next = await w.switched(old, '先换', 'codex', { stops: true });
+  const next = await w.switched(old, '先换', 'codex', { stops: ['b1'] });
   assert.match(w.latest(next).carried!, /停掉了下面这些[^\n]*\n旧任务\n\n/);
   w.latest(next).settle();
-  task(next, 'b2', 'bash', '新任务');
-  refused(await w.send(old, '接着做', 'pi', { stops: true }), /新任务/, 'background-tasks');
+  task(next, 'b1', 'bash', '新任务');
+  refused(await w.send(old, '接着做', 'pi', { stops: ['b1'] }), /新任务/, 'background-tasks');
   assert.equal(w.services.sessions.hosts.get(next)!.backgroundTasks().length, 1);
-  const last = await w.switched(next, '接着做', 'pi', { stops: true });
+  const last = await w.switched(next, '接着做', 'pi', { stops: ['b1'] });
   assert.match(w.latest(last).carried!, /停掉了下面这些[^\n]*\n新任务\n旧任务\n\n/);
 });
 
@@ -239,22 +239,24 @@ test('what is at work is told apart: a started session first, then the tasks, wh
   await w.heard(child, /看改动/);
   task(old, 'b1', 'bash', 'npm test');
   task(old, 'c1', 'cron', '每小时看一次');
-  refused(await w.send(old, '接着做', 'codex', { stops: true }), /「看改动」还没做完.*换 Harness/);
+  refused(await w.send(old, '接着做', 'codex', { stops: ['b1', 'c1'] }), /「看改动」还没做完.*换 Harness/);
   w.latest(child).say('看完了');
   w.latest(child).settle();
   await w.eventually(() => assert.equal(w.latest(old).prompts.length, 2));
   w.latest(old).settle();
   const answer = await w.send(old, '接着做', 'codex');
   refused(answer, /npm test、每小时看一次/, 'background-tasks');
-  assert.deepEqual(answer.value.tasks, [{ kind: 'bash', label: 'npm test' }, { kind: 'cron', label: '每小时看一次' }]);
+  assert.deepEqual(answer.value.tasks, [{ taskId: 'b1', kind: 'bash', label: 'npm test' }, { taskId: 'c1', kind: 'cron', label: '每小时看一次' }]);
   assert.equal(w.services.sessions.hosts.get(old)!.backgroundTasks().length, 2);
+  refused(await w.send(old, '接着做', 'codex', { stops: ['b1'] }), /npm test、每小时看一次/, 'background-tasks');
+  assert.equal(w.services.sessions.hosts.get(old)!.backgroundTasks().length, 2, 'one that nobody agreed to stops none');
 
   w.broken.add('codex');
-  refused(await w.send(old, '接着做', 'codex', { stops: true }), /Codex 没接上.*已经停掉的任务不会自己回来：npm test、每小时看一次/);
+  refused(await w.send(old, '接着做', 'codex', { stops: ['b1', 'c1'] }), /Codex 没接上.*已经停掉的任务不会自己回来：npm test、每小时看一次/);
   await stays();
   w.broken.delete('codex');
   task(old, 'c2', 'cron', '每天看一次');
-  const before = w.latest(old), next = await w.switched(old, '接着做', 'codex', { stops: true });
+  const before = w.latest(old), next = await w.switched(old, '接着做', 'codex', { stops: ['c2'] });
   assert.match(w.latest(next).carried!, /停掉了下面这些[^\n]*\n每天看一次\nnpm test\n每小时看一次\n\n/);
   assert.equal(before.prompts.at(-1), '还在吗');
   assert.equal(w.row(child).startedBy, next);
@@ -270,13 +272,13 @@ test('a harness that does not stop is not left', { timeout: 30_000 }, async t =>
 test('what begins while the harness is looked for refuses the change', T, async t => {
   const { w, old, held, refused, stays, task } = await world(t);
   task(old, 'c1', 'cron', '每小时看一次');
-  let go = held(w.checking, 'codex'), pending = w.send(old, '接着做', 'codex', { stops: true });
+  let go = held(w.checking, 'codex'), pending = w.send(old, '接着做', 'codex', { stops: ['c1'] });
   await go.there;
   w.latest(old).turn();
   go();
   refused(await pending, /这一轮还在运行/);
   w.latest(old).settle();
-  go = held(w.checking, 'codex'); pending = w.send(old, '接着做', 'codex', { stops: true });
+  go = held(w.checking, 'codex'); pending = w.send(old, '接着做', 'codex', { stops: ['c1'] });
   await go.there;
   task(old, 'b2', 'bash', '新开的');
   go();

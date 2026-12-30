@@ -569,6 +569,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       const sessions = current && movedDraft(current.sessions, from, to);
       return sessions ? { ...current, sessions } : current;
     });
+    const pending = pendingOf(from);
+    if (pending && pending.phase !== 'sending') sendQueue().remove(from, pending.requestId);
     sendQueue().follow(from, to, same);
     sessionReplaced(from, to);
   }

@@ -19,9 +19,9 @@ export type QueuedMessage = {
   afterTurn?: true;
   went?: SendKind;
   error?: string;
-  /** Goes on in this one, which the host changes to with these words; `stops`: also what still runs in the background. */
+  /** Goes on in this one, which the host changes to with these words; `stops`: the background tasks its user lets it stop. */
   harness?: Harness;
-  stops?: true;
+  stops?: string[];
 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -42,7 +42,7 @@ function parse(value: unknown): QueuedMessage | undefined {
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
     ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }),
     ...(went !== undefined && { went: went as SendKind }),
-    ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(stops === true && { stops }) }) };
+    ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(Array.isArray(stops) && { stops }) }) };
 }
 
 const waiting = (message: QueuedMessage) => message.state !== 'delivered';

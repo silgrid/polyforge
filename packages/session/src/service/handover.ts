@@ -42,8 +42,8 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     return next;
   }
   /** The same conversation goes on in another harness with these words of its user; should that fail, it stays as it was. */
-  async function change(old: Session, harness: Harness, stops: boolean, words: Omit<Delivery, 'id'>, verify: () => void): Promise<Session> {
-    const host = hostFor(old), agreed = new Set(stops ? host.backgroundTasks().map(({ taskId }) => taskId) : []);
+  async function change(old: Session, harness: Harness, stops: readonly unknown[] | undefined, words: Omit<Delivery, 'id'>, verify: () => void): Promise<Session> {
+    const host = hostFor(old), agreed = new Set(stops);
     const no = (why: string, more = {}) => failure(409, why, { accepted: false, reason: 'not-switched', ...more });
     const check = () => {
       const busy = host.stopRefusal('换 Harness'), tasks = host.backgroundTasks(), child = childAtWork(old);
@@ -52,7 +52,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         : busy && busy.reason !== 'background-work' ? busy.text : undefined;
       if (why) throw no(why);
       if (tasks.some(({ taskId }) => !agreed.has(taskId)) || (busy && !stops)) {
-        throw no(`换 Harness 会停掉后台任务和定时任务：${tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: tasks.map(({ kind, label }) => ({ kind, label })) });
+        throw no(`换 Harness 会停掉后台任务和定时任务：${tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: tasks.map(({ taskId, kind, label }) => ({ taskId, kind, label })) });
       }
     };
     if (switching(old.id)) throw no('会话正在换，请稍后再试。');

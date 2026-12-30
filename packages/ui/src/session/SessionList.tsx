@@ -34,6 +34,8 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   const panel: BackgroundTask | undefined = shownStarted ? { taskId: shownStarted.row.id, kind: 'agent', label: shownStarted.row.title,
     status: shownStarted.activity ? 'running' : 'completed', ...(shownStarted.activity && { startedAt: shownStarted.since }) } : shownDetail;
   const { thread, rail, distant, unseen, turnPrefix, turnTarget, followReply, stayAtEnd } = scroll;
+  const beforeLine = Boolean(detailCard && 'entryId' in detailCard
+    && history.entryIds.indexOf(detailCard.entryId) < history.entryIds.findLastIndex(id => id.startsWith('from-')));
   const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
@@ -59,7 +61,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       <p>换到 {harnessLabel(sent.harness!)} 会停掉这些：</p>
       <ul>{sent.tasks.map((task, at) => <li key={at} title={task.label}>{kindLabel[task.kind]} · {task.label}</li>)}</ul>
       {sent.tasks.some(task => task.kind === 'cron') && <p>定时任务要请 {harnessLabel(sent.harness!)} 重建。</p>}
-      <button type="button" className="session-link" disabled={!canRetry} onClick={() => retry(true)}>停掉并换</button>
+      <button type="button" className="session-link" disabled={!canRetry} onClick={() => retry(sent.tasks!.map(({ taskId }) => taskId))}>停掉并换</button>
       <button type="button" className="session-link" onClick={() => restore(true)}>先不换</button>
     </div>;
     return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
@@ -149,7 +151,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
       {panel && <SessionRunningDetail key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} readOnly={state.record} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
+        harness={session.harness} readOnly={state.record || beforeLine} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[panel.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
           steering: { ...current.steering, [panel.taskId]: update(current.steering?.[panel.taskId] ?? noSteering) } }))}
         {...shownStarted && { started: shownStarted, onActivity, ...(onOpenSession && { onOpenSession: () => { setGiven(undefined); onOpenSession(shownStarted.row); } }) }}

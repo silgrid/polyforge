@@ -253,7 +253,7 @@ type Operations = {
   sessionCommands: [{ key: string; id: string }, SessionCommands];
   reloadSession: [{ key: string; id: string }, void];
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
-    requestId?: string; retry?: true; harness?: Harness; stops?: true }, void];
+    requestId?: string; retry?: true; harness?: Harness; stops?: string[] }, string | undefined];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
   stopBackground: [{ key: string; id: string; taskId: string }, void];
