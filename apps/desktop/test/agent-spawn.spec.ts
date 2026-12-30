@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/HarnessIcon.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/model/session-groups.ts, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Request, Route } from '@playwright/test';
 import { eachHarnessWorld, letter, parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { factProblems } from './row-facts.ts';
@@ -320,6 +320,87 @@ test('a started session opens in a panel over the one that started it: task, ste
   await panel(page).getByRole('button', { name: '打开完整会话' }).click();
   await expect(panel(page)).toHaveCount(0);
   await expect(from(page)).toContainText('由「修登录超时」派出');
+});
+
+/** The panel of the one that runs, and what goes to it as the host sees it. */
+async function telling(page: Page, answer: (route: Route, sends: Request[]) => Promise<void>) {
+  await open(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
+  const sends: Request[] = [];
+  await page.route(`**/api/agent/${tests}`, async route => {
+    if (route.request().postDataJSON()?.type !== 'prompt') return route.fallback();
+    sends.push(route.request());
+    await answer(route, sends);
+  });
+  return { sends, key: (at: number) => sends[at]!.headers()['idempotency-key'], words: panel(page).getByRole('textbox', { name: '插话内容' }),
+    go: panel(page).getByRole('button', { name: '发送' }), sent: panel(page).getByRole('list', { name: '已发送的插话' }) };
+}
+const refusal = (reason: string) => ({ status: 409, json: { accepted: false, reason, error: 'no' } });
+
+test('words a started session does not take stay in the box with the reason, and go once it takes them', async ({ page }) => {
+  let takes = false;
+  const { sends, words, go, sent } = await telling(page, route => takes ? route.fallback() : route.fulfill(refusal('steer-unsupported')));
+  await words.fill('先跑登录那几条');
+  await go.click();
+  await expect(panel(page).getByRole('alert')).toHaveText('没送到：当前 Harness 不支持在回复中插话。');
+  await expect(words).toHaveValue('先跑登录那几条');
+  await expect(sent).toHaveCount(0);
+  await expect(panel(page)).not.toContainText('自动发送');
+  expect(sends).toHaveLength(1);
+  takes = true;
+  await go.click();
+  await expect(sent).toContainText('已送达');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  await expect(words).toHaveValue('');
+});
+
+test('words that reach a started session as its turn ends go to it as its next ones', async ({ page }) => {
+  const { sends, key, words, go, sent } = await telling(page, async (route, sends) => {
+    if (sends.length > 1) return route.fallback();
+    await settle(page, tests);
+    await route.fulfill(refusal('turn-ended'));
+  });
+  await words.fill('再跑一遍');
+  await go.click();
+  await expect(sent).toContainText('已送达');
+  await expect(panel(page).getByRole('alert')).toHaveCount(0);
+  expect(sends.map(request => request.postDataJSON().streamingBehavior)).toEqual(['steer', undefined]);
+  expect(key(1)).toBe(key(0));
+});
+
+test('words whose answer was lost are delivered only once they are in its history themselves, and go again as the same ones', async ({ page }) => {
+  const { key, words, go, sent } = await telling(page, (route, sends) => sends.length > 1 ? route.fallback() : route.abort());
+  await words.fill('继续');
+  await go.click();
+  await expect(sent).toContainText('结果未知');
+  expect((await page.request.post('/__fixture/emit', { data: { id: tests, history: { role: 'user', content: [{ type: 'text', text: '继续测试' }], timestamp: Date.now() } } })).ok()).toBe(true);
+  await expect(panel(page).getByRole('region', { name: '过程' })).toContainText('继续测试');
+  await expect(sent).toContainText('结果未知');
+  await sent.getByRole('button', { name: '重试' }).click();
+  await expect(sent).toContainText('已送达');
+  expect(key(1)).toBe(key(0));
+});
+
+test('what the panel holds unsent goes along when the session that started it changes its harness', async ({ page }) => {
+  const { words, go, sent } = await telling(page, route => route.abort());
+  await words.fill('先跑登录那几条');
+  await go.click();
+  await expect(sent).toContainText('结果未知');
+  await words.fill('再看一眼手机上');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await pane(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Codex' }).click();
+  await box(page).fill('换你接着做');
+  await box(page).press('Enter');
+  await expect(page.locator('.conversation-pane[data-selected="true"][data-session="switched-1"]')).toBeVisible(soon);
+  await button(page).click();
+  await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
+  await expect(words).toHaveValue('再看一眼手机上');
+  await expect(sent).toContainText('先跑登录那几条');
+  await expect(sent).toContainText('结果未知');
 });
 
 test('what started sessions ask is answered from the session that started them, each on its own card, also after a reload', async ({ page }) => {

@@ -732,6 +732,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
       handover: undefined, modelOut: undefined, contextUsage: undefined, usageStats: undefined };
     rows.set(next.id, next);
     Object.assign(row, { archived: true, handedTo: next.id });
+    for (const child of rows.values()) if (child.startedBy === row.id) child.startedBy = next.id;
     return { next };
   }
   const heir = id => { const row = rows.get(id); return row?.handedTo ? heir(row.handedTo) : row; };

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { backgroundId } from '@polyforge/contract';
 import type { BackgroundTask, ToolArgs } from '@polyforge/contract';
-import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, randomUuid } from '@polyforge/contract';
 import type { BackgroundOutput, Transport } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import { HarnessIcon } from './HarnessIcon.tsx';
@@ -190,20 +190,22 @@ function WaitingTasks({ waiting }: { waiting: NonNullable<BackgroundTask['waitin
 const promptsWith = (transcript: SessionTranscript | undefined, text: string) =>
   transcript?.rows.filter(row => row.kind === 'message' && row.message.role === 'user' && row.message.text.includes(text)).length ?? 0;
 
-type SentSteer = { id: number; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
+type SentSteer = { id: number; requestId: string; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
 export type Steering = { draft: string; sent: readonly SentSteer[];
-  relayed?: true };
+  relayed?: true;
+  /** Why the words back in `draft` did not go. */
+  refused?: string };
 export const noSteering: Steering = { draft: '', sent: [] };
 type UpdateSteering = (update: (current: Steering) => Steering) => void;
-export const unsentSteering = ({ draft, sent }: Steering) =>
-  Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 const steerStateLabel = { sending: '正在发送…', queued: '已排队', delivered: '已送达', failed: '未送达', unknown: '结果未知' } as const;
 const steerTone = { sending: undefined, queued: undefined, delivered: 'green', failed: 'red', unknown: 'red' } as const;
 const steerLimit = 8 * 1024;
 
-function SteerBox({ held: { draft, sent }, update, send, transcript, reason, placeholder = '给子 Agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+function SteerBox({ held: { draft, sent, refused }, update, send, session, transcript, reason, placeholder = '给子 Agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
-  send: (message: string) => Promise<void>; transcript?: SessionTranscript;
+  send: (message: string, requestId: string, again?: true) => Promise<void>; transcript?: SessionTranscript;
+  /** A session is told and not a sub-agent: its history names each request, and one may go again. */
+  session?: boolean;
   reason?: string;
   placeholder?: string;
   hint?: string;
@@ -215,7 +217,8 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, pla
   useLayoutEffect(() => { latest.current = transcript; });
 
   useEffect(() => {
-    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && promptsWith(transcript, item.text) > item.seen;
+    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && (session
+      ? transcript?.rows.some(row => row.kind === 'message' && row.message.requestId === item.requestId) : promptsWith(transcript, item.text) > item.seen);
     if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
   }, [transcript]);
 
@@ -223,38 +226,44 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, pla
   const tooLong = new TextEncoder().encode(text).length > steerLimit;
   const sending = sent.some(item => item.state === 'sending');
 
-  async function go(id: number, message: string) {
+  async function go(item: Pick<SentSteer, 'id' | 'text' | 'requestId'>, again?: true) {
+    const { id, text: message, requestId } = item;
     const change = (next: Partial<SentSteer>) => setSent(items => items.map(item => item.id === id ? { ...item, ...next } : item));
     try {
-      await send(message);
+      await send(message, requestId, again);
       change({ state: 'queued', error: undefined });
     } catch (error) {
-      change({ state: error instanceof CommandOutcomeUnknown ? 'unknown' : 'failed', error: errorText(error) });
+      const unknown = error instanceof CommandOutcomeUnknown;
+      if (!session || unknown) return change({ state: unknown ? 'unknown' : 'failed', error: errorText(error) });
+      restore(item);
+      update(current => ({ ...current, refused: errorText(error) }));
     }
   }
 
   function submit() {
     if (reason || !text || tooLong || sending) return;
-    const id = (sent.at(-1)?.id ?? 0) + 1;
-    setSent(items => [...items, { id, text, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
+    const item = { id: (sent.at(-1)?.id ?? 0) + 1, requestId: randomUuid(), text };
+    update(current => ({ ...current, refused: undefined }));
+    setSent(items => [...items, { ...item, state: 'sending' as const, seen: promptsWith(latest.current, text) }]
       .filter((item, index, all) => index >= all.length - 3 || item.state === 'failed' || item.state === 'unknown'));
     setDraft(current => current.trim() === text ? '' : current);
-    void go(id, text);
+    void go(item);
   }
 
   function retry(item: SentSteer) {
     if (sending) return;
     setSent(items => items.map(other => other.id === item.id ? { ...other, state: 'sending', error: undefined } : other));
-    void go(item.id, item.text);
+    void go(item, item.state === 'unknown' || undefined);
   }
 
-  function restore(item: SentSteer) {
+  function restore(item: Pick<SentSteer, 'id' | 'text'>) {
     setSent(items => items.filter(other => other.id !== item.id));
     setDraft(current => current.trim() ? `${item.text}\n\n${current}` : item.text);
   }
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
     {(reason || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
+    {refused && <p className="session-running-detail-error" role="alert">没送到：{refused}</p>}
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
@@ -278,7 +287,7 @@ function SteerBox({ held: { draft, sent }, update, send, transcript, reason, pla
           <p className="session-running-detail-error" role="alert">
             {item.state === 'unknown' ? `插话结果未知：${item.error}` : `插话未送达：${item.error}`}</p>
           <span className="session-running-steer-actions">
-            {item.state === 'failed' && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
+            {(session || item.state === 'failed') && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
             <button type="button" className="session-link" onClick={() => restore(item)}>改后重发</button>
           </span>
         </>}
@@ -542,7 +551,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
     {agent && !readOnly && !relayed && <SteerBox held={steering} update={onSteering} transcript={transcript} reason={steerReason}
-      {...started && { placeholder: '给它发话…', hint: running ? '当前这一步结束后送达' : '接着它原来的会话做' }}
-      send={message => started ? tellSession(transport, own, message).then(onActivity) : call(transport, 'steerBackground', { ...target, message })} />}
+      {...started && { session: true, placeholder: '给它发话…', hint: running ? '当前这一步结束后送达' : '接着它原来的会话做' }}
+      send={(message, requestId, again) => started ? tellSession(transport, own, message, requestId, again).then(onActivity) : call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }

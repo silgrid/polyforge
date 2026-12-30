@@ -1,4 +1,4 @@
-import { HostUnavailable, randomUuid, readLetter } from '@polyforge/contract';
+import { HostUnavailable, randomUuid, readLetter, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { BackgroundTranscript, Event, HistoryNotice, HistoryTool, Message, Session, Transport, TranscriptRow } from '@polyforge/contract';
 import { call } from '../kit/transport.ts';
 import { ownWords } from './quoted-message.ts';
@@ -25,12 +25,20 @@ export function watchSession(transport: Transport, address: Address, onEvent: (e
   } };
 }
 
-export async function tellSession(transport: Transport, address: Address, text: string) {
+/** `again`: whether the host had the same request before is not known. */
+export async function tellSession(transport: Transport, address: Address, text: string, requestId: string, again?: true) {
   const { watch, ready, close } = watchSession(transport, address, () => undefined);
+  const running = async () => (await call(transport, 'status', address)).running;
+  const send = (steer: boolean) => call(transport, 'send', { ...address, watch, text, requestId, ...(again && { retry: again }), ...(steer && { delivery: 'steer' as const }) });
   try {
     await ready;
-    const { running } = await call(transport, 'status', address);
-    await call(transport, 'send', { ...address, watch, text, requestId: randomUuid(), ...(running && { delivery: 'steer' as const }) });
+    await send(await running()).catch(async failure => {
+      if (!(failure instanceof TurnRefused) || await running()) throw failure;
+      await send(false);
+    });
+  } catch (failure) {
+    // These are worded for the queue of the session that is open; nothing goes by itself here.
+    throw failure instanceof TurnRefused ? new WriteRefused(failure.message.replace(/；[^；]*自动发送。$/u, '。')) : failure;
   } finally { close(); }
 }
 
@@ -46,7 +54,7 @@ export async function readSession(transport: Transport, address: Address): Promi
 
 export type StartedNotice = HistoryNotice & { session?: string };
 /** The words are packages/messaging/src/hand-back.ts's and the model chain's. */
-const cutShort = /^(?:(被停止了，没做完。)|出错停下了：|主机中途退出，没做完。|会话已归档，没做完。|几个模型都用不了：|(?:.+\n)+没有换模型：)/;
+const cutShort = /^(?:(被停止了，没做完。)|出错停下了：|主机中途退出，没做完。|会话已归档，没做完。|几个模型都用不了：|[^\n：]+：[^]*\n没有换模型：)/;
 
 /** The conclusion a session among `started` handed back, as the notice its harness's own sub-agent would leave. */
 export function resultNotice({ role, text, entryId, requestId, timestamp }: Message, started: ReadonlyMap<string, string>): StartedNotice | undefined {
