@@ -58,11 +58,13 @@ test('X-PF-Profile reaches the second Cell; a token routes by claims.cell; unkno
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', agent('step', 'second'))).text, '"second"\n', 'a step token: its claims.cell');
   assert.equal((await h.call('GET', '/jobs/wi_1/overrides', agent('task', 'second'))).text, '"second"\n', 'a task token: its claims.cell');
 
-  h.second.rt.jobs = [{ workItem: 'wi_2', project: 'p', state: 'running' }];
-  h.second.core.ports.live.setMapping(Plan.build([{ workspace: '/ws/a', projects: ['p'] }]));
-  const refused = await h.call('POST', '/config/check', user('second'), { mapping: [] });
-  assert.equal(refused.status, 409);
-  assert.match(refused.text, /removes this Cell's last workspace while the Cell holds work \(job wi_2 \(running\)\)/);
+  h.second.rt.jobs = [{ workItem: 'wi_2', slug: 'web#3', project: 'p', state: 'running' }];
+  h.second.core.ports.live.setMapping(Plan.build([{ workspace: '/ws/a', projects: ['p', 'q'] }]));
+  for (const mapping of [[{ workspace: '/ws/a', projects: ['q'] }], []]) {
+    const refused = await h.call('POST', '/config/check', user('second'), { mapping });
+    assert.equal(refused.status, 409);
+    assert.match(refused.text, /"web#3 正在跑，等跑完、停下或取消以后再改。"/);
+  }
   assert.deepEqual(JSON.parse((await h.call('POST', '/config/check', user(''), { mapping: [] })).text), { ok: true });
 
   h.second.rt.jobs = [];

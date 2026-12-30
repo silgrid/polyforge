@@ -9,6 +9,7 @@ import { AsyncLock } from './lock.ts';
 
 export interface HubJob {
   workItem: string;
+  slug?: string;
   project: string;
   state: string;
 }

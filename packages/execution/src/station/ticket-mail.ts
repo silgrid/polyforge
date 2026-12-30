@@ -295,7 +295,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       if (!session) return failed('session-not-found');
       if (session.kind === 'workflow' && message.source !== 'system') return failed('session-workflow');
       if (session.archived) return failed('session-archived');
-      const workspace = workspaceState(session.cwd);
+      const workspace = session.dispatch === 'step' ? 'active' : workspaceState(session.cwd);
       if (workspace !== 'active') return failed(`workspace-${workspace}`);
       if (session.dispatch === 'step') {
         const found = viewOf(id);

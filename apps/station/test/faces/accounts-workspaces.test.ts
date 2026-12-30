@@ -723,3 +723,20 @@ test('creating a folder validates names, checks the new path verdict, and is ide
   assert.deepEqual(await post({ parent: f.home, name: 'later' }), { status: 503, body: { error: '无法读取 config.toml 中的工作空间配置。' } });
   await writeFile(f.path, saved);
 });
+
+test('a binding a running ticket holds is refused before anything is written', async t => {
+  const f = await fixture(t);
+  const a = join(f.root, 'a'), b = join(f.root, 'b');
+  f.map('default', { [a]: ['alpha', 'beta'], [b]: [] });
+  const stopped: string[] = [];
+  const { call } = await f.start({ busy: () => [], sessions: () => 0, stop: async path => { stopped.push(path); } });
+  f.station.route('POST', '/config/check', refuse('DAEMON-409', 'alpha#3 正在跑'), 'cell');
+  const saved = f.text(), bind = async (body: object) => call('PUT', '/api/workspaces/binding', { profile: 'default', expectHash: await hashOf(call), ...body });
+  f.reset();
+  for (const reply of [await bind({ path: a, projects: ['beta'] }), await bind({ path: b, projects: ['alpha'], release: [a] }),
+    await call('PATCH', '/api/workspaces', { path: a, disabled: true }), await deregisterPath(call, a)]) {
+    assert.deepEqual([reply.status, reply.body.error], [409, 'alpha#3 正在跑']);
+  }
+  assert.deepEqual([f.text(), f.writes(), stopped], [saved, [], []]);
+  assert.deepEqual(f.proposals(), [['default', `${a}=beta`], ['default', `${a}=beta`, `${b}=alpha`], ['default'], ['default']]);
+});

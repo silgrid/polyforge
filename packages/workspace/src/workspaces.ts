@@ -22,6 +22,7 @@ type Entry = { path: string; name: string };
 export interface WorkspaceSource {
   file: ConfigFile;
   reload(profile: string): Promise<void>;
+  check(profile: string, mapping: { workspace: string; projects: string[] }[]): Promise<unknown>;
   registry(fresh: boolean): Promise<{ profile: string; state: HubState }[] | undefined>;
   resolvePath(path: string): string;
   project(profile: string, project: string): Promise<unknown>;
@@ -471,6 +472,17 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     for (const { profile } of bindings(section.project)) await source.reload(profile);
   }
 
+  async function permitted(profiles: string[], changed: Record<string, WorkspaceSection | undefined>) {
+    const after = Object.entries({ ...sections(), ...changed }).flatMap(([workspace, section]) =>
+      !section || section.disabled ? [] : bindings(section.project).map(binding => ({ workspace, ...binding })));
+    for (const profile of profiles) {
+      const mapping = after.filter(row => row.profile === profile).map(({ workspace, projects }) => ({ workspace, projects }));
+      const refusal = await settled(source.check(profile, mapping));
+      if (refusal instanceof PfRefusal && refusal.code === 'DAEMON-409') throw problem(409, refusal.detail);
+    }
+  }
+  const profilesOf = (section: WorkspaceSection) => bindings(section.project).map(({ profile }) => profile);
+
   async function patch({ body, verify }: Change) {
     const keys = Object.keys(body).sort().join(',');
     if (keys === 'order') {
@@ -489,6 +501,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     } else if (keys === 'disabled,path') {
       if (typeof body.disabled !== 'boolean') throw problem(400, 'disabled 须为 true 或 false。');
       const target = snapshot(body.path);
+      if (body.disabled) await permitted(profilesOf(target.value), { [target.path]: { ...target.value, disabled: true } });
       verify();
       await store.setDisabled(target.path, body.disabled, target);
       await reload(target.value);
@@ -503,6 +516,7 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
     input.verify();
     const blockers = activity?.busy(path) ?? [];
     if (blockers.length) throw problem(409, blockers.join('\n'), { blockers });
+    await permitted(profilesOf(target.value), { [path]: undefined });
     const sessions = activity?.sessions(path) ?? 0;
     await activity?.stop(path);
     history.remember({ path, name: target.value.name });
@@ -578,12 +592,14 @@ export function createWorkspaces({ source, root, state, activity, builtin, insta
       else if (project[name].hub !== profile) throw problem(409, `项目 ${name} 已绑定到 AIHub ${project[name].hub}。`);
     }
     const results = await mapLimited(names, 4, name => settled(source.project(profile, name)));
-    verify();
     for (const result of results) {
       if (result instanceof PfRefusal && ['DAEMON-410', 'DAEMON-503'].includes(result.code)) throw problem(503, result.detail);
     }
     const checks = names.map((name, i) => ({ name, ok: !(results[i] instanceof PfRefusal) }));
     if (checks.some(check => !check.ok)) throw problem(422, '有项目无法通过该 AIHub 读取，未写入配置。', { projects: checks });
+    await permitted([profile], { [path]: { ...target.value, project },
+      ...Object.fromEntries(releases.map(({ from, project }) => [from.path, { ...from.value, project }])) });
+    verify();
     if (bindingHash(read(() => file.read({ hub: profile })).cas, versions(sections())) !== expectHash) throw new ConfigConflict();
     let changed = false;
     try {

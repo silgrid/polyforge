@@ -5,7 +5,7 @@ import { createProjects, createUsers, hubRows, projectsGet, projectsList, readRe
 import { configFile, resolvePath } from '@polyforge/settings';
 import { jsonOf, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
-import { reload } from '../settings/reload.ts';
+import { post, reload } from '../settings/reload.ts';
 import { HttpError, json, queryKeys, readJson, requestAborted, verifyRefusal, writeError, type Data } from '../http.ts';
 import { httpErrorOf } from './http.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
@@ -91,6 +91,7 @@ export function createWorkspaces(options: Omit<Parameters<typeof workspaceServic
     registry: async fresh => hubRows(await readRegistry(pf, cwd, fresh)),
     file: configFile(pf.configPath),
     async reload(profile) { await reload(pf, cwd, profile); },
+    check: async (profile, mapping) => pf.engineDown() ? undefined : post(pf, cwd, profile, '/config/check', { mapping }),
     project: (profile, project) => pf.hub('projects get', { profile, cwd }, ctx => projectsGet(ctx, { project }), read),
     projects: profile => pf.hub('projects list', { profile, cwd }, async ctx => jsonOf(await projectsList(ctx, {})), read),
   } });

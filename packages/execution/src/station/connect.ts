@@ -413,7 +413,7 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
   const pending = () => get()?.pending() ?? 0;
   const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
   return {
-    jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
+    jobs: () => get()?.held().map(run => ({ workItem: run.wi, slug: run.lane.slug as string | undefined, project: run.lane.project, state: 'running' })) ?? [],
     queue: { idle: () => !running() && !pending(), lenPending: pending, lenQueued: pending, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
     runningSlots: running, runningTasks, tasksHeld: runningTasks, heartbeatMode: () => slots.snapshot().paused ? 'paused' : 'running',
     hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },
