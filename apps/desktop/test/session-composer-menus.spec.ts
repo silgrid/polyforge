@@ -2,7 +2,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkMentionGroups, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
+  checkMentionGroups, checkMentionLeftOut, checkMentionMark, checkMentionOnce, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -56,6 +56,10 @@ test('mention a session: an answer that comes in above the marked row leaves Ent
 
 test('mention a session: when the AIHub cannot be read its group says why and the rest can be chosen', async ({ page, request }, info) => {
   await checkMentionWithoutAihub(page, request, info);
+});
+
+test('mention a session: an AIHub left out is named under the list', async ({ page, request }, info) => {
+  await checkMentionLeftOut(page, request, info);
 });
 
 test('send a mention: the message goes to this session with the addresses behind it, the box shows names', async ({ page, request }, info) => {

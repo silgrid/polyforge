@@ -511,7 +511,7 @@ export async function checkMentionMark(page: Page, request: APIRequestContext) {
 
 export async function checkMentionWithoutAihub(page: Page, request: APIRequestContext, info: TestInfo) {
   await openComposerSession(page, request);
-  const reason = '读不到 AIHub「default」：连不上。';
+  const reason = '读不到内置 AIHub：连不上。';
   await routeSessions(page, () => ({ status: 502, json: { error: reason } }));
   const message = box(page);
   await message.pressSequentially('@');
@@ -525,6 +525,24 @@ export async function checkMentionWithoutAihub(page: Page, request: APIRequestCo
   await group(page, '本机会话').getByRole('option', { name: /#640 的票管家/ }).click();
   await expect(message).toHaveValue('@README.md @#640 的票管家 ');
   await expect(chips(page)).toContainText('#640 的票管家（本机）');
+}
+
+export async function checkMentionLeftOut(page: Page, request: APIRequestContext, info: TestInfo) {
+  await openComposerSession(page, request);
+  const reason = '读不到内置 AIHub：连不上。';
+  await routeSessions(page, search => ({ json: search.get('after')
+    ? { agents: [remote(1, '登录改造')], me: 'u_me', profile: 'lab' }
+    : { agents: [remote(0, '部署')], me: 'u_me', profile: 'lab', next_cursor: 'lab:c2', missing: [reason] } }));
+  await box(page).pressSequentially('@');
+  const there = group(page, '其他主机'), said = fileMenu(page).getByText(reason, { exact: true });
+  await expect(there.locator('.composer-menu-name')).toHaveText(['部署'], slow);
+  await expect(said).toBeVisible();
+  expect((await said.boundingBox())!.y).toBeGreaterThanOrEqual((await there.boundingBox())!.y + (await there.boundingBox())!.height - 1);
+  await said.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath(`mention-left-out-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  await more(there, 'keys').click();
+  await expect(there.locator('.composer-menu-name')).toHaveText(['部署', '登录改造'], slow);
+  await expect(said).toBeVisible();
 }
 
 const chips = (page: Page) => page.getByRole('list', { name: '要联系的会话', exact: true }).getByRole('listitem');

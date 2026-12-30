@@ -50,8 +50,8 @@ export function createFeedback(root: string, scope: WorkspaceScope, ops: Feedbac
     verify();
     if (!pairs) throw new PfError('HTTP-503', scopeUnavailable);
     const cell = cellsOf(pairs).find(candidate => !input.wi || candidate.profile === input.profile);
-    if (!cell) throw new PfError('HTTP-403', cellOutOfScope);
-    return { profile: cell.profile, cwd: input.workspace ?? cell.cwd };
+    if (!cell && input.wi) throw new PfError('HTTP-403', cellOutOfScope);
+    return { profile: cell?.profile ?? '', cwd: input.workspace ?? cell!.cwd };
   }
 
   async function preview(_principal: Principal, { body, verify }: Input, _signal: AbortSignal) {

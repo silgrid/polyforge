@@ -38,7 +38,7 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
       setOthers(current => {
         const old = after ? current.rows : [];
         return { query: q, rows: [...old, ...found.filter(row => !old.some(({ address }) => address === row.address))], next: answer.next_cursor,
-          loading: false, at: Date.now() };
+          error: answer.missing?.join('；') ?? (after ? current.error : undefined), loading: false, at: Date.now() };
       });
     }, failure => {
       if (signal.aborted) return;

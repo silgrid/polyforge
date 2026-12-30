@@ -1,5 +1,6 @@
 import { agentRoundGroups } from '@polyforge/contract';
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
+import type { DefaultHub } from '@polyforge/hub/host';
 import { sessionIDOf } from '@polyforge/messaging';
 import { localAction, localFilter, localList, localSelf, localUserContext,
   type AgentRounds, type Drafts, type LocalServices, type RoundsWanted } from '@polyforge/messaging/host';
@@ -17,6 +18,7 @@ export type LocalPagePorts = {
   scope: WorkspaceScope;
   workspaceOf(cwd: string): string | undefined;
   hubs(): ReadonlyMap<string, { machine: string }>;
+  defaultHub(): Promise<DefaultHub>;
   ticketSlug(profile: string, wi: string): string | undefined;
   who(at: HubAt): Promise<{ owner?: string }>;
   searchAgents(at: HubAt, search: AgentSearch): Promise<api.AgentsList | PfRefusal>;
@@ -53,22 +55,30 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     const signal = requestAborted(call.res);
     const [from, cursor] = query.get('after')?.split(/:(.*)/s) ?? [];
     const first = Math.max(0, cells.findIndex(cell => cell.profile === from));
+    const missing: string[] = [];
     for (let at = first; at < cells.length; at++) {
-      const page = await agentsPage(cells[at]!, signal, { ...(q && { q }), ...(at === first && cursor && { after: cursor }) });
       const following = cells[at + 1]?.profile;
+      const page = await agentsPage(cells[at]!, signal, { ...(q && { q }), ...(at === first && cursor && { after: cursor }) })
+        .catch((error: Error): AihubAgents => {
+          if (!following) throw error;
+          missing.push(error.message);
+          return { agents: [] };
+        });
       const next = page.next_cursor ? `${cells[at]!.profile}:${page.next_cursor}` : following && `${following}:`;
-      if (page.agents.length || !following) return { ...page, ...(next && { next_cursor: next }) };
+      if (page.agents.length || !following) return { ...page, ...(next && { next_cursor: next }), ...(missing.length && { missing }) };
     }
     throw new HttpError(409, '这个会话的工作空间没有绑定 AIHub 项目。');
   }
+  const hubName = async (profile: string) =>
+    profile === 'default' && (await svc.defaultHub()).identity === 'builtin' ? '内置 AIHub' : ` AIHub「${profile}」`;
   async function agentsPage({ profile, cwd }: Cell, signal: AbortSignal, search: { q?: string; after?: string }): Promise<AihubAgents> {
     const hubs = svc.hubs();
     const machine = hubs.get(profile)?.machine;
-    if (!machine) throw new HttpError(503, `还没连上 AIHub「${profile}」。`);
+    if (!machine) throw new HttpError(503, `还没连上${await hubName(profile)}。`);
     const at = { profile, cwd, signal };
     const [{ owner }, found] = await Promise.all([svc.who(at),
       svc.searchAgents(at, { ...search, limit: agentsLimit, notMachine: machine })]);
-    if (found instanceof PfRefusal) throw new HttpError(502, `读不到 AIHub「${profile}」：${found.reason()}`);
+    if (found instanceof PfRefusal) throw new HttpError(502, `读不到${await hubName(profile)}：${found.reason()}`);
     return { agents: found.agents ?? [], ...(found.next_cursor && { next_cursor: found.next_cursor }),
       ...(owner && { me: owner }), ...(hubs.size > 1 && { profile }) };
   }

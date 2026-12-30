@@ -17,12 +17,12 @@ const snapshot = {
   events: [{ at: '2026-12-08T10:00:00Z', kind: 'step_failed', body: { error: 'DAEMON-410 station gone' }, seq: 1 }], last_seq: 1,
 };
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, registered?: string[]) {
   const s = fakeStation();
   t.after(() => s.close());
   s.route('GET', '/status', ok({ version: 'v0.3.0-rc.3' }));
   s.route('GET', '/jobs/{wi}/watch', ok(snapshot));
-  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'team' }]);
+  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'team' }], registered);
   const served = await serveRoute(t, signedIn(feedbackPages(s.root, scope, feedbackOps(s.pf, s.root))));
   return { s, served };
 }
@@ -49,6 +49,16 @@ test('without a reachable Cell the draft still has the system', T, async t => {
   const offline = await post(served, '/api/feedback/preview', {});
   assert.equal(offline.status, 200, JSON.stringify(offline.body));
   assert.deepEqual(offline.body.draft.items.map((item: { id: string }) => item.id), ['system']);
+});
+
+test('a workspace without a project still answers a draft; one not registered, or a work item of an AIHub not there, does not', T, async t => {
+  const bare = '/fixture/bare';
+  const { served } = await fixture(t, [ws, bare]);
+  const { status, body } = await post(served, '/api/feedback/preview', { workspace: bare });
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.deepEqual(body.draft.items.map((item: { id: string }) => item.id), ['system']);
+  assert.equal((await post(served, '/api/feedback/preview', { workspace: '/fixture/unknown' })).status, 404);
+  assert.equal((await post(served, '/api/feedback/preview', { workspace: bare, wi: 'team#7', profile: 'default' })).status, 403);
 });
 
 test('a reviewed draft answers a prefilled GitHub issue link, kept items only; nothing is written', T, async t => {
