@@ -17,7 +17,7 @@ export type StepProfile = Launch & { kind: 'step'; access?: unknown; capsuleDir?
 export type Prepared = { access?: unknown; env?: Record<string, string>; ruleText?: string };
 type Candidate = { harness: CandidateHarness; requested?: unknown };
 export type RunOptions = {
-  root: string; hub: string; guard: Guard;
+  hub: string; guard: Guard;
   sessions?: {
     start(p: RunPrincipal, input: Candidate & { profile: StepProfile; cwd: string }, signal?: AbortSignal): Promise<{ id: string }>;
     resume(p: RunPrincipal, input: { id: string; profile: StepProfile }, signal?: AbortSignal): Promise<{ id: string }>;
@@ -48,7 +48,7 @@ export type RunParts = {
   /** What a run owes besides its workflow, to be done. */
   owed?(wi: string): Promise<(facts: Facts) => Item[]>;
   /** The step a parked run starts over from, when the reason says so. */
-  over?(why: string, run: Run): string | undefined;
+  over?(why: string, wi: string): string | undefined;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   /** The model a step runs on: the one asked for, or the step's own. */
   candidate(run: Run, step: string, explicit?: string): Candidate;

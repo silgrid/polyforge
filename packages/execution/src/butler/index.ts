@@ -187,7 +187,7 @@ export function projectProgram(options: ProgramOptions) {
 }
 
 export type { ButlerTurn } from '@polyforge/workflow/host';
-export type TicketButlerOptions = ButlerOptions;
+export type TicketButlerOptions = ButlerOptions & { root: string };
 export const butlerParts = (root: string): ButlerParts => ({ dir: wi => capsuleDir(root, wi),
   answers: { pending: wi => pendingOwnerAnswers(root, wi), consume: (wi, id) => consumeOwnerAnswer(root, wi, id) } });
 export const ticketButler = (options: TicketButlerOptions) => runButler(options, butlerParts(options.root));

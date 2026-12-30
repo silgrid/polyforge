@@ -28,14 +28,15 @@ async function until<T>(read: () => T | undefined | false): Promise<T> {
 }
 
 /** What outlives one set of the engine: the files, and the sessions that were opened. */
-function stage(t: TestContext) {
+function stage(t: TestContext, kept = 'runs') {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dir = join(root, 'runs', id);
+  const place = (run: string) => join(root, kept, run), dir = place(id);
   mkdirSync(join(dir, 'lane'), { recursive: true });
   mkdirSync(join(dir, 'artifacts'));
   for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `The ${name} text.\n`);
-  return { root: join(root, 'runs'), dir, calls: [] as string[], texts: new Map<string, string>(), butlers: new Map() as Butlers, opened: 0, long: false };
+  mkdirSync(join(root, 'runs', id), { recursive: true });
+  return { root: join(root, 'runs'), place, dir, calls: [] as string[], texts: new Map<string, string>(), butlers: new Map() as Butlers, opened: 0, long: false };
 }
 
 /** One set of the engine on fake sessions and letters: no ticket, no repository, no AIHub. */
@@ -57,9 +58,9 @@ function engine(on: ReturnType<typeof stage>) {
     } };
   const guard: Guard = new Guard({ root: on.root, hub, bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 3_600_000,
     stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} }, sessionMessages: session => [session],
-  }, { dir: run => join(on.root, run), copy: () => undefined, apart: () => undefined, unreachable: () => false,
+  }, { dir: on.place, copy: () => undefined, apart: () => undefined, unreachable: () => false,
     landing: () => ({ queues: () => false, async leave() {}, async recover() {} }) });
-  const options: RunOptions = { root: on.root, hub, guard,
+  const options: RunOptions = { hub, guard,
     sessions: {
       async start(_, { profile }) { const session = `s${++on.opened}`; note(`start ${profile.env.PF_STEP} ${session}`); return { id: session }; },
       async resume(_, { id: session, profile }) { note(`resume ${profile.env.PF_STEP} ${session}`); return { id: session }; },
@@ -69,7 +70,7 @@ function engine(on: ReturnType<typeof stage>) {
     },
     dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); } },
   };
-  const parts: RunParts = { dir: run => join(on.root, run), heads: async () => ({}), plan: async () => undefined,
+  const parts: RunParts = { dir: on.place, heads: async () => ({}), plan: async () => undefined,
     ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
     opening: () => 'Be brief.', background: async (_, step) => [`Known to ${step}.`], cleanup() {} };
   const { handlers, life, resume } = runs(options, parts);
@@ -101,7 +102,7 @@ function engine(on: ReturnType<typeof stage>) {
   const butlerParts: SessionParts = { dir: parts.dir, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
     reread() {}, books: async () => ({ handbooks: 'How to run it.', book: 'v1' }), preface: text => text,
     pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
-  const butler = butlerSession({ hub, project, wi: id, cwd: on.root, root: on.root, bus, guard, sessions, ending, async park() {},
+  const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions, ending, async park() {},
     mailbox: { async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
     onError(error) { if (!dead) throw error; } }, butlerParts, () => { note('butler gone'); });
   const worker = (step: string) => {
@@ -204,5 +205,35 @@ test('a run asks the way it was given, and a butler too long hands over to a new
   await assert.rejects(e.call({ kind: 'step', wi: id, session: 's1' }, '/run/stop', { wi: id }), /Forbidden/);
   await e.call(owner, '/run/stop', { wi: id });
   assert.equal(e.guard.get(id).awaiting, 'butler');
+  await e.die();
+});
+
+test('a run is read where its owner keeps it, not under the root', async t => {
+  const on = stage(t, 'kept'), e = engine(on);
+  await e.guard.open(id, lane, {});
+  await e.butler.start();
+  const first = await e.turn('run.opened', () => e.dispatch('write'));
+  assert.ok(first.text.includes(`# ${id} — ${join(on.dir, 'lane', 'LANE.md')}`));
+  await e.counts(0);
+  writeFileSync(join(on.dir, 'artifacts', 'note.md'), 'A page.\n');
+  await e.handoff('write', 'done', 'Written.');
+  await e.turn('step.handed_off', () => e.dispatch('check'));
+  await e.handoff('check', 'done', verdict('merge'));
+  await e.turn('step.handed_off', () => e.decide('done', 'all there'));
+  assert.equal(e.guard.get(id).status, 'done');
+  await e.die();
+});
+
+test('a run without repositories need not say so', async t => {
+  const on = stage(t), e = engine(on), butler = { kind: 'butler' } as const;
+  await e.guard.open(id, { project, header }, {});
+  await e.dispatch('write');
+  const shown = await e.call(butler, '/run/show', { wi: id }) as { step: string; heads: object };
+  assert.deepEqual([shown.step, shown.heads], ['write', {}]);
+  await assert.rejects(e.call({ kind: 'step', wi: id, session: 's1' }, '/step/run', { phase: 'begin', argv: ['wc'], repo: 'none' }), /Unknown repository: none/);
+  await e.counts(1);
+  await e.handoff('write', 'done', 'Written.');
+  await e.call(butler, '/run/check', { wi: id, step: 'write' });
+  await assert.rejects(e.decide('done', 'try'), /wc 没通过（退出码 1/);
   await e.die();
 });

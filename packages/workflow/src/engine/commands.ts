@@ -2,7 +2,7 @@ import { closeSync, createReadStream, mkdirSync, openSync, readdirSync } from 'n
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
-import { frozenLane } from './snapshot.ts';
+import { reposOf } from './snapshot.ts';
 import { activeStep, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 export type CommandInput = {
@@ -31,7 +31,7 @@ export function commands(options: RunOptions, { dir: dirOf, heads }: RunParts) {
       const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
-      const target = frozenLane(run.lane).repos.find(r => r.name === repo);
+      const target = reposOf(run.lane).find(r => r.name === repo);
       if (repo && !target) throw new Error(`Unknown repository: ${repo}`);
       const cwd = target?.dir ?? input.cwd ?? dir;
       const logs = join(dir, 'artifacts/runs');

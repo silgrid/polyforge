@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { LaneStep } from '@polyforge/contract';
@@ -7,7 +6,7 @@ import { project as replay, type Run } from '../model/run.ts';
 import { checkKey, hasFile, isFresh, oweParts, owesOf } from './check.ts';
 import type { Guard } from './guard.ts';
 import { evidence, handoffs, passed, type Evidence, type Heads } from './records.ts';
-import { frozenLane } from './snapshot.ts';
+import { frozenLane, reposOf } from './snapshot.ts';
 import type { Planned, RunOptions, RunParts, StepSettings } from './step.ts';
 
 export type Item = { key: string; why?: string; note?: string; waivable?: boolean };
@@ -16,7 +15,7 @@ export type Facts = { run: Run; dir: string; current: Heads; rows: Evidence[]; l
 export const short = (sha: string | undefined) => sha?.slice(0, 7) ?? '未知';
 const command = (argv: string[]) => (argv[0] === 'sh' && argv[1] === '-c' ? argv[2]! : argv.join(' ')).replace(/\s+/g, ' ').trim();
 function red({ run }: Facts, e: Evidence): string {
-  const repo = e.repo ?? frozenLane(run.lane).repos.find(({ dir }) => e.cwd === dir || e.cwd.startsWith(dir + '/'))?.name;
+  const repo = e.repo ?? reposOf(run.lane).find(({ dir }) => e.cwd === dir || e.cwd.startsWith(dir + '/'))?.name;
   return `${command(e.argv)} 没通过（${repo ? `仓 ${repo}，` : ''}退出码 ${e.exit}，证据 ${e.id}）`;
 }
 
@@ -91,8 +90,8 @@ export async function ownerReply({ mailbox, hub }: RunOptions, { wi, lane }: Run
   }
 }
 
-export async function factsOf({ guard, root }: RunOptions, { heads }: Pick<RunParts, 'heads'>, run: Run): Promise<Facts> {
-  const dir = join(root, run.wi);
+export async function factsOf({ guard }: RunOptions, { dir: dirOf, heads }: Pick<RunParts, 'dir' | 'heads'>, run: Run): Promise<Facts> {
+  const dir = dirOf(run.wi);
   return { run, dir, current: await heads(run), rows: evidence(dir), ledger: guard.ledger(run.wi) };
 }
 
@@ -111,7 +110,7 @@ export function settle(items: Item[], perOwner: string | undefined) {
   return { waived: waived.map(item => item.key), lines };
 }
 
-export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'heads' | 'plan' | 'owed'>, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
+export async function checkDone(options: RunOptions, parts: Pick<RunParts, 'dir' | 'heads' | 'plan' | 'owed'>, { wi, why, perOwner }: { wi: string; why: string; perOwner?: string }) {
   const { guard } = options;
   const run = guard.get(wi);
   await ownerReply(options, run, perOwner);

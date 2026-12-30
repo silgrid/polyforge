@@ -70,10 +70,10 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 function ticketParts(options: ToolOptions): RunParts {
   return {
     ...stepParts(options), dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options),
-    over(why, run) {
+    over(why, wi) {
       if (!isReplanBlock(why)) return;
       if (!why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
-      return run.lane.header.steps[0].id;
+      return options.guard.get(wi).lane.header.steps[0].id;
     },
     async ask({ wi, lane }, text, choices) {
       if (!options.mailbox) throw new Error('Mailbox service unavailable');

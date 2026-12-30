@@ -16,7 +16,7 @@ type Lifecycle = {
 };
 type Open = { profile: { kind: 'interactive'; env: Record<string, string> }; lifecycle: Lifecycle };
 type Pass = { env: Record<string, string>; bind(session: string): void; revoke(): void };
-export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'root' | 'park' | 'onError'> & {
+export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'park' | 'onError'> & {
   cwd: string; bus: Bus; guard: Guard; ending: Set<Promise<unknown>>;
   sessions: {
     store: { sessions: Map<string, Session>; update(session: Session, patch: { archived?: boolean; butler?: Key }): unknown };
@@ -46,7 +46,7 @@ export type SessionParts = ButlerParts & {
 };
 
 /** The one session that runs a run: opened, stopped, taken over when it is too long, put away when the run ends. */
-export function butlerSession({ hub, project, wi, cwd, root, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
+export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }: SessionOptions, parts: SessionParts,
   onRemoved: () => void) {
   const scope = { hub, project };
   const pair = { profile: hub, project, workspace: cwd };
@@ -227,7 +227,7 @@ export function butlerSession({ hub, project, wi, cwd, root, bus, guard, session
       if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
     }
   }
-  const driver = runButler({ ...scope, wi, root, bus, guard, park,
+  const driver = runButler({ ...scope, wi, bus, guard, park,
     async turn({ prompt }) {
       if (switching) await switching;
       let current = await attach();

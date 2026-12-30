@@ -1,7 +1,7 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { checkDone as check, factsOf, laneItems, oweKey, ownerReply, settle, short, type Facts, type Item, type RunParts } from '@polyforge/workflow/host';
-import type { Run } from '../guard/index.ts';
+import { capsuleDir, type Run } from '../guard/index.ts';
 import { owesOf, planFor } from './check.ts';
 import { handoffs, passed } from './records.ts';
 import { frozenLane, heads } from './snapshot.ts';
@@ -43,13 +43,13 @@ export function ticketOwes(options: ToolOptions): NonNullable<RunParts['owed']> 
 }
 
 export function checkDone(options: ToolOptions, input: Parameters<typeof check>[2]) {
-  return check(options, { heads, plan: planFor, owed: ticketOwes(options) }, input);
+  return check(options, { dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options) }, input);
 }
 
 export async function checkMerge(options: ToolOptions, run: Run, { step, repos, perOwner }: { step: string; repos: string[]; perOwner?: string }) {
   await ownerReply(options, run, perOwner);
   if (!repos.length) return [];
-  const facts = await factsOf(options, { heads }, run);
+  const facts = await factsOf(options, { dir: wi => capsuleDir(options.root, wi), heads }, run);
   const { steps, done = [] } = frozenLane(run.lane).header;
   const before = steps.slice(0, steps.findIndex(s => s.id === step));
   const keys = done.map(oweKey).filter(key => before.some(s => owesOf(s).includes(key)));

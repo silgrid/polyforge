@@ -8,7 +8,7 @@ import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stu
 type Wake = { kind: string; wi?: string; data: unknown };
 export interface ButlerTurn { hub: string; project: string; events: Wake[]; prompt: string }
 export interface ButlerOptions {
-  hub: string; project: string; wi: string; root: string;
+  hub: string; project: string; wi: string;
   bus: Pick<Bus, 'subscribe'>;
   guard: Pick<Guard, 'list' | 'ledger' | 'members' | 'slots' | 'landing'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
   park(run: Run, why: string, question: string): Promise<unknown>;
@@ -22,14 +22,14 @@ export type ButlerParts = {
   answers: { pending(wi: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(wi: string, id: string): unknown };
 };
 type QueueOptions = {
-  hub: string; project: string; root: string; parts: ButlerParts;
+  hub: string; project: string; parts: ButlerParts;
   turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void; barred(event: Wake): boolean;
 };
 const stepAlerts = ['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'];
 const wakeWindowMs = 1_000;
 const retryDelayMs = 10_000;
 function wakeQueue(options: QueueOptions) {
-  const { hub, project, root, parts: { dir, answers: said } } = options;
+  const { hub, project, parts: { dir, answers: said } } = options;
   const onError = (error: unknown) => options.onError(error);
   const pending = new Map<string, Wake>();
   let busy = false, stopped = false, due = false;
@@ -68,7 +68,7 @@ function wakeQueue(options: QueueOptions) {
     try {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
-      const lanes = [...tickets].filter((wi): wi is string => !!wi && existsSync(join(root, wi, 'lane', 'LANE.md')))
+      const lanes = [...tickets].filter((wi): wi is string => !!wi && existsSync(join(dir(wi), 'lane', 'LANE.md')))
         .map(wi => `# ${wi} — ${join(dir(wi), 'lane', 'LANE.md')}`);
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => said.pending(wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
@@ -105,7 +105,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   const sessions = new Map<string, string>();
   let stopped = true, opened = false;
   const paused = () => guard.slots.snapshot().paused;
-  const queue = wakeQueue({ hub, project, root: options.root, parts, turn: options.turn, onError,
+  const queue = wakeQueue({ hub, project, parts, turn: options.turn, onError,
     barred: ({ kind }) => paused() && !stepAlerts.includes(kind) });
 
   function wake(key: string, event: Wake, immediate = false) {

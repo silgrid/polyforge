@@ -7,7 +7,7 @@ import { check } from './check.ts';
 import { commands } from './commands.ts';
 import { checkDone } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
-import { frozenLane } from './snapshot.ts';
+import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
 import { activeStep, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
@@ -26,7 +26,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     delete decision.released;
     if (decision.action === 'park') {
       delete decision.target;
-      const over = parts.over?.(decision.why, guard.get(wi));
+      const over = parts.over?.(decision.why, wi);
       if (over) decision.target = over;
     }
     if (decision.action === 'rework' && decision.perOwner) {
@@ -44,7 +44,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       if (guard.get(wi).status !== 'active') life.release(wi);
     }
   }
-  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
+  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: reposOf(run.lane).filter(({ dir }) => existsSync(dir)) } });
   const handlers = {
     '/agent/start': life.step,
     '/run/stop': life.stop,

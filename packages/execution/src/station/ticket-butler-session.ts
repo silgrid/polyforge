@@ -61,7 +61,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     const book = unread ? undefined : createHash('sha256').update(handbooks).digest('hex');
     return { handbooks, book };
   }
-  return butlerSession({ hub, project, wi, cwd, root, bus, guard, sessions, mailbox, park, onError, ending }, {
+  return butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mailbox, park, onError, ending }, {
     ...butlerParts(root), select, books: readBooks, threshold: () => station.threshold(),
     reread() { config = settingsNow(project) ?? config; },
     preface: handbooks => ticketPreface({ handbooks, guard, root, wi }),
