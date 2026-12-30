@@ -1,7 +1,7 @@
 import { handoverText, sameModel, type CandidateHarness, type ContextUsage, type HarnessPicks as Picks } from '@polyforge/contract';
 import { topics, type Bus } from '@polyforge/events';
-import { errorText } from '@polyforge/kernel';
-import { runOpen } from '../model/run.ts';
+import { errorText, failure } from '@polyforge/kernel';
+import { runOpen, standsStill } from '../model/run.ts';
 import { runButler, type ButlerOptions, type ButlerParts } from './butler.ts';
 import type { Guard } from './guard.ts';
 
@@ -90,6 +90,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
   async function attach() {
     if (retry || state === 'stopped') throw new Error(reason);
     if (removed) throw new Error(parts.words.removed);
+    if (standsStill(currentRun())) throw failure(409, '停住了，接着跑它才会动', { reason: 'session-stopped' });
     if (opening) return opening;
     if (id && pass && sessions.hosts.has(id)) return id;
     opening = open().catch(error => {

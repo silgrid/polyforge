@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
-import { movesRun, type Run } from '../model/run.ts';
+import { movesRun, standsStill, type Run } from '../model/run.ts';
 import type { Guard } from './guard.ts';
 import { progressMark, StuckReasonPrefix } from './stuck.ts';
 import type { Words } from './words.ts';
@@ -106,7 +106,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   let stopped = true, opened = false;
   const paused = () => guard.slots.snapshot().paused;
   const queue = wakeQueue({ hub, project, parts, turn: options.turn, onError,
-    barred: ({ kind }) => !!current()?.held || (paused() && !stepAlerts.includes(kind)) });
+    barred: ({ kind }) => standsStill(current()) || (paused() && !stepAlerts.includes(kind)) });
 
   function wake(key: string, event: Wake, immediate = false) {
     if (stopped) return;

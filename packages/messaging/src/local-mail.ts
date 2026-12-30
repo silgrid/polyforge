@@ -216,9 +216,10 @@ function butlerTarget(value: string, ctx: LocalActorContext): string {
 }
 
 function reachable(svc: LocalServices, ctx: LocalActorContext, to: string): string {
-  const found = svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to });
-  const parsed = parseAddress(to);
-  if (parsed?.kind === 'agent' && !parsed.short && svc.mailbox.now(`session:${parsed.id}`) !== `session:${parsed.id}`) return parsed.canonical;
+  const parsed = parseAddress(to), whole = parsed?.kind === 'agent' && !parsed.short ? parsed : undefined;
+  const now = whole && canonicalAgentAddress(svc.mailbox.now(`session:${whole.id}`).slice('session:'.length));
+  const found = svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: now ?? to });
+  if (whole && now !== whole.canonical && found.kind === 'unique') return whole.canonical;
   if (found.kind === 'unavailable' && (ctx.kind === 'session' || ctx.kind === 'butler') && parsed?.kind === 'agent' && !parsed.short &&
       svc.mailbox.gone(`session:${parsed.id}`)) return parsed.canonical;
   return resolutionError(found).address;

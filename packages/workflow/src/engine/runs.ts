@@ -10,6 +10,7 @@ import { movesRun, project as replay, runOpen, type LaneSnapshot, type LedgerEnt
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
+import { ownerReply } from './done.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
@@ -144,7 +145,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   function settle(run: Run) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
-    if (run.status !== 'active') tell(run);
+    if (run.status === 'active' || !movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
+    try { tell(run); } catch (error) { onError(error); }
   }
   guard.onChange(event => {
     if (!started || 'removed' in event) return;
@@ -183,6 +185,10 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     return view(guard.get(wi));
   }
+  const decided: typeof handlers['/run/decide'] = async input => {
+    if (input.action === 'rework') await ownerReply(runOptions, { words }, guard.get(input.wi), input.perOwner);
+    return handlers['/run/decide'](input);
+  };
   function find(wi: string): Run {
     const run = guard.list().find(row => row.wi === wi);
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
@@ -203,9 +209,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
   async function goOn(wi: string, { note, opener }: { note?: string; opener?: string } = {}): Promise<WorkflowRun> {
-    const run = find(wi), question = questionOf(wi), asking = !run.held && question;
+    const run = find(wi), question = questionOf(wi);
     if (!runOpen(run)) throw refused(`${wi} 已经结束，不能接着跑；再来就开一次新的`);
-    const taken = opener !== undefined && opener !== openerOf(run), waits = asking && note === undefined;
+    const taken = opener !== undefined && opener !== openerOf(run), waits = question && note === undefined;
     if (run.status === 'active' && (!taken || note !== undefined)) throw refused(`${wi} 没有停着`);
     if (taken) {
       await guard.apply(wi, { kind: 'run.taken', opener }, run);
@@ -213,13 +219,20 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     if (waits) throw refused(`${wi} 在等答复：\n${question}\n带着答复接着跑：pf workflow continue ${wi} --text "…"`);
     await guard.apply(wi, { kind: 'run.resumed', ...(note !== undefined && { note }) }, run);
+    const executing = rows.get(wi)?.view().sessionId;
+    if (executing) void mailbox.resume(executing).catch(onError);
     return view(guard.get(wi));
   }
 
+  function worked(wi: string) {
+    const ledger = guard.ledger(wi), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
+    return ledger.slice(since).some(({ change }) => change.kind === 'step.started')
+      || Object.values(guard.members(wi).woken).some(({ seq }) => seq >= ledger[since]!.seq);
+  }
   async function recover() {
     for (const wi of store.runs().filter(isRunID)) await options.reap(wi);
     await guard.recover();
-    for (const { wi, status } of guard.list()) if (status === 'active') guard.slots.readmitJob(`${hub}/${wi}`);
+    for (const { wi, status } of guard.list()) if (status === 'active' && worked(wi)) guard.slots.readmitJob(`${hub}/${wi}`);
   }
   function serveRuns() {
     started = true;
@@ -234,5 +247,5 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await guard.close();
   }
   return { guard, rows, life, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
-    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+    call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

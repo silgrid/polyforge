@@ -1,4 +1,4 @@
-// carries: apps/station/src/engine/{runs,routes,station}.ts, apps/station/src/{services,local}.ts, packages/workflow/src/engine/runs.ts, packages/execution/src/station/ticket-mail.ts, packages/execution/src/ticket-only.ts, packages/messaging/src/mailbox/*, packages/messaging/src/directory.ts, packages/session/src/service/pages.ts
+// carries: apps/station/src/engine/{runs,routes,station}.ts, apps/station/src/{services,local}.ts, packages/workflow/src/engine/runs.ts, packages/execution/src/station/ticket-mail.ts, packages/execution/src/ticket-only.ts, packages/messaging/src/mailbox/*, packages/messaging/src/{directory,local-mail}.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -250,6 +250,9 @@ test('who may open a run, and what may be opened', T, async t => {
   assert.match((await w.pf(child.id, 'workflow', 'start', 'note')).stderr, /派出来的/);
   await w.ok(opener, 'workflow', 'start', 'note');
   const wi = 'run_1';
+  for (const words of [['run', 'stop', wi], ['run', 'decide', wi, '--fail', '--why', '不要了', '--expect', '@0'], ['agent', 'start', '--role', 'step', wi, 'write']]) {
+    assert.match((await w.pf(child.id, ...words)).stderr, /派出来的/, words.join(' '));
+  }
   await w.turn(wi, 'run.opened', async it => {
     assert.notEqual((await w.pf(it, 'workflow', 'start', 'note')).code, 0);
     assert.notEqual((await w.pf(it, 'agent', 'start', '--harness', 'pi', '--text', '看一眼')).code, 0);
@@ -262,7 +265,12 @@ test('who may open a run, and what may be opened', T, async t => {
   await w.ok(undefined, 'workflow', 'start', 'note');
   await w.turn('run_2', 'run.opened', async it => {
     assert.match((await w.pf(it, 'run', 'stop', wi)).stderr, /not the run it decides/);
+    await dispatch(w, 'run_2', 'write')(it);
   });
+  const other = await w.step('run_2', 'write');
+  for (const to of [w.runs.guard.members('run_2').agents.write, other.id]) {
+    assert.notEqual((await w.pf(step, 'msg', 'send', '--to', `agent:${to}@localhost`, '--text', '别的运行')).code, 0, to);
+  }
 });
 
 test('a run and the third ticket of a project of the same name are each found by their own commands', T, async t => {
@@ -276,4 +284,42 @@ test('a run and the third ticket of a project of the same name are each found by
   assert.notEqual((await w.pf(opener, 'run', 'show', 'note#3')).code, 0);
   assert.ok(w.asked.some(url => decodeURIComponent(url).includes('note#3')), w.asked.join('\n'));
   assert.notEqual((await w.pf(opener, 'workflow', 'status', 'note#3')).code, 0);
+});
+
+test('a letter to the one that runs a stopped run waits until it goes on', T, async t => {
+  const w = await world(t), opener = await w.session();
+  await w.ok(opener, 'workflow', 'start', 'note');
+  const wi = 'run_1';
+  await w.turn(wi, 'run.opened', async () => {});
+  const executor = w.runs.guard.members(wi).butler, own = w.runs.rows.get(wi)!.view().sessionId!;
+  await w.ok(opener, 'workflow', 'stop', wi);
+  await w.restart();
+  await w.services.sessions.resume(owner, { id: opener });
+  await w.ok(opener, 'msg', 'send', '--to', `agent:${executor}@localhost`, '--text', '停着时的信');
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.equal(w.latest(own), undefined);
+  await w.ok(opener, 'workflow', 'continue', wi);
+  await eventually(() => assert.equal(w.heard(own).filter(prompt => prompt.includes('停着时的信')).length, 1));
+});
+
+test('the end of a run reaches its opener once, whoever took over from it', T, async t => {
+  const w = await world(t), opener = await w.session();
+  await w.ok(opener, 'workflow', 'start', 'note');
+  await w.turn('run_1', 'run.opened', async () => {});
+  const told = async (end: string) => {
+    await eventually(() => assert.ok(w.heard(opener).some(prompt => prompt.includes(end)), end));
+    w.latest(opener)!.settle();
+  };
+  await w.ok(opener, 'workflow', 'stop', 'run_1');
+  await told('run_1）停住了');
+  await w.ok(opener, 'workflow', 'start', 'note');
+  await w.turn('run_2', 'run.opened', decide(w, 'run_2', '--fail', '--why', '不写了'));
+  await told('run_2）没做成');
+  const { sessions } = w.services, old = sessions.store.sessions.get(opener)!;
+  const { sessionId: heir } = await sessions.command(owner, { session: old, input: { type: 'handover', text: '接着做' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
+  await w.restart();
+  const next = await w.session('接手的');
+  await w.ok(next, 'workflow', 'continue', 'run_1');
+  await w.turn('run_1', 'run.resumed', async () => {});
+  assert.deepEqual([w.heard(next), w.services.mailbox.lettersIn(`session:${heir}`).filter(({ source }) => source === 'system').map(({ id }) => id)], [[], []]);
 });

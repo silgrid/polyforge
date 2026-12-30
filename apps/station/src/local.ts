@@ -21,6 +21,12 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   return marker;
 }
 
+export function dispatcher(services: StationServices, headers: Readonly<Record<string, string>>): string | undefined {
+  const id = stationSessionID(services, headers);
+  if (id !== undefined) services.sessions.refuseStarted(id);
+  return id;
+}
+
 export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
   const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler', ...(wi && { wi }) };
   const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);

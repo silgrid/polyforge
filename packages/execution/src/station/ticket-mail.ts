@@ -370,6 +370,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
           } catch (error) {
             if (cells().get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
+            if (mailWait(reasonCode(error)) === 'stopped') return later('session-stopped');
             return { outcome: 'failed', reason: errorText(error) };
           }
         }

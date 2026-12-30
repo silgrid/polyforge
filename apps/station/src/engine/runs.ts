@@ -13,6 +13,7 @@ import { configFile } from '@polyforge/settings';
 import { customWorkflowsDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
 import { CapsulesDir, registeredWorkspacePaths } from '@polyforge/workspace';
 import { record } from '../http.ts';
+import { dispatcher } from '../local.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import type { EngineOptions } from './host.ts';
 
@@ -69,10 +70,11 @@ export function runsAside(services: StationServices) {
     let input: Record<string, unknown> | undefined;
     try { input = record(JSON.parse(Buffer.from(body).toString())); } catch {}
     if (!own && !isRunID(input?.wi)) return undefined;
-    return async ({ path, signal }) => {
+    return async ({ path, signal, headers }) => {
       const runs = services.runs(), handler = runs.paths.find(known => known === path);
       if (!handler) throw new PfError('DAEMON-409', '这是票的动作，没有票的运行用不了。');
-      if (identity.kind !== 'user' && !own) throw new PfError('AUTH-403', 'Wrong work item');
+      if (identity.kind === 'user') dispatcher(services, headers);
+      else if (!own) throw new PfError('AUTH-403', 'Wrong work item');
       if (handler === '/agent/start') runs.admission();
       const principal = identity.kind === 'user' ? { kind: 'user' as const } : { kind: identity.kind, wi: identity.claims.wi, session: identity.claims.session };
       return answerJSON(200, JSON.stringify(await runs.call(principal, handler, input as never, signal) ?? {}));
