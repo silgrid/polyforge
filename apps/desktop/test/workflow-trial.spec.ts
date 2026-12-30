@@ -142,7 +142,7 @@ test('没有数据：「让 AI 准备」打开编辑副本，话填在输入框�
   page.on('request', request => { if (request.postData()?.includes('trial.yaml') && request.url().includes('/api/agent/')) sent.push(request.url()); });
   await result(page).getByRole('button', { name: '让 AI 准备' }).click();
   const composer = editor(page).getByRole('textbox', { name: '消息', exact: true });
-  await expect(composer).toHaveValue(/trial\.yaml[\s\S]*pf workflows trial \./);
+  await expect(composer).toHaveValue(/trial\.yaml[\s\S]*pf workflow trial \./);
   expect(sent).toEqual([]);
 });
 

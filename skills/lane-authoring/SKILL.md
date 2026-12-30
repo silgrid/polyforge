@@ -5,14 +5,14 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 
 # 帮用户写一条车道
 
-在交互会话里用文件读写、`pf workflows validate` 和 `pf workflows trial` 完成。你在写说明，
+在交互会话里用文件读写、`pf workflow validate` 和 `pf workflow trial` 完成。你在写说明，
 不是在执行这张票。不要运行示例中的步骤命令，也不要代用户发布或合入。
 
 ## 先确定改哪里
 
 1. 确认车道名、交付目标。问清成功时交付什么，失败时退到哪里，
    哪些决定必须交给人。用户只想调整一步时，不要重写整条车道。
-2. 先运行 `pf workflows list`。`lanes` 是这台主机的全部车道，所有项目共用；`custom_dir` 是
+2. 先运行 `pf workflow list`。`lanes` 是这台主机的全部车道，所有项目共用；`custom_dir` 是
    自定义车道的目录，下文写作 `<custom_dir>`。**车道名不能和内置车道相同**：同名的副本保存不了。
    同名的自定义车道已经有了，就先读 `LANE.md` 和它引用的文件，保留无关修改。
 3. 从零写：创建 `<custom_dir>/<车道名>/`，按下面的例子写 `LANE.md`、`steps/*.md` 和 `trial.yaml`。
@@ -21,6 +21,8 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
    引用的 `_shared/…` 说明也要一起复制，让新目录内的相对路径成立。
    `<custom_dir>` 下以 `_` 开头的目录由主机管理，不要手改；只有 `_shared/` 可以自己放共用说明。
 4. 自定义车道是独立的一份，内置车道更新不会并进来。
+5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤全用 `run: session`，不写 `branch`、`hub`，
+   也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 
 ## 头只写工具要读的事实
 
@@ -375,8 +377,8 @@ export const label = (subject: string) => `- ${subject.trim()}`;
 换成实际车道目录，按顺序做：
 
 ```sh
-pf workflows validate <custom_dir>/my-develop
-pf workflows trial <custom_dir>/my-develop
+pf workflow validate <custom_dir>/my-develop
+pf workflow trial <custom_dir>/my-develop
 ```
 
 1. 先校验写法，修到通过。
@@ -396,11 +398,11 @@ pf workflows trial <custom_dir>/my-develop
 ## 交付与恢复
 
 编辑副本位于 `<custom_dir>/_drafts/<wf_id>/`，在副本内自检时把这个目录交给
-`pf workflows validate`：校验从副本的 `LANE.md` 头部读取车道名。
+`pf workflow validate`：校验从副本的 `LANE.md` 头部读取车道名。
 `_shared/…` 先用副本或车道自带的，没有时读 `<custom_dir>/_shared/`。
 
 **编辑副本引用的每个 `_shared/…` 说明，都要放在副本自己的目录里。** 保存只看副本里的文件，
-缺了会报文件不存在；而 `pf workflows validate` 能在 `<custom_dir>/_shared/` 找到它，会照样通过。
+缺了会报文件不存在；而 `pf workflow validate` 能在 `<custom_dir>/_shared/` 找到它，会照样通过。
 
 按退出码报告结果；失败先修再跑。比如：
 

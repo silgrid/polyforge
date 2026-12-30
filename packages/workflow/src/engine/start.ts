@@ -292,7 +292,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const resumed = Boolean(resume && previous);
     const candidate = resumed ? undefined : parts.candidate(run, step, explicit);
     const selectedHarness = resumed ? (options.sessionHarness?.(previous!) ?? parts.candidate(run, step).harness) : candidate!.harness;
-    const prep = parts.prepare(ctx.spec.access, selectedHarness, run.lane.project);
+    const prep = parts.prepare(ctx.spec.access, selectedHarness, run);
     const selected = recordedModel(wi, run, step, resumed ? previous : undefined, explicit);
     let dispatch: Issued | undefined;
     let id: string | undefined;
@@ -379,7 +379,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         let text = '';
         if (previous) {
           const harness = options.sessionHarness?.(previous) ?? parts.candidate(run, step).harness;
-          const prep = parts.prepare(ctx.spec.access, harness, run.lane.project);
+          const prep = parts.prepare(ctx.spec.access, harness, run);
           const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           try {
@@ -396,7 +396,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         if (!resumed) {
           model = modelOf(run, step);
           const candidate = parts.candidate(run, step);
-          const prep = parts.prepare(ctx.spec.access, candidate.harness, run.lane.project);
+          const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
           const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);

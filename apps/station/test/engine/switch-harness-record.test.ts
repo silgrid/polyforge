@@ -12,7 +12,6 @@ const T = { timeout: 30_000 };
 const said = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
 const wordsOf = (row: any) => row.content?.[0]?.text as string;
 
-/** A conversation in three stretches: Claude Code, Codex, Claude Code again. */
 async function world(t: TestContext) {
   const w = await switchWorld(t), { store, row, heard } = w, ask = async (...given: Parameters<typeof w.page>) => (await w.page(...given)).value as any;
   const rounds = (id: string, name: string, count: number) => {
@@ -75,6 +74,17 @@ test('an image and a sub-agent of an earlier stretch are still found', T, async 
   assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: third, task: 'a1' })), /查完了/);
 });
 
+test('a sub-agent of the stretch on Antigravity is read from the one that took over', T, async t => {
+  const { w, store, ask, rounds, follow } = await world(t), agy = await w.session('antigravity'), task = 'aaaaaaaa-0000-4000-8000-000000000000';
+  rounds(agy, 'agy', 1);
+  store().appendTool(agy, { type: 'tool', toolKey: 'k1', toolName: 'Agent', agent: { status: 'completed', toolCount: 0, tools: [], agentId: task }, ended: true });
+  const logs = join(w.root, '.gemini', 'antigravity-cli', 'brain', task, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-30T14:19:10Z', content: '查完了' })}\n`);
+  const next = follow(agy, 'claude', 'claude', 1);
+  assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: next, task })), /查完了/);
+});
+
 test('whatever is changed by an earlier address is changed in the stretch at hand; what is read by it ends with it', T, async t => {
   const { w, store, row, heard, first, second, third, ask } = await world(t);
   const change = (body: object) => ask('PATCH', '/api/sessions/{id}', { id: first, body });
@@ -105,11 +115,11 @@ test('a restart removes a stretch that never took over and finishes one that had
   store().append(lost.id, said('user', '接着做'));
   const next = store().create('codex', w.root, { taking: third });
   store().update(next, { taking: undefined, continues: third, switchedBy: 'r1' });
-  assert.equal(store().now(third), third);
+  assert.equal(store().latestStretch(third), third);
   await w.restart();
   assert.equal(row(lost.id), undefined);
   assert.deepEqual([row(third).archived, row(third).handedTo, row(helper).startedBy], [true, next.id, next.id]);
-  assert.equal(store().now(third), next.id);
+  assert.equal(store().latestStretch(third), next.id);
 });
 
 test('a started session left with an early stretch goes to the last one, in whatever order a restart reads them', T, async t => {
@@ -138,7 +148,7 @@ test('a session begun from a message after the line knows what was carried and s
   assert.deepEqual([row(child).carried?.said[0]!.text, row(child).continues, row(child).switchedBy], ['pi 带的历史', undefined, undefined]);
   assert.deepEqual(store().history(child, 50).messages.map(wordsOf), ['pi 问 1', 'pi 答 1']);
   await w.restart();
-  assert.equal(store().now(first), pi);
+  assert.equal(store().latestStretch(first), pi);
   await w.ask(await w.session('codex', '同事'), first, '还在吗');
   await heard(pi, /还在吗/);
   assert.equal(w.latest(child), undefined);

@@ -51,7 +51,7 @@ confirms. The review checks the lane's `fits`.
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. For Claude Code and Codex `network: off` turns their web tools off; a command still reaches the network. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
-Saving a lane and `pf workflows validate` refuse a header or step key that is
+Saving a lane and `pf workflow validate` refuse a header or step key that is
 not in these tables, naming the key and the ones available, and a `done` entry
 that no step owes (「没有步骤会产出它」). Reading a saved lane does not
 check either, so a lane installed earlier keeps working until its next save.
@@ -362,11 +362,20 @@ wakes it once with `run.recovered`.
 
 `pf run sync` takes the landing lock. While another ticket has it, the tool
 answers `waiting` at once, touches no repository and stays in the queue:
-`landing.granted` wakes the butler, which runs sync again. A pause, a merge
-call or a restart of the host withdraws the ticket from the queue. After a
+`landing.granted` wakes the butler, which runs sync again. A pause or
+a restart of the host withdraws the ticket from the queue. After a
 conflict use the brief and `--continue`. `pf run publish` pushes forward and opens or updates the PR.
 A new PR is titled `<ticket>: <first line of the goal>`; an existing PR keeps
 its title.
+
+A remote that stops answering ends `sync`, `publish` and `merge` by itself. A
+fetch or push fails after about a minute without data, however long one that
+makes progress takes; a remote query (`git ls-remote`, also run before each
+fetch) and each `gh` call have 60 seconds in all. A connection that hangs only
+after its query was answered can take a few minutes, over SSH without end. The
+error, also in the run's ledger, names the repository, the command and how long it
+waited; nothing is retried, and the tool can be called again. A push keeps
+the user's git hooks and SSH command. Stopping the host ends the command at once.
 
 ### Merge policy
 
@@ -397,7 +406,7 @@ ticket workflow's `settings.step` snapshot of project setting
   calling merge. Record `published`, not `landed`. An open PR does not
   enter an integration batch.
 
-The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch.
+The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch. A merged repository stays merged when fetching the target afterwards or deleting its branch fails: its row in the result says why in `cleanup`, and the next repository is merged.
 
 #### Before a merge
 
@@ -410,6 +419,9 @@ merged, it checks by the rules of [completing a run](#completing-a-run):
    `done` handoff on its current head. A repository without changes, or whose PR
    is already merged, is not checked. Skipping the verify step does not lift
    this: a merge commit that sync made has no proof until the owner waives it.
+
+A failure to read a pull request for this check is recorded like any failed
+merge call.
 
 With no repository left to merge neither is checked, so a repeated call can
 finish recording a landing; `--done` still checks it. In human mode the check
@@ -431,8 +443,10 @@ evidence at all it takes the head of the last handoff that ended `done`.
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter
-the next integration batch. Merge, parking or going back to a step before
-sync releases the landing lock.
+the next integration batch. A merge that returns a result, parking,
+ending, going back to a step before sync or on to a step after merge releases
+the landing lock. A merge that fails keeps it: call it again without a sync, and
+it records what the failed call already merged.
 `pf run wrap` records close-out attributes and follow-ups. The shipped
 lanes have no closing session step: the ticket butler writes
 `artifacts/wrap.md` and `artifacts/wrap/wrap.json` and runs it once. It
@@ -489,13 +503,32 @@ check; the engine appends what was waived to the `--why` text. The first two
 checks cannot be waived. An owner's own `pf wrap <wi>` closes a ticket without
 these checks, and its decision says 「owner wrap，未检查」.
 
+## Running without a ticket
+
+`pf workflow start <lane>` runs a lane with no work item
+([the command](../../skills/polyforge/verbs/workflow.md#running-one-without-a-ticket)).
+The format is the same; these fields mean something else or refuse the run:
+
+| Field | Without a ticket |
+|---|---|
+| `run: tool:*`, `branch`, `hub` with verbs | Refused before anything is created. |
+| `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
+| `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
+| `exclusive` | One run of the lane at a time in a workspace. |
+| `params` | The lane's defaults, then `--param NAME=VALUE`. |
+| `acceptance`, `fits` | Not read. |
+
+The session that decides reads `workflows/_butler/run.md` and the body of `LANE.md`. A step reads `workflows/_shared/run-step.md` in place of the ticket's step header.
+The run lives in `<workspace>/capsules/run_N/`, with a link to it in `<data-dir>/runs/`. It survives a
+stop or a crash of the host as a ticket's run does.
+
 ## User lanes
 
 A host has one set of lanes, shared by all its workspaces and projects.
 Built-in lanes are read from the host package: they are read-only and a host
 upgrade changes them. Custom lanes live in `<custom_dir>/<lane>/`;
 `custom_dir` is `<state>/engine/custom-workflows/`, printed by
-`pf workflows list`. Under it the station manages `_versions/` (`lanes.json`
+`pf workflow list`. Under it the station manages `_versions/` (`lanes.json`
 holding each lane's id, source and version history, and the immutable content
 library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and `_butler/`.
 A save refuses the name of a built-in. A custom lane already there when a host
@@ -506,7 +539,7 @@ A save whose content changed records its version (`YYYYMMDD.N`,
 UTC) in `_versions/lanes.json` and stores its content in the content library;
 version history, comparison and starting from an older version read those
 records. Check a copy offline with
-`pf workflows validate <custom_dir>/_drafts/<wf_id>`. The
+`pf workflow validate <custom_dir>/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The two butler
 handbooks are the host's too: `<custom_dir>/_butler/{common,ticket}.md` when edited,
 else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
@@ -569,7 +602,7 @@ draft 交接正文给出说明。check 对照工单目标核对正文，列出�
 有遗漏则用 pf step handoff --status fail --body @check.txt 列出差异。
 ```
 
-Run `pf workflows validate <custom_dir>/notes`.
+Run `pf workflow validate <custom_dir>/notes`.
 To try the lane out, add [trial data](#trial-data).
 File with `pf file create --project <project> --bundle notes --goal <goal>`;
 provide acceptance and a passed `pf file review <wi>` before `pf submit <wi>`. Expect two session
@@ -577,7 +610,7 @@ records on the normal path and a checked note in the work item.
 
 ## Trial data
 
-`trial.yaml` beside `LANE.md` is optional. `pf workflows trial <lane|lane-dir>`
+`trial.yaml` beside `LANE.md` is optional. `pf workflow trial <lane|lane-dir>`
 and the page's 「试跑」 walk it with a throwaway repository and the engine's own
 merge, completion and rework checks. It is not part of the lane's content hash:
 changing it alone saves without a new version, and no ticket receives it.

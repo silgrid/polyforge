@@ -39,7 +39,7 @@ export type SessionParts = ButlerParts & {
   reread(): void;
   books(): Promise<{ handbooks: string; book: string | undefined }>;
   preface(handbooks: string): string;
-  pass(generation: number): Pass;
+  pass(wi: string, generation: number): Pass;
   threshold(): number;
 };
 
@@ -113,7 +113,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
     if (!resuming) id = undefined;
     const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
-    pass = parts.pass(expectedGeneration);
+    pass = parts.pass(wi, expectedGeneration);
     const profile = { kind: 'interactive' as const, env: pass.env };
     const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
     const started = resuming ? sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
@@ -272,6 +272,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       await attach();
     },
     stop: end,
+    rest: () => detach(),
     remove: (force = false) => requestRemove(force),
     get leaving() { return pendingRemoval; },
     view() {

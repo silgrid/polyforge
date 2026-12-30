@@ -3,6 +3,8 @@ export { stampSessionWriter } from './step/writerstamp.ts';
 export * from './tools/index.ts';
 export { engineDownText, engineRetryMs, engineRetrySoonMs, engineTextPrefix } from './engine-state.ts';
 export * from './engine-call.ts';
+export { ticketOnly } from './ticket-only.ts';
+export { runAddressBook } from './addressbook.ts';
 export * from './actor.ts';
 export * from './call-context.ts';
 export * from './host-facts.ts';

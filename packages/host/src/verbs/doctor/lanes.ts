@@ -5,7 +5,7 @@ import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
 
 export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
-  if (!r.sockOK) return ['skip', 'not run: the daemon does not answer, so its lane set is unknown (`pf workflows validate <lane-dir>` judges a lane directly)'];
+  if (!r.sockOK) return ['skip', 'not run: the daemon does not answer, so its lane set is unknown (`pf workflow validate <lane-dir>` judges a lane directly)'];
   const roots = r.status.lane_roots;
   if (!roots) return ['skip', 'not run: the daemon reports no workflows dir'];
   let lanes;
@@ -16,12 +16,12 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
   }
   const errorsOf = (builtin: boolean) => lanes.filter(l => !!l.builtin === builtin).flatMap(l => l.errors);
   const builtinBad = errorsOf(true), customBad = errorsOf(false);
-  if (builtinBad.length) return ['fail', `${builtinBad.length} contract error(s) in the built-in lanes in ${roots.factory} (contract ${LANE_FORMAT}): ${builtinBad.join('; ')} — \`pf workflows validate\` prints them; a claim of a work item on such a lane is refused`];
+  if (builtinBad.length) return ['fail', `${builtinBad.length} contract error(s) in the built-in lanes in ${roots.factory} (contract ${LANE_FORMAT}): ${builtinBad.join('; ')} — \`pf workflow validate\` prints them; a claim of a work item on such a lane is refused`];
   const good = lanes.filter(l => !l.errors.length);
   const builtins = good.filter(l => l.builtin).length;
   const ok = `${builtins} built-in lane(s) in ${roots.factory} and ${good.length - builtins} custom lane(s) in ${roots.custom} load under workflow contract ${LANE_FORMAT}`;
   const warns: string[] = [];
-  if (customBad.length) warns.push(`${customBad.length} contract error(s) in the custom lanes: ${customBad.join('; ')} — only such a lane is unavailable (a claim of a work item on it is refused); \`pf workflows validate\` prints them`);
+  if (customBad.length) warns.push(`${customBad.length} contract error(s) in the custom lanes: ${customBad.join('; ')} — only such a lane is unavailable (a claim of a work item on it is refused); \`pf workflow validate\` prints them`);
   const sameName = lanes.filter(l => l.sameNameAsBuiltin).map(l => l.name);
   if (sameName.length) warns.push(`custom lane(s) with the name of a built-in one: ${sameName.join(', ')} — the custom one is used until it is renamed`);
   if (!r.reachOK) {

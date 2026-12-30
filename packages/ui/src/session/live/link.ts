@@ -30,6 +30,7 @@ export type SessionLink = {
   stop: () => Promise<'requested' | 'idle'>;
   resume: () => Promise<void>;
   wentOn: () => Promise<void>;
+  listChanged: () => Promise<void>;
   reloaded: () => Promise<void>;
   refresh: () => Promise<boolean>;
   older: (from?: string) => Promise<OlderPage>;
@@ -57,6 +58,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
   let recordEnded = false;
   let leased = false;
   let refusal = '';
+  let changedInOutage = false;
   const scope = { transport, address, view, closed: false };
   const showError = (failure: unknown) => { if (!scope.closed && !connectionLost(failure)) view.setError(errorText(failure)); };
   const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) => {
@@ -78,6 +80,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       if (!kept) view.dispatchTools({ type: 'stream-gap' });
     },
     onCaughtUp() {
+      changedInOutage = false;
       view.setError('');
       void sync(false);
     },
@@ -91,7 +94,12 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     },
     poll,
     queued: () => sending.queued,
-    flush: () => void sending.flush(),
+    flush: () => {
+      void sending.flush();
+      if (!changedInOutage || watch.down) return;
+      changedInOutage = false;
+      void wentOn();
+    },
   });
   const sending = createSending(scope, { pendingNow, composerUpdate, notify, activity, unavailable, watch, history,
     session: { get lease() { return current; }, get known() { return leased; } },
@@ -164,6 +172,19 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       else if (attach && !watch.down) watch.failed(errorText(failure));
       else outageOrError(failure, recovering);
     }
+  }
+
+  /** The host went on by itself, and may have ended already: the status first, then what was said. */
+  async function wentOn() {
+    await sync();
+    if (!scope.closed) await history.read();
+  }
+
+  async function listChanged() {
+    changedInOutage = watch.down;
+    if (watch.down || watch.token) return;
+    await sync();
+    if (!scope.closed && !current.running) await history.read();
   }
 
   function stopped() {
@@ -337,7 +358,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       else if (!history.opening) void sync();
     },
     async stop() {
-      if (sending.halted()) return 'idle';
+      if (sending.takeBackUnsentSwitch()) return 'idle';
       try { return await call(transport, 'stop', address); }
       finally { if (!scope.closed) void sync(false); }
     },
@@ -348,11 +369,8 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       try { await call(transport, 'resume', { ...address, watch: watch.token }); }
       finally { if (!scope.closed) void sync(false); }
     },
-    /** The host went on by itself, and may have ended already: the status first, then what was said. */
-    async wentOn() {
-      await sync();
-      if (!scope.closed) await history.read();
-    },
+    wentOn,
+    listChanged,
     async reloaded() {
       await watch.open().catch(() => undefined);
       if (!scope.closed) await history.read();

@@ -47,9 +47,10 @@ export type RunParts = {
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
   owed?(wi: string): Promise<(facts: Facts) => Item[]>;
   over?(why: string, wi: string): string | undefined;
+  question?(run: Run, question: string, options?: Choice[]): string;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   candidate(run: Run, step: string, explicit?: string): Candidate;
-  prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, project: string): Prepared;
+  prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, run: Run): Prepared;
   opening(): string;
   background(run: Run, step: string): Promise<(string | undefined)[]>;
   cleanup(wi: string, env: Readonly<Record<string, string>>): unknown;

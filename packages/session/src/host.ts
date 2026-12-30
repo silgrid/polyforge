@@ -14,7 +14,7 @@ import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
 import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
-import { carriedText } from './service/carry.ts';
+import { carriedText } from './carry.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
 import { WorkClock } from './work-clock.ts';
@@ -35,8 +35,7 @@ type Turn = {
   token: string;
   started: boolean;
   boundary?: boolean;
-  /** Its words are on record before the harness said them back. */
-  recorded?: boolean;
+  openingRecorded?: boolean;
   hasError?: boolean;
   writePending?: boolean;
   buffered?: Data[];
@@ -942,8 +941,8 @@ export class SessionHost {
           this.backgroundEvent(event);
           return;
         case 'message_end':
-          if (this.turn?.recorded && record(event.message)?.role === 'user') {
-            this.turn.recorded = false;
+          if (this.turn?.openingRecorded && record(event.message)?.role === 'user') {
+            this.turn.openingRecorded = false;
             return;
           }
           event = this.recordMessage(this.stamp(event, randomUUID()));
@@ -1075,12 +1074,11 @@ export class SessionHost {
     return event;
   }
 
-  /** The words that opened a new session, unless the harness has said them back by now, as Pi does after it took them. */
   recordOpening(text: string, images: readonly ImageAttachment[] = [], requestId?: string): void {
     if (this.store.turns(this.session.id).length) return;
     const content = [...(text ? [{ type: 'text', text }] : []), ...images.map(image => this.store.saveImage(this.session.id, image))];
     this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: { role: 'user', content, timestamp: Date.now(), ...(requestId && { requestId }) } }, randomUUID())));
-    if (this.turn) this.turn.recorded = true;
+    if (this.turn) this.turn.openingRecorded = true;
   }
 
   private nameBy(text: string): void {
@@ -1134,7 +1132,7 @@ export class SessionHost {
     const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
     if (agent.status === 'running') call.agentSaved = false;
-    if (call.ended && !call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))) {
+    if (call.ended && (event.record === true || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))))) {
       this.store.appendTool(this.session.id, call.saved);
       call.agentSaved = agent.status !== 'running';
     }

@@ -16,6 +16,7 @@ export function groupStopper(child: ChildProcess, killMs = 2000): () => void {
   let releaseTimer: NodeJS.Timeout | undefined;
   child.once('close', () => {
     closed = true;
+    if (killTimer) killGroup(child);
     clearTimeout(killTimer);
     clearTimeout(releaseTimer);
   });
@@ -50,14 +51,14 @@ export function spawnGrouped(file: string, args: readonly string[], opts: {
   cwd?: string;
   env?: NodeJS.ProcessEnv | Record<string, string>;
   stdio: StdioOptions;
-  timeoutMs: number;
+  timeoutMs?: number;
   killMs?: number;
   reap?: boolean;
 }): GroupedRun {
   const child = spawn(file, [...args], { cwd: opts.cwd, env: opts.env as NodeJS.ProcessEnv, detached: true, stdio: opts.stdio });
   let timedOut = false;
   const stop = opts.killMs === undefined ? () => killGroup(child) : groupStopper(child, opts.killMs);
-  const timer = setTimeout(() => { timedOut = true; stop(); }, opts.timeoutMs);
+  const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => { timedOut = true; stop(); }, opts.timeoutMs);
   const ended = new Promise<GroupEnd>(resolve => {
     child.once('error', error => resolve({ code: null, error }));
     child.once('close', (code, signal) => {

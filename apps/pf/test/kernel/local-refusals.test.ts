@@ -22,7 +22,7 @@ test('help is one text, on stdout, and asks nobody', { timeout: 60_000 }, async 
   };
   const own = commands.filter(({ name }) => name !== 'aihub').flatMap(({ name }) => [[name, '--help'], [name, '-h']]);
   const deeper = [['agent', 'self'], ['agent', 'list'], ['msg', 'group', 'leave'], ['task', 'cancel'], ['file', 'dep', 'add'], ['step', 'plan'],
-    ['workflows', 'list']].map(words => [...words, '--help']);
+    ['workflow', 'list']].map(words => [...words, '--help']);
   for (const argv of [...own, ...deeper]) {
     const help = await helpOf(argv[0]!);
     for (const env of [station, step, task]) assert.deepEqual(await runPf(argv, env), help, argv.join(' '));
@@ -49,13 +49,13 @@ test('workflow listing says why it has no lanes when the station cannot supply t
   for (const [reachable, body] of [[true, '{}'], [true, '{"workflows_dir":"/lanes"}'], [false, '']] as const) {
     status = body;
     const env = { PF_DAEMON_SOCKET: reachable ? st.socket : join(dirname(st.socket), 'offline.sock'), PF_PROFILE: 'default' };
-    const r = await runPf(['workflows'], env);
+    const r = await runPf(['workflow'], env);
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stderr, '');
     const { reason, ...listing } = JSON.parse(r.stdout);
     assert.deepEqual(listing, { format: 1, lanes: [], daemon_reachable: reachable });
     assert.match(reason, reachable ? /no workflows dir/ : /not reachable/);
-    const show = await runPf(['workflows', 'show', 'demo'], env);
+    const show = await runPf(['workflow', 'show', 'demo'], env);
     assert.equal(show.code, 1);
     assert.match(show.stderr, /no lane set — .*start the station/);
   }
@@ -65,8 +65,8 @@ test('workflow show rejects invalid directories and arguments before resolving a
   const st = await fakeStation(() => ({ body: '{}' }));
   t.after(() => st.close());
   const reject = async (args: string[], reason: string) => {
-    const r = await runPf(['workflows', 'show', ...args], { PF_DAEMON_SOCKET: st.socket }, { cwd: dirname(st.socket) });
-    assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: workflows show: ${reason}\n` });
+    const r = await runPf(['workflow', 'show', ...args], { PF_DAEMON_SOCKET: st.socket }, { cwd: dirname(st.socket) });
+    assert.deepEqual(r, { code: 1, stdout: '', stderr: `pf: workflow show: ${reason}\n` });
     assert.deepEqual(st.seen, []);
   };
   for (const lane of ['./missing', '.missing', st.socket]) await reject([lane], `${lane} is not a lane directory`);

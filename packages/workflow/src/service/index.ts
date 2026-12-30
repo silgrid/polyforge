@@ -601,8 +601,9 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   async function reconcile(): Promise<void> {
     await withLaneWrite(custom, () => reconcileLanes(custom, sessions));
   }
-  const stepHeader = async () => {
-    const [principles, checklist] = await Promise.all(['principles.md', 'step-header.md'].map(name =>
+  const runHandbook = () => readFile(join(factory, '_butler', 'run.md'), 'utf8');
+  const stepHeader = async (name = 'step-header.md') => {
+    const [principles, checklist] = await Promise.all(['principles.md', name].map(name =>
       readFile(join(factory, '_shared', name), 'utf8').catch(() => '')));
     return [principles && `## 工作原则\n\n${principles}`, checklist].filter(Boolean).join('\n\n');
   };
@@ -625,6 +626,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       listCopies, readCopy, writeCopy, openCopy, discardCopy, saveCopy, versions, versionContent, startFromVersion,
     },
     handbook,
+    runHandbook,
     stepHeader,
   };
 }

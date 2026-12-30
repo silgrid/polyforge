@@ -7,6 +7,7 @@ export * from './guard.ts';
 export * from './members.ts';
 export * from './records.ts';
 export * from './run.ts';
+export * from './runs.ts';
 export * from './slots.ts';
 export * from './snapshot.ts';
 export * from './start.ts';

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -137,6 +138,59 @@ test('rework to a step before the lock-taking tool releases the landing lock; af
   await g.apply('a', { kind: 'decision', action: 'rework', target: 'alpha', why: 'back' }, g.get('a'));
   await assert.rejects(g.landing.check('a'), /not held/);
   assert.equal(holders.size, 0);
+});
+
+test('a merge that failed keeps the landing lock until the ticket merges, goes back before sync, on past the merge, stops or ends', async t => {
+  const { g, holders, root } = await setup(t);
+  const steps = [{ id: 'build', run: 'session' }, { id: 'sync', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'merge', run: 'tool:merge' }, { id: 'land', run: 'session' }];
+  const decide = (decision: object) => g.apply('a', { kind: 'decision', why: 'why', ...decision } as never, g.get('a'));
+  const merge = async (end: object) => {
+    await g.apply('a', { kind: 'tool.started', tool: 'merge' });
+    await g.apply('a', { kind: 'tool.done', tool: 'merge', ...end });
+  };
+  const ways: Record<string, () => Promise<unknown>> = {
+    merged: () => merge({ result: { status: 'merged' } }),
+    'base-moved': () => merge({ result: { status: 'base-moved' } }),
+    'back before sync': () => decide({ action: 'rework', target: 'build' }),
+    'a step before sync started': () => g.apply('a', { kind: 'step.started', step: 'build', session: 's', brief_sent: 'b' } as never),
+    'on past the merge': () => g.apply('a', { kind: 'step.started', step: 'land', session: 's', brief_sent: 'b' } as never),
+    parked: () => decide({ action: 'park' }),
+    failed: () => decide({ action: 'fail' }),
+    done: () => decide({ action: 'done' }),
+    discarded: () => g.discard('a', () => {}),
+    'host stopped': () => g.close(),
+  };
+  for (const [way, go] of Object.entries(ways)) {
+    await g.open('a', { project: 'p', header: { lane: 'tools', max_rework: 9, steps } }, {});
+    await g.landing.enter('a', ['a']);
+    await merge({ cause: 'no answer' });
+    await merge({ cause: 'no answer again' });
+    await decide({ action: 'rework', target: 'verify' });
+    await g.landing.check('a');
+    await go();
+    assert.equal(holders.size, 0, way);
+    if (way !== 'host stopped') await g.discard('a', () => rmSync(join(root, 'a'), { recursive: true, force: true }));
+  }
+});
+
+test('a lane with a second sync and merge holds the landing lock for each pair', async t => {
+  const { g, holders } = await setup(t);
+  const steps = [{ id: 'sync', run: 'tool:sync' }, { id: 'merge', run: 'tool:merge' }, { id: 'more', run: 'session' },
+    { id: 'sync-again', run: 'tool:sync' }, { id: 'verify', run: 'session' }, { id: 'merge-again', run: 'tool:merge' }];
+  await g.open('a', { project: 'p', header: { lane: 'tools', steps } }, {});
+  const use = async (tool: 'sync' | 'merge', step: string, held: number, end: object = { result: {} }) => {
+    await g.apply('a', { kind: 'tool.started', tool, step });
+    if (tool === 'sync') await g.landing.enter('a', ['a']);
+    await g.apply('a', { kind: 'tool.done', tool, ...end });
+    assert.equal(holders.size, held, step);
+  };
+  await use('sync', 'sync', 1);
+  await use('merge', 'merge', 0);
+  await use('sync', 'sync-again', 1);
+  await g.apply('a', { kind: 'decision', action: 'next', target: 'verify', why: 'why' }, g.get('a'));
+  await use('merge', 'merge-again', 1, { cause: 'no answer' });
+  await g.landing.check('a');
+  await use('merge', 'merge-again', 0);
 });
 
 test('unconfirmed lease recovery blocks re-entry until the hub reconnects', async t => {

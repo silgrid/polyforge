@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
-import type { Run } from '../model/run.ts';
+import { movesRun, type Run } from '../model/run.ts';
 import type { Guard } from './guard.ts';
 import { progressMark, StuckReasonPrefix } from './stuck.ts';
 import type { Words } from './words.ts';
@@ -72,7 +72,7 @@ function wakeQueue(options: QueueOptions) {
       const lanes = [...woken].filter((wi): wi is string => !!wi && existsSync(join(dir(wi), 'lane', 'LANE.md')))
         .map(wi => `# ${wi} — ${join(dir(wi), 'lane', 'LANE.md')}`);
       const answers = [...woken].filter((wi): wi is string => !!wi).flatMap(wi => said.pending(wi));
-      const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
+      const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}${answer.frozenLane === undefined ? '' : `\n冻结车道：${JSON.stringify(answer.frozenLane)}`}`);
       const prompt = [JSON.stringify({ hub, project, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
       await options.turn({ hub, project, events, prompt });
@@ -106,7 +106,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
   let stopped = true, opened = false;
   const paused = () => guard.slots.snapshot().paused;
   const queue = wakeQueue({ hub, project, parts, turn: options.turn, onError,
-    barred: ({ kind }) => paused() && !stepAlerts.includes(kind) });
+    barred: ({ kind }) => !!current()?.held || (paused() && !stepAlerts.includes(kind)) });
 
   function wake(key: string, event: Wake, immediate = false) {
     if (stopped) return;
@@ -188,7 +188,7 @@ export function runButler(options: ButlerOptions, parts: ButlerParts) {
     if (!run) return;
     watch();
     if (run.status === 'active' && run.awaiting === 'butler') {
-      const fresh = guard.ledger(wi).filter(e => e.change.kind !== 'run.settings').length <= 1;
+      const fresh = guard.ledger(wi).filter(e => movesRun(e.change)).length <= 1;
       if (fresh && !opened) wakeOpened({ step: run.step, round: run.round });
       else wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
     } else if (parts.answers.pending(wi).length > 0 && run.status !== 'done' && run.status !== 'fail') {

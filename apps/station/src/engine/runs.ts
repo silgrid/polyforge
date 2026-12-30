@@ -1,0 +1,81 @@
+import { join } from 'node:path';
+import { isRunID, RunsScope } from '@polyforge/contract';
+import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
+import { topics } from '@polyforge/events';
+import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, runAddressBook, sessionStepParts,
+  ticketOnly, type ToolOptions } from '@polyforge/execution';
+import type { HubEngine } from '@polyforge/hub/host';
+import type { TokenRegistry } from '@polyforge/identity';
+import { errorText, PfError } from '@polyforge/kernel';
+import { butlerAddress } from '@polyforge/messaging';
+import { reapOrphans } from '@polyforge/session/host';
+import { configFile } from '@polyforge/settings';
+import { customWorkflowsDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
+import { CapsulesDir, registeredWorkspacePaths } from '@polyforge/workspace';
+import { record } from '../http.ts';
+import type { RunsCell, StationServices } from '../services.ts';
+import type { EngineOptions } from './host.ts';
+
+const { hub, project } = RunsScope;
+
+export function assembleRuns(services: StationServices, tokens: TokenRegistry, cell: () => HubEngine, { env }: Pick<EngineOptions, 'env'>): RunsCell {
+  const { bus, sessions, slots, mailbox, log } = services;
+  const { hostDataDir, workflowsDir, harnessRoot, dataDir, operatorAgentDir, operatorAgentDirExplicit, socketPath, configPath, supervision } = cell().cfg;
+  const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = supervision;
+  const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
+  const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
+  const runs: ReturnType<typeof workflowRuns> = workflowRuns({ root, bus, sessions: sessions as typeof sessions & NonNullable<ToolOptions['sessions']>, slots, mailbox, lanes, log, elsewhere: ticketOnly,
+    deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs, sessionMessages: id => sessions.store.history(id, Infinity).messages,
+    sessionHarness: id => sessions.store.sessions.get(id)?.harness, stepTimeoutMs: () => Number(live().getStepTimeout()) / 1e6,
+    changed(run) {
+      if (!runOpen(run)) void mailbox.expireTicket(RunsScope, run.wi).catch(error => log(errorText(error)));
+      services.recheckTicket(hub, run.wi);
+    },
+    home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
+    memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
+    dispatch(wi, step) {
+      const token = tokens.mint({ kind: 'step', cell: hub, project, wi, step, round: 0, spawnN: runs.guard.get(wi).seq });
+      return { language: live().getAgentLanguage(), stationPath: env.PATH, commandPath: cell().core.commandPath,
+        stepAgent: { harnessRoot: harnessRoot || dataDir, operatorAgentDir, operatorAgentDirExplicit },
+        env: { PF_DAEMON_ID: daemonID, PF_DAEMON_SOCKET: socketPath, PF_STEP_TOKEN: token, PF_STATION_WORKSPACES: JSON.stringify(registeredWorkspacePaths(file)),
+          ...(env.POLYFORGE_CONFIG_DIR && { POLYFORGE_CONFIG_DIR: env.POLYFORGE_CONFIG_DIR }), ...(toolWindowMs > 0 && { PF_TOOL_WINDOW_MS: String(toolWindowMs) }) },
+        bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
+    },
+    tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
+    steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (_, __, explicit) => namedCandidate(explicit ?? live().getDefaultModels()[0]),
+      background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
+    executor: { handbook: runHandbook, threshold: () => services.threshold(), preface: wi => runAddressBook(runs.guard, root, wi, '执行者'),
+      select: cwd => butlerPick(services, cwd, live().getDefaultModels()),
+      pass(wi, generation) {
+        const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
+        return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: socketPath }, bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
+      } },
+  });
+  const { guard, rows } = runs;
+  return { ...runs, tools: runs.life, projects: { rowFor: (_: string, wi: string) => rows.get(wi) },
+    memberMailbox: memberMailboxPort({ ofSession: id => guard.placeOfSession(id), ofFixed: id => guard.placeOfFixed(id),
+      butlerSession: wi => rows.get(wi)?.view().sessionId, logicalButler: () => butlerAddress(RunsScope) }),
+    turnLimits: () => ({ silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0, stallWindowMs: Number(live().getStallWindow()) / 1e6 || undefined }),
+    projectOf: (id: string) => sessions.store.sessions.get(id)?.butler?.cell === hub || guard.placeOfSession(id) || guard.placeOfFixed(id) ? project : undefined,
+    directory: () => ({ cell: hub, executions: guard.list().map(run => directoryExecution(run, hub, String(run.lane.workspace), guard.members(run.wi))),
+      butlers: [...rows.values()].map(row => directoryButler(row.view())) }),
+    admission() { if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused'); },
+  };
+}
+
+export function runsAside(services: StationServices) {
+  return (identity: Identity, body: Uint8Array): RouteHandler | undefined => {
+    const own = identity.kind !== 'user' && identity.claims.cell === hub;
+    let input: Record<string, unknown> | undefined;
+    try { input = record(JSON.parse(Buffer.from(body).toString())); } catch {}
+    if (!own && !isRunID(input?.wi)) return undefined;
+    return async ({ path, signal }) => {
+      const runs = services.runs(), handler = runs.paths.find(known => known === path);
+      if (!handler) throw new PfError('DAEMON-409', '这是票的动作，没有票的运行用不了。');
+      if (identity.kind !== 'user' && !own) throw new PfError('AUTH-403', 'Wrong work item');
+      if (handler === '/agent/start') runs.admission();
+      const principal = identity.kind === 'user' ? { kind: 'user' as const } : { kind: identity.kind, wi: identity.claims.wi, session: identity.claims.session };
+      return answerJSON(200, JSON.stringify(await runs.call(principal, handler, input as never, signal) ?? {}));
+    };
+  };
+}
