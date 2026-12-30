@@ -35,7 +35,7 @@ test('on a phone the started sessions open from the drawer and from above the me
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).click();
   const started = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('button');
-  await expect(started).toHaveText(['手机宽度跑测试Codex在跑', '停止']);
+  await expect(started).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex$/, '停止']);
   for (const target of [started.first(), started.last()]) await tappable(target);
   await fits(page);
   await started.first().click();

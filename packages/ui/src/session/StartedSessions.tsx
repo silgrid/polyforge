@@ -1,17 +1,15 @@
 import { useState, useSyncExternalStore } from 'react';
-import { errorText, harnessLabel } from '@polyforge/contract';
+import { errorText } from '@polyforge/contract';
 import type { Connection, Session } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { toast } from '../kit/ui/index.ts';
-import { ActivityMark } from './SessionRows.tsx';
+import { ActivityMark, RowFacts } from './SessionRows.tsx';
 import { backgroundSessions, sessionActivity, workText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 
 type Activity = (id: string) => SessionActivity | undefined;
 export type StartedWork = { row: Session; activity: SessionActivity; running: boolean };
-
-export const startedWith = ({ agent, harness }: Session) => [agent?.name, harnessLabel(harness)].filter(Boolean).join(' · ');
 
 export function startedSummary(rows: readonly Session[], activity: Activity) {
   const states = rows.map(row => workText(activity(row.id)));
@@ -38,10 +36,9 @@ export function StartedItem({ row, activity, running, onOpen, onStop }: StartedW
   }
   return <li className="session-running-started">
     <button type="button" onClick={onOpen}>
-      <ActivityMark activity={activity} />
-      <span className="session-running-name">{row.title}</span>
-      <span className="session-running-time">{startedWith(row)}</span>
-      <span className="session-running-time">{workText(activity)}</span>
+      <span><ActivityMark activity={activity} /><span className="session-running-name">{row.title}</span>
+        <span className="session-running-time">{workText(activity)}</span></span>
+      <RowFacts row={row} started />
     </button>
     {running && <button type="button" aria-label={`停止「${row.title}」`} disabled={stopping} onClick={() => void stop()}>
       <SessionIcon name="stop" />停止</button>}

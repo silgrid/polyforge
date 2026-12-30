@@ -6,7 +6,7 @@ import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { agentsKey, agentsLabel, deletedKey, directoryKey, directoryLabel, groupKey, isPinned, workspaceKey } from '@polyforge/ui/session/model';
-import { startedSummary, startedWith } from '@polyforge/ui/session/pane';
+import { startedSummary } from '@polyforge/ui/session/pane';
 import { NewSession } from '../NewSession.tsx';
 import { RailFlyout } from '../RailFlyout.tsx';
 import { BackIcon } from '@polyforge/ui/kit/components';
@@ -34,7 +34,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
   function renderSessionRows(rows: Session[], under = false): ReactNode {
     return rows.map((row, at) => <Fragment key={row.id}>
       {at > 0 && isPinned(rows[at - 1]) && !isPinned(row) && <hr className="shell-pins-line" />}
-      <ListedSession state={state} row={row} place={under ? startedWith(row) : row.agent && placeLabel(row)} />
+      <ListedSession state={state} row={row} started={under} place={row.agent && placeLabel(row)} />
       {!term && started.has(row.id) && renderStarted(row.id, started.get(row.id)!)}
     </Fragment>);
   }

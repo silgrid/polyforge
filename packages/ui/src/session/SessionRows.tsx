@@ -32,8 +32,18 @@ type SessionRowActions =
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
-export function SessionRow({ row, place, summary, icon: Icon, current, activity, onOpen, actions }: {
-  row: Session; place?: string; summary?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
+/** The Harness keeps the right edge. `started`: the tag says whether an agent does it. */
+export function RowFacts({ row, started, harness = harnessLabel(row.harness) }: { row: Session; started?: boolean; harness?: string }) {
+  const now = useNow(), { lastMessageAt: at, messageCount } = row;
+  return <span className="session-facts" data-started={started || undefined}>
+    {started && <span className="pf-tag" data-tone={row.agent && 'blue'}>{row.agent?.name ?? '普通会话'}</span>}
+    <span>{at !== undefined && <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>}
+      {!started && messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}</span>
+    <span>{harness}</span></span>;
+}
+
+export function SessionRow({ row, place, started, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
+  row: Session; place?: string; started?: boolean; summary?: string; describedBy?: string; icon: RailIcon; current: boolean; activity?: SessionActivity; onOpen: () => void; actions: SessionRowActions;
 }) {
   const [renaming, setRenaming] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -73,15 +83,13 @@ export function SessionRow({ row, place, summary, icon: Icon, current, activity,
         }} />
     </div> : <button ref={button} type="button" className="shell-button shell-session-row" aria-current={current ? 'true' : undefined}
       title={row.title} aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`}
-      aria-describedby={descriptionId} onClick={onOpen}>
+      aria-describedby={[descriptionId, describedBy].filter(Boolean).join(' ')} onClick={onOpen}>
       {status}
       <span className="shell-session-text">
         <span className="shell-session-title">{row.title}</span>
-        <small className="shell-session-meta" title={facts}>{summary ?? place ?? <>
-          {at !== undefined && <><time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time> · </>}
-          {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</>}</small>
+        <small className="shell-session-meta" title={facts}>{started ? undefined : summary ?? place}{(started || (!summary && !place)) && <RowFacts row={row} started={started} harness={harness} />}</small>
       </span>
-      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
+      <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [started ? row.agent ? `智能体 ${row.agent.name}` : '普通会话' : place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
     {pinned && !renaming && <span className="shell-session-pin" title="已固定"><Icon name="pin" /></span>}
     {listed && !renaming && <RailMenu icon={Icon} label={`${row.title} 会话菜单`} items={[
