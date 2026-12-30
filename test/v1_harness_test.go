@@ -676,7 +676,6 @@ type v1Daemon struct {
 	hostChain      []string
 	up             bool
 	serverURL      string
-	autoStart      bool
 	entry          engineHost
 	sessionFixture bool
 }
@@ -736,10 +735,6 @@ func optSupervision(b supBounds) daemonOpt {
 	}
 }
 
-func optAuto() daemonOpt {
-	return func(d *v1Daemon) { d.autoStart = true }
-}
-
 func optEntry(h engineHost) daemonOpt {
 	return func(d *v1Daemon) { d.entry = h }
 }
@@ -777,9 +772,6 @@ func (d *v1Daemon) configPath() string {
 	project := map[string]any{"hub": "default"}
 	d.config = fixtureConfig(d.t, "", host, map[string]map[string]any{"default": hub},
 		map[string]map[string]any{d.workspace: {"project": map[string]any{v1Project: project}}})
-	if d.autoStart {
-		fixtureProjectSettings(d.t, d.config, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
-	}
 	return d.config
 }
 
@@ -1513,13 +1505,14 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 			}
 		}
 	}
+	submitInSession(t, cmd, fileSock)
 	cmd.Env = v1BusinessEnv(t, cmd.Env, fileSock)
 	cmd.Args = append(cmd.Args[:1:1], submitAllowNoAcceptance(cmd.Args[1:])...)
 }
 
 var pfGlobalValueFlags = map[string]bool{"config": true, "server": true, "api-key": true, "socket": true, "user": true, "profile": true}
 
-func submitAllowNoAcceptance(args []string) []string {
+func submits(args []string) bool {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "--" {
 		if pfGlobalValueFlags[strings.TrimLeft(args[i], "-")] {
@@ -1530,10 +1523,11 @@ func submitAllowNoAcceptance(args []string) []string {
 	if i < len(args) && args[i] == "--" {
 		i++
 	}
-	if i >= len(args) || args[i] != "submit" {
-		return args
-	}
-	if slices.Contains(args[i+1:], "--allow-no-acceptance") {
+	return i < len(args) && args[i] == "submit"
+}
+
+func submitAllowNoAcceptance(args []string) []string {
+	if !submits(args) || slices.Contains(args, "--allow-no-acceptance") {
 		return args
 	}
 	return append(slices.Clip(args), "--allow-no-acceptance")

@@ -63,15 +63,12 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	writePlanExtra(t, inst, wiA, nil, nil, map[string]any{"session_turn": true, "by_step": map[string][]map[string]any{"fix": {holdAction("fix", hold)}}})
 	d := newSessionDaemon(t, inst, optAPIKey(issued.Plain))
 	cfg := d.configPath()
-	fixtureProjectSettings(t, cfg, v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	d.start()
+	d.pf(t, "submit", wiA)
 	t.Cleanup(func() { releaseHold(t, hold); killOrphans(wiA) })
 
 	waitHeld(t, hold, 60*time.Second)
 	checkReadyWake(t, d, []string{wiA})
-	if !d.status(t).Auto {
-		t.Fatal("project auto_run was not applied")
-	}
 
 	if n := queueDenials(t, d); n != 0 {
 		t.Fatalf("pre-revoke denial events: %d", n)
@@ -104,10 +101,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 		t.Fatalf("want exactly one durable denial signal: %v", err)
 	}
 
-	st := d.status(t)
-	if !st.Auto {
-		t.Fatalf("daemon left auto mode after key revocation: %+v", st)
-	}
 	if d.exitedWithin(0) {
 		t.Fatalf("daemon exited after key revocation (log tail: %s)", d.logTail())
 	}

@@ -1,9 +1,11 @@
 ---
 name: agent-authoring
-description: 写智能体：和用户聊清楚想让它做什么，写好它的提示词和设置，放成草稿，由用户看过后自己点保存；也用来修改已有的智能体。智能体是带着固定提示词、Harness、模型和权限打开的会话，用户直接和它聊。用户说「帮我建个智能体」「做一个专门审代码的智能体」「把刚才这套做法存成智能体」「改一下我的代审智能体」，或「create an agent」「make me a review agent」「turn this into an agent」「edit my agent」时用；在智能体编辑页的会话里总是用它。不触发：写或改工作流（lane-authoring）；改某张工单里的步骤；配置 Claude Code 或 Pi 自己的子代理类型；用户只是想现在派个智能体去干活。
+description: 写智能体：和用户聊清楚想让它做什么，写好它的提示词和设置，放成草稿，由用户看过后自己点保存；也用来修改已有的智能体。智能体是带着固定提示词、Harness、模型和权限打开的会话，用户直接和它聊。用户说「帮我建个智能体」「做一个专门审代码的智能体」「把刚才这套做法存成智能体」「改一下我的代审智能体」，或「create an agent」「make me a review agent」「turn this into an agent」「edit my agent」时用；在智能体编辑页的会话里总是用它。不触发：写或改工作流，包括工作流的启动智能体 `AGENT.md`（lane-authoring）；改某张工单里的步骤；配置 Claude Code 或 Pi 自己的子代理类型；用户只是想现在派个智能体去干活。
 ---
 
 # 写智能体
+
+推进一条工作流的「启动智能体」不在「智能体」页，它写在工作流自己的 `AGENT.md` 里：用 `lane-authoring` 技能。
 
 用户说想让它做什么，你来写提示词。用户不用懂命令：哪些能力用得上、命令怎么写，是你的事。
 

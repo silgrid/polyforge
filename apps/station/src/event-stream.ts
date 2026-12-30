@@ -126,13 +126,16 @@ export function createEventStreams({ bus, active, device, session, place, host, 
     }
     const runtime = host(target);
     if (!runtime) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
-    const missed = resume ? runtime.missed(body.epoch as string, body.since as number) : undefined;
+    join(stream, name, runtime, target.id, resume ? runtime.missed(body.epoch as string, body.since as number) : undefined);
+    json(res, 200, { ok: true });
+  }
+
+  function join(stream: Stream, name: string, runtime: SessionHost, id: string, missed?: ReturnType<SessionHost['missed']>): void {
     const send = (event: Data, seq?: number) => { write(stream, { channel: name, ...(seq !== undefined && { seq }), event }); };
-    send({ type: 'connected', sessionId: target.id, isStreaming: runtime.status().running, epoch: runtime.epoch, seq: runtime.head,
+    send({ type: 'connected', sessionId: id, isStreaming: runtime.status().running, epoch: runtime.epoch, seq: runtime.head,
       resumed: missed !== undefined });
     for (const { seq, event } of missed ?? []) send(event, seq);
-    stream.channels.set(name, { session: target.id, unsubscribe: runtime.subscribe(send, !missed) });
-    json(res, 200, { ok: true });
+    stream.channels.set(name, { session: id, unsubscribe: runtime.subscribe(send, !missed) });
   }
 
   function shell(res: ServerResponse, stream: Stream, token: string, name: string, body: Data): void {
@@ -215,6 +218,15 @@ export function createEventStreams({ bus, active, device, session, place, host, 
           if (!('session' in channel) || channel.session !== id) continue;
           drop(stream, name);
           write(stream, { channel: name, end: true });
+        }
+      }
+    },
+    follow(id: string): void {
+      for (const stream of streams.values()) {
+        for (const [name, channel] of stream.channels) {
+          if (!('session' in channel) || channel.session !== id) continue;
+          channel.unsubscribe();
+          join(stream, name, host(session(id)!)!, id);
         }
       }
     },

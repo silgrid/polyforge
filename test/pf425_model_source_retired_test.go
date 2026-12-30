@@ -41,10 +41,9 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
-	for _, args := range [][]string{{"run", "start", wi}, {"agent", "start", "--role", "step", wi, "fix"}} {
-		if out, code := h.pf("", append([]string{"--profile", "alpha"}, args...)...); code != 0 {
-			t.Fatalf("%v: exit %d (%q)", args, code, out)
-		}
+	w348AwaitRun(t, h, "alpha", wi)
+	if out, code := h.pf("", "--profile", "alpha", "agent", "start", "--role", "step", wi, "fix"); code != 0 {
+		t.Fatalf("start fix: exit %d (%q)", code, out)
 	}
 	w348WaitTerminal(t, h, alpha, wi, time.Until(deadline))
 }

@@ -4,7 +4,6 @@ const run = ['user', 'butler'] as const;
 const step = ['step'] as const;
 
 export const toolOps: readonly Operation[] = [
-  op('socket', 'POST /run/start', run),
   op('socket', 'POST /agent/start', run),
   op('socket', 'POST /run/show', run),
   op('socket', 'POST /run/evidence', run),

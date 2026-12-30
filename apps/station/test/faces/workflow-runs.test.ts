@@ -25,8 +25,8 @@ steps:
 const runsPath = '/api/polyforge/workflow-runs', cardsPath = '/api/polyforge/cards';
 
 async function world(t: TestContext, { aihub = false, answer }: { aihub?: boolean; answer?: Answer } = {}) {
-  const w = await open(t, 'note', { 'LANE.md': lane, 'steps/write.md': 'write 的说明。\n' }, {}, answer, { pages: true, aihub });
-  const mine = w.page(await w.page().signIn()), phone = w.page(await mine.phone());
+  const w = await open(t, 'note', { 'LANE.md': lane, 'steps/write.md': 'write 的说明。\n' }, {}, { pages: true, origin: 'https://host.test', aihub, answer });
+  const mine = w.client(await w.client().signIn()), phone = w.client(await mine.phone());
   const ok = async (method: string, path: string, body?: unknown) => {
     const { status, body: found } = await phone.ask(method, path, body);
     assert.equal(status, 200, `${method} ${path}: ${JSON.stringify(found)}`);
@@ -102,23 +102,33 @@ test('a run whose session does not start says why, and a failed one keeps its la
 });
 
 test('a paused host and a switched-off workspace refuse the page and the command alike', T, async t => {
-  const h = await world(t), { w } = h;
+  const h = await world(t), { w } = h, opener = await w.session();
   await h.begin();
   await h.ok('POST', `${runsPath}/run_1/stop`, {});
   const refused = async (words: string, tries: [string, object, string[]][]) => {
     for (const [path, body, args] of tries) {
-      const page = await h.phone.ask('POST', path, body), said = await w.pf(undefined, ...args);
+      const page = await h.phone.ask('POST', path, body), said = await w.pf(opener, ...args);
       assert.equal(page.status, 409);
       assert.ok(page.body.error.includes(words) && said.stderr.includes(words), `${page.body.error} / ${said.stderr}`);
     }
   };
   const start: [string, object, string[]] = [runsPath, { name: 'note', cwd: w.ws }, ['workflow', 'start', 'note']];
   w.services.slots.pause();
-  await refused('Host is paused', [start, [`${runsPath}/run_1/continue`, {}, ['workflow', 'continue', 'run_1']]]);
+  const goOn: typeof start = [`${runsPath}/run_1/continue`, {}, ['workflow', 'continue', 'run_1']];
+  await refused('Host is paused', [start, goOn]);
   w.services.slots.resume();
   await writeFile(w.config, (await readFile(w.config, 'utf8')).replace('name = "ws"\n', 'name = "ws"\ndisabled = true\n'), { mode: 0o600 });
   await refused('工作流要在启用的工作空间里开。', [start]);
+  await refused('工作空间停用了', [goOn]);
   assert.equal((await h.ok('GET', runsPath)).runs.length, 1);
+});
+
+test('a run opened from the page takes the project it is given, none of two by itself, and no other', T, async t => {
+  const h = await world(t, { aihub: true }), { w } = h, one = 'project.note.hub = "default"\n';
+  assert.equal((await h.begin()).project, 'default/note');
+  await writeFile(w.config, (await readFile(w.config, 'utf8')).replace(one, `${one}project.other.hub = "default"\n`), { mode: 0o600 });
+  assert.deepEqual([(await h.begin({ project: 'default/other' })).project, (await h.begin()).project], ['default/other', undefined]);
+  assert.deepEqual((await h.phone.ask('POST', runsPath, { name: 'note', cwd: w.ws, project: 'default/third' })).status, 404);
 });
 
 test('the count of sub-agents a step waits for follows each result, and speaking to one adds none', T, async t => {
@@ -168,7 +178,7 @@ test('with an AIHub the cards of its tickets stay as they were, next to the runs
 });
 
 test('without a login no run is read, opened or stopped', T, async t => {
-  const h = await world(t), stranger = h.w.page();
+  const h = await world(t), stranger = h.w.client();
   for (const [method, path] of [['GET', runsPath], ['POST', runsPath], ['POST', `${runsPath}/run_1/stop`], ['POST', `${runsPath}/run_1/continue`]] as const) {
     assert.equal((await stranger.ask(method, path, method === 'POST' ? {} : undefined)).status, 401);
   }

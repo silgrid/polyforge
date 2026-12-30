@@ -6,7 +6,7 @@ import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
 
-export type Submission = { project: string; slug: string; at: string };
+export type Submission = { project: string; slug: string; at: string; opener?: string };
 export type StartTicket = { wi: string; project: string; slug?: string };
 export type PendingStart = StartTicket & { at?: string; waiting: boolean; reason?: string; failed?: string };
 
@@ -31,7 +31,7 @@ export interface StartOptions {
   ticket(wi: string): Promise<Pick<api.WorkItem, 'status'> & { waiting_for?: api.WaitingBlocker[] | null }>;
   waitingForSlot(wi: string): boolean;
   stopping(): boolean;
-  changed(ticket: StartTicket, error?: string): void;
+  changed(ticket: StartTicket & Partial<Submission>, error?: string): void;
   gone(ticket: StartTicket): void;
   log(line: string): void;
 }
@@ -62,7 +62,6 @@ export function ticketStarts(options: StartOptions) {
     starting.get(wi)?.stop.abort();
     drop(wi);
   }
-  const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
   function refusal(project: string) {
     try { options.admission(project); } catch (error) { return shown(error); }
@@ -84,9 +83,10 @@ export function ticketStarts(options: StartOptions) {
       const reason = shown(error);
       options.log(`start ${wi}: ${errorText(error)}`);
       if (!claimed.has(wi) && (refusalReason(error) === 'CLAIM_HELD' || unreachable(error) || refusal(project) !== undefined)) { wait(wi, reason); return; }
-      failures.set(wi, { ...ticket, slug: ticket.slug ?? submission(wi)?.slug, reason });
+      const kept = { ...submission(wi), ...ticket };
+      failures.set(wi, { ...ticket, slug: kept.slug, reason });
       if (claims.sessionID(wi) === undefined) rmSync(file(wi), { force: true });
-      options.changed(ticket, reason);
+      options.changed(kept, reason);
     });
   }
 
@@ -144,7 +144,7 @@ export function ticketStarts(options: StartOptions) {
     return true;
   }
 
-  return { submit, submission, drop, cancel, leave, wait, refusal, launch, claimedOf, settle, kept, list, retry,
+  return { submit, submission, drop, cancel, wait, refusal, launch, claimedOf, settle, kept, list, retry,
     claimed: (wi: string) => { claimed.add(wi); }, reason: (wi: string) => waits.get(wi), failure: (wi: string) => failures.get(wi)?.reason };
 }
 export type TicketStarts = ReturnType<typeof ticketStarts>;

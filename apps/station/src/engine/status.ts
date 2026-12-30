@@ -34,7 +34,6 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     machine_id: c.cfg.machineID,
     version,
     display_name: c.cfg.displayName,
-    auto: connection.projects.autoStart(),
     workspaces: c.plan().workspaces(),
     workflows_dir: c.cfg.workflowsDir,
     custom_workflows_dir: customWorkflowsDir(c.cfg.hostDataDir),
@@ -83,7 +82,6 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
     if (e.hub === null) continue;
     const c = h.hubOf(e.hub);
     const connection = h.connection(c);
-    agg.auto ||= connection.projects.autoStart();
     const jobs = connection.statusJobs(), running = connection.held().length;
     for (const j of jobs) j.profile = e.profile;
     agg.jobs.push(...jobs);

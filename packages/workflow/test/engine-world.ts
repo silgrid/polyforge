@@ -15,7 +15,7 @@ export function stage(t: TestContext, home = 'runs') {
   const place = (run: string) => join(root, home, run), dir = place(id);
   mkdirSync(join(dir, 'lane'), { recursive: true });
   mkdirSync(join(dir, 'artifacts'));
-  for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `The ${name} text.\n`);
+  for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `${name === 'LANE' ? '---\nlane: note\n---\n' : ''}The ${name} text.\n`);
   mkdirSync(join(root, 'runs', id), { recursive: true });
   return { root: join(root, 'runs'), place, dir, ...kept() };
 }
@@ -41,10 +41,10 @@ export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepar
 
   const ending = new Set<Promise<unknown>>();
   const butlerParts: SessionParts = { dir: parts.dir, words: runWords, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
-    reread() {}, books: async () => ({ handbooks: 'How to run it.', book: 'v1' }), preface: text => text,
+    agent: async () => undefined, books: async () => ({ handbooks: 'How to run it.' }), addressBook: () => '',
     pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
   const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions: host.butlers, ending, async park() {},
-    mailbox: { async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
+    mailbox: { async resume() {}, async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
     onError(error) { if (!host.dead) throw error; } }, butlerParts, () => { note('butler gone'); });
   const worker = (step: string) => {
     const now = guard.get(id);

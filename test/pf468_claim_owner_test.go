@@ -58,12 +58,12 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dA := newSessionDaemon(t, inst, optMachineID("m-a"), optAuto())
+	dA := newSessionDaemon(t, inst, optMachineID("m-a"))
 	dA.start()
 	pf468Registered(t, inst, "m-a")
-	dB := newSessionDaemon(t, inst, optMachineID("m-b"), optAuto(), optAPIKey(writerKey))
+	dB := newSessionDaemon(t, inst, optMachineID("m-b"), optAPIKey(writerKey))
 	dB.start()
-	dC := newSessionDaemon(t, inst, optMachineID("m-c"), optAuto())
+	dC := newSessionDaemon(t, inst, optMachineID("m-c"))
 	dC.start()
 	pf468Registered(t, inst, "m-b")
 	pf468Registered(t, inst, "m-c")
@@ -95,21 +95,29 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 		handOver(t, client, raw)
 		return wi
 	}
-	mine := file(inst.client, "the admin's", "")
-	theirs := file(aihubclient.New(inst.url, writerKey), "the writer's", "")
-	pf468WaitClaimedOn(t, inst, mine, "m-a")
-	pf468WaitClaimedOn(t, inst, theirs, "m-b")
-
-	moved := file(inst.client, "assigned to the writer", writerID)
-	pf468WaitClaimedOn(t, inst, moved, "m-b")
+	onlyOn := func(wi string, host *v1Daemon) {
+		t.Helper()
+		for _, d := range []*v1Daemon{dA, dB, dC} {
+			if d == host {
+				continue
+			}
+			if stdout, stderr, code := runPf(t, pfCommand(t, inst, inst.adminKey, d.sock, "submit", wi)); code == 0 {
+				t.Fatalf("%s took %s, which only %s may run: %q %q", d.machineID, wi, host.machineID, stdout, stderr)
+			}
+		}
+		host.pf(t, "submit", wi)
+		pf468WaitClaimedOn(t, inst, wi, host.machineID)
+	}
+	onlyOn(file(inst.client, "the admin's", ""), dA)
+	onlyOn(file(aihubclient.New(inst.url, writerKey), "the writer's", ""), dB)
+	onlyOn(file(inst.client, "assigned to the writer", writerID), dB)
 
 	checkPrimary(t, inst, inst.adminKey, "m-a")
 	machineOperation(t, inst, inst.adminKey, "machinesPrimary", "m-b", true)
 	checkPrimary(t, inst, inst.adminKey, "m-a")
 	pf468Primary(t, inst, "m-c")
 	checkPrimary(t, inst, writerKey, "m-b")
-	next := file(inst.client, "after the primary moved", "")
-	pf468WaitClaimedOn(t, inst, next, "m-c")
+	onlyOn(file(inst.client, "after the primary moved", ""), dC)
 }
 
 func checkPrimary(t *testing.T, inst *v1Install, key, want string) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { noIndex, runPf, scratch, fakeStation, type Answer, type Seen } from '../helpers.ts';
+import { noIndex, inSession, runPf, scratch, fakeStation, type Answer, type Seen } from '../helpers.ts';
 const T = { timeout: 20_000 };
 const reviewed = '## Acceptance\n\n- AC1 it works\n\n## 分析\n\n- fixture\n';
 
@@ -30,6 +30,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
   };
   const st = await fakeStation({
     'GET /profiles': noIndex,
+    'GET /workflow/status': { body: '{"runs":[]}' },
     'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: lanes, custom_workflows_dir: join(sc.dir, 'custom-workflows'), jobs: [], queue: {} }) },
     'GET /aihub/api/v1/work-items/pf-42': () => ({ status: 200, body: JSON.stringify(now) }),
     'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{"blocking":[],"blocked_by":[]}' },
@@ -40,7 +41,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
   });
   t.after(async () => { await st.close(); sc.cleanup(); });
   const writes = () => st.seen.filter((s) => s.method !== 'GET').map((s) => [`${s.method} ${s.path}`, JSON.parse(s.body)]);
-  return { writes, seen: st.seen, pf: (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket }) };
+  return { writes, seen: st.seen, pf: (...argv: string[]) => runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket, ...inSession }) };
 }
 const claimed = ['POST /jobs/pf-42/claim', { priority: 'normal' }];
 const readied = (from: string, extra = {}) => ['PATCH /aihub/api/v1/work-items/wi_abc', { expected_updated_at: 't1', transition: { from, to: 'ready', note: 'pf submit', ...extra } }];

@@ -9,6 +9,8 @@ import { assertIsolated } from './isolation.ts';
 
 export const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
+export const inSession = { PF_STATION_SESSION: '0f0e0d0c-0b0a-4908-8706-050403020100' };
+
 export class Sink {
   chunks: Buffer[] = [];
   write(c: string | Uint8Array): boolean {

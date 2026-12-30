@@ -16,7 +16,7 @@ import { stubScope, unregistered } from '../data-routes.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';
 
-const readQueues = (...projects: string[]) => ({ queues: projects.map(project => ({ project, auto: false, tickets: [] })) });
+const readQueues = (...projects: string[]) => ({ queues: projects.map(project => ({ project, tickets: [] })) });
 
 const wi = 'wi_fixture1';
 const taskId = 'task_0123456789abcdef';
@@ -424,7 +424,7 @@ test('a work item detail says why a submitted ticket has not started, and nothin
   assert.deepEqual(await read(), ['queued', '前置票还没完成：polyforge#280']);
 });
 
-test('a ready ticket says what keeps it from starting, or that auto_run starts it, on its card, in the list and in its detail alike', async t => {
+test('a ready ticket says what keeps it from starting, on its card, in the list and in its detail alike', async t => {
   const project = 'polyforge', none = '没有工作流，不能开跑：要先在会话里审查一次';
   let facts: LocalCardFacts = emptyLocalCardFacts();
   const f = await fixture(t, { facts: () => facts });
@@ -432,8 +432,8 @@ test('a ready ticket says what keeps it from starting, or that auto_run starts i
   const blocked = (status: string) => ({ waiting_for: [{ slug: `${project}#9`, status, via: 'child' }] });
   const items = [item(1, blocked('running')), item(2, { bundle_name: null }), item(3), item(4), item(5), item(6, { status: 'draft' }), item(7, blocked('failed'))];
   const run = { wi: 'wi_l4', project, status: 'needs_owner' as const, awaiting: 'owner' as const, returnedToDraft: false, claimed: false, ownerPaused: false };
-  const line = (auto: boolean): LocalCardFacts => ({ ...emptyLocalCardFacts(), runs: [run], queues: [{ project, auto,
-    tickets: [{ wi: 'wi_l3', ...(auto && { reason: '轮到时自动开跑' }) }, { wi: 'wi_l5', reason: '等 polyforge#8 做完：都改 core' }, { wi: 'wi_l6' }, { wi: 'wi_gone' }] }] });
+  const line: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [run], queues: [{ project,
+    tickets: [{ wi: 'wi_l3' }, { wi: 'wi_l5', reason: '等 polyforge#8 做完：都改 core' }, { wi: 'wi_l6' }, { wi: 'wi_gone' }] }] };
   const shown = async () => {
     const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
     for (const entry of cards) {
@@ -447,18 +447,14 @@ test('a ready ticket says what keeps it from starting, or that auto_run starts i
   const replies = { queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } } };
   await f.replies(replies);
   const same = { wi_l2: ['ready', none], wi_l6: ['draft', undefined] };
-  facts = line(false);
+  facts = line;
   assert.deepEqual(await shown(), { ...same, wi_l1: ['ready', '等 polyforge#9 完成'], wi_l3: ['ready', undefined], wi_l4: ['ready', undefined],
     wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置票 polyforge#9 已失败'] });
-  for (const [queues, reason] of [[undefined, '正在读就绪队列'], [[{ project, auto: false }], '正在读就绪队列'], [[{ project, auto: false, closed: '项目设置不合法' }], '项目设置不合法'],
+  for (const [queues, reason] of [[undefined, '正在读就绪队列'], [[{ project }], '正在读就绪队列'], [[{ project, closed: '项目设置不合法' }], '项目设置不合法'],
     [[], '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑']] as const) {
     facts = { ...emptyLocalCardFacts(), ...(queues && { queues: [...queues] }) };
     assert.deepEqual((await shown()).wi_l3, ['ready', reason]);
   }
-  facts = line(true);
-  assert.deepEqual(await shown(), { ...same, wi_l1: ['queued', '等 polyforge#9 完成'], wi_l3: ['queued', '轮到时自动开跑'],
-    wi_l4: ['queued', '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'],
-    wi_l5: ['queued', '等 polyforge#8 做完：都改 core'], wi_l7: ['queued', '前置票 polyforge#9 已失败'] });
 });
 
 test('a main session\'s ticket says who does it', async t => {
@@ -468,7 +464,7 @@ test('a main session\'s ticket says who does it', async t => {
   const items = [item(1), item(2, { bundle_name: 'develop' }), item(3, { status: 'needs_owner' }), item(4, { status: 'running' }),
     item(5, { status: 'paused' }), item(6, { status: 'running', bundle_name: 'develop' })];
   const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), manual: [held(4), held(5, 'paused'), held(6)],
-    queues: [{ project, auto: true, tickets: [{ wi: 'wi_m1' }, { wi: 'wi_m2' }] }] } });
+    queues: [{ project, tickets: [{ wi: 'wi_m1' }, { wi: 'wi_m2' }] }] } });
   const replies = { queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } } };
   await f.replies(replies);
   const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
@@ -481,7 +477,7 @@ test('a main session\'s ticket says who does it', async t => {
       [card.status, card.step, card.status, card.reason, card.step], card.wi);
     shown[card.wi] = [card.status, card.reason, card.step];
   }
-  assert.deepEqual(shown, { wi_m1: ['ready', words, undefined], wi_m2: ['queued', '轮到时自动开跑', undefined],
+  assert.deepEqual(shown, { wi_m1: ['ready', words, undefined], wi_m2: ['ready', undefined, undefined],
     wi_m3: ['awaiting_analysis', words, undefined], wi_m4: ['running', undefined, 'session'], wi_m5: ['paused', undefined, undefined],
     wi_m6: ['running', undefined, 'session'] });
 });

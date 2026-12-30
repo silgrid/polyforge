@@ -15,17 +15,18 @@ async function bench(t: TestContext) {
 
 test('start sends what the workflow is given and says who hears the end', async t => {
   const b = await bench(t);
+  b.answers['GET /workflow/status'] = { runs: [] };
   b.answers['POST /workflow/start'] = { ...run, opener: session };
-  const said = await pf(b, ['workflow', 'start', 'note', '--text', '写给新人看', '--param', 'topic=a=b', '--param', 'size='], { env: { PF_STATION_SESSION: session }, cwd: b.dir });
+  const inside = { env: { PF_STATION_SESSION: session }, cwd: b.dir };
+  const said = await pf(b, ['workflow', 'start', 'note', '--text', '写给新人看', '--project', 'team/docs', '--param', 'topic=a=b', '--param', 'size='], inside);
   assert.deepEqual([said.code, said.stderr], [0, '']);
   assert.match(said.stdout, /^run_3（note）开跑了。\n目录：\/ws\/capsules\/run_3\n做完了它会来信叫醒这个会话/);
-  assert.deepEqual(b.calls[0]!.body, { name: 'note', cwd: b.dir, params: { topic: 'a=b', size: '' }, text: '写给新人看' });
-  assert.equal(b.calls[0]!.headers['x-pf-station-session'], session);
-  assert.equal(b.calls[0]!.headers['x-pf-profile'], undefined);
+  assert.deepEqual(b.calls[1]!.body, { name: 'note', cwd: b.dir, params: { topic: 'a=b', size: '' }, project: 'team/docs', text: '写给新人看' });
+  assert.equal(b.calls[1]!.headers['x-pf-station-session'], session);
+  assert.equal(b.calls[1]!.headers['x-pf-profile'], undefined);
 
   b.answers['POST /workflow/start'] = run;
-  assert.match((await pf(b, ['workflows', 'start', 'note'])).stdout, /run_3\n看进度：/);
-  assert.deepEqual(JSON.parse((await pf(b, ['--json', 'workflow', 'start', 'note'])).stdout), run);
+  assert.deepEqual(JSON.parse((await pf(b, ['--json', 'workflow', 'start', 'note'], inside)).stdout), run);
   for (const [args, why] of [[['start'], /expected one workflow/], [['start', 'note', '--param', 'topic'], /expected NAME=VALUE/], [['stop'], /expected one run/], [['continue'], /expected one run/]] as const) {
     const refused = await pf(b, ['workflow', ...args]);
     assert.equal(refused.code, 1);

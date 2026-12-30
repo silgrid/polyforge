@@ -205,6 +205,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     initialOptions: harness => sessionDefaults.initialOptions(harness),
     publicByDefault: () => readPublicSessions(state),
     onEnd: id => events.endSession(id),
+    onHost: id => events.follow(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;
@@ -350,7 +351,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
-    ...projectSettingsPages(services, pf.configPath || defaultConfigPath()),
+    ...projectSettingsPages(services, pf.configPath || defaultConfigPath(), async () => (await lanes.list()).map(({ name }) => name)),
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,

@@ -1024,16 +1024,14 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 			{key: wsA, projects: []string{"e2e"}},
 			{key: wsB, projects: []string{"acme-ops"}},
 		})
-	for _, project := range []string{"e2e", "acme-ops"} {
-		fixtureProjectSettings(t, cfg, project, map[string]any{"butler": map[string]any{"auto_run": true}})
-	}
 	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
 	d.start()
 	defer d.stop()
 
-	// Filed after startup, so its ready snapshot cannot stand in for live discovery.
 	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeVehicle())
 	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeVehicle())
+	d.pfWant(inst, -1, "submit", wiA)
+	d.pfWant(inst, -1, "submit", wiB)
 	w113MappedPair(t, d, wiA, wiB, wsA, wsB)
 }
 

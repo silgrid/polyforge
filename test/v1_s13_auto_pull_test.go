@@ -12,6 +12,7 @@ import (
 func TestAutoPull(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
+	fixtureProjectSettings(t, d.configPath(), v1Project, map[string]any{"butler": map[string]any{"auto_run": true}})
 	d.start()
 	members := []string{
 		hostSessionWI(t, inst, "pulled member A", envelopeVehicle()),
@@ -26,20 +27,17 @@ func TestAutoPull(t *testing.T) {
 		return !slices.ContainsFunc(members, func(wi string) bool { return seen[wi] == 0 })
 	})
 	time.Sleep(2 * time.Second)
-	if st := d.status(t); st.Auto || len(st.Jobs) != 0 || st.Queue.Pending != 0 {
-		t.Fatalf("the station claimed or says auto without a pull: %+v", st)
+	if st := d.status(t); len(st.Jobs) != 0 || st.Queue.Pending != 0 {
+		t.Fatalf("the station claimed what nobody submitted: %+v", st)
 	}
 	for _, wi := range members {
 		inst.waitWIStatus(t, wi, "ready", 5*time.Second)
 	}
 
-	setFixtureProject(t, d, map[string]any{"butler": map[string]any{"auto_run": true}})
-	d.stop()
-	d.start()
-	if !d.status(t).Auto {
-		t.Fatal("the station does not say auto with auto-run on")
+	for _, wi := range members {
+		d.pf(t, "submit", wi)
 	}
-	waitUntil(t, 60*time.Second, "project discovery never started all three members", func() bool {
+	waitUntil(t, 60*time.Second, "the station never started all three members", func() bool {
 		started := make(map[string]bool)
 		for _, j := range d.status(t).Jobs {
 			started[j.WorkItemID] = j.Status == "running"
@@ -54,7 +52,7 @@ func TestAutoPull(t *testing.T) {
 	checkReadyWake(t, d, members)
 	for _, wi := range members {
 		if claim := inst.sessionOf(t, wi); claim.Machine != d.machineID || claim.Fingerprint == "" {
-			t.Fatalf("%s: missing automatic claim on %s: %+v", wi, d.machineID, claim)
+			t.Fatalf("%s: no claim on %s: %+v", wi, d.machineID, claim)
 		}
 	}
 	for _, wi := range members {
@@ -84,11 +82,8 @@ func readyWakes(t *testing.T, d *v1Daemon) map[string]int {
 	t.Helper()
 	ready := make(map[string]int)
 	for _, event := range recoveryEvents(t, d, "wi/default/"+v1Project) {
-		switch event.Kind {
-		case "wi.ready":
+		if event.Kind == "wi.ready" {
 			ready[event.Data.WI]++
-		case "wi.submitted":
-			t.Fatalf("unexpected submit during automatic discovery: %s", event.Data.WI)
 		}
 	}
 	return ready
@@ -99,7 +94,7 @@ func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
 	ready := readyWakes(t, d)
 	for _, wi := range members {
 		if ready[wi] != 1 {
-			t.Errorf("%s: expected one automatic discovery, got %v", wi, ready)
+			t.Errorf("%s: expected one discovery, got %v", wi, ready)
 		}
 	}
 }

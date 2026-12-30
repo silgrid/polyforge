@@ -59,21 +59,16 @@ async function run(t: TestContext) {
 }
 
 async function ticket(t: TestContext) {
-  const item = { id: 'wi_local', project: 'note', slug: 'note#1', bundle_name: 'note', seq: 1, status: 'ready', goal: 'test', attrs: {} };
-  const w = await open(t, 'note', files, {}, (uri, body) => uri.includes('/ready-queue') ? { items: [item] }
-    : uri.endsWith('/session-verify') ? { matches: true, status: 'running' }
-    : uri.endsWith('/claim') ? { claim: { repos: [] }, work_item: { ...item, lane_pin: JSON.parse(body).lane_pin } }
-    : uri.includes('/work-items/') ? item : { items: [], machines: [], notes: [], followups: [] });
+  const w = await open(t, 'note', files), wi = w.ticket();
   await editor(w);
   const call = async (path: string, body: object) => {
     const res = await w.engine.router.dispatch({ method: 'POST', path, body: Buffer.from(JSON.stringify(body)) }, { kind: 'user', profile: 'default' });
     assert.equal(res.status, 200, `${path}: ${Buffer.from(res.body).toString()}`);
   };
-  const next = (step: string) => call('/agent/start', { role: 'step', wi: item.id, step, resume: true });
-  await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
-  await call('/run/start', { wi: item.slug });
-  await next('write');
-  return { w, ...helpers(w, item.id), next, again: () => next('write'), stop: () => call('/run/stop', { wi: item.id }) };
+  const next = (step: string) => call('/agent/start', { role: 'step', wi, step, resume: true });
+  await w.ok(await w.session(), 'submit', wi, '--allow-no-acceptance');
+  await w.turn(wi, 'run.opened', () => next('write'));
+  return { w, ...helpers(w, wi), next, again: () => next('write'), stop: () => call('/run/stop', { wi }) };
 }
 
 type Begun = Awaited<ReturnType<typeof run>> | Awaited<ReturnType<typeof ticket>>;

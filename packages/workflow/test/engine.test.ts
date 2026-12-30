@@ -21,7 +21,7 @@ test('a run goes from its first step to done with neither ticket nor AIHub, over
   await e.guard.open(id, lane, {});
   await e.butler.start();
   const first = await e.turn('run.opened', () => e.dispatch('write'));
-  assert.match(first.text, /^How to run it\.[\s\S]*lane\/LANE\.md/);
+  assert.match(first.text, /^How to run it\.\n\nThe LANE text\.[\s\S]*lane\/LANE\.md/);
   assert.match(on.texts.get('s1')!, /^run_3 · write@1[\s\S]*Be brief\.[\s\S]*The LANE text\.[\s\S]*The write text\.[\s\S]*Known to write\./);
 
   assert.deepEqual(await e.life.wake({ wi: id, step: 'check', from: 'write' }), { state: 'started', session: 's2', step: 'check' });

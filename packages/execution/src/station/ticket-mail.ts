@@ -4,8 +4,9 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
-import { clearsSteps, type Guard as RunGuard, type butlerSession } from '@polyforge/workflow/host';
+import { clearsSteps, type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
+import { ownerPaused } from './card-facts.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
 
@@ -33,6 +34,7 @@ export interface Connected {
   retryClaimed?(wi: string): unknown;
   parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
+  speak: MailCell['speak'];
   projectOf(session: string): string | undefined;
   projectsAt?(cwd: string): string[];
   directory(): DirectoryContribution;
@@ -45,8 +47,9 @@ export interface Connected {
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
   tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'dispatched' | 'takeBrief'>;
-  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach'> | undefined };
+  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'pair' | 'view' | 'attach' | 'restart'> | undefined };
   answering?(wi: string): boolean;
+  speak: ReturnType<typeof speaking>['speak'];
 };
 
 function restartResume(guard: RunGuard, run: Run, message: Message, session: string) {
@@ -381,8 +384,12 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
             : failed(error instanceof PfError ? error.detail : errorText(error));
         }
       }
+      const connection = session.butler && cells().get(session.butler.cell);
+      const quiet = () => {
+        const its = connection && runOf(connection, session.butler!.wi);
+        return its && (its.held || ownerPaused(connection.guard, its) || connection.answering?.(its.wi));
+      };
       if (session.butler) {
-        const connection = cells().get(session.butler.cell);
         if (!connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
         const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
         if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
@@ -391,7 +398,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
         const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
         if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
         if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
-        if (connection.answering?.(session.butler.wi)) return later('session-stopped');
+        if (quiet()) return later('session-stopped');
         if (!service().hosts.has(id)) {
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
@@ -408,7 +415,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, waitsFor, mo
         try { await service().resume(owner, { id }); }
         catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
       }
-      if (stopped()) return later('session-stopped');
+      if (stopped() || quiet()) return later('session-stopped');
       try {
         const source = message.source === 'user' ? 'user' : 'agent';
         const result = await service().admit({ id, text: deliveryText(message), sendId: message.id, source });

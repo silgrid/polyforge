@@ -1,8 +1,8 @@
 import { readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/host';
 import { maxHandbookBytes } from '@polyforge/execution';
-import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow/host';
+import { butlerHandbookParts, type workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
-import { handoverRanges, inRange, rangeText } from '@polyforge/contract';
+import { handoverRanges, inRange, isRunID, rangeText, RunsScope } from '@polyforge/contract';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
@@ -37,10 +37,11 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }) };
   }
   function ticketView(cell: string, project: string, wi: string) {
-    const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
+    const item = services.cells().get(cell)?.projects.rowFor(project, wi)?.view();
     return item && { ...withUsage(item), public: services.sessions.butlerPublic({ cell, project, wi }) };
   }
   type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
+  const runsRow: Mapped = { pair: { profile: RunsScope.hub, project: RunsScope.project, workspace: '' } };
   function view({ pair }: Mapped, questions: ReturnType<typeof services.mailbox.ownerInbox>, wanted?: string) {
     const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
     const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
@@ -57,8 +58,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     ]);
     const [common, ticket] = parts;
     return { ticketMemory: ticketMemory ?? { text: '' },
-      common: { text: common, modified: handbook.edited('common'), factoryUpdated: false },
-      ticket: { text: ticket, modified: handbook.edited('ticket'), factoryUpdated: false } };
+      common: { text: common }, ticket: { text: ticket } };
   }
   return {
     'GET /api/butler': async call => {
@@ -66,6 +66,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       const questions = services.mailbox.ownerInbox({ unread: true });
       const rows = [...services.hubs.values()].flatMap(({ projects }) =>
         [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, questions, wanted)));
+      if (isRunID(wanted)) rows.push(view(runsRow, questions, wanted));
       call.verify();
       json(call.res, 200, { ...readHandoverSettings(state), rows });
     },
@@ -84,26 +85,17 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     'PUT /api/butler/handbook': post(async ({ cell, project, text, part }) => {
       const driver = row(cell, project);
       if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes) throw new HttpError(400, '手册内容无效。');
-      if (part === 'ticketMemory') {
-        if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
-        await services.handbook.write(driver.pair, text);
-      } else if (isButlerHandbookPart(part)) await handbook.write(part, text);
-      else throw new HttpError(400, '请选择要编辑的手册。');
-      return book(driver);
-    }),
-    'POST /api/butler/handbook/restore': post(async ({ cell, project, part }) => {
-      const driver = row(cell, project);
-      if (!isButlerHandbookPart(part)) throw new HttpError(400, '请选择要恢复的工厂手册。');
-      await handbook.reset(part);
+      if (part !== 'ticketMemory') throw new HttpError(400, '只能编辑项目手册；工作流怎么跑，写在它的 AGENT.md 里。');
+      if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
+      await services.handbook.write(driver.pair, text);
       return book(driver);
     }),
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
-      const driver = row(profile, project);
       const wi = typeof input.wi === 'string' ? input.wi : '';
-      const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
-      if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
+      const ticket = services.cells().get(profile)?.projects.rowFor(project, wi);
+      if (!ticket) throw new HttpError(404, '它在这台主机上没有在跑。');
       await ticket.restart();
-      return { row: view(driver, services.mailbox.ownerInbox({ unread: true }), wi) };
+      return { row: view(ticket, services.mailbox.ownerInbox({ unread: true }), wi) };
     }),
   };
 }

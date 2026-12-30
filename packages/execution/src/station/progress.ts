@@ -1,5 +1,6 @@
 import { errorText } from '@polyforge/kernel';
 import type { createMailbox } from '@polyforge/messaging';
+import { openerOf, runResult } from '@polyforge/workflow/host';
 import { capsuleDir, type Run, type Snapshot } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import { completeRun, dropRepos, wrapsUp } from './completion.ts';
@@ -47,9 +48,14 @@ export function ticketProgress({ c, station, root, guard, claims, projects }: Li
   const summarizeFailure = (run: Run, reason: string) => completeRun(client, machine, root, run, guard.ledger(run.wi),
     { status: 'failed', reason: reason.slice(0, 1000), reason_kind: 'other' })
     .catch(error => log(`Run summary of ${run.wi}: ${errorText(error)}`));
+  function tellOpener(run: Run) {
+    const { wi } = run, to = openerOf(run), last = guard.ledger(wi).at(-1)!;
+    if (to) mailbox.tell(`session:${to}`, { id: `result:${wi}:${last.seq}`, from: `session:${guard.members(wi).butler}`, workItem: wi, text: runResult(run, String(run.lane.slug), last.change, capsuleDir(root, wi)) });
+  }
   async function report(run: Run, draftReason?: string) {
     const id = claims.sessionID(run.wi);
     if (!id) {
+      if (run.status === 'done' || run.status === 'fail') tellOpener(run);
       if (run.status === 'done') dropClones(run.wi);
       return;
     }
@@ -83,6 +89,7 @@ export function ticketProgress({ c, station, root, guard, claims, projects }: Li
           await summarizeFailure(run, last.kind === 'decision' ? last.why : '');
         }
         await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
+        tellOpener(run);
         await claims.forget(run.wi);
         finishFailures.delete(run.wi);
       } catch (error) {

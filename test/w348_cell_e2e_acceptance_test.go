@@ -74,6 +74,7 @@ func w348Run(t *testing.T, e w348Env, dir, stdin string, args ...string) (string
 	env = append(env, e.extra...)
 	cmd := exec.Command(pfPath, submitAllowNoAcceptance(args)...)
 	cmd.Env = env
+	submitInSession(t, cmd, "")
 	cmd.Dir = dir
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
@@ -257,6 +258,14 @@ func (h *w348Host) envWith(extra ...string) w348Env {
 
 func (h *w348Host) pf(dir string, args ...string) (string, int) {
 	return w348Run(h.t, h.env(), dir, "", args...)
+}
+
+func w348AwaitRun(t *testing.T, h *w348Host, hub, wi string) {
+	t.Helper()
+	waitUntil(t, 60*time.Second, wi+" never opened its run", func() bool {
+		_, code := h.pf("", "--profile", hub, "run", "show", wi)
+		return code == 0
+	})
 }
 
 func (h *w348Host) pfEnv(extra []string, dir string, args ...string) (string, int) {
@@ -1281,10 +1290,9 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
-	for _, args := range [][]string{{"run", "start", next}, {"agent", "start", "--role", "step", next, "fix"}} {
-		if out, code := h.pf("", args...); code != 0 {
-			t.Fatalf("%v: exit %d (%q)", args, code, out)
-		}
+	w348AwaitRun(t, h, "default", next)
+	if out, code := h.pf("", "agent", "start", "--role", "step", next, "fix"); code != 0 {
+		t.Fatalf("start fix: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "default", next, "running", 30*time.Second)
 	if job := w348WaitJobStatus(t, h, "alpha", held, "paused", 1*time.Second); job == nil {

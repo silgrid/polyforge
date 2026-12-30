@@ -67,7 +67,7 @@ export function ticketViews({ c, station, guard, claims, manual, starts, project
       questions,
       queues: mapped.map(project => {
         const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
-        return { project, auto: row?.autoStart ?? false, ...(closed && { closed }), ...row?.driver.queue() };
+        return { project, ...(closed && { closed }), ...row?.driver.queue() };
       }),
     };
   }

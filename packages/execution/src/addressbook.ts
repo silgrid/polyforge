@@ -29,7 +29,3 @@ export function runAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: str
 }
 
 export const ticketAddressBook = (guard: Pick<Guard, 'list' | 'members'>, root: string, wi: string) => runAddressBook(guard, root, wi, '票管家');
-
-export function ticketPreface(input: { handbooks: string; guard: Pick<Guard, 'list' | 'members'>; root: string; wi: string }): string {
-  return [input.handbooks, ticketAddressBook(input.guard, input.root, input.wi)].filter(text => text.length > 0).join('\n\n');
-}

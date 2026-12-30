@@ -53,7 +53,7 @@ export function fakeHost(on: Kept) {
       note(`butler ${row.id}`);
       return row;
     },
-    async resume(_, input) { host(input.id); lifecycles.set(input.id, input.lifecycle); note(`butler again ${input.id}`); return on.butlers.get(input.id)!; },
+    async resume(_, input) { host(input.id); if (input.lifecycle) lifecycles.set(input.id, input.lifecycle); note(`butler again ${input.id}`); return on.butlers.get(input.id)!; },
     async turn(_, { id: session, text }) {
       const lifecycle = lifecycles.get(session)!, before = await lifecycle.prepare();
       lifecycle.consumed();

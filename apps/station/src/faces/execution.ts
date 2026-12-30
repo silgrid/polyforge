@@ -51,7 +51,7 @@ export function executionPages(services: StationServices, { lanes, custom, settl
     const workflow = url.searchParams.get('workflow');
     return { runs: services.runs().list().filter(run => workflow === null || run.workflow === workflow).map(named) };
   });
-  bind(pageRuns.start, async (_, { name, cwd, text, params }) => named(await openRun(services, { name, cwd: String(cwd), text, params })));
+  bind(pageRuns.start, async (_, { name, cwd, text, params, project }) => named(await openRun(services, { name, cwd, text, params, project })));
   bind(pageRuns.stop, async ({ params }) => named(await services.runs().stop(params.id)));
   bind(pageRuns.goOn, async ({ params }, { text }) => named(await continueRun(services, params.id, { text })));
   const all = () => [...services.hubs.values()].flatMap(h => [...h.projects.rows.values()]);

@@ -227,7 +227,7 @@ func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 	prepareSessionPlan(t, d.inst, wi)
 	d.pf(t, "submit", wi)
 	until := time.Now().Add(120 * time.Second)
-	d.pf(t, "run", "start", wi)
+	awaitRun(t, d, wi)
 	for _, step := range []string{"fix", "review"} {
 		d.pf(t, "agent", "start", "--role", "step", wi, step)
 		waitUntil(t, time.Until(until), step+" did not hand off", func() bool {

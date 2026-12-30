@@ -179,6 +179,9 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
     return last?.kind === 'step.started' ? last.model : modelOf(run, step);
   }
+  function notSkipped(run: Run, step: string) {
+    if ((run.settings as StepSettings).step?.[step]?.skip) throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
+  }
   const paramsOf = (run: Run, step: string) => ({ ...frozenLane(run.lane).header.params, ...(run.settings as StepSettings).step?.[step]?.params });
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
@@ -318,6 +321,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     }
     still();
     if (run.awaiting !== 'butler') throw busy(run);
+    notSkipped(run, step);
     const spec = frozenLane(run.lane).header.steps.find(s => s.id === step), path = spec && scriptOf(spec);
     if (path) {
       if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
@@ -405,6 +409,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         }
         return { state: 'awake', session: awake.session, step };
       }
+      notSkipped(run, step);
       const ctx = stepContext(run, step);
       let id: string | undefined;
       let dispatch: Issued | undefined;

@@ -23,7 +23,7 @@ func startProgressStep(t *testing.T, inst *v1Install, wi string) (*v1Daemon, tim
 	d.start()
 	d.pf(t, "submit", wi)
 	deadline := time.Now().Add(15 * time.Second)
-	d.pf(t, "run", "start", wi)
+	awaitRun(t, d, wi)
 	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	return d, time.Until(deadline)
 }

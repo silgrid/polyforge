@@ -126,6 +126,29 @@ of a return or wisdom of a release rule.
 5. `## 硬底线` — evidence required before irreversible actions; what cannot be waived.
 6. `## 返工与停票` — which failures count, how to retry, when to stop.
 
+### The agent that runs it: `AGENT.md`
+
+An optional `AGENT.md` beside `LANE.md` says who drives the run: a YAML
+mapping between two `---` lines, which may be left out, then the prompt.
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `models` | no | Candidate chain, written as in the [project settings](config.md#models-and-parameters). |
+| `access` | no | `allow-all` by default, or `look`: the tools that change files are refused, but a shell command can still write. |
+
+Any other key or value fails saving, `pf workflow validate` and the trial. The
+file belongs to the lane's content like a step brief: it counts in the hash,
+is copied by a clone, kept in the history and frozen with each run. A lane
+without it, or with an empty one, has the hash it always had.
+
+The session that decides, with a ticket or without, opens with the built-in
+handbook (for a ticket also the project's own), the prompt, the project's
+`workflows.<lane>.agent.note`, the body of `LANE.md` and the address book. Its
+models are the project's `workflows.<lane>.agent.models`, else the lane's, else
+`host.default_models`. The note is read whenever its process starts; the models
+when a run opens, the session is restarted by hand or the host restarts. A
+different model, effort or access opens a new session.
+
 ## The step interface
 
 ### Environment
@@ -338,7 +361,7 @@ merge from a green-looking paragraph.
 
 ## Butler decisions
 
-`pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
+The host claims a submitted ticket and snapshots its lane. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions. A step or
 ticket butler whose Claude subscription allowance is used up keeps its turn: a
 minute after the reset the host tells the same session to go on, on the account
@@ -558,10 +581,14 @@ The format is the same; these fields mean something else or refuse the run:
 | `evidence: plan-fast`, `plan-light`, `plan-full`, in `done` or a step's `owes` | Refused the same way. |
 | `evidence`, any other label | The rows `pf step run --label` records; there are no heads to compare. |
 | `exclusive` | One run of the lane at a time in a workspace. |
-| `params` | The lane's defaults, then `--param NAME=VALUE`. |
+| `params` | The lane's defaults, then the step parameters of the project, then `--param NAME=VALUE`. |
 | `acceptance`, `fits` | Not read. |
 
-The session that decides reads `workflows/_butler/run.md` and the body of `LANE.md`. A step reads `workflows/_shared/run-step.md` in place of the ticket's step header.
+`--project` names whose [settings](config.md) the run uses, as `<AIHub>/<project>` or by name; left out, it is the
+project of the agent that starts it, else the only one bound to the workspace, else the host's defaults. Its step models,
+parameters and skips are frozen when the run opens.
+
+The session that decides reads `workflows/_butler/run.md`, then the parts listed under [`AGENT.md`](#the-agent-that-runs-it-agentmd). A step reads `workflows/_shared/run-step.md` in place of the ticket's step header.
 The run lives in `<workspace>/capsules/run_N/`, with a link to it in `<data-dir>/runs/`. It survives a
 stop or a crash of the host as a ticket's run does.
 
@@ -585,7 +612,7 @@ records. Check a copy offline with
 `pf workflow validate <custom_dir>/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The two butler
 handbooks are the host's too: `<custom_dir>/_butler/{common,ticket}.md` when edited,
-else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
+else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start, before the parts listed under [`AGENT.md`](#the-agent-that-runs-it-agentmd).
 
 ### A user lane, end to end
 

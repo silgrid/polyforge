@@ -8,10 +8,10 @@ import { codexStepHome } from '../codex-rpc.ts';
 import { claudeBashTimeoutEnv, nodeCompileCacheDir, refreshStepAgentDir, stepAgentDir } from '../runtime/spawn/index.ts';
 import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
+import { presets, stepAccess, type Access, type PresetId } from '../access/index.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
 import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
-import { stepAccess, type Access } from '../access/index.ts';
 import type { Dispatch, EnvPolicy } from '../driver.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
@@ -55,6 +55,8 @@ export type SessionOptions = {
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
+  spoken?(session: Session, said: { text: string; images: boolean; queued: boolean }): Promise<'answer' | 'continue' | undefined>;
+  onHost?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;
 };
 
@@ -72,7 +74,7 @@ export type SessionLifecycle = {
   hold?: Promise<void>;
 };
 export type Start = { harness: Harness; cwd: string; profile?: EnvPolicy; butler?: Session['butler'];
-  lifecycle?: SessionLifecycle } & SessionInitialOptions;
+  lifecycle?: SessionLifecycle; access?: Access | PresetId } & Omit<SessionInitialOptions, 'access'>;
 export type Delivery = Ref & { text: string; images?: readonly ImageAttachment[]; mode?: 'steer' | 'followUp'; sendId?: string;
   source?: InputSource; dispatch?: string };
 export type Turn = {
@@ -339,28 +341,23 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const error = watches.get(id)?.failure();
     return cause === 'model_error' && error ? classifyExitFacts({ stderrTail: '', lastErrors: [error], turnError: true }) : cause;
   }
+  const notByPage = () => refused(409, '管家会话只能由主机启动。', { accepted: false });
+  function refuseRetired({ id, butler }: Session): void {
+    if (butler && lastButler(butler)!.id !== id) throw refused(409, '管家会话已退役。', { accepted: false });
+  }
   function hostFor(item: Session, profile: EnvPolicy = { kind: 'interactive' }): SessionHost {
     const { id, butler } = item;
     if ((item.dispatch ?? 'interactive') !== profile.kind) throw new PfError('', 'Session profile required.');
     const current = live.get(id);
     if (current) return current;
-    if (item.kind === 'butler' || item.butler) {
-      if (profile.kind !== 'interactive' || !profile.env?.PF_BUTLER_TOKEN) {
-        throw refused(409, '管家会话只能由主机启动。', { accepted: false });
-      }
-      if (item.archived) throw refused(409, '管家会话已归档。', { accepted: false });
-      const key = item.butler;
-      const latest = key ? [...store.sessions.values()]
-        .filter(row => row.kind === 'butler' && !row.archived && row.butler?.cell === key.cell &&
-          row.butler?.project === key.project && row.butler?.wi === key.wi)
-        .sort((a, b) => b.butler!.generation - a.butler!.generation)[0] : undefined;
-      if (latest && latest.id !== item.id) throw refused(409, '管家会话已退役。', { accepted: false });
-    }
+    const passive = butler && !profile.env;
+    if (!passive) refuseRetired(item);
     const resolved = harnessRegistry.resolve(item.harness, item.dispatch ? 'step' : butler ? 'butler' : 'interactive');
     if (!resolved.ok) throw new PfError('', resolved.refusal);
     const adapter = resolved.adapter;
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
+      if (passive) throw notByPage();
       if (profile.kind === 'interactive') return adapter.start({ ...input, agents: agentsFor(item), env: butler ? {
         ...profile.env, PF_ACTOR: 'butler', ...(butler.cell !== RunsScope.hub && { PF_PROFILE: butler.cell }), PF_BUTLER_PROJECT: butler.project,
         PF_BUTLER_WI: butler.wi, PF_SESSION_ID: id,
@@ -406,6 +403,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       });
     } };
     const root = item.dispatch ? item.cwd : options.workspaceFor ? () => options.workspaceFor!(item) : options.workspace;
+    if (passive) return new SessionHost(store, item, driver, root);
     const topic = `session/${id}` as const;
     let error: string | undefined, resetsAt: number | undefined;
     function finish(event: Record<string, unknown>, cause?: string) {
@@ -483,6 +481,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
     live.set(id, host);
     if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
+    options.onHost?.(id);
     host.watchExit(() => {
       if (live.get(id) !== host) return;
       if (item.dispatch || butler) live.delete(id);
@@ -511,7 +510,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const dispatch = input.profile?.kind === 'interactive' ? undefined : input.profile?.kind;
     if (dispatch && input.butler) throw new PfError('', 'A step cannot be a butler.');
     const kind = input.butler && { kind: 'butler' as const, butler: input.butler };
-    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : input.access,
+    const staged = store.stage(input.harness, input.cwd, { requested: input.requested, access: dispatch ? undefined : typeof input.access === 'string' ? presets[input.access] : input.access,
       public: input.butler && lastButler(input.butler)?.public }, kind, dispatch);
     try { staged.publish(); } catch (error) { staged.discard(); throw error; }
     try { return await resume(principal, { id: staged.id, profile: input.profile, ...(input.lifecycle ? { lifecycle: input.lifecycle } : {}) }, signal); }
@@ -745,7 +744,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   setInterval(() => {
     for (const [id, host] of live) {
       const { startedBy, kind, dispatch, archived } = store.sessions.get(id)!;
-      if (!startedBy || kind || dispatch || archived || host.gone) continue;
+      if (!(kind === 'butler' ? archived : startedBy && !kind && !dispatch && !archived) || host.gone) continue;
       if (sessionBusy(id) || host.stopRefusal('交接') || host.backgroundTasks().length || letterWaits(id)) rested(id);
       else if (Date.now() - restedAt.get(id)! >= idleExit.after) {
         exits.set(id, host.stopFor('停下').catch(error => { process.stderr.write(`${id}: ${errorText(error)}\n`); }).finally(() => exits.delete(id)));
@@ -757,7 +756,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const going = exits.get(id);
     if (!going) return;
     await going;
-    if (session(id).archived) throw refused(409, '会话已归档。', { accepted: false });
+    if (session(id).archived && !session(id).butler) throw refused(409, '会话已归档。', { accepted: false });
   }
 
   function drop(id: string): void {
@@ -777,7 +776,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   return {
-    start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, exited, drop,
+    start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, refuseRetired, notByPage, session, active, sessionBusy, exited, drop,
     hostOf: (id: string) => live.get(id), accessOf: ({ id, access }: Session) => stepAccesses.get(live.get(id)!) ?? access, switching: (id: string) => paused.has(id),
     /** Who has the session now, once no handover to it is under way. */
     async settled(id: string): Promise<string> {

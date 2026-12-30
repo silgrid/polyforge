@@ -25,7 +25,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
+  { admit, deliver, drop, holdSession, hostFor, refuseRetired, notByPage, hostOf, sessionBusy, exited, switching, settled, writeNote, say, accessOf }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'refuseRetired' | 'notByPage' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say' | 'accessOf'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -304,10 +304,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   /** The project a started agent works on, as `AIHub/name`; a command names it by its name alone. */
-  async function projectFor({ agent, cwd }: Session, wanted: unknown) {
+  async function projectFor({ agent, cwd }: Pick<Session, 'agent' | 'cwd'>, wanted: unknown) {
     const at = registry?.of(cwd), bound = at ? await registry!.projects(at) : [];
     if (wanted === undefined) return agent?.project ?? (bound.length === 1 ? bound[0] : undefined);
-    const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound[names.indexOf(String(wanted))];
+    const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound.find(key => key === wanted) ?? bound[names.indexOf(String(wanted))];
     if (!found) throw refused(404, `这个工作空间没绑项目「${wanted}」。绑了的：${names.join('、') || '一个都没有'}`);
     return found;
   }
@@ -610,6 +610,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (handOver.changing(session.id) && (input.type !== 'prompt' || input.harness === undefined) && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
       throw refused(409, '会话正在换 Harness，请稍后再试。', { accepted: false, reason: 'lifecycle' });
     }
+    if (session.butler && !hostOf(session.id) && (input.editOf !== undefined || !['prompt', 'get_harness_options', 'get_commands', 'abort'].includes(String(input.type)))) throw notByPage();
     const host = hostFor(session);
     if (input.type === 'get_harness_options') {
       return await host.harnessOptions(input.catalog === true, verify);
@@ -657,6 +658,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
         const message = input.message;
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
+        }
+        if (session.butler && input.editOf === undefined) {
+          refuseRetired(session);
+          const taken = await options.spoken?.(session, { text: message, images: images.length > 0, queued: input.queued === true || input.streamingBehavior !== undefined });
+          if (taken) return { success: true, taken };
         }
         if (input.harness !== undefined) {
           const changed = (now: Session) => ({ success: true, sessionId: now.id, harness: now.harness, cwd: now.cwd });
@@ -722,6 +728,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return reply;
   }
 
-  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
+  return { agents: { ...agentDrafts, change: changeAgent }, busyHolds, stopInside, rows, ensure, templates, startFrom, projectFor, refuseStarted, startedNamed, stopStarted, waited, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto, changing: handOver.changing,
     agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

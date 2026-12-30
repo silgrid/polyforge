@@ -4,16 +4,12 @@ import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';
 import { sortStrings } from '../../shared/response.ts';
 
-export function onOff(b: boolean | undefined): string {
-  return b ? 'on' : 'off';
-}
-
 const n = (v: number | bigint | null | undefined): number => Number(v ?? 0);
 
 export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   let head = `daemon: ${s.machine_id ?? ''}`;
   if (s.display_name) head += ` (${s.display_name})`;
-  head += `  auto: ${onOff(s.auto)}  max: ${n(s.queue?.max_concurrent)}`;
+  head += `  max: ${n(s.queue?.max_concurrent)}`;
   head += `  queue: ${n(s.queue?.pending)} pending / ${n(s.queue?.running)} running\n`;
   w.write(head);
   renderReloadStatus(w, s.reload ?? null);

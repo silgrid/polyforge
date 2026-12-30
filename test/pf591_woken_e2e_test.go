@@ -141,7 +141,8 @@ func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 			`for i in $(seq 1 600); do pf --json agent self | grep -Eq '"round": *[1-9]' && break; sleep 0.1; done; pf --json agent self | grep -Eq '"round": *[1-9]' && commit beta`,
 		}})
 	d.start()
-	d.pf(t, "run", "start", wi)
+	d.pf(t, "submit", wi)
+	awaitRun(t, d, wi)
 	dir := lifecycleDir(d, wi)
 
 	type handoff struct {
@@ -205,7 +206,8 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 	d.start()
 	dirs, before, old := map[string]string{}, map[string]wokenMembers{}, map[string][]int{}
 	for _, wi := range wis {
-		d.pf(t, "run", "start", wi)
+		d.pf(t, "submit", wi)
+		awaitRun(t, d, wi)
 		dirs[wi] = lifecycleDir(d, wi)
 	}
 	states := func(d *v1Daemon, wi, text string) (out []string) {

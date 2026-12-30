@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fakeStation, runPf } from '../helpers.ts';
+import { fakeStation, inSession, runPf } from '../helpers.ts';
 
 test('submit distinguishes a queued target from a confirmed claim and leaves JSON intact', async t => {
   const target = { machine_id: 'm1', capsule_path: '/data/cells/blue/capsules/w' };
@@ -9,7 +9,7 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   let reply = { status: 200, body: JSON.stringify(queued) };
   const station = await fakeStation(req => req.path === '/jobs/w/claim' ? reply : { body: JSON.stringify({ id: 'w', status: 'ready', bundle_name: 'develop', content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n' }) });
   t.after(() => station.close());
-  const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket });
+  const submit = (...flags: string[]) => runPf([...flags, 'submit', 'w'], { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket, ...inSession });
   const line = 'submitted w (accepted by the local daemon)\n';
   const waiting = await submit();
   assert.equal(waiting.code, 0, waiting.stderr);
@@ -33,4 +33,24 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   assert.equal(refused.code, 1);
   assert.equal(refused.stdout, '');
   assert.match(refused.stderr, /CORE-409: w was not submitted.*not claimable/);
+});
+
+test('work starts from a session only: the command asks before it changes anything', async t => {
+  let unknown = false;
+  const station = await fakeStation(req => req.path === '/workflow/status' && unknown
+    ? { status: 403, body: '{"code":"AUTH-403","detail":"Invalid station session marker."}' } : { body: '{"runs":[]}' });
+  t.after(() => station.close());
+  const verbs = [['submit', 'w'], ['submit', 'w', '--session'], ['submit', 'w', '--adopt-capsule', 'chain.bundle'], ['workflow', 'start', 'note']];
+  const asked = async (env: Record<string, string>) => {
+    for (const argv of verbs) {
+      const { code, stderr } = await runPf(argv, { PF_PROFILE: 'blue', PF_DAEMON_SOCKET: station.socket, ...env });
+      assert.equal(code, 1);
+      assert.match(stderr, /DAEMON-403: .*在会话里让它开，或者到页面上点。/, argv.join(' '));
+    }
+  };
+  for (const env of [{}, { PF_STATION_SESSION: 'terminal' }, { ...inSession, PF_WI_ID: 'wi_1' }, { ...inSession, PF_BUTLER_TOKEN: 'b' }]) await asked(env as Record<string, string>);
+  assert.deepEqual(station.seen, []);
+  unknown = true;
+  await asked(inSession);
+  assert.deepEqual([...new Set(station.seen.map(({ path }) => path))], ['/workflow/status']);
 });

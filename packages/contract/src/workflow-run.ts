@@ -17,6 +17,7 @@ export type WorkflowRun = {
   workspace: string;
   opener?: string;
   openerName?: string;
+  project?: string;
   text?: string;
   why?: string;
   result?: string;

@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { errorText, PfError } from '@polyforge/kernel';
+import { errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import { isRunID, mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
@@ -574,7 +574,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const existing = store.locate(id, msg.to)?.message;
     if (msg.read) {
       if (reply !== undefined && !(existing && existing.text === reply)) {
-        throw new PfError('CORE-409', 'Message was already acknowledged.');
+        throw new PfError('CORE-409', '已经答过了，这句没有发出', new GoRawJSON('{"reason":"answered"}'));
       }
       return id;
     }

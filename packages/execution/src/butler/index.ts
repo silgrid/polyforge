@@ -1,8 +1,6 @@
 import { workedBySession, type LocalQueueFacts } from '@polyforge/contract';
 import { readyOrder } from '@polyforge/contract/host';
-export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
-import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus } from '@polyforge/events';
 import { errorText } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
@@ -15,26 +13,19 @@ import { ticketWords } from './words.ts';
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
 export interface ProgramOptions {
   hub: string; project: string; machine: string;
-  settings?: ProjectSettings['butler'];
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
   guard: Pick<Guard, 'list'>;
   queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
-  starts: Pick<TicketStarts, 'submission' | 'cancel' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
+  starts: Pick<TicketStarts, 'submission' | 'cancel' | 'kept' | 'claimedOf' | 'launch' | 'wait' | 'reason' | 'failure' | 'settle'>;
   taking(wi: string): boolean;
   remind(item: Row['item'], reason: string): void;
   reminded(wi: string): boolean;
   keep(wis: ReadonlySet<string>): void;
-  filing?: {
-    primary(): Promise<string | undefined>;
-    count(argv: string[]): Promise<string>;
-    createReady(input: { project: string; lane: string; goal: string; idem: string }): Promise<void>;
-  };
   onError(error: unknown): void;
 }
 export function projectProgram(options: ProgramOptions) {
   const { hub, project, machine, guard, bus, starts, onError } = options;
-  const autoRun = options.settings?.auto_run === true;
   const wiTopic = topics.wi(hub, project);
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
@@ -84,11 +75,10 @@ export function projectProgram(options: ProgramOptions) {
       if (judgement.claim) {
         next.add(wi);
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
-        if (submitted || (autoRun && !taken)) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
+        if (submitted) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
       } else if (submitted) starts.wait(wi, why);
-      if (!submitted && !autoRun) starts.leave(wi);
       const failure = starts.failure(wi);
-      if (!submitted && !autoRun && failure === undefined) { waiting.delete(wi); continue; }
+      if (!submitted && failure === undefined) { waiting.delete(wi); continue; }
       const wait = waiting.get(wi) ?? { since: Date.now(), reminded: options.reminded(wi) };
       waiting.set(wi, wait);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
@@ -118,35 +108,6 @@ export function projectProgram(options: ProgramOptions) {
     return tail;
   }
 
-  const last = new Map<string, number>();
-  let filing = false;
-  async function fileDue() {
-    const port = options.filing;
-    if (!port || filing) return;
-    const now = Date.now();
-    const due = options.settings?.file?.filter(rule =>
-      now - (last.get(rule.lane) ?? -Infinity) >= rule.every_minutes * 60_000);
-    if (!due?.length) return;
-    filing = true;
-    try {
-      if (!machine || await port.primary() !== machine) return;
-      for (const rule of due) {
-        if (stopped) return;
-        last.set(rule.lane, now);
-        try {
-          const result = JSON.parse(await port.count(rule.count));
-          const count = typeof result === 'number' ? result : Number(result.count);
-          if (stopped || !Number.isFinite(count) || count < rule.min) continue;
-          const key = result.key || new Date(now).toISOString().slice(0, 10);
-          const { lane, goal } = rule;
-          await port.createReady({ project, lane, goal, idem: `butler:${lane}:${key}` });
-          void refresh();
-        } catch (error) { onError(error); }
-      }
-    } catch (error) { onError(error); }
-    finally { filing = false; }
-  }
-
   function taker() {
     const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
     return (wi: string) => opened.has(wi);
@@ -157,8 +118,7 @@ export function projectProgram(options: ProgramOptions) {
   }
   function queue(): typeof read {
     const opened = taker();
-    return { ...read, ...(read.tickets && { tickets: read.tickets.filter(({ wi }) => !opened(wi))
-      .map(({ wi, reason = autoRun ? starts.reason(wi) : undefined }) => ({ wi, ...(reason && { reason }) })) }) };
+    return { ...read, ...(read.tickets && { tickets: read.tickets.filter(({ wi }) => !opened(wi)) }) };
   }
   function tell() {
     const now = JSON.stringify(queue());
@@ -172,8 +132,8 @@ export function projectProgram(options: ProgramOptions) {
     stopped = false;
     bus.snapshotOf(wiTopic, async () => claimable());
     listen();
-    timer = setInterval(() => { void refresh(); void fileDue(); }, 60_000);
-    await Promise.all([refresh(), fileDue()]);
+    timer = setInterval(() => { void refresh(); }, 60_000);
+    await refresh();
   }
 
   function stop() {

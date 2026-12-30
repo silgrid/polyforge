@@ -2,22 +2,22 @@ import { join } from 'node:path';
 import { isRunID, RunsScope } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
-import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts,
+import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts, stepCandidate,
   ticketOnly, type ToolOptions } from '@polyforge/execution';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { reapOrphans } from '@polyforge/session/host';
-import { configFile } from '@polyforge/settings';
+import { configFile, projectSettings, type ProjectSettings } from '@polyforge/settings';
 import { customWorkflowsDir, runDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
-import { CapsulesDir, registeredWorkspacePaths } from '@polyforge/workspace';
+import { CapsulesDir, freezeSettings, registeredWorkspacePaths } from '@polyforge/workspace';
 import { record } from '../http.ts';
 import { dispatcher } from '../local.ts';
 import type { RunsCell, StationServices } from '../services.ts';
 import type { EngineOptions } from './host.ts';
 
-type Opening = { name: unknown; cwd: string; text?: unknown; params?: unknown; opener?: string };
+type Opening = { name: unknown; cwd: unknown; text?: unknown; params?: unknown; project?: unknown; opener?: string };
 
 const { hub, project } = RunsScope;
 
@@ -28,6 +28,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
   const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
   const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
+  function boundSettings(workflow: string, key?: string): ProjectSettings {
+    const [cell, name] = key?.split('/') ?? [];
+    return cell && name ? projectSettings(configPath, cell, name, [workflow]) : {};
+  }
   const runs: ReturnType<typeof workflowRuns> = workflowRuns({ root, bus, sessions: sessions as typeof sessions & NonNullable<ToolOptions['sessions']>, slots, mailbox, lanes, log, elsewhere: ticketOnly,
     deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs, sessionMessages: id => sessions.store.history(id, Infinity).messages,
     sessionHarness: id => sessions.store.sessions.get(id)?.harness, stepTimeoutMs: () => Number(live().getStepTimeout()) / 1e6,
@@ -38,6 +42,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     },
     home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
     waitsFor: services.waitsFor, stopStarted: services.stopStarted,
+    admission(workspace) {
+      if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused');
+      if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间停用了，启用后再接着跑');
+    },
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     dispatch(wi, step) {
       const token = tokens.mint({ kind: 'step', cell: hub, project, wi, step, round: 0, spawnN: runs.guard.get(wi).seq });
@@ -48,11 +56,13 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
-    steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (_, __, explicit) => namedCandidate(explicit ?? live().getDefaultModels()[0]),
+    steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
       background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
-    executor: { handbook: runHandbook, threshold: () => services.threshold(), preface: wi => runAddressBook(runs.guard, root, wi, '执行者'),
-      select: cwd => butlerPick(services, cwd, live().getDefaultModels()),
+    projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
+      agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
+    executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '执行者'),
+      select: (cwd, models = live().getDefaultModels()) => butlerPick(services, cwd, models),
       pass(wi, generation) {
         const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
         return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: socketPath }, bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
@@ -66,21 +76,20 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     projectOf: (id: string) => sessions.store.sessions.get(id)?.butler?.cell === hub || guard.placeOfSession(id) || guard.placeOfFixed(id) ? project : undefined,
     directory: () => ({ cell: hub, executions: guard.list().map(run => directoryExecution(run, hub, String(run.lane.workspace), guard.members(run.wi))),
       butlers: [...rows.values()].map(row => directoryButler(row.view())) }),
-    admission() { if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused'); },
   };
 }
 
-export function openRun(services: StationServices, { name, cwd, text, params, opener }: Opening) {
-  const workspace = services.workspaceOf(cwd), runs = services.runs();
+export async function openRun(services: StationServices, { name, cwd, text, params, project, opener }: Opening) {
+  const from = opener ? services.sessions.store.sessions.get(opener)! : { cwd: String(cwd) };
+  const workspace = services.workspaceOf(from.cwd), runs = services.runs();
   if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
   runs.admission();
-  return runs.start({ name: String(name), workspace, opener, ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+  const boundTo = await services.sessions.projectFor(from, project);
+  return runs.start({ name: String(name), workspace, opener, ...(boundTo && { boundTo }), ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
 }
 
 export function continueRun(services: StationServices, id: string, { text, opener }: Pick<Opening, 'text' | 'opener'>) {
-  const runs = services.runs();
-  runs.admission();
-  return runs.goOn(id, { opener, ...(typeof text === 'string' && text.trim() && { note: text }) });
+  return services.runs().goOn(id, { opener, ...(typeof text === 'string' && text.trim() && { note: text }) });
 }
 
 export function runsAside(services: StationServices) {

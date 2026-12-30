@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { LanePin } from '@polyforge/contract';
 import { readConfig } from '@polyforge/settings/host';
-import { formatLane } from '@polyforge/workflow/host';
+import { formatLane, type Run } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../src/engine/index.ts';
 import { production } from '../src/production.ts';
@@ -88,7 +88,7 @@ async function host(t: TestContext) {
     if (!items.has(wi)) execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(root, `${wi}.git`)], { env });
     items.set(wi, item);
     await call(hub, `/jobs/${wi}/claim`, {});
-    const { step, round } = await call(hub, '/run/start', { wi });
+    const { step, round } = await station!.services.hub(hub).tools.call({ kind: 'user' }, '/run/start', { wi }) as Run;
     return { pin: items.get(wi)!.lane_pin!, brief: await readFile(join(lane(hub, wi), 'work.md'), 'utf8'), expect: { step, round } };
   }
   return { root, custom, hubs, ship, start, page, run, lane, items,

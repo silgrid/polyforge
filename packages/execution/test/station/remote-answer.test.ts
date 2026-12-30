@@ -96,7 +96,7 @@ test('a remote answer continues the ticket like the page', T, async t => {
     assert.equal(await answer(id, 'A'), undefined);
     assert.deepEqual([connection.guard.get(wi).status, connection.questions()], ['active', []]);
     assert.equal(await remote(id, 'A'), undefined, 'the same words again are no refusal');
-    assert.match(await remote(id, 'B') ?? '', /already acknowledged/);
+    assert.match(await remote(id, 'B') ?? '', /已经答过了/);
   }
   assert.deepEqual(await letters(), ['A', 'A']);
 });

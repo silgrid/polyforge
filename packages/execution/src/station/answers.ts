@@ -1,10 +1,12 @@
 import { mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import { capsuleDir, type Run } from '../index.ts';
+import { movesRun, speaking } from '@polyforge/workflow/host';
+import { capsuleDir, returnedToDraft, type Run } from '../index.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
+import { pendingOwnerAnswers } from './owner-answers.ts';
 import type { ticketProgress } from './progress.ts';
 
 export function ticketAnswers({ c, station, root, guard, claims, manual, tools, starts, projects, admission }: Link,
@@ -58,7 +60,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     if (run.status === 'needs_owner') await tools.resume(run.wi);
     return ack;
   }
-  async function answerWaiting(wi: string, text: string) {
+  const answerWaiting = (wi: string, text: string) => inTurn(wi, async () => {
     const run = guard.list().find(row => row.wi === wi);
     if (!run && starts.list().some(row => row.wi === wi)) throw new PfError('DAEMON-409', '这张票正在重新开跑，这句没有发出');
     if (!run) return;
@@ -68,8 +70,8 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     const park = parkOf(run);
     if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
     return answer(run, text, undefined);
-  }
-  async function answerTicket(wi: string, text: string, by: string, wake: unknown) {
+  });
+  const answerTicket = (wi: string, text: string, by: string, wake: unknown) => inTurn(wi, async () => {
     if (!guard.list().some(run => run.wi === wi)) return answerMore(wi, text, by);
     const run = guard.get(wi);
     const park = parkOf(run);
@@ -77,7 +79,7 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     if (park === 'parked' && wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
     if (park === 'paused' && wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     return answer(run, text, by);
-  }
+  });
   async function resumePaused(wi: string) {
     if (manual.holds(wi)) {
       await manual.resume(wi);
@@ -97,5 +99,14 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     if (!run) return;
     projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
   }
-  return { setAside, keptAnswers, parkOf, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
+  const answering = (wi: string) => pendingOwnerAnswers(root, wi).length > 0;
+  const find = (wi: string) => guard.list().find(run => run.wi === wi);
+  const { inTurn, speak } = speaking({ sessions: station.sessions, find, asks: run => !ownerPaused(guard, run), hear: ({ wi }, text) => answerWaiting(wi, text),
+    rowOf: wi => projects.rowFor(find(wi)?.lane.project ?? '', wi),
+    stoodAt: wi => find(wi)?.status === 'needs_owner' ? guard.ledger(wi).findLast(({ change }) => movesRun(change))!.seq : undefined,
+    elsewhere(wi) {
+      const run = find(wi);
+      if (run ? returnedToDraft(run) : starts.list().some(row => row.wi === wi)) return run ? '这张票退回重新规划了，这句没有发出' : '这张票正在重新开跑，这句没有发出';
+    } });
+  return { inTurn, speak, setAside, keptAnswers, parkOf, answering, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
 }

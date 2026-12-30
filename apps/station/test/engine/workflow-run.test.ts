@@ -1,31 +1,14 @@
 // carries: apps/station/src/engine/{runs,routes,station}.ts, apps/station/src/{services,local}.ts, packages/workflow/src/engine/runs.ts, packages/execution/src/station/ticket-mail.ts, packages/execution/src/ticket-only.ts, packages/messaging/src/mailbox/*, packages/messaging/src/{directory,local-mail}.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
+import type { WorkflowRun } from '@polyforge/contract';
 import { saveAgent } from '../../../../test/fixtures/agents.ts';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { owner } from '../../src/services.ts';
-import { decide, dispatch, world as open, type Live } from './run-world.ts';
-
-const T = { timeout: 120_000 };
-const lane = `---
-lane: note
-format: 1
-summary: 边写边审，写成一页说明
-max_rework: 2
-params: {topic: ""}
-done: [{file: artifacts/note.md}, {handoff: verdict}]
-steps:
-  - {id: write, run: session, brief: steps/write.md, owes: [{file: artifacts/note.md}]}
-  - {id: check, run: session, brief: steps/check.md, back: [write], owes: [{handoff: verdict}]}
----
-写好一页，审过才算完。
-`;
-const world = (t: TestContext) => open(t, 'note', { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) });
-const address = (text: string, member: string) => new RegExp(`${member}[^\\n]*?(agent:[0-9a-f-]+@localhost)`).exec(text)![1]!;
-const verdict = (word: string) => `---\nverdict: ${word}\n---\n看过了。`;
+import { address, decide, dispatch, T, verdict, world, type Live } from './run-world.ts';
 
 test('steps write and check side by side, letters wake whoever is not up yet, and the opener hears the end once', T, async t => {
   const w = await world(t), opener = await w.session();
@@ -97,7 +80,7 @@ test('what it cannot decide waits in the run for the user, and goes to no sessio
 
 test('a session that takes a run over leaves its step running, and hears its end', T, async t => {
   const w = await world(t);
-  await w.ok(undefined, 'workflow', 'start', 'note');
+  await w.ok(await w.session(), 'workflow', 'start', 'note');
   const wi = 'run_1';
   await w.turn(wi, 'run.opened', dispatch(w, wi, 'write'));
   const before = await w.step(wi, 'write'), next = await w.session();
@@ -145,9 +128,19 @@ test('who may open a run, and what may be opened', T, async t => {
     await dispatch(w, wi, 'write')(it);
   });
   const step = await w.step(wi, 'write');
-  assert.notEqual((await w.pf(step, 'workflow', 'start', 'note')).code, 0);
+  const ticket = w.ticket();
+  for (const from of [undefined, 'terminal', child.id]) for (const argv of [['workflow', 'start', 'note'],
+    ['submit', ticket, '--allow-no-acceptance'], ['submit', ticket, '--session'], ['submit', ticket, '--adopt-capsule', 'chain.bundle']]) {
+    const { code, stderr } = await w.pf(from, ...argv);
+    assert.equal(code, 1);
+    assert.match(stderr, /在会话里让它开，或者到页面上点。/, `${argv.join(' ')}: ${stderr}`);
+  }
+  assert.match((await w.pf(step, 'workflow', 'start', 'note')).stderr, /refused inside a workflow step/);
+  assert.match((await w.pf(step, 'submit', ticket)).stderr, /在会话里让它开，或者到页面上点。/);
+  assert.equal(w.tickets.get(ticket)!.status, 'ready');
+  assert.equal(w.hub.starts.submission(ticket), undefined);
 
-  await w.ok(undefined, 'workflow', 'start', 'note');
+  await w.ok(opener, 'workflow', 'start', 'note');
   await w.turn('run_2', 'run.opened', async it => {
     assert.match((await w.pf(it, 'run', 'stop', wi)).stderr, /not the run it decides/);
     await dispatch(w, 'run_2', 'write')(it);
@@ -221,6 +214,47 @@ test('a run stopped while its executor waits to be started again keeps the lette
   assert.deepEqual(w.services.mailbox.pending().map(({ message }) => message.text), ['等重试时的信']);
   await w.ok(opener, 'workflow', 'continue', wi);
   await eventually(() => assert.equal(w.heard(own).filter(prompt => prompt.includes('等重试时的信')).length, 1));
+});
+
+test('an answer outlives a stop while the one it is for is still starting, and is heard once', T, async t => {
+  const w = await world(t), opener = await w.session();
+  await w.ok(opener, 'workflow', 'start', 'note');
+  await w.turn('run_1', 'run.opened', decide(w, 'run_1', '--park', '--question', '写给谁看', '--why', '不清楚'));
+  const own = w.runs.rows.get('run_1')!.view().sessionId!;
+  await eventually(() => assert.equal(w.services.sessions.hosts.has(own), false));
+  const { promise, resolve } = Promise.withResolvers<void>(), before = w.heard(own).length;
+  w.slow.start = promise;
+  await w.ok(opener, 'workflow', 'continue', 'run_1', '--text', '写给新人看');
+  await eventually(() => assert.equal(w.services.sessions.hosts.has(own), true));
+  const stopping = w.ok(opener, 'workflow', 'stop', 'run_1');
+  await eventually(async () => assert.equal((await w.show('run_1')).state, 'stopped'));
+  resolve();
+  await stopping;
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.deepEqual([w.heard(own).length, w.services.sessions.hosts.has(own)], [before, false]);
+  await w.ok(opener, 'workflow', 'continue', 'run_1');
+  assert.match(await w.turn('run_1', 'run.resumed', async () => {}), /正式答复 run_1[^]*写给新人看/);
+  await w.ok(opener, 'workflow', 'stop', 'run_1');
+  await w.ok(opener, 'workflow', 'continue', 'run_1');
+  await w.turn('run_1', 'run.resumed', async () => {});
+  assert.equal(w.heard(own).filter(prompt => prompt.includes('写给新人看')).length, 1);
+});
+
+test('a run stopped while its first session is starting sends it nothing', T, async t => {
+  const w = await world(t), opener = await w.session();
+  const { promise, resolve } = Promise.withResolvers<void>();
+  w.slow.start = promise;
+  await w.ok(opener, 'workflow', 'start', 'note');
+  const starting = () => [...w.services.sessions.store.sessions.values()].find(({ butler }) => butler?.wi === 'run_1');
+  await eventually(() => assert.ok(starting()));
+  const { id } = starting()!, stopping = w.ok(opener, 'workflow', 'stop', 'run_1');
+  await eventually(async () => assert.equal((await w.show('run_1')).state, 'stopped'));
+  resolve();
+  await stopping;
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.deepEqual([w.heard(id), w.services.sessions.hosts.has(id), w.runs.rows.get('run_1')!.view().state], [[], false, 'starting']);
+  await w.ok(opener, 'workflow', 'continue', 'run_1');
+  await w.turn('run_1', 'run.resumed', async () => {});
 });
 
 test('the end of a run reaches its opener once, whoever took over from it', T, async t => {
