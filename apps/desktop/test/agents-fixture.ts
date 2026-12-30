@@ -43,6 +43,13 @@ export const list = (page: Page) => main(page).getByRole('navigation', { name: '
 export const row = (page: Page, name: string) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });
 export const detail = (page: Page) => main(page).getByRole('region', { name: '智能体详情' });
 export const select = (page: Page, name: string) => detail(page).getByRole('combobox', { name, exact: true });
+export const models = (page: Page, within = detail) => within(page).getByRole('region', { name: '用哪个模型', exact: true });
+export const model = (page: Page, rank: string, within = detail) => models(page, within).getByRole('listitem', { name: rank, exact: true });
+export const add = (page: Page, name: '选一个模型' | '加一个备用', within = detail) => models(page, within).getByRole('button', { name: `＋ ${name}` });
+export async function shown(page: Page, rows: [rank: string, ...picks: string[]][], within = detail) {
+  await expect(models(page, within).getByRole('listitem')).toHaveCount(rows.length);
+  for (const [rank, ...picks] of rows) await expect(model(page, rank, within).locator('option:checked')).toHaveText(picks);
+}
 export const editor = (page: Page) => main(page).getByRole('region', { name: '智能体编辑页' });
 export const content = (page: Page) => editor(page).getByRole('article', { name: '智能体内容' });
 export const box = (page: Page, name: string) => content(page).getByRole('textbox', { name, exact: true });
@@ -50,6 +57,28 @@ export const message = (page: Page) => editor(page).getByRole('textbox', { name:
 export const line = (page: Page, name: '消息条数' | '文件大小（MB）', within = detail) => within(page).getByRole('textbox', { name, exact: true });
 export const button = (page: Page, name: string) => detail(page).getByRole('button', { name, exact: true });
 export const picked = (page: Page, name: string) => select(page, name).locator('option:checked');
+
+export const runs = (page: Page) => detail(page).getByRole('region', { name: '会话', exact: true });
+export const lines = (page: Page) => runs(page).getByRole('listitem');
+export const kind = (page: Page, name: '我开的' | '派来的') => runs(page).getByRole('button', { name: new RegExp(`^${name}`) });
+
+/** Opens the menu of a session; every item of it can be pressed. */
+export async function openMenu(page: Page, title: string) {
+  const summary = page.locator(`summary[aria-label="${title} 会话菜单"]`), line = lines(page).filter({ has: summary }), items = lines(page).getByRole('menuitem');
+  await line.hover();
+  await line.locator(summary).click();
+  await expect(items.last()).toBeVisible();
+  expect(await items.evaluateAll(all => all.filter(item => {
+    const { left, right, top, bottom } = item.getBoundingClientRect();
+    return ![top + 2, bottom - 2].every(y => item.contains(document.elementFromPoint((left + right) / 2, y)));
+  }).map(item => item.textContent))).toEqual([]);
+  return items;
+}
+/** Each of the four parts ends above the next. */
+export async function stacked(page: Page) {
+  const parts = await Promise.all(['会话', '设置', '开场消息', '提示词'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!));
+  expect(parts.slice(1).map(({ y }, at) => y >= parts[at]!.y + parts[at]!.height)).toEqual([true, true, true]);
+}
 
 export function changes(page: Page) {
   const sent: AgentChange[] = [];
@@ -101,9 +130,11 @@ export async function refuseWrites(page: Page, error = '主机没有回应。') 
 }
 
 const minute = 60_000;
-export function runsWorld(count = 1) {
+/** Two of one's own and an archived one, one started by another; `count` more of one's own, `sent` more started by another. */
+export function runsWorld(count = 1, sent = 0) {
   const agent = { id: 'review', name: '代码审查' }, now = Date.now(), cwd = '/fixture/work';
   const more = Array.from({ length: count }, (_, at) => ({ id: `old-${at}`, name: `旧的 ${at + 1}`, harness: 'claude', cwd, agent }));
+  const others = Array.from({ length: sent }, (_, at) => ({ id: `sent-${at}`, name: `派来 ${at + 1}`, harness: 'codex', cwd: at % 2 ? cwd : '/fixture/site', agent, startedBy: 'parent' }));
   return {
     empty: true, harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' }, archived: ['done'], sessions: [
       { id: 'parent', name: '修登录超时', harness: 'claude', cwd },
@@ -111,8 +142,8 @@ export function runsWorld(count = 1) {
       { id: 'busy', name: '看登录超时的改动', harness: 'codex', cwd, agent, running: true, startedBy: 'parent', age: { rounds: 2, worked: 6 * minute } },
       { id: 'waits', name: '看重试的改动', harness: 'claude', cwd: '/fixture/site', agent, running: true, awaiting: true },
       { id: 'done', name: '看说明书', harness: 'claude', cwd, agent },
-      { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more],
+      { id: 'other', name: '查线上报错', harness: 'claude', cwd, agent: { id: 'logs', name: '查线上日志' } }, ...more, ...others],
     lastMessageAt: { idle: now - 5 * minute, busy: now - 30 * minute, waits: now - 20 * minute, done: now - 10 * minute,
-      ...Object.fromEntries(more.map(({ id }, at) => [id, now - (60 + at) * minute])) },
+      ...Object.fromEntries([...more.map(({ id }, at) => [id, now - (60 + at) * minute]), ...others.map(({ id }, at) => [id, now - (1 + at) * minute])]) },
   };
 }

@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, drafted, editor, fixture, follow, line, list, main, message, notes, open, opens, picked, prompts, refuseWrites,
-  reviewer, row, runsWorld, spaces, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open, openMenu, opens,
+  picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -61,7 +61,8 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '检查接口' })).toBeVisible();
   await expect(detail(page).getByText('对照接口文档检查代码。')).toBeVisible();
-  for (const name of ['Harness', '模型', 'Effort', '权限']) await expect(picked(page, name)).toHaveText(follow);
+  await expect(models(page)).toContainText('跟随主机：用第一个装好的 Harness 和它的默认模型。');
+  await expect(picked(page, '权限')).toHaveText(follow);
   await expect(unsaved(page)).toHaveCount(0);
   expect(sent[0]).toEqual({ action: 'draft' });
   expect(sent.at(-1)).toMatchObject({ action: 'draft-save' });
@@ -82,7 +83,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await expect(tag(page)).toHaveText('没保存');
   await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Pi');
   await content(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
-  await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ harness: 'pi', public: false, name: '代审 PR' })]);
+  await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ models: [{ harness: 'pi' }], public: false, name: '代审 PR' })]);
 });
 
 test('a message waits for the unsaved text, once, and is not sent when it cannot be written', async ({ page }) => {
@@ -210,7 +211,7 @@ test('handover lines changed one after another are all written after 返回列�
   await open(page, drafted);
   await resume(page);
   const held = await hold(page, 'draft-change');
-  await content(page).getByRole('combobox', { name: '会话自动交接' }).selectOption('只提醒');
+  await content(page).getByRole('combobox', { name: '自动交接' }).selectOption('只提醒');
   await line(page, '消息条数', content).fill('3000');
   await line(page, '文件大小（MB）', content).fill('20');
   await head(page, '返回列表').click();
@@ -466,6 +467,7 @@ test('what could not be written says so after leaving, by the name the agent has
   await box(page, '名字').press('Enter');
   await expect.poll(async () => (await drafts(page))[0].name).toBe('检查接口');
   const setting = await hold(page, 'draft-change');
+  await add(page, '选一个模型', content).click();
   await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
   await expect.poll(() => Boolean(setting.route)).toBe(true);
   await head(page, '返回列表').click();
@@ -482,34 +484,39 @@ test('Esc that ends the choice of a Chinese character leaves the name as typed',
   await expect(box(page, '名字')).toHaveValue('审 PR');
 });
 
-const runs = (page: Page) => detail(page).getByRole('region', { name: '用它开的会话' });
-const lines = (page: Page) => runs(page).getByRole('listitem');
+const pick = async (page: Page, title: string, item: string) => (await openMenu(page, title)).filter({ hasText: item }).click();
 
 test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
   await open(page, runsWorld());
   await row(page, '代码审查').click();
   await expect(lines(page)).toContainText([
-    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出/,
+    /^看重试的改动待确认 · site · Claude Code · 20分钟前/,
     /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · Claude Code · 10分钟前/, /^旧的 1空闲/]);
-  await expect(lines(page).nth(1).getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription('在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出');
-  const [settings, sessions, prompt] = await Promise.all([detail(page).getByRole('switch'), runs(page), detail(page).getByRole('region', { name: '提示词' })]
-    .map(async part => (await part.boundingBox())!.y));
-  expect(settings).toBeLessThan(sessions!);
-  expect(sessions).toBeLessThan(prompt!);
-  await lines(page).getByRole('button', { name: '停止会话 看登录超时的改动' }).click();
-  await expect(lines(page).filter({ hasText: '看登录超时的改动' })).toContainText('空闲');
-  await lines(page).getByRole('button', { name: '停止会话 看重试的改动' }).click();
-  await expect(lines(page).filter({ hasText: '看重试的改动' })).toContainText('空闲');
-  await expect(lines(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
+  const [sessions, prompt, shared] = await Promise.all([runs(page), detail(page).getByRole('region', { name: '提示词' }), detail(page).getByRole('switch', { name: /^公开给队友/ })]
+    .map(async part => (await part.boundingBox())!));
+  expect(sessions!.y).toBeLessThan(prompt!.y);
+  expect(shared!.x).toBeGreaterThan(sessions!.x + sessions!.width);
+  await kind(page, '派来的').click();
+  await expect(lines(page)).toHaveText([/^看登录超时的改动在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮.*由「修登录超时」派来$/]);
 
-  await lines(page).filter({ hasText: '看价格表的改动' }).hover();
-  await lines(page).getByLabel('看价格表的改动 会话菜单').first().click();
-  await page.getByRole('menuitem', { name: '归档' }).click();
-  await expect(lines(page).filter({ hasText: '看价格表的改动' })).toContainText('已归档');
-  await lines(page).filter({ hasText: '看重试的改动' }).getByRole('button', { name: '看重试的改动 Claude Code' }).click();
+  for (const [side, title, name] of [['我开的', '看重试的改动', '重试看完了'], ['派来的', '看登录超时的改动', '登录看完了']] as const) {
+    await kind(page, side).click();
+    await lines(page).getByRole('button', { name: `停止会话 ${title}` }).click();
+    await expect(lines(page).filter({ hasText: title })).toContainText('空闲');
+    await expect(lines(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
+    await pick(page, title, '重命名');
+    await lines(page).getByRole('textbox').fill(name);
+    await lines(page).getByRole('textbox').press('Enter');
+    const line = lines(page).filter({ hasText: name });
+    await expect(line).toContainText('空闲');
+    await pick(page, name, '归档');
+    await expect(line).toContainText('已归档');
+    await line.getByRole('button', { name: `恢复会话 ${name}` }).click();
+    await expect(line).toContainText('空闲');
+  }
+  await lines(page).getByRole('button', { name: '登录看完了 Codex' }).click();
   await expect(main(page)).toHaveCount(0);
-  await expect(page.getByRole('main', { name: '当前会话' })).toContainText('看重试的改动');
+  await expect(page.getByRole('main', { name: '当前会话' })).toContainText('登录看完了');
 });
 
 test('a session whose turn is over has nothing to stop, also when a sub-agent of it asks', async ({ page }) => {
@@ -538,40 +545,141 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
   await row(page, '代码审查').click();
   const range = runs(page).getByText(/^第 .* 条$/), back = runs(page).getByRole('button', { name: '上一页' }), next = runs(page).getByRole('button', { name: '下一页' });
   await expect(lines(page)).toHaveCount(10);
-  await expect(range).toHaveText('第 1–10 条，共 28 条');
+  await expect(range).toHaveText('第 1–10 条，共 27 条');
   await expect(back).toBeDisabled();
   await expect(runs(page).getByRole('button', { name: /^显示全部/ })).toHaveCount(0);
   await next.click();
-  await expect(range).toHaveText('第 11–20 条，共 28 条');
+  await expect(range).toHaveText('第 11–20 条，共 27 条');
   await next.click();
-  await expect(range).toHaveText('第 21–28 条，共 28 条');
-  await expect(lines(page)).toHaveCount(8);
+  await expect(range).toHaveText('第 21–27 条，共 27 条');
+  await expect(lines(page)).toHaveCount(7);
   await expect(next).toBeDisabled();
 
-  await fixture(page, 'reset', { ...world, ...runsWorld(17) });
+  await fixture(page, 'reset', { ...world, ...runsWorld(18) });
   await page.reload();
   await row(page, '代码审查').click();
   await next.click();
   await next.click();
   await expect(range).toHaveText('第 21–21 条，共 21 条');
   await lines(page).hover();
-  await lines(page).getByLabel('旧的 17 会话菜单').first().click();
+  await lines(page).getByLabel('旧的 18 会话菜单').first().click();
   await page.getByRole('menuitem', { name: '删除' }).click();
   await page.getByRole('dialog', { name: '删除会话' }).getByRole('button', { name: '删除', exact: true }).click();
   await expect(range).toHaveText('第 11–20 条，共 20 条');
   await expect(lines(page)).toHaveCount(10);
   await expect(next).toBeDisabled();
 
-  await fixture(page, 'reset', { ...world, ...runsWorld(6) });
+  await fixture(page, 'reset', { ...world, ...runsWorld(7) });
   await page.reload();
   await row(page, '代码审查').click();
   await expect(lines(page)).toHaveCount(10);
   await expect(next).toHaveCount(0);
+  await openMenu(page, '旧的 7');
+  await page.keyboard.press('Escape');
+  await row(page, '查线上日志').click();
+  await openMenu(page, '查线上报错');
+  await page.keyboard.press('Escape');
   await row(page, '整理发布说明').click();
   await expect(runs(page)).toContainText('还没有用它开过会话。');
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toBeVisible();
-  await expect(main(page).getByText('用它开的会话', { exact: true })).toHaveCount(0);
+  await expect(main(page).getByRole('region', { name: '会话', exact: true })).toHaveCount(0);
+});
+
+test('own sessions and those others started are two lists, each from its first page', async ({ page }) => {
+  const seed = runsWorld(10, 9), agent = { id: 'review', name: '代码审查' };
+  const more = [{ id: 'far', name: '看网关', harness: 'codex', cwd: '/fixture/work', agent: { ...agent, project: 'default/网关' }, startedBy: 'parent' },
+    { id: 'only', name: '写说明', harness: 'codex', cwd: '/fixture/work', agent: { id: 'notes', name: notes.name }, startedBy: 'parent' }];
+  await open(page, { ...seed, sessions: [...seed.sessions, ...more] });
+  const range = runs(page).getByText(/^第 .* 条$/), next = runs(page).getByRole('button', { name: '下一页' });
+  const filter = runs(page).getByRole('combobox', { name: '项目' }), pressed = (side: '我开的' | '派来的') => expect(kind(page, side)).toHaveAttribute('aria-pressed', 'true');
+  const counts = async (own: number, sent: number) => {
+    await expect(kind(page, '我开的')).toHaveText(`我开的 ${own}`);
+    await expect(kind(page, '派来的')).toHaveText(`派来的 ${sent}`);
+  };
+  const remove = async (title: string) => {
+    await pick(page, title, '删除');
+    await page.getByRole('dialog', { name: '删除会话' }).getByRole('button', { name: '删除', exact: true }).click();
+  };
+  await pressed('我开的');
+  await counts(13, 11);
+  await expect(filter.locator('option')).toHaveText(['全部项目', 'work · polyforge', 'work · 网关', '没记项目']);
+  await next.click();
+  await expect(lines(page)).toHaveText([/^旧的 8/, /^旧的 9/, /^旧的 10/]);
+
+  await kind(page, '派来的').click();
+  await expect(range).toHaveText('第 1–10 条，共 11 条');
+  await expect(lines(page).first(), 'at work, though the oldest').toContainText('看登录超时的改动');
+  await expect(runs(page).getByText('别的会话派它干的活，结论会交回那个会话。')).toBeVisible();
+  await next.click();
+  await expect(lines(page)).toHaveText([/^看网关/]);
+  await filter.selectOption('没记项目');
+  await counts(2, 5);
+  await expect(lines(page)).toHaveCount(5);
+  await kind(page, '我开的').click();
+  await expect(filter.locator('option:checked')).toHaveText('没记项目');
+  await expect(lines(page)).toHaveText([/^看重试的改动/, /^看价格表的改动/]);
+  await filter.selectOption('work · 网关');
+  await counts(0, 1);
+  await expect(runs(page).getByText('这个项目下没有。')).toBeVisible();
+
+  await filter.selectOption('work · polyforge');
+  await expect(range).toHaveText('第 1–10 条，共 11 条');
+  await next.click();
+  await remove('旧的 10');
+  await expect(lines(page)).toHaveCount(10);
+  await counts(10, 5);
+  await filter.selectOption('全部项目');
+  await kind(page, '派来的').click();
+  await next.click();
+  await remove('看网关');
+  await expect(lines(page)).toHaveCount(10);
+  await expect(range).toHaveCount(0);
+
+  await row(page, '整理发布说明').click();
+  await pressed('派来的');
+  await expect(lines(page)).toHaveText([/^写说明/]);
+  await kind(page, '我开的').click();
+  await expect(runs(page).getByText('你还没有用它开过会话。')).toBeVisible();
+
+  await page.setViewportSize({ width: 820, height: 880 });
+  await button(page, '返回列表').click();
+  await row(page, '代码审查').click();
+  await next.click();
+  await expect(range).toHaveText('第 11–12 条，共 12 条');
+  await kind(page, '派来的').click();
+  await kind(page, '我开的').click();
+  await expect(range).toHaveText('第 1–10 条，共 12 条');
+  await next.click();
+  await button(page, '返回列表').click();
+  await row(page, '代码审查').click();
+  await pressed('我开的');
+  await expect(range).toHaveText('第 1–10 条，共 12 条');
+});
+
+test('a started session leads to the one that started it, archived or not, and says when it is not there', async ({ page }) => {
+  const seed = runsWorld(), title = '把登录超时和重试一起修好，再把相关的说明都改到和代码一致，最后把每一条测试都跑一遍，全部通过后再告诉我';
+  const sent = [['由归档的派来', 'done'], ['没人认领', 'gone']].map(([name, startedBy]) =>
+    ({ id: `by-${startedBy}`, name: name!, harness: 'codex', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' }, startedBy }));
+  await open(page, { ...seed, sessions: [...seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row), ...sent] });
+  const line = (name: string) => lines(page).filter({ hasText: name }), current = page.getByRole('main', { name: '当前会话' });
+  await kind(page, '派来的').click();
+  await expect(line('没人认领')).toHaveText(/找不到派它的会话$/);
+  await expect(line('没人认领').getByRole('button', { name: /派它的会话/ })).toHaveCount(0);
+  await expect(line('看登录超时的改动').getByRole('button', { name: '看登录超时的改动 Codex' }))
+    .toHaveAccessibleDescription(`在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 由「${title}」派来`);
+  await expect(line('没人认领').getByRole('button', { name: '没人认领 Codex' })).toHaveAccessibleDescription(/找不到派它的会话$/);
+  const from = line('看登录超时的改动').getByRole('button', { name: `由「${title}」派来` }), short = line('由归档的派来').getByRole('button', { name: '由「看说明书」派来' });
+  const [long, one, column] = await Promise.all([from, short, runs(page)].map(async part => (await part.boundingBox())!));
+  expect(long!.height).toBeGreaterThan(one!.height + 10);
+  expect(long!.x + long!.width).toBeLessThanOrEqual(column!.x + column!.width);
+  expect(await from.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  await from.click();
+  await expect(current).toContainText(title);
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '智能体', exact: true }).click();
+  await kind(page, '派来的').click();
+  await short.click();
+  await expect(current).toContainText('看说明书');
 });
 
 test('the sessions of an agent are told apart by project', async ({ page }) => {
@@ -668,8 +776,13 @@ test('the opening message is written and saved, for one project too, and is gone
   await expect(box(page, '网关 的开场消息')).toHaveValue('看限流配置。');
   await head(page, '保存').click();
   const shown = detail(page).getByRole('region', { name: '开场消息' });
-  await expect(shown.locator('dt')).toHaveText(['默认', '旧站old-ws', '网关gmi-ws']);
-  await expect(shown.locator('dd')).toHaveText(['看一下当前分支。\n先看测试。', '看旧站。', '看限流配置。']);
+  await expect(shown.locator('summary')).toHaveText(['默认看一下当前分支。', '旧站old-ws看旧站。', '网关gmi-ws看限流配置。']);
+  for (const [at, text] of ['看一下当前分支。\n先看测试。', '看旧站。', '看限流配置。'].entries()) {
+    await expect(shown.locator('details > div').nth(at)).toBeHidden();
+    await shown.locator('summary').nth(at).click();
+    await expect(shown.locator('details > div').nth(at)).toBeVisible();
+    await expect(shown.locator('details > div').nth(at)).toHaveText(text);
+  }
 
   await button(page, '编辑').click();
   for (const name of ['默认开场消息', '旧站 的开场消息', '网关 的开场消息']) await box(page, name).fill('');
@@ -705,7 +818,7 @@ test('the opening message of the picked project is sent, once, where the project
     if (message) await expect(pane(page).locator('article').filter({ hasText: message })).toHaveCount(1);
   };
   await row(page, '两处同名').click();
-  await expect(detail(page).getByRole('region', { name: '开场消息' }).locator('dt')).toHaveText(['默认', 'polyforgegmi-ws', 'polyforgeosp-ws']);
+  await expect(detail(page).getByRole('region', { name: '开场消息' }).locator('summary')).toHaveText([/^默认/, /^polyforgegmi-ws/, /^polyforgeosp-ws/]);
   await row(page, '代审').click();
   await button(page, '开始会话').click();
   await expect(menu.getByRole('group').locator('h3')).toHaveText(['gmi-ws', 'osp-ws', 'notes']);

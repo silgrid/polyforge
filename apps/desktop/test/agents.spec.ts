@@ -1,18 +1,20 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, editor, follow, line, lines, list, logs, lookNote, main, model, models, notes, open, picked, prepare, row,
+  runs, runsWorld, select, shown, stacked, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
+import { shot } from './run-world.ts';
 
 test('a built-in agent: only its settings, its handover lines and the sharing change; a copy can be edited', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   await expect(list(page).getByRole('region')).toHaveCount(2);
-  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码按/, /^代码审查只看/, /^审方案只看/, /^排查问题只看/, /^写文档按/]);
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志只看/]);
+  await expect(list(page).getByRole('region', { name: '内置' }).getByRole('button')).toHaveText([/^写代码按/, /^代码审查只看不改/, /^审方案动工前/, /^排查问题查清/, /^写文档按/]);
+  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(row(page, '写代码')).toHaveAttribute('aria-pressed', 'true');
   await row(page, '代码审查').click();
   await expect(detail(page).getByRole('heading', { name: '代码审查' })).toBeVisible();
@@ -20,10 +22,8 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
   await expect(detail(page).getByRole('textbox')).toHaveCount(2);
   await expect(detail(page).getByRole('button', { name: /^(保存|删除)$/ })).toHaveCount(0);
-  for (const name of ['Harness', '模型', 'Effort']) await expect(picked(page, name)).toHaveText(follow);
-  await expect(select(page, '模型')).toBeDisabled();
-  await expect(select(page, 'Effort')).toBeDisabled();
-  await expect(detail(page).getByText('先选定 Harness，才能选模型和 Effort。')).toBeVisible();
+  await expect(models(page)).toContainText(hosts);
+  await expect(models(page).getByRole('combobox')).toHaveCount(0);
   await expect(picked(page, '权限')).toHaveText('只看');
   await expect(detail(page).getByText(lookNote)).toBeVisible();
   await expect(select(page, '权限').locator('option')).toHaveText([follow, '只看', '全部放行', '按需确认', '防误操作']);
@@ -42,36 +42,170 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(content(page).getByRole('switch', { name: /^公开给队友/ })).not.toBeChecked();
   expect(sent.at(-1)).toEqual({ action: 'draft', id: 'review' });
   await editor(page).getByRole('button', { name: '返回列表' }).click();
-  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志只看/]);
+  await expect(list(page).getByRole('region', { name: '自己定义的' }).getByRole('button')).toHaveText([/^整理发布说明把/, /^查线上日志找报错/]);
   await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveText(['代码审查（我的）新建继续编辑丢弃']);
+});
+
+const hosts = '跟随主机：用第一个装好的 Harness 和它的默认模型。';
+
+test('an agent has a first model and others behind it', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), claude = { harness: 'claude' }, opus = { harness: 'claude', model: { id: 'claude-opus-5-5' } };
+  const sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' }, effort: 'high' }, antigravity = { harness: 'antigravity' };
+  const saved = (...models: object[]) => expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'logs', change: { picks: { models, access: 'look' } } });
+  const pick = (rank: string, name: string, option: string) => model(page, rank).getByRole('combobox', { name, exact: true }).selectOption(option);
+  await row(page, '查线上日志').click();
+  await expect(models(page)).toContainText(hosts);
+  await shot(page, '电脑-跟随主机');
+  await add(page, '选一个模型').click();
+  await expect(models(page)).not.toContainText(hosts);
+  for (const name of ['模型', 'Effort']) await expect(select(page, name)).toBeDisabled();
+  await expect(models(page).getByText('先选定 Harness，才能选模型和 Effort。')).toBeVisible();
+  await shot(page, '电脑-还没选');
+  await expect(add(page, '加一个备用')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await pick('首选', 'Harness', 'Claude Code');
+  await saved(claude);
+  await shown(page, [['首选', 'Claude Code', follow, follow]]);
+  await expect(models(page).getByText('起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。')).toBeVisible();
+
+  await add(page, '加一个备用').click();
+  await pick('备用 1', 'Harness', 'Claude Code');
+  await saved(claude, opus);
+  await pick('备用 1', '模型', 'Sonnet 4.5');
+  await pick('备用 1', 'Effort', '高');
+  await saved(claude, sonnet);
+  await add(page, '加一个备用').click();
+  await pick('备用 2', 'Harness', 'Antigravity');
+  await saved(claude, sonnet, antigravity);
+  await expect(models(page).getByRole('button', { name: /^上移/ })).toHaveCount(2);
+  await button(page, '上移备用 2').click();
+  await saved(claude, antigravity, sonnet);
+  await button(page, '上移备用 1').click();
+  await saved(antigravity, claude, sonnet);
+
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await shot(page, '电脑-智能体页');
+  await button(page, '编辑').click();
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']], content);
+  await models(page, content).scrollIntoViewIfNeeded();
+  await shot(page, '电脑-编辑页');
+  const inContent = (name: string) => models(page, content).getByRole('button', { name });
+  await add(page, '加一个备用', content).click();
+  await model(page, '备用 3', content).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 3', 'Codex', follow, follow]], content);
+  await inContent('删除备用 1').click();
+  await shown(page, [['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 2', 'Codex', follow, follow]], content);
+  await inContent('上移备用 1').click();
+  const left: Parameters<typeof shown>[1] = [['首选', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 1', 'Antigravity', follow, follow], ['备用 2', 'Codex', follow, follow]];
+  await shown(page, left, content);
+  expect(sent.at(-1)).toEqual({ action: 'draft-change', id: 'logs', change: { picks: { models: [sonnet, antigravity, { harness: 'codex' }], access: 'look' } } });
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await shown(page, left);
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await shown(page, left);
+
+  const refuse = (route: Route) => route.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await page.route('**/api/settings/agents', refuse);
+  await button(page, '删除首选').click();
+  await expect(models(page).getByRole('alert')).toHaveText('主机没有回应。');
+  await page.unroute('**/api/settings/agents', refuse);
+  for (const count of [2, 1, 0]) {
+    await button(page, '删除首选').click();
+    await expect(models(page).getByRole('listitem')).toHaveCount(count);
+  }
+  await expect(models(page)).toContainText(hosts);
+  await expect(models(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('while a change of the models is on its way they cannot be changed again', async ({ page }) => {
+  const opus = { harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' }, effort: 'low' };
+  await open(page, { agents: [{ ...logs, models: [opus, sonnet] }] });
+  await row(page, '查线上日志').click();
+  const held: Route[] = [], last = () => (held.at(-1)!.request().postDataJSON() as { change: { picks: { models: unknown } } }).change.picks.models;
+  await page.route('**/api/settings/agents', route => route.request().method() === 'POST' ? void held.push(route) : route.fallback());
+  const effort = (rank: string, level: string) => model(page, rank).getByRole('combobox', { name: 'Effort' }).selectOption(level);
+  async function during(change: () => Promise<unknown>, name: string) {
+    const count = held.length + 1, { x, y, width, height } = (await button(page, name).boundingBox())!;
+    await change();
+    await expect.poll(() => held.length).toBe(count);
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(detail(page).locator('section[aria-label="用哪个模型"]')).toHaveAttribute('inert');
+    expect(held).toHaveLength(count);
+    await held.at(-1)!.fallback();
+  }
+  await during(() => button(page, '上移备用 1').click(), '删除首选');
+  await shown(page, [['首选', 'Claude Code', 'Sonnet 4.5', '低'], ['备用 1', 'Claude Code', 'Opus 5.5', '极高']]);
+  await during(() => effort('首选', '高'), '上移备用 1');
+  expect(last()).toEqual([{ ...sonnet, effort: 'high' }, opus]);
+  await during(() => button(page, '上移备用 1').click(), '上移备用 1');
+  expect(last()).toEqual([opus, { ...sonnet, effort: 'high' }]);
+  await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await add(page, '加一个备用').click();
+  await during(() => model(page, '备用 2').getByRole('combobox', { name: 'Harness' }).selectOption('Codex'), '删除备用 2');
+  await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高'], ['备用 2', 'Codex', follow, follow]]);
+});
+
+test('a backup of the same Harness is another model than the default of the host', async ({ page }) => {
+  const claude = { harness: 'claude' }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' } }, pi = { harness: 'pi' };
+  await open(page, { agents: [{ ...logs, models: [claude] }] });
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [
+    { harness: 'claude', model: 'claude-opus-5-5' }, { harness: 'pi', model: '["gw","glm-5.3"]' }] } }));
+  await page.reload();
+  await row(page, '查线上日志').click();
+  const sent = changes(page), models = () => sent.map(input => 'change' in input && 'picks' in input.change && input.change.picks?.models);
+  const backup = (rank: string, name: string) => model(page, rank).getByRole('combobox', { name: 'Harness' }).selectOption(name);
+  const full = async (rank: string, name: string) => {
+    const count = sent.length;
+    await backup(rank, name);
+    await expect(model(page, rank).getByRole('alert')).toHaveText(`${name} 没有别的模型可加了。`);
+    await expect(model(page, rank).getByRole('combobox', { name: 'Harness' })).toHaveValue('');
+    expect(sent).toHaveLength(count);
+  };
+  await add(page, '加一个备用').click();
+  await backup('备用 1', 'Claude Code');
+  await expect.poll(models).toEqual([[claude, sonnet]]);
+  await add(page, '加一个备用').click();
+  await full('备用 2', 'Claude Code');
+  await backup('备用 2', 'Pi');
+  await expect.poll(() => models().at(-1)).toEqual([claude, sonnet, pi]);
+  await add(page, '加一个备用').click();
+  await full('备用 3', 'Pi');
+  await backup('备用 3', 'Codex');
+  await expect.poll(() => models().at(-1)).toEqual([claude, sonnet, pi, { harness: 'codex' }]);
+  await add(page, '加一个备用').click();
+  await full('备用 4', 'Codex');
 });
 
 test('changing the Harness or the model puts back what no longer fits', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   const last = () => sent.at(-1);
-  const picks = (value: object) => ({ action: 'change', id: 'notes', change: { picks: value } });
+  const picks = (model: object) => ({ action: 'change', id: 'notes', change: { picks: { models: [model], access: 'guard' } } });
   await row(page, '整理发布说明').click();
   await expect(picked(page, 'Harness')).toHaveText('Claude Code');
-  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi', 'Codex', 'Antigravity']);
+  await expect(select(page, 'Harness').locator('option')).toHaveText(['Claude Code', 'Pi', 'Codex', 'Antigravity']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);
 
   await select(page, '模型').selectOption('Sonnet 4.5');
   await expect(picked(page, 'Effort')).toHaveText(follow);
-  expect(last()).toEqual(picks({ harness: 'claude', model: { id: 'claude-sonnet-4-5' }, access: 'guard' }));
+  expect(last()).toEqual(picks({ harness: 'claude', model: { id: 'claude-sonnet-4-5' } }));
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toBeVisible();
   await select(page, 'Effort').selectOption('高');
   await select(page, '模型').selectOption('Opus 5.5');
-  await expect.poll(last).toEqual(picks({ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'high', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'high' }));
   await expect(picked(page, 'Effort')).toHaveText('高');
   await select(page, '模型').selectOption(follow);
-  await expect.poll(last).toEqual(picks({ harness: 'claude', effort: 'high', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'claude', effort: 'high' }));
   await expect(select(page, 'Effort').locator('option')).toHaveText([follow, '低', '中', '高', '极高']);
 
   await select(page, 'Harness').selectOption('Pi');
-  await expect.poll(last).toEqual(picks({ harness: 'pi', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'pi' }));
   await expect(picked(page, '模型')).toHaveText(follow);
   await expect(picked(page, 'Effort')).toHaveText(follow);
   await expect(select(page, '模型').locator('option')).toHaveText([follow, 'glm-5.3 · 网关']);
@@ -80,39 +214,50 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（本机不可用）');
   await expect(detail(page).getByText('防误操作：这台主机上的 Pi 太旧。')).toBeVisible();
   await select(page, '模型').selectOption('glm-5.3 · 网关');
-  await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' }, access: 'guard' }));
-  await select(page, 'Harness').selectOption(follow);
-  await expect.poll(last).toEqual(picks({ access: 'guard' }));
-  await expect(select(page, '模型')).toBeDisabled();
+  await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }));
   await select(page, 'Harness').selectOption('Antigravity');
-  await expect.poll(last).toEqual(picks({ harness: 'antigravity', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'antigravity' }));
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
 });
 
-test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
+test('the models and the permission wait for each other to be saved, and one that was not saved leaves the other', async ({ page }) => {
   await open(page);
   await row(page, '代码审查').click();
   const sent = changes(page), held: Route[] = [];
+  const locked = async () => {
+    for (const title of ['用哪个模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    expect(sent).toHaveLength(held.length);
+  };
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
+  await add(page, '选一个模型').click();
   await select(page, 'Harness').selectOption('Pi');
-  await select(page, '权限').selectOption('按需确认');
-  await expect.poll(() => held.length).toBe(2);
+  await expect.poll(() => held.length).toBe(1);
+  await locked();
   await held[0]!.fallback();
   await expect(select(page, '模型')).toBeEnabled();
+  await select(page, '权限').selectOption('按需确认');
+  await expect.poll(() => held.length).toBe(2);
+  await locked();
   await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
   await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
   await select(page, '权限').selectOption('全部放行');
-  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { harness: 'pi', access: 'allow-all' } } });
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { models: [{ harness: 'pi' }], access: 'allow-all' } } });
 });
 
 test('an agent has its own handover lines, and what is left empty follows the host', async ({ page }) => {
   await open(page, { hostHandover: { megabytes: 0 }, agentDrafts: [{ ...notes, prompt: '分三组写。' }] });
-  const sent = changes(page), auto = select(page, '会话自动交接');
+  const sent = changes(page), auto = select(page, '自动交接');
   const messages = line(page, '消息条数'), size = line(page, '文件大小（MB）');
   const set = (handover: object, action = 'change') => ({ action, id: 'notes', change: { handover } });
+  const save = async (field: Locator, value: string) => {
+    const saved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/agents');
+    await field.fill(value);
+    await field.press('Enter');
+    await saved;
+  };
   await row(page, '整理发布说明').click();
-  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+  await expect(picked(page, '自动交接')).toHaveText(follow);
   await expect(auto.locator('option')).toHaveText([follow, '自动换到新会话', '只提醒']);
   await expect(messages).toHaveValue('');
   await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
@@ -124,24 +269,22 @@ test('an agent has its own handover lines, and what is left empty follows the ho
     await expect(detail(page).getByRole('alert')).toHaveText('请输入 100 到 100000 之间的整数，填 0 就不看这一条。');
   }
   expect(sent).toEqual([]);
-  await messages.fill('3000');
-  await messages.press('Enter');
-  await expect.poll(() => sent).toEqual([set({ messages: 3000 })]);
-  await size.fill('0');
-  await size.press('Enter');
+  await save(messages, '3000');
+  expect(sent).toEqual([set({ messages: 3000 })]);
+  await save(size, '0');
   await auto.selectOption('只提醒');
   await expect.poll(() => sent.at(-1)).toEqual(set({ auto: false, messages: 3000, megabytes: 0 }));
   await page.reload();
   await row(page, '整理发布说明').click();
   await expect(messages).toHaveValue('3000');
   await expect(size).toHaveValue('0');
-  await expect(picked(page, '会话自动交接')).toHaveText('只提醒');
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
 
   await button(page, '编辑').click();
   await expect(line(page, '消息条数', content)).toHaveValue('3000');
   await expect(line(page, '文件大小（MB）', content)).toHaveValue('0');
   expect((await line(page, '文件大小（MB）', content).boundingBox())!.width, 'room for the words of the host').toBeGreaterThanOrEqual(150);
-  const draftAuto = content(page).getByRole('combobox', { name: '会话自动交接' });
+  const draftAuto = content(page).getByRole('combobox', { name: '自动交接' });
   await expect(draftAuto.locator('option:checked')).toHaveText('只提醒');
   await line(page, '消息条数', content).fill('');
   await line(page, '消息条数', content).press('Enter');
@@ -150,19 +293,18 @@ test('an agent has its own handover lines, and what is left empty follows the ho
   await editor(page).getByRole('button', { name: '返回列表' }).click();
   await expect(messages).toHaveValue('3000');
 
-  await messages.fill('');
-  await messages.press('Enter');
-  await size.fill('');
-  await size.press('Enter');
+  await save(messages, '');
+  await save(size, '');
   await auto.selectOption(follow);
   await expect.poll(() => sent.at(-1)).toEqual(set({}));
   await page.reload();
   await row(page, '整理发布说明').click();
   await expect(messages).toHaveValue('');
-  await expect(picked(page, '会话自动交接')).toHaveText(follow);
+  await expect(picked(page, '自动交接')).toHaveText(follow);
 });
 
-test('two handover lines changed at once are both saved', async ({ page }) => {
+test('a handover line is saved before the next can be changed, also when the agent is picked again, and both are kept', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
   await open(page);
   await row(page, '代码审查').click();
   const sent = changes(page), first = Promise.withResolvers<void>();
@@ -173,14 +315,54 @@ test('two handover lines changed at once are both saved', async ({ page }) => {
   });
   await line(page, '消息条数').fill('3000');
   await line(page, '消息条数').press('Enter');
-  await select(page, '会话自动交接').selectOption('只提醒');
-  await expect.poll(() => sent).toHaveLength(2);
+  await expect.poll(() => sent).toHaveLength(1);
+  await row(page, '代码审查').click();
+  await expect(detail(page).locator('section[aria-label="会话太长时"]')).toHaveAttribute('inert');
   first.resolve();
-  expect(sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { handover: { auto: false, messages: 3000 } } });
+  const saved = page.waitForResponse(response => response.request().postDataJSON()?.change?.handover?.auto === false);
+  await select(page, '自动交接').selectOption('只提醒');
+  await saved;
+  await page.reload();
+  await row(page, '代码审查').click();
+  await expect(line(page, '消息条数')).toHaveValue('3000');
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
+});
+
+test('settings on their way stay locked when another agent is shown and this one again', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const opus = { harness: 'claude', model: { id: 'claude-opus-5-5' } }, sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' } };
+  await open(page, { agents: [notes, { ...logs, models: [opus, sonnet] }] });
+  const sent = changes(page), held: Route[] = [];
+  await page.route('**/api/settings/agents', route => route.request().method() === 'POST' && held.length < 2 ? void held.push(route) : route.fallback());
+  await row(page, '查线上日志').click();
+  for (const [at, change] of [() => button(page, '上移备用 1').click(), () => select(page, '自动交接').selectOption('只提醒')].entries()) {
+    await change();
+    await expect.poll(() => held.length).toBe(at + 1);
+    await row(page, '整理发布说明').click();
+    await expect(select(page, 'Harness')).toBeEnabled();
+    await row(page, '查线上日志').click();
+    for (const title of ['用哪个模型', '能做什么', '会话太长时']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    await held[at]!.fallback();
+    await expect(select(page, '自动交接')).toBeEnabled();
+  }
+  await expect(picked(page, '自动交接')).toHaveText('只提醒');
+  await select(page, '权限').selectOption('全部放行');
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'logs', change: { picks: { models: [sonnet, opus], access: 'allow-all' } } });
+});
+
+test('a backup can be added once the defaults of the host are known', async ({ page }) => {
+  await open(page, { agents: [{ ...logs, models: [{ harness: 'claude' }] }] });
+  const read = Promise.withResolvers<void>();
+  await page.route('**/api/settings/session-defaults', async route => { await read.promise; await route.fallback(); });
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await expect(add(page, '加一个备用')).toBeDisabled();
+  read.resolve();
+  await expect(add(page, '加一个备用')).toBeEnabled();
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
-  await open(page, { agents: [{ ...notes, model: { id: 'claude-opus-4-1' } }] });
+  await open(page, { agents: [{ ...notes, models: [{ harness: 'claude', model: { id: 'claude-opus-4-1' }, effort: 'xhigh' }] }] });
   await row(page, '整理发布说明').click();
   await expect(picked(page, '模型')).toHaveText('Opus 4.1（已保存，目录未报告）');
   await expect(picked(page, 'Effort')).toHaveText('极高');
@@ -282,9 +464,66 @@ test('a started session is listed at once and stays', async ({ page }) => {
 
   await page.reload();
   await row(page, '代码审查').click();
-  await expect(detail(page).getByRole('region', { name: '用它开的会话' }).getByRole('listitem')).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
+  await expect(lines(page)).toContainText([/^代码审查空闲 · work · polyforge · Claude Code/]);
   await group.locator('.shell-directory-toggle').click();
   await expect(titles).toHaveText(['代码审查']);
+});
+
+const part = async (page: Page, name: string) => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!;
+
+test('the settings stand beside the sessions, below them where there is no room, and the list comes first in a narrow page', async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 900 });
+  const seed = runsWorld(), agent = { id: 'notes', name: notes.name };
+  const prompt = ['# 规矩', '- 先读改动', '- 工单写成 polyforge#<编号>', ...Array.from({ length: 20 }, (_, at) => `第 ${at + 1} 段。`), '最后一段。'].join('\n\n');
+  await open(page, { ...seed, agents: [{ ...notes, prompt, opening: '看一下当前分支。\n\n先看测试。', openings: { 'default/polyforge': '重点看 Go。' } }, logs],
+    sessions: [...seed.sessions, ...['甲', '乙'].map(name => ({ id: name, name, harness: 'claude', cwd: '/fixture/work', agent, running: true }))] });
+  await expect(row(page, '代码审查').getByText('1 个待确认')).toBeVisible();
+  await expect(row(page, '整理发布说明').getByText('2 个在跑')).toBeVisible();
+  await expect(row(page, '写文档')).not.toContainText('在跑');
+  await row(page, '查线上日志').click();
+  await expect(detail(page).getByText('看线上日志。')).toBeVisible();
+  await expect(detail(page).getByRole('button', { name: '展开全文' })).toHaveCount(0);
+
+  await row(page, '整理发布说明').click();
+  const [sessions, settings] = [await part(page, '会话'), await part(page, '设置')];
+  expect(settings.y).toBe(sessions.y);
+  expect(settings.x).toBeGreaterThan(sessions.x + sessions.width);
+  const text = detail(page).getByRole('region', { name: '提示词' }), said = detail(page).getByRole('region', { name: '开场消息' });
+  await expect(text.getByRole('heading', { name: '规矩' })).toBeVisible();
+  await expect(text.getByRole('listitem')).toHaveText(['先读改动', '工单写成 polyforge#<编号>']);
+  const folded = (await text.boundingBox())!.height;
+  await text.getByRole('button', { name: '展开全文' }).click();
+  expect((await text.boundingBox())!.height).toBeGreaterThan(folded + 200);
+  await expect(said.locator('summary')).toHaveText(['默认看一下当前分支。', 'polyforgework重点看 Go。']);
+  await expect(said.getByText('先看测试。')).toBeHidden();
+  await said.locator('summary').first().click();
+  await expect(said.getByText('先看测试。')).toBeVisible();
+  await button(page, '编辑').click();
+  expect(await content(page).getByRole('region', { name: '设置' }).evaluate(card => card.scrollHeight - card.clientHeight), 'nothing cut off in the editor').toBe(0);
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(row(page, '整理发布说明')).toHaveAttribute('aria-pressed', 'true');
+  await expect(runs(page)).toBeVisible();
+
+  await page.reload();
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true }).click();
+  await expect(detail(page)).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await expect(list(page)).toBeHidden();
+  await stacked(page);
+  await button(page, '开始会话').click();
+  await expect(page.getByRole('menu', { name: '在哪个项目干活？' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await select(page, '权限').selectOption('只看');
+  await expect(picked(page, '权限')).toHaveText('只看');
+  expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  await button(page, '返回列表').click();
+  await expect(detail(page)).toHaveCount(0);
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await expect(list(page)).toBeVisible();
+  await expect(detail(page)).toHaveCount(0);
 });
 
 test('with Antigravity alone, starting opens a session on it', async ({ page }) => {

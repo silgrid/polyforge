@@ -744,8 +744,11 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   return {
     start, stop, resume, turn, writeNote, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
     hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
-    /** Who has the session now, once no handover of it is under way. */
-    async settled(id: string): Promise<string> { while (paused.has(id = store.heir(id))) await Promise.all(paused.get(id)!); return id; },
+    /** Who has the session now, once no handover to it is under way. */
+    async settled(id: string): Promise<string> {
+      for (let held; (held = [...paused].find(([other]) => store.heir(other) === store.heir(id)));) await Promise.all(held[1]);
+      return store.heir(id);
+    },
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     quotaUntil: (id: string) => holds.get(id)?.until,

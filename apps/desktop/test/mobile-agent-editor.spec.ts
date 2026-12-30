@@ -1,8 +1,11 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, changes, content, detail, drafted, editor, line, list, main, message, opens, prepare, refuseWrites, row, runsWorld, spaces, world } from './agents-fixture.ts';
+import { add, box, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare, refuseWrites,
+  row, runs, runsWorld, shown, spaces, stacked, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
+import { shot } from './run-world.ts';
+import { setScale } from './session-tabs.ts';
 
 const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .agents-page, .agents-content, .split-editor, .split-editor > *')]
@@ -60,31 +63,37 @@ test('text that cannot be written keeps the phone on its tab @phone-390-only', a
 
 test('on a phone an agent lists its sessions, which stop, open and archive from there @phone-390-only', async ({ page }) => {
   await open(page, runsWorld());
+  await row(page, '查线上日志').click();
+  await (await openMenu(page, '查线上报错')).first().press('Escape');
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
   await row(page, '代码审查').click();
-  const runs = detail(page).getByRole('region', { name: '用它开的会话' }), lines = runs.getByRole('listitem');
-  await expect(lines).toHaveCount(5);
-  await runs.scrollIntoViewIfNeeded();
-  await expect(lines.nth(1)).toContainText('由「修登录超时」派出');
-  const facts = lines.nth(1).locator('.shell-session-meta');
+  const stop = async (name: string) => {
+    await lines(page).getByRole('button', { name: `停止会话 ${name}` }).tap();
+    await expect(lines(page).getByRole('button', { name: /^停止/ })).toHaveCount(0);
+  };
+  await expect(lines(page)).toHaveCount(4);
+  await stop('看重试的改动');
+  await kind(page, '派来的').tap();
+  await expect(lines(page)).toHaveText([/由「修登录超时」派来$/]);
+  const facts = lines(page).locator('.shell-session-meta');
   await expect(facts).toContainText('跑了 6 分钟 · 2 轮');
   expect(await facts.evaluate(element => [element.scrollWidth - element.clientWidth, element.scrollHeight - element.clientHeight])).toEqual([0, 0]);
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-  for (const name of ['看登录超时的改动', '看重试的改动']) await lines.getByRole('button', { name: `停止会话 ${name}` }).click();
-  await expect(lines.getByRole('button', { name: /^停止/ })).toHaveCount(0);
-  await lines.getByLabel('看价格表的改动 会话菜单').first().click();
-  await page.getByRole('menuitem', { name: '归档' }).click();
-  await expect(lines.filter({ hasText: '看价格表的改动' })).toContainText('已归档');
-  await lines.getByRole('button', { name: '看重试的改动 Claude Code' }).click();
+  await stop('看登录超时的改动');
+  await kind(page, '我开的').tap();
+  await (await openMenu(page, '旧的 1')).first().press('Escape');
+  await (await openMenu(page, '看价格表的改动')).filter({ hasText: '归档' }).click();
+  await expect(lines(page).filter({ hasText: '看价格表的改动' })).toContainText('已归档');
+  await lines(page).getByRole('button', { name: '看重试的改动 Claude Code' }).click();
   await expect(main(page)).toHaveCount(0);
 });
 
 test('on a phone the list of an agent\'s sessions turns its pages from one line @phone-390-only', async ({ page }) => {
   await open(page, runsWorld(24));
   await row(page, '代码审查').click();
-  const runs = detail(page).getByRole('region', { name: '用它开的会话' });
-  const range = runs.getByText(/^第 .* 条$/), back = runs.getByRole('button', { name: '上一页' }), next = runs.getByRole('button', { name: '下一页' });
+  const range = runs(page).getByText(/^第 .* 条$/), back = runs(page).getByRole('button', { name: '上一页' }), next = runs(page).getByRole('button', { name: '下一页' });
   await next.tap();
-  await expect(range).toHaveText('第 11–20 条，共 28 条');
+  await expect(range).toHaveText('第 11–20 条，共 27 条');
   const middles = await Promise.all([range, back, next].map(async part => {
     const { y, height } = (await part.boundingBox())!;
     return y + height / 2;
@@ -92,7 +101,7 @@ test('on a phone the list of an agent\'s sessions turns its pages from one line 
   expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await back.tap();
-  await expect(range).toHaveText('第 1–10 条，共 28 条');
+  await expect(range).toHaveText('第 1–10 条，共 27 条');
 });
 
 test('the opening message fits @phone-390-only', async ({ page }) => {
@@ -130,6 +139,19 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
   await fits(page);
 });
 
+test('a long name of a workspace leaves room for the opening message @phone-390-only', async ({ page }) => {
+  const name = 'workspace-with-quite-a-long-name-of-its-own-and-more';
+  await open(page, { agents: [opens], workspaces: { list: [{ ...spaces.list[1]!, name }] } });
+  await row(page, '代审').tap();
+  const said = detail(page).getByRole('region', { name: '开场消息', exact: true }), line = said.locator('summary').filter({ hasText: 'polyforge' });
+  await line.scrollIntoViewIfNeeded();
+  const [whole, place, preview] = await Promise.all([line, line.locator('small'), line.locator('span')].map(async part => (await part.boundingBox())!));
+  expect(preview!.width).toBeGreaterThan(80);
+  expect(place!.x + place!.width).toBeLessThanOrEqual(preview!.x);
+  expect(preview!.x + preview!.width).toBeLessThanOrEqual(whole!.x + whole!.width);
+  await fits(page);
+});
+
 test('on a phone an agent has its own handover lines @phone-390-only', async ({ page }) => {
   await open(page, { ...drafted, hostHandover: { megabytes: 0 } });
   const sent = changes(page), out = '请输入 100 到 100000 之间的整数，填 0 就不看这一条。';
@@ -137,13 +159,14 @@ test('on a phone an agent has its own handover lines @phone-390-only', async ({ 
     const messages = line(page, '消息条数', within), size = line(page, '文件大小（MB）', within);
     await expect(messages).toHaveAttribute('placeholder', '跟随主机（1800）');
     await expect(size).toHaveAttribute('placeholder', '跟随主机（不看）');
-    await expect(within(page).getByRole('combobox', { name: '会话自动交接' }).locator('option:checked')).toHaveText('跟随主机设置');
+    await expect(within(page).getByRole('combobox', { name: '自动交接' }).locator('option:checked')).toHaveText('跟随主机设置');
     await messages.fill('99');
     await messages.press('Enter');
     await expect(within(page).getByRole('alert')).toHaveText(refusal);
     await fits(page);
-    const [left, right] = await within(page).locator('.agents-lines input').evaluateAll(fields => fields.map(field => field.getBoundingClientRect().toJSON()));
-    expect([left!.y, right!.right <= 390]).toEqual([right!.y, true]);
+    const [above, below] = await Promise.all([messages, size].map(async field => (await field.boundingBox())!));
+    expect([above!.x, above!.width]).toEqual([below!.x, below!.width]);
+    expect(above!.x + above!.width).toBeLessThanOrEqual(390);
     await messages.fill('3000');
     await messages.press('Enter');
     await expect.poll(() => sent.at(-1)).toEqual(saved);
@@ -158,21 +181,90 @@ test('on a phone an agent has its own handover lines @phone-390-only', async ({ 
   await lines(content, `没存上：${out}`, { action: 'draft-change', id: 'reviewer', change: { handover: { messages: 3000 } } });
 });
 
+test('the models of an agent fit @phone-390-only', async ({ page }) => {
+  const chain = [{ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }, { harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }, { harness: 'antigravity' }];
+  await open(page, { ...drafted, agents: [{ id: 'chain', name: '审 PR', note: '', prompt: '审。', models: chain }], agentDrafts: [{ ...drafted.agentDrafts[0], models: chain }] });
+  const left: Parameters<typeof shown>[1] = [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Pi', 'glm-5.3 · 网关', follow], ['备用 2', 'Codex', follow, follow]];
+  async function check(within: typeof detail, name: string) {
+    for (const scale of [1, 1.5]) {
+      await setScale(page, scale);
+      for (const rank of ['首选', '备用 1', '备用 2']) {
+        const parts = [...await model(page, rank, within).getByRole('combobox').all(), ...await model(page, rank, within).getByRole('button').all()];
+        expect(parts).toHaveLength(rank === '首选' ? 4 : 5);
+        for (const part of parts) {
+          const { x, width } = (await part.boundingBox())!;
+          expect([x >= 0, x + width <= 390]).toEqual([true, true]);
+        }
+      }
+      await fits(page);
+      await models(page, within).scrollIntoViewIfNeeded();
+      await shot(page, `手机-${name}-${scale}`);
+    }
+    await setScale(page, 1);
+    await models(page, within).getByRole('button', { name: '上移备用 2' }).tap();
+    await expect(model(page, '备用 1', within).locator('option:checked').first()).toHaveText('Antigravity');
+    await add(page, '加一个备用', within).tap();
+    await model(page, '备用 3', within).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+    await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Antigravity', follow, follow], ['备用 2', 'Pi', 'glm-5.3 · 网关', follow], ['备用 3', 'Codex', follow, follow]], within);
+    await models(page, within).getByRole('button', { name: '删除备用 1' }).tap();
+    await shown(page, left, within);
+    await fits(page);
+  }
+  await row(page, '审 PR').click();
+  await check(detail, '智能体页');
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await side(page, '智能体内容').click();
+  await check(content, '编辑页');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).tap();
+  await expect(editor(page)).toHaveCount(0);
+  await page.reload();
+  for (const name of ['审 PR', '代审']) {
+    await row(page, name).click();
+    await shown(page, left);
+    await detail(page).getByRole('button', { name: '返回列表' }).click();
+  }
+});
+
 test('the project filter fits @phone-390-only', async ({ page }) => {
   const world = runsWorld(24), name = 'a-project-with-quite-a-long-name-of-its-own';
   const workspaces = { list: [{ ...spaces.list[0]!, bindings: [{ profile: 'gmi', projects: [name, '网关'] }] }, ...spaces.list.slice(1)] };
   await open(page, { ...world, workspaces, sessions: world.sessions.map((row, at) =>
     row.agent && row.cwd === '/fixture/work' ? { ...row, agent: { ...row.agent, project: at % 2 ? `gmi/${name}` : 'gmi/网关' } } : row) });
   await row(page, '代码审查').click();
-  const runs = detail(page).getByRole('region', { name: '用它开的会话' }), filter = runs.getByRole('combobox', { name: '项目' });
+  const filter = runs(page).getByRole('combobox', { name: '项目' });
   for (const option of ['全部项目', `gmi-ws · ${name}`]) {
     await filter.selectOption(option);
-    const title = (await runs.getByRole('heading').boundingBox())!, box = (await filter.boundingBox())!;
+    const title = (await runs(page).getByRole('heading').boundingBox())!, box = (await filter.boundingBox())!;
     expect(Math.abs(title.y + title.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
     expect(title.height).toBeLessThan(30);
     expect(box.x).toBeGreaterThanOrEqual(title.x + title.width);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
     await fits(page);
   }
-  await expect(runs.getByRole('listitem').first()).toContainText(name);
+  await expect(lines(page).first()).toContainText(name);
+});
+
+test('the sessions heading keeps one line at the largest font, and the four parts are in order @phone-390-only', async ({ page }) => {
+  const seed = runsWorld(347, 1260), title = '把登录超时和重试一起修好，再把相关的说明都改到和代码一致，最后把每一条测试都跑一遍，全部通过后再告诉我';
+  await open(page, { ...seed, clientState: { uiFontSizeHighDpi: '18' }, agents: [{ ...opens, prompt: '审。' }],
+    sessions: seed.sessions.map(row => row.id === 'parent' ? { ...row, name: title } : row) });
+  await row(page, '代码审查').tap();
+  await expect(kind(page, '我开的')).toHaveText('我开的 350');
+  await expect(kind(page, '派来的')).toHaveText('派来的 1261');
+  await kind(page, '派来的').tap();
+  await expect(lines(page).first()).toContainText(`由「${title}」派来`);
+  await expect(lines(page)).toHaveCount(10);
+  const parts = await Promise.all([runs(page).getByRole('heading'), kind(page, '我开的'), kind(page, '派来的'), runs(page).getByRole('combobox', { name: '项目' })]
+    .map(async part => (await part.boundingBox())!));
+  for (const [at, { x, y, width, height }] of parts.entries()) {
+    expect(Math.abs(y + height / 2 - parts[0]!.y - parts[0]!.height / 2)).toBeLessThan(2);
+    expect(x + width).toBeLessThanOrEqual(parts[at + 1]?.x ?? 390 - 12);
+  }
+  expect(parts[0]!.height).toBeLessThan(40);
+  expect(parts[3]!.width).toBeGreaterThan(70);
+  await fits(page);
+  await detail(page).getByRole('button', { name: '返回列表' }).tap();
+  await row(page, '代审').tap();
+  await stacked(page);
 });

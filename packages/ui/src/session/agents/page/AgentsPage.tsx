@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Agent, AgentDraft, Workspace } from '@polyforge/contract';
-import { useNarrow } from '@polyforge/ui/kit/browser';
 import { Button, ConfirmActionDialog, ErrorDetail, ListSearch, toast, useAction, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { agentKinds } from '../AgentMenu.tsx';
 import { useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
+import { workSummary } from '../../StartedSessions.tsx';
 import type { AgentStart } from '../ProjectRows.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import type { AgentEditorProps } from './AgentEditor.tsx';
+import { AgentFace } from './AgentFace.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 import './agents-page.css';
 
@@ -24,14 +25,14 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   onStart: (start: AgentStart) => void;
 }) {
   const { agents, drafts, handover, error, change, reload } = useAgents(client);
-  const narrow = useNarrow();
+  const page = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
   const opening = useAction();
   const deleting = useConfirmAction<Agent>();
   const dropping = useConfirmAction<AgentDraft>();
-  const agent = agents.find(row => row.id === selected) ?? (narrow ? undefined : agents[0]);
+  const agent = agents.find(row => row.id === selected) ?? agents[0];
   const back = () => setSelected(undefined);
   const words = query.trim().toLowerCase();
   const kinds = agentKinds(agents.filter(({ name, note }) => `${name}\n${note}`.toLowerCase().includes(words)));
@@ -40,7 +41,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   const unsaved = drafts.filter(row => !row.untouched);
   const edit = (id?: string) => void opening.run(async () => setEditing(await change({ action: 'draft', id })));
 
-  return <main className="agents-page" aria-label="智能体">
+  return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
       <AgentEditor key={draft.id} draft={draft} change={change} reload={reload} {...settings} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)}
@@ -50,7 +51,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           toast('已保存。');
         }} onBack={() => {
           setEditing(undefined);
-          if (narrow) back();
+          if (page.current!.clientWidth < 760) back();
         }} />
     </div> : <div className="agents-content">
       <header className="agents-head"><h1>智能体</h1>{agents.length > 0 && <>
@@ -59,7 +60,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
       {opening.error && <ErrorDetail className="desktop-form-error">{opening.error}</ErrorDetail>}
       {error ? <div className="agents-error"><ErrorDetail className="desktop-form-error">{error}</ErrorDetail><Button onClick={reload}>重试</Button></div>
         : !agents.length && <p className="agents-empty" role="status">正在读取智能体…</p>}
-      {agents.length > 0 && <div className="agents-layout" data-detail={agent ? '' : undefined}>
+      {agents.length > 0 && <div className="agents-layout" data-detail={agent?.id === selected ? '' : undefined}>
         <nav className="agents-list" aria-label="智能体列表">
           <div className="list-toolbar"><ListSearch label="搜索智能体" value={query} onChange={setQuery} icon={<Icon name="search" />} /></div>
           {unsaved.length > 0 && <section aria-label="没保存的"><h2>没保存的</h2>
@@ -70,14 +71,15 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-              <span className="agents-row-name"><strong>{row.name}</strong>{row.access === 'look' && <span className="pf-tag">只看</span>}</span>
+              <AgentFace agent={row} /><strong>{row.name}</strong>
+              <span className="agents-work">{workSummary(sessions.rows.filter(({ agent }) => agent?.id === row.id), sessions.activity)}</span>
               {row.note && <small>{row.note}</small>}</button>)}
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={agent.id} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
           editing={opening.busy} onEdit={() => edit(agent.id)}
-          onDelete={() => deleting.ask(agent)} onBack={narrow ? back : undefined} />}
+          onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={['已经打开的会话不受影响。',
