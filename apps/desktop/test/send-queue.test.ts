@@ -164,7 +164,7 @@ test('words that change the harness keep their request ID into the next stretch 
   const facts = (from: ReturnType<typeof createSendQueue>, session: string) => from.list(session).map(({ requestId, harness, stops, went, state }) => [requestId, harness, stops, went, state]);
   assert.deepEqual(facts(createSendQueue(storage, () => undefined), 'a')[0], ['r-1', 'codex', true, 'prompt', 'held'], 'across a reload');
   queue.follow('a', 'b', true);
-  assert.deepEqual(facts(queue, 'b'), [['r-1', 'codex', true, 'prompt', 'held'], ['r-2', undefined, undefined, undefined, 'held'], ['r-3', undefined, undefined, undefined, 'unknown']]);
+  assert.deepEqual(facts(queue, 'b'), [['r-1', 'codex', undefined, 'prompt', 'held'], ['r-2', undefined, undefined, undefined, 'held'], ['r-3', undefined, undefined, undefined, 'unknown']]);
   assert.match(queue.list('b')[2]!.error!, /^换 Harness 时没收到结果/);
   queue.follow('b', 'c');
   assert.deepEqual(facts(queue, 'c')[0], ['r-1', undefined, undefined, undefined, 'unknown'], 'a plain handover starts another conversation');

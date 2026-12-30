@@ -288,14 +288,15 @@ export class Workstation {
       case 'reloadSession': return await state.api.reloadSession(session.id);
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
-        if (session.archived) throw new Error('归档会话无法发送。');
         const { requestId, retry, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
+        if (session.archived && !session.continued) throw new Error('归档会话无法发送。');
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
           // A resend of an unknown outcome is not checked: if the first one ran, the session moved on.
           if (retry !== true) {
-            const lease = await state.api.status(session.id);
+            // Its harness was changed meanwhile: the words wait here till they follow it.
+            const lease = await state.api.status(session.id).catch((error: unknown) => { throw notRunning(error) ? new TurnRefused('会话换了 Harness；可用后自动发送。', true) : error; });
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
           }

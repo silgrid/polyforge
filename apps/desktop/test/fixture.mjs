@@ -1617,6 +1617,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             if (name.length > 200) return refuse(400, '会话名称须为一行文字，最多 200 个字符。');
             row.name = name || undefined;
           } else if (keys[0] === 'archived') {
+            if (input.archived && row.switching) return refuse(409, '会话正在换 Harness，请稍后再归档。');
             if (input.archived && busy) end(row, true);
             row.archived = input.archived === true;
             if (!row.archived) row.handedTo = undefined;
@@ -1741,6 +1742,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'prompt' && typeof input.message === 'string') {
           if (reject) return json(response, { accepted: false, error: 'Fixture rejected prompt' }, 400);
+          if (row.switching && !input.harness) return json(response, { accepted: false, reason: 'lifecycle', error: '会话正在换 Harness，请稍后再试。' }, 409);
+          if (id !== asked) delete input.stops;
           if (!watchers(asked).length && !input.harness) return json(response, { error: 'Open SSE before submitting' }, 409);
           if (input.editOf !== undefined) {
             const at = /^entry-(\d+)$/.exec(String(input.editOf));

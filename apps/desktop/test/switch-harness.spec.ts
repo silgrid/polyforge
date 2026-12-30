@@ -13,8 +13,8 @@ async function open(page: Page, scene: Parameters<typeof world>[0] = {}) {
   await rows(page).first().click();
   await expect(chip(page)).toBeEnabled();
 }
-async function again(page: Page) {
-  const other = await page.context().newPage();
+async function again(page: Page, context = page.context()) {
+  const other = await context.newPage();
   await signIn(other, { ready: false });
   await rows(other).first().click();
   await expect(chip(other)).toBeEnabled();
@@ -208,10 +208,14 @@ test('the page reloaded while it changes, the words are there once', async ({ pa
   page.on('dialog', dialog => void dialog.accept());
   await page.reload();
   await expect(main(page)).toBeVisible();
+  await expect.poll(async () => (await asked(page)).length).toBe(2);
+  await page.waitForTimeout(500);
   await post(page, 'switch-go', {});
   await switched(page, 'switched-1');
   await page.waitForTimeout(3_000);
   await expect(said(page)).toHaveCount(1);
+  await expect(box(page)).toHaveValue('');
+  await expect(status(page)).toHaveCount(0);
   await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
   expect(new Set((await asked(page)).map(({ key }) => key)).size).toBe(1);
 });
@@ -230,6 +234,37 @@ test('another page open at the old stretch goes on in the new one, reads all of 
   await release(page, 'switched-1');
   await expect(main(other).getByText('补上了，390 宽全过。')).toBeVisible();
   await expect(tabs(other)).toHaveCount(1);
+});
+
+test('while it changes, words from another device wait and go once it changed, and it cannot be archived', async ({ page, browser }) => {
+  await open(page);
+  const device = await browser.newContext({ baseURL: test.info().project.use.baseURL }), other = await again(page, device);
+  await post(page, 'row', { hold: true });
+  await ask(page);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await other.reload();
+  const steer = main(other).getByRole('button', { name: '引导', exact: true });
+  await expect(steer).toBeVisible({ timeout: 15_000 });
+  await box(other).fill('手机上也看一眼');
+  await steer.click();
+  await expect.poll(async () => (await asked(page)).some(({ harness }) => !harness)).toBe(true);
+  await expect(main(other).locator('.session-send-queue')).toContainText('手机上也看一眼');
+  await rows(other).first().hover();
+  await other.locator(`summary[aria-label="${title} 会话菜单"]`).click();
+  await other.getByRole('menuitem', { name: '归档' }).click();
+  const archive = other.getByRole('dialog', { name: '归档会话？' });
+  await archive.getByRole('button', { name: '归档', exact: true }).click();
+  await expect(archive).toContainText('会话正在换 Harness，请稍后再归档。');
+  await archive.getByRole('button', { name: '取消', exact: true }).click();
+  await post(page, 'switch-go', {});
+  await switched(page, 'switched-1');
+  await switched(other, 'switched-1');
+  await release(page, 'switched-1');
+  await expect(said(other, '手机上也看一眼')).toHaveCount(1);
+  await expect(main(other).locator('.session-send-queue')).toHaveCount(0);
+  await expect(said(page)).toHaveCount(1);
+  await expect(line(other, 'Codex')).toHaveCount(1);
+  await device.close();
 });
 
 test('changed twice while the page was shut, it opens at the latest stretch, with both lines', async ({ page }) => {

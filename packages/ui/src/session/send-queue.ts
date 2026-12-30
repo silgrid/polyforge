@@ -127,9 +127,10 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (!left.length) return;
       messages = messages.map(item => {
         if (!left.includes(item)) return item;
-        // The host changes and sends once for a request ID, whichever stretch it is asked at.
-        if (same && item.harness && item.went) return { ...item, session: to };
+        // `stops` agreed to what ran in the stretch left behind, not to what runs in this one.
         const { editOf, afterTurn, went, harness, stops, ...kept } = item;
+        // The host changes and sends once for a request ID, whichever stretch it is asked at.
+        if (same && harness && went) return { ...kept, session: to, went, harness };
         return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: same ? '换 Harness 时没收到结果，先看上面有没有这条'
           : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
       });
