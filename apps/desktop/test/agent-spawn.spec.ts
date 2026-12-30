@@ -378,6 +378,12 @@ test('words whose answer was lost are delivered only once they are in its histor
   expect((await page.request.post('/__fixture/emit', { data: { id: tests, history: { role: 'user', content: [{ type: 'text', text: '继续测试' }], timestamp: Date.now() } } })).ok()).toBe(true);
   await expect(panel(page).getByRole('region', { name: '过程' })).toContainText('继续测试');
   await expect(sent).toContainText('结果未知');
+  const status = `**/api/agent/${tests}/lease`;
+  await page.route(status, route => route.abort());
+  await sent.getByRole('button', { name: '重试' }).click();
+  await expect(sent).toContainText('结果未知');
+  await expect(words).toHaveValue('');
+  await page.unroute(status);
   await sent.getByRole('button', { name: '重试' }).click();
   await expect(sent).toContainText('已送达');
   expect(key(1)).toBe(key(0));

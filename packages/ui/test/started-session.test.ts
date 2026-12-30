@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { letterText } from '@polyforge/contract';
-import { resultNotice } from '../src/session/started-session.ts';
+import { letterText, type Transport } from '@polyforge/contract';
+import { readSession, resultNotice } from '../src/session/started-session.ts';
 
 const started = new Map([['s1', '看改动']]);
 const status = (words: string) => {
@@ -17,4 +17,11 @@ test('a conclusion of a session whose models all failed is a failed one, whateve
   }
   assert.equal(status(`第 1 件：做完了\n\n第 2 件：${error}\n没有换模型：停不下来`), 'failed');
   assert.equal(status('看完了，没有问题。\n\n文案「没有换模型：」用得对。'), 'completed');
+});
+
+test('what a session was sent is known further back than the page of its history goes', async () => {
+  const history = { messages: [{ role: 'user', text: '还在吗', requestId: 'r2', entryId: 'e90' }], tools: [], entryIds: ['e90'], hasMore: true,
+    turns: [{ entryId: 'e1', text: '看改动', requestId: 'r1' }, { entryId: 'e90', text: '还在吗', requestId: 'r2' }] };
+  const transport = { call: async () => history } as unknown as Transport;
+  assert.ok((await readSession(transport, { key: 'k', id: 's1' })).requests?.includes('r1'));
 });

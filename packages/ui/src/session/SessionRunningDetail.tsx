@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
 import { backgroundId } from '@polyforge/contract';
 import type { BackgroundTask, ToolArgs } from '@polyforge/contract';
-import { CommandOutcomeUnknown, errorText, randomUuid } from '@polyforge/contract';
+import { CommandOutcomeUnknown, errorText, randomUuid, WriteRefused } from '@polyforge/contract';
 import type { BackgroundOutput, Transport } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import { HarnessIcon } from './HarnessIcon.tsx';
@@ -218,7 +218,7 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
 
   useEffect(() => {
     const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && (session
-      ? transcript?.rows.some(row => row.kind === 'message' && row.message.requestId === item.requestId) : promptsWith(transcript, item.text) > item.seen);
+      ? transcript?.requests?.includes(item.requestId) : promptsWith(transcript, item.text) > item.seen);
     if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
   }, [transcript]);
 
@@ -233,7 +233,7 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
       await send(message, requestId, again);
       change({ state: 'queued', error: undefined });
     } catch (error) {
-      const unknown = error instanceof CommandOutcomeUnknown;
+      const unknown = error instanceof CommandOutcomeUnknown || again && !(error instanceof WriteRefused);
       if (!session || unknown) return change({ state: unknown ? 'unknown' : 'failed', error: errorText(error) });
       restore(item);
       update(current => ({ ...current, refused: errorText(error) }));

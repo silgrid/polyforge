@@ -4,8 +4,8 @@ import { call } from '../kit/transport.ts';
 import { ownWords } from './quoted-message.ts';
 
 type Address = { key: string; id: string };
-/** `prompt`: what it was first asked, also when that is further back than the rows go. */
-export type SessionTranscript = BackgroundTranscript & { prompt?: string };
+/** `prompt`: what it was first asked, `requests`: what it was sent; both also when that is further back than the rows go. */
+export type SessionTranscript = BackgroundTranscript & { prompt?: string; requests?: string[] };
 
 /** Events of a session that is not the one open. All watches of a page share one connection to the host. */
 export function watchSession(transport: Transport, address: Address, onEvent: (event: Event) => void) {
@@ -49,7 +49,7 @@ export async function readSession(transport: Transport, address: Address): Promi
   const rows = new Map<string | undefined, TranscriptRow>([
     ...messages.map(message => [message.entryId, { kind: 'message' as const, message: message.role === 'user' ? { ...message, text: ownWords(message.text) } : message }] as const),
     ...Array.from(calls.values(), tool => [tool.entryId, { kind: 'tool' as const, name: tool.name, args: tool.args, status: tool.status === 'unknown' && !tool.ended ? 'running' as const : tool.status }] as const)]);
-  return { rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
+  return { rows: entryIds.flatMap(id => rows.get(id) ?? []), hasMore, requests: [...turns ?? [], ...messages].flatMap(({ requestId }) => requestId ?? []), ...(turns?.[0] && { prompt: ownWords(turns[0].text) }) };
 }
 
 export type StartedNotice = HistoryNotice & { session?: string };
