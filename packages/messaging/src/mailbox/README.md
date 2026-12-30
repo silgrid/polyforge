@@ -148,10 +148,12 @@ letter is not changed.
 `service.notices(prefix)` lists the system notices in `user:owner@localhost` whose id
 starts with `prefix`, and `service.retract(id)` takes one back. That appends
 `{"retract": id}` to the box: the message stays in the file and in the arrival order,
-so a `since` that names it still works, but no listing returns it. `service.unsent(id, writer,
-text, reason, toName?)` puts the owner's notice `unsent:<letter>` there: a letter a session wrote
-was not delivered. It is written before the session's own notice, whose presence stops a recovery
-from writing either again, and not for a local letter whose `send` already answered `failed`.
+so a `since` that names it still works, but no listing returns it. `service.unsent(letter,
+reason)` puts the owner's notice `unsent:<letter>` there: a letter a session wrote was not
+delivered; `sent` keeps when that was written and to whom. It is written before the session's own
+notice, whose presence in its box, or in one it took over from, stops a recovery from writing
+either again, and not for a local letter whose `send` already answered `failed`: that is an error
+of the command that wrote it (`arrived`, `packages/messaging/src/local-mail.ts`).
 `packages/messaging/src/notices.ts` turns the listing into the page's system notices: a title, the
 reason, and the ticket (with its AIHub) or the writing session and letter each leads to. A read one is
 listed until seven days after it was written.

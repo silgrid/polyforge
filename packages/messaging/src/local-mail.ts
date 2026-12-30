@@ -9,6 +9,7 @@ import {
   type LocalSendInput as SendInput, type LocalSendResult, type MailDispatch, type Member, type MemberFilter, type MemberResolution,
   type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from './mailbox/index.ts';
+import { reasons } from './notices.ts';
 import { stoppedOf, type PostOffice } from './post-office.ts';
 import type { Progress } from './progress.ts';
 
@@ -256,13 +257,19 @@ function sendText(value: unknown): string {
   return value;
 }
 
+export async function arrived<Letter extends Pick<LetterResult, 'id' | 'state'>>(mailbox: LocalServices['mailbox'], actor: LocalActor, letter: Letter): Promise<Letter> {
+  if (letter.state !== 'failed') return letter;
+  const { reason = '' } = await mailbox.status(actor, letter.id);
+  throw new PfError('CORE-409', `信没送到：${reasons[reason] ?? reason}`);
+}
+
 type Carried = Pick<SendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
 export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 'actor' | 'kind' | 'scope' | 'profile'>, to: unknown, text: unknown,
   carried: Carried): Promise<LetterResult | undefined> {
   if (parseAddress(to)?.domain !== 'aihub') return undefined;
   if (!svc.office) throw new PfError('CORE-409', 'This host has no AIHub connection.');
   const profile = ctx.kind === 'butler' ? ctx.scope?.hub : ctx.profile;
-  return svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) });
+  return arrived(svc.mailbox, ctx.actor, await svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) }));
 }
 
 async function memberAway(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<{ profile: string; address: string } | undefined> {
@@ -300,14 +307,15 @@ export async function localSend(svc: LocalServices, ctx: LocalActorContext, inpu
   if (away) return away;
   const to = await resolveTarget(svc, ctx, input);
   const box: LocalMailbox = svc.mailbox.local(ctx.actor);
-  return box.send({ ...carried, to, text: sendText(input.text) });
+  return arrived(svc.mailbox, ctx.actor, await box.send({ ...carried, to, text: sendText(input.text) }));
 }
 
 export async function localReply(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; text?: unknown }): Promise<LetterResult> {
   if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   const text = sendText(input.text);
   const id = input.id.trim();
-  return svc.office ? svc.office.reply(ctx.actor, id, { text, ...(ctx.profile && { profile: ctx.profile }) }) : svc.mailbox.local(ctx.actor).reply(id, { text });
+  return arrived(svc.mailbox, ctx.actor, await (svc.office ? svc.office.reply(ctx.actor, id, { text, ...(ctx.profile && { profile: ctx.profile }) })
+    : svc.mailbox.local(ctx.actor).reply(id, { text })));
 }
 
 export async function localInbox(svc: LocalServices, ctx: LocalActorContext, query: Query): Promise<Message[]> {

@@ -9,14 +9,14 @@ import { createMailbox, type LocalAddress, type MailAdmitResult, type Message } 
 import { createNotices, createPostOffice } from '@polyforge/messaging/host';
 import { FakeAihub } from './fake-aihub.ts';
 
-const [A, B, STEP, BUTLER, FAR] = [1, 2, 3, 4, 9].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string];
-const names: Record<string, string> = { [A]: '登录页改版', [B]: '部署' };
+const [A, B, STEP, BUTLER, NEXT, FAR] = [1, 2, 3, 4, 5, 9].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string, string];
+const names: Record<string, string> = { [A]: '登录页改版', [B]: '部署', [NEXT]: '登录页改版（新）' };
 const from = (session: string) => ({ kind: 'agent' as const, address: `session:${session}` });
 
 function host(t: TestContext, state = mkdtempSync(join(tmpdir(), 'unsent-')), crash?: (kind: string, id: string) => boolean) {
   t.after(() => rmSync(state, { recursive: true, force: true }));
-  const now = { admit: { outcome: 'accepted' } as MailAdmitResult };
-  const mailbox = createMailbox({ state, projectOf: () => undefined, agent: id => names[id] ? { name: names[id] } : undefined,
+  const now = { admit: { outcome: 'accepted' } as MailAdmitResult, heir: {} as Record<string, string> };
+  const mailbox = createMailbox({ state, projectOf: () => undefined, heir: id => now.heir[id] ?? id, agent: id => names[id] ? { name: names[id] } : undefined,
     bus: { publish(_topic, kind, data) { if (crash?.(kind, String((data as { id?: string }).id))) throw new Error('crash injected'); }, snapshotOf() {} },
     members: { resolve: (address): ReturnType<NonNullable<NonNullable<Parameters<typeof createMailbox>[0]['members']>['resolve']>> =>
       address === `session:${STEP}` ? { kind: 'step', wi: 'wi_1', session: address } : address === `session:${BUTLER}` ? { kind: 'butler', wi: 'wi_1', target: address } : undefined },
@@ -25,7 +25,7 @@ function host(t: TestContext, state = mkdtempSync(join(tmpdir(), 'unsent-')), cr
     agents: () => [{ id: A, projects: ['demo'], name: names[A], harness: 'claude', last_active_at: '2026-12-29T00:00:00Z' }] });
   t.after(() => office.detach('red'));
   const notices = createNotices({ mailbox, session: id => names[id] ? { name: names[id] } : undefined });
-  return { state, now, mailbox, office, notices, seen: () => notices.list().map(({ id, reason, place }) => [id, reason, place]) };
+  return { state, now, mailbox, office, notices, seen: () => notices.list(true).map(({ id, reason, place }) => [id, reason, place]) };
 }
 function online(t: TestContext) {
   const hub = new FakeAihub(), one = host(t);
@@ -75,8 +75,31 @@ test('a stop after the first of the two notices, the owner\'s and the writer\'s,
   assert.deepEqual((await second.mailbox.local(from(A)).inbox()).map((row: Message) => row.id), [`failure:${id}`]);
 });
 
+test('a step that writes to its ticket\'s butler through the ticket\'s own mailbox makes no notice for the owner either', async t => {
+  const { now, mailbox, seen } = host(t), scope = { hub: 'red', project: 'demo' };
+  now.admit = { outcome: 'deferred', reason: 'busy', wait: false };
+  const { id } = await mailbox.for({ kind: 'step', session: STEP }, scope).send(`session:${STEP}`, 'butler:red/demo', { text: '步骤的', ref: { wi: 'wi_1' } });
+  assert.equal(mailbox.letter(id)!.source, 'step');
+  now.admit = { outcome: 'failed', reason: '起不来' };
+  await mailbox.flush(mailbox.letter(id)!.to);
+  assert.deepEqual([mailbox.letter(id)!.status, seen()], ['failed', []]);
+});
+
+test('a writer another session has taken over from is not told again, nor is the owner told what the writer read', async t => {
+  const { state, now, mailbox } = host(t);
+  now.admit = { outcome: 'failed', reason: '起不来' };
+  await mailbox.local(from(A)).send({ to: `agent:${B}@localhost`, text: '在吗' });
+  mailbox.tell(`session:${A}`, { id: 'undelivered:msg_1', from: 'user:usr_2@aihub', text: '7 天没有送到' });
+  mailbox.sessionRow(A, { type: 'message_end', message: { role: 'user', requestId: 'undelivered:msg_1' } });
+  const again = host(t, state);
+  again.now.heir[A] = NEXT;
+  await again.mailbox.recover();
+  again.mailbox.tell(`session:${A}`, { id: 'undelivered:msg_1', from: 'user:usr_2@aihub', text: '7 天没有送到' });
+  assert.deepEqual([again.seen(), again.mailbox.lettersIn(`session:${NEXT}`)], [[], []]);
+});
+
 test('a letter AIHub refuses later, and one it gives up after seven days, are told to the owner once', async t => {
-  const { hub, office, seen } = online(t);
+  const { hub, office, seen, notices } = online(t);
   await office.sync('red');
   hub.offline = true;
   const refused = await office.send(from(A), { to: 'user:usr_9@aihub', text: '后来才知道' });
@@ -87,10 +110,12 @@ test('a letter AIHub refuses later, and one it gives up after seven days, are to
   assert.equal(seen().length, 1, 'the refusal was its own answer');
   const kept = await office.send(from(A), { to: 'user:usr_2@aihub', text: '一直没人收' });
   hub.letters.at(-1)!.undelivered = '2027-01-01T00:00:00Z';
-  const back = hub.inbox('m-one');
+  const back = hub.inbox('m-one'), written = hub.letters.at(-1)!.created_at;
   await office.receive('red', back);
   await office.receive('red', back);
   assert.deepEqual(seen().filter(([id]) => id === `unsent:${kept.id}`), [[`unsent:${kept.id}`, '「一直没人收」：7 天没有送到，不再送了。', { session: A, letter: kept.id }]]);
+  const { letter } = notices.list(true).find(({ id }) => id === `unsent:${kept.id}`)!;
+  assert.deepEqual([letter!.to, Math.abs(Date.parse(letter!.at) - Date.parse(written)) < 5_000], ['user:usr_2@aihub', true]);
 });
 
 test('the host\'s own word that a session stopped without an answer is no letter anyone waits for', async t => {

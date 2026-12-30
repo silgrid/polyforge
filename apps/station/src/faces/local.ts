@@ -119,7 +119,7 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       if (typeof done !== 'boolean') throw new HttpError(400, '请写明办完了没有。');
       return round(call, async (id, profile) => { await svc.rounds.done(id, done, profile); return { ok: true }; });
     },
-    'GET /api/notices': call => answer(call, () => ({ notices: svc.notices.list() })),
+    'GET /api/notices': call => answer(call, () => ({ notices: svc.notices.list(call.principal.kind === 'user') })),
     'POST /api/notices/{id}/read': call => answer(call, async () => { await svc.notices.read(call.params.id!); return { ok: true }; }),
     'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
     'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),

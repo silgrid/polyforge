@@ -156,7 +156,8 @@ pf msg contacts
 **Delivery inside a ticket.** Mail between ticket members is bound to no dispatch round and
 survives a replaced session. A letter from a same-ticket member or the ticket butler wakes a
 sleeping step; mail from the owner or another ticket queues until the step wakes. While a tool
-step runs or the ticket is parked, every letter queues. A failed delivery leaves one notice in
+step runs or the ticket is parked, every letter queues. A letter that cannot be delivered at once is an
+error of the command that wrote it (「信没送到：…」); one that fails later leaves one notice in
 the sender's mailbox. When the ticket ends, mail still pending for its members and butler fails
 the same way and its unanswered questions are marked read.
 
