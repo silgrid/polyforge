@@ -24,7 +24,7 @@ export function ModelOut({ out: { tried, next }, harness, models, onNext }: {
       </div>
       {going.error && <p role="alert">{going.error}</p>}
     </> : <>
-      <p className="session-dialog-title">这个智能体的 {tried.length} 个模型现在都用不了</p>
+      <p className="session-dialog-title">没有下一个能用的备用模型了</p>
       {reasons.map((reason, at) => <p key={at}>{reason}</p>)}
     </>}
   </div>;

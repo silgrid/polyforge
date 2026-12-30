@@ -38,6 +38,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
   let waitUntil = 0;
   let heardModel = true;
   let summaryAsked: SummaryAsked | undefined;
+  let leftBehind: string | undefined;
   const outbox = sendQueue();
 
   function shown(requestId: string) {
@@ -59,7 +60,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
     const sent = pendingNow.current;
     if (!sent) return;
     const requestId = sent.requestId;
-    if (named.has(requestId)) {
+    if (named.has(requestId) || (leftBehind === requestId && users.some(({ text }) => text.endsWith(`\n\n${sent.text}`)))) {
       settledFor = undefined;
       shown(requestId);
       return;
@@ -219,6 +220,8 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, activi
         settledSeen = true;
       }
     },
+    /** The host says the last request again, at the end of its own words. */
+    wentOn() { if (pendingNow.current?.phase === 'failed') leftBehind = pendingNow.current.requestId; },
     notice(text: string) { lastNotice = text; },
     missed() { if (summaryAsked?.armed) settleSummary(undefined); },
     status({ running, awaiting }: Lease) {

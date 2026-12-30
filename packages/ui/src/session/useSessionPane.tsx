@@ -558,8 +558,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     keep: text => updateComposer(current => ({ ...current, draft: appendedDraft(current.draft, text) })),
     confirm: (text, harness) => onHandover({ type: 'handover', text, ...(harness && { harness }) }),
   };
-  const modelOut = session.archived || status.running || sending ? undefined : session.modelOut;
-  const nextModel = async () => { await onHandover!({ type: 'next_model' }); api.current?.freed(); };
+  const modelOut = session.archived || unavailable || !onHandover || status.running || sending ? undefined : session.modelOut;
+  const nextModel = async () => {
+    await onHandover!({ type: 'next_model' });
+    void api.current?.wentOn();
+    void sessionOptions.refresh();
+  };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,

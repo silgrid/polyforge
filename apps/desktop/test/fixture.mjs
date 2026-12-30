@@ -1616,11 +1616,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (input?.type === 'next_model') {
           const { harness } = row.modelOut.next;
           if (harness === row.harness) {
-            const turn = user('换了模型，从停下的地方接着做。');
-            Object.assign(row, { modelOut: undefined, running: true });
-            row.context.push(turn);
+            const turn = user(`换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${row.asked}`);
+            Object.assign(row, { modelOut: undefined, running: !row.quick });
+            row.context.push(turn, ...row.quick ? [assistant('备用已经答完')] : []);
             emit(id, { type: 'agent_start' });
             emit(id, { type: 'message_end', message: turn });
+            if (row.quick) end(row);
             return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
           }
           Object.assign(input, { type: 'handover', harness, text: '前一个模型用不了了，换你接着做。' });

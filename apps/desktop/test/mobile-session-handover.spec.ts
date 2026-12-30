@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { drawer, openPhoneApp } from './phone-fixture.ts';
-import { age, answered, body, child, chip, dialog, handedOver, handoverWorld, link, modelOut, next, outAll, outOther, outSame, over, past, pop, ring, started, title } from './session-handover-fixture.ts';
+import { age, answered, body, child, chip, dialog, handedOver, handoverWorld, link, modelOut, next, outAll, outLong, outOther, outSame, over, past, pop, ring, started, title } from './session-handover-fixture.ts';
 
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .session-view, .session-meta, .session-started-by, .session-context-detail, .session-handover-pop, .session-notices, .session-model-out, dialog[open], dialog[open] .desktop-dialog-body')]
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
@@ -78,8 +78,8 @@ test('on a phone the line of a session handed over is whole and leads there and 
 
 test('the question about the next model fits @phone-390-only', async ({ page }) => {
   const two = { id: next, name: '换一家', harness: 'claude', cwd: '/fixture/work', context: answered, modelOut: outOther };
-  await open(page, { first: { modelOut: outSame }, more: [two, { ...two, id: child, name: '都用不了', modelOut: outAll }] });
-  for (const [name, out] of [[title, outSame], [two.name, outOther], ['都用不了', outAll]] as const) {
+  await open(page, { first: { modelOut: outSame }, more: [two, { ...two, id: child, name: '都用不了', modelOut: outAll }, { ...two, id: 'long-name', name: '长名字', modelOut: outLong }] });
+  for (const [name, out] of [[title, outSame], [two.name, outOther], ['都用不了', outAll], ['长名字', outLong]] as const) {
     if (name !== title) await open(page, undefined, name);
     await expect(modelOut(page).locator('p')).toHaveCount('next' in out ? 2 : 4);
     for (const line of await modelOut(page).locator('p').all()) {

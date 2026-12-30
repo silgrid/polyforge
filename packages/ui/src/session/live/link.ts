@@ -29,6 +29,7 @@ export type SessionLink = {
   idle: () => boolean;
   stop: () => Promise<'requested' | 'idle'>;
   resume: () => Promise<void>;
+  wentOn: () => Promise<void>;
   reloaded: () => Promise<void>;
   refresh: () => Promise<boolean>;
   older: (from?: string) => Promise<OlderPage>;
@@ -345,6 +346,12 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       if (scope.closed || !watch.token) throw new Error('会话已切换或断开。');
       try { await call(transport, 'resume', { ...address, watch: watch.token }); }
       finally { if (!scope.closed) void sync(false); }
+    },
+    /** The host went on by itself, and may have ended already: the status first, then what was said. */
+    async wentOn() {
+      sending.wentOn();
+      await sync();
+      if (!scope.closed) await history.read();
     },
     async reloaded() {
       await watch.open().catch(() => undefined);
