@@ -189,7 +189,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => { api.current?.placed(pending); }, [pending]);
   useEffect(() => onSessionReloaded(reloaded => { if (reloaded === id) void api.current?.reloaded(); }), [id]);
 
-  const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}`,
+  const sessionOptions = useSessionOptions(transport, key, id, `${session.harness}\n${session.cwd}\n${workflow || ticketInputs}`,
     !record && !unavailable && !session.archived, leaseKnown, status.running || status.awaiting);
   const { noModels } = sessionOptions;
   const catalogModels = sessionOptions.value?.catalog?.models ?? noCatalog;
