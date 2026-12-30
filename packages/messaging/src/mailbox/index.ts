@@ -3,7 +3,7 @@ import { mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '@polyforg
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
-  Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
+  Address, Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
   MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project, Query,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
@@ -240,8 +240,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     waiting.set(key, stop);
   }
 
-  function unsent(id: string, writer: LocalAddress, text: string, reason: string, toName?: string) {
-    save({ id: `unsent:${id}`, from: writer, to: OwnerLocalAddress, text, reason, ...(toName && { toName }),
+  function unsent({ id, from, to, at, text, toName }: Pick<Message, 'id' | 'at' | 'text' | 'toName'> & { from: LocalAddress; to: Address }, reason: string) {
+    save({ id: `unsent:${id}`, from, to: OwnerLocalAddress, text, reason, sent: { at, to }, ...(toName && { toName }),
       at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true });
   }
   async function noticeFailure(address: LocalAddress, message: Message, reason: string) {
@@ -251,11 +251,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const sender = rawSenderBox ? targetKey(rawSenderBox) : undefined;
     if (!sender) return;
     const noticeID = `failure:${message.id}`;
-    if (store.get(sender, noticeID)) {
+    if (reached(sender).some(({ id }) => id === noticeID)) {
       store.claimFailureNotice(address, message.id);
       return;
     }
-    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent(message.id, sender, message.text, reason, message.toName);
+    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent({ ...message, from: sender }, reason);
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
       id: noticeID, from: address, to: sender,
@@ -513,7 +513,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   }
 
   async function send(scope: Project, from: LocalAddress, dest: LocalAddress, body: Content,
-    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), senderTicket?: string) {
+    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), senderTicket?: string, writer?: MailSource) {
     check(dest);
     const { text, ref, options } = body;
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
@@ -530,7 +530,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     }
     const base = { hub, project, from: fromKey, to: resolvedDest, text, id, at, read: false, status: 'pending' as const,
       ...(by && { by }), ...(ref && { ref }), ...(options && { options }), ...(workItem && { workItem }) };
-    const source = inferredSource(base as Message);
+    const source = writer ?? inferredSource(base as Message);
     const fromSession = dispatchId(fromKey);
     const fromDispatch = fromSession ? dispatchOf?.(fromSession) : undefined;
     const toSession = dispatchId(resolvedDest);
@@ -582,7 +582,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
             if (target ? !sameProject(target, scope) : !inProject?.(id, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
-        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket);
+        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket, principal.kind);
         return { id, to: store.locate(id)?.address ?? to };
       },
       async inbox(address, query) {
@@ -971,7 +971,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     });
   }
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {
-    if (!isGone(address, true)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
+    if (!isGone(address, true) && !reached(address).some(({ id }) => id === notice.id)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
   }
   const lettersIn = (address: LocalAddress) => store.inbox(address);
   /** With those that came to the sessions it took over from. */

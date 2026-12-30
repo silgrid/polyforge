@@ -1,7 +1,7 @@
 import { OwnerLocalAddress } from '@polyforge/contract';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress, hubUserId, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { sendAway, type LocalServices } from '@polyforge/messaging/host';
+import { arrived, sendAway, type LocalServices } from '@polyforge/messaging/host';
 import { ownerReply, type EngineCall } from './routes.ts';
 
 type LetterCall = EngineCall & { services: LocalServices };
@@ -36,8 +36,9 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
   if (ctx.kind === 'step' || ctx.kind === 'butler') {
     const { address, box, scope } = formalBox(call, ctx);
     if (ctx.kind === 'butler' && ctx.session && (to === 'butler' || to === butlerAddress(scope))) {
-      const { id, to: taker } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
-        to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
+      const actor = { kind: 'butler' as const, address: `session:${ctx.session}`, generation: claims!.spawnN };
+      const { id, to: taker } = await arrived(call.services.mailbox, actor, await call.services.mailbox.local(actor).send({
+        to: butlerAddress(scope), text: content.text, ref: content.ref, scope }));
       return { id, to: taker };
     }
     return box.send(address, to === 'butler' ? butlerAddress(scope) : to as LocalAddress, content);
@@ -54,15 +55,12 @@ export async function sendLetter(call: LetterCall, ctx: MailContext) {
       ...(call.req.identity.kind === 'user' && call.req.identity.profile && { profile: call.req.identity.profile }) },
     person ? `user:${person}@aihub` : target, content.text, { ...said, ...(ctx.scope && { scope: ctx.scope }) });
     if (away) return away;
-    const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
-      to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
-    return { id: sent.id, to: sent.to };
   }
-  if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
-  const sent = await call.services.mailbox.local({ kind: 'user' }).send({
+  if (ctx.kind === 'user' && to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
+  const actor = ctx.kind === 'agent' ? { kind: ctx.kind, address: ctx.address } : { kind: 'user' as const };
+  const sent = await arrived(call.services.mailbox, actor, await call.services.mailbox.local(actor).send({
     to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-    ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
+    ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) }));
   return { id: sent.id, to: sent.to };
 }
 

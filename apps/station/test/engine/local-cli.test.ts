@@ -25,7 +25,7 @@ async function localCli(t: TestContext) {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
   const services = wiredServices({ state: join(root, 'state'), workspace: root,
-    adapters: { pi: adapter, claude: adapter, antigravity: adapter } });
+    adapters: { pi: adapter, claude: { ...adapter, async start() { throw new Error('no such binary'); } }, antigravity: adapter } });
   const a = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const agy = await services.sessions.start(owner, { cwd: root, harness: 'antigravity' });
   const b = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
@@ -98,6 +98,20 @@ async function localCli(t: TestContext) {
   const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };
   return { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession };
 }
+
+test('a letter that does not get in at once is an error of the command that wrote it, by either address, and no notice', { timeout: 20_000 }, async t => {
+  const { root, services, pf, a } = await localCli(t);
+  const { sessionId: id } = await services.sessions.ensure(owner, { cwd: root, harness: 'claude' });
+  services.sessions.store.update(services.sessions.store.sessions.get(id)!, { firstMessage: '旧部署' });
+  for (const to of [`session:${id}`, `agent:${id}@localhost`]) {
+    for (const env of [{ PF_STATION_SESSION: a.id }, {}] as Record<string, string>[]) {
+      const { code, stdout, stderr } = await pf(['--profile', 'default', 'msg', 'send', '--to', to, '--text', '在吗'], env);
+      assert.deepEqual([code === 0, stdout], [false, ''], `${to} ${JSON.stringify(env)}`);
+      assert.match(stderr, /信没送到：.+/);
+    }
+  }
+  assert.deepEqual(services.mailbox.notices('unsent:'), []);
+});
 
 test('real station host routes serve the local CLI directory and mailbox without Hub or config', { timeout: 20_000 }, async t => {
   const { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession } = await localCli(t);
