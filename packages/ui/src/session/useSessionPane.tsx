@@ -34,7 +34,7 @@ import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { sendQueue } from './send-queue.ts';
 import type { QueuedMessage } from './send-queue.ts';
-import { draftOf, restoreDraft, takeBack } from './pending-send.ts';
+import { draftOf, lastTold, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from '../kit/transport.ts';
 import { emptyHistory } from './live/history.ts';
@@ -560,8 +560,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   };
   const modelOut = session.archived || unavailable || !onHandover || status.running || sending ? undefined : session.modelOut;
   const nextModel = async () => {
-    const ask = (askedIn?: string) => updateComposer(current => current.pending?.phase === 'failed' ? { ...current, pending: { ...current.pending, askedIn } } : current);
-    ask(id);
+    const ask = (asked?: PendingSend['asked']) => updateComposer(current => current.pending?.phase === 'failed' ? { ...current, pending: { ...current.pending, asked } } : current);
+    ask({ in: id, after: lastTold(messages)?.entryId });
     try { await onHandover!({ type: 'next_model' }); } catch (failure) { ask(); throw failure; }
     void api.current?.wentOn();
     void sessionOptions.refresh();

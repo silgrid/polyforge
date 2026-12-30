@@ -371,23 +371,37 @@ test('a model that cannot be used asks to go on with the next', async ({ page })
   await expect(modelOut(page)).toHaveCount(0);
 });
 
+/** 「再跑一遍测试」 was not delivered, and the host tells the next model to do `asked`. */
+async function takenOver(page: Page, out: object, asked: string, left: number, typed: string, context?: object[]) {
+  await open(page, { ...(context && { context }), first: { modelOut: out, asked } });
+  await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 502, json: { accepted: false, error: '没有启动。' } }) : route.fallback());
+  await box(page).fill('再跑一遍测试');
+  await page.getByRole('button', { name: /^发送/ }).first().click();
+  await expect(main(page)).toContainText(/未送达：.*没有启动。/);
+  await page.unroute(`**/api/agent/${old}`);
+  await box(page).fill('还有手机上');
+  await modelOut(page).getByRole('button', { name: /^换成 / }).click();
+  if (out === outOther) await expect(link(page)).toContainText('交接来');
+  await expect(main(page)).toContainText(new RegExp(`最后的要求：\\s*${asked.replace(/\n+/, '\\s*')}`));
+  await expect(main(page).getByText(/未送达：/)).toHaveCount(left);
+  await expect(box(page)).toHaveValue(typed);
+}
+
 test('the next model takes over what was not delivered, and only that', async ({ page }) => {
   for (const [out, asked, left, typed] of [[outSame, '再跑一遍测试', 0, '还有手机上'], [outSame, '先看登录页', 1, '还有手机上'],
-    [outOther, '再跑一遍测试', 0, '还有手机上'], [outOther, '先看登录页', 0, '再跑一遍测试\n\n还有手机上']] as const) {
-    await open(page, { first: { modelOut: out, asked } });
-    await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
-      ? route.fulfill({ status: 502, json: { accepted: false, error: '没有启动。' } }) : route.fallback());
-    await box(page).fill('再跑一遍测试');
-    await page.getByRole('button', { name: /^发送/ }).first().click();
-    await expect(main(page)).toContainText(/未送达：.*没有启动。/);
-    await page.unroute(`**/api/agent/${old}`);
-    await box(page).fill('还有手机上');
-    await modelOut(page).getByRole('button', { name: /^换成 / }).click();
-    if (out === outOther) await expect(link(page)).toContainText('交接来');
-    await expect(main(page)).toContainText(new RegExp(`最后的要求：\\s*${asked}`));
-    await expect(main(page).getByText(/未送达：/)).toHaveCount(left);
-    await expect(box(page)).toHaveValue(typed);
+    [outOther, '再跑一遍测试', 0, '还有手机上'], [outOther, '先看登录页', 0, '再跑一遍测试\n\n还有手机上']] as const) await takenOver(page, out, asked, left, typed);
+});
+
+test('a longer request that begins with what was not delivered does not take its place', async ({ page }) => {
+  for (const [out, left, typed] of [[outSame, 1, '还有手机上'], [outOther, 0, '再跑一遍测试\n\n还有手机上']] as const) {
+    await takenOver(page, out, '再跑一遍测试\n\n先别改代码', left, typed);
   }
+});
+
+test('what an earlier change of model said again does not count for this one', async ({ page }) => {
+  const earlier = say('user', '换了模型，从停下的地方接着做；做完的不要重做。\n\n最后的要求：\n\n再跑一遍测试');
+  await takenOver(page, outSame, '先看登录页', 1, '还有手机上', [earlier, say('assistant', '跑过了。')]);
 });
 
 test('an answer the next model gave at once shows, with its model', async ({ page }) => {
