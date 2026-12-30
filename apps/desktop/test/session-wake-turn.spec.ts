@@ -28,7 +28,7 @@ const startedText = '后台任务已经启动，结束时这边会收到通知�
 const noticeText = 'Background task `c8ac0b73` succeeded\ncommand: sleep 30 && echo done · exit code 0 · duration 30.0s · log: /tmp/c8ac0b73.log';
 const doneText = '后台任务跑完了，输出是：done';
 const texts = ['用后台任务跑', '后台任务已经启动', '后台任务：', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出',
-  '把开发版频道做完', '开发版频道交给子 Agent 了', '子 Agent：', '等检查跑完', '检查红了', '频道已合入',
+  '把开发版频道做完', '开发版频道交给子 agent 了', '子 agent：', '等检查跑完', '检查红了', '频道已合入',
   '把这一批做完', '已经派出去了', '检查完了', '等两件事', '都派出去了'];
 
 async function routeHistory(page: Page, id: string, rows: () => Row[]) {
@@ -289,7 +289,7 @@ test('Claude: a turn Claude starts by itself after background work continues the
   }
 });
 
-const reportText = '开发版频道交给子 Agent 了，它做完我接着合入。';
+const reportText = '开发版频道交给子 agent 了，它做完我接着合入。';
 const agentCall: Row = ['w1', { type: 'tool', toolKey: key(41), toolName: 'Agent', ended: true, isError: false,
   args: { description: '开发版频道', prompt: 'Build the channel.', run_in_background: true },
   output: 'Async agent launched successfully.\nagentId: a41f0e22c7', agent: { status: 'running', toolCount: 0, tools: [], background: true, agentId: 'a41f0e22c7' } }];
@@ -299,7 +299,7 @@ const gateRow = (entry: string): Row => [entry, { type: 'tool', toolKey: key(44)
   output: 'Command running in background with ID: b77x2k. Output is being written to: /tmp/b77x2k.output' }];
 const wakeWork: Row[] = [['w4', call(42, 'Read', { file_path: 'handoff.md' })], ['w5', call(43, 'Bash', { command: 'git diff --stat' })], gateRow('w6')];
 const asked: Row[] = [['w0', user('把开发版频道做完，合入前跑检查', 0)], agentCall, ['w2', reply(reportText, 'claude-opus-5-5', 'claude', 5)]];
-const beforeWake = ['user:把开发版频道做完', 'fold', 'head:Claude Code/Opus 5.5', 'say:开发版频道交给子 Agent 了'];
+const beforeWake = ['user:把开发版频道做完', 'fold', 'head:Claude Code/Opus 5.5', 'say:开发版频道交给子 agent 了'];
 async function shot(page: Page, name: string) {
   if (process.env.CLIENT_SHOTS !== '1') return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark']] as const) {
@@ -335,7 +335,7 @@ test('a wake that ends without a word is one line under the answer, live, read b
     args: { command: 'git diff --stat' }, startedAt: Date.now() - 80_000 });
   await expect(now).toContainText('正在运行：git diff --stat');
   await expect(now).toContainText('1 分 20 秒');
-  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'notice:子 Agent：',
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'notice:子 agent：',
     'tool:读取 handoff.md', 'tool:运行 git diff --stat', 'working']);
   await oneLine(page, '.session-working');
   await shot(page, '进行中-桌面');
@@ -360,14 +360,14 @@ test('a wake that ends without a word is one line under the answer, live, read b
   for (const pass of ['live', 'reload']) {
     if (pass === 'reload') await reopen(page, /^Claude 历史/);
     await expect.poll(() => order(page, '把开发版频道做完'), { message: pass }).toEqual([...beforeWake, 'wake']);
-    await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 合入检查 已启动 · 3 次工具调用$/);
+    await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 agent 已完成 · 合入检查 已启动 · 3 次工具调用$/);
     await expect(wakeLine(page)).toHaveAttribute('aria-expanded', 'false');
     await expectAnswer(page, reportText, []);
     await oneLine(page);
   }
   await shot(page, '结束收起-桌面');
   await wakeLine(page).click();
-  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'notice:子 Agent：',
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'notice:子 agent：',
     'tool:读取 handoff.md', 'tool:运行 git diff --stat', 'tool:运行 合入检查', 'say:等检查跑完']);
   await shot(page, '展开-桌面');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -487,21 +487,21 @@ test('a long wake read back folds once the page holds its notice, and does not r
   const earlier = Array.from({ length: 200 }, (_, n): Row => [`e${n}`, call(3000 + n, 'Read', { file_path: `old-${n}.md` })]);
   await routePages(page, () => [asked[0]!, ...earlier, asked[2]!, agentDone, ...steps(49)], reads);
   await open(page, /^Claude 历史/);
-  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 agent 已完成$/);
   await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
   const own = await settledReads(page, reads);
   expect(own).toBeLessThanOrEqual(1);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
   await page.getByRole('button', { name: '加载更早记录' }).click();
   await expect.poll(() => reads.filter(Boolean).length).toBeGreaterThan(own);
-  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 49 次工具调用$/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 agent 已完成 · 49 次工具调用$/);
 });
 
 test('a wake longer than a page reads back as the one line it was, named by its notice, and opens in place', async ({ page, request }) => {
   const reads: string[] = [];
   await routePages(page, () => [...asked, agentDone, ...steps(200)], reads);
   await open(page, /^Claude 历史/);
-  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 agent 已完成$/);
   await expect(thread(page).getByText('暂无文本消息')).toHaveCount(0);
   expect(await settledReads(page, reads)).toBeLessThanOrEqual(1);
   await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
@@ -540,7 +540,7 @@ for (const opening of [0, 60]) test(`a wake of 80 steps watched to its end, afte
   await settledReads(page, reads);
   await expect(article(page, reportText)).toBeVisible();
   if (!opening) await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake']);
-  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 80 次工具调用$/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 agent 已完成 · 80 次工具调用$/);
   expect(reads.slice(before).filter(Boolean)).toEqual([]);
   await wakeLine(page).click();
   await expect(thread(page).locator('.session-process[data-wake] details.session-tool .session-tool-subject')).toHaveText(work.map((_, n) => `part-${n}.md`));
@@ -563,7 +563,7 @@ test('what a wake says stays beside its line until it answers; the answer before
     await reopen(page, /^Claude 历史/);
     await expect(page.locator('.session-state')).toHaveText(pass === 'running' ? '运行中' : '空闲');
     await expect.poll(() => order(page, '把开发版频道做完'), { message: pass }).toEqual(pass === 'running'
-      ? [...ended, 'notice:子 Agent：', 'say:检查红了', 'tool:读取 handoff.md', 'say:再读一下输出', 'tool:运行 git diff --stat', 'working']
+      ? [...ended, 'notice:子 agent：', 'say:检查红了', 'tool:读取 handoff.md', 'say:再读一下输出', 'tool:运行 git diff --stat', 'working']
       : [...ended, 'wake', 'say:检查红了', 'say:再读一下输出']);
     await expect(fold(page)).toHaveText(label!);
     await expectAnswer(page, reportText, []);

@@ -101,7 +101,7 @@ test('on a Mac a ps that fails removes nothing: only a process that is gone coun
   const refused = async (what: string) => {
     assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active', what);
     await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { httpStatus?: number; message: string }) =>
-      error.httpStatus === 409 && /读不出子 Agent 的进程状态/.test(error.message), what);
+      error.httpStatus === 409 && /读不出子 agent 的进程状态/.test(error.message), what);
     assert.ok(existsSync(file), what);
   };
   for (const error of [{ code: 'EAGAIN' }, { code: 'EMFILE' }, { code: 'ETIMEDOUT', status: null, signal: 'SIGKILL' }, { status: 2 }]) {

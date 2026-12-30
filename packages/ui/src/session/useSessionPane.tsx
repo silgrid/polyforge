@@ -3,7 +3,7 @@ import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
 import { errorText, harnessFacts, harnessLabel, reloadable, runtimeCapability, sessionBusyText } from '@polyforge/contract';
-import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message } from '@polyforge/contract';
+import type { Answer, DeliveryMode, History, ImageAttachment, Lease, Message, Session } from '@polyforge/contract';
 import { connectionLink } from '../kit/connection-status.ts';
 import type { ConnectionLink } from '../kit/connection-status.ts';
 import { randomUuid } from '@polyforge/contract';
@@ -45,8 +45,9 @@ import type { SessionLink } from './live/link.ts';
 import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
+import { startedTitles } from './started-session.ts';
 import { useStartedWork } from './StartedSessions.tsx';
-import { heirOf } from './list/index.ts';
+import { heirOf } from './model/session-groups.ts';
 import { resultNotice } from './notice-card.ts';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
@@ -512,20 +513,25 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
 
   const messages = useMemo(() => [...history.messages, ...live], [history.messages, live]);
-  const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
+  const known: Session['harness'] = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
   const harness = known === 'pi' ? 'pi' : harnessLabel(known);
-  const started = useStartedWork(id, connection);
+  const titles = useMemo(() => startedTitles(id, connection.list.sessions), [id, connection.list.sessions]);
+  const cards = useStartedWork(id, connection, titles, messages), started = cards.filter(({ row }) => !row.archived);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   const working = status.running && !status.awaiting;
   const forkPhase = fork?.phase;
   const showStop = status.running || stopping || changing;
   const stopDisabled = stopping || stopPending;
-  const titles = JSON.stringify(connection.list.sessions.flatMap(row => row.startedBy === id ? [[row.id, row.title]] : []).sort()), openable = started.map(({ row }) => row.id).sort().join();
-  const startedSessions = useMemo(() => ({ titles: new Map<string, string>(JSON.parse(titles)), open(from: string) {
-    const now = heirOf(connection.list.sessions, from);
-    return openable.includes(now) && from ? () => { setDetail(undefined); setGiven(now); } : undefined;
-  } }), [titles, openable]);
+  const startedShown = JSON.stringify([[...titles],
+    cards.map(({ row: { id, harness, agent }, at, state, conclusion }) => [id, harness, agent?.name, at, state, conclusion])]);
+  const startedSessions = useMemo(() => {
+    const cardOf = (from: string) => { const latest = heirOf(connection.list.sessions, from); return cards.find(({ row }) => row.id === latest); };
+    return { cards, cardOf, titles, open(from: string) {
+      const card = cardOf(from);
+      return card && !card.row.archived ? () => { setDetail(undefined); setGiven(card.row.id); } : undefined;
+    } };
+  }, [startedShown]);
   const members = useTicketMembers(messages, ticketInputs);
   const turns = useMemo<Turn[]>(() => [...new Map<string, Turn>([
     ...(history.turns ?? []).filter(turn => !resultNotice({ role: 'user', ...turn }, startedSessions.titles)).map(({ entryId, text, requestId }): [string, Turn] => [`entry-${entryId}`, { key: `entry-${entryId}`, entryId, text, requestId }]),
@@ -652,7 +658,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     dialogs, tasks, error, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
-    stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, changing, nextHarness, composerOpen, composerForm, menus,
+    known, stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, changing, nextHarness, composerOpen, composerForm, menus,
     draft, hasDraft, canSend, canDeliver, answering, onAnswer, sendKey, placeholder, inputRef,
     removeReference, removeMention, removeLetter, showThinking, landmark, record };
 }

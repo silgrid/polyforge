@@ -103,7 +103,7 @@ await import(${JSON.stringify(join(dir, 'fixture-pi.mjs'))});
   await anonymous.body?.cancel();
 
   const early = await send(route(sessionId, agentId), { message: 'hi' });
-  assert.deepEqual([early.status, await early.json()], [409, { error: '子 Agent 已经结束或不接受插话。', ok: false, outcome: 'refused' }]);
+  assert.deepEqual([early.status, await early.json()], [409, { error: '子 agent 已经结束或不接受插话。', ok: false, outcome: 'refused' }]);
 
   assert.equal((await send(`/api/agent/${sessionId}`, { type: 'resume' })).status, 200);
   const stream = await send('/api/stream');

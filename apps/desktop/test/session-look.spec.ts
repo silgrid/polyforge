@@ -303,7 +303,7 @@ test('menus and popovers look the same: one grey for what is picked, no coloured
     return { all: [...new Set(all)].sort(), allowed: [clearGround(), hover].sort() };
     function clearGround() { return 'rgba(0, 0, 0, 0)'; }
   });
-  for (const [row, dialog] of [[/npm run gate/, '后台任务详情'], [/核对文档/, '子 Agent 详情']] as const) {
+  for (const [row, dialog] of [[/npm run gate/, '后台任务详情'], [/核对文档/, '子 agent 详情']] as const) {
     const list = await runningList(page);
     await page.mouse.move(5, 5);
     const listed = await grounds(list);

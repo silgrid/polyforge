@@ -31,7 +31,6 @@ import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
-import { heirOf } from '@polyforge/ui/session/list';
 import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
@@ -51,7 +50,7 @@ import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
-import { conversationHarnesses, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
+import { conversationHarnesses, heirOf, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useAgentWriting, useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -224,7 +223,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       } : {})} />,
   } : undefined;
   const erasedHarnesses = erasingSession ? conversationHarnesses(connection?.list.sessions ?? [], erasingSession) : [];
-  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个会话也会归档，在跑的会停下。`;
+  const archivesStarted = `它派出去的 ${archiving.subject?.started} 个子 agent 也会归档，在跑的会停下。`;
   return <PageStateContext.Provider value={{ state: clientState, store: clientStore, settled: stateSettled }}><UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}

@@ -33,10 +33,10 @@ function workspaceOf(roots: Roots, repo: string): string | undefined {
 async function load(sessionId: string, agentId: string, roots: Roots) {
   const dir = await piWorkDir('subagents', sessionId, agentId);
   const data = await readPiRecord(join(dir, 'agent.json'));
-  if (data?.agentId !== agentId || data.sessionId !== sessionId) throw failure(404, '找不到这个子 Agent。');
+  if (data?.agentId !== agentId || data.sessionId !== sessionId) throw failure(404, '找不到这个子 agent。');
   const worktree = readWorktreeRecord(data.worktree);
   const root = worktree ? workspaceOf(roots, worktree.repo) : undefined;
-  if (!worktree || !root || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
+  if (!worktree || !root || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 agent 没有隔离的 worktree。');
   const pid = data.childPid;
   const running = data.status === 'running' && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 1 &&
     stillRuns(pid, data.childStart);
@@ -60,8 +60,8 @@ export async function piSubagentWorktree(sessionId: string, agentId: string, roo
 export async function removePiSubagentWorktree(sessionId: string, agentId: string, roots: Roots):
   Promise<PiWorktreeView & { branchDeleted: boolean; branchCommits: number }> {
   const { info, running } = await load(sessionId, agentId, roots);
-  if (running) throw refused(409, '子 Agent 还在运行，结束后才能移除它的 worktree。');
-  if (running === undefined) throw refused(409, '读不出子 Agent 的进程状态，没有移除它的 worktree，请稍后再试。');
+  if (running) throw refused(409, '子 agent 还在运行，结束后才能移除它的 worktree。');
+  if (running === undefined) throw refused(409, '读不出子 agent 的进程状态，没有移除它的 worktree，请稍后再试。');
   let outcome: { branchDeleted: boolean; branchCommits: number };
   try {
     outcome = await removeWorktree(info);

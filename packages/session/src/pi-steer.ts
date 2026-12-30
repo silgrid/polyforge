@@ -13,7 +13,7 @@ export const steerAnswerMs = 5_000;
 const pollMs = 50;
 const answerLimit = 16 * 1024;
 
-const ended = () => refused(409, '子 Agent 已经结束，插话未送达。');
+const ended = () => refused(409, '子 agent 已经结束，插话未送达。');
 
 export function steerMessage(input: Record<string, unknown>): string {
   const message = typeof input.message === 'string' ? input.message.trim() : '';
@@ -44,7 +44,7 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
   try {
     if (await realpath(inbox) !== inbox) throw new Error('moved');
   } catch {
-    throw refused(409, '这个子 Agent 不接受插话。');
+    throw refused(409, '这个子 agent 不接受插话。');
   }
   const id = randomUUID();
   const request = join(inbox, `${id}.req.json`);
@@ -61,7 +61,7 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
       await unlink(answerPath).catch(() => {});
       if (answer.disposition === 'queued') return { disposition: 'queued' };
       if (answer.error === 'invalid') throw refused(400, `插话内容不被接受：${String(answer.message ?? '').slice(0, 200)}`);
-      if (answer.error === 'not-steerable') throw refused(409, '这个子 Agent 由另一个 Pi 进程运行，无法从这里插话。');
+      if (answer.error === 'not-steerable') throw refused(409, '这个子 agent 由另一个 Pi 进程运行，无法从这里插话。');
       throw ended();
     }
     if (Date.now() >= deadline) break;
@@ -75,7 +75,7 @@ export async function steerPiSubagent(sessionId: string, agentId: string, messag
       await unlink(answerPath).catch(() => {});
       return { disposition: 'queued' };
     }
-    throw failure(504, '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。');
+    throw failure(504, '子 agent 已收到插话但未确认，结果未知，请查看子会话记录。');
   }
-  throw refused(409, '子 Agent 没有响应，插话未送达。');
+  throw refused(409, '子 agent 没有响应，插话未送达。');
 }

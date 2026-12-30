@@ -9,6 +9,5 @@ export type { HandoverChange } from '../Handover.tsx';
 export { forkUnknownText, type ForkAttempt, type GoTo, type ToolEnd } from '../session-panel-props.ts';
 export { SessionPickPopover } from '../SessionPickPopover.tsx';
 export { SessionPopover, type SessionPopoverProps } from '../SessionPopover.tsx';
-export { workSummary } from '../StartedSessions.tsx';
 export { TicketWordsContext } from '../TicketInput.tsx';
 export type { TicketWords } from '../ticket-input.ts';

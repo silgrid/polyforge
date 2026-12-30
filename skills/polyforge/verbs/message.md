@@ -228,8 +228,8 @@ only as said below for `coder`.
 - Do not stop one only because it is done: after 10 minutes at rest its process ends by itself, and
   a new letter starts it again with all it knew.
 - When it starts it may do no more than this session may; a later change of either permission
-  does not reach the other. It cannot start others. When it needs the user's confirmation the
-  user sees it in the list and answers there. One that waits for that during a host update does
+  does not reach the other. It cannot start others. When it needs the user's confirmation, the
+  card appears in this session and the user answers it here. One that waits for that during a host update does
   not go on by itself: the letter that comes says it was cut off.
 - From a session that is public to teammates the other one changes things without asking when the
   user's own words opened this turn, or the answer to a task from such a turn did. In any other turn,

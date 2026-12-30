@@ -480,7 +480,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       if (part === 'detach') {
         if (method !== 'POST') throw refused(405, 'Method not allowed.');
         verify();
-        if (!backgroundId(taskId)) throw refused(404, '找不到这个子 Agent。');
+        if (!backgroundId(taskId)) throw refused(404, '找不到这个子 agent。');
         await hostFor(session).detachAgent(taskId);
         return { ok: true };
       }
@@ -497,7 +497,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       verify();
       if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
       if (session.harness === 'antigravity') {
-        if (!store.agentTool(id, taskId)) throw refused(404, '找不到这个子 Agent 的记录。');
+        if (!store.agentTool(id, taskId)) throw refused(404, '找不到这个子 agent 的记录。');
         return agyBackgroundTranscript(taskId, Number(tail) || undefined);
       }
       return part === 'output' ? await (hostOf(id) ?? hostFor(session)).backgroundOutput(taskId)
@@ -524,7 +524,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       const message = steerMessage(await body?.() as Record<string, unknown>);
       const task = hostOf(id)?.runningBackground(taskId);
       if (task?.kind !== 'agent' || task.steerable !== true) {
-        throw refused(409, '子 Agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
+        throw refused(409, '子 agent 已经结束或不接受插话。', { ok: false, outcome: 'refused' });
       }
       return { ok: true, ...await steerPiSubagent(id, taskId, message) };
     }

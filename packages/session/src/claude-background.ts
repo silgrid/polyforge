@@ -8,7 +8,7 @@ import { failure } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { piTranscriptRows, readPiRecord, transcriptContext } from './pi-background.ts';
 
-const notFound = () => failure(404, '找不到这个子 Agent 的记录。');
+const notFound = () => failure(404, '找不到这个子 agent 的记录。');
 
 async function sidecarDir(sessionId: string, config: string): Promise<string> {
   const transcript = await claudeTranscript(sessionId, config).catch(() => undefined);
