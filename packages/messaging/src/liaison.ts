@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { partyName, type AgentIndex, type AgentRound, type AgentRoundGroup, type AgentRoundLetter } from '@polyforge/contract';
+import { cameId, cameText, passedId, passedText, type AgentIndex, type AgentRound, type AgentRoundGroup } from '@polyforge/contract';
 import { errorText, PfError, write } from '@polyforge/kernel';
 import type { AgentRounds, RoundsWanted, Unanswered } from './agent-index.ts';
 import type { SessionNow } from './hand-back.ts';
@@ -30,8 +30,6 @@ export type Passed = Pick<LetterResult, 'id' | 'from' | 'to' | 'state'>;
 const here = '';
 const boxOf = (id: string): LocalAddress => `session:${id}`;
 const idOf = (box: LocalAddress) => box.slice('session:'.length);
-const cameId = (key: string, letter: string) => `came:${key}:${letter}`;
-const quoted = (letters: AgentRoundLetter[]) => letters.map(({ from, text }) => `${partyName(from, true)}：${text}`.split('\n').map(line => `> ${line}`).join('\n'));
 const settledMeanwhile = () => new PfError('CORE-404', '没有找到这封没人接的信：可能已经有人回了，或者办完了。');
 
 export function createLiaison({ state, mailbox, office, rounds, overviews, session, open, reader, name, bound, log }: LiaisonPorts) {
@@ -72,24 +70,21 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   function give(key: string, id: string, to: LocalAddress, { letters, writer, sender, byStarter }: Unanswered, note = ''): string {
     const [pass] = mailbox.passes(key, id, byStarter), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
     if (!fresh.length) return pass!.id;
-    const { id: signal, from } = letters.at(-1)!, letter = `passed:${key}:${randomUUID()}`;
+    const signal = letters.at(-1)!.id, letter = passedId(key, randomUUID());
     mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), passed: { hub: key, matter: id, byStarter, covers: fresh.map(row => row.id) },
-      text: [`${partyName(from)} 的来信（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}），由你来回。直接用 \`pf ${key && `--profile ${key} `}msg reply ${signal} --text "回信"\` 回对方。`,
-        ...(note && [`附言：${note}`]), ...quoted(fresh)].join('\n') });
+      text: passedText({ hub: key, signal, letters: fresh }, note) });
     return letter;
   }
 
   async function wake(key: string, id: string, told: string[]): Promise<void> {
-    const read = await rounds.unanswered(id, key || undefined), { letters, writer, sender, person } = read, { id: signal, from } = letters.at(-1)!;
+    const read = await rounds.unanswered(id, key || undefined), { letters, writer, sender, person } = read, signal = letters.at(-1)!.id;
     const own = key ? (await bound()).filter(({ hub }) => hub === key).map(({ project }) => project) : [];
     const projects = key ? (person ? await office.shared(key, person, own) : own).map(project => ({ hub: key, project }))
       : reader(idOf(mailbox.now(writer as LocalAddress))) ?? [];
     const notes = projects.flatMap(({ hub, project }) => overviews.path(hub, project) ?? []), to = boxOf(await open());
     if (!await waits(key, id, read)) return;
     mailbox.acceptAgain({ id: cameId(key, signal), from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }),
-      text: [`${partyName(from)} 来信，没有会话在接（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}）。`,
-        projects.length ? `共同的项目：${projects.map(({ project }) => project).join('、')}` : '没有共同的项目。', ...quoted(letters),
-        ...(notes.length ? ['项目概览：', ...notes] : [])].join('\n') });
+      text: cameText({ hub: key, signal, letters }, projects.map(({ project }) => project), notes) });
     told.push(signal);
     save();
   }
@@ -158,8 +153,8 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
         .filter(({ key, taker }) => !taker && (key === here || receives(key)));
       const at = new Set([...own?.running ? [own.opener] : [], ...own ? mailbox.pending([boxOf(own.id)]).map(({ message }) => message.id) : []]);
       const rows = open.map(({ key, row, pass }): AgentRound => {
-        const returned = pass && name(idOf(pass.reader));
-        return { ...row, ...(returned && { returned }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }) };
+        const had = pass && idOf(pass.reader), called = had && name(had);
+        return { ...row, ...(called && { returned: { name: called, why: pass!.failed ? 'undelivered' : reader(had) ? 'unbound' : 'gone' } as const }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }) };
       }).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
       const moved = new Set(open.flatMap(({ key, direct, row }) => direct ? [`${key}/${row.id}`] : []));
       const left = ({ total, rows }: AgentIndex['groups'][AgentRoundGroup] & {}, count: number) => {

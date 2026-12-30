@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout } from 'node:timers/promises';
+import { passedTo } from '@polyforge/contract';
 import { owner } from '../../src/services.ts';
 import { liaisonWorld } from './liaison-world.ts';
 
@@ -22,10 +23,11 @@ test('a passed letter opens a session that is not running, and its answer goes t
   const { w, share, asked, pass } = await woken(t);
   const { hubs, write, turn } = w, more = await write('还有，外部的人能看吗', { reply: asked });
   await turn();
-  assert.deepEqual(said(await pass(asked, share, '--text', '你正在改这一块')), [0, '']);
+  const done = await pass(asked, share, '--text', '你正在改这一块');
+  assert.deepEqual([done.code, passedTo(done.stdout)], [0, [share]]);
   await w.eventually(() => assert.equal(w.prompts(share).length, 1));
   const [text] = w.prompts(share);
-  for (const words of ['接口联调', '分享链接的权限改好了吗', '还有，外部的人能看吗', '附言：你正在改这一块', `pf --profile red msg reply ${more} --text`]) {
+  for (const words of ['接口联调', '分享链接的权限改好了吗', '还有，外部的人能看吗', '附言：\n| 你正在改这一块', `pf --profile red msg reply ${more} --text`]) {
     assert.ok(text!.includes(words), words);
   }
   assert.doesNotMatch(text!, /\.md/);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { OwnerLocalAddress } from '@polyforge/contract';
+import { learnId, learnText, OwnerLocalAddress } from '@polyforge/contract';
 import { errorText, write } from '@polyforge/kernel';
 import type { SessionNow } from './hand-back.ts';
 import type { createMailbox, LocalAddress, Project } from './mailbox/index.ts';
@@ -19,7 +19,7 @@ export type OverviewPorts = {
 
 const retryMs = 60 * 60_000;
 const nameOf = ({ hub, project }: Project) => `${encodeURIComponent(hub)}__${encodeURIComponent(project)}`;
-const askedFor = (project: Project) => `learn:${nameOf(project)}:`;
+const askedFor = ({ hub, project }: Project) => learnId(hub, project);
 
 export function createOverviews({ state, mailbox, bound, session, open, log, now = Date.now }: OverviewPorts) {
   const dir = join(state, 'liaison'), fileOf = (project: Project) => join(dir, `${nameOf(project)}.md`);
@@ -40,7 +40,7 @@ export function createOverviews({ state, mailbox, bound, session, open, log, now
     const next = all.find(row => row.hub === hub && !existsSync(fileOf(row)) && !lately.some(({ id }) => id.startsWith(askedFor(row))));
     if (!next) return;
     mailbox.accept({ id: `${askedFor(next)}${randomUUID()}`, from: OwnerLocalAddress, to: `session:${await open()}`, at: new Date(now()).toISOString(), source: 'system',
-      text: `去了解一下项目 ${next.project}（AIHub ${next.hub}），目录 ${next.workspace}。\n看完后，这一轮的回答只写它的概览，40 行内。主机会存下来，以后来信时给你看。` });
+      text: learnText(next) });
   }
 
   return {

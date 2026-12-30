@@ -1,6 +1,6 @@
 // carries: apps/desktop/test/liaison-models.spec.ts, apps/desktop/test/liaison.spec.ts, apps/desktop/test/mobile-liaison.spec.ts
 import type { Page } from '@playwright/test';
-import { letterText } from '@polyforge/contract';
+import { cameId, cameText, learnId, learnText, letterText, passedLine } from '@polyforge/contract';
 import type { AgentChange, AgentIndex, AgentModel, AgentParty, AgentRound, AgentsReply } from '@polyforge/contract';
 
 export async function liaisonAgent(page: Page, models?: AgentModel[]) {
@@ -55,25 +55,28 @@ export async function routeLetters(page: Page, letters: Waiting[], index: Partia
   return host;
 }
 
-const said = (role: 'user' | 'assistant', words: string, ago: number) => ({ role, content: [{ type: 'text', text: words }], timestamp: Date.now() - ago * minute });
-const came = (id: string, name: string, session: string, words: string, ago: number) => said('user', letterText({ id: `came:public:${id}`, from: `agent:${id}@aihub`, source: 'system', sender: { own: false, owner: name, name: session } },
-  [`${name}的「${session}」 来信，没有会话在接（信号 ${id}，AIHub public）。`, '共同的项目：web-app', ...words.split('\n').map((line, n) => `> ${n ? '' : `${name}的会话「${session}」：`}${line}`), '项目概览：', '/data/liaison/public__web-app.md'].join('\n')), ago);
+export const said = (role: 'user' | 'assistant', words: string, ago: number) => ({ role, content: [{ type: 'text', text: words }], timestamp: Date.now() - ago * minute });
+const came = (signal: string, name: string, session: string, text: string, ago: number) => said('user', letterText({ id: cameId('public', signal), from: `agent:${signal}@aihub`, source: 'system', sender: { own: false, owner: name, name: session } },
+  cameText({ hub: 'public', signal, letters: [{ from: person(name, session), text }] }, ['web-app'], ['/data/liaison/public__web-app.md'])), ago);
+export const learn = (project: string, workspace: string, ago: number) => said('user', letterText({ id: `${learnId('public', project)}1`, from: 'user:owner@localhost', source: 'system' },
+  learnText({ hub: 'public', project, workspace })), ago);
+export const ran = (n: number, command: string, output: string, isError = false) => ({ type: 'tool', toolKey: `9a1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e${n}`, toolName: 'Bash', args: { command }, ended: true, isError, output });
 export const liaisonRow = { id: 'liaison-1', name: '联络员', harness: 'claude', cwd: '/fixture', agent: { id: 'liaison', name: '联络员' }, context: [
-  said('user', letterText({ id: 'learn:public__web-app:1', from: 'system', source: 'system' }, '请了解项目 web-app，目录 /fixture/work。'), 300),
+  learn('web-app', '/fixture/work', 300),
   said('assistant', 'web-app 是公司的网页端。\n\n- `src/login`：登录\n- `src/share`：分享链接', 298),
   came('msg_share', '王五', '权限梳理', '分享链接的权限改好了吗？', 70),
-  { type: 'tool', toolKey: '9a1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e10', toolName: 'Bash', args: { command: `pf --profile public msg pass msg_share --to agent:${share}@localhost --text "你正在改这一块"` }, ended: true, isError: false, output: '' },
+  ran(10, `pf --profile public msg pass msg_share --to agent:${share.slice(0, 8)}@localhost --text "你正在改这一块"`, passedLine('msg_share', `agent:${share}@localhost`)),
   said('assistant', '它正在改这一块。', 69),
   came('msg_502', '张三', '接口联调', '测试环境的登录接口返回 502，是你们改了端口吗？', 2),
   said('assistant', '没找到在管测试环境的会话，没有转。相近的有「旧部署」，三天没动了。', 1),
 ] };
-type World = { bound?: boolean; open?: boolean };
-export function liaisonWorld({ bound = true, open = true }: World = {}) {
+type World = { bound?: boolean; open?: boolean; more?: object[] };
+export function liaisonWorld({ bound = true, open = true, more = [] }: World = {}) {
   const bindings = bound ? [{ profile: 'public', projects: ['web-app'] }] : [];
   return { empty: true, archived: ['liaison-0'], agents: [{ id: 'liaison', name: '联络员', onDuty: true }], harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
     workspaces: { list: [{ path: '/fixture/work', name: 'web-app', bindings }, { path: '/fixture/ops', name: '运维', bindings }] },
     ...(bound && { cells: [{ profile: 'public', state: 'serving', configHash: 'a' }] }),
-    sessions: [...open ? [liaisonRow, { ...liaisonRow, id: 'liaison-0', context: [said('user', '以前的', 9_000)] }] : [],
+    sessions: [...open ? [{ ...liaisonRow, context: [...liaisonRow.context, ...more] }, { ...liaisonRow, id: 'liaison-0', context: [said('user', '以前的', 9_000)] }] : [],
       { id: share, name: '分享权限', harness: 'pi', cwd: '/fixture/work', context: [said('user', '把分享链接的权限改成可以收回', 60)] },
       { id: 'deploy', name: '旧部署', harness: 'codex', cwd: '/fixture/ops', context: [said('user', '把测试环境重新部署一遍', 4_320)] }],
     lastMessageAt: { 'liaison-1': Date.now(), 'liaison-0': Date.now() - 9_000 * minute, [share]: Date.now() - 24 * minute, deploy: Date.now() - 4_320 * minute } };

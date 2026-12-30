@@ -392,7 +392,9 @@ AIHub, only which of the waiting letters the liaison was told of. An AIHub's par
 this host is the primary one: taken away and given back, it begins with what waits then, which is
 listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
 bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
-unbound; its letters name these files.
+unbound; its letters name these files. `packages/contract/src/liaison-letter.ts` writes and reads the
+letters the host gives the liaison and passes on, and the receipt of `pf msg pass`: the page shows the
+writer's words and to whom a letter went from these alone.
 
 A paired device reads the rounds over AIHub, as it does the team's chats, and of those on this
 host only the ones nobody has. It reads

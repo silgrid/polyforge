@@ -2,6 +2,7 @@
 .liaison-contact .team-messages-unread { grid-row: 1; }
 .liaison > * { flex: none; }
 .liaison > .session-view { flex: 1; min-height: 0; --session-gutter: 12px; }
+@media not (max-width: 700px) { .liaison > .session-view { margin-inline-end: 6px; } }
 .liaison > .desktop-empty { margin-block: auto; }
 .liaison-pending { display: flex; flex-direction: column; min-height: 0; max-height: 52%; border-bottom: var(--hair) solid var(--line); background: var(--sub); }
 .liaison-pending > .liaison-pending-head { flex: none; width: 100%; min-height: max(36px, var(--phone-tap)); padding-inline: 12px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); }

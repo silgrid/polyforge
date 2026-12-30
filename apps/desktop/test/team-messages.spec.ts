@@ -588,6 +588,21 @@ test('a failed group removal keeps the confirmation open with the reason, and co
   expect(groupCalls()).toEqual([['DELETE', `${groupsEndpoint}/group-mine`, undefined], ['DELETE', `${groupsEndpoint}/group-mine`, undefined]]);
 });
 
+test('a group made beside the liaison opens in its place, and only then is read', async ({ page }) => {
+  await signIn(page, { origin });
+  await toggle(page).click();
+  await panel(page).getByRole('button', { name: '联络员', exact: true }).click();
+  const liaison = panel(page).getByRole('region', { name: '和联络员的对话', exact: true });
+  await expect(liaison).toBeVisible();
+  await groupList(page).getByRole('button', { name: '建群', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '建群' });
+  await dialog.getByRole('textbox', { name: '群名' }).fill('发布小组');
+  await dialog.getByRole('checkbox', { name: '周遥' }).check();
+  await dialog.getByRole('button', { name: '建群', exact: true }).click();
+  await expect(thread(page).getByRole('heading', { name: '发布小组', exact: true })).toBeVisible();
+  await expect(liaison).toHaveCount(0);
+});
+
 test('建群 and 删群 close on ×, Esc or 取消 while they run: the write finishes behind them and a toast says how it ended', async ({ page }, testInfo) => {
   index.push({ id: 'group-mine', kind: 'group', name: '旧小组', unread: 0, createdBy: owner,
     members: [owner, contacts[0].id], memberNames: { [owner]: '我', [contacts[0].id]: '周遥' } });

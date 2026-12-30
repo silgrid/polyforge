@@ -75,7 +75,7 @@ of each group the latest rounds, as many as asked for (0: only the count), from
 this host's mailboxes and the owner's rounds at every AIHub but the built-in one
 (`packages/messaging/src/agent-index.ts`), with the
 AIHubs that gave none (`missing`). `pending` holds what no session has
-(`packages/messaging/src/liaison.ts`): `returned` names the session that had it and is gone,
+(`packages/messaging/src/liaison.ts`): `returned` names the session it was passed to and says why it came back (`gone`, `undelivered` or `unbound`),
 `reading` says that the liaison is at it, and `receiver` of a row of `hubs` names the host that
 takes that AIHub's letters when it is another one; then none of them is listed here. A round that waits for an answer has `progress` where the reading host
 tells it, and one whose reader stopped without an answer is `stopped`. With `?profile=` it reads and counts that

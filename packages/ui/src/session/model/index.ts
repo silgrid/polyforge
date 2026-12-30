@@ -19,6 +19,5 @@ export * from '../stream-token-rate.ts';
 export * from '../tool-runs.ts';
 export * from '../send-queue.ts';
 export * from '../subagent-worktree.ts';
-export * from '../liaison-letters.ts';
 export * from '../ticket-input.ts';
 export * from '../session-mentions.ts';

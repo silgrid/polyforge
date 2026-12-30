@@ -58,8 +58,8 @@ function Fixture() {
   return <div className="app-shell" data-theme="light">
     <div style={{ ...shell, width: 520 }}>
       <TeamMessages open icon={Icon} scope={scope} workspaces={workspaces} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
-        contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined} onPassLetter={() => undefined}
-        onLiaisonModels={() => setOpened(current => [...current, 'liaison-models'])} renderLiaison={() => null} />
+        contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined}
+        liaison={{ create: () => new Promise(() => {}), render: () => null, onModels: () => undefined, pass: () => null }} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>
     <output className="shell-visually-hidden" aria-label="未读总数">{unread}</output>

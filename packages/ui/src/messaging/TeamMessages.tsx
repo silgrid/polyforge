@@ -23,12 +23,12 @@ import '../kit/settings/inline.css';
 import './team-messages.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { useUnsentDraft } from '../kit/unsent-draft.ts';
-import { Liaison, useUnhandled, type LetterToPass } from './Liaison.tsx';
+import { Liaison, useUnhandled, type LiaisonHost } from './Liaison.tsx';
 import { DraftStrip } from './DraftStrip.tsx';
 import { ImagePicker, MessageImages, useChatImages } from './ChatImages.tsx';
 import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
 import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
-import { BackToList, ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
+import { BackToList, ListRow, RefreshButton, timeLabel, Unread, WorkItemLink, type PanelIcon } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { useWorkRefs } from './work-refs.ts';
 import { at, groupAt, groupMemberLimit, groupsEndpoint, imagesOnlyText, request, type Contact, type Conversation, type Message, type Params, type Preview } from './team-request.ts';
@@ -59,9 +59,7 @@ type Props = {
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
   onOpenSession: (id: string) => void;
-  renderLiaison: (onSettled: () => void) => ReactNode;
-  onLiaisonModels: () => void;
-  onPassLetter: (letter: LetterToPass, anchor: HTMLElement) => void;
+  liaison: LiaisonHost;
 };
 type ContactsProps = { first: ReactNode; collapsed: boolean; onCollapse: (collapsed: boolean) => void };
 
@@ -188,11 +186,11 @@ function Contacts({ first, collapsed, onCollapse, unread = 0, children }: Contac
         onClick={() => onCollapse(!collapsed)}><span aria-hidden="true" /></button>
       {collapsed && unread > 0 && <><Unread count={unread} /><span className="shell-visually-hidden">{unread} 条未读</span></>}
     </div>
-    <div className="team-messages-contact-list" id={list} hidden={collapsed}>{first}{children}</div>
+    <div className="team-messages-contact-list" id={list}>{first}{children}</div>
   </section>;
 }
 
-export function TeamMessages({ scope, workspaces, renderLiaison, onLiaisonModels, onPassLetter, ...props }: Props) {
+export function TeamMessages({ scope, workspaces, liaison: host, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
   const [unsent, setUnsent] = useState(false);
   const range = useHub(scope, workspaces, unsent);
@@ -204,7 +202,6 @@ export function TeamMessages({ scope, workspaces, renderLiaison, onLiaisonModels
   const [unreadOf, setUnreadOf] = useState<Record<string, number>>({});
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
   const unhandled = useUnhandled(!blocked, open && liaison);
-  const hubName = (profile: string) => cellLabel(workspaces.index?.cells, profile);
   const countUnread = (profile: string, count: number) => setUnreadOf(current => ({ ...current, [profile]: count }));
   const shown = range.option?.profile;
   const others = ready ? range.options.filter(row => row.profile !== shown) : [];
@@ -247,12 +244,12 @@ export function TeamMessages({ scope, workspaces, renderLiaison, onLiaisonModels
     </header>
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p>
       : <div className="team-messages-columns" data-collapsed={collapsed} style={{ '--team-contacts-width': `${list.width}px` } as CSSProperties}>
-        {open && liaison && <Liaison unhandled={unhandled} hubName={profile => cellLabel(workspaces.index?.cells, profile)} onModels={onLiaisonModels} onOpenWorkItem={props.onOpenWorkItem} onPass={onPassLetter}
+        {open && liaison && <Liaison unhandled={unhandled} hubName={profile => cellLabel(workspaces.index?.cells, profile)} host={host} onOpenWorkItem={props.onOpenWorkItem}
           onBack={() => {
             setLiaison(false);
             setCollapsed(false);
             requestAnimationFrame(() => liaisonRow.current?.focus({ preventScroll: true }));
-          }}>{renderLiaison(unhandled.reload)}</Liaison>}
+          }} />}
         {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} contactsProps={contacts} drafts={drafts}
           elsewhere={waiting.length > 0 && <section className="team-messages-list" aria-label="其他 AIHub"><h3>其他 AIHub</h3>
             {waiting.map(row => <ListRow key={row.key} name={row.label} sub="有新消息" unread={unreadOf[row.profile]} pressed={false}
@@ -272,7 +269,7 @@ export function TeamMessages({ scope, workspaces, renderLiaison, onLiaisonModels
 }
 
 function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, contactsProps, elsewhere, aside: away, onTalk, onRefresh,
-  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onContactsWidth' | 'renderLiaison' | 'onLiaisonModels' | 'onPassLetter'> &
+  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onContactsWidth' | 'liaison'> &
   { params: Params; refreshSlot: HTMLElement | null; contactsProps: ContactsProps; drafts: MessageDrafts; elsewhere: ReactNode; onUnsent: (unsent: boolean) => void;
     aside: boolean; onTalk: () => void; onRefresh: () => void }) {
   const [listing, setListing] = useState<Listing>();
@@ -650,14 +647,14 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
     leaveThread();
   }, [away]);
 
-  function select(row: Row) {
+  function select(chosen: string) {
     onTalk();
-    if (row.key === key) return;
+    if (chosen === key) return;
     focusAfterSelection.current = {};
     setDetailResult(undefined);
     setNotice(undefined);
     leaveThread();
-    setSelected(row.key);
+    setSelected(chosen);
   }
 
   function renderRows(group: Row[]) {
@@ -665,7 +662,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
       const history = row.id === undefined ? [] : histories.get(row.id) ?? [];
       const pending = row.id === undefined ? [] : confirmed.get(row.id) ?? [];
       const last = pending.at(-1) ?? newer(history.at(-1), row.last);
-      return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row)}
+      return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row.key)}
         sub={last ? `${last.mine ? '你：' : ''}${summary(last.text)}`
           : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}
         ref={element => {
@@ -684,7 +681,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
         return <details key={project.name} className="team-messages-project">
           <summary className="pf-disclosure"><span className="team-messages-project-name" title={project.name}>{project.name}</span>
             <span>{members.length} 人</span></summary>
-          {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row)} />)
+          {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row.key)} />)
             : <p className="team-messages-note">暂无联系人</p>}
         </details>;
       })}
@@ -705,9 +702,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
         ? { ...current, conversations: [...current.conversations, conversation] } : current);
       if (background) return;
       setCreating(false);
-      setNotice(undefined);
-      focusAfterSelection.current = {};
-      setSelected(threadKey(conversation.id));
+      select(threadKey(conversation.id));
     }} />}
     {!away && <section className="team-messages-conversation" aria-label="消息对话" data-talk={active ? '' : undefined} data-keyboard-slide={active ? '' : undefined}>
       {active ? <>

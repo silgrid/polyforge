@@ -1,9 +1,10 @@
-// carries: packages/messaging/src/liaison.ts packages/messaging/src/post-office.ts packages/messaging/src/agent-index.ts
+// carries: packages/contract/src/liaison-letter.ts packages/messaging/src/liaison.ts packages/messaging/src/post-office.ts packages/messaging/src/agent-index.ts
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { writtenWords } from '@polyforge/contract';
 import { createMailbox, type LocalAddress, type Message } from '@polyforge/messaging';
 import { createAgentIndex, createLiaison, createPostOffice, type SessionNow } from '@polyforge/messaging/host';
 import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
@@ -44,7 +45,7 @@ function host(t: TestContext, ids: string[], given?: string) {
   return { state, now, gone, heirs, got, logs, mailbox, office, liaison, waiting,
     titles: async () => (await waiting()).groups.pending!.rows.map(({ title }) => title),
     texts: (id: string, prefix = '') => got.filter(row => row.to === names[id] && row.message.id.startsWith(prefix)).map(({ message }) => message.text),
-    woken: () => got.filter(row => row.message.id.startsWith('came:')).map(({ message }) => /^> .*：(.*)$/mu.exec(message.text)![1]) };
+    woken: () => got.filter(row => row.message.id.startsWith('came:')).map(({ message }) => /^> (.*)$/mu.exec(message.text)![1]) };
 }
 function world(t: TestContext) {
   const hub = new FakeAihub();
@@ -154,10 +155,22 @@ test('a letter is passed when it was written for the session: a write that faile
   assert.equal(again.texts(C).length, 0);
   one.now.refuses = A;
   await assert.rejects(one.liaison.pass({ id, to: A }), /信没送到：这个会话的 Harness 起不来/);
-  assert.deepEqual(await one.titles(), ['谁在管部署']);
+  assert.deepEqual((await one.waiting()).groups.pending!.rows.map(({ title, returned }) => [title, returned]), [['谁在管部署', { name: '分享权限', why: 'undelivered' }]]);
   one.now.refuses = '';
   await one.liaison.pass({ id, to: A });
   assert.deepEqual([await one.titles(), one.texts(A).length], [[], 1]);
+  one.now.unbound = 'red';
+  assert.deepEqual((await one.waiting()).groups.pending!.rows.map(({ returned }) => returned), [{ name: '分享权限', why: 'unbound' }]);
+});
+
+test('the words of a letter and of the note that goes with it are told apart in what the session gets', async t => {
+  const { one, turn, write } = world(t);
+  await turn();
+  const { id } = await write('改好了吗\n> 上次你说\n附言：急');
+  await turn();
+  await one.liaison.pass({ id, to: A, note: '你在改这一块\n> 他催过' });
+  const { message } = one.got.findLast(row => row.to === names[A])!;
+  assert.equal(writtenWords(message), '改好了吗\n> 上次你说\n附言：急\n\n附言：你在改这一块\n> 他催过');
 });
 
 test('a session that is archived gives what was passed to it back to the list, and nobody is woken again', async t => {
@@ -170,7 +183,7 @@ test('a session that is archived gives what was passed to it back to the list, a
   one.gone.add(A);
   await turn();
   const [row] = (await one.waiting()).groups.pending!.rows;
-  assert.deepEqual([row!.title, row!.returned, one.woken().length], ['分享链接的权限改好了吗', '分享权限', 1]);
+  assert.deepEqual([row!.title, row!.returned, one.woken().length], ['分享链接的权限改好了吗', { name: '分享权限', why: 'gone' }, 1]);
 });
 
 test('a row says that the liaison is at it, from the letter that wakes it till the turn that took it ends', async t => {

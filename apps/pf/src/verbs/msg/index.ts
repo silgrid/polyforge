@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { decode, api, marshal } from '@polyforge/contract/host';
-import { parseSendTarget, progressWords, type LetterStanding } from '@polyforge/contract';
+import { parseSendTarget, passedLine, progressWords, type LetterStanding } from '@polyforge/contract';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { dispatchTool, textOf } from '../run/index.ts';
@@ -186,7 +186,7 @@ const msgVerb: Verb = {
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || to.value === '') throw new Error('msg pass: expected <id> and --to');
         const raw = await (await localClient(cli))(socket.msgLocalSend, { body: { pass: left[0]!, to: to.value, ...(text.value !== '' && { text: letterOf(text.value) }) } });
-        return finishRead(cli, raw, JSON.parse, (r: { to: string }) => cli.stdout.write(`passed ${left[0]!} to ${r.to}\n`));
+        return finishRead(cli, raw, JSON.parse, (r: { to: string }) => cli.stdout.write(passedLine(left[0]!, r.to)));
       }
       case 'draft': {
         const f = subFlags(cli, 'msg draft');

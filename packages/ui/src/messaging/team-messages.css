@@ -180,5 +180,5 @@ html[data-handheld] .team-messages-image > .desktop-button::after { inset-inline
   .team-messages-columns > .team-messages-contacts { grid-area: 2 / 1; border: 0; }
   .team-messages-columns > [data-talk] { grid-area: 1 / 1 / 3 / 2; }
   .team-messages-columns:has(> [data-talk]) > .team-messages-contacts, .team-messages-columns > .team-messages-divider, .team-messages-contacts-head, .team-messages p.team-messages-placeholder { display: none; }
-  .team-messages-contact-list[hidden] { display: block; }
 }
+@media not (max-width: 700px) { [data-collapsed='true'] .team-messages-contact-list { display: none; } }

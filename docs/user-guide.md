@@ -674,9 +674,14 @@ with your unread messages. Press a letter for all of its words, then:
 
 - 「选会话处理」 opens a list at the button: pick a session of a workspace bound to
   that AIHub, or start a new one, with a note for it if you like. The letter goes
-  there at once, and that session goes on with the writer by itself.
+  there at once, and that session goes on with the writer by itself; 「打开」 in the
+  notice goes to it. If the letter is gone meanwhile, or another came after it, the list
+  closes and says so.
 - 「办完了」 takes it off the list, and the writer gets no answer. 「撤销」, for a few
   seconds, puts it back.
+
+A letter that came back says why: the session was archived or deleted, the letter did not
+get into it, or the session no longer works on a project of that AIHub.
 
 With several hosts, the liaison of your primary host takes the teammates' letters;
 on another host its talk says which one that is. Letters between sessions of one host

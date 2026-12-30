@@ -1,9 +1,9 @@
-// carries: packages/ui/src/session/ticket-input.ts, packages/ui/src/session/liaison-letters.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
+// carries: packages/ui/src/session/ticket-input.ts, packages/contract/src/liaison-letter.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { handoverText, letterText, type LetterSender } from '@polyforge/contract';
-import { learningOf, membersIn, passedTo, readTicketInput, turnGiven, type TicketInput } from '@polyforge/ui/session/model';
+import { cameId, cameText, handoverText, letterText, passedId, passedText, type LetterSender } from '@polyforge/contract';
+import { membersIn, readTicketInput, turnGiven, type TicketInput } from '@polyforge/ui/session/model';
 
 const review = '0faf1898-ea66-41bb-8a09-6fa48381bdee', butler = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
 const book = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${review}@localhost | 审查代码 |\n| butler | agent:${butler}@localhost | 票管家 |`;
@@ -155,20 +155,12 @@ test('a system text of no known shape shows its first line', () => {
   assert.deepEqual(shown(read('')), [['system', '系统 · 输入', '']]);
 });
 
-const passed = (id: string, ...rows: string[]) => shown(read(letterText({ id, from: 'agent:2faf1898-ea66-41bb-8a09-6fa48381bdee@aihub', source: 'system', sender: { own: false, owner: '张三', name: '接口联调' } },
-  rows.join('\n')), id))[0];
 test('a letter the liaison got or gave shows what its writer wrote, and the note, not what the host put around it', () => {
-  const head = '张三的「接口联调」 来信，没有会话在接（信号 msg_1，AIHub red）。';
-  assert.deepEqual(passed('came:red:msg_1', head, '共同的项目：demo', '> 张三的会话「接口联调」：登录 502', '> ', '> > 日志在这', '项目概览：', '/state/liaison/red__demo.md'),
-    ['other', '张三的会话「接口联调」', '登录 502\n\n> 日志在这']);
-  assert.deepEqual(passed('passed:red:1', '张三的「接口联调」 的来信（信号 msg_2，AIHub red），由你来回。直接用 `pf --profile red msg reply msg_2 --text "回信"` 回对方。', '附言：你管登录',
-    '> 张三的会话「接口联调」：登录 502', '> 张三的会话「接口联调」：还没好'), ['other', '张三的会话「接口联调」', '登录 502\n\n还没好\n\n附言：你管登录']);
-});
-
-test('what the host asked the liaison to learn, and whom it passed a letter to, are read from the letter and the command', () => {
-  assert.equal(learningOf(letterText({ id: 'learn:red__demo%2Fweb:1', from: 'owner', source: 'system' }, '了解一下')), 'demo/web');
-  assert.equal(learningOf(letterText({ id: 'came:red:msg_1', from: 'owner', source: 'system' }, '来信')), undefined);
-  assert.deepEqual(passedTo(`pf --profile red msg pass msg_1 --to agent:${review}@localhost --text "你管 --to 登录"`), [review]);
-  assert.deepEqual(passedTo(`pf msg pass a --to session:${review} && pf msg pass b --text 好 --to=agent:${butler}@localhost`), [review, butler]);
-  assert.deepEqual(passedTo('pf msg reply msg_1 --text "msg pass"'), []);
+  const from = { mine: false, person: '张三', agent: 'session' as const, name: '接口：联调' }, sender = { own: false, owner: '张三', name: '接口：联调' };
+  const given = { hub: 'red', signal: 'msg_2', letters: [{ from, text: '登录 502\n\n> 日志在这' }, { from, text: '附言：还没好\n原文 · 见下' }] };
+  const row = (id: string, text: string) => shown(read(letterText({ id, from: 'agent:2faf1898-ea66-41bb-8a09-6fa48381bdee@aihub', source: 'system', sender }, text), id))[0];
+  assert.deepEqual(row(cameId('red', 'msg_2'), cameText(given, ['demo'], ['/state/liaison/red__demo.md'])),
+    ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：还没好\n原文 · 见下']);
+  assert.deepEqual(row(passedId('red', '1'), passedText({ ...given, letters: given.letters.slice(0, 1) }, '你管登录\n> 他说过一次')),
+    ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：你管登录\n> 他说过一次']);
 });
