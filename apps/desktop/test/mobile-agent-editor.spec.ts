@@ -1,7 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { add, box, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, opens, prepare, refuseWrites, row, runs, runsWorld, shown, spaces, world } from './agents-fixture.ts';
+import { add, box, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare, refuseWrites,
+  row, runs, runsWorld, shown, spaces, stacked, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 import { shot } from './run-world.ts';
 import { setScale } from './session-tabs.ts';
@@ -62,6 +63,9 @@ test('text that cannot be written keeps the phone on its tab @phone-390-only', a
 
 test('on a phone an agent lists its sessions, which stop, open and archive from there @phone-390-only', async ({ page }) => {
   await open(page, runsWorld());
+  await row(page, '查线上日志').click();
+  await (await openMenu(page, '查线上报错')).first().press('Escape');
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
   await row(page, '代码审查').click();
   const stop = async (name: string) => {
     await lines(page).getByRole('button', { name: `停止会话 ${name}` }).tap();
@@ -77,8 +81,8 @@ test('on a phone an agent lists its sessions, which stop, open and archive from 
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await stop('看登录超时的改动');
   await kind(page, '我开的').tap();
-  await lines(page).getByLabel('看价格表的改动 会话菜单').first().click();
-  await page.getByRole('menuitem', { name: '归档' }).click();
+  await (await openMenu(page, '旧的 1')).first().press('Escape');
+  await (await openMenu(page, '看价格表的改动')).filter({ hasText: '归档' }).click();
   await expect(lines(page).filter({ hasText: '看价格表的改动' })).toContainText('已归档');
   await lines(page).getByRole('button', { name: '看重试的改动 Claude Code' }).click();
   await expect(main(page)).toHaveCount(0);
@@ -132,6 +136,19 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport({ ratio: 1 });
   }
+  await fits(page);
+});
+
+test('a long name of a workspace leaves room for the opening message @phone-390-only', async ({ page }) => {
+  const name = 'workspace-with-quite-a-long-name-of-its-own-and-more';
+  await open(page, { agents: [opens], workspaces: { list: [{ ...spaces.list[1]!, name }] } });
+  await row(page, '代审').tap();
+  const said = detail(page).getByRole('region', { name: '开场消息', exact: true }), line = said.locator('summary').filter({ hasText: 'polyforge' });
+  await line.scrollIntoViewIfNeeded();
+  const [whole, place, preview] = await Promise.all([line, line.locator('small'), line.locator('span')].map(async part => (await part.boundingBox())!));
+  expect(preview!.width).toBeGreaterThan(80);
+  expect(place!.x + place!.width).toBeLessThanOrEqual(preview!.x);
+  expect(preview!.x + preview!.width).toBeLessThanOrEqual(whole!.x + whole!.width);
   await fits(page);
 });
 
@@ -249,6 +266,5 @@ test('the sessions heading keeps one line at the largest font, and the four part
   await fits(page);
   await detail(page).getByRole('button', { name: '返回列表' }).tap();
   await row(page, '代审').tap();
-  const tops = await Promise.all(['会话', '设置', '开场消息', '提示词'].map(async name => (await detail(page).getByRole('region', { name, exact: true }).boundingBox())!.y));
-  expect(tops).toEqual(tops.toSorted((a, b) => a - b));
+  await stacked(page);
 });
