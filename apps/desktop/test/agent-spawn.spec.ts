@@ -420,8 +420,7 @@ test('what started sessions ask is answered from the session that started them, 
   await button(page).click();
   await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
   await expect(panel(page).locator('.session-running-detail-status')).toHaveText('待确认');
-  await expect(panel(page)).toContainText('它在等你答复，答复后再发。');
-  await expect(panel(page).getByRole('textbox', { name: '插话内容' })).toBeDisabled();
+  await expect(panel(page).getByPlaceholder('它在等你答复，答复后再发。')).toBeDisabled();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 

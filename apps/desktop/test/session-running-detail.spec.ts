@@ -908,18 +908,20 @@ test('what is typed for a sub-agent, and a steer that did not go, are there agai
   await expect(input).toHaveValue('写到一半的话');
 });
 
-test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise it says why', async ({ page, request }) => {
+test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise the box itself says why', async ({ page, request }) => {
   const { steerable: _steerable, ...plain } = steerAgent;
   const drawer = await openSteerDrawer(page, request, plain);
   const box = drawer.getByRole('form', { name: '插话' });
-  await expect(box.getByLabel('插话内容')).toBeDisabled();
-  await expect(box).toContainText('主机不能给这个子 Agent 发消息。');
+  await expect(box.getByPlaceholder('主机不能给这个子 Agent 发消息。')).toBeDisabled();
+  await expect(box.locator('p')).toHaveCount(0);
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
   await expect(box.getByLabel('插话内容')).toBeEnabled();
   await expect(box.locator('p')).toHaveCount(0);
+  await box.getByLabel('插话内容').fill('写到一半');
   await seed(request, { ...steerAgent, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
   await expect(status(drawer)).toHaveText('已完成');
-  await expect(box.getByLabel('插话内容')).toBeDisabled();
+  await expect(box.getByPlaceholder('本次运行已结束，不能再发送消息。')).toBeDisabled();
+  await expect(box.getByLabel('插话内容')).toHaveValue('写到一半');
   await expect(box).toContainText('本次运行已结束，不能再发送消息。');
   expect((await trace(request)).filter(entry => entry.pathname.endsWith('/steer'))).toEqual([]);
 });

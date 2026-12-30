@@ -259,12 +259,12 @@ function SteerBox({ held: { draft, sent, refused }, update, send, toSession, tra
   }
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
-    {(reason || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
+    {(reason && draft || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
     {refused && <p className="session-running-detail-error" role="alert">没送到：{refused}</p>}
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
-          placeholder={placeholder} onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
+          placeholder={reason ?? placeholder} onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             submit();
