@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { readLetter } from '@polyforge/contract';
-import type { Message, ModelRef } from '@polyforge/contract';
+import { harnessLabel, readLetter } from '@polyforge/contract';
+import type { Harness, Message, ModelRef } from '@polyforge/contract';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage, StreamRate } from './SessionMessage.tsx';
 import { TurnRail } from './TurnRail.tsx';
@@ -16,6 +16,7 @@ import { messageKey } from './reading-position.ts';
 import { modelDisplay } from '../models/model-label.ts';
 import { quietTimes } from '../kit/session-time.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
+import { kindLabel } from './SessionRunningList.tsx';
 import { noSteering, SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
@@ -52,18 +53,25 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     const line = pendingStatus(sent);
     if (!line) return undefined;
     const settled = sent.phase === 'failed' || sent.phase === 'unknown';
+    if (settled && sent.tasks) return <div className="session-message-status" role="alert" data-phase="asks">
+      <p>换到 {harnessLabel(sent.harness!)} 会停掉这些：</p>
+      <ul>{sent.tasks.map((task, at) => <li key={at} title={task.label}>{kindLabel[task.kind]} · {task.label}</li>)}</ul>
+      {sent.tasks.some(task => task.kind === 'cron') && <p>定时任务要请 {harnessLabel(sent.harness!)} 重建。</p>}
+      <button type="button" className="session-link" disabled={!canRetry} onClick={() => retry(true)}>停掉并换</button>
+      <button type="button" className="session-link" onClick={() => restore(true)}>先不换</button>
+    </div>;
     return <div className="session-message-status" role={line.alert ? 'alert' : 'status'} data-phase={sent.phase}>
       <span>{line.text}</span>
       {sent.phase === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={refreshHistory}>刷新核对</button>}
-      {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={retry}>重试</button>}
-      {settled && <button type="button" className="session-link" onClick={restore}>改后重发</button>}
+      {sent.phase === 'failed' && <button type="button" className="session-link" disabled={!canRetry} onClick={() => retry()}>重试</button>}
+      {settled && <button type="button" className="session-link" onClick={() => restore()}>改后重发</button>}
     </div>;
   }
 
-  const renderHead = useCallback((model?: ModelRef, streaming = false) => {
+  const renderHead = useCallback((model?: ModelRef, streaming = false, before?: Harness) => {
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
-      <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
+      <h2>{before ? before === 'pi' ? 'pi' : harnessLabel(before) : harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
       {streaming && <StreamRate reply={reply} activity={activity} />}
     </div>;
   }, [activity, catalogModels, harness, reply]);

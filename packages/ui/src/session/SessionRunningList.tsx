@@ -10,7 +10,7 @@ import type { StartedWork } from './StartedSessions.tsx';
 import type { Session } from '@polyforge/contract';
 import './session-running-detail.css';
 
-const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
+export const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
 
 function RunningItems({ items, started, reveal, asked, onOpen, onOpenSession, onStopSession, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {

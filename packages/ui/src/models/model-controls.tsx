@@ -19,6 +19,8 @@ export type HarnessChoice = {
   busy?: boolean;
   choose: (id: Harness) => void;
   onManage?: () => void;
+  /** Chosen for the next words only: the model and Effort shown would be those of the one left. */
+  next?: boolean;
 };
 
 export type ModelPickerSource = {
@@ -69,12 +71,12 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
       heading="选择 Harness" rows={harnessRows} selected={harnessChoice.current} disabled={locked || harnessChoice.busy}
       note={close => harnessRows.some(row => row.disabled) && harnessChoice.onManage && <p>
         <button type="button" className="session-link" onClick={() => { close(); harnessChoice.onManage?.(); }}>打开 Harness 设置</button></p>} />}
-    <Picker kind="model" name="选择模型" caption={modelLabel} title={[`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；')}
+    {!harnessChoice?.next && <Picker kind="model" name="选择模型" caption={modelLabel} title={[`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；')}
       heading="选择模型" rows={modelRows} selected={active && modelKey(active)} disabled={locked} onOpen={readCatalog}
       note={close => !modelRows.length && <p role="status">{reading ?? '暂无可用模型。'}
         {catalog && onManageConnections && <button type="button" className="session-link"
-          onClick={() => { close(); onManageConnections(); }}>管理连接</button>}</p>} />
-    {offered && <Picker kind="effort" name="选择 Effort" caption={`Effort ${effortText}`}
+          onClick={() => { close(); onManageConnections(); }}>管理连接</button>}</p>} />}
+    {offered && !harnessChoice?.next && <Picker kind="effort" name="选择 Effort" caption={`Effort ${effortText}`}
       title={!efforts?.length && catalog && !allowDefaultEffort ? '此模型不支持 Effort'
         : `调整 Effort，当前为${effort ? effortName(effort) : allowDefaultEffort ? '默认' : '未设置'}`}
       heading={`${harness} · ${modelLabel} · Effort`} rows={effortRows} selected={allowDefaultEffort ? effort ?? '' : effort} disabled={locked} onOpen={readCatalog}

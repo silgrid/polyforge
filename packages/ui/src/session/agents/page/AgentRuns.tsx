@@ -22,7 +22,7 @@ export function AgentRuns({ agent, workspaces, rows, running, activity, place, r
   const [side, setSide] = useState<'own' | 'sent'>();
   const stopping = useAction();
   const now = useNow();
-  const own = byLatest(rows.filter(row => row.agent?.id === agent && !row.blank));
+  const own = byLatest(rows.filter(row => row.agent?.id === agent && !row.blank && !row.continued));
   const keyOf = (row: Session) => projectOf(row, workspaces).key ?? unknown;
   const placed = (row: Session) => keyOf(row) === unknown ? place(row) : `${place(row)} · ${projectName(keyOf(row))}`;
   const kinds = Object.entries(Object.groupBy(own, keyOf)).map(([value, rows]) => ({ value, label: value === unknown ? '没记项目' : placed(rows![0]!) }))

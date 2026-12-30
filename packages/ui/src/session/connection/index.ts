@@ -178,10 +178,11 @@ export class Workstation {
     const workflow = listed ? undefined : state.workflowSessions.get(id);
     const session = listed ?? workflow;
     if (action === 'status') {
-      if (session) return state.api.status(session.id);
       try { return await state.api.status(id); }
       catch (error) {
         if (!notRunning(error)) throw error;
+        // Its harness was changed: the list brings the session that goes on.
+        if (session) return { running: false, awaiting: false };
         for (const watch of [...state.watches.values()].filter(item => item.id === id)) {
           state.watches.delete(watch.token);
           watch.stream.close(watch.token);
@@ -288,9 +289,7 @@ export class Workstation {
       case 'send': {
         const watch = this.watched(state, session.id, input.watch);
         if (session.archived) throw new Error('归档会话无法发送。');
-        const { requestId, retry, images, text, delivery, editOf } = input as {
-          requestId?: string; retry?: true; images?: ImageAttachment[]; text: string;
-          delivery?: 'steer' | 'followUp'; editOf?: string };
+        const { requestId, retry, images, text, delivery, editOf, harness, stops } = input as Input<'send'>;
         if (state.sending.has(session.id)) throw new Error('消息正在提交。');
         state.sending.add(session.id);
         try {
@@ -302,7 +301,7 @@ export class Workstation {
           }
           await state.api.command(session.id, {
             type: 'prompt', message: text, ...(images?.length ? { images } : {}),
-            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}),
+            ...(delivery ? { streamingBehavior: delivery } : {}), ...(editOf !== undefined ? { editOf } : {}), ...(harness && { harness }), ...(stops && { stops }),
           }, requestId);
         } finally { state.sending.delete(session.id); }
         return;
@@ -314,7 +313,7 @@ export class Workstation {
         return;
       }
       case 'stop': {
-        if (!(await state.api.status(session.id)).running) return 'idle';
+        if (!state.sending.has(session.id) && !(await state.api.status(session.id)).running) return 'idle';
         if (this.active !== state) throw hostSwitched();
         await state.api.command(session.id, { type: 'abort' });
         return 'requested';

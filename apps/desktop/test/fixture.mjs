@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { candidateHarnesses, handoverText, harnessLabel, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/contract';
@@ -667,6 +668,23 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     emit(row.id, { type: 'prompt_done', aborted });
   }
 
+  function startTurn(row, input, requestId) {
+    const images = Array.isArray(input.images) ? input.images.map(item => keepImage(row.id, item)) : [];
+    const sent = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
+      : user(input.message);
+    const entryId = row.promptRows?.shift();
+    const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
+    row.running = true;
+    row.modelOut = undefined;
+    row.awaiting = input.message.includes('权限');
+    row.context.push(turn);
+    emit(row.id, { type: 'agent_start' });
+    if (lagEcho) row.lagged = [...row.lagged ?? [], { type: 'message_end', message: turn }];
+    else emit(row.id, { type: 'message_end', message: turn });
+    emit(row.id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
+    emit(row.id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
+  }
+
   const agentPicks = (row, { models, access }) => {
     const { models: _models, access: _access, ...rest } = row;
     return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
@@ -678,6 +696,44 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     : onDuty !== undefined ? agentDuty(row, onDuty) : { ...row, public: shared };
   /** Each place of an agent on duty points at one session, and through those it was handed over to. */
   const dutyPlace = (agent, cwd) => `${agent} ${matchSpace(cwd) ?? workspaceRoot}`;
+  /** The stretch a session is at now, and all of them, the latest first. */
+  const nowOf = id => { const after = [...rows.values()].find(row => row.continues === id); return after ? nowOf(after.id) : id; };
+  const stretches = row => row ? [row, ...stretches(rows.get(row.continues))] : [];
+  function readStretches(row, search) {
+    const all = stretches(row).reverse().flatMap((part, index) => [
+      ...(index ? [{ id: `from-${part.id}`, message: { role: 'notice', source: 'account', content: [{ type: 'text', text: `从这里起用 ${harnessLabel(part.harness)}` }] } }] : []),
+      ...part.context.map((message, at) => ({ id: part === row ? `entry-${at}` : `${part.id}-entry-${at}`,
+        message: part === row || message.role === 'notice' ? message : { ...message, harness: part.harness } })),
+    ]);
+    const before = search.get('before'), end = before ? all.findIndex(({ id }) => id === before) : all.length;
+    let start = Math.max(0, end - Number(search.get('tail') ?? 50));
+    if (all[start]?.id.startsWith('from-')) start--;
+    const page = all.slice(start, end);
+    return { ...(before ? { before } : { sessionId: row.id }), context: { messages: page.map(({ message }) => message), entryIds: page.map(({ id }) => id),
+      hasMore: start > 0, ...(start > 0 && { oldestEntryId: page[0].id }) } };
+  }
+  /** `hold`: the new harness takes until /__fixture/switch-go; `switchFails`: it does not start. */
+  async function switchHarness(row, input, sendId) {
+    const refuse = (error, more = {}) => ({ refused: { accepted: false, reason: 'not-switched', error, ...more } });
+    const done = [...rows.values()].find(other => other.switchedBy === sendId);
+    if (done) return { next: done, again: true };
+    if (row.switching) return refuse('会话正在换，请稍后再试。');
+    const late = input.stops && row.late;
+    if (late) { row.tasks = [...row.tasks, late]; row.late = undefined; }
+    if (row.tasks?.length && (!input.stops || late)) return refuse(`换 Harness 会停掉后台任务和定时任务：${row.tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: row.tasks });
+    row.switching = Promise.withResolvers();
+    if (!row.hold) row.switching.resolve();
+    await row.switching.promise;
+    row.switching = undefined;
+    row.tasks = undefined;
+    if (row.switchFails) return refuse(row.switchFails);
+    const at = Date.now(), name = row.name ?? row.context[0].content[0].text;
+    const next = { ...row, id: `switched-${[...rows.values()].filter(other => other.continues).length + 1}`, name, harness: input.harness, continues: row.id, switchedBy: sendId, context: [], counted: 0, lastMessageAt: at, seenAt: at, hold: undefined, reply: undefined,
+      handover: undefined, modelOut: undefined, contextUsage: undefined, usageStats: undefined };
+    rows.set(next.id, next);
+    Object.assign(row, { archived: true, handedTo: next.id });
+    return { next };
+  }
   const heir = id => { const row = rows.get(id); return row?.handedTo ? heir(row.handedTo) : row; };
   const onDuty = place => { const row = heir(duties.get(place)); return row && !row.archived ? row : undefined; };
   const isOnDuty = row => Boolean(row.agent) && onDuty(dutyPlace(row.agent.id, row.cwd)) === row;
@@ -1168,6 +1224,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         emit(input.id, { type: 'background_task', ...input.task });
         return json(response, { ok: true });
       }
+      if (pathname === '/__fixture/switch-go' && method === 'POST') { rows.get(input.id).switching.resolve(); return json(response, { ok: true }); }
       if (pathname === '/__fixture/row' && method === 'POST') { Object.assign(rows.get(input.id), input); return json(response, { ok: true }); }
       if (pathname === '/__fixture/projects' && method === 'POST') {
         projectsHub.mutate(input ?? {});
@@ -1185,6 +1242,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(input?.type === 'ensure_session' ? { agent: input.agent, draft: input.draft } : {}),
           ...(input?.type === 'handover' ? { text: input.text } : {}),
+          ...(input?.type === 'prompt' && input.harness ? { message: input.message, stops: input.stops, key: request.headers['idempotency-key'] } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, topics: input?.topics, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) {
@@ -1363,15 +1421,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+                ...(nowOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
-                ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
+                ...(messages !== null && { messageCount: messages ?? stretches(rows.get(id)).flatMap(row => row.context).filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 ...(isOnDuty(rows.get(id)) && { onDuty: true }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,
-            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.running).map(row => row.id),
+            runningSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && (row.running || row.switching)).map(row => row.id),
             awaitingSessionIds: [...rows.values()].filter(row => !row.kind && !row.draft && row.awaiting).map(row => row.id),
           });
         }
@@ -1515,7 +1574,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             'cache-control': 'private, max-age=31536000, immutable', etag: `"${image[2]}"` });
           return response.end(kept.bytes);
         }
-        const [, family, id, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
+        const [, family, asked, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
+        const id = method === 'GET' || resource === 'lease' ? asked : nowOf(asked);
         const row = rows.get(id);
         const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
           item.worktree.state !== 'removed');
@@ -1543,7 +1603,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
                 item.worktree = { ...rest, state: 'removed' };
               }
             }
-            rows.delete(id);
+            for (const part of stretches(row)) rows.delete(part.id);
             for (const { page, name } of watchers(id)) {
               page.channels.delete(name);
               event(page.response, { channel: name, end: true });
@@ -1593,6 +1653,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         if (!row) return json(response, { error: 'Session not found' }, 404);
         if (resource === 'permissions') return json(response, { error: 'Not found' }, 404);
         if (family === 'sessions' && method === 'GET') {
+          if (row.continues) return json(response, readStretches(row, searchParams));
           const oldestEntryId = row.older ? 'fixture-tail' : undefined;
           if (resource === 'context' && row.older && new URL(request.url, 'http://localhost').searchParams.get('before') === oldestEntryId) {
             return json(response, { before: oldestEntryId, context: { messages: row.older, entryIds: ['fixture-older'], hasMore: false } });
@@ -1602,12 +1663,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } });
         }
         if (resource === 'lease' && method === 'POST') {
+          if (nowOf(id) !== id) return json(response, { error: 'Session is not running', code: 'not-running' }, 409);
           const work = [...background.entries()].filter(([slot, item]) => slot.startsWith(`${row.id}:`) && item.task.status === 'running').length;
-          return json(response, { success: true, running: row.running, awaitingInput: row.awaiting === true,
+          return json(response, { success: true, running: row.running || Boolean(row.switching), awaitingInput: row.awaiting === true,
             ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}), ...(row.usageStats ? { usageStats: row.usageStats } : {}),
             ...(work ? { background: work } : {}) });
         }
-        if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
+        if (input?.type === 'abort') { if (row.switching) { await row.switching.promise; await sleep(50); } end(rows.get(nowOf(id)), true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
         if (input?.type === 'reload') {
           if (row.running) return json(response, { error: '这一轮还在运行：等它结束或先停止，再重新加载。', accepted: false, reason: 'turn-running' }, 409);
@@ -1679,7 +1741,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (input?.type === 'prompt' && typeof input.message === 'string') {
           if (reject) return json(response, { accepted: false, error: 'Fixture rejected prompt' }, 400);
-          if (!watchers(id).length) return json(response, { error: 'Open SSE before submitting' }, 409);
+          if (!watchers(asked).length && !input.harness) return json(response, { error: 'Open SSE before submitting' }, 409);
           if (input.editOf !== undefined) {
             const at = /^entry-(\d+)$/.exec(String(input.editOf));
             if (!at || row.context[Number(at[1])]?.role !== 'user') {
@@ -1700,27 +1762,22 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
             row.running = true;
             return json(response, { success: true, data: null });
           }
-          const images = Array.isArray(input.images) ? input.images.map(item => keepImage(id, item)) : [];
-          const sent = images.length ? { role: 'user', content: [...(input.message ? [{ type: 'text', text: input.message }] : []), ...images] }
-            : user(input.message);
           const requestId = request.headers['idempotency-key'];
-          const entryId = row.promptRows?.shift();
-          const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
-          row.running = true;
-          row.modelOut = undefined;
-          row.awaiting = input.message.includes('权限');
-          row.context.push(turn);
-          emit(id, { type: 'agent_start' });
-          if (lagEcho) row.lagged = [...row.lagged ?? [], { type: 'message_end', message: turn }];
-          else emit(id, { type: 'message_end', message: turn });
-          emit(id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: Date.now() } });
-          emit(id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '流式' } });
+          let at = row;
+          if (input.harness && input.harness !== row.harness || [...rows.values()].some(other => other.switchedBy && other.switchedBy === requestId)) {
+            const { refused, next, again } = await switchHarness(row, input, requestId);
+            if (refused) return json(response, refused, 409);
+            if (again) return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
+            at = next;
+          }
+          startTurn(at, input, requestId);
+          if (row.loseSwitch) { row.loseSwitch = at.loseSwitch = undefined; return loseResponse(response); }
           if (losePrompt) {
             losePrompt = false;
             end(row);
             return loseResponse(response);
           }
-          return json(response, { success: true, data: null });
+          return json(response, { success: true, ...(at === row ? { data: null } : { sessionId: at.id, harness: at.harness, cwd: at.cwd }) });
         }
         return json(response, { error: 'Unsupported fixture endpoint' }, 404);
       }

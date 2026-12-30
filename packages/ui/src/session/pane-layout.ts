@@ -261,7 +261,8 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
         placed.add(row.id);
         tabs.push(row);
       }
-      const active = tabs.find(row => row.id === node.active)?.id ?? tabs[0]?.id;
+      const shown = rows.get(node.active as string)?.id ?? node.active;
+      const active = tabs.find(row => row.id === shown)?.id ?? tabs[0]?.id;
       return { kind: 'pane', id: node.id, tabs, ...(active ? { active } : {}) };
     }
     if (node.kind !== 'split' || (node.axis !== 'columns' && node.axis !== 'rows') || typeof node.even !== 'boolean' ||

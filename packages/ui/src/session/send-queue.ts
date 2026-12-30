@@ -1,5 +1,6 @@
 import { setPendingMessages } from '../kit/connection-status.ts';
-import type { ImageAttachment } from '@polyforge/contract';
+import { isCandidateHarness } from '@polyforge/contract';
+import type { Harness, ImageAttachment } from '@polyforge/contract';
 import type { PendingDraft } from './pending-send.ts';
 
 /** A message keeps its request ID however often it goes, so the host runs it once. */
@@ -18,6 +19,9 @@ export type QueuedMessage = {
   afterTurn?: true;
   went?: SendKind;
   error?: string;
+  /** Goes on in this one, which the host changes to with these words; `stops`: also what still runs in the background. */
+  harness?: Harness;
+  stops?: true;
 };
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -29,7 +33,7 @@ const states = new Set<unknown>(['held', 'sending', 'delivered', 'failed', 'unkn
 
 function parse(value: unknown): QueuedMessage | undefined {
   if (typeof value !== 'object' || value === null) return;
-  const { session, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, went, error } = value as Record<string, unknown>;
+  const { session, requestId, text, images, editOf, kind, state, queuedAt, seq, afterTurn, went, error, harness, stops } = value as Record<string, unknown>;
   if (!validId(session) || !validId(requestId) || typeof text !== 'string' || !Array.isArray(images) || !kinds.has(kind) ||
       !states.has(state) || (editOf !== undefined && !validId(editOf)) || typeof queuedAt !== 'number' ||
       typeof seq !== 'number' || (afterTurn !== undefined && afterTurn !== true) || (went !== undefined && !kinds.has(went)) ||
@@ -38,7 +42,7 @@ function parse(value: unknown): QueuedMessage | undefined {
   return { session, requestId, text, images: images as ImageAttachment[], kind: kind as SendKind, state: now, queuedAt, seq,
     ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }),
     ...(went !== undefined && { went: went as SendKind }),
-    ...(error !== undefined && { error }) };
+    ...(error !== undefined && { error }), ...(isCandidateHarness(harness) && { harness, ...(stops === true && { stops }) }) };
 }
 
 const waiting = (message: QueuedMessage) => message.state !== 'delivered';
@@ -118,13 +122,16 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       changed();
     },
     /** What did not go waits for the session that took over, as a message of its own. One the old session may have had is not sent again by itself. */
-    follow(from: string, to: string) {
+    follow(from: string, to: string, same = false) {
       const left = messages.filter(item => item.session === from && item.state !== 'sending' && item.state !== 'delivered');
       if (!left.length) return;
       messages = messages.map(item => {
         if (!left.includes(item)) return item;
-        const { editOf, afterTurn, went, ...kept } = item;
-        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
+        // The host changes and sends once for a request ID, whichever stretch it is asked at.
+        if (same && item.harness && item.went) return { ...item, session: to };
+        const { editOf, afterTurn, went, harness, stops, ...kept } = item;
+        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: same ? '换 Harness 时没收到结果，先看上面有没有这条'
+          : '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
       });
       changed();
     },
