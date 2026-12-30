@@ -15,14 +15,16 @@ const nameOf = (name: string, provider?: string, providerName?: string) =>
 
 /** Changes a value saved as a whole: the next change starts from the last one sent, also after the page is left. */
 export function useWhole<T>(value: T, save: (value: T) => Promise<unknown>) {
-  const latest = useRef(value), sending = useRef(0);
-  if (!sending.current) latest.current = value;
+  const latest = useRef(value), saved = useRef(value), sending = useRef(0);
+  if (!sending.current) latest.current = saved.current = value;
   return async (next: (value: T) => T) => {
     const mine = latest.current = next(latest.current);
     sending.current++;
-    try { await save(mine); }
-    catch (error) {
-      if (latest.current === mine) latest.current = value;
+    try {
+      await save(mine);
+      saved.current = mine;
+    } catch (error) {
+      if (latest.current === mine) latest.current = saved.current;
       throw error;
     } finally { sending.current--; }
   };

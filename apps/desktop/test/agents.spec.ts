@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/reload-place.ts
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
@@ -87,6 +87,21 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect.poll(last).toEqual(picks({ harness: 'antigravity', access: 'guard' }));
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
+});
+
+test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), held: Route[] = [];
+  await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
+  await select(page, 'Harness').selectOption('Pi');
+  await select(page, '权限').selectOption('按需确认');
+  await expect.poll(() => held.length).toBe(2);
+  await held[0]!.fallback();
+  await expect(select(page, '模型')).toBeEnabled();
+  await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
+  await select(page, '权限').selectOption('全部放行');
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { harness: 'pi', access: 'allow-all' } } });
 });
 
 test('an agent has its own handover lines, and what is left empty follows the host', async ({ page }) => {
