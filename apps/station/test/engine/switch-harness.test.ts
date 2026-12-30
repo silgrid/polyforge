@@ -10,7 +10,6 @@ const T = { timeout: 60_000 };
 
 async function world(t: TestContext) {
   const w = await switchWorld(t), old = await w.session();
-  /** What its user said, as its history has it. */
   const said = (id: string) => w.store().history(id, 200).messages.flatMap(row => 'role' in row && row.role === 'user' ? [(row.content[0] as { text: string }).text] : []);
   return { w, old, said, row: w.row };
 }
@@ -70,7 +69,7 @@ test('a letter to the old address comes after the words, and the agent and its p
   assert.match(w.latest(back).carried!, /回答（Codex）：\n这是 Codex 说的/);
   assert.match(w.latest(back).carried!, /来信：\n.*\n.*\n登录页也看一眼/);
   for (const id of [next, back]) assert.deepEqual([w.row(id).agent!.id, w.latest(id).agentPrompt], [agent, '只看不改']);
-  assert.equal(w.store().now(old), back);
+  assert.equal(w.store().latestStretch(old), back);
 });
 
 test('the same request again changes and sends nothing', T, async t => {
@@ -138,5 +137,5 @@ test('one on duty stays on duty, and its next handover begins from the first mod
   w.latest(next).settle();
   await w.eventually(() => assert.ok(row(next).handedTo));
   const heir = row(row(next).handedTo!);
-  assert.deepEqual([heir.harness, heir.continues, w.store().now(old)], ['claude', undefined, next]);
+  assert.deepEqual([heir.harness, heir.continues, w.store().latestStretch(old)], ['claude', undefined, next]);
 });

@@ -20,7 +20,6 @@ import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = CandidateHarness;
-/** The conversation so far, for the harness that goes on with it. `short`: some of it is left out. */
 export type Carried = { records: string[]; files: string[]; command?: string; stopped?: string[]; said: { own: boolean; text: string }[]; short?: boolean };
 export type Session = {
   id: string;
@@ -39,15 +38,11 @@ export type Session = {
   agent?: { id: string; name: string; project?: string; prompt: string };
   startedBy?: string;
   handedTo?: string;
-  /** Whose place it is about to take under another harness; one a crash left so is removed. */
   taking?: string;
-  /** The stretch before it in the same conversation, and the request that changed the harness. */
   continues?: string;
   switchedBy?: string;
-  /** The conversation before it, as its harness is told at every start; fixed when it is created. */
   carried?: Carried;
-  /** The tasks a change of harness has stopped, whether or not it came about. */
-  stopped?: string[];
+  stoppedTasks?: string[];
   /** The `since` of the settings under which it was still short enough: only such a session is handed over by itself. */
   shortSince?: number;
   contextUsage?: Omit<ContextUsage, 'stats'>;
@@ -340,7 +335,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'doing' | 'asked' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'stopped' | 'taking' | 'continues' | 'switchedBy'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'stoppedTasks' | 'taking' | 'continues' | 'switchedBy'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
@@ -402,19 +397,16 @@ export class SessionStore {
     return next ? this.heir(next) : id;
   }
 
-  /** The stretch at hand of the conversation this one is a stretch of. */
-  now(id: string): string {
+  latestStretch(id: string): string {
     const next = this.sessions.get(id)?.handedTo;
-    return next && this.sessions.get(next)?.continues === id ? this.now(next) : id;
+    return next && this.sessions.get(next)?.continues === id ? this.latestStretch(next) : id;
   }
 
-  /** The stretches a conversation is read from, the latest first. */
   stretches(id: string): string[] {
     const before = this.sessions.get(id)?.continues;
     return before && this.sessions.has(before) ? [id, ...this.stretches(before)] : [id];
   }
 
-  /** The stretch before gives way to the one that continues it. What cannot be written holds until the next start, which does it over. */
   takeOver(next: Session): void {
     const old = this.sessions.get(next.continues ?? '');
     if (!old) return;
@@ -684,7 +676,7 @@ export class SessionStore {
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
       });
     });
-    const harness = this.now(id) !== id && this.sessions.get(id)?.harness;
+    const harness = this.latestStretch(id) !== id && this.sessions.get(id)?.harness;
     return { found, reached, hasMore, wake,
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(harness && { harness }), ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }

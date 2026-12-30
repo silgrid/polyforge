@@ -41,7 +41,6 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     await host.stopFor('归档').catch(error => process.stderr.write(`${old.id}: ${errorText(error)}\n`));
     return next;
   }
-  /** The same conversation goes on in another harness with these words of its user; should that fail, it stays as it was. */
   async function change(old: Session, harness: Harness, stops: readonly unknown[] | undefined, words: Omit<Delivery, 'id'>, verify: () => void): Promise<Session> {
     const host = hostFor(old), agreed = new Set(stops);
     const no = (why: string, more = {}) => failure(409, why, { accepted: false, reason: 'not-switched', ...more });
@@ -76,7 +75,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     let next: Session | undefined;
     try {
       await host.stopFor('停下');
-      if (stopped.length) store.update(old, { stopped: [...stopped, ...old.stopped ?? []] });
+      if (stopped.length) store.update(old, { stoppedTasks: [...stopped, ...old.stoppedTasks ?? []] });
       return await host.fork(async unchanged => {
         next = store.create(harness, old.cwd, takingFrom(old, harness));
         const taken = hostFor(next), result = await admit({ ...words, id: next.id, source: 'user' });
@@ -101,6 +100,5 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     }
   }
   return { run, refusal, change,
-    /** Settles once it has changed, or not. */
     changing: (id: string) => changing.get(id) };
 }

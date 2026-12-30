@@ -215,7 +215,6 @@ test('a draft dropped while its session was opening gets none', async t => {
   assert.equal(w.service.store.sessions.size, 0);
 });
 
-/** Harnesses that take a conversation up again, but for those in `gone`. */
 function talking(t: TestContext) {
   const gone = new Set<string>(), started: { id: string; cwd: string; there: boolean }[] = [];
   const w = world(t, undefined, async ({ id, cwd, onExit }) => {

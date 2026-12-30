@@ -60,7 +60,6 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   state: string; agents: ReturnType<typeof createAgents>; store: SessionStore;
   start(agent: Agent): Promise<{ harness: Harness; start: Parameters<SessionStore['create']>[2] }>;
   archive(principal: Principal, id: string): Promise<unknown>;
-  /** Rejects when its harness does not take the conversation up again. */
   restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
 }) {
@@ -164,7 +163,6 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     rmSync(dir(id), { recursive: true });
   }
 
-  /** The open one first: should it not stop, nothing is gone. */
   async function eraseChats(principal: Principal, id: string): Promise<void> {
     for (let session; (session = sessionOf(id) ?? chats(id)[0]);) await erase(principal, session.id);
   }
@@ -197,8 +195,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
-  /** The last conversation about this agent goes on; one that cannot stays archived. */
-  async function goOn(principal: Principal, id: string): Promise<Session | undefined> {
+  async function resumeLastChat(principal: Principal, id: string): Promise<Session | undefined> {
     const last = chats(id).filter(session => store.turns(session.id).length > 0).sort((a, b) => store.lastMessageAt(b) - store.lastMessageAt(a))[0];
     if (!last) return undefined;
     try {
@@ -211,7 +208,6 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   }
 
   const opening = new Map<string, ReturnType<typeof openChat>>();
-  /** Pages that open a draft at once get the same session. */
   function ensure(principal: Principal, id: unknown) {
     const draft = dir(id);
     const pending = opening.get(draft) ?? openChat(principal, id).finally(() => opening.delete(draft));
@@ -222,7 +218,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
   /** While it waits for the harness the draft may go. */
   async function openChat(principal: Principal, id: unknown) {
     dir(id);
-    let session = sessionOf(id as string) ?? await goOn(principal, id as string);
+    let session = sessionOf(id as string) ?? await resumeLastChat(principal, id as string);
     if (!session) {
       const picked = await start(authoring), cwd = dir(id);
       session = store.create(picked.harness, cwd, picked.start);
