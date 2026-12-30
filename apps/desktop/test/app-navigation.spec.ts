@@ -1647,7 +1647,7 @@ test('going to a session on duty leaves the workspace open that was open', async
   await agentRow(page, '审登录页').locator('.shell-session-row').click();
   await expect(selected(page)).toHaveAttribute('data-session', 'duty');
   await expect(project(page, '/fixture/site')).toHaveAttribute('aria-expanded', 'true');
-  await rail(page).getByRole('button', { name: /^看首页/ }).click();
+  await expect(rail(page).getByRole('button', { name: /^看首页/ })).toBeVisible();
   await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
   const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
   await filter.fill('审登录页');
