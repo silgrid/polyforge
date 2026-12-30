@@ -81,13 +81,96 @@ test('the host dies while the new harness starts: one session is left, and the s
 
 test('the host dies right after the change: one session is left, and the same words are not sent again', T, async t => {
   const { w, old } = await world(t);
-  w.store().takeOver = () => { throw new Error('killed'); };
+  w.store().takeOver = () => {};
   await w.send(old, '接着做', 'codex', {}, 'r1');
   const next = w.live.at(-1)!;
   await w.restart();
   assert.deepEqual(w.listed().filter(row => !('continued' in row)).map(({ id, archived }) => [id, archived]), [[next.id, false]]);
   assert.equal((await w.send(old, '接着做', 'codex', {}, 'r1')).value.sessionId, next.id);
   assert.deepEqual([w.store().sessions.size, next.prompts, w.live.at(-1)], [2, ['接着做'], next]);
+});
+
+test('once it has changed, a write that fails after it is made up for: one session, and the same words do nothing more', T, async t => {
+  const { w, old } = await world(t), child = await w.start(old, '--harness', 'pi', '--text', '看改动');
+  await w.heard(child, /看改动/);
+  w.latest(child).settle();
+  await w.eventually(() => assert.equal(w.latest(old).prompts.length, 2));
+  w.latest(old).settle();
+  const store = w.store(), update = store.update.bind(store);
+  store.update = (row, patch) => { if (patch.startedBy || patch.handedTo) throw new Error('disk'); update(row, patch); };
+  const next = await w.switched(old, '接着做', 'codex', {}, 'r1');
+  store.update = update;
+  const listed = () => w.listed().filter(row => !('continued' in row) && !('startedBy' in row)).map(({ id }) => id);
+  assert.deepEqual([listed(), store.now(old), w.row(child).startedBy], [[next], next, next]);
+  assert.equal((await w.send(old, '接着做', 'codex', {}, 'r1')).value.sessionId, next);
+  w.latest(next).settle();
+  await w.restart();
+  assert.equal((await w.send(old, '接着做', 'codex', {}, 'r1')).value.sessionId, next);
+  assert.deepEqual([listed(), w.row(child).startedBy, w.live.filter(({ id }) => id === next).flatMap(({ prompts }) => prompts)], [[next], next, ['接着做']]);
+});
+
+test('a harness that takes the words before it says them back: they are on record once it has changed, and only once', T, async t => {
+  const { w, old } = await world(t);
+  w.late.add('pi');
+  const next = await w.switched(old, '接着做', 'pi', {}, 'r1'), words = () => w.store().turns(next).slice(1).map(({ text, requestId }) => [text, requestId]);
+  assert.deepEqual(words(), [['接着做', 'r1']]);
+  w.latest(next).echo();
+  w.latest(next).say('好');
+  w.latest(next).settle();
+  assert.deepEqual(words(), [['接着做', 'r1']]);
+  w.late.clear();
+  await w.send(next, '再来');
+  assert.deepEqual(words().map(([text]) => text), ['接着做', '再来']);
+});
+
+test('a stop while the harness is looked for waits, and ends the round of the new one', T, async t => {
+  const { w, old, held } = await world(t), go = held(w.checking, 'codex'), pending = w.switched(old, '接着做', 'codex');
+  await go.there;
+  let stopped = false;
+  const stop = w.command(old, { type: 'abort' }).then(() => { stopped = true; });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(stopped, false);
+  go();
+  const next = await pending;
+  await stop;
+  assert.equal(w.services.sessions.hosts.get(next)!.status().running, false);
+});
+
+test('while it changes it is neither archived, deleted, forked nor handed over', T, async t => {
+  const { w, old, held } = await world(t);
+  const tried = async () => {
+    const answers = [await w.page('PATCH', '/api/sessions/{id}', { id: old, body: { archived: true } }), await w.page('POST', '/api/sessions/{id}/delete', { id: old }),
+      await w.command(old, { type: 'fork', entryId: w.store().turns(old)[0]!.entryId }), await w.command(old, { type: 'handover', text: '说明' }), await w.command(old, { type: 'next_model' })];
+    assert.deepEqual(answers.map(({ status }) => status), [409, 409, 409, 409, 409], JSON.stringify(answers));
+    assert.match(String(answers[0]!.value.error), /正在换 Harness/);
+  };
+  const checking = held(w.checking, 'codex'), starting = held(w.slow, 'codex');
+  w.stuck.add(old);
+  const pending = w.switched(old, '接着做', 'codex');
+  await checking.there;
+  await tried();
+  checking();
+  await w.eventually(() => assert.equal(w.services.sessions.hosts.get(old)!.gone, true));
+  await tried();
+  w.latest(old).exit();
+  await starting.there;
+  await tried();
+  starting();
+  const next = await pending;
+  assert.deepEqual([w.store().sessions.size, w.row(next).archived, w.row(old).archived], [2, undefined, true]);
+  assert.equal((await w.page('PATCH', '/api/sessions/{id}', { id: old, body: { archived: true } })).status, 200);
+  assert.equal(w.row(next).archived, true);
+});
+
+test('a leave to stop the tasks is for the stretch it was given for', T, async t => {
+  const { w, old, refused, task } = await world(t);
+  task(old, 'b1', 'bash', '旧任务');
+  const next = await w.switched(old, '先换', 'codex', { stops: true });
+  w.latest(next).settle();
+  task(next, 'b2', 'bash', '新任务');
+  refused(await w.send(old, '接着做', 'pi', { stops: true }), /新任务/, 'background-tasks');
+  assert.equal(w.services.sessions.hosts.get(next)!.backgroundTasks().length, 1);
+  await w.switched(next, '接着做', 'pi', { stops: true });
 });
 
 test('what is at work is told apart: a started session first, then the tasks, which stop only when asked to', T, async t => {

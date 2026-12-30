@@ -5,7 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
-import { failure, utf8Prefix } from '@polyforge/kernel';
+import { errorText, failure, utf8Prefix } from '@polyforge/kernel';
 import { isProfile, isProject } from '@polyforge/workspace';
 import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
@@ -20,6 +20,8 @@ import { workflowAccess } from './workflow.ts';
 import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = CandidateHarness;
+/** The conversation so far, for the harness that goes on with it. `short`: some of it is left out. */
+export type Carried = { records: string[]; files: string[]; command?: string; said: { own: boolean; text: string }[]; short?: boolean };
 export type Session = {
   id: string;
   harness: Harness;
@@ -43,7 +45,7 @@ export type Session = {
   continues?: string;
   switchedBy?: string;
   /** The conversation before it, as its harness is told at every start; fixed when it is created. */
-  carried?: string;
+  carried?: Carried;
   /** The `since` of the settings under which it was still short enough: only such a session is handed over by itself. */
   shortSince?: number;
   contextUsage?: Omit<ContextUsage, 'stats'>;
@@ -410,12 +412,19 @@ export class SessionStore {
     return before && this.sessions.has(before) ? [id, ...this.stretches(before)] : [id];
   }
 
-  /** The stretch before gives way to the one that continues it; done over after a crash in between. */
+  /** The stretch before gives way to the one that continues it. What cannot be written holds until the next start, which does it over. */
   takeOver(next: Session): void {
     const old = this.sessions.get(next.continues ?? '');
-    if (!old || old.handedTo === next.id) return;
-    for (const row of this.sessions.values()) if (row.startedBy === old.id) this.update(row, { startedBy: next.id });
-    this.update(old, { archived: true, handedTo: next.id });
+    if (!old) return;
+    const put = (row: Session, patch: Pick<Session, 'startedBy' | 'archived' | 'handedTo'>) => {
+      try { this.update(row, patch); }
+      catch (error) {
+        Object.assign(row, patch);
+        process.stderr.write(`${row.id}: ${errorText(error)}\n`);
+      }
+    };
+    for (const row of this.sessions.values()) if (row.startedBy === old.id) put(row, { startedBy: next.id });
+    if (old.handedTo !== next.id) put(old, { archived: true, handedTo: next.id });
   }
 
   historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }

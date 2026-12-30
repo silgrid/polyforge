@@ -50,7 +50,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
   }
 
+  function refuseChanging(id: string, action: '注销' | '归档' | '删除'): void {
+    if (handOver.changing(id)) throw refused(409, `会话正在换 Harness，请稍后再${action}。`, { ok: false, outcome: 'refused' });
+  }
+
   async function stopFor(id: string, action: '注销' | '归档' | '删除'): Promise<void> {
+    refuseChanging(id, action);
     auto.forget(id);
     await hostOf(id)?.stopFor(action);
   }
@@ -345,6 +350,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function archive(item: Session): Promise<void> {
+    refuseChanging(item.id, '归档');
     store.update(item, { archived: true });
     try { await stopFor(item.id, '归档'); }
     catch (error) { store.update(item, { archived: undefined }); throw error; }
@@ -356,7 +362,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     requireWorkflowHostSession(_principal, item);
     const host = hostOf(id);
     const status = host?.status();
-    if (status?.running || status?.awaitingInput || host?.held) {
+    if (status?.running || status?.awaitingInput || host?.held || handOver.changing(id)) {
       throw refused(409, '会话正在运行，不能删除。', { ok: false, outcome: 'refused' });
     }
     if (!store.unused(item)) throw refused(409, '会话已有消息，不能删除。', { ok: false, outcome: 'refused' });
@@ -551,6 +557,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     requireWorkflowHostSession(_principal, session);
     if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsAgent(session))) {
       throw refused(409, '只有你自己开的会话能换 Harness。', { accepted: false, reason: 'not-switched' });
+    }
+    if (handOver.changing(session.id) && input.harness === undefined && !['get_harness_options', 'get_commands', 'abort', 'extension_ui_response'].includes(String(input.type))) {
+      throw refused(409, '会话正在换 Harness，请稍后再试。', { accepted: false, reason: 'lifecycle' });
     }
     const host = hostFor(session);
     if (input.type === 'get_harness_options') {

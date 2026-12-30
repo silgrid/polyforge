@@ -22,7 +22,7 @@ async function world(t: TestContext) {
     }
   };
   const follow = (old: string, harness: Harness, name: string, count: number) => {
-    const next = store().create(harness, w.root, { taking: old, carried: `${name} 带的历史` });
+    const next = store().create(harness, w.root, { taking: old, carried: { records: [], files: [], said: [{ own: false, text: `${name} 带的历史` }] } });
     rounds(next.id, name, count);
     store().update(next, { taking: undefined, continues: old, switchedBy: `switch-${name}` });
     store().takeOver(next);
@@ -119,7 +119,7 @@ test('a session begun from a message after the line knows what was carried and s
     message: said(at % 2 ? 'assistant' : 'user', `pi ${at % 2 ? '答' : '问'} ${Math.floor(at / 2) + 1}`) }));
   writeFileSync(join(store().runtimeDir(pi), 'pi.jsonl'), [{ type: 'session', version: 3, id: pi, timestamp, cwd: w.root }, ...native].map(line => `${JSON.stringify(line)}\n`).join(''));
   const { sessionId: child } = await w.services.sessions.command(owner, { session: row(pi), input: { type: 'fork', entryId: 'pi-u2' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
-  assert.deepEqual([row(child).carried, row(child).continues, row(child).switchedBy], ['pi 带的历史', undefined, undefined]);
+  assert.deepEqual([row(child).carried?.said[0]!.text, row(child).continues, row(child).switchedBy], ['pi 带的历史', undefined, undefined]);
   assert.deepEqual(store().history(child, 50).messages.map(wordsOf), ['pi 问 1', 'pi 答 1']);
   await w.restart();
   assert.equal(store().now(first), pi);
@@ -133,6 +133,6 @@ test('a session begun from a message after the line knows what was carried and s
   const { sessionId: other } = await w.services.sessions.command(owner, { session: row(pi), input: { type: 'fork', entryId: 'pi-u2' }, images: [], verify() {}, admitWrite() {} }) as { sessionId: string };
   for (const id of [pi, third, second, first]) store().remove(id);
   rounds(other, 'more', 1);
-  assert.equal(row(other).carried, 'pi 带的历史');
+  assert.equal(row(other).carried!.said[0]!.text, 'pi 带的历史');
   assert.deepEqual(store().history(other, 50).messages.map(wordsOf), ['pi 问 1', 'pi 答 1', 'more 问 1', 'more 答 1']);
 });
