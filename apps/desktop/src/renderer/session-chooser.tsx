@@ -1,11 +1,11 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
-import { askForDraft, letterLeft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { errorText, harnessLabel, partyName, type Session, type Workspace } from '@polyforge/contract';
+import { askForDraft, passLetter, type ChatAsk, type Passing } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
 import type { AgentContact } from '@polyforge/ui/workitem/dashboard';
 import { Dialog, toast, useClosed } from '@polyforge/ui/kit/components';
 import { firstUsable } from '@polyforge/ui/models';
-import { agentsKey, agentsLabel, readQuoted } from '@polyforge/ui/session/model';
+import { agentsKey, agentsLabel, readableTitle } from '@polyforge/ui/session/model';
 import { SessionPicker, SessionPickPopover } from '@polyforge/ui/session/pane';
 import { workspaceTags, type HandedLetter, type useDesktop } from './useDesktop.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
@@ -66,11 +66,6 @@ function useAsked<T>(state: Desktop) {
   };
 }
 
-export function useRoundTaking(state: Desktop): { take: (taken: TakenRound, anchor: HTMLElement) => void; popover: ReactNode } {
-  const { asked, open, close } = useAsked<TakenRound>(state);
-  return { take: open, popover: asked && <RoundTaking key={asked.value.round.lastId} state={state} anchor={asked.anchor} taken={asked.value} onClose={() => close(asked.anchor)} /> };
-}
-
 export function useAgentWriting(state: Desktop): { write: (to: AgentContact, anchor: HTMLElement) => void; popover: ReactNode } {
   const { asked, open, close } = useAsked<AgentContact>(state);
   return { write: open, popover: asked && <AgentWriting key={asked.value.address} state={state} anchor={asked.anchor} to={asked.value} onClose={() => close(asked.anchor)} /> };
@@ -98,35 +93,40 @@ function useChoices(state: Desktop, onClose: () => void, usable: (workspace: Wor
   } };
 }
 
-function ChatAsking({ state, ask: { anchor, asked, last, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
+function useGiving(state: Desktop, name: string, onClose: () => void, give: (session: Session, wish: string) => Promise<void>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const closed = useClosed();
   const made = useRef(new Map<string, Session>());
   async function create(path: string) {
-    const row = made.current.get(path) ?? await state.sessionFor(path, `回复${asked.name}`, defaultModel(state));
-    if (row) made.current.set(path, row);
-    return row;
+    const row = made.current.get(path) ?? await state.sessionFor(path, name, defaultModel(state));
+    if (row) made.current.set(path, { ...row, title: name });
+    return made.current.get(path);
   }
-  async function give(wish: string, choose: () => Promise<Session | undefined> | Session) {
+  async function run(wish: string, choose: () => Promise<Session | undefined> | Session) {
     if (busy) return;
     setBusy(true);
     setError(undefined);
     try {
       const session = await choose();
       if (!session) return;
-      onStarted(await askForDraft(asked, session.id, wish));
+      await give(session, wish);
       if (!closed.current) onClose();
     } catch (caught) {
       if (closed.current) toast(`没能交给会话：${errorText(caught)}`, { tone: 'error' });
       else setError(errorText(caught));
     } finally { if (!closed.current) setBusy(false); }
   }
+  return { busy, disabled: busy || !canStart(state),
+    onOpen: (row: Session, wish: string) => void run(wish, () => row), onCreate: (path: string, wish: string) => void run(wish, () => create(path)),
+    notes: busy ? <p role="status">正在交给会话…</p> : error && <p role="alert">{error}</p> };
+}
+
+function ChatAsking({ state, ask: { anchor, asked, last, onMore, onStarted }, onClose }: { state: Desktop; ask: ChatAsk; onClose: () => void }) {
+  const giving = useGiving(state, `回复${asked.name}`, onClose, async (session, wish) => onStarted(await askForDraft(asked, session.id, wish)));
   const { props } = useChoices(state, onClose);
-  return <SessionPickPopover {...props} anchor={anchor} title="@ 哪个会话？" count={asked.messages.length} rows={state.pickable.filter(row => !state.placed(row).deletedWorkspace)}
-    {...(last && { last })} {...(onMore && { more: () => { onClose(); onMore(); } })} empty={unreadWorkspaces(state) ?? '还没有会话，可以新建一个。'} disabled={busy || !canStart(state)}
-    onOpen={(row, wish) => void give(wish, () => row)} onCreate={(path, wish) => void give(wish, () => create(path))}
-    notes={busy ? <p role="status">正在交给会话…</p> : error && <p role="alert">{error}</p>} />;
+  return <SessionPickPopover {...props} {...giving} anchor={anchor} title="@ 哪个会话？" asks="想怎么处理" count={asked.messages.length} rows={state.pickable.filter(row => !state.placed(row).deletedWorkspace)}
+    {...(last && { last })} {...(onMore && { more: () => { onClose(); onMore(); } })} empty={unreadWorkspaces(state) ?? '还没有会话，可以新建一个。'} />;
 }
 
 function useBoundChoices(state: Desktop, onClose: () => void, profile: string | undefined, unbound: string) {
@@ -145,16 +145,20 @@ function AgentWriting({ state, anchor, to, onClose }: { state: Desktop; anchor: 
     disabled={!chosen.canCreate} onOpen={(row, wish) => chosen.open(row, wish.trim(), letter)} onCreate={(path, wish) => chosen.create(path, wish.trim(), undefined, letter)} />;
 }
 
-function RoundTaking({ state, anchor, taken, onClose }: { state: Desktop; anchor: HTMLElement; taken: TakenRound; onClose: () => void }) {
-  const letter = { letter: takingWords(taken), letterCount: taken.letters.length };
-  const chosen = useChosenSession(state, onClose);
-  const props = useBoundChoices(state, onClose, taken.round.profile, '回不了这封信');
-  return <SessionPickPopover {...props} anchor={anchor} title="用哪个会话处理？" count={taken.letters.length} disabled={!chosen.canCreate}
-    onOpen={(row, wish) => {
-      const before = state.composers?.sessions.get(row.id)?.letter;
-      if (before) letterLeft(row.id, readQuoted(before)!.signal!);
-      taken.onTaken(row.id);
-      chosen.open(row, wish.trim(), letter);
-    }}
-    onCreate={(path, wish) => chosen.create(path, wish.trim(), row => taken.onTaken(row.id), letter)} />;
+export function LetterPassing({ state, round, anchor, changed, onChanged, onClose }: Passing & { state: Desktop }) {
+  const writer = partyName(round.from);
+  const { busy, ...giving } = useGiving(state, `回复${writer}`, onClose, async (session, note) => {
+    await passLetter(round, session.id, note.trim()).finally(onChanged);
+    toast(`已转给「${readableTitle(session.title)}」，它会直接回${round.from.mine ? writer : round.from.person}。`, { durationMs: 7000, action: { label: '打开', run: () => {
+      if (state.viewport <= 1000) state.setPanel('closed', 'conversation');
+      void state.openSession(session);
+    } } });
+  });
+  useEffect(() => {
+    if (!changed || busy) return;
+    onClose();
+    toast(changed);
+  }, [changed, busy]);
+  return <SessionPickPopover {...useBoundChoices(state, onClose, round.profile, '回不了这封信')} {...giving} anchor={anchor} head={`转交${writer}`} asks="附言"
+    title="转给哪个会话？选了就转过去" />;
 }

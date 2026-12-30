@@ -88,8 +88,8 @@ export function localRounds(ports: RoundPorts) {
     list: () => [...collect().values()].map(view).sort((a, b) => a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0),
     find(id: string) {
       const rows = lettersOf(id);
-      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(({ address, message }) =>
-        ({ ...structuredClone(message), status: ports.state(address, message.id) ?? message.status })) };
+      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(({ address, message, start }) =>
+        ({ ...structuredClone(message), status: ports.state(address, message.id) ?? message.status, fromStart: start })) };
     },
     peer(id: string): RoundParty | undefined {
       const rows = lettersOf(id), letter = rows?.find(row => row.message.id === id);

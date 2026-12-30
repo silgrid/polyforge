@@ -20,7 +20,7 @@ var pf286TSActions = map[string]map[string]bool{
 	},
 	"ops":      {"status": true, "exclusive": true, "end-session": true},
 	"task":     {"list": true, "show": true, "cancel": true},
-	"msg":      {"send": true, "inbox": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true, "reply": true, "status": true, "done": true, "draft": true},
+	"msg":      {"send": true, "inbox": true, "list": true, "members": true, "group": true, "ack": true, "show": true, "contacts": true, "reply": true, "pass": true, "status": true, "done": true, "draft": true},
 	"workflow": {"start": true, "status": true, "stop": true, "continue": true, "list": true, "show": true, "validate": true, "trial": true},
 	"step": {
 		"run": true, "plan": true, "handoff": true, "recall": true, "memory": true, "remember": true,

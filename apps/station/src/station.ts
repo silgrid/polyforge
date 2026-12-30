@@ -44,7 +44,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
 import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
-import { createAgentIndex, createNotices } from '@polyforge/messaging/host';
+import { createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -200,7 +200,8 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onBackground: (session, task) => events.broadcast({ type: 'background', session: session.id, task }),
     workspaces: { of: cwd => workspaces.workspaceOf(cwd), protectedPath: root => workspaces.protectedPath(root),
       projects: async path => (await workspaces.scope.pairs(path))!.map(({ profile, project }) => `${profile}/${project}`),
-      disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots },
+      disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots,
+      bound: async () => (await workspaces.scope.pairs())!.map(({ profile: hub, project, workspace }) => ({ hub, project, workspace })) },
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),
     publicByDefault: () => readPublicSessions(state),
@@ -314,12 +315,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     'HEAD /files/{path...}': previewOrigin,
     '* /preview/{path...}': previewOrigin,
   };
-  function ticketSlug(profile: string, wi: string): string | undefined {
-    const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
-    return typeof slug === 'string' ? slug : undefined;
-  }
-  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, progress: services.progress,
-    session: services.sessionNamed, ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
   const sessionFace = sessionPages({ sessions: services.sessions, events, workspaces, workspacePlaces, filePlace, readRoot, writeRoot, readHost });
   const accountFace = harnessAccountPages({ harnessAccounts, harnessQuota, sessions: services.sessions, catalogsChanged });
   const pages: PageBindings = {
@@ -342,10 +337,10 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
       { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds: services.rounds, liaison: services.liaison,
       notices: createNotices({ mailbox: services.mailbox, session: services.sessionNamed }),
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs, defaultHub: aihub.defaultHub,
-      ticketSlug,
+      ticketSlug: services.ticketSlug,
       who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),
       searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),

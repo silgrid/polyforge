@@ -108,7 +108,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   const [round] = (await rounds(cookie)).pending.rows;
   assert.deepEqual([round.id, round.title, round.from.session, round.to], [waits.id, 'from a session', wrote!.id, { mine: true }]);
   assert.equal((await request('GET', `/api/agent-rounds/${round.id}`, undefined, cookie)).body.letters[0].text, 'from a session');
-  assert.deepEqual([(await rounds(phone)).pending.total, (await rounds(phone)).local], [0, undefined]);
+  assert.deepEqual([(await rounds(phone)).pending.rows[0].id, (await rounds(phone)).local], [round.id, undefined]);
   assert.equal((await request('POST', `/api/agent-rounds/${round.id}/done`, { done: true }, cookie)).status, 200);
   assert.deepEqual([(await rounds(cookie)).pending.total, (await rounds(cookie)).done.rows[0].id], [0, round.id]);
   const agents = (await request('GET', '/api/local-agents', undefined, cookie)).body.agents as Record<string, unknown>[];

@@ -174,10 +174,10 @@ export function mailboxStore(state: string) {
       return true;
     },
     hadSession(address: LocalAddress) { return [...box(address).messages.values()].some(message => message.toName !== undefined); },
-    all() {
+    all(of: (address: LocalAddress) => boolean = () => true) {
       return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {
         const address = decodeURIComponent(file.slice(0, -6));
-        return localAddress(address) ? [...box(address).messages.values()].map(message => ({ address, message })) : [];
+        return localAddress(address) && of(address) ? [...box(address).messages.values()].map(message => ({ address, message })) : [];
       });
     },
     since,
@@ -188,6 +188,7 @@ export function mailboxStore(state: string) {
       current.states.set(id, { state: 'delivered' });
       current.givenBack.add(id);
     },
+    movedOn(address: LocalAddress, id: string) { return box(address).givenBack.has(id); },
     done(address: LocalAddress, id: string) { return box(address).done.get(id); },
     setDone(address: LocalAddress, id: string, last: string | null) {
       append(address, { done: id, last });

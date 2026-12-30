@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createMailbox } from '@polyforge/messaging';
 import { createAgentIndex, createPostOffice, createProgress, localSessionContext, localStatus, type SessionNow } from '@polyforge/messaging/host';
-import { FakeAihub } from './fake-aihub.ts';
+import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
 const [old, next, last, mate] = ['1', '2', '3', '4'].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string];
 const actor = (id: string) => ({ kind: 'agent' as const, address: `session:${id}` as const });
@@ -34,7 +34,7 @@ function host(t: TestContext, named: Record<string, string>) {
       .map(([id, { name }]) => ({ id, projects: ['demo'], name, public: true, harness: 'claude', last_active_at: '2026-12-29T00:00:00Z' })) });
   t.after(() => office.detach('red'));
   const idle: SessionNow = { running: false, awaiting: false, background: [], away: false, closed: false, gone: false, stopped: false, answers: () => [] };
-  const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session: () => idle, isPublic: () => true, registered: () => true });
+  const progress = createProgress({ state, mailbox: () => mailbox, office: () => office, session: () => idle, isPublic: () => true, registered: () => true, passesOn: () => false });
   const index = createAgentIndex({ mailbox, office, progress, drafts: { list: () => [], messages: () => undefined }, session: id => sessions.get(id), ticket: () => undefined });
   return { mailbox, office, got, busy, sessions,
     at: (id: string) => mailbox.local(actor(id)),

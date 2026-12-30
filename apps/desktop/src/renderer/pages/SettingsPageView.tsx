@@ -7,13 +7,17 @@ import { ButlerHandbook } from '@polyforge/ui/execution';
 import { SettingsView } from '../SettingsView.tsx';
 import { mergePreferences } from '@polyforge/ui/kit/state';
 import type { useDesktop } from '../useDesktop.tsx';
+import { lazyView, LoadState } from '../lazy-view.tsx';
+
+const LiaisonModels = lazyView(() => import('@polyforge/ui/session/agents/page').then(module => module.LiaisonModels),
+  (_props, failed) => <LoadState what="联络员的模型" failed={failed} />);
 
 export function SettingsPageView({ state, debugPanel }: { state: ReturnType<typeof useDesktop>; debugPanel: (active: boolean) => React.ReactNode }) {
   const { transport, origin, adoptWorkspaces, settings, setSettings, setSettingsShown, clientState,
     clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection,
     loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
-    canCreate, addedWorkspace, setTheme, signOut, refresh, newSession } = state;
+    canCreate, addedWorkspace, agentsClient, setTheme, signOut, refresh, newSession } = state;
   const { onRefreshSettings } = workstationSettings;
   return <ConfigProvider settings={workstationSettings}>
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
@@ -66,6 +70,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       } : undefined}
       onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })} onShown={setSettingsShown}
       debugPanel={debugPanel}
+      liaisonModels={agentsClient && <LiaisonModels client={agentsClient} harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults} />}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       device={Boolean(connection?.device)}
       onSignOut={connection && !clientApp() ? signOut : undefined}

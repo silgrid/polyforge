@@ -1,6 +1,7 @@
 // carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/useThreadScroll.ts, packages/ui/src/session/live/*, packages/ui/src/session/composer-state.ts, packages/ui/src/session/reading-position.ts, packages/ui/src/session/session-panel-props.ts, packages/ui/src/session/SessionPermissions.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/run-pane.css, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/app-shell.css, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/desktop/test/render-counts.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { contact, letterRow, routeLetters, unhandled } from './liaison-fixture.ts';
 import { openPhoneApp, fromDrawer, phoneReset, tool } from './phone-fixture.ts';
 import { permissionView } from './permission-views.ts';
 import { installRenderHook, longHistory } from './render-counts.ts';
@@ -389,18 +390,12 @@ test('团队消息 slides the same, without the navigation bar\'s strip over the
 
 test('「选会话处理」 fits above the keyboard, its last button too @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: '2026-12-23T10:00:00Z',
-    from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: { mine: true } };
-  const group = (rows: object[]) => ({ total: rows.length, rows });
-  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [],
-    groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
-  await page.route('**/api/agent-rounds/msg-1*', route => route.fulfill({ json: { letters: [{ id: 'msg-1-1', text: '先做哪一块？', at: round.lastAt, from: round.from }] } }));
+  await routeLetters(page, [{ id: 'msg-1', from: { mine: false, person: '张三', agent: 'session', name: '接口联调' }, ago: 3, texts: ['先做哪一块？'] }]);
   await openPhoneApp(page, { ...phoneReset, sessions: Array.from({ length: 16 }, (_, n) => ({ id: `more-${n}`, name: `会话 ${n}`, cwd: '/fixture/work' })) });
   await tool(page, '团队消息').click();
-  const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
-  await panel.getByRole('tab', { name: /^Agent/ }).click();
-  await panel.locator('.agent-group .team-messages-row').first().click();
-  await panel.getByRole('button', { name: '选会话处理', exact: true }).click();
+  await contact(page).click();
+  await unhandled(page).getByRole('button', { name: /^未处理/ }).click();
+  await letterRow(page, '张三').getByRole('button', { name: '选会话处理', exact: true }).click();
   const popover = page.locator('.session-pick:popover-open');
   await popover.getByRole('searchbox').or(popover.getByLabel('搜索会话')).first().focus();
   await covered(page, popover);

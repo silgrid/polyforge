@@ -45,12 +45,11 @@ import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/ses
 import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
 import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
-import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
 
-export type HandedLetter = Pick<ComposerState, 'letter' | 'letterCount' | 'mentions'>;
+export type HandedLetter = Pick<ComposerState, 'mentions'>;
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 const panelKeys = { conversation: 'conversationPanel', memory: 'memoryPanel', 'work-items': 'workItemsPanel', workflows: 'workflowsPanel',
   agents: 'agentsPanel', aihub: 'dashboardPanel' } as const satisfies
@@ -577,7 +576,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const pending = pendingOf(from);
     if (pending?.phase === 'failed') sendQueue().remove(from, pending.requestId);
     sendQueue().follow(from, to, sameConversation);
-    sessionReplaced(from, to);
   }
   const handedOver = connection?.list.sessions;
   useEffect(() => {

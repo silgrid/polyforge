@@ -4,16 +4,17 @@ import {
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { Directory } from './directory.ts';
 import {
-  localAddress,
+  localAddress, sessionIDOf,
   type DirectoryActor, type LocalActor, type LocalAddress, type LocalMailbox, type LocalMessageStatus,
   type LocalSendInput as SendInput, type LocalSendResult, type MailDispatch, type Member, type MemberFilter, type MemberResolution,
   type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from './mailbox/index.ts';
+import type { Liaison } from './liaison.ts';
 import { reasons } from './notices.ts';
 import { stoppedOf, type PostOffice } from './post-office.ts';
 import type { Progress } from './progress.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice; progress?: Pick<Progress, 'standing'> };
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice; progress?: Pick<Progress, 'standing'>; liaison?: Pick<Liaison, 'pass' | 'speaks'> };
 export type LetterResult = Omit<LocalSendResult, 'from' | 'to'> & { from: string; to: string };
 
 export type LocalActorContext = {
@@ -49,7 +50,7 @@ export type LocalSelf = {
 };
 
 export type LocalSendInput = {
-  to?: unknown; member?: unknown; wi?: unknown; project?: unknown; workspace?: unknown; text?: unknown; aboutWi?: unknown; inputId?: unknown;
+  to?: unknown; member?: unknown; wi?: unknown; project?: unknown; workspace?: unknown; text?: unknown; aboutWi?: unknown; inputId?: unknown; pass?: unknown;
 };
 
 function userContext(cell?: string): LocalActorContext {
@@ -293,7 +294,16 @@ async function memberAway(svc: LocalServices, ctx: LocalActorContext, input: Loc
     found.map(row => profiles.length > 1 ? `${row.address}（${row.profile}）` : row.address).join('、')}。`);
 }
 
+async function passOn(svc: LocalServices, ctx: LocalActorContext, { pass, to, text }: LocalSendInput): Promise<LetterResult> {
+  if (ctx.session === undefined || !svc.liaison?.speaks(ctx.session)) throw new PfError('AUTH-403', '只有联络员能转信。');
+  if (typeof pass !== 'string' || !pass.trim()) throw new PfError('CORE-400', 'Expected message id.');
+  const reader = sessionIDOf(await resolveTarget(svc, ctx, { to }));
+  if (!reader) throw new PfError('CORE-400', '--to 要写会话的地址。');
+  return svc.liaison.pass({ id: pass.trim(), to: reader, byLiaison: true, ...(text !== undefined && { note: sendText(text) }), ...(ctx.profile && { profile: ctx.profile }) });
+}
+
 export async function localSend(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<LetterResult> {
+  if (input.pass !== undefined) return passOn(svc, ctx, input);
   const ref = typeof input.aboutWi === 'string' && input.aboutWi.trim() !== '' ? { wi: input.aboutWi.trim() } : undefined;
   const carried: Carried = {
     ...(ref && { ref }),
@@ -337,7 +347,7 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
 
 export async function localDone(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; done?: unknown }): Promise<{ id: string; done: boolean }> {
   if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
-  if (ctx.kind === 'user') throw new PfError('AUTH-403', '「办完了」由发起这件事的会话标；人在消息面板的「Agent」里点。');
+  if (ctx.kind === 'user') throw new PfError('AUTH-403', '「办完了」由发起这件事的会话标；人在联络员的「未处理」里点。');
   const id = input.id.trim(), done = input.done !== false;
   await (svc.office ? svc.office.done(ctx.actor, id, done, ctx.profile) : svc.mailbox.local(ctx.actor).done(id, done));
   return { id, done };

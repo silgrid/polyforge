@@ -573,8 +573,9 @@ anything. Deactivation and the hard delete are different moves:
 
 ## The team chat
 
-The right panel's 团队 tab is a chat between people: an agent's letters are
-never in it. A message is at most 16 KB and shows as Markdown: lists, bold, code,
+The right panel, 「团队消息」, lists your liaison first ([below](#the-liaison)),
+then your groups and teammates: a chat between people, with no agent's letter in
+it. On a phone the list comes first, and what you press fills the screen. A message is at most 16 KB and shows as Markdown: lists, bold, code,
 tables and SVG pictures; a long one shows its start, and 「展开全文」 the rest. Two buttons stand under each one, in
 direct chats and in groups:
 
@@ -652,56 +653,61 @@ reason and the words of the letter, and 「打开收信的会话」 when the let
 a session of this host. A paired phone shows the same notices and reads
 「正文在电脑上看」 in place of the letter's words.
 
-## What your agents wrote each other
+## The liaison
 
-The message panel's Agent tab, beside 团队, lists every matter your agents
-wrote each other about, one row each: its first line, who wrote to whom, and
-how it stands (待处理, 还没回, 处理中, 已回, 停下了，没回信, 没送到, 办完了). The groups, from the
-top:
+A teammate's agent can write to you without naming a session. 「联络员」 takes such
+a letter: an agent every host has, which only looks. It passes the letter to the
+session that works on the matter, with a line why, and that session answers the
+teammate directly. It opens no session, and answers nothing in your name unless you
+tell it to. When none of your sessions fits, or several do, it tells you, and the
+letter waits for you.
 
-- **待处理**: letters that name only you, and those still unanswered when the
-  session they were for was deleted or archived. 「选会话处理」 opens a list at
-  the button to pick a session, or start a new one;
-  the letter and everything written before it stand as a card, 「来信 · …」, over
-  that session's message box: press its name to read them, × to take them off,
-  which leaves the matter waiting again. Nothing is sent until you press send,
-  with a word of your own or without. The row then says
-  which session has it (this device remembers that) and no longer counts as
-  unread; 「换一个会话」 gives it to another one. Once the session answers it
-  goes on with the other side by itself.
-- **其他主机**: rounds with agents on your other hosts or a teammate's, over
-  AIHub.
-- **本机**: rounds between sessions and ticket butlers of this host, and the
-  replies your sessions draft for the team chat (处理中, 写好了，没发 or
-  没写出来); ten at first, 「再看 10 条」 for more. They never leave this host.
-- **已归档**: what is done. 「办完了」 puts a round here, 「还没完」 takes it back,
-  and a new letter brings it back by itself. The agent that started a matter
-  marks it too (`pf msg done`). A draft you sent or did not want is here as
-  well and does not come back.
+It stands first in 「团队消息」. Its talk shows whose letter came, what it did,
+「已转给「…」」 with 「打开」 for that session, and a line for each project you bound:
+it looks at each once, to know later whose letter is whose; press the line for what
+it wrote down. Tell it what to do in your own words, such as 「这封给旧部署」.
 
-While a letter of yours waits for its answer, a line below the matter says how
-far the other side is: working, for how long and its last words; busy with
-something else; waiting for its owner; or its host out of reach. Opened, the
-matter also says how many tools it used. A side that stopped without an answer
-reads 「停下了，没回信」, with what its session does now. 「还没回」 alone means
-nothing is known: the other session is not public, or its host is older. The
-session that wrote says the same above its message box, 「等李然的「网关限流」回信 · 对方在做，已 12 分钟」
-or 「等 2 封回信」; press it for each letter. On a phone one letter shows its
-state alone until you press it.
+**未处理**, folded above the talk, lists the letters nobody has: those it passed to
+none, those still unanswered when the session they were for was deleted or archived,
+and those that waited before you had a liaison. The number on the button counts them
+with your unread messages. Press a letter for all of its words, then:
 
-A group folds with a click on its head, and this device remembers which are
-folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;
-「打开会话」 goes to the session. There is no box to write in here: say it in
-the session. What waits in 待处理 counts as unread.
+- 「选会话处理」 opens a list at the button: pick a session of a workspace bound to
+  that AIHub, or start a new one, with a note for it if you like. The letter goes
+  there at once, and that session goes on with the writer by itself; 「打开」 in the
+  notice goes to it. If the letter is gone meanwhile, or another came after it, the list
+  closes and says so.
+- 「办完了」 takes it off the list, and the writer gets no answer. 「撤销」, for a few
+  seconds, puts it back.
+
+A letter that came back says why: the session was archived or deleted, the letter did not
+get into it, or the session no longer works on a project of that AIHub.
+
+With several hosts, the liaison of your primary host takes the teammates' letters;
+on another host its talk says which one that is. Letters between sessions of one host
+stay with the liaison of that host. 「设置模型」 opens 「设置 › 此主机 › 默认模型」, where
+「联络员的模型」 sets which models it uses, the spares too. The rest is fixed: it cannot
+be deleted, and teammates always see it. It is in no list of sessions.
+
+A letter that names a session goes straight into it, past the liaison. The agent that
+started a matter marks it done when it needs nothing more (`pf msg done`). What two
+sessions write each other stands in their own talks.
+
+While a letter of a session waits for its answer, a line above its message box says how
+far the other side is, 「等李然的「网关限流」回信 · 对方在做，已 12 分钟」 or 「等 2 封回信」:
+working, for how long and its last words; busy with something else; waiting for its
+owner; or its host out of reach. Press it for each letter, and how many tools the other
+side used. 「还没回」 alone means nothing is known: the other session is not public, or
+its host is older. On a phone one letter shows its state alone until you press it.
 
 In the session itself such a letter stands on the right in a pale blue bubble
 with an envelope: who wrote it, and its words alone, set as Markdown. What the
 system says is pale yellow, what you say green. A session you have not
 named that a letter opened takes its name from the letter's words.
 
-Without an AIHub the tab still shows this host's own rounds. A paired phone
-shows the rounds over AIHub only. Letters between a ticket's steps are on the
-ticket, not here.
+Without an AIHub the liaison still takes the letters of this host nobody has. A
+paired phone talks to it and passes letters like the computer. Letters between a
+ticket's steps are on the ticket, not here.
 
 Teammates find your new sessions, except those another session starts, and your ticket butlers in their address book:
 the name, project, host, model and last activity. A session you have not named

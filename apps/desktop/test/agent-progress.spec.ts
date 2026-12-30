@@ -1,8 +1,8 @@
-// carries: packages/ui/src/session/AwaitedLetters.tsx, packages/ui/src/kit/AgentProgressLine.tsx, packages/ui/src/kit/agent-progress.css, packages/ui/src/kit/agent-party.ts, packages/ui/src/kit/poll.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/agent-rounds.css, packages/contract/src/agent-index.ts
+// carries: packages/ui/src/session/AwaitedLetters.tsx, packages/ui/src/kit/AgentProgressLine.tsx, packages/ui/src/kit/agent-progress.css, packages/ui/src/kit/poll.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, packages/contract/src/agent-index.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AgentIndex, AgentRound } from '@polyforge/contract';
-import { awaiting, command, gateway, lost, others, packing, queued, question, routeRounds, stopped, stoppedUnknown, toStarted, working } from './agent-progress-fixture.ts';
+import { awaiting, command, gateway, lost, others, packing, queued, question, routeRounds, stopped, toStarted, working } from './agent-progress-fixture.ts';
 import { parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
@@ -145,29 +145,4 @@ test('with nothing awaited it asks once a turn, and goes on asking only while a 
     await expect.poll(() => reads.length).toBe(count);
   }
   expect(new Set(reads)).toEqual(new Set(['?away=200&local=200']));
-});
-
-test('the list of rounds says how far the other side is, and a stopped one what its session does now', async ({ page }) => {
-  await open(page, { away: [gateway(command), stopped, stoppedUnknown, ...others], local: [] });
-  await page.getByRole('button', { name: '团队消息', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
-  await panel.getByRole('tab', { name: 'Agent', exact: true }).click();
-  const said = (title: string) => panel.locator('.team-messages-row').filter({ hasText: title }).evaluate(row =>
-    [row.querySelector('.agent-round-state')!.textContent, row.querySelector('.agent-progress')?.textContent]);
-  await expect(panel.locator('.team-messages-row')).toHaveCount(7);
-  expect(await said('登录页断网')).toEqual(['还没回', '对方在做，已 19 分钟 · 正在运行命令，已 6 分钟「测试补好了，现在跑网关的整套测试，大概要 10 分钟。」']);
-  expect(await said('构建为什么红了')).toEqual(['停下了，没回信', '它的会话现在在忙，已 5 分钟']);
-  expect(await said('缓存要不要清')).toEqual(['停下了，没回信', undefined]);
-  expect(await said('测试库的连接数')).toEqual(['还没回', '对方在忙别的，还没轮到，已 9 分钟']);
-  expect(await said('接口文档缺两段')).toEqual(['还没回', '在等对方主人确认，已 4 分钟「要把改动推到测试环境，等你点头。」']);
-  expect(await said('图片压缩')).toEqual(['还没回', '对方主机失联，已 18 分钟']);
-  expect(await said('税率表')).toEqual(['还没回', undefined]);
-  await panel.locator('.team-messages-row').filter({ hasText: '登录页断网' }).click();
-  await expect(panel.getByRole('region', { name: '这件事的来往' }).locator('.agent-progress'))
-    .toHaveText('对方在做，已 19 分钟 · 正在运行命令，已 6 分钟 · 用了 31 次工具「测试补好了，现在跑网关的整套测试，大概要 10 分钟。」');
-  await panel.locator('.team-messages-row').filter({ hasText: '缓存要不要清' }).click();
-  const round = panel.getByRole('region', { name: '这件事的来往' });
-  await expect(round.locator('.agent-round-parties')).toContainText('停下了，没回信');
-  await expect(round.getByRole('listitem')).toHaveCount(1);
-  await expect(round.locator('.agent-progress')).toHaveCount(0);
 });

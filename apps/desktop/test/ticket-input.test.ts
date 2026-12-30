@@ -1,8 +1,8 @@
-// carries: packages/ui/src/session/ticket-input.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
+// carries: packages/ui/src/session/ticket-input.ts, packages/contract/src/liaison-letter.ts, packages/session/src/supervise/contract.ts, packages/session/src/exit-cause.ts, packages/session/src/service/turns.ts, packages/execution/src/tools/start.ts, packages/workflow/src/engine/start.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/station/ticket-mail.ts, apps/station/src/services.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { handoverText, letterText, type LetterSender } from '@polyforge/contract';
+import { cameId, cameText, handoverText, letterText, passedId, passedText, type LetterSender } from '@polyforge/contract';
 import { membersIn, readTicketInput, turnGiven, type TicketInput } from '@polyforge/ui/session/model';
 
 const review = '0faf1898-ea66-41bb-8a09-6fa48381bdee', butler = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -153,4 +153,14 @@ test('a system text of no known shape shows its first line', () => {
   assert.deepEqual(read('记一下。'), [{ from: 'system', who: '系统 · 输入', line: '记一下。' }]);
   assert.deepEqual(read('\n{"hub":"red"\n乱码'), [{ from: 'system', who: '系统 · 输入', line: '{"hub":"red"', raw: '\n{"hub":"red"\n乱码', more: '看原文' }]);
   assert.deepEqual(shown(read('')), [['system', '系统 · 输入', '']]);
+});
+
+test('a letter the liaison got or gave shows what its writer wrote, and the note, not what the host put around it', () => {
+  const from = { mine: false, person: '张三', agent: 'session' as const, name: '接口：联调' }, sender = { own: false, owner: '张三', name: '接口：联调' };
+  const given = { hub: 'red', signal: 'msg_2', letters: [{ from, text: '登录 502\n\n> 日志在这' }, { from, text: '附言：还没好\n原文 · 见下' }] };
+  const row = (id: string, text: string) => shown(read(letterText({ id, from: 'agent:2faf1898-ea66-41bb-8a09-6fa48381bdee@aihub', source: 'system', sender }, text), id))[0];
+  assert.deepEqual(row(cameId('red', 'msg_2'), cameText(given, ['demo'], ['/state/liaison/red__demo.md'])),
+    ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：还没好\n原文 · 见下']);
+  assert.deepEqual(row(passedId('red', '1'), passedText({ ...given, letters: given.letters.slice(0, 1) }, '你管登录\n> 他说过一次')),
+    ['other', '张三的会话「接口：联调」', '登录 502\n\n> 日志在这\n\n附言：你管登录\n> 他说过一次']);
 });

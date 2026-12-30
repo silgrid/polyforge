@@ -5,7 +5,6 @@ import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
 import type { MessageDraft } from '@polyforge/contract/host';
 import { cellLabel } from '../kit/aihub-label.ts';
-import { ChoiceSelect } from '../kit/CheckboxSelect.tsx';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope, ScopeWorkspaces } from '../kit/ScopePicker.tsx';
 import { usePageState } from '../kit/client-state.ts';
@@ -14,8 +13,6 @@ import { pastedFiles, type PreparedImage } from '../kit/image-attachments.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
 import { plainLines } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
-import { usePhone } from '../kit/mobile-shell.ts';
-import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from '../kit/ui/index.ts';
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
@@ -26,13 +23,12 @@ import '../kit/settings/inline.css';
 import './team-messages.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { useUnsentDraft } from '../kit/unsent-draft.ts';
-import { AgentRounds, useAgentRounds } from './AgentRounds.tsx';
-import type { TakenRound } from './agent-round.ts';
+import { Liaison, useUnhandled, type LiaisonHost } from './Liaison.tsx';
 import { DraftStrip } from './DraftStrip.tsx';
 import { ImagePicker, MessageImages, useChatImages } from './ChatImages.tsx';
 import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
 import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
-import { ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
+import { BackToList, ListRow, RefreshButton, timeLabel, Unread, WorkItemLink, type PanelIcon } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { useWorkRefs } from './work-refs.ts';
 import { at, groupAt, groupMemberLimit, groupsEndpoint, imagesOnlyText, request, type Contact, type Conversation, type Message, type Params, type Preview } from './team-request.ts';
@@ -50,7 +46,6 @@ type Listing = {
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
 type Attempt = { phase: 'sending' } | { phase: 'rejected' | 'unknown' | 'reviewed'; error: string };
-type ListWidth = { width: number; min: number; max: number };
 type Props = {
   open: boolean;
   blocked?: string;
@@ -63,10 +58,10 @@ type Props = {
   onContactsWidth: (width: number) => void;
   scope?: DataScope;
   workspaces: ScopeWorkspaces;
-  sessionName: (id: string) => string | undefined;
   onOpenSession: (id: string) => void;
-  onTakeRound: (taken: TakenRound, anchor: HTMLElement) => void;
+  liaison: LiaisonHost;
 };
+type ContactsProps = { first: ReactNode; collapsed: boolean; onCollapse: (collapsed: boolean) => void };
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
@@ -182,19 +177,31 @@ function useHub(session: DataScope | undefined, workspaces: ScopeWorkspaces, uns
   return { ...range, ...waits && { status: { kind: 'loading' } }, option, params: params as Scope['params'], selectOption: setPicked };
 }
 
-export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ...props }: Props) {
+function Contacts({ first, collapsed, onCollapse, unread = 0, children }: ContactsProps & { unread?: number; children: ReactNode }) {
+  const list = useId();
+  return <section className="team-messages-contacts" aria-label="联系人分组">
+    <div className="team-messages-contacts-head"><h3>联系人</h3>
+      <button type="button" className="shell-button team-messages-link" aria-expanded={!collapsed} aria-controls={list}
+        aria-label={collapsed ? '展开联系人' : '收起联系人'} title={collapsed ? '展开联系人' : '收起联系人'}
+        onClick={() => onCollapse(!collapsed)}><span aria-hidden="true" /></button>
+      {collapsed && unread > 0 && <><Unread count={unread} /><span className="shell-visually-hidden">{unread} 条未读</span></>}
+    </div>
+    <div className="team-messages-contact-list" id={list}>{first}{children}</div>
+  </section>;
+}
+
+export function TeamMessages({ scope, workspaces, liaison: host, ...props }: Props) {
   const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
   const [unsent, setUnsent] = useState(false);
   const range = useHub(scope, workspaces, unsent);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
-  const [tab, setTab] = useState<'team' | 'agent'>('team');
+  const [liaison, setLiaison] = useState(false), [collapsed, setCollapsed] = useState(false);
+  const liaisonRow = useRef<HTMLButtonElement>(null);
   const [unreadOf, setUnreadOf] = useState<Record<string, number>>({});
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
-  const agents = useAgentRounds(!blocked, open && tab === 'agent', props.sessionName, drafts.drafts[0]?.changedAt);
-  useEffect(() => { if (!open) agents.pick(''); }, [open]);
-  const hubName = (profile: string) => cellLabel(workspaces.index?.cells, profile);
+  const unhandled = useUnhandled(!blocked, open && liaison);
   const countUnread = (profile: string, count: number) => setUnreadOf(current => ({ ...current, [profile]: count }));
   const shown = range.option?.profile;
   const others = ready ? range.options.filter(row => row.profile !== shown) : [];
@@ -205,7 +212,7 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
   const setShownUnread = useCallback((count: number) => { if (shown) countUnread(shown, count); }, [shown]);
   const waiting = others.filter(row => unreadOf[row.profile]);
   const teamUnread = ready ? range.options.reduce((sum, row) => sum + (unreadOf[row.profile] ?? 0), 0) : 0;
-  const unread = blocked ? 0 : teamUnread + agents.unread;
+  const unread = blocked ? 0 : teamUnread + unhandled.total;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
 
   const panel = useRef<HTMLElement>(null);
@@ -217,58 +224,54 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
     observer.observe(panel.current!);
     return () => observer.disconnect();
   }, []);
-  const phone = window.innerWidth <= 700;
-  const min = Math.min(phone ? 88 : 106, Math.floor(room * .4));
+  const min = Math.min(106, Math.floor(room * .4));
   const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
   const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
-  const list = { min, max, width: clampWidth(contactsWidth ?? (phone ? 104 : Math.min(210, Math.max(106, room * .36)))) };
+  const list = { min, max, width: clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .36))) };
 
-  const agentWidth = Math.max(list.width, clampWidth(Math.min(250, room * .45)));
-
-  const tabs: { key: typeof tab; label: string; count: number }[] = [{ key: 'team', label: '团队', count: teamUnread },
-    { key: 'agent', label: 'Agent', count: blocked ? 0 : agents.unread }];
+  const contacts: ContactsProps = { collapsed, onCollapse: setCollapsed,
+    first: <section className="team-messages-list liaison-contact" aria-label="联络员"><ListRow ref={liaisonRow} name="联络员" sub={unhandled.summary} unread={unhandled.total}
+      note={unhandled.summary} pressed={liaison} onSelect={() => setLiaison(true)} /></section> };
   return <aside ref={panel} className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header>
-      <div className="pf-inline-segments team-messages-tabs" role="tablist" aria-label="消息类型">
-        {tabs.map(({ key, label, count }) => <button key={key} type="button" role="tab" aria-selected={tab === key}
-          aria-description={unreadText(count)} onClick={() => setTab(key)}>{label}{count > 0 && <Unread count={count} />}</button>)}
-      </div>
-      {ready && tab === 'team' && <ScopePicker scope={range} className="team-messages-scope" />}
-      {!blocked && tab === 'agent' && agents.hubs.length > 0 && <div className="scope-picker team-messages-scope">
-        <ChoiceSelect className="scope-picker-select" label="AIHub" value={agents.hub ?? ''} onChange={agents.pick}
-          summary={agents.hub ? hubName(agents.hub) : '全部'} title={agents.hub ? hubName(agents.hub) : '全部 AIHub'}
-          groups={[{ key: '', choices: [{ value: '', label: '全部' }, ...agents.hubs.map(profile => ({ value: profile, label: hubName(profile) }))] }]} />
-      </div>}
+      <h2>团队消息</h2>
+      {ready && <ScopePicker scope={range} className="team-messages-scope" />}
       <div ref={setRefreshSlot} className="team-messages-refresh">
-        {blocked ? null : tab === 'agent' ? <RefreshButton icon={Icon} label="刷新 Agent" disabled={agents.loading} onRefresh={agents.reload} />
-          : !ready && <RefreshButton icon={Icon} label="刷新团队消息" disabled={status.kind === 'loading'} onRefresh={range.retry} />}
+        {!blocked && !ready && <RefreshButton icon={Icon} label="刷新团队消息" disabled={status.kind === 'loading'} onRefresh={() => { range.retry(); unhandled.reload(); }} />}
       </div>
       <button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
         title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button>
     </header>
-    {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
-      <div className="team-messages-body" hidden={tab !== 'team'}>
-        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list} drafts={drafts} onOpenSession={onOpenSession}
+    {blocked ? <p className="team-messages-note" role="status">{blocked}</p>
+      : <div className="team-messages-columns" data-collapsed={collapsed} style={{ '--team-contacts-width': `${list.width}px` } as CSSProperties}>
+        {open && liaison && <Liaison unhandled={unhandled} hubName={profile => cellLabel(workspaces.index?.cells, profile)} host={host} onOpenWorkItem={props.onOpenWorkItem}
+          onBack={() => {
+            setLiaison(false);
+            setCollapsed(false);
+            requestAnimationFrame(() => liaisonRow.current?.focus({ preventScroll: true }));
+          }} />}
+        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} contactsProps={contacts} drafts={drafts}
           elsewhere={waiting.length > 0 && <section className="team-messages-list" aria-label="其他 AIHub"><h3>其他 AIHub</h3>
             {waiting.map(row => <ListRow key={row.key} name={row.label} sub="有新消息" unread={unreadOf[row.profile]} pressed={false}
               onSelect={() => range.selectOption(row.key)} />)}</section>}
-          open={open && tab === 'team'} onUnread={setShownUnread} onUnsent={setUnsent} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
-          : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
-            : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
-              <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
-              : <p className="team-messages-note" role="status">{status.message}</p>}
-      </div>
-      <div className="team-messages-body" hidden={tab !== 'agent'}>
-        <AgentRounds open={open && tab === 'agent'} rounds={agents} hubName={hubName} listWidth={agentWidth} onOpenWorkItem={props.onOpenWorkItem}
-          onOpenSession={onOpenSession} onTake={onTakeRound} />
-      </div>
-    </>}
+          aside={liaison} onTalk={() => setLiaison(false)} onRefresh={unhandled.reload} onUnread={setShownUnread} onUnsent={setUnsent} />
+          : <>
+            {!liaison && <section className="team-messages-conversation" aria-label="消息对话"><p className="team-messages-placeholder">从右侧选择联系人</p></section>}
+            <Contacts {...contacts}>{status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
+              : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
+                <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
+                : <p className="team-messages-note" role="status">{status.message}</p>}</Contacts>
+          </>}
+        {!collapsed && <SidebarResize side="right" className="team-messages-divider" label="调整联系人列表宽度" width={list.width} min={min}
+          max={max} onResize={width => props.onContactsWidth(clampWidth(width))} />}
+      </div>}
   </aside>;
 }
 
-function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth, elsewhere,
-  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onTakeRound'> &
-  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts; elsewhere: ReactNode; onUnsent: (unsent: boolean) => void }) {
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, contactsProps, elsewhere, aside: away, onTalk, onRefresh,
+  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onContactsWidth' | 'liaison'> &
+  { params: Params; refreshSlot: HTMLElement | null; contactsProps: ContactsProps; drafts: MessageDrafts; elsewhere: ReactNode; onUnsent: (unsent: boolean) => void;
+    aside: boolean; onTalk: () => void; onRefresh: () => void }) {
   const [listing, setListing] = useState<Listing>();
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
@@ -291,13 +294,11 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   const [refresh, setRefresh] = useState<{ verify?: Attempt; key?: string }>({});
   const [indexResult, setIndexResult] = useState<{ token: typeof refresh; error?: string }>();
   const [detailResult, setDetailResult] = useState<{ id: string; token: typeof refresh; error?: string }>();
-  const [collapsed, setCollapsed] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const [replying, setReplying] = useState<Message>();
   const [picked, setPicked] = useState<ReadonlySet<string>>();
-  const phone = usePhone();
   const [membersShown, setMembersShown] = useState(false);
   const removalShown = useRef(removal);
   removalShown.current = removal;
@@ -312,7 +313,6 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   const backButton = useRef<HTMLButtonElement>(null);
   const focusAfterSelection = useRef<{ row?: string }>(undefined);
   const contactButtons = useRef(new Map<string, HTMLButtonElement>());
-  const contactListId = useId();
   const sendRequest = useRef<AbortController>(undefined);
   const refreshing = indexResult?.token !== refresh;
   const lost = useReadAgain(() => setRefresh(current => ({ ...current })));
@@ -641,13 +641,20 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
     setMembersShown(false);
   }
 
-  function select(row: Row) {
-    if (row.key === key) return;
+  useEffect(() => {
+    if (!away) return;
+    setSelected(undefined);
+    leaveThread();
+  }, [away]);
+
+  function select(chosen: string) {
+    onTalk();
+    if (chosen === key) return;
     focusAfterSelection.current = {};
     setDetailResult(undefined);
     setNotice(undefined);
     leaveThread();
-    setSelected(row.key);
+    setSelected(chosen);
   }
 
   function renderRows(group: Row[]) {
@@ -655,7 +662,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
       const history = row.id === undefined ? [] : histories.get(row.id) ?? [];
       const pending = row.id === undefined ? [] : confirmed.get(row.id) ?? [];
       const last = pending.at(-1) ?? newer(history.at(-1), row.last);
-      return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row)}
+      return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row.key)}
         sub={last ? `${last.mine ? '你：' : ''}${summary(last.text)}`
           : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}
         ref={element => {
@@ -674,7 +681,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
         return <details key={project.name} className="team-messages-project">
           <summary className="pf-disclosure"><span className="team-messages-project-name" title={project.name}>{project.name}</span>
             <span>{members.length} 人</span></summary>
-          {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row)} />)
+          {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row.key)} />)
             : <p className="team-messages-note">暂无联系人</p>}
         </details>;
       })}
@@ -686,7 +693,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
   const groups = rows.filter(row => row.kind === 'group');
   const removing = removal && removal.id === id ? removal : undefined;
   return <>
-    {open && refreshSlot && createPortal(<RefreshButton icon={icon} label="刷新团队消息" disabled={refreshing || sending} onRefresh={reload} />, refreshSlot)}
+    {open && refreshSlot && createPortal(<RefreshButton icon={icon} label="刷新团队消息" disabled={refreshing || sending} onRefresh={() => { reload(); onRefresh(); }} />, refreshSlot)}
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
@@ -695,149 +702,133 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
         ? { ...current, conversations: [...current.conversations, conversation] } : current);
       if (background) return;
       setCreating(false);
-      setNotice(undefined);
-      focusAfterSelection.current = {};
-      setSelected(threadKey(conversation.id));
+      select(threadKey(conversation.id));
     }} />}
-    {!available && (listing || indexResult?.error) && elsewhere}
-    {indexResult?.error ? <p className="team-messages-note" role="alert">{indexResult.error}</p>
-      : !listing ? <p className="team-messages-note" role="status">正在读取团队消息…</p>
-      : listing.unavailable !== undefined ? <p className="team-messages-note" role="status">
-        {listing.unavailable || '无法读取团队消息。'}</p>
-      : <div className="team-messages-columns" data-collapsed={collapsed}
-        style={{ '--team-contacts-width': `${width}px` } as CSSProperties}>
-        <section className="team-messages-conversation" aria-label="消息对话" data-keyboard-slide={active ? '' : undefined}>
-          {active ? <>
-            <div className="team-messages-thread-head">
-              <button ref={backButton} className={phone ? 'shell-button shell-icon-button team-messages-back' : 'shell-button team-messages-link'} type="button"
-                aria-label="返回列表" title="返回列表" onClick={() => {
-                focusAfterSelection.current = { row: active.key };
-                setCollapsed(false);
-                setSelected(undefined);
-                leaveThread();
-              }}><BackIcon />{!phone && '返回列表'}</button>
-              <h3 title={active.name}>{active.name}</h3>
-              {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
-              {active.kind === 'group' && <span className="team-messages-thread-actions">
-                {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
-                  onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
-                <Button size="small" onClick={() => setMembersShown(true)}>成员</Button>
-              </span>}
-            </div>
-            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts}
-              onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
-                setMembersShown(false);
-                dropGroup(active.id!, active.name, text);
-              }} onChanged={change => setListing(current => current && ({ ...current,
-                conversations: current.conversations.map(row => row.id === active.id ? { ...row, ...change } : row) }))} />}
-            {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
-              message={<>
-                <p>群内全部消息将一并删除，所有成员都看不到。</p>
-                {removing.phase === 'failed' && <ErrorDetail className="desktop-form-error team-messages-removal-error" detail={removing.detail}>{removing.error}</ErrorDetail>}
-              </>}
-              confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
-              onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
-            <div className="team-messages-slide" data-slide="list"><div ref={stream} className="team-messages-stream">
-              {messages.length > 0 && <WorkRefs.Provider value={refs}><ol aria-label="会话消息">{messages.map(message =>
-                <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
-                  <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
-                    {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
-                    <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
-                  {answered(message, active)}
-                  {!(message.images?.length && message.text === imagesOnlyText) && <FoldedMarkdown text={message.text} asWritten />}
-                  {message.images && <MessageImages message={message} params={params}
-                    onDeleted={message.mine && !picked ? image => imageDeleted(message, image) : undefined} />}
-                  <div className="team-messages-actions">{message.aboutWi && (openTicket
-                    ? <WorkItemLink id={message.aboutWi} open={openTicket} />
-                    : <span className="team-messages-ref">{message.aboutWi}</span>)}
-                    {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
-                      onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <span className="team-messages-hover">
-                      <button className="shell-button team-messages-link" type="button" onClick={() => {
-                        setReplying(message);
-                        box.current?.focus({ preventScroll: true });
-                      }}>引用</button>
-                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
-                    </span>}
-                  </div>
-                </li>)}</ol></WorkRefs.Provider>}
-              {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
-                : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
-                : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
-            </div></div>
-            {picked && <div className="team-messages-reply" data-slide="input"><div className="team-messages-strip">
-              <span role="status">已选 {picked.size} 条</span>
-              <span className="team-messages-strip-end">
-                <button type="button" className="shell-button team-messages-link" onClick={endPicking}>取消</button>
-                <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={event => askAI(event.currentTarget, picked, active)}><b>@AI</b></button>
-              </span>
-            </div></div>}
-            <form className="team-messages-reply" data-slide="input" hidden={picked !== undefined} onSubmit={event => void send(event)}>
-              {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
-              {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
-                onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
-                  putIn(active.key, ask);
-                  box.current?.focus({ preventScroll: true });
-                }} />}
-              {replying && <div className="team-messages-strip" data-one-line>
-                <span role="status">引用 {senderName(replying, active)}：{excerpt(replying.text)}</span>
-                <span className="team-messages-strip-end">
-                  <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消</button></span></div>}
-              {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
-                {attempt.phase === 'unknown'
-                  ? <ErrorDetail detail={attempt.error}>发送结果未知，草稿已保留，请刷新核对。</ErrorDetail>
-                  : <p role={attempt.phase === 'reviewed' ? 'status' : 'alert'}>{attempt.phase === 'reviewed'
-                    ? '已刷新，请核对消息记录，确认未送达再重发。' : attempt.error}</p>}
-                {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
-                  disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
-              </div>}
-              <AttachmentList value={images.map(image => ({ name: image.name, size: image.size, image }))} label="待发送的图片"
-                disabled={attempt?.phase === 'sending'} onRemove={index => {
-                  if (index === images.length - 1) picker.current?.focus();
-                  chatImages.drop(active.key, [images[index]!]);
-                }} />
-              <textarea ref={composer} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
-                aria-invalid={oversized || undefined}
-                onChange={event => write(active.key, event.target.value, event.nativeEvent as InputEvent)} onPaste={event => {
-                  const files = pastedFiles(event.clipboardData);
-                  if (!files.length) return;
-                  if (!event.clipboardData.getData('text/plain')) event.preventDefault();
-                  void chatImages.add(active.key, files);
-                }} />
-              {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
-              <div className="team-messages-send">
-                <ImagePicker button={picker} reading={readingImages} error={chatImages.error(active.key)}
-                  onPick={files => void chatImages.add(active.key, files)} />
-                <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
-                  : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
-              </div>
-            </form>
-          </> : <>
-            {notice && <p className="team-messages-note" role="status">{notice}</p>}
-            <p className="team-messages-placeholder">{rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话'}</p>
+    {!away && <section className="team-messages-conversation" aria-label="消息对话" data-talk={active ? '' : undefined} data-keyboard-slide={active ? '' : undefined}>
+      {active ? <>
+        <div className="team-messages-thread-head">
+          <BackToList ref={backButton} open={open} onBack={() => {
+            focusAfterSelection.current = { row: active.key };
+            contactsProps.onCollapse(false);
+            setSelected(undefined);
+            leaveThread();
+          }} />
+          <h3 title={active.name}>{active.name}</h3>
+          {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
+          {active.kind === 'group' && <span className="team-messages-thread-actions">
+            {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
+              onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
+            <Button size="small" onClick={() => setMembersShown(true)}>成员</Button>
+          </span>}
+        </div>
+        {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts}
+          onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
+            setMembersShown(false);
+            dropGroup(active.id!, active.name, text);
+          }} onChanged={change => setListing(current => current && ({ ...current,
+            conversations: current.conversations.map(row => row.id === active.id ? { ...row, ...change } : row) }))} />}
+        {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
+          message={<>
+            <p>群内全部消息将一并删除，所有成员都看不到。</p>
+            {removing.phase === 'failed' && <ErrorDetail className="desktop-form-error team-messages-removal-error" detail={removing.detail}>{removing.error}</ErrorDetail>}
           </>}
-        </section>
-        {!collapsed && <SidebarResize side="right" className="team-messages-divider" label="调整联系人列表宽度" width={width} min={min}
-          max={max} onResize={onContactsWidth} />}
-        <section className="team-messages-contacts" aria-label="联系人分组">
-          <div className="team-messages-contacts-head"><h3>联系人</h3>
-            <button type="button" className="shell-button team-messages-link" aria-expanded={!collapsed} aria-controls={contactListId}
-              aria-label={collapsed ? '展开联系人' : '收起联系人'} title={collapsed ? '展开联系人' : '收起联系人'}
-              onClick={() => setCollapsed(value => !value)}><span aria-hidden="true" /></button>
-            {collapsed && unread > 0 && <><Unread count={unread} /><span className="shell-visually-hidden">{unread} 条未读</span></>}
+          confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
+          onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
+        <div className="team-messages-slide" data-slide="list"><div ref={stream} className="team-messages-stream">
+          {messages.length > 0 && <WorkRefs.Provider value={refs}><ol aria-label="会话消息">{messages.map(message =>
+            <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
+              <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
+                {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
+                <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
+              {answered(message, active)}
+              {!(message.images?.length && message.text === imagesOnlyText) && <FoldedMarkdown text={message.text} asWritten />}
+              {message.images && <MessageImages message={message} params={params}
+                onDeleted={message.mine && !picked ? image => imageDeleted(message, image) : undefined} />}
+              <div className="team-messages-actions">{message.aboutWi && (openTicket
+                ? <WorkItemLink id={message.aboutWi} open={openTicket} />
+                : <span className="team-messages-ref">{message.aboutWi}</span>)}
+                {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
+                  onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <span className="team-messages-hover">
+                  <button className="shell-button team-messages-link" type="button" onClick={() => {
+                    setReplying(message);
+                    box.current?.focus({ preventScroll: true });
+                  }}>引用</button>
+                  {onAsk && <button className="shell-button team-messages-link" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
+                </span>}
+              </div>
+            </li>)}</ol></WorkRefs.Provider>}
+          {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
+            : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
+            : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
+        </div></div>
+        {picked && <div className="team-messages-reply" data-slide="input"><div className="team-messages-strip">
+          <span role="status">已选 {picked.size} 条</span>
+          <span className="team-messages-strip-end">
+            <button type="button" className="shell-button team-messages-link" onClick={endPicking}>取消</button>
+            <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={event => askAI(event.currentTarget, picked, active)}><b>@AI</b></button>
+          </span>
+        </div></div>}
+        <form className="team-messages-reply" data-slide="input" hidden={picked !== undefined} onSubmit={event => void send(event)}>
+          {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
+          {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
+            onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
+              putIn(active.key, ask);
+              box.current?.focus({ preventScroll: true });
+            }} />}
+          {replying && <div className="team-messages-strip" data-one-line>
+            <span role="status">引用 {senderName(replying, active)}：{excerpt(replying.text)}</span>
+            <span className="team-messages-strip-end">
+              <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消</button></span></div>}
+          {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
+            {attempt.phase === 'unknown'
+              ? <ErrorDetail detail={attempt.error}>发送结果未知，草稿已保留，请刷新核对。</ErrorDetail>
+              : <p role={attempt.phase === 'reviewed' ? 'status' : 'alert'}>{attempt.phase === 'reviewed'
+                ? '已刷新，请核对消息记录，确认未送达再重发。' : attempt.error}</p>}
+            {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
+              disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
+          </div>}
+          <AttachmentList value={images.map(image => ({ name: image.name, size: image.size, image }))} label="待发送的图片"
+            disabled={attempt?.phase === 'sending'} onRemove={index => {
+              if (index === images.length - 1) picker.current?.focus();
+              chatImages.drop(active.key, [images[index]!]);
+            }} />
+          <textarea ref={composer} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
+            aria-invalid={oversized || undefined}
+            onChange={event => write(active.key, event.target.value, event.nativeEvent as InputEvent)} onPaste={event => {
+              const files = pastedFiles(event.clipboardData);
+              if (!files.length) return;
+              if (!event.clipboardData.getData('text/plain')) event.preventDefault();
+              void chatImages.add(active.key, files);
+            }} />
+          {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
+          <div className="team-messages-send">
+            <ImagePicker button={picker} reading={readingImages} error={chatImages.error(active.key)}
+              onPick={files => void chatImages.add(active.key, files)} />
+            <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
+              : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
           </div>
-          <div className="team-messages-contact-list" id={contactListId} hidden={collapsed}>
-            {elsewhere}
-            {direct.length > 0 && <section className="team-messages-list" aria-label="单聊"><h3>单聊</h3>{renderRows(direct)}</section>}
-            {renderProjects()}
-            <section className="team-messages-list" aria-label="群聊">
-              <div className="team-messages-list-head"><h3>群聊</h3>
-                <button type="button" className="shell-button team-messages-link"
-                  onClick={() => { setNotice(undefined); setCreating(true); }}>建群</button></div>
-              {renderRows(groups)}
-              {!groups.length && <p className="team-messages-note">暂无群聊</p>}
-            </section>
-          </div>
-        </section>
-      </div>}
+        </form>
+      </> : <>
+        {notice && <p className="team-messages-note" role="status">{notice}</p>}
+        <p className="team-messages-placeholder">{!available ? '从右侧选择联系人' : rows.length ? '从右侧选择联系人或群聊' : '暂无联系人或会话'}</p>
+      </>}
+    </section>}
+    <Contacts {...contactsProps} unread={unread}>
+      {(listing || indexResult?.error) && elsewhere}
+      {indexResult?.error ? <p className="team-messages-note" role="alert">{indexResult.error}</p>
+        : !listing ? <p className="team-messages-note" role="status">正在读取团队消息…</p>
+        : listing.unavailable !== undefined ? <p className="team-messages-note" role="status">{listing.unavailable || '无法读取团队消息。'}</p>
+        : <>
+          {direct.length > 0 && <section className="team-messages-list" aria-label="单聊"><h3>单聊</h3>{renderRows(direct)}</section>}
+          {renderProjects()}
+          <section className="team-messages-list" aria-label="群聊">
+            <div className="team-messages-list-head"><h3>群聊</h3>
+              <button type="button" className="shell-button team-messages-link"
+                onClick={() => { setNotice(undefined); setCreating(true); }}>建群</button></div>
+            {renderRows(groups)}
+            {!groups.length && <p className="team-messages-note">暂无群聊</p>}
+          </section>
+        </>}
+    </Contacts>
   </>;
 }

@@ -9,7 +9,7 @@ export type AgentsClient = { agents(): Promise<AgentsReply>; changeAgent(input: 
 
 export type AgentsIcon = ComponentType<{ name: 'session' | 'agent' | 'folder' | 'settings' | 'search' }>;
 
-type Read = { agents: Agent[]; drafts: AgentDraft[]; handover?: AgentsReply['handover']; error?: string };
+type Read = { agents: Agent[]; drafts: AgentDraft[]; error?: string } & Partial<Pick<AgentsReply, 'handover' | 'liaison'>>;
 const none: Read = { agents: [], drafts: [] };
 
 function createStore(client: AgentsClient) {
@@ -30,8 +30,8 @@ function createStore(client: AgentsClient) {
     async read(lost: () => void) {
       const mine = ++turn;
       try {
-        const { agents, drafts, handover } = await client.agents();
-        if (turn === mine) publish({ agents, drafts, handover });
+        const next = await client.agents();
+        if (turn === mine) publish(next);
       } catch (error) {
         if (connectionLost(error)) lost();
         else publish({ ...state, error: errorText(error) });
@@ -40,8 +40,8 @@ function createStore(client: AgentsClient) {
     async change(input: AgentChange) {
       turn++;
       try {
-        const { agents, drafts, handover, saved } = await client.changeAgent(input);
-        publish({ agents, drafts, handover });
+        const { saved, ...next } = await client.changeAgent(input);
+        publish(next);
         return saved;
       } finally { turn++; }
     },

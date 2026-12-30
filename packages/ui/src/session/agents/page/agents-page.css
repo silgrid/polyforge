@@ -132,3 +132,6 @@
   .agents-openings > div > button { justify-self: center; }
   .agents-openings > div > textarea { grid-area: 2 / 1 / auto / -1; }
 }
+
+.liaison-models.pf-set-block { padding: 0; }
+.liaison-models > section { max-width: calc(440px * var(--pf-ui-scale, 1)); }
