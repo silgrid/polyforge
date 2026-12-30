@@ -70,6 +70,7 @@ test('a started session shows its agent, the time and its Harness', async ({ pag
     await expect(started.first().locator('.session-facts')).toHaveText(new RegExp(`^${name}13分钟前pi$`));
     await expect(started.last().locator('.session-facts')).toHaveText('普通会话58分钟前Claude Code');
     expect(await factProblems(started, ends), at).toEqual([]);
+    expect(await fold(page).evaluate(element => [element.scrollWidth - element.clientWidth, element.lastElementChild!.scrollWidth - element.lastElementChild!.clientWidth]), at).toEqual([0, 0]);
     for (const one of await started.all()) {
       const { height } = (await one.boundingBox())!;
       await one.hover();
@@ -192,7 +193,7 @@ test('one that waits for an answer is said before one that runs, is stopped from
   await expect(button(page)).toHaveText('后台 2 · 1 个待确认');
   await expect(button(page)).toHaveAccessibleName('后台：2 个子 Agent、任务或派出的会话在运行，1 个待确认');
   await button(page).click();
-  await expect(work(page).getByRole('listitem')).toHaveText([/^看登录超时的改动在跑代码审查\d分钟前Pi停止$/, /^手机宽度跑测试待确认普通会话\d分钟前Codex停止$/]);
+  await expect(work(page).getByRole('listitem')).toHaveText([/^看登录超时的改动在跑代码审查\d分钟前pi停止$/, /^手机宽度跑测试待确认普通会话\d分钟前Codex停止$/]);
   await expect(work(page).locator('[data-activity="awaiting"]')).toHaveCount(1);
   await work(page).getByRole('button', { name: '停止「看登录超时的改动」' }).click();
   await expect(button(page)).toHaveText('后台 1 · 1 个待确认');

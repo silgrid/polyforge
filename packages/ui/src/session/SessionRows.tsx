@@ -32,14 +32,16 @@ type SessionRowActions =
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
+const shortHarness = ({ harness }: Session) => harness === 'pi' ? 'pi' : harnessLabel(harness);
+
 /** The Harness keeps the right edge. `started`: the tag says whether an agent does it. */
-export function RowFacts({ row, started, harness = harnessLabel(row.harness) }: { row: Session; started?: boolean; harness?: string }) {
+export function RowFacts({ row, started }: { row: Session; started?: boolean }) {
   const now = useNow(), { lastMessageAt: at, messageCount } = row;
   return <span className="session-facts" data-started={started || undefined}>
     {started && <span className="pf-tag" data-tone={row.agent && 'blue'}>{row.agent?.name ?? '普通会话'}</span>}
     <span>{at !== undefined && <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>}
       {!started && messageCount !== undefined && `${at === undefined ? '' : ' · '}${messageCount} 条`}</span>
-    <span>{harness}</span></span>;
+    <span>{shortHarness(row)}</span></span>;
 }
 
 export function SessionRow({ row, place, started, summary, describedBy, icon: Icon, current, activity, onOpen, actions }: {
@@ -51,10 +53,9 @@ export function SessionRow({ row, place, started, summary, describedBy, icon: Ic
   const refocus = useRef(false);
   const descriptionId = useId();
   const now = useNow();
-  const harness = row.harness === 'pi' ? 'pi' : harnessLabel(row.harness);
   const at = row.lastMessageAt;
   const ago = at === undefined ? undefined : relativeTime(at, now);
-  const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, harness].filter(Boolean).join(' · ');
+  const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, shortHarness(row)].filter(Boolean).join(' · ');
 
   useEffect(() => {
     if (renaming) field.current?.querySelector('input')?.select();
@@ -87,7 +88,7 @@ export function SessionRow({ row, place, started, summary, describedBy, icon: Ic
       {status}
       <span className="shell-session-text">
         <span className="shell-session-title">{row.title}</span>
-        <small className="shell-session-meta" title={facts}>{started ? undefined : summary ?? place}{(started || (!summary && !place)) && <RowFacts row={row} started={started} harness={harness} />}</small>
+        <small className="shell-session-meta" title={facts}>{started ? undefined : summary ?? place}{(started || (!summary && !place)) && <RowFacts row={row} started={started} />}</small>
       </span>
       <span id={descriptionId} className="shell-visually-hidden">{[...summary ? [summary, activity === 'unread' && activityText.unread] : [started ? row.agent ? `智能体 ${row.agent.name}` : '普通会话' : place, facts, activity && activityText[activity]], pinned && '已固定'].filter(Boolean).join(' · ')}</span>
     </button>}
