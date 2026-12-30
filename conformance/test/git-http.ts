@@ -19,7 +19,7 @@ async function serve(t: TestContext, handler: http.RequestListener): Promise<str
   return `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
 }
 
-export async function startGitHTTP(t: TestContext, root: string): Promise<string> {
+export async function startGitHTTP(t: TestContext, root: string, stallsHalfway = () => false): Promise<string> {
   const user = 'wi_http';
   const pass = 'http-push-secret';
   return serve(t, (req, res) => {
@@ -90,7 +90,8 @@ export async function startGitHTTP(t: TestContext, root: string): Promise<string
         if (c >= 0) res.appendHeader(line.slice(0, c).trim(), line.slice(c + 1).trim());
       }
       res.writeHead(status);
-      res.end(body);
+      if (req.method === 'POST' && stallsHalfway()) res.write(body.subarray(0, body.length / 2));
+      else res.end(body);
     });
   });
 }
