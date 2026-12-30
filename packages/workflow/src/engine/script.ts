@@ -22,7 +22,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     return { launch: `${base}.json`, result: `${base}.result.json` };
   };
 
-  async function start(before: Run, step: string, script: string, input: Pick<ScriptInput, 'params' | 'context'>, still: (now: Run) => void) {
+  async function start(before: Run, step: string, script: string, input: Pick<ScriptInput, 'params' | 'context'>, still: () => void) {
     const { wi } = before, job: Job = { gone: Promise.withResolvers(), ended: Promise.withResolvers() };
     const [at, { workspace, env }] = await Promise.all([heads(before), program(before, step)]);
     const finish = () => {
@@ -32,8 +32,8 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     };
     let run: Run;
     try {
-      run = await guard.apply(wi, { kind: 'tool.started', tool: 'script', step }, before, now => {
-        still(now);
+      run = await guard.apply(wi, { kind: 'tool.started', tool: 'script', step }, before, () => {
+        still();
         jobs.set(wi, job);
       });
     } catch (error) {

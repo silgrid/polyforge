@@ -395,8 +395,8 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
     const script = scriptEnd(change);
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
-      ...('cause' in change && { cause: change.cause }), ...('tool' in change && { tool: change.tool }),
-      ...(script && { result: script.status, ...(!('cause' in change) && { reason: script.text.split('\n', 1)[0]!.slice(0, 200) }) }) });
+      ...('cause' in change && { cause: change.cause }),
+      ...(script && { tool: 'script', result: script.status, ...(!('cause' in change) && { reason: script.text.split('\n', 1)[0]!.slice(0, 200) }) }) });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);

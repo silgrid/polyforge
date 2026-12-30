@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { mailWait, reasonCode, scriptOf, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
-import { busy, clearsSteps, type Run } from '../model/run.ts';
+import { busy, clearsSteps, movesRun, type Run } from '../model/run.ts';
 import { memberSteps } from './members.ts';
 import { scripts } from './script.ts';
 import { frozenLane } from './snapshot.ts';
@@ -130,16 +130,15 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     await guard.stopAll(wi, 'stopped');
     return guard.get(wi);
   }
-  function sameRound({ wi, step, round }: Run) {
-    const epoch = stopEpoch.get(wi);
-    return (now: Run) => {
-      if (now.step !== step || now.round !== round || stopEpoch.get(wi) !== epoch) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了');
-    };
+  function sameRound(wi: string) {
+    const turn = () => `${stopEpoch.get(wi)}@${guard.ledger(wi).findLast(({ change }) => movesRun(change) && (!('tool' in change) || change.tool === 'script'))!.seq}`;
+    const before = turn();
+    return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
   }
   async function step(input: StepInput, p: RunPrincipal, signal?: AbortSignal): Promise<StartedStep> {
     if (input.role !== 'step') throw new PfError('DAEMON-400', 'Expected --role step');
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
-    const run = guard.get(input.wi), still = sameRound(run);
+    const run = guard.get(input.wi), still = sameRound(input.wi);
     if (run.status === 'active') await acquireSlot(input.wi, signal);
     return stepQueue(input.wi, input.step, () => runStep(input, p, still, signal));
   }
@@ -248,13 +247,13 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     return undefined;
   }
   async function promote(wi: string, step: string, session: string, model: string | undefined, context: string | undefined,
-    p: RunPrincipal, still: (now: Run) => void, signal?: AbortSignal) {
+    p: RunPrincipal, still: () => void, signal?: AbortSignal) {
     const run = guard.get(wi);
     const view = guard.view(session);
     if (!view || view.wi !== wi || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
     const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, now => {
-      still(now);
+      still();
       const woken = guard.members(wi).woken[step];
       if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
     });
@@ -279,7 +278,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     }
     return { session, step, round: active.round };
   }
-  async function runStep(input: StepInput, p: RunPrincipal, still: (now: Run) => void, signal?: AbortSignal): Promise<StartedStep> {
+  async function runStep(input: StepInput, p: RunPrincipal, still: () => void, signal?: AbortSignal): Promise<StartedStep> {
     const { wi, step, resume, context, harness, model, effort } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
@@ -291,7 +290,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
       return { session: awake.session, step, round: run.round };
     }
-    still(run);
+    still();
     if (run.awaiting !== 'butler') throw busy(run);
     const spec = frozenLane(run.lane).header.steps.find(s => s.id === step), path = spec && scriptOf(spec);
     if (path) {
