@@ -42,4 +42,4 @@ export * from './ops/index.ts';
 export * from './client.ts';
 export { toolOps } from './ops/tools.ts';
 export { laneClient, laneOps, ownerInbox } from './ops/management.ts';
-export { pageAuth, pageAgent, pageAgents, pageButler, pageProjectSettings, pageHarnesses, pageHostUpdate, pageJobs, pageSessions, pageStream, pageWorkspaces, pageLocal } from './ops/http.ts';
+export { pageAuth, pageAgent, pageAgents, pageButler, pageProjectSettings, pageHarnesses, pageHostUpdate, pageJobs, pageRuns, pageSessions, pageStream, pageWorkspaces, pageLocal } from './ops/http.ts';

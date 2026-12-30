@@ -1,3 +1,5 @@
+import type { CardRow } from './wire/client/contract.ts';
+
 export const RunsScope = { hub: '@runs', project: 'runs' } as const;
 export const isRunID = (value: unknown): value is string => typeof value === 'string' && /^run_[1-9]\d*$/.test(value);
 
@@ -5,15 +7,27 @@ export type WorkflowRunState = 'running' | 'waiting' | 'stopped' | 'done' | 'fai
 export type WorkflowRun = {
   id: string;
   workflow: string;
+  title: string;
   state: WorkflowRunState;
   step?: string;
   round: number;
   at: string;
+  endedAt?: string;
   dir: string;
   workspace: string;
   opener?: string;
+  openerName?: string;
   text?: string;
   why?: string;
+  result?: string;
   question?: string;
   trouble?: string;
 };
+
+const runCardStates = { waiting: ['awaiting_answer', 'waiting'], stopped: ['paused', 'running'], running: ['running', 'running'] } as const;
+export function runCard({ id, workflow, title, state, step, at, workspace, opener, trouble }: WorkflowRun): CardRow | undefined {
+  if (state === 'done' || state === 'failed') return undefined;
+  const [status, group] = trouble && state === 'running' ? ['butler_down', 'waiting'] as const : runCardStates[state];
+  return { key: `${RunsScope.hub}/${id}`, wi: id, profile: RunsScope.hub, project: RunsScope.project, workspace, slug: `${workflow} · ${id}`, goal: title,
+    status, group, createdAt: at, ...(step && { step }), ...(opener && { opener }), ...(trouble && { reason: trouble }) };
+}

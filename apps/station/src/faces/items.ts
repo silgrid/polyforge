@@ -6,7 +6,7 @@ import { fileComment, fileNoteList, fileShow, queue } from '@polyforge/workitem'
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
-import { emptyLocalCardFacts, type LocalCardFacts, type PrepAction, type Service } from '@polyforge/contract';
+import { emptyLocalCardFacts, runCard, type CardsReply, type LocalCardFacts, type WorkflowRun, type PrepAction, type Service } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
@@ -39,8 +39,9 @@ export function memorySource(pf: Pf): MemorySource & MemoryWriter {
 }
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, machinesRevision, localCards, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
+  { now, machinesRevision, localCards, runs, retryClaimed, closed, ...limits }: { now?: () => number; machinesRevision?: (profile: string) => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
+    runs?: () => WorkflowRun[];
     retryClaimed?: (profile: string, wi: string) => unknown;
     closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
   const reopened = (profile: string, { wi, action }: { wi: string; action: PrepAction }) => action === 'submit' ? retryClaimed?.(profile, wi) : undefined;
@@ -93,10 +94,14 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       { ...input, onClosed: project => { closed?.(at.profile, project, input.wi); } })),
   };
   const work = createWorkItemsService(source, scope, limits);
+  const cards: typeof work = async (...call) => {
+    const body = await work(...call) as CardsReply, running = (runs?.() ?? []).flatMap(run => runCard(run) ?? []);
+    return running.length ? { ...body, cards: [...body.cards ?? [], ...running] } : body;
+  };
   const memory = page(createMemoryService(memorySource(pf), scope), ({ url, params, verify }) => ({ query: url.searchParams, id: params.id, verify }));
   const dashboard = (part: Parameters<typeof board>[1]['part']) => page(board, ({ url, verify }) => ({ part, query: url.searchParams, verify }));
-  const read = (kind: Extract<WorkInput, { query: URLSearchParams }>['kind']) =>
-    page(work, ({ url, params, verify }) => ({ kind, query: url.searchParams, id: params.id, verify }));
+  const read = (kind: Extract<WorkInput, { query: URLSearchParams }>['kind'], service = work) =>
+    page(service, ({ url, params, verify }) => ({ kind, query: url.searchParams, id: params.id, verify }));
   const write = <I>(service: Service<I, Data | null>, input: (body: Data, verify: () => void, params: PageCall['params']) => I, limit?: number): PageHandler => async call => {
     const verify = () => verifyRefusal(call.verify);
     try {
@@ -126,7 +131,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     'POST /api/polyforge/work-items/{id}/comments': write(work, (body, verify, { id }) => ({ kind: 'comments' as const, id: id!, body, verify })),
     'GET /api/polyforge/tasks': read('tasks'),
     'GET /api/polyforge/tasks/{id}': read('tasks'),
-    'GET /api/polyforge/cards': read('cards'),
+    'GET /api/polyforge/cards': read('cards', cards),
     'GET /api/polyforge/watch': read('watch'),
     'POST /api/polyforge/prep': workWrite('prep', 112 * 1024),
     'GET /api/polyforge/override': read('override'),

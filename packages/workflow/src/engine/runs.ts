@@ -6,7 +6,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, startsStep, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { movesRun, project as replay, runOpen, startsStep, type Choice, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -16,7 +16,7 @@ import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
 import { freezeHeader } from './snapshot.ts';
 import { runDir, Store } from './store.ts';
-import type { Choice, RunOptions, RunParts } from './step.ts';
+import type { RunOptions, RunParts } from './step.ts';
 import { runWords as words } from './words.ts';
 
 export type RunInput = { name: string; workspace: string; text?: string; params?: Record<string, string>; opener?: string };
@@ -49,7 +49,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   log(line: string): void;
 };
 
-function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly string[]): Unmet | undefined {
+export function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly string[]): Unmet | undefined {
   const evidence = (keys: string[]) => keys.filter(key => elsewhere.some(name => key === `evidence:${name}`)).map(key => key.slice('evidence:'.length));
   const owed = steps.map(step => ({ step: step.id, names: evidence(owesOf(step)) })), all = new Set(owed.flatMap(({ names }) => names));
   const found: Unmet = {
@@ -86,9 +86,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       else if (entry.change.kind === 'decision' && !entry.change.held) asked = entry.change;
     }
     if (asked?.kind !== 'decision') return;
-    return asked.question ?? `返工已经到上限（${run!.rework} 次），还想退回 ${asked.target}：${asked.why}\n再退回一次、换个做法，还是就此结束？`;
+    return asked.question !== undefined ? said(run!, asked.question, asked.options) : `返工已经到上限（${run!.rework} 次），还想退回 ${asked.target}：${asked.why}\n再退回一次、换个做法，还是就此结束？`;
   }
-  function asked(run: Run, question: string, choices: Choice[] = []) {
+  function said(run: Run, question: string, choices: Choice[] = []) {
     const last = handoffs(dir(run.wi)).at(-1);
     return [question, choices.map(({ id, label }) => `${id}. ${label}`).join('\n'),
       last?.step === run.step && last.status === 'ask' && `步骤 ${last.step} 的原话：\n${last.body}`].filter(Boolean).join('\n\n');
@@ -99,7 +99,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
       return wi && noteAt(wi, Number(seq)) !== undefined ? { ref: { wi } } : undefined;
     } } };
   const { handlers, life, decide, decideStopped } = runs(runOptions, { ...options.steps, dir, words, heads: async () => ({}), plan: async () => undefined,
-    question: asked, ask: async () => {} });
+    keepsQuestion: true, ask: async () => {} });
   const lastMove = (wi: string) => guard.ledger(wi).findLast(({ change }) => movesRun(change))!;
   function noteAt(wi: string, seq: number) {
     const change = guard.list().some(run => run.wi === wi) ? guard.ledger(wi).find(entry => entry.seq === seq)?.change : undefined;
@@ -204,11 +204,14 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
     return run;
   }
+  function lastWords({ wi, status }: Run) {
+    try { return handoffs(dir(wi)).findLast(row => status === 'fail' || row.status === 'done')?.body; } catch { return undefined; }
+  }
   function view(run: Run): WorkflowRun {
     const { wi, status, held, step, round } = run, { header, workspace, text } = laneOf(run), opener = openerOf(run), ledger = guard.ledger(wi);
-    const last = lastMove(wi).change, question = questionOf(wi), executing = rows.get(wi)?.view();
-    return { id: wi, workflow: header.lane, state: held ? 'stopped' : status === 'needs_owner' ? 'waiting' : status === 'fail' ? 'failed' : status === 'done' ? 'done' : 'running',
-      ...(step && { step }), round, at: ledger[0]!.at, dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }),
+    const last = lastMove(wi).change, question = questionOf(wi), executing = rows.get(wi)?.view(), ended = !runOpen(run), result = ended && lastWords(run);
+    return { id: wi, workflow: header.lane, title: text?.trim().split('\n', 1)[0] || header.summary, state: held ? 'stopped' : status === 'needs_owner' ? 'waiting' : status === 'fail' ? 'failed' : status === 'done' ? 'done' : 'running',
+      ...(step && { step }), round, at: ledger[0]!.at, ...(ended && { endedAt: ledger.at(-1)!.at }), ...(result && { result }), dir: dir(wi), workspace, ...(opener && { opener }), ...(text && { text }),
       ...(last.kind === 'decision' && { why: last.why }), ...(question && { question }), ...(executing?.reason && { trouble: executing.reason }) };
   }
   async function stop(wi: string): Promise<WorkflowRun> {

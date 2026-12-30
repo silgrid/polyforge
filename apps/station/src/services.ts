@@ -61,6 +61,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({
     hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log });
+  function stepOf(id: string) {
+    for (const [hub, { guard }] of cells()) {
+      const { wi, step } = guard.placeOfSession(id) ?? {}, run = guard.list().find(row => row.wi === wi);
+      if (run && step) return { hub, wi: run.wi, step, run: isRunID(run.wi) ? `${run.lane.header.lane} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
+    }
+  }
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
@@ -70,12 +76,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       await handBack.settle(id, stoppedText);
     },
     onLeaving: ({ id }, why) => handBack.settle(id, why),
-    stepOf(id) {
-      for (const { guard } of cells().values()) {
-        const { wi, step } = guard.placeOfSession(id) ?? {}, run = guard.list().find(row => row.wi === wi);
-        if (run && step) return { step, run: isRunID(run.wi) ? `${run.lane.header.lane} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
-      }
-    },
+    stepOf,
     onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },
     onHandover: from => mailbox.flush(`session:${from}`).catch(error => log(errorText(error))),
     onTakeOver: (from, to, more) => handBack.passOn(from, to, more),
@@ -144,6 +145,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await Promise.all(startedBy(id).map(row => stopAgent(row.id).catch(error => log(`stop ${row.id}: ${errorText(error)}`))));
   }
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
+    saved({ from, to }) {
+      const sent = [from, to].flatMap(address => service.store.sessions.get(address.replace(/^session:/, ''))?.startedBy ?? [])[0], place = sent && service.store.sessions.get(sent)?.dispatch === 'step' && stepOf(sent);
+      if (place) bus.publish(topics.run(place.hub, place.wi), 'member.changed', { wi: place.wi });
+    },
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, openedBy: id => service.hosts.get(id)?.openedBy, heir: id => service.store.heir(id),

@@ -7,6 +7,7 @@ import type { LocalActor, LocalAddress, Project } from '@polyforge/messaging';
 import { localAction, type LocalServices } from '@polyforge/messaging/host';
 import { paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
+import { continueRun, openRun } from './runs.ts';
 import { dispatcher, formalParty, stationLocalContext, stationSessionID } from '../local.ts';
 import { record, type Data } from '../http.ts';
 import { owner } from '../services.ts';
@@ -101,13 +102,9 @@ export const executionRoutes = [
     const { id } = starter(services, req), child = services.sessions.startedNamed(id, String(body.session));
     return { address: `agent:${child.id}@localhost`, session: child.id, name: child.name, ...await services.stopAgent(child.id) };
   }),
-  hostRoute(socket.workflowStart, async ({ services, body, req }) => {
-    const { name, cwd, text, params } = body, { sessions } = services, opener = dispatcher(services, req.headers);
-    const workspace = services.workspaceOf(opener ? sessions.store.sessions.get(opener)!.cwd : String(cwd));
-    if (!workspace || services.workspaceState(workspace) !== 'active') throw new PfError('CORE-409', '工作流要在启用的工作空间里开。');
-    const runs = services.runs();
-    runs.admission();
-    return runs.start({ name: String(name), workspace, opener, ...(typeof text === 'string' && text.trim() && { text }), params: params as Record<string, string> | undefined });
+  hostRoute(socket.workflowStart, ({ services, body: { name, cwd, text, params }, req }) => {
+    const opener = dispatcher(services, req.headers);
+    return openRun(services, { name, text, params, opener, cwd: opener ? services.sessions.store.sessions.get(opener)!.cwd : String(cwd) });
   }),
   hostRoute(socket.workflowStatus, ({ services, query, req }) => {
     dispatcher(services, req.headers);
@@ -118,11 +115,8 @@ export const executionRoutes = [
     dispatcher(services, req.headers);
     return services.runs().stop(String(body.id));
   }),
-  hostRoute(socket.workflowContinue, ({ services, body, req }) => {
-    const opener = dispatcher(services, req.headers);
-    services.runs().admission();
-    return services.runs().goOn(String(body.id), { opener, ...(typeof body.text === 'string' && body.text.trim() && { note: body.text }) });
-  }),
+  hostRoute(socket.workflowContinue, ({ services, body, req }) =>
+    continueRun(services, String(body.id), { text: body.text, opener: dispatcher(services, req.headers) })),
   hostRoute(socket.agentDraft, ({ services, body }) => services.sessions.agents.place(body)),
   hostRoute(socket.agentTemplates, ({ services }) => services.sessions.templates()),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {

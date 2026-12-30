@@ -1,7 +1,7 @@
 import { PfError } from '@polyforge/kernel';
 import type { CandidateHarness, LaneStep, Principal } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
-import type { Run } from '../model/run.ts';
+import type { Choice, Run } from '../model/run.ts';
 import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
 import type { Heads } from './records.ts';
@@ -10,7 +10,6 @@ import type { Words } from './words.ts';
 
 export type RunPrincipal = Principal & { wi?: string; session?: string };
 export type StepSettings = { models?: string[]; step?: Record<string, { models?: string[]; skip?: boolean; params?: Record<string, string> }> };
-export type Choice = { id: string; label: string; recommended?: boolean };
 export type Planned = { commands: { repo: string; cwd: string; argv: string[] }[]; deferred: unknown[] };
 type Launch = { env: Readonly<Record<string, string>>; stepAgent?: unknown; stationPath?: string; commandPath?: string };
 export type Issued = Launch & { language?: string; revoke(): void; bind?(session: string): void };
@@ -50,7 +49,7 @@ export type RunParts = {
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
   owed?(wi: string): Promise<(facts: Facts) => Item[]>;
   over?(why: string, wi: string): string | undefined;
-  question?(run: Run, question: string, options?: Choice[]): string;
+  keepsQuestion?: true;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   candidate(run: Run, step: string, explicit?: string): Candidate;
   prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, run: Run): Prepared;

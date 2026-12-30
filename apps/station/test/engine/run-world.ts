@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,16 +10,21 @@ import { fileURLToPath } from 'node:url';
 import type { WorkflowRun } from '@polyforge/contract';
 import { run } from '@polyforge/pf/kernel';
 import type { Access, Adapter } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
+import { assembleCalls } from '../../src/assemble.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { owner, stationServices } from '../../src/services.ts';
+import { createStation } from '../../src/station.ts';
+import { cookieOf, jsonApi } from '../faces/http-station.ts';
 
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; access?: Access; say(text: string): void; settle(): void; exit(): void };
 export type Answer = (uri: string, body: string) => unknown;
 
-export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}, answer: Answer = () => undefined) {
+export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}, answer: Answer = () => undefined,
+  { pages = false, aihub: linked = true }: { pages?: boolean; aihub?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
@@ -33,7 +39,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   await new Promise<void>(resolve => aihub.listen(0, '127.0.0.1', resolve));
   later(t, () => aihub.close());
   const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
-  await writeFile(config, `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\n[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\nproject.note.hub = "default"\n`, { mode: 0o600 });
+  await writeFile(config, `${linked ? `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\n${pages ? 'api_key = "fixture"\n' : ''}` : ''}[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\n${linked ? 'project.note.hub = "default"\n' : ''}`, { mode: 0o600 });
   await writeFile(join(bin, 'pf'), '#!/bin/sh\n', { mode: 0o755 });
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(custom, path)), { recursive: true });
@@ -44,7 +50,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   const ends: string[] = [], held: { opening?: Promise<void>; broken?: string } = {};
   const adapter = { available: async () => { await held.opening; return true; }, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
     async start({ id, env, access, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
-      if (id === held.broken) throw new Error('no such binary');
+      if (id === held.broken || held.broken === 'all') throw new Error('no such binary');
       const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], access, prompts: [], seen: 0, closed: false,
         say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
@@ -58,17 +64,23 @@ export async function world(t: TestContext, name: string, files: Record<string, 
       };
     } } as unknown as Adapter;
   const boot = async () => {
-    const services = stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
+    let engine: Awaited<ReturnType<typeof createEngine>> | undefined;
+    const setup = pages ? readConfig({ PF_STATION_PASSWORD: 'fixture password', PF_STATION_ORIGIN: 'https://host.test', PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: home }) : undefined;
+    const station = setup && createStation({ adapters: { pi: adapter, claude: adapter }, config: { ...setup, factoryWorkflows: builtins, customWorkflows: join(data, 'custom-workflows'),
+      pfCalls: assembleCalls({ engine: () => engine?.router ?? null, env: {}, configPath: config }) } });
+    if (station) await once(station.server.listen(0, '127.0.0.1'), 'listening');
+    const services = station?.services ?? stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
       workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => [], protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0']);
-    const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}`, ...given }, home, cwd: root, log() {} }, services);
+    engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}`, ...given }, home, cwd: root, log() {} }, services);
     await engine.start();
-    return { services, engine };
+    return { services, engine, station };
   };
   let host = await boot();
   const close = async () => {
     await host.services.mailbox.close(0);
     await host.engine.shutdown('test');
+    if (host.station) return host.station.close();
     await Promise.all([...host.services.sessions.hosts.values()].map(session => session.close()));
   };
   later(t, () => close());
@@ -87,8 +99,19 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   };
   const latest = (id: string) => live.findLast(session => session.id === id);
   const heard = (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts);
-  return { root, ws, asked, ends, held, pf, ok, latest, heard,
+  return { root, ws, config, asked, ends, held, pf, ok, latest, heard,
     get live() { return live; }, get engine() { return host.engine; }, get services() { return host.services; }, get runs() { return host.services.runs(); },
+    page(cookie = '') {
+      const call = jsonApi((host.station!.server.address() as AddressInfo).port, 'host.test'), headers = { origin: 'https://host.test' };
+      return {
+        async signIn() { return cookieOf(await call('POST', '/api/web-auth', headers, { password: 'fixture password' })); },
+        async phone() {
+          const { body: { url } } = await call('POST', '/api/devices/pairing', { ...headers, cookie }, {});
+          return cookieOf(await call('POST', '/api/devices/claim', headers, { ticket: /#v1\.([\w-]{43})/.exec(url)![1], name: 'Pixel 7', platform: 'android' }));
+        },
+        ask: (method: string, path: string, body?: unknown) => call(method, path, { ...headers, cookie }, body),
+      };
+    },
     async session(name = '开它的会话') {
       const { id } = await host.services.sessions.start(owner, { cwd: ws, harness: 'pi' });
       await host.services.sessions.patch(owner, { id, name });

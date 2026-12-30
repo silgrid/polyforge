@@ -54,7 +54,7 @@ export type SessionOptions = {
   /** The user stops it on its page. */
   onAbort?(session: Session, abort: () => Promise<void>): Promise<unknown>;
   onLeaving?(session: Session, why: string): Promise<unknown>;
-  stepOf?(id: string): { run: string; step: string } | undefined;
+  stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
   workflowCopyDir?(id: string): string | undefined;

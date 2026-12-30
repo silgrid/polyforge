@@ -232,6 +232,8 @@ test('a question holds the run until it goes on with the answer, which can let o
   await e.turn('step.handed_off', () => e.decide(id, 'park', '定不了', { question: '读者是谁', options: [{ id: '1', label: '新人' }] }));
   const asked = '读者是谁\n\n1. 新人\n\n步骤 write 的原话：\n写给谁看？';
   assert.deepEqual([e.it.find(id).state, e.it.find(id).question], ['waiting', asked]);
+  const parked = e.it.guard.ledger(id).at(-1)!.change;
+  assert.deepEqual(parked.kind === 'decision' && [parked.question, parked.options], ['读者是谁', [{ id: '1', label: '新人' }]]);
   await assert.rejects(e.it.goOn(id), /在等答复：\n读者是谁/);
   e = await up(on, e);
   await e.quiet();

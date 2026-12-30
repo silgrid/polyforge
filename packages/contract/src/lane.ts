@@ -52,6 +52,7 @@ export type LaneEntry = LaneVersion & {
   readonly?: boolean;
   versionLabel?: string;
   header?: LaneHeader;
+  ticketOnly?: true;
   error?: string;
   id?: string;
   pending?: boolean;

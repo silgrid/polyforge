@@ -12,6 +12,7 @@ export interface LaneSnapshot {
 }
 
 export type Expect = { step: string; round: number };
+export type Choice = { id: string; label: string; recommended?: boolean };
 export type Decision = {
   kind: 'decision';
   action: 'next' | 'rework' | 'accept' | 'park' | 'done' | 'fail';
@@ -21,6 +22,7 @@ export type Decision = {
   perOwner?: string;
   released?: true;
   question?: string;
+  options?: Choice[];
   held?: true;
 };
 export type StepStarted = { kind: 'step.started'; step: string; session: string; model?: string };

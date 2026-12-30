@@ -55,6 +55,7 @@ export interface MailboxPorts {
   formalUndelivered?(input: { message: Message; reason: string }): Promise<boolean | void> | boolean | void;
   members?: MemberMailboxPort;
   heir?(session: string): string;
+  saved?(message: Message): void;
   inTurn?(session: string, save: () => boolean): Promise<boolean>;
   taskFailed?(input: { address: LocalAddress; message: Message; reason: string }): Promise<unknown>;
 }
@@ -110,7 +111,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, inProject, openedBy, agent, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id, inTurn, taskFailed }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id, saved, inTurn, taskFailed }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
   const canonical = (address: LocalAddress): LocalAddress => {
@@ -186,6 +187,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (!store.put(message)) return false;
     letGo(message.to as LocalAddress);
     bus.publish(`mailbox/${message.to}`, 'msg.received', message);
+    saved?.(message);
     return true;
   }
   function mark(address: LocalAddress, id: string) {

@@ -48,7 +48,7 @@ export type Session = {
   /** `project` is `AIHub/name`, and so is a key of an agent's `openings`. */
   agent?: { id: string; name: string; project?: string };
   startedBy?: string;
-  fromStep?: { run?: string; step?: string };
+  fromStep?: { run?: string; step?: string; hub?: string; wi?: string };
   /** The one session of its agent in its workspace. */
   onDuty?: true;
   /** The session that took over. */
@@ -139,7 +139,7 @@ export type Connection = { key: string; address: string; claude: Availability;
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
-  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage; opener?: string;
   quota?: QuotaWait;
 } & QueueCardFacts;
 export type QueueCardFacts = {
@@ -177,6 +177,7 @@ export type JobDetail = {
 export type RunMembers = {
   agents: Record<string, string>; butler: string; woken: Record<string, { session: string; live: boolean; model?: string }>;
   quota?: Record<string, { until?: string; heldMs: number }>;
+  waits?: number;
 };
 export type JobCandidate = { harness: Harness; model: string; effort?: string };
 export type JobDispatchStep = {

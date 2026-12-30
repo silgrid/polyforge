@@ -9,10 +9,10 @@ import { checkDone } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
-import { activeStep, forbidden, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
+import { activeStep, forbidden, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 type Id = { wi: string };
-export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
+export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect };
 
 export function runs(options: RunOptions, parts: RunParts) {
   const { guard } = options, { dir } = parts;
@@ -35,7 +35,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
       if (latest) decision.evidence = [latest.id];
     }
-    if (question !== undefined && parts.question) decision.question = parts.question(guard.get(wi), question, choices);
+    if (question !== undefined && parts.keepsQuestion) Object.assign(decision, { question, ...(choices && { options: choices }) });
     try {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
       if (question !== undefined) await parts.ask(run, question, choices);
