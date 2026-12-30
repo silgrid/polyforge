@@ -253,8 +253,9 @@ test('what is at work is told apart: a started session first, then the tasks, wh
   refused(await w.send(old, '接着做', 'codex', { stops: true }), /Codex 没接上.*已经停掉的任务不会自己回来：npm test、每小时看一次/);
   await stays();
   w.broken.delete('codex');
-  task(old, 'c1', 'cron', '每小时看一次');
+  task(old, 'c2', 'cron', '每天看一次');
   const before = w.latest(old), next = await w.switched(old, '接着做', 'codex', { stops: true });
+  assert.match(w.latest(next).carried!, /停掉了下面这些[^\n]*\n每天看一次\nnpm test\n每小时看一次\n\n/);
   assert.equal(before.prompts.at(-1), '还在吗');
   assert.equal(w.row(child).startedBy, next);
 });

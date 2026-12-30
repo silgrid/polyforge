@@ -46,6 +46,8 @@ export type Session = {
   switchedBy?: string;
   /** The conversation before it, as its harness is told at every start; fixed when it is created. */
   carried?: Carried;
+  /** The tasks a change of harness has stopped, whether or not it came about. */
+  stopped?: string[];
   /** The `since` of the settings under which it was still short enough: only such a session is handed over by itself. */
   shortSince?: number;
   contextUsage?: Omit<ContextUsage, 'stats'>;
@@ -338,7 +340,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'doing' | 'asked' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'taking' | 'continues' | 'switchedBy'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'stopped' | 'taking' | 'continues' | 'switchedBy'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);

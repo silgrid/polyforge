@@ -29,7 +29,7 @@ export const carriedText = ({ records, files, command, stopped, said, short }: C
   ...said.map(({ text }) => text)].join('\n\n');
 
 /** What goes along to `to`, whose rules are in the same argument, these agents among them. Nothing when they leave no room for any. */
-export function carry(store: SessionStore, old: Session, to: Harness, agents?: Agent[], ended: string[] = []): Carried | undefined {
+export function carry(store: SessionStore, old: Session, to: Harness, agents?: Agent[]): Carried | undefined {
   const stretches = store.stretches(old.id).map(id => store.sessions.get(id)!), { carried: before } = stretches.at(-1)!;
   const files = new Set(before?.files.toReversed()), said = [...before?.said ?? []];
   let command = before?.command;
@@ -49,7 +49,7 @@ export function carry(store: SessionStore, old: Session, to: Harness, agents?: A
     }
   }
   const limit = Math.max(0, Math.min(most, mostWithRules - bytes(sessionRules(undefined, old.agent?.prompt, rulesOf(to), agents, mark)) + bytes(mark))), fits = (one: Carried) => bytes(carriedText(one)) <= limit;
-  const records = [...stretches.map(({ id, harness }) => `- ${store.historyFile(id)}（${harnessLabel(harness)}）`), ...before?.records ?? []], recent = [...files].reverse(), stopped = [...ended.map(clean), ...old.carried?.stopped ?? []];
+  const records = [...stretches.map(({ id, harness }) => `- ${store.historyFile(id)}（${harnessLabel(harness)}）`), ...before?.records ?? []], recent = [...files].reverse(), stopped = [...(old.stopped ?? []).map(clean), ...old.carried?.stopped ?? []];
   const all: Carried = { said, records, files: recent, ...(command && { command: cut(command, limit / 16) }), ...(stopped.length && { stopped: within(stopped, limit / 16) }), ...(before?.short && { short: true }) };
   const less = { ...all, records: within(records, limit / 8), files: within(recent, limit / 16) }, whole = [all, less].find(fits);
   if (whole) return whole;
