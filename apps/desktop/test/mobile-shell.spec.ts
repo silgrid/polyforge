@@ -300,10 +300,12 @@ test('each built-in agent opens from the menu @phone-390-only', async ({ page })
   for (const [name, agent] of [['写代码', 'coder'], ['代码审查', 'review'], ['审方案', 'plan-review'], ['排查问题', 'debug'], ['写文档', 'docs']] as const) {
     await navButton(page).click();
     await rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }).tap();
-    const made = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new' && request.method() === 'POST');
+    const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/agent/new' && response.request().method() === 'POST');
     await menu.getByRole('menuitem', { name: new RegExp(`^${name}`) }).tap();
-    expect((await made).postDataJSON()).toMatchObject({ agent });
+    const made = await (await answered).json();
+    expect(made).toMatchObject({ success: true, agent: { id: agent, name } });
     await expect(menu).toBeHidden();
+    await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', made.sessionId);
     await expect(composer(page)).toBeVisible();
   }
 });

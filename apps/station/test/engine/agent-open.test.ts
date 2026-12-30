@@ -199,8 +199,9 @@ test("写代码 is held to the host's default and to its starter, 审方案 only
     for (const [starter, coder] of cases) {
       const looks = { ...look, confirm: starter.confirm };
       store.update(store.sessions.get(parent)!, { access: starter });
-      for (const [named, want] of [['coder', coder], ['写代码', coder], ['审方案', looks], ['plan-review', looks]] as const) {
-        assert.deepEqual(store.sessions.get(await start(parent, '--agent', named, '--text', '做'))!.access ?? all, want, `${named} from ${JSON.stringify(starter)}`);
+      for (const [named, want] of [['coder', ['coder', coder]], ['写代码', ['coder', coder]], ['审方案', ['plan-review', looks]], ['plan-review', ['plan-review', looks]]] as const) {
+        const { agent, access = all } = store.sessions.get(await start(parent, '--agent', named, '--text', '做'))!;
+        assert.deepEqual([agent!.id, access], want, `${named} from ${JSON.stringify(starter)}`);
       }
     }
   }

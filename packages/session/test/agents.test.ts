@@ -67,11 +67,11 @@ test('the command in the prompt of 写代码 makes a copy of its own', async t =
 });
 
 test('the form in the prompt of 审方案 is one pf file review takes', t => {
-  const [form] = /^结论：[^]*?(?=\n\n)/m.exec(row(home(t).agents.read(), 'plan-review').prompt)!;
+  const [, form = ''] = /^最后一段回答只写结论.*\n\n([^]*?)\n\n不改代码、/m.exec(row(home(t).agents.read(), 'plan-review').prompt)!;
   assert.equal(reviewVerdict(form), null);
   assert.deepEqual(['通过', '改后通过', '退回'].map(word => reviewVerdict(form.replace(/<[^>]*选一个>/, word))), ['pass', 'revise', 'reject']);
   assert.match(form, /^审查方式：智能体$/m);
-  assert.doesNotMatch(form, /^#/m);
+  assert.ok(!form.split('\n').some(line => /^#{1,2} /.test(line.trim())), 'a heading cuts the section of the review short');
 });
 
 test('an agent made, changed, copied and deleted is the same after a restart', async t => {
