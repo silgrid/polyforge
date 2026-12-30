@@ -1,0 +1,111 @@
+import { existsSync } from 'node:fs';
+import { PfError } from '@polyforge/kernel';
+import type { LaneStep } from '@polyforge/contract';
+import { ERROR_CODES } from '@polyforge/contract/host';
+import type { Decision, Expect, Run } from '../model/run.ts';
+import { check } from './check.ts';
+import { checkDone } from './done.ts';
+import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
+import { frozenLane } from './snapshot.ts';
+import { activeStep, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
+
+type Id = { wi: string };
+export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
+type Life = { release(wi: string): void; close(session: string): Promise<void>; stop(input: Id): Promise<Run> };
+
+/** What the butler and the steps do to a run, whatever the run is for. */
+export function runs(options: RunOptions, parts: RunParts, life: Life) {
+  const { guard } = options, { dir } = parts;
+  async function decide(input: DecideInput) {
+    const { wi, expect, question, options: choices, ...rest } = input;
+    const decision = { ...rest } as Omit<Decision, 'kind'>;
+    // Only decide sets released, from perOwner: a caller's value must not become the permission record.
+    delete decision.released;
+    if (decision.action === 'park') {
+      delete decision.target;
+      const over = parts.over?.(decision.why, guard.get(wi));
+      if (over) decision.target = over;
+    }
+    if (decision.action === 'rework' && decision.perOwner) {
+      decision.released = true;
+    }
+    if (!decision.evidence?.length) {
+      const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
+      if (latest) decision.evidence = [latest.id];
+    }
+    try {
+      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+      if (question !== undefined) await parts.ask(run, question, choices);
+      return { run, ledgerSeq: run.seq };
+    } finally {
+      if (guard.get(wi).status !== 'active') life.release(wi);
+    }
+  }
+  const present = (run: Run): Run => ({ ...run, lane: { ...run.lane, repos: frozenLane(run.lane).repos.filter(({ dir }) => existsSync(dir)) } });
+  const handlers = {
+    '/run/check': ({ wi, step }: Id & { step: string }) => check(parts, present(guard.get(wi)), dir(wi), step),
+    '/run/show': async ({ wi }: Id) => {
+      const { lane, ...run } = guard.get(wi);
+      const last = handoffs(dir(wi)).at(-1);
+      const show = { ...run, lane: lane.header.lane, quota: options.quota?.(guard.get(wi)), heads: await parts.heads(present(guard.get(wi))),
+        handoff: last && { ...last, body: last.body.slice(0, 2000) },
+        evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
+        questions: [...await options.questions?.(wi) ?? []] };
+      const length = () => JSON.stringify(show).length;
+      while (show.evidence.length && length() > 4000) show.evidence.shift();
+      if (show.handoff && length() > 4000) show.handoff = undefined;
+      for (const key of Object.keys(show.settings)) if (length() > 4000) delete show.settings[key];
+      for (const key of Object.keys(show.heads)) if (length() > 4000) delete show.heads[key];
+      while (show.questions.length && length() > 4000) show.questions.pop();
+      return show;
+    },
+    '/run/evidence': ({ wi, ...filter }: Id & { step?: string; label?: string; head?: string }) => {
+      guard.get(wi);
+      return evidence(dir(wi), filter);
+    },
+    '/run/decide': async (input: DecideInput) => {
+      if (input.action === 'accept') throw new Error('Unknown decision');
+      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
+      if (input.action !== 'done') return decide(input);
+      const { why, checks } = await checkDone(options, parts, input);
+      return { ...await decide({ ...input, why }), checks };
+    },
+    '/step/handoff': async (input: HandoffInput, p: RunPrincipal) => {
+      const run = guard.get(p.wi!);
+      const current = await parts.heads(run);
+      const row = await guard.handoff(run.wi, p.session!, async active => {
+        const metric = (run.lane.header.steps as readonly LaneStep[]).find(s => s.id === run.step)?.metric;
+        const header = validateHandoff(input, metric);
+        if (input.status === 'done') await options.stepServices?.flush?.(active);
+        return handoff(dir(run.wi), active, current, input, header);
+      });
+      await life.close(row.session);
+      return row;
+    },
+  };
+  async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string }) {
+    for (let left = 5; ; left--) {
+      try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
+      catch (error) { if (!left || !guard.get(run.wi).session) throw error; }
+      run = await life.stop({ wi: run.wi });
+    }
+  }
+  async function pause(wi: string) {
+    const run = await life.stop({ wi });
+    if (run.status === 'needs_owner') return run;
+    return decideStopped(run, { action: 'park', why: 'owner 暂停' });
+  }
+  function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
+  return { handlers, decide, decideStopped, pause, resume };
+}
+
+/** A step's own paths serve it while it is dispatched or awake, the others the user and the butler. */
+export function serve<H extends Record<string, (input: never, p: RunPrincipal, signal?: AbortSignal) => unknown>>(options: RunOptions, handlers: H) {
+  return async function call<K extends keyof H & string>(principal: RunPrincipal, path: K, input: Parameters<H[K]>[0], signal?: AbortSignal): Promise<Awaited<ReturnType<H[K]>>> {
+    signal?.throwIfAborted();
+    if (path.startsWith('/step/')) {
+      activeStep(options, principal);
+    } else if (!['user', 'butler'].includes(principal.kind)) throw new Error('Forbidden');
+    return await handlers[path](input, principal, signal) as Awaited<ReturnType<H[K]>>;
+  };
+}
