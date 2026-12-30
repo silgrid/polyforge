@@ -44,7 +44,7 @@ export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepar
     agent: async () => undefined, books: async () => ({ handbooks: 'How to run it.' }), addressBook: () => '',
     pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
   const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions: host.butlers, ending, async park() {},
-    mailbox: { async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
+    mailbox: { async resume() {}, async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
     onError(error) { if (!host.dead) throw error; } }, butlerParts, () => { note('butler gone'); });
   const worker = (step: string) => {
     const now = guard.get(id);

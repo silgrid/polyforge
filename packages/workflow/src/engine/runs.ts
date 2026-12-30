@@ -121,15 +121,8 @@ export function workflowRuns(options: WorkflowRunsOptions) {
         return change.kind === 'run.resumed' && change.note !== undefined && !heard.has(id) ? [{ id, wi, text: change.note }] : [];
       });
     },
-    consume(wi, id) {
-      heard.add(id);
-      letters(wi);
-    },
+    consume: (_, id) => { heard.add(id); },
   };
-  function letters(wi: string) {
-    const executing = rows.get(wi)?.view().sessionId;
-    if (executing) void mailbox.resume(executing).catch(onError);
-  }
 
   function tell(run: Run) {
     const { wi } = run, to = openerOf(run);
@@ -158,7 +151,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
     if (!movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
-    if (run.status === 'active') return letters(run.wi);
+    if (run.status === 'active') return rows.get(run.wi)!.letters();
     try { tell(run); } catch (error) { onError(error); }
   }
   guard.onChange(event => {

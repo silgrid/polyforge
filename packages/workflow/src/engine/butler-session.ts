@@ -35,6 +35,7 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
     writeNote(id: string, signal?: AbortSignal): Promise<string>;
   };
   mailbox: {
+    resume(id: string): Promise<unknown>;
     migrateSession(scope: { hub: string; project: string }, from: string, wi: string): Promise<unknown>;
     migrate(scope: { hub: string; project: string }, to: { session: string; generation: number }, wi: string): Promise<unknown>;
   };
@@ -105,6 +106,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     retry = setTimeout(() => { retry = undefined; void attach().catch(onError); }, 5000 * 2 ** (failures - 1));
     retry.unref?.();
   }
+  const letters = () => { if (id) void mailbox.resume(id).catch(onError); };
   const stood = () => failure(409, '停住了，接着跑它才会动', { reason: 'session-stopped' });
   async function attach() {
     if (removed) throw new Error(parts.words.removed);
@@ -264,7 +266,11 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
         if (runtime && sessions.hosts.get(current) === runtime) failed(error);
         throw error;
       }
-    }, onError }, parts);
+    }, onError }, { ...parts, answers: { ...parts.answers,
+    consume(of, answer) {
+      parts.answers.consume(of, answer);
+      letters();
+    } } });
   function afresh() {
     clearTimeout(retry); retry = undefined; failures = 0; become('starting');
     return detach();
@@ -291,7 +297,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     if (!force && id && sessions.hosts.get(id)?.status().running) { pendingRemoval = true; return; }
     finishRemove();
   }
-  return { pair, driver, wi, attach: () => attach(), start: () => driver.start(),
+  return { pair, driver, wi, letters, attach: () => attach(), start: () => driver.start(),
     async checkStuck() {
       const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
       if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);

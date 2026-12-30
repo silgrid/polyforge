@@ -391,7 +391,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       placeCapsule(root, workspace(item.project), item);
     },
     admission, submit, retryClaimed, cancel, pause, wrap, parkOf: answers.parkOf, answer: answers.answer, answerTicket: answers.answerTicket,
-    resumePaused: answers.resumePaused, answerWaiting: answers.answerWaiting, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
+    resumePaused: answers.resumePaused, answerWaiting: answers.answerWaiting, answering: answers.answering, ownerAnswerRecorded: answers.ownerAnswerRecorded, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,

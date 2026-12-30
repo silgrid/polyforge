@@ -42,7 +42,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
   const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', name);
   for (const dir of [ws, join(config, '..'), custom, bin]) await mkdir(dir, { recursive: true });
-  const asked: string[] = [], bound: string[] = [];
+  const asked: string[] = [], bound: string[] = [], cleanly = new Set<string>();
   const tickets = new Map<string, Ticket>(), ended: { wi: string; status: string }[] = [], refuse: { end?: number; claim?: number } = {};
   const aihub = createServer(async (req, res) => {
     const uri = decodeURIComponent(req.url!), chunks: Buffer[] = [];
@@ -61,10 +61,13 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/session-end')) {
         if (refuse.end) return json({ code: 'CORE-500', detail: 'refused' }, refuse.end);
         row.status = said.status;
+        if (said.clean_pause) cleanly.add(row.id);
         ended.push({ wi: row.id, status: said.status });
         return json({});
       }
-      if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status });
+      if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status, clean_pause: cleanly.has(row.id) });
+      if (said.clean_pause === false) cleanly.delete(row.id);
+      if (uri.endsWith('/session-attach')) row.status = 'running';
       if (uri.endsWith('/cancel')) row.status = 'canceled';
       return json(row);
     }

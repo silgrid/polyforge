@@ -109,8 +109,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return;
     }
     ensureTicket(project, run.wi);
-    const butler = run.status === 'needs_owner' && rowFor(project, run.wi)?.view().sessionId;
-    if (butler) sessions.endQuotaWait(butler);
+    const row = rowFor(project, run.wi), butler = row?.view().sessionId;
+    if (run.status === 'active') row?.letters();
+    else if (butler) sessions.endQuotaWait(butler);
   }
   async function ensure(project: string, cwd: string) {
     unread.delete(project);

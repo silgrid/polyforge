@@ -5,6 +5,7 @@ import { capsuleDir, type Run } from '../index.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { ownerPaused } from './card-facts.ts';
 import type { Link } from './connect.ts';
+import { pendingOwnerAnswers } from './owner-answers.ts';
 import type { ticketProgress } from './progress.ts';
 
 export function ticketAnswers({ c, station, root, guard, claims, manual, tools, starts, projects, admission }: Link,
@@ -97,5 +98,6 @@ export function ticketAnswers({ c, station, root, guard, claims, manual, tools, 
     if (!run) return;
     projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
   }
-  return { setAside, keptAnswers, parkOf, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
+  const answering = (wi: string) => pendingOwnerAnswers(root, wi).length > 0;
+  return { setAside, keptAnswers, parkOf, answering, answer, answerWaiting, answerTicket, resumePaused, ownerAnswerRecorded };
 }

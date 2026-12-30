@@ -6,6 +6,7 @@ import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryCon
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
 import { clearsSteps, type Guard as RunGuard, type butlerSession } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
+import { ownerPaused } from './card-facts.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
 
@@ -356,8 +357,12 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
             : failed(error instanceof PfError ? error.detail : errorText(error));
         }
       }
+      const connection = session.butler && cells().get(session.butler.cell);
+      const quiet = () => {
+        const its = connection && runOf(connection, session.butler!.wi);
+        return its && (its.held || ownerPaused(connection.guard, its) || connection.answering?.(its.wi));
+      };
       if (session.butler) {
-        const connection = cells().get(session.butler.cell);
         if (!connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
         const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
         if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
@@ -366,7 +371,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
         const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
         if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
         if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
-        if (connection.answering?.(session.butler.wi)) return later('session-stopped');
+        if (quiet()) return later('session-stopped');
         if (!service().hosts.has(id)) {
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
@@ -383,7 +388,7 @@ export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceSta
         try { await service().resume(owner, { id }); }
         catch (error) { return { outcome: 'failed', reason: errorText(error) }; }
       }
-      if (stopped()) return later('session-stopped');
+      if (stopped() || quiet()) return later('session-stopped');
       try {
         const source = message.source === 'user' ? 'user' : 'agent';
         const result = await service().admit({ id, text: deliveryText(message), sendId: message.id, source });

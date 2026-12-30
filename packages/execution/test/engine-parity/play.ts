@@ -374,7 +374,6 @@ export const plays: Record<string, { filled: Channel[]; play(on: Stage): Promise
     await h.attempt('the owner answers', () => h.tools.resume(wi));
     await h.turn('run.resumed', () => h.step('build', { resume: true }));
     await h.attempt('the owner pauses', () => h.tools.pause(wi));
-    await h.turn('step.ended');
     await h.attempt('the owner continues', () => h.tools.resume(wi));
     await h.turn('run.resumed', () => h.step('build', { resume: true }));
     await h.leaves('build', 'quota');
