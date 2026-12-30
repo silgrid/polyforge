@@ -182,7 +182,7 @@ export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | nu
   affected.sort(compareNames);
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
-    `${affected.join('、')} 正在跑，等它跑完、停下或取消以后再改。`,
+    `${affected.join('、')} 正在跑，等跑完、停下或取消以后再改。`,
   );
 }
 
