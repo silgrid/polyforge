@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
@@ -189,12 +189,21 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
   const ready = !blocked && status.kind === 'ready';
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'team' | 'agent'>('team');
-  const [teamUnread, setTeamUnread] = useState(0);
+  const [unreadOf, setUnreadOf] = useState<Record<string, number>>({});
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
   const agents = useAgentRounds(!blocked, open && tab === 'agent', props.sessionName, drafts.drafts[0]?.changedAt);
   useEffect(() => { if (!open) agents.pick(''); }, [open]);
   const hubName = (profile: string) => cellLabel(workspaces.index?.cells, profile);
-  useEffect(() => { if (!ready) setTeamUnread(0); }, [ready]);
+  const countUnread = (profile: string, count: number) => setUnreadOf(current => ({ ...current, [profile]: count }));
+  const shown = range.option?.profile;
+  const others = ready ? range.options.filter(row => row.profile !== shown) : [];
+  usePoll(signal => Promise.all(others.map(async ({ profile }) => {
+    const { conversations, unavailable } = await readListing({ profile }, signal);
+    if (!signal.aborted && unavailable === undefined) countUnread(profile, conversations.reduce((sum, row) => sum + row.unread, 0));
+  })), 15_000, [others.map(row => row.profile).join(' ')]);
+  const setShownUnread = useCallback((count: number) => { if (shown) countUnread(shown, count); }, [shown]);
+  const waiting = others.filter(row => unreadOf[row.profile]);
+  const teamUnread = ready ? range.options.reduce((sum, row) => sum + (unreadOf[row.profile] ?? 0), 0) : 0;
   const unread = blocked ? 0 : teamUnread + agents.unread;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
 
@@ -215,7 +224,7 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
 
   const agentWidth = Math.max(list.width, clampWidth(Math.min(250, room * .45)));
 
-  const tabs: { key: typeof tab; label: string; count: number }[] = [{ key: 'team', label: '团队', count: blocked ? 0 : teamUnread },
+  const tabs: { key: typeof tab; label: string; count: number }[] = [{ key: 'team', label: '团队', count: teamUnread },
     { key: 'agent', label: 'Agent', count: blocked ? 0 : agents.unread }];
   return <aside ref={panel} className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
     <header>
@@ -239,7 +248,10 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
       <div className="team-messages-body" hidden={tab !== 'team'}>
         {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list} drafts={drafts} onOpenSession={onOpenSession}
-          open={open && tab === 'team'} onUnread={setTeamUnread} onUnsent={setUnsent} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
+          elsewhere={waiting.length > 0 && <section className="team-messages-list" aria-label="其他 AIHub"><h3>其他 AIHub</h3>
+            {waiting.map(row => <ListRow key={row.key} name={row.label} sub="有新消息" unread={unreadOf[row.profile]} pressed={false}
+              onSelect={() => range.selectOption(row.key)} />)}</section>}
+          open={open && tab === 'team'} onUnread={setShownUnread} onUnsent={setUnsent} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
           : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
             : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
               <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
@@ -253,9 +265,9 @@ export function TeamMessages({ scope, workspaces, onOpenSession, onTakeRound, ..
   </aside>;
 }
 
-function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth,
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth, elsewhere,
   drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaces' | 'contactsWidth' | 'onTakeRound'> &
-  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts; onUnsent: (unsent: boolean) => void }) {
+  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts; elsewhere: ReactNode; onUnsent: (unsent: boolean) => void }) {
   const [listing, setListing] = useState<Listing>();
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
@@ -685,6 +697,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
       focusAfterSelection.current = {};
       setSelected(threadKey(conversation.id));
     }} />}
+    {!available && (listing || indexResult?.error) && elsewhere}
     {indexResult?.error ? <p className="team-messages-note" role="alert">{indexResult.error}</p>
       : !listing ? <p className="team-messages-note" role="status">正在读取团队消息…</p>
       : listing.unavailable !== undefined ? <p className="team-messages-note" role="status">
@@ -811,6 +824,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onUnsent, onAsk,
             {collapsed && unread > 0 && <><Unread count={unread} /><span className="shell-visually-hidden">{unread} 条未读</span></>}
           </div>
           <div className="team-messages-contact-list" id={contactListId} hidden={collapsed}>
+            {elsewhere}
             {direct.length > 0 && <section className="team-messages-list" aria-label="单聊"><h3>单聊</h3>{renderRows(direct)}</section>}
             {renderProjects()}
             <section className="team-messages-list" aria-label="群聊">
