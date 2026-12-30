@@ -156,11 +156,11 @@ The twelve domains under `packages/`, one line each:
 - `workspace` — registration, layout, project mapping, ticket overrides.
 - `workitem` — ticket operations, preparation requirements, submission, claims.
 - `memory` — policy, recall, injection, shared memories.
-- `workflow` — format validation, the host's custom lanes and edit copies, versions, pins, snapshots.
+- `workflow` — format validation, the host's custom lanes and edit copies, versions, pins, snapshots, and the engine that runs one: its ledger, steps, letters, evidence, slots and the session that decides.
 - `files` — workspace files, uploads, preview access.
 - `session` — harness driver, profiles, transcripts, task agents, session lifecycle.
 - `messaging` — agent mailbox, owner answers, team conversations, cross-machine delivery.
-- `execution` — plan review checks, lane analysis, project program, ticket butler, guard, step services, run tools.
+- `execution` — what tickets add to the engine: plan review checks, lane analysis, project program, landing, publishing, reports to AIHub, step services.
 - `host` — health and resource probes, doctor, installation, release checks.
 
 Cross-cutting: `kernel` supplies atomic writes, exec and process groups,
