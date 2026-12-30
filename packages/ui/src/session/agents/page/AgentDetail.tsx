@@ -1,22 +1,21 @@
 import { Fragment, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Agent, AgentChange, AgentsReply, Workspace } from '@polyforge/contract';
+import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
-import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import { projectName } from '../../model/session-groups.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
 import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
-import { AgentHandover } from './AgentHandover.tsx';
-import { AgentPicks, ShareSwitch, useWhole } from './AgentPicks.tsx';
+import { useWhole } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
+import { AgentSettings } from './AgentSettings.tsx';
+import type { AgentSettingsHost } from './AgentSettings.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
 
-export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionDefaults, hostHandover, publicSessions, sessions, change, onStart, editing, onEdit, onDelete, onBack }: {
-  agent: Agent; icon: AgentsIcon; workspaces: Workspace[];
-  harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; hostHandover?: AgentsReply['handover']; publicSessions: boolean; sessions: AgentSessions;
+export function AgentDetail({ agent, icon, workspaces, sessions, change, onStart, editing, onEdit, onDelete, onBack, ...host }: AgentSettingsHost & {
+  agent: Agent; icon: AgentsIcon; workspaces: Workspace[]; sessions: AgentSessions;
   change: (input: AgentChange) => Promise<string | undefined>;
   onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack?: () => void;
 }) {
@@ -44,9 +43,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
       </div>
     </header>
     <p className="agents-note">{own.note}</p>
-    <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
-    <AgentHandover own={own.handover} host={hostHandover} change={changeLines} />
-    <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
+    <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} />
     <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
     {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
       {own.opening && <><dt>默认</dt><dd>{own.opening}</dd></>}
