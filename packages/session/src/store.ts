@@ -545,6 +545,14 @@ export class SessionStore {
     return answers;
   }
 
+  /** What was said to it, the last first and whole, until `visit` answers `false`. */
+  heard(id: string, visit: (text: string, requestId?: string) => boolean): void {
+    withFile(this.historyFile(id), fd => fd !== undefined && linesBackward(fd, line => {
+      const row = line.includes(userMark) ? parseRow(line) : undefined;
+      if (row && isRound(row)) return visit(row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'), row.requestId);
+    }));
+  }
+
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {
     const turns: { entryId: string; text: string; requestId?: string }[] = [];
     withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {

@@ -1,4 +1,4 @@
-import { harnessLabel, sameModel, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, readLetter, sameModel, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -24,12 +24,24 @@ const away = (until: number) => {
 /** How long, not when: the host does not know the time where it is read. */
 export const lines = (tried: Tried) => tried.map(({ model, why, until = 0 }) => `${model}：${why}${until > Date.now() ? `，${away(until)}` : ''}`).join('\n');
 
-export function modelChain({ store, hostFor, holdSession, choices, refusal, account, fit, start, passOn, moved, over, changed }: Pick<Turns, 'hostFor' | 'holdSession'> & {
+/** What the next model takes up, whole: the last thing said to the session, and before a letter what its user asked. */
+function toRedo(store: SessionStore, id: string, now?: string): string {
+  const found: { text: string; letter: boolean }[] = [];
+  const hear = (text: string, requestId?: string): boolean => {
+    const source = readLetter(text)?.source, letter = source !== undefined && source !== 'user';
+    if (!requestId?.startsWith('go-on:') && !(letter && found.length)) found.push({ text, letter });
+    return found.at(-1)?.letter !== false;
+  };
+  if (now === undefined || hear(now)) store.heard(id, hear);
+  return found.reverse().map(({ text, letter }) => `${letter ? '没做完的来信' : '最后的要求'}：\n\n${text}`).join('\n\n');
+}
+
+export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
   store: SessionStore; choices(session: Session): Choice[]; refusal(choice: Choice, session: Pick<Session, 'access'>): Promise<string | undefined>;
   account(harness: Harness): string | undefined; fit(choice: Choice): Promise<Choice>; start(old: Session, choice: Choice): Session;
   passOn(from: string, to: string, more: string): void; moved(from: string): Promise<void>; over(id: string, why: string): Promise<unknown>; changed(): void;
 }) {
-  const rests = new Map<string, number>(), offers = new Map<string, { text: string; tried: Tried; next?: Choice; behind: Choice[] }>();
+  const rests = new Map<string, number>(), offers = new Map<string, { text: string; tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
   /** Where a session stands in its chain: it only ever goes on from there, whatever the host's own model becomes. */
   const places = new Map<string, { at: Choice; behind: Choice[]; tried: Tried }>();
   const key = ({ harness, requested }: Choice) => JSON.stringify([harness, account(harness), requested?.model]);
@@ -58,6 +70,7 @@ export function modelChain({ store, hostFor, holdSession, choices, refusal, acco
     const { next, behind: left, skipped } = await pick(behind, old), all = [...before, ...skipped];
     const stuck = await hostFor(old).stopFor('停下').then(() => undefined, words);
     if (stuck) return `${lines(all)}\n没有换模型：${stuck}`;
+    if (!store.sessions.has(old.id) || [old, store.sessions.get(old.startedBy!)].some(row => row?.archived)) return '会话已归档，没做完。';
     if (!next) return `几个模型都用不了：\n${lines(all)}`;
     // No await up to `moved`: the task is in the new session before the old one points to it.
     const session = start(old, next), { model, why } = before.at(-1)!;
@@ -69,15 +82,25 @@ export function modelChain({ store, hostFor, holdSession, choices, refusal, acco
   }
 
   async function ask(session: Session, text: string, among: Choice[], before: Tried): Promise<void> {
+    const mark = {};
+    asking.set(session.id, mark);
     const { next, behind, skipped } = await pick(among, session);
+    if (asking.get(session.id) !== mark) return;
     offers.set(session.id, { text, tried: [...before, ...skipped], ...(next && { next }), behind });
     changed();
   }
 
+  /** What was offered no longer holds, nor what is still being looked for. */
+  function withdraw(id: string): void {
+    offers.delete(id);
+    asking.delete(id);
+  }
+
   return {
-    pick, places,
+    pick, places, withdraw,
     /** A started session failed at its task: `true` when the next model takes it. */
     takesOver(id: string, fault: Fault): boolean {
+      if (switching(id)) return true;
       const old = store.sessions.get(id)!, found = out(old, fault);
       if (!found) return false;
       store.update(old, { inFlight: true });
@@ -91,10 +114,10 @@ export function modelChain({ store, hostFor, holdSession, choices, refusal, acco
       return true;
     },
     /** A round of a session somebody talks in ended; its user is asked. */
-    ended(session: Session, text: string, fault?: Fault): void {
+    ended(session: Session, text: string | undefined, fault?: Fault): void {
       const found = fault && out(session, fault);
-      offers.delete(session.id);
-      if (found) void ask(session, text, found.behind, found.tried);
+      withdraw(session.id);
+      if (found) void ask(session, toRedo(store, session.id, text), found.behind, found.tried);
     },
     offer: (id: string) => offers.get(id),
     /** The offered model did not start. */
