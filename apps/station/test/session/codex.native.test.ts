@@ -166,14 +166,14 @@ test('Codex: a stop reaches the third layer of sub-agents', T, async t => {
   const h = await setup(t);
   const s = await h.open(allowAll, { requested: { model: { id: 'gpt-6.3-astra' }, effort: 'ultra' } });
   await s.runtime.prompt('LAYERS');
-  await reaches(h.requests, ({ input }) => input.some(item => item.type === 'agent_message' && JSON.stringify(item).includes('LAYER 3')));
+  // Two calls of each layer: the first two now sleep an hour, the third has just begun to sleep a second.
+  await reaches(h.requests, () => h.requests.length === 6);
+  assert.ok(h.requests.at(-1)!.input.some(item => item.type === 'agent_message' && JSON.stringify(item).includes('LAYER 3')));
   assert.deepEqual([h.requests[0]!.model, h.requests[0]!.reasoning?.effort], ['gpt-6.3-astra', 'xhigh']);
   await s.runtime.abort();
-  await s.until(event => event.type === 'agent_settled');
-  await pause(500);
-  const stopped = h.requests.length;
+  assert.equal((await s.until(event => event.type === 'agent_settled')).aborted, true);
   await pause(10_000);
-  assert.equal(h.requests.length, stopped);
+  assert.equal(h.requests.length, 6);
   assert.equal(s.runtime.permissionsBusy!(), false);
 });
 
