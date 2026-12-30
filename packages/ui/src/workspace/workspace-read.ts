@@ -29,9 +29,11 @@ export function useWorkspaceRead(transport: Transport, connectionKey: string | u
     setRead(current => ({ key, index: keep(current), loading: true }));
     try {
       const index = await call(transport, 'workspaces', { key });
-      if (request.current !== serial) return;
-      setRead({ key, index, loading: false });
-      take(key, index, pendingChange.current);
+      if (request.current === serial) {
+        setRead({ key, index, loading: false });
+        take(key, index, pendingChange.current);
+      }
+      return index;
     } catch (error) {
       if (request.current !== serial) return;
       const lost = connectionLost(error);

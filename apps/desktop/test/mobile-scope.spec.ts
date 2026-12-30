@@ -12,7 +12,7 @@ test.beforeEach(async ({ page }, info) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsNav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 
-test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer adds a workspace', async ({ page }) => {
+test('the top bar: the host, four tools, the system notices and the theme menu, no session name; tabs open, switch and close; the drawer adds a workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toBeVisible();
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');

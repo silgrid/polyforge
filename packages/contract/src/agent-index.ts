@@ -57,10 +57,8 @@ export type AgentRoundLetter = { id: string; at?: string; text: string; from: Ag
 export const agentRoundGroups = ['pending', 'away', 'local', 'done'] as const;
 export type AgentRoundGroup = typeof agentRoundGroups[number];
 
-export type AgentNotice = { id: string; at: string; text: string; read: boolean; wi?: string; slug?: string; reason?: string; session?: string };
-
 export type AgentIndex = {
   groups: Partial<Record<AgentRoundGroup, { total: number; rows: AgentRound[] }>>;
-  notices: AgentNotice[]; missing: { profile: string; reason: string }[];
+  missing: { profile: string; reason: string }[];
   hubs: { profile: string; total: Partial<Record<AgentRoundGroup, number>>; receiver?: string }[];
 };

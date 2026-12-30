@@ -871,7 +871,7 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   assert.equal((await mine.list(all, true)).groups.away!.total, 2);
 
   const device = await mine.list(all, false);
-  assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
+  assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total], [undefined, 0, 0]);
   assert.equal(waits.state, 'delivered');
   hub.offline = true;
   const cut = await mine.list(all, true);
@@ -956,10 +956,10 @@ test('the agent index of one AIHub counts and lists its rounds alone, and asks n
     Object.entries(groups).map(([group, { total, rows }]) => [group, total, rows.length]);
   assert.deepEqual(counts(await index.list({ ...all, away: 2 }, true)), [['pending', 5, 5], ['away', 4, 2], ['local', 0, 0], ['done', 0, 0]]);
   red.offline = true;
-  const { groups, notices, missing, hubs } = await index.list({ ...all, away: 2 }, true, 'blue');
-  assert.deepEqual(counts({ groups, notices, missing, hubs }), [['pending', 3, 3], ['away', 3, 2], ['done', 0, 0]]);
+  const { groups, missing, hubs } = await index.list({ ...all, away: 2 }, true, 'blue');
+  assert.deepEqual(counts({ groups, missing, hubs }), [['pending', 3, 3], ['away', 3, 2], ['done', 0, 0]]);
   assert.ok(Object.values(groups).every(({ rows }) => rows.every(row => row.profile === 'blue')));
-  assert.deepEqual([notices, missing, hubs], [[], [], [{ profile: 'blue', total: { pending: 3, away: 3, done: 0 } }]]);
+  assert.deepEqual([missing, hubs], [[], [{ profile: 'blue', total: { pending: 3, away: 3, done: 0 } }]]);
 });
 
 test('the owner\'s rounds are read past one page of the AIHub', async t => {

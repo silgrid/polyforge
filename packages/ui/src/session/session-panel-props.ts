@@ -46,7 +46,7 @@ export type SessionPanelProps = {
   ticketInputs?: boolean;
   goTo?: GoTo;
 };
-export type GoTo = { turn?: number };
+export type GoTo = { turn?: number; letter?: string };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
   session: Session; composer: ComposerState; updateComposer: (update: (current: ComposerState) => ComposerState) => void;

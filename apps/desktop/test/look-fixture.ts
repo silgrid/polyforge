@@ -64,7 +64,7 @@ export async function openLookApp(page: Page, theme = 'light', { hub = profile }
     return route.fulfill({ json: talk ?? team });
   });
   await page.route('**/api/message-drafts**', route => route.fulfill({ json: { drafts: [] } }));
-  await page.route(url => url.pathname.startsWith('/api/agent-rounds'), route => route.fulfill({ json: { missing: [], hubs: [], notices: [],
+  await page.route(url => url.pathname.startsWith('/api/agent-rounds'), route => route.fulfill({ json: { missing: [], hubs: [],
     groups: { pending: { total: 0, rows: [] }, away: { total: 0, rows: [] }, local: { total: rounds.length, rows: rounds }, done: { total: 0, rows: [] } } } }));
   await page.route('**/api/settings/harness-mcp/*', route => route.fulfill({ json: { servers: mcp } }));
   await routeDashboard(page, dashState());

@@ -2415,7 +2415,7 @@ test('工单链接不在当前 AIHub·项目筛选内时，先恢复全部；已
   await expect(detail(page)).toContainText('工单正文由主机返回。');
   await expect(projectButton(page)).toHaveText('polyforge · 全部项目');
   await expect(list(page).getByRole('button', { name: /#285/ })).toHaveCount(0);
-  expect(requests).toContain(`GET /api/polyforge/work-items/${encodeURIComponent('sandbox#285')}?${new URLSearchParams({ profile: 'lab', workspace: home })}`);
+  expect(requests).toContain(`GET /api/polyforge/work-items/${encodeURIComponent('sandbox#285')}?profile=lab`);
   await expect(page.locator('.work-notice')).toHaveCount(0);
 });
 

@@ -33,7 +33,7 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
   };
   const liaison = {
     mark: async (...args: unknown[]) => { read.push(['done', ...args]); },
-    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
+    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, missing: [] }; },
     waitsHere: async () => false,
     finished: () => false,
   };

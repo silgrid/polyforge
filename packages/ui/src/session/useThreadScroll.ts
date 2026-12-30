@@ -13,9 +13,9 @@ export type OlderPage = { joined: boolean; refused?: boolean };
 
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 80;
 
-export function useThreadScroll({ positionKey, cached, history, live, streaming, tools, loading, paging, status, offline, turns, goTo, input, older }: {
-  positionKey: string; cached: boolean; history: History; live: Message[]; streaming: boolean; tools: ToolRuns; loading: boolean; paging: boolean;
-  status: Lease; offline: boolean; turns: readonly Turn[]; goTo?: GoTo; input: RefObject<HTMLTextAreaElement | null>;
+export function useThreadScroll({ positionKey, cached, history, live, streaming, tools, loading, historyFailed, paging, status, offline, turns, goTo, onCard, input, older }: {
+  positionKey: string; cached: boolean; history: History; live: Message[]; streaming: boolean; tools: ToolRuns; loading: boolean; historyFailed: boolean; paging: boolean;
+  status: Lease; offline: boolean; turns: readonly Turn[]; goTo?: GoTo; onCard: (key: string) => void; input: RefObject<HTMLTextAreaElement | null>;
   older: (from?: string) => Promise<OlderPage> | undefined;
 }) {
   const thread = useRef<HTMLElement>(null);
@@ -181,12 +181,19 @@ export function useThreadScroll({ positionKey, cached, history, live, streaming,
   }, [turns, seeking]);
   const went = useRef<GoTo>(undefined);
   useLayoutEffect(() => {
-    if (!goTo || loading || went.current === goTo) return;
+    if (!goTo || loading || historyFailed || went.current === goTo) return;
     went.current = goTo;
-    if (goTo.turn === undefined) return jumpToLatest();
-    const start = turns.find(({ text }) => turnGiven(text) === goTo.turn);
+    const { turn, letter } = goTo;
+    if (letter !== undefined) {
+      const told = turns.find(({ requestId }) => requestId === `refused:${letter}` || requestId === `undelivered:${letter}`);
+      if (told) return void goToTurn(told);
+      const card = [...history.tools, ...tools.previous, ...tools.current.values()].find(({ result }) => result?.includes(letter));
+      return card ? onCard(card.key) : jumpToLatest();
+    }
+    if (turn === undefined) return jumpToLatest();
+    const start = turns.find(({ text }) => turnGiven(text) === turn);
     if (start) void goToTurn(start);
-  }, [goTo, loading, turns]);
+  }, [goTo, loading, historyFailed, turns]);
 
   return { thread, rail, trackTurn, follow, distant, unseen, seeking, turnPrefix, turnTarget, setOlderSentinel, followReply, onScroll, keepPlace,
     readOlder, followEnd, stayAtEnd, jumpToLatest, goToTurn };

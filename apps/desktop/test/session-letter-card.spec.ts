@@ -97,7 +97,7 @@ test.beforeEach(async ({ page, request }) => {
     const one = rounds.find(({ id }) => pathname.endsWith(`/${id}`));
     if (one) return route.fulfill({ json: { letters: one.letters } });
     const rows = rounds.map(({ letters, ...round }) => ({ ...round, title: letters[0]!.text, to: { mine: true }, state: 'pending', lastId: letters.at(-1)!.id, lastAt: at }));
-    return route.fulfill({ json: { missing: [], notices: [], hubs: [{ profile: 'public', total: { pending: 1 } }],
+    return route.fulfill({ json: { missing: [], hubs: [{ profile: 'public', total: { pending: 1 } }],
       groups: Object.fromEntries(['pending', 'away', 'local', 'done'].map(group => [group,
         group === 'pending' ? { total: rows.length, rows: rows.slice(0, Number(searchParams.get(group))) } : { total: 0, rows: [] }])) } });
   });

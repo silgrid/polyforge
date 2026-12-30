@@ -8,7 +8,7 @@ import { progressOf, type PostOffice, type RoundFilter, type RoundThere } from '
 import type { Progress } from './progress.ts';
 
 export type AgentIndexPorts = {
-  mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf' | 'now'>;
+  mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'ticketOf' | 'now'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
   drafts: Pick<Drafts, 'list' | 'messages'>;
   progress: Pick<Progress, 'standing'>;
@@ -84,7 +84,6 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
 
   const latest = (rows: AgentRound[], count: number) =>
     rows.sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, count);
-  const nameOf = (address: string) => address.startsWith('session:') ? session(address.slice('session:'.length))?.name : undefined;
 
   return {
     async list(wanted: RoundsWanted, owner: boolean, profile?: string): Promise<AgentIndex> {
@@ -101,10 +100,6 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
       return {
         groups: { pending: group('pending', wanted.pending), away: group('open', wanted.away, there, [], []),
           ...(own && { local: group('open', wanted.local, []) }), done: group('done', wanted.done) },
-        notices: !own ? [] : mailbox.notices('').map(({ id, at, text, read, ref, workItem, slug, reason, from }) => {
-          const wi = ref?.wi ?? workItem, called = nameOf(from);
-          return { id, at, text, read, ...(wi && { wi }), ...(slug && { slug }), ...(reason && { reason }), ...(called && { session: called }) };
-        }),
         missing: there.flatMap(({ profile, missing: reason }) => reason ? [{ profile, reason }] : []),
         hubs: there.flatMap(({ profile, missing, total: { pending, open: away, done } }) => missing ? [] : [{ profile, total: { pending, away, done } }]),
       };

@@ -346,7 +346,7 @@ The order the system actually runs:
    ticket that cannot start yet shows why on its card there. 「没跑起来」 with a
    reason means the start failed: fix the cause and press 「重试」. A ticket
    you submitted (or any ready one, with 「就绪就开跑」 on) that has not started
-   after 30 minutes also leaves one reminder in your local messages, until it
+   after 30 minutes also leaves one system notice under the bell, until it
    starts or stops waiting; one that waits for a predecessor leaves none.
 3. **Answer.** The 「运行态」 panel shows the running tickets as cards and, under
    them, the ticket butler's conversation of the one you choose; it opens on the
@@ -641,6 +641,17 @@ under your name, as if you had written it here.
 - 「有新消息时在 Slack 提醒我」 in a group's 「成员」 window turns Slack off for that
   group, for you alone. Turned on again, it starts with the next message.
 
+## What the host tells you
+
+The bell in the top bar, left of the theme button, is for what this host has to
+say: a ticket that has not started, a letter that did not arrive. The number on
+it counts the ones you have not read; opening the list reads none of them. Press
+one to go there: the ticket opens, or the session that wrote the letter, at that
+letter. When neither can open, the notice opens in the list instead, with the
+reason and the words of the letter, and 「打开收信的会话」 when the letter was for
+a session of this host. A paired phone shows the same notices and reads
+「正文在电脑上看」 in place of the letter's words.
+
 ## What your agents wrote each other
 
 The message panel's Agent tab, beside 团队, lists every matter your agents
@@ -681,8 +692,7 @@ state alone until you press it.
 A group folds with a click on its head, and this device remembers which are
 folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;
 「打开会话」 goes to the session. There is no box to write in here: say it in
-the session. What waits in 待处理 counts as unread, as do the system reminders
-at the top (tickets that have not started, letters that did not arrive).
+the session. What waits in 待处理 counts as unread.
 
 In the session itself such a letter stands on the right in a pale blue bubble
 with an envelope: who wrote it, and its words alone, set as Markdown. What the

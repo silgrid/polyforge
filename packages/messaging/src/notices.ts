@@ -22,7 +22,7 @@ export function createNotices({ mailbox, session }: NoticePorts) {
   function unsent({ from, toName, text, sent }: Message, letter: string, reason: string, words: boolean): Said {
     const writer = sessionOf(from)!, name = quoted(nameOf(writer)), to = quoted(toName);
     const about = to ? `写给${to}：` : words ? `「${clip(text.trim().split('\n', 1)[0]!, 30)}」：` : '';
-    return { title: `${name ?? '一个会话写的'}信没送到`, reason: `${about}${reason}`, ...(session(writer) && { place: { session: writer, letter } }),
+    return { title: `${name ?? '一个会话写的'}信没送到`, reason: `${about}${reason}`, ...(session(writer) ? { place: { session: writer, letter } } : { why: '写信的会话已经不在了，打不开。' }),
       letter: { at: sent!.at, to: to ?? (sent!.to.startsWith('session:') ? '一个会话' : sent!.to), ...(words && { text }), ...(name && { from: name }) } };
   }
   function undelivered(letter: string, reason: string, words: boolean): Said {
@@ -40,7 +40,8 @@ export function createNotices({ mailbox, session }: NoticePorts) {
     if (kind === 'failure') return undelivered(letter, reason, words);
     const about = { 'ready-wait': '没跑起来', 'answer-lost': '你的答复没送到' }[kind];
     return !about ? { title: '系统通知', reason }
-      : { title: `${slug ?? wi} ${about}`, reason, ...(wi && hub && project && { place: { profile: hub, project, wi, ...(slug && { slug }) } }) };
+      : { title: `${slug ?? wi} ${about}`, reason,
+        ...(wi && hub && project ? { place: { profile: hub, project, wi, ...(slug && { slug }) } } : { why: '这条旧通知没有记下是哪个 AIHub，打不开这张票。' }) };
   }
 
   return {
