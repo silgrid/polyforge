@@ -215,6 +215,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     transport, connection: connected, panes, inView, root, dispatchPanes, patchConnection, refresh,
     currentConnectionKey,
     onForked: (row, pane) => { openSession(row, pane); setFilter(''); },
+    onTakenOver: (from, to) => { if (document.activeElement?.matches(`[data-session="${from}"] .session-composer textarea`)) focusNewSession.current = to; },
     onCreated: () => setFilter(''),
     onErased: dropComposer,
   });
@@ -565,6 +566,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       return sessions ? { ...current, sessions } : current;
     });
     sendQueue().follow(from, to);
+    sessionReplaced(from, to);
   }
   const handedOver = connection?.list.sessions;
   useEffect(() => {
@@ -810,7 +812,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   function switchHarness(previous: Session, pane: number, harness: Harness) {
     void startSession(previous.cwd, { harness }, (row, key) => {
       dispatchPanes({ type: 'replace', id: previous.id, row, pane });
-      sessionReplaced(previous.id, row.id);
       focusNewSession.current = row.id;
       moveDraft(previous.id, row.id);
       return deleteUnused(key, previous);

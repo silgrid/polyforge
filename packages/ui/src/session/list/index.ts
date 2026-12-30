@@ -31,12 +31,13 @@ export type SessionListInput = {
   refresh: (key: string, workspacesChanged?: boolean) => Promise<void>;
   currentConnectionKey: { current: string | undefined };
   onForked: (row: Session, pane: number) => void;
+  onTakenOver: (from: string, to: string) => void;
   onCreated: () => void;
   onErased: (id: string) => void;
 };
 
 export function useSessionList({ transport, connection, panes, inView, root, dispatchPanes, patchConnection,
-  refresh, currentConnectionKey, onForked, onCreated, onErased }: SessionListInput) {
+  refresh, currentConnectionKey, onForked, onTakenOver, onCreated, onErased }: SessionListInput) {
   const [created, setCreated] = useState<Session[]>([]);
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
@@ -57,7 +58,9 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     setCreated(current => current.filter(item => !byId.has(item.id)));
     for (const { id: pane, tabs } of panes) for (const tab of tabs) {
       const next = isSessionTab(tab) && !tab.handedTo && byId.get(tab.id)?.handedTo ? byId.get(heirOf(result.sessions, tab.id)) : undefined;
-      if (next) dispatchPanes({ type: 'replace', id: tab.id, row: next, pane });
+      if (!next) continue;
+      onTakenOver(tab.id, next.id);
+      dispatchPanes({ type: 'replace', id: tab.id, row: next, pane });
     }
     dispatchPanes({ type: 'refresh', rows: byId });
   }

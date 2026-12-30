@@ -70,7 +70,8 @@ const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
 const noHarnessCommands = '工作流编辑会话和管家会话不提供扩展命令与技能。';
-const startFailure = () => failure(502, 'Could not start the session runtime.', { accepted: false });
+export const notStarted = 'Could not start the session runtime.', exitedEarly = 'Runtime exited before the prompt completed.';
+const startFailure = () => failure(502, notStarted, { accepted: false });
 
 function selection(value: unknown, harness: Harness): HarnessPicks {
   const picks = readPicks(value, harness);
@@ -666,7 +667,7 @@ export class SessionHost {
           const current = this.slot === slot, own = current && !slot.retiring;
           if (own) this.exiting = true;
           try {
-            this.interrupt(slot, killed ? killedMessage : 'Runtime exited before the prompt completed.', true);
+            this.interrupt(slot, killed ? killedMessage : exitedEarly, true);
             if (own) for (const listener of this.exitWatchers) listener();
           } finally {
             if (own) this.exiting = false; if (current) this.onIdle?.();

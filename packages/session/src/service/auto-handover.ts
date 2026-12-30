@@ -1,7 +1,8 @@
 import type { Session as Row } from '@polyforge/contract';
-import { errorText, failure } from '@polyforge/kernel';
+import { errorText, failure, PfError } from '@polyforge/kernel';
 import type { HandoverSettings } from '@polyforge/settings/host';
 import { editsAgent } from '../agent-drafts.ts';
+import { exitedEarly, notStarted } from '../host.ts';
 import type { Session, SessionStore } from '../store.ts';
 import type { TranscriptSizes } from '../transcript-size.ts';
 import type { handover } from './handover.ts';
@@ -9,17 +10,18 @@ import type { Turns } from './turns.ts';
 
 const quietMs = 3_000;
 const megabyte = 1024 * 1024;
+const plain: Record<string, string> = { [notStarted]: '新会话没起来', [exitedEarly]: '写说明时进程退出了' };
 
 export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf, holdSession, writeNote, onFork }: Pick<Turns, 'hostFor' | 'hostOf' | 'holdSession' | 'writeNote'> & {
   store: SessionStore; sizes: TranscriptSizes; settings(): (session: Session) => HandoverSettings; handOver: ReturnType<typeof handover>; onFork?(fork: Promise<Session>): void;
 }) {
   const waits = new Map<string, NodeJS.Timeout>(), asked = new Set<string>();
-  /** Sessions whose last round was stopped or failed, why a handover came to nothing, and a note no new session took. */
-  const cut = new Set<string>(), failed = new Map<string, string>(), notes = new Map<string, string>();
+  /** Sessions whose last round ended well in the process they still have, why a handover came to nothing, and a note no new session took. */
+  const well = new Set<string>(), failed = new Map<string, string>(), notes = new Map<string, string>();
   const running = new Map<string, { step: 'writing' | 'moving'; since: number }>();
   const handsOver = (session: Session) => !session.kind && !session.dispatch && !session.startedBy && !session.archived && !editsAgent(session);
   const hasTimers = ({ id }: Session) => hostOf(id)?.backgroundTasks().some(({ kind }) => kind === 'cron');
-  const byItself = (session: Session, { auto, since } = settings()(session)) => auto && !cut.has(session.id) && session.shortSince === since && !hasTimers(session);
+  const byItself = (session: Session, { auto, since } = settings()(session)) => auto && well.has(session.id) && hostOf(session.id)?.gone === false && session.shortSince === since && !hasTimers(session);
 
   /** `undefined`: its messages are not counted yet. */
   function tooLong(session: Session, { messages, megabytes } = settings()(session)): NonNullable<Row['handover']>['over'] | false {
@@ -32,7 +34,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
     if (!handsOver(session)) return undefined;
     const { id } = session, now = settingsOf(session), run = running.get(id), byUser = asked.has(id), why = failed.get(id);
     const over = tooLong(session, now), row = over ? { over } : {};
-    if (run || byUser || (over && byItself(session, now) && hostOf(id)?.gone === false)) {
+    if (run || byUser || (over && byItself(session, now))) {
       return { ...row, step: 'waiting', ...run, ...(byUser && { byUser }) };
     }
     return why !== undefined ? { ...row, failed: why } : over ? row : undefined;
@@ -45,7 +47,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
       await sizes.read(session, store.lastMessageAt(session));
       const long = tooLong(session), { since } = settings()(session);
       if (long === undefined) return;
-      if (!long && (failed.delete(id) || session.shortSince !== since)) store.update(session, { shortSince: since });
+      if (!long && session.shortSince !== since) store.update(session, { shortSince: since });
       if (!long || !byItself(session)) return;
     }
     if (running.has(id) || !hostFor(session).openingAvailable() || handOver.refusal(session)) return;
@@ -68,9 +70,9 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
       onFork?.(next);
       await next;
     } catch (error) {
-      const reason = errorText(error);
+      const reason = error instanceof PfError ? error.detail : errorText(error);
       if (!store.sessions.has(id) || hostOf(id)?.closed) return;
-      if (reason !== 'aborted') failed.set(id, reason);
+      if (reason !== 'aborted') failed.set(id, plain[reason] ?? reason.replace(/[。.]+$/u, ''));
       store.update(session, { shortSince: undefined });
     } finally {
       running.delete(id);
@@ -80,13 +82,14 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
 
   const go = (id: string) => void attempt(id).catch(error => process.stderr.write(`${id}: ${errorText(error)}\n`));
 
-  /** Something of a session came to its end; `well`: a round, and how. The wait lets its letters, what its page holds, and the count of its messages come first. */
-  function quiet(id: string, well?: boolean): void {
+  /** Something of a session came to its end; `good`: a round, and how. The wait lets its letters, what its page holds, and the count of its messages come first. */
+  function quiet(id: string, good?: boolean): void {
     const session = store.sessions.get(id);
     if (!session) return;
     if (session.startedBy) return quiet(session.startedBy);
     if (!handsOver(session)) return;
-    if (well !== undefined) { cut[well ? 'delete' : 'add'](id); notes.delete(id); }
+    if (good !== undefined) notes.delete(id);
+    if (good) well.add(id); else if (good === false || hostOf(id)?.gone !== false) well.delete(id);
     tooLong(session);
     clearTimeout(waits.get(id));
     waits.set(id, setTimeout(() => { waits.delete(id); go(id); }, quietMs).unref());
@@ -114,5 +117,7 @@ export function autoHandover({ store, sizes, settings, handOver, hostFor, hostOf
     failed.delete(session.id);
     return next;
   }
-  return { quiet, states, start, cancel, own, idle: (id: string) => { if (asked.has(id)) go(id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
+  return { quiet, states, start, cancel, own,
+    idle(id: string) { if (asked.has(id)) go(id); else if (well.has(id)) quiet(id); },
+    forget: (id: string) => { asked.delete(id); }, goOn: (id: string) => { failed.delete(id); }, due: (session: Session) => settings()(session).auto && Boolean(tooLong(session)) };
 }

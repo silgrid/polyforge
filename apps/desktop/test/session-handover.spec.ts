@@ -160,15 +160,57 @@ test('the open tab goes on in the new session with what was typed and what waite
   await handsOver(page);
   await expect(link(page)).toHaveText('从「修登录超时」交接来看原来的换回去', { timeout: 15_000 });
   await expect(box(page)).toHaveValue('还有，手机上再看一眼');
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.type('，谢谢');
+  await expect(box(page)).toHaveValue('还有，手机上再看一眼，谢谢');
   await expect(main(page)).toContainText('文案改成「请稍后再试」。');
   await expect(page.getByRole('tab', { name: new RegExp(title) })).toHaveCount(1);
   await link(page).getByRole('button', { name: '看原来的' }).click();
+  await post(page, 'row', { age: { rounds: 47 } });
   await page.waitForTimeout(6_000);
   await expect(link(page)).toHaveText('已交接给「修登录超时」，写给它的信也转过去了去新会话换回去');
   await link(page).getByRole('button', { name: '换回去' }).click();
   await expect(page.getByText('已换回。新会话还开着。')).toBeVisible();
   await expect(box(page)).toBeVisible();
   await expect(link(page)).toHaveCount(0);
+});
+
+test('a message whose answer was lost waits in the new session for the user, and is not sent again by itself', async ({ page }) => {
+  await open(page);
+  await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt' ? route.abort() : route.fallback());
+  await box(page).fill('再跑一遍测试');
+  await page.getByRole('button', { name: /^发送/ }).first().click();
+  await expect(main(page)).toContainText('再跑一遍测试');
+  await handsOver(page);
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(main(page)).toContainText('换会话时没收到结果，先看原来的会话里有没有这条。');
+  await page.waitForTimeout(3_000);
+  expect(await calls(page, 'prompt')).toEqual([]);
+});
+
+test('a message the old session refused goes back into the box, before what was typed since', async ({ page }) => {
+  await open(page);
+  await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 400, json: { accepted: false, error: '模型不可用。' } }) : route.fallback());
+  await box(page).fill('再跑一遍测试');
+  await page.getByRole('button', { name: /^发送/ }).first().click();
+  await expect(main(page)).toContainText(/未送达：.*模型不可用。/);
+  await box(page).fill('还有手机上');
+  await handsOver(page);
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(box(page)).toHaveValue('再跑一遍测试\n\n还有手机上');
+});
+
+test('a note half written by hand goes into the box of the session that took over', async ({ page }) => {
+  await open(page);
+  await box(page).fill('先放着');
+  await ring(page).click();
+  await age(page).getByRole('button', { name: '自己写说明' }).click();
+  await body(page).fill('还差一条手机宽度的测试。');
+  await handsOver(page);
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(box(page)).toHaveValue('先放着\n\n还差一条手机宽度的测试。');
 });
 
 test('a tab behind changes without taking the view, and its files go along', async ({ page }) => {

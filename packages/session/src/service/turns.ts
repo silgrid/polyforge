@@ -1,5 +1,4 @@
 import { mkdir } from 'node:fs/promises';
-import type { HandoverSettings } from '@polyforge/settings/host';
 import { failure as refused, GoRawJSON, PfError } from '@polyforge/kernel';
 import { handoverPrompt, object, reasonCode, type BackgroundTask } from '@polyforge/contract';
 import { claudeStepEnv } from '@polyforge/contract/host';
@@ -24,8 +23,6 @@ export type SessionOptions = {
   adapters: Partial<Record<Harness, Adapter>> & { pi: Adapter; claude: Adapter };
   takeNextForDispatch?(input: { id: string; token: string; dispatch?: string }): Promise<NextDispatchInput | undefined>;
   stepAdapters?: Partial<Record<Harness, Adapter>>;
-  /** Reads the settings once, for all the sessions asked about. */
-  handover?(): (session: Session) => HandoverSettings;
   limits?: TurnLimits | ((id: string) => TurnLimits);
   stayRound?(id: string): boolean;
   workspaceFor?(session: Session): string;

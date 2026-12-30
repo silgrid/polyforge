@@ -200,11 +200,12 @@ session opened with it.
   press 「交接」, and the host does the rest. 「交接给新会话」 in the ring does the same at any time. You may close the
   page meanwhile; after a restart of the host, press again. A task in the background that never ends, such as a
   watch, keeps it waiting: stop it.
-- **When it fails** the button is yellow and says why. 「再试一次」 uses the note when only the new session did not start.
+- **When it fails** the button is yellow and says why, until you go on with the session or try again. 「再试一次」 uses the note when only the new session did not start.
   「自己写说明」, there and in the ring, opens an empty note to write yourself, where you may choose another harness.
 - **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
   unless you chose another harness. The old session is archived, and letters written to it reach the new one. An open
-  tab goes on in the new session with what you had typed and what waited to be sent. When the old session was waiting
+  tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
+  not sent again by itself: look in the old session whether it arrived. When the old session was waiting
   for your answer, the new one asks you the same again.
 - **Timers stop.** A session that has any is therefore never handed over by itself. The note asks the new session to set
   them up again. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.

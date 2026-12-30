@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,9 +41,13 @@ export async function agentWorld(t: TestContext, { antigravity }: { antigravity?
         async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
       };
     } }) as Adapter;
-  const lines = { handoverThreshold: 600_000, auto: true, messages: 0, megabytes: 0, since: 0 };
+  const lines = new Proxy({ auto: true, messages: 1800, megabytes: 300, since: 0 }, { set(target, key, value) {
+    mkdirSync(join(root, 'state', 'butler'), { recursive: true });
+    writeFileSync(join(root, 'state', 'butler', 'settings.json'), JSON.stringify(Object.assign(target, { [key]: value })));
+    return true;
+  } });
   const boot = () => {
-    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, handover: () => () => lines,
+    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
       adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     return services;

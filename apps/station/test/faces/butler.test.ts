@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { candidatePicks } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
-import { readConfig } from '@polyforge/settings/host';
+import { readConfig, readHandoverSettings } from '@polyforge/settings/host';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 import { butlerPages } from '../../src/faces/butler.ts';
@@ -41,7 +42,10 @@ test('each handover setting is saved alone, and a wrong one is refused', async t
   };
   assert.deepEqual(await read(), [600_000, true, 1800, 300]);
   for (const change of [{ handoverThreshold: 300_000 }, { auto: false }, { messages: 0 }, { megabytes: 50 }]) {
+    const { since } = readHandoverSettings(state);
+    await delay(2);
     assert.equal((await call('PUT', '/api/butler/settings', change)).status, 200);
+    assert.equal(readHandoverSettings(state).since === since, 'handoverThreshold' in change, 'only a change of an ordinary session\'s lines counts');
   }
   assert.deepEqual(await read(), [300_000, false, 0, 50]);
   for (const wrong of [{}, { handoverThreshold: 0 }, { messages: 99 }, { megabytes: 1.5 }, { auto: 1 }, { since: 0 }]) {

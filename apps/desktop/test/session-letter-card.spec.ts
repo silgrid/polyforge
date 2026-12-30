@@ -4,6 +4,7 @@ import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { letterText } from '@polyforge/contract';
 import type { AgentParty, AgentRoundLetter } from '@polyforge/contract';
 import { signIn } from './page-fixture.ts';
+import { handsOver, link } from './session-handover-fixture.ts';
 
 const expect = quick.configure({ timeout: 20_000 });
 const zhang: AgentParty = { mine: false, person: '张三', agent: 'session', name: '登录改造' };
@@ -174,6 +175,19 @@ test('a letter handed over to another session stays that one\'s when the first l
   await card(pane(page)).getByRole('button', { name: '移除来信', exact: true }).click();
   await expect(card(pane(page))).toHaveCount(0);
   await expect(state(page, '联调脚本报 401')).toHaveText('已交给「Claude 历史」');
+});
+
+test('a letter not sent yet goes along when its session is handed over, and waits again once taken off there', async ({ page }) => {
+  await open(page);
+  await openLetters(page);
+  await hand(page, '联调脚本报 401', 'Pi 历史');
+  await handsOver(page, 'seed-pi');
+  const view = selected(page);
+  await expect(link(page)).toContainText('交接来');
+  await expect(card(form(view))).toHaveText(`${keyTitle}（2 封）`);
+  await expect(state(page, '联调脚本报 401')).toHaveText('已交给「Pi 历史」');
+  await card(form(view)).getByRole('button', { name: '移除来信', exact: true }).click();
+  await expect(state(page, '联调脚本报 401')).toHaveText('待处理');
 });
 
 test('a letter with a file and a memory is sent as before', async ({ page, request }) => {

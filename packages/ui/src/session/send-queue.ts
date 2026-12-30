@@ -117,11 +117,15 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       }
       changed();
     },
-    /** What has not gone yet waits for the session that took over; a change of an earlier message goes as a message. */
+    /** What did not go waits for the session that took over, as a message of its own. One the old session may have had is not sent again by itself. */
     follow(from: string, to: string) {
-      if (!messages.some(item => item.session === from && item.state === 'held')) return;
-      messages = messages.map(({ editOf, afterTurn, went, ...item }) => item.session === from && item.state === 'held' ? { ...item, session: to }
-        : { ...item, ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }), ...(went && { went }) });
+      const left = messages.filter(item => item.session === from && item.state !== 'sending' && item.state !== 'delivered');
+      if (!left.length) return;
+      messages = messages.map(item => {
+        if (!left.includes(item)) return item;
+        const { editOf, afterTurn, went, ...kept } = item;
+        return went || item.state === 'unknown' ? { ...kept, session: to, state: 'unknown', error: '换会话时没收到结果，先看原来的会话里有没有这条' } : { ...kept, session: to };
+      });
       changed();
     },
     remove(session: string, requestId: string) {

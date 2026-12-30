@@ -11,7 +11,7 @@ import { letterWorld } from './letter-world.ts';
 const quiet = 3_500;
 async function world(t: TestContext, messages = 6) {
   const w = await letterWorld(t), old = await w.session();
-  w.lines.messages = messages;
+  w.lines.messages = messages; w.lines.megabytes = 0;
   const row = (id: string) => w.services.sessions.store.sessions.get(id)!;
   const shown = (id: string) => w.services.sessions.rows(owner).sessions.find(item => item.id === id)!.handover;
   const say = async (id: string, text = '改一下', answer = '好') => {
@@ -195,12 +195,15 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
   });
 
   test('a started session stays; switched off, the others are only advised; with no line there is nothing', async t => {
-    const { w, old, row, shown, advised, say, asked } = await world(t);
+    const { w, old, row, shown, advised, say, asked, command } = await world(t);
     const child = await w.start(old, '--harness', 'claude', '--text', '看改动');
     for (let i = 0; i < 7; i++) w.latest(child).say('一段');
     w.latest(child).settle();
+    shown(child);
     await sleep(quiet);
+    assert.ok(w.services.sessions.store.tally(row(child))!.messages >= 6);
     assert.deepEqual([asked(child), shown(child)], [0, undefined]);
+    await assert.rejects(command(child, { type: 'handover' }), /此会话不能交接/);
     note();
     function note() { w.latest(old).say('好'); w.latest(old).settle(); }
     await w.eventually(() => assert.equal(row(old).shortSince, 0));
@@ -222,8 +225,22 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     w.lines.messages = 14;
     await say(old); await writing(old); note(old); await handed(old);
     await w.services.sessions.patch(owner, { id: old, archived: false });
+    assert.equal(row(old).shortSince, undefined);
     await say(old); await sleep(quiet);
     assert.deepEqual([asked(old), shown(old)!.step], [1, undefined]);
+  });
+
+  test('handed over with the note of the user and taken back, it is only advised and no longer says why it failed before', async t => {
+    const { w, old, advised, say, command, asked, writing, seenShort, handed } = await world(t);
+    await command(old, { type: 'handover' });
+    await writing(old); w.latest(old).settle();
+    await seenShort(old); await say(old); await say(old);
+    await command(old, { type: 'handover', text: '还差一条测试' });
+    await handed(old);
+    await w.services.sessions.patch(owner, { id: old, archived: false });
+    advised(old);
+    await say(old); await sleep(quiet);
+    assert.equal(asked(old), 1); advised(old);
   });
 
   test('not counted yet after a restart, it is neither seen as short nor handed over', async t => {
@@ -244,7 +261,8 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
   for (const [name, end, reason] of [
     ['nothing said', (w: any, id: string) => w.latest(id).settle(), /^什么都没写$/],
     ['an error', (w: any, id: string) => { w.latest(id).raw({ type: 'prompt_error', errorMessage: 'API Error: 500' }); w.latest(id).settle(); }, /^API Error: 500$/],
-    ['no new session', (w: any, id: string) => { w.broken.add('claude'); w.latest(id).say('说明'); w.latest(id).settle(); }, /./],
+    ['no new session', (w: any, id: string) => { w.broken.add('claude'); w.latest(id).say('说明'); w.latest(id).settle(); }, /^新会话没起来$/],
+    ['its process gone', (w: any, id: string) => w.latest(id).crash(), /^写说明时进程退出了$/],
   ] as const) test(`tried once, then only advised with the reason: ${name}`, async t => {
     const { w, old, row, shown, say, asked, crossed, writing, command, note, handed } = await world(t);
     await crossed(old); await writing(old);
@@ -256,6 +274,60 @@ describe('a session that got too long', { concurrency: 30, timeout: 60_000 }, ()
     assert.equal(asked(old), 1);
     await command(old, { type: 'handover' });
     await writing(old, 2); note(old); await handed(old);
+  });
+
+  test('asked for below the line, why it came to nothing stays until the user goes on', async t => {
+    const { w, old, shown, command, writing } = await world(t, 100), other = await w.session('pi', '别的事');
+    await command(old, { type: 'handover' });
+    await writing(old); w.latest(old).settle();
+    await w.eventually(() => assert.deepEqual(shown(old), { failed: '什么都没写' }));
+    await w.ask(other, old, '一封信');
+    await w.eventually(() => assert.match(w.latest(old).prompts.at(-1)!, /一封信/));
+    w.latest(old).say('回了'); w.latest(old).settle();
+    await sleep(quiet);
+    assert.deepEqual(shown(old), { failed: '什么都没写' });
+    await command(old, { type: 'prompt', message: '接着改' });
+    assert.equal(shown(old), undefined);
+  });
+
+  for (const [name, stop] of [
+    ['deleted', (w: any, id: string) => w.services.sessions.erase(owner, { id, removeWorktrees: false })],
+    ['archived', (w: any, id: string) => w.services.sessions.patch(owner, { id, archived: true })],
+  ] as const) test(`${name} while it waits, it is not begun again`, async t => {
+    const { w, old, command, asked, shown } = await world(t);
+    await w.services.sessions.deliver(owner, { id: old, text: '改一下' });
+    await command(old, { type: 'handover' });
+    await stop(w, old);
+    await sleep(500);
+    assert.equal(asked(old), 0);
+    if (!w.services.sessions.store.sessions.has(old)) return;
+    await w.services.sessions.patch(owner, { id: old, archived: false });
+    assert.equal(shown(old), undefined);
+  });
+
+  test('timers that end with their process start nothing, and neither does a process that comes back', async t => {
+    const { w, old, command, asked, seenShort, advised } = await world(t);
+    await seenShort(old);
+    await w.services.sessions.deliver(owner, { id: old, text: '定时跑' });
+    w.latest(old).raw({ type: 'background_task', taskId: 'c1', kind: 'cron', status: 'running', label: '跑测试' });
+    for (const text of ['一', '二', '三']) w.latest(old).say(text);
+    w.latest(old).settle();
+    await sleep(quiet);
+    advised(old);
+    await command(old, { type: 'reload' });
+    await sleep(quiet);
+    assert.equal(asked(old), 0); advised(old);
+  });
+
+  test('held up by another command when its time comes, it begins as soon as that is done', async t => {
+    const { w, old, crossed, writing, note, handed, asked } = await world(t);
+    await crossed(old);
+    let go = () => {};
+    const fork = w.services.sessions.hosts.get(old)!.fork(() => new Promise<void>(resolve => { go = resolve; }));
+    await sleep(quiet);
+    assert.equal(asked(old), 0);
+    go(); await fork;
+    await writing(old); note(old); await handed(old);
   });
 
   test('a new session that did not start is tried again with the note at hand', async t => {

@@ -12,7 +12,7 @@ import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/host';
 import { authorize } from '@polyforge/identity';
 import { accountProviders, createHarnessAccounts, createHarnessQuota, createAntigravityAdapter, createCodexAdapter } from '@polyforge/session/host';
-import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readHandoverSettings, readPublicSessions } from '@polyforge/settings/host';
+import { createClientState, type Config, createHarnessEnv, createModelConnections, piVariables, readPublicSessions } from '@polyforge/settings/host';
 import { createSettingsService } from './settings/settings-service.ts';
 import { agentDraftRoot, createPiAdapter, createClaudeAdapter, createSessionDefaults, createSubagentSettings } from '@polyforge/session/host';
 import { type WorkspacePlace, hostPorts, isPreviewTarget, isFilesPath } from '@polyforge/files';
@@ -202,7 +202,6 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),
     publicByDefault: () => readPublicSessions(state),
-    handover: () => { const host = readHandoverSettings(state); return () => host; },
     onEnd: id => events.endSession(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);

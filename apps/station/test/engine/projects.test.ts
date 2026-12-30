@@ -12,7 +12,7 @@ import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
-import { readConfig } from '@polyforge/settings/host';
+import { readConfig, saveHandoverSettings } from '@polyforge/settings/host';
 import { createPiAdapter, type Adapter } from '@polyforge/session/host';
 import { workflow } from '@polyforge/workflow/host';
 import { projectDrivers, ticketStarts } from '@polyforge/execution';
@@ -30,7 +30,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     piAvailable?: boolean; antigravityAvailable?: boolean;
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>); codexCatalog?: Catalog;
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
-    handbook?: () => { text: string } | undefined; usedTokens?: number; messages?: (prompts: number) => number;
+    handbook?: () => { text: string } | undefined; usedTokens?: number;
     ticket?: false;
     ownerBox?: string; queue?: () => unknown[]; submitted?: string[] }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
@@ -102,7 +102,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       PF_STATION_WORKSPACE: cwd, PF_STATION_PF: join(root, 'absent-pf'),
     }), adapters }), served.services)
     : stationServices({ state: root, workspace: cwd, adapters,
-      ...(extra?.messages && { handover: () => () => ({ handoverThreshold: 600_000, auto: true, messages: extra.messages!(prompts.length), megabytes: 0, since: 0 }) }),
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
@@ -1207,8 +1206,9 @@ test('ticket butler opening preface carries the member address book from the rea
 
 test('a ticket butler hands over by the number of messages alone', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { row, prompts, wake } = await setup(t, ['pi:local/small'], false, undefined, { usedTokens: 10, messages: prompts => prompts === 2 ? 2 : 0,
+  const { root, row, prompts, wake } = await setup(t, ['pi:local/small'], false, undefined, { usedTokens: 10,
     echoUser: true, reply: text => text.includes('请写一份交接说明') ? '说明' : '好' });
+  saveHandoverSettings(root, { messages: 4 });
   for (const times of [1, 2]) {
     wake();
     t.mock.timers.tick(1_000);

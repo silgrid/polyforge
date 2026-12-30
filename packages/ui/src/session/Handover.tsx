@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { harnessLabel } from '@polyforge/contract';
 import type { Harness, Session } from '@polyforge/contract';
 import { formatBytes, formatDuration } from '../kit/format.ts';
@@ -11,7 +11,7 @@ import './handover.css';
 export type HandoverChange = { type: 'handover'; text?: string; harness?: Harness } | { type: 'cancel_handover' };
 export type Handover = {
   now?: Session['handover']; said?: number; bytes?: number; own: boolean; timers: string[]; choice?: HarnessChoice;
-  start: () => void; cancel: () => void; write: (own: boolean) => void; confirm: (text: string, harness?: Harness) => Promise<void>;
+  start: () => void; cancel: () => void; write: (own: boolean) => void; keep: (text: string) => void; confirm: (text: string, harness?: Harness) => Promise<void>;
 };
 
 const steps = [['waiting', '等手上的事做完'], ['writing', '写交接说明'], ['moving', '换到新会话']] as const;
@@ -41,14 +41,18 @@ export function HandoverPopover({ handover, onGone }: { handover: Handover; onGo
   </SessionPopover>;
 }
 
-export function HandoverDialog({ handover: { timers, choice, write, confirm } }: { handover: Handover }) {
+export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: { handover: Handover }) {
   const [text, setText] = useState('');
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
-  return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) write(false); }}
+  const left = useRef('');
+  left.current = handing.busy ? '' : text;
+  useEffect(() => () => { if (left.current.trim()) keep(left.current); }, []);
+  const close = () => { left.current = ''; write(false); };
+  return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) close(); }}
     onSubmit={() => void handing.run(() => confirm(text, other))}
-    footer={<><Button size="small" disabled={handing.busy} onClick={() => write(false)}>取消</Button>
+    footer={<><Button size="small" disabled={handing.busy} onClick={close}>取消</Button>
       <Button kind="primary" size="small" type="submit" busy={handing.busy} disabled={!text.trim()}>交接</Button></>}>
     {handing.error && <ErrorDetail>{handing.error}</ErrorDetail>}
     <Field label="交接说明" hint="新会话先读这份说明，再接着做。名字、权限和智能体都沿用；这个会话会归档，写给它的信转给新会话。">

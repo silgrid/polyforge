@@ -68,7 +68,8 @@ test('each row says where its message stands', { timeout: 5_000 }, () => {
   assert.equal(line([queued('a', 'held')], 0, { ...now, blocked: 'needs-user' }), '等前一条处理');
   assert.equal(line([queued('a', 'held')], 0, { ...now, offline: true }), '离线 · 恢复后发送');
   assert.equal(line([queued('a', 'held', { went: 'steer' })], 0, { ...now, offline: true }), '网络中断，发送结果未知；恢复后自动重发，不会重复。');
-  assert.equal(queueLine([queued('a', 'unknown')], 0, now).alert, true);
+  assert.deepEqual(queueLine([queued('a', 'unknown')], 0, now), { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true });
+  assert.equal(line([queued('a', 'unknown', { error: '没收到结果' })], 0), '没收到结果。');
   assert.equal(kindLabel('followUp'), '排队');
 });
 

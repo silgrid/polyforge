@@ -31,6 +31,7 @@ import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
+import { heirOf } from '@polyforge/ui/session/list';
 import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
@@ -399,7 +400,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
-          sessionName={id => { const row = all.find(item => item.id === id && !item.archived); return row && readableTitle(row.title); }}
+          sessionName={id => { const heir = heirOf(all, id), row = all.find(item => item.id === heir && !item.archived); return row && readableTitle(row.title); }}
           onTakeRound={roundTaking.take} onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');

@@ -47,7 +47,7 @@ import type { Handover, HandoverChange } from './Handover.tsx';
 import { useStartedWork } from './StartedSessions.tsx';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';
-import { composeMessage, messageLimit } from './composer-state.ts';
+import { appendedDraft, composeMessage, messageLimit } from './composer-state.ts';
 import type { ComposerState } from './composer-state.ts';
 import { readQuoted, splitLetter } from './quoted-message.ts';
 import { messageKey, readingPositions } from './reading-position.ts';
@@ -457,7 +457,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         updateComposer(current => current.pending?.phase === 'unknown'
           ? { ...current, pending: { ...current.pending, phase: 'failed', checked: true, error: '历史里没有这条消息，确认后可重试。' } } : current);
         for (const entry of outbox.list(id)) {
-          if (entry.state === 'unknown') outbox.update(id, entry.requestId, { state: 'failed', error: '历史里没有这条消息，确认后可重试。' });
+          if (entry.state === 'unknown') outbox.update(id, entry.requestId, { state: 'failed', error: entry.error ?? '历史里没有这条消息，确认后可重试。' });
         }
       }
       void sessionOptions.refresh();
@@ -555,6 +555,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const handover: Handover | undefined = !onHandover || loading || session.archived || session.startedBy || unavailable || !messages.length ? undefined : {
     now: session.handover, said: session.messageCount, bytes: session.age?.bytes, own: ownNote, choice: harnessChoice, timers: tasks.filter(task => task.kind === 'cron').map(task => task.label),
     start: () => noModels ? setOwnNote(true) : change({ type: 'handover' }), cancel: () => change({ type: 'cancel_handover' }), write: setOwnNote,
+    keep: text => updateComposer(current => ({ ...current, draft: appendedDraft(current.draft, text) })),
     confirm: (text, harness) => onHandover({ type: 'handover', text, ...(harness && { harness }) }),
   };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);

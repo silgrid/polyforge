@@ -37,7 +37,8 @@ export function movedDraft(sessions: ReadonlyMap<string, ComposerState>, from: s
   const left = sessions.get(from), pending = left?.pending;
   const failed = pending?.phase === 'failed' || pending?.phase === 'unknown';
   if (!left || !unsentContent({ ...left, attaching: false })) return undefined;
-  let there = restoreDraft(sessions.get(to) ?? emptyComposer, { ...left, editing: undefined });
+  const target = sessions.get(to) ?? emptyComposer;
+  let there = { ...restoreDraft(target, { ...left, editing: undefined }), letterCount: target.letter ? target.letterCount : left.letterCount };
   if (failed) there = restoreDraft(there, { ...pending.restore, editing: undefined });
   return new Map(sessions).set(to, there).set(from, { ...emptyComposer, attaching: left.attaching, ...(pending && !failed && { pending }) });
 }
