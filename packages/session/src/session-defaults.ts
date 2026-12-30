@@ -1,4 +1,4 @@
-import { candidateHarnesses, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
+import { candidateHarnesses, harnessEfforts, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/host';
 import { PfError } from '@polyforge/kernel';
@@ -14,9 +14,9 @@ const nativeChoice = { value: '', label: '沿用原生默认值' };
 const effortLabels: Readonly<Record<string, string>> = {
   off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高',
 };
-type Defaults = { requested?: HarnessPicks; access?: Access };
+type Defaults = { requested?: HarnessPicks; access?: Access; context?: 'max' };
 type SavedDefaults = Partial<Record<Harness, Defaults>>;
-type Field = 'model' | 'effort';
+type Field = 'model' | 'effort' | 'context';
 type Capability = { catalog: Catalog | null; access: AccessCapability | undefined };
 const permissionNote = '仅作为新会话的请求，以运行时实际生效为准。';
 
@@ -30,7 +30,7 @@ function supportedEfforts(harness: Harness, catalog: Catalog | null, model = cat
   return [...facts[harness].efforts].filter(level => levels?.includes(level));
 }
 
-function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
+export function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
   return Promise.resolve().then(() => adapter.catalog?.(cwd) ?? null).catch(() => null);
 }
 
@@ -113,6 +113,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
   const refusal = permissionRefusal(requested, access);
   return {
     harness, model, modelOptions, effort: effort ?? '', effortOptions,
+    ...(harness === 'codex' && { context: defaults?.context ?? '' }),
     permission: {
       requested: permissionChoice(harness, requested), presets: permissionPresets(harness, access),
       description: refusal ? `已保存的权限当前不可用：${refusal}` : permissionNote,
@@ -126,8 +127,9 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
 
 function changeDefaults(harness: Harness, field: Field, value: string, before: Defaults | undefined, { catalog }: Capability,
   facts: HarnessFactsTable): Defaults {
-  const requested = { ...before?.requested };
-  const access = before?.access;
+  const { requested: picks, context, ...rest } = before ?? {};
+  if (field === 'context') return { requested: picks, ...rest, ...(value && { context: 'max' }) };
+  const requested = { ...picks };
   if (field === 'model') {
     const model = value ? catalog?.models.find(row => modelValue(row) === value) : undefined;
     if (value && !model) throw new PfError('HTTP-409', '主机的模型目录未报告此模型。');
@@ -135,11 +137,11 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
     else delete requested.model;
     if (requested.effort && !supportedEfforts(harness, catalog, requested.model, facts).includes(requested.effort)) delete requested.effort;
   } else {
-    if (value && !supportedEfforts(harness, catalog, requested.model, facts).includes(value)) throw unsupportedEffort();
+    if (value && !(harnessEfforts[harness].includes(value) && supportedEfforts(harness, catalog, requested.model, facts).includes(value))) throw unsupportedEffort();
     if (value) requested.effort = value;
     else delete requested.effort;
   }
-  return { requested: Object.keys(requested).length ? requested : undefined, ...(access ? { access } : {}) };
+  return { requested: Object.keys(requested).length ? requested : undefined, ...rest, ...(context && { context }) };
 }
 
 const unavailableAdapter: Adapter = { available: async () => false,
@@ -181,7 +183,8 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
       const row = rows[harness];
       if (!row) continue;
       const point = storedAccess(row.access);
-      saved[harness] = { requested: row.requested, ...(point && !sameAccess(point, allowAll) ? { access: point } : {}) };
+      saved[harness] = { requested: row.requested, ...(point && !sameAccess(point, allowAll) ? { access: point } : {}),
+        ...(row.context && { context: row.context }) };
     }
     return saved;
   }
@@ -197,7 +200,7 @@ export function createSessionDefaults({ state, cwd, adapters: given, readPiGatew
     async write(input: Record<string, unknown>, verify: () => void) {
       const { harness, field, value } = input;
       const point = isHarness(harness) && Object.hasOwn(input, 'access') ? postedAccess(input, ['harness', 'access']) : undefined;
-      if (!point && (Object.keys(input).length !== 3 || !isHarness(harness) || (field !== 'model' && field !== 'effort') ||
+      if (!point && (Object.keys(input).length !== 3 || !isHarness(harness) || (field !== 'model' && field !== 'effort' && !(field === 'context' && harness === 'codex' && (value === '' || value === 'max'))) ||
           typeof value !== 'string' || value.length > 2048)) throw new PfError('HTTP-400', '会话默认值请求无效。');
       if (!isHarness(harness)) throw new PfError('HTTP-400', '会话默认值请求无效。');
       verify();

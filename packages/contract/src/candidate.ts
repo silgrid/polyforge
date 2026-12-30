@@ -4,7 +4,9 @@ import type { HarnessPicks, ModelRef } from './harness-options.ts';
 
 export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
-export const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
+/** Long and costly: for a session its user opens, not for a candidate, which steps and butlers run on. */
+const sessionEfforts = ['ultra', 'persistent'];
 
 export const candidateHarnesses = ['pi', 'claude', 'antigravity', 'codex'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];
@@ -57,7 +59,7 @@ export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
 
 export const harnessEfforts: Readonly<Record<CandidateHarness, readonly string[]>> = {
   pi: harnessFacts.pi.efforts, claude: harnessFacts.claude.efforts, antigravity: harnessFacts.antigravity.efforts,
-  codex: harnessFacts.codex.efforts,
+  codex: harnessFacts.codex.efforts.filter(level => !sessionEfforts.includes(level)),
 };
 
 export const isCandidateHarness = (value: unknown): value is CandidateHarness =>

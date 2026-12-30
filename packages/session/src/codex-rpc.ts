@@ -38,6 +38,8 @@ const maxLineBytes = 32 * 1024 * 1024;
 const exitMs = 2000;
 const setting = (key: string, value: string) => ['-c', `${key}=${value}`];
 export const codexNoWebSearch = setting('web_search', '"disabled"');
+/** The most any model of Codex's own list takes; Codex cuts it to what the model of the session takes. */
+export const codexLargestContext = setting('model_context_window', '872000');
 
 const stepConfig = `project_doc_max_bytes = 0
 

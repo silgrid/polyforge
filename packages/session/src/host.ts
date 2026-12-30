@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
+import { catalogModel, contextUsage, harnessEfforts, namedBy, pictureName, readPicks, sameModel, sessionBusyText, subagentWorktree } from '@polyforge/contract';
 import type { BackgroundTask, Catalog, DebugSessionRow, Harness, HarnessPicks, SessionBusy, SessionCommand, SessionCommands, SessionHold } from '@polyforge/contract';
 import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -227,7 +227,12 @@ export class SessionHost {
   }
 
   private catalog(): Promise<Catalog | null> {
-    this.catalogRead = this.keptRead(this.catalogRead, async () => await this.adapter.catalog?.(this.session.cwd) ?? null);
+    this.catalogRead = this.keptRead(this.catalogRead, async () => {
+      const catalog = await this.adapter.catalog?.(this.session.cwd) ?? null;
+      if (!catalog || !this.session.kind) return catalog;
+      const taken = harnessEfforts[this.session.harness];
+      return { ...catalog, models: catalog.models.map(row => ({ ...row, efforts: row.efforts?.filter(level => taken.includes(level)) })) };
+    });
     return this.catalogRead.result;
   }
 

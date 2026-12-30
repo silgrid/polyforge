@@ -2,6 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
 import type { HarnessOptions, HarnessPicks } from '@polyforge/contract';
+import { cardOf, conversation, openPane, world } from './run-world.ts';
 
 test('Composer model and Effort', async ({ page, request }, info) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -69,4 +70,31 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   const release = await request.post('/__fixture/release', { data: { id: 'seed-pi' } });
   expect(release.ok()).toBe(true);
   await expect(effortButton).toBeEnabled();
+});
+
+for (const butlerFirst of [false, true]) test(`a session and a ticket butler in one directory each list their own Effort, the ${butlerFirst ? 'butler' : 'session'} opened first`, async ({ page }) => {
+  const five = ['低', '中', '高', '极高', '最高'], levels = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const model = { id: 'astra', name: 'Astra' };
+  await page.route('**/api/agent/*', route => {
+    const body = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
+    if (body?.type !== 'get_harness_options') return route.fallback();
+    const efforts = route.request().url().includes('/butler-') ? levels : [...levels, 'ultra', 'persistent'];
+    return route.fulfill({ json: { requested: { model: { id: model.id } }, runtime: {}, locked: false, ...(body.catalog && { catalog: { models: [{ ...model, efforts }] } }) } satisfies HarnessOptions });
+  });
+  const options = page.getByRole('listbox').getByRole('option');
+  const session = async () => {
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+    await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Effort', exact: true }).click();
+    await expect(options).toHaveText([...five, /^极限/, /^持续/]);
+    await page.keyboard.press('Escape');
+  };
+  const butler = async () => {
+    await cardOf(page, 'polyforge#500').click();
+    await conversation(page).getByRole('button', { name: '选择 Effort', exact: true }).click();
+    await expect(options).toHaveText(five);
+    await page.keyboard.press('Escape');
+  };
+  await page.setViewportSize({ width: 1440, height: 980 });
+  await openPane(page, world({ wi: 'wi_a' }));
+  for (const open of butlerFirst ? [butler, session] : [session, butler]) await open();
 });

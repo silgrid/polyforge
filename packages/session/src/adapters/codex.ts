@@ -5,10 +5,11 @@ import { codexEfforts } from '@polyforge/contract';
 import type { Catalog } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { groupStopper, PfError, withUserBin } from '@polyforge/kernel';
+import { loadSessionDefaults } from '@polyforge/settings/host';
 import { allowAll, codexAnswer, codexApproval, codexAsks, codexCommand, codexCommandAsk, codexDecision, codexFileAsk, sameAccess } from '../access/index.ts';
 import type { CodexGuard } from '../access/index.ts';
 import { codexAccount } from '../codex-account.ts';
-import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexNoWebSearch } from '../codex-rpc.ts';
+import { attachCodex, codexArgs, codexCall, CodexError, codexHandshake, codexLargestContext, codexNoWebSearch } from '../codex-rpc.ts';
 import type { CodexFileChange, CodexItem, CodexLimits, CodexParams } from '../codex-rpc.ts';
 import { launchEnvironment } from '../driver.ts';
 import { projectImageBlocks, toolImages } from '../history-images.ts';
@@ -25,7 +26,8 @@ type Turn = { id?: string; token?: string; own?: boolean; compact?: boolean; sto
 type Command = { line: string; output: string; bytes: number; startedAt: number; left?: boolean; background?: boolean; stopped?: boolean; over?: boolean;
   ended?: { item: CodexItem; at: number; called?: boolean } };
 type Agent = { toolCallId: string; name: string; startedAt: number; status: 'running' | 'completed' | 'failed' | 'stopped'; toolCount: number; result?: string;
-  turnId?: string; ended?: { called?: boolean } };
+  ended?: { called?: boolean } };
+type AgentTurn = { id: string; rootTurnId: string; status: keyof typeof statuses };
 type Approval = { method: string; threadId: string; answer(choice: 'allow' | 'deny' | 'session'): void };
 type Call = { id: string; name: string; args: unknown; diff?: string };
 type ModelRow = { model: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string };
@@ -40,7 +42,7 @@ const toldOutput = 2000;
 const shownOutput = 7000;
 const allowSession = '本会话都允许';
 const seconds = (from: number, to = Date.now()) => ((to - from) / 1000).toFixed(1);
-const finals = { completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
+const statuses = { inProgress: 'running', completed: 'completed', failed: 'failed', interrupted: 'stopped' } as const;
 
 const text = (value: string) => ({ type: 'text', text: value, text_elements: [] });
 const oneLine = (value: string) => value.replace(/\s+/g, ' ').trim();
@@ -90,7 +92,7 @@ function approvalCard(method: string, params: CodexParams, item: CodexItem | und
 const readModels = async (call: <T>(method: string) => Promise<T>) => (await call<{ data: ModelRow[] }>('model/list')).data;
 const effortsOf = (row: ModelRow) => codexEfforts.filter(level => row.supportedReasoningEfforts.some(({ reasoningEffort }) => reasoningEffort === level));
 
-async function start(input: RuntimeInput, binary: string, accountEnv: Record<string, string>): Promise<Omit<Runtime, 'account'>> {
+async function start(input: RuntimeInput, binary: string, accountEnv: Record<string, string>, largestContext: boolean): Promise<Omit<Runtime, 'account'>> {
   const { dispatch } = input;
   const access = input.access ?? allowAll;
   if (!sameAccess(access, allowAll)) input.authorizePermissionApplication?.();
@@ -102,7 +104,8 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
 
   const env = dispatch ? launchEnvironment('codex', dispatch, process.env)
     : launchEnvironment('codex', { kind: 'interactive', env: { ...input.env, ...accountEnv, [sessionMarker]: input.id } }, withUserBin(process.env));
-  const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : [])];
+  const args = dispatch ? codexArgs({ network: dispatch.access?.network ?? 'off' }) : [...codexArgs(), ...(access.network === 'off' ? codexNoWebSearch : []),
+    ...(largestContext && !guard.unattended ? codexLargestContext : [])];
   const child = spawn(binary, args, { cwd: input.cwd, env, detached: true, stdio: 'pipe' });
   const stop = groupStopper(child);
 
@@ -120,6 +123,10 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   const items = new Map<string, CodexItem>();
   const commands = new Map<string, Command>();
   const agents = new Map<string, Agent>();
+  /** The last turn of every sub-agent, those a sub-agent started too: Codex interrupts one thread at a time. */
+  const agentTurns = new Map<string, AgentTurn>();
+  /** The session's turns the user stopped: a sub-agent that starts late for one of them is stopped too. */
+  const stoppedTurns = new Set<string>();
   const approvals = new Map<string, Approval>();
   const steers = new Map<string, () => void>();
   let ended: { kind: 'bg-task' | 'subagent'; line: string }[] = [];
@@ -281,7 +288,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   }
 
   function openAgent(toolCallId: string, agentThread: string, name: string): void {
-    const agent: Agent = { toolCallId, name, startedAt: Date.now(), status: 'running', toolCount: 0 };
+    const agent: Agent = { toolCallId, name, startedAt: Date.now(), status: statuses[agentTurns.get(agentThread)?.status ?? 'inProgress'], toolCount: 0 };
     agents.set(agentThread, agent);
     startCall({ id: toolCallId, name: 'Agent', args: { description: name } });
     showAgent(agentThread, agent);
@@ -298,21 +305,28 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
       ...(result && { result }) } });
   }
 
+  function stopAgent(agentThread: string): void {
+    void rpc.call('turn/interrupt', { threadId: agentThread, turnId: agentTurns.get(agentThread)!.id }, { timeoutMs: answerMs }).catch(() => {});
+  }
+
   function agentNotify(agentThread: string, method: string, params: CodexParams): void {
     const agent = agents.get(agentThread);
     const item = params.item as CodexItem | undefined;
     if (method === 'item/started' && item?.type === 'fileChange') items.set(item.id, item);
+    if (method === 'turn/started' || method === 'turn/completed') agentTurns.set(agentThread, params.turn as AgentTurn);
+    const stopped = stoppedTurns.has(agentTurns.get(agentThread)?.rootTurnId ?? '');
+    if (method === 'turn/started' && stopped) stopAgent(agentThread);
     if (method === 'turn/completed') settleThread(agentThread);
     if (!agent) return;
-    if (method === 'turn/started') Object.assign(agent, { status: 'running', turnId: (params.turn as { id: string }).id });
-    else if (method === 'turn/completed') agent.status = finals[(params.turn as { status: keyof typeof finals }).status];
+    if (method === 'turn/started') agent.status = 'running';
+    else if (method === 'turn/completed') agent.status = statuses[(params.turn as AgentTurn).status];
     else if (method === 'item/completed' && item?.type === 'agentMessage') agent.result = item.text as string;
     else if (method === 'item/completed' && callsOf(item!).length) agent.toolCount++;
     else return;
     showAgent(agentThread, agent);
     if (!method.startsWith('turn/')) return;
     reportAgent(agentThread, agent);
-    agent.ended = agent.status === 'running' || agent.status === 'stopped' ? undefined : {};
+    agent.ended = stopped || agent.status === 'running' || agent.status === 'stopped' ? undefined : {};
     if (agent.ended && !turn) agentEnded(agentThread, agent);
   }
 
@@ -498,7 +512,7 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
   return {
     protocol: 'codex',
     access: () => closing ? undefined : access,
-    permissionsBusy: () => [...commands.values()].some(({ background, over }) => background && !over) || [...agents.values()].some(({ status }) => status === 'running'),
+    permissionsBusy: () => [...commands.values()].some(({ background, over }) => background && !over) || [...agents.values()].some(({ status }) => status === 'running') || [...agentTurns.values()].some(({ status }) => status === 'inProgress'),
     options: () => ({ model: { id: model! }, ...(effort && { effort }), busy: Boolean(turn || approvals.size) }),
     async configure(picks) {
       if (picks.model) {
@@ -534,8 +548,10 @@ async function start(input: RuntimeInput, binary: string, accountEnv: Record<str
       // Codex refuses to interrupt a turn it has accepted but not begun.
       await current.begun.promise;
       if (turn !== current || closing) return;
-      for (const [agentThread, { status, turnId }] of agents) {
-        if (status === 'running' && turnId) void rpc.call('turn/interrupt', { threadId: agentThread, turnId }, { timeoutMs: answerMs }).catch(() => {});
+      stoppedTurns.add(current.id!);
+      for (const [agentThread, { rootTurnId, status }] of agentTurns) if (status === 'inProgress') {
+        stoppedTurns.add(rootTurnId);
+        stopAgent(agentThread);
       }
       await rpc.call('turn/interrupt', { threadId, turnId: current.id }, { timeoutMs: answerMs }).catch((error: unknown) => {
         if (turn !== current) return;
@@ -579,7 +595,7 @@ export function createCodexAdapter(select: () => string | undefined, state: stri
       const binary = select();
       if (!binary) throw new Error('Codex executable not found.');
       const { key, env } = codexAccount(state);
-      return { ...await start(input, binary, env), account: key };
+      return { ...await start(input, binary, env, loadSessionDefaults(state).codex?.context === 'max'), account: key };
     },
   };
 }

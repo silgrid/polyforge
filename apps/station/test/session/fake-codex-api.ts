@@ -12,9 +12,10 @@ export const said = (item: Item) => (item.content ?? []).map(part => part.text ?
 export const usersOf = ({ input }: Request) => input.filter(item => item.type === 'message' && item.role === 'user').map(said);
 
 /** A model that runs the code after `JS:` and then repeats what came back, over 4 seconds after `JS:// slow`;
- *  after `AGENT` it hands the look to a sub-agent, which takes 2 seconds, and after `AGENT wait` waits as long; it answers anything else with the words it got. */
+ *  after `AGENT` it hands the look to a sub-agent, which takes 2 seconds, and after `AGENT wait` waits as long; `PERSIST` says so and then sleeps an hour;
+ *  `LAYERS` has a sub-agent start another, and that third layer keeps calling the model; it answers anything else with the words it got. */
 export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; requests: Request[] }> {
-  const requests: Request[] = [];
+  const requests: Request[] = [], told = new Set<string>();
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req.setEncoding('utf8')) raw += chunk;
@@ -29,9 +30,20 @@ export async function fakeCodexApi(t: TestContext): Promise<{ config: string[]; 
     event('response.created', { response: { id } });
     const child = JSON.stringify(body.input.at(-1)).includes('NEW_TASK');
     if (child || (asked === 'AGENT wait' && output !== undefined)) await pause(2000);
-    if (output === undefined && asked.startsWith('AGENT')) {
-      event('response.output_item.done', { item: { type: 'function_call', id: `fc_${id}`, call_id: `call_${id}`, namespace: 'collaboration', name: 'spawn_agent',
-        arguments: JSON.stringify({ task_name: 'probe', message: '看一下', fork_turns: 'none' }) } });
+    const call = (namespace: string, name: string, args: object) => event('response.output_item.done', { item: { type: 'function_call', id: `fc_${id}`,
+      call_id: `call_${id}`, namespace, name, arguments: JSON.stringify(args) } });
+    const task = body.input.map(item => JSON.stringify(item)).findLast(item => item.includes('NEW_TASK'));
+    const layer = asked === 'LAYERS' ? 1 : Number(/LAYER (\d)/.exec(task ?? '')?.[1] ?? 0);
+    if (layer && layer < 3 && output === undefined) {
+      call('collaboration', 'spawn_agent', { task_name: `layer${layer + 1}`, message: `LAYER ${layer + 1}`, fork_turns: 'none' });
+    } else if (layer) {
+      call('clock', 'sleep', { duration_ms: layer === 3 ? 1000 : 3_600_000 });
+    } else if (asked.startsWith('PERSIST')) {
+      if (told.has(asked)) call('clock', 'sleep', { duration_ms: 3_600_000 });
+      else call('functions', 'send_message_to_user_async', { message: `收到 ${asked}` });
+      told.add(asked);
+    } else if (output === undefined && asked.startsWith('AGENT')) {
+      call('collaboration', 'spawn_agent', { task_name: 'probe', message: '看一下', fork_turns: 'none' });
     } else if (output === undefined && asked.startsWith('JS:')) {
       event('response.output_item.done', { item: { type: 'custom_tool_call', id: `ct_${id}`, call_id: `call_${id}`, name: 'exec', input: asked.slice(3) } });
     } else {

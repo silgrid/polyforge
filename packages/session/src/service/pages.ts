@@ -1,11 +1,12 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, type Agent } from '@polyforge/contract';
+import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsAgent } from '../agent-drafts.ts';
 import { createAgents } from '../agents.ts';
+import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
@@ -104,7 +105,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const [hub, ...name] = project?.split('/') ?? [];
     const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
     const model = agent.model ?? defaults?.requested?.model;
-    const effort = agent.effort ?? (agent.model ? undefined : defaults?.requested?.effort);
+    const catalog = agent.effort && !agent.model && !harnessEfforts[harness].includes(agent.effort) ? await readCatalog(options.adapters[harness]!, workspaceRoot()) : null;
+    const row = catalog?.models.find(row => sameModel(row, model ?? catalog.defaultModel));
+    const own = row && !row.efforts?.includes(agent.effort!) ? undefined : agent.effort;
+    const effort = own ?? (agent.model ? undefined : defaults?.requested?.effort);
     return { harness, start: {
       ...(model || effort ? { requested: { ...(model && { model }), ...(effort && { effort }) } } : {}),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,

@@ -442,6 +442,87 @@ test('a stop ends the sub-agents that still run, and the session then stays sile
   assert.equal((await h.sent('turn/start')).length, 2);
 });
 
+test('a stop ends the sub-agents of sub-agents too, also those that start after it', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const begun = (threadId: string, more: Row = {}) => note('turn/started', { threadId, turn: { id: `turn-${threadId}`, status: 'inProgress', ...more } });
+  const stops = async (count: number) => {
+    for (const deadline = Date.now() + 5000; (await h.sent('turn/interrupt')).length < count && Date.now() < deadline;) await pause(20);
+    await pause(100);
+    return h.sent('turn/interrupt');
+  };
+  await s.runtime.prompt(JSON.stringify([{ stop: { before: [begun('early')], after: [begun('late')] } },
+    started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' }), begun('child'), begun('grand'), called, { wait: 'model/list' }]));
+  await s.until(event => event.type === 'background_task');
+  await s.runtime.abort();
+  const first = await stops(5);
+  const root = first.find(({ turnId }) => !turnId.startsWith('turn-'))!.turnId;
+  assert.deepEqual(first.map(({ turnId }) => turnId).sort(), [root, 'turn-child', 'turn-early', 'turn-grand', 'turn-late'].sort());
+  assert.equal(s.runtime.permissionsBusy!(), false);
+  assert.equal((await h.sent('turn/start')).length, 1, 'the session stays silent');
+  await s.say([begun('later', { rootTurnId: root }), begun('fresh'), called]);
+  assert.deepEqual((await stops(6)).slice(5).map(({ turnId }) => turnId), ['turn-later'], 'the next turn keeps its own sub-agents');
+});
+
+test('a sub-agent that ends by itself after a stop updates its card and does not wake the session', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const at = (method: string, status: string) => note(method, { threadId: 'child', turn: { id: 'turn-child', status } });
+  await s.runtime.prompt(JSON.stringify([{ stop: { before: [], after: [at('turn/started', 'inProgress'), at('turn/completed', 'completed')] } },
+    started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' }), called, { wait: 'model/list' }]));
+  await s.until(event => event.type === 'background_task');
+  await s.runtime.abort();
+  await s.until(event => event.type === 'background_task' && event.status === 'completed');
+  await pause(200);
+  assert.equal((await h.sent('turn/start')).length, 1);
+  assert.equal(of(s.events, 'agent_settled').length, 1);
+});
+
+test('the card of a sub-agent shows how it is when its turn was told of before the card', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const at = (method: string, threadId: string, status: string) => note(method, { threadId, turn: { id: `turn-${threadId}`, status } });
+  const card = (id: string) => started({ type: 'subAgentActivity', id: `card-${id}`, kind: 'started', agentThreadId: id, agentPath: `/root/${id}` });
+  const events = await s.say([at('turn/started', 'over', 'inProgress'), at('turn/completed', 'over', 'completed'), card('over'), called]);
+  assert.deepEqual(of(events, 'background_task').map(({ taskId, status }) => [taskId, status]), [['over', 'completed']]);
+  assert.equal(s.runtime.permissionsBusy!(), false);
+  const more = await s.say([at('turn/started', 'busy', 'inProgress'), card('busy'), called]);
+  assert.deepEqual(of(more, 'background_task').map(({ taskId, status }) => [taskId, status]), [['busy', 'running']]);
+  assert.equal(s.runtime.permissionsBusy!(), true);
+});
+
+test('a session is busy while a sub-agent of a sub-agent runs', T, async t => {
+  const h = await setup(t);
+  const s = await h.launch();
+  const at = (method: string, threadId: string, status: string) => note(method, { threadId, turn: { id: `turn-${threadId}`, status } });
+  await s.runtime.prompt(JSON.stringify([started({ type: 'subAgentActivity', id: 'a1', kind: 'started', agentThreadId: 'child', agentPath: '/root/probe' }),
+    at('turn/started', 'child', 'inProgress'), at('turn/started', 'grand', 'inProgress'), at('turn/completed', 'child', 'completed'), called,
+    { end: 'completed' }, { wait: 'model/list' }, at('turn/completed', 'grand', 'completed')]));
+  await s.settled();
+  assert.equal(s.runtime.permissionsBusy!(), true);
+  await s.runtime.configure!({ model: { id: 'gpt-a' } });
+  for (const deadline = Date.now() + 5000; s.runtime.permissionsBusy!() && Date.now() < deadline;) await pause(20);
+  assert.equal(s.runtime.permissionsBusy!(), false);
+});
+
+test('the largest context is for sessions, not for steps and butlers', T, async t => {
+  const h = await setup(t);
+  const dispatch = { kind: 'step' as const, env: { CODEX_HOME: join(h.root, 'step'), HOME: join(h.root, 'home'), PATH: process.env.PATH! } };
+  const given = async () => {
+    const before = (await h.log().catch(() => [])).length;
+    const empty = () => mkdtemp(join(h.root, 'runtime-')), begun = await empty();
+    for (const input of [{ stateDir: begun }, { stateDir: begun }, { stateDir: await empty(), agentPrompt: '只看不改' },
+      { stateDir: await empty(), kind: 'butler' as const }, { stateDir: await empty(), dispatch }]) await (await h.launch(input)).say('好');
+    const log = (await h.log()).slice(before);
+    assert.deepEqual(log.map(line => line.method).filter(method => /^thread\/(start|resume)$/.test(method)), ['start', 'resume', 'start', 'start', 'start'].map(name => `thread/${name}`));
+    return log.filter(line => line.argv).map(line => line.argv.filter((arg: string) => arg.startsWith('model_context_window=')).join());
+  };
+  assert.deepEqual(await given(), ['', '', '', '', '']);
+  await writeFile(join(h.root, 'state', 'session-defaults.json'), JSON.stringify({ codex: { context: 'max' } }));
+  const max = 'model_context_window=872000';
+  assert.deepEqual(await given(), [max, max, max, '', '']);
+});
+
 test('the sub-agent of an older model has the same card', T, async t => {
   const h = await setup(t);
   const s = await h.launch();
@@ -484,10 +565,10 @@ test('usage counts what the cache gave apart; /compact compacts and says so', T,
 test('the catalog lists the efforts a page can choose; a change of model drops an effort the new one does not have', T, async t => {
   const h = await setup(t);
   assert.deepEqual(await h.adapter.catalog!(h.cwd), { models: [{ id: 'gpt-a', name: 'GPT-A', efforts: ['low', 'medium', 'high'] },
-    { id: 'gpt-b', name: 'GPT-B', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] }], defaultModel: { id: 'gpt-b' } });
+    { id: 'gpt-b', name: 'GPT-B', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }], defaultModel: { id: 'gpt-b' } });
   const s = await h.launch();
   assert.deepEqual(s.runtime.options!(), { model: { id: 'gpt-b' }, busy: false });
-  await s.runtime.configure!({ effort: 'max' });
+  await s.runtime.configure!({ effort: 'ultra' });
   await s.runtime.configure!({ model: { id: 'gpt-a' } });
   assert.deepEqual(s.runtime.options!(), { model: { id: 'gpt-a' }, effort: 'medium', busy: false });
   await s.runtime.configure!({ effort: 'high' });

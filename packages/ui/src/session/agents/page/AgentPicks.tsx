@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { ReactNode } from 'react';
-import { effortLabel, harnessEfforts, harnessLabel } from '@polyforge/contract';
+import { effortLabel, effortNote, harnessFacts, harnessLabel } from '@polyforge/contract';
 import type { AgentPicks as Picks, ModelRef } from '@polyforge/contract';
 import { InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
 import type { SettingsChoice } from '@polyforge/ui/kit/components';
@@ -40,7 +40,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
   const models = (harness && harnessCatalogs?.[harness]) ?? [];
   const defaults = sessionDefaults?.find(row => harness ? row.harness === harness : harnesses.some(id => id === row.harness) && row.permission?.presets.length);
   const effortsOf = (value?: string) => !harness ? []
-    : value ? models.find(row => valueOf(row) === value)?.efforts?.filter(level => harnessEfforts[harness].includes(level)) ?? []
+    : value ? models.find(row => valueOf(row) === value)?.efforts?.filter(level => harnessFacts[harness].efforts.includes(level)) ?? []
       : defaults?.effortOptions?.flatMap(option => option.value || []) ?? [];
   const chosen = model && valueOf(model);
   const efforts = effortsOf(chosen);
@@ -63,7 +63,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
       onChange={value => change(picks => ({ ...picks, model: value ? JSON.parse(value) as ModelRef : undefined,
         effort: picks.effort && effortsOf(value).includes(picks.effort) ? picks.effort : undefined }))} />
     <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
-      hint={harness && !harnessEfforts[harness].length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
+      hint={effort && effortNote(effort) || (harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。')}
       onChange={value => change(picks => ({ ...picks, effort: value || undefined }))} />
     <Pick label="权限" value={access} options={accessOptions}
       hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]

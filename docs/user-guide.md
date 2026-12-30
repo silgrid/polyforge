@@ -123,6 +123,16 @@ is fine; the chat path is the main road.
   read these rules.
 - **「按需确认」 asks more often than with Claude Code**: only a command that plainly just looks (`ls`, `cat`, a
   search) runs unasked. What Codex types into a command that is already running is not asked about at all.
+- **「极限」 and 「持续」** are two more levels of Effort, for a session and an agent, on the models that have them.
+  「极限」 (`ultra`) lets Codex hand parts to sub-agents, up to four at once with itself; 「持续」 (`persistent`) has it
+  go on with the next thing after each one, for a day or longer. Both can run for a long time and use up a lot of quota.
+  「停止」 works at any time, for the sub-agents too, and a message you send reaches it at once. Steps, ticket butlers and
+  the defaults of new sessions stop at 「最高」.
+- **「上下文上限」**, under 「默认值」 in Settings › Harness › Codex, is how long a conversation gets before Codex compacts
+  it. 「跟随 Codex 默认」 is about 270,000 tokens for GPT-6.3 Astra; 「开到最大」 is the most the model takes in Codex, about
+  870,000. It holds for new sessions on this host and for open ones once their Codex starts again; the ring shows the
+  limit in use. Steps and ticket butlers do not follow it, and your `~/.codex/config.toml` is not changed. The longer the
+  conversation, the more quota it may use.
 - **It asks in its reply**, not on a card: answer with a message. The first output of a command shows only once
   the command is done.
 - **After a change of its MCP servers open a new session**; there is no `/reload`, and they are set in
