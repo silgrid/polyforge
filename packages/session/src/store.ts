@@ -21,7 +21,7 @@ import { boundedText, toolTexts } from './tool-projection.ts';
 
 export type Harness = CandidateHarness;
 /** The conversation so far, for the harness that goes on with it. `short`: some of it is left out. */
-export type Carried = { records: string[]; files: string[]; command?: string; said: { own: boolean; text: string }[]; short?: boolean };
+export type Carried = { records: string[]; files: string[]; command?: string; stopped?: string[]; said: { own: boolean; text: string }[]; short?: boolean };
 export type Session = {
   id: string;
   harness: Harness;

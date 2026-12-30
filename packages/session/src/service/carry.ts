@@ -19,16 +19,17 @@ function within(rows: string[], room: number): string[] {
 /** No argument of a process holds a zero byte. */
 const clean = (text: string) => text.replaceAll('\0', '␀');
 
-export const carriedText = ({ records, files, command, said, short }: Carried) => [
+export const carriedText = ({ records, files, command, stopped, said, short }: Carried) => [
   '这个会话中途换了 Harness，还是同一个会话，由你接着做。' + (said.length ? '下面是换之前的对话；工具的输出、思考和图片没有带。' : '之前的对话没有带。'),
-  ...records.length ? [`完整记录在下面的文件里，一行一条 JSON，可能很大：要查原话时用 grep 或 tail，不要整份读。\n${records.join('\n')}`] : [],
+  ...stopped?.length ? [`换的时候停掉了下面这些后台任务和定时任务，后文说它们还在跑的已经过时：\n${stopped.join('\n')}`] : [],
+  ...records.length ? [`完整记录在下面的文件里，最近的在前，一行一条 JSON，可能很大：要查原话时用 grep 或 tail，不要整份读。\n${records.join('\n')}`] : [],
   ...files.length ? [`改过的文件，最近的在前：\n${files.join('\n')}`] : [],
   ...command ? [`最近一条命令和它的结果：\n${command}`] : [],
   ...short && said.length ? ['对话太长，没有全带：用户说过的话先放，再放最近的回答和来信；太长的一条只留开头。缺的到记录里查。'] : [],
   ...said.map(({ text }) => text)].join('\n\n');
 
 /** What goes along to `to`, whose rules are in the same argument, these agents among them. Nothing when they leave no room for any. */
-export function carry(store: SessionStore, old: Session, to: Harness, agents?: Agent[]): Carried | undefined {
+export function carry(store: SessionStore, old: Session, to: Harness, agents?: Agent[], ended: string[] = []): Carried | undefined {
   const stretches = store.stretches(old.id).map(id => store.sessions.get(id)!), { carried: before } = stretches.at(-1)!;
   const files = new Set(before?.files.toReversed()), said = [...before?.said ?? []];
   let command = before?.command;
@@ -48,8 +49,8 @@ export function carry(store: SessionStore, old: Session, to: Harness, agents?: A
     }
   }
   const limit = Math.max(0, Math.min(most, mostWithRules - bytes(sessionRules(undefined, old.agent?.prompt, rulesOf(to), agents, mark)) + bytes(mark))), fits = (one: Carried) => bytes(carriedText(one)) <= limit;
-  const records = [...stretches.map(({ id, harness }) => `- ${store.historyFile(id)}（${harnessLabel(harness)}）`), ...before?.records ?? []], recent = [...files].reverse();
-  const all: Carried = { said, records, files: recent, ...(command && { command: cut(command, limit / 16) }), ...(before?.short && { short: true }) };
+  const records = [...stretches.map(({ id, harness }) => `- ${store.historyFile(id)}（${harnessLabel(harness)}）`), ...before?.records ?? []], recent = [...files].reverse(), stopped = [...ended.map(clean), ...old.carried?.stopped ?? []];
+  const all: Carried = { said, records, files: recent, ...(command && { command: cut(command, limit / 16) }), ...(stopped.length && { stopped: within(stopped, limit / 16) }), ...(before?.short && { short: true }) };
   const less = { ...all, records: within(records, limit / 8), files: within(recent, limit / 16) }, whole = [all, less].find(fits);
   if (whole) return whole;
   let room = limit + 2 - bytes(carriedText({ ...less, said: [{ own: true, text: '' }], short: true }));
