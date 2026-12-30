@@ -61,6 +61,13 @@
 .agents-settings .desktop-field > :not(.desktop-field-label, .pf-inline-control, input) { grid-column: 1 / -1; }
 .agents-settings .desktop-field .pf-inline-select { flex: 1; padding-block: 0; }
 .agents-settings .pf-inline-instant > .pf-inline-status { inset-inline: auto 28px; }
+.agents-models { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.agents-models > li + li { padding-top: 6px; border-top: var(--hair) solid var(--line); }
+.agents-models > li > header { display: flex; align-items: center; gap: 6px; }
+.agents-models > li > header > small { margin-inline-end: auto; }
+.agents-model { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(210px * var(--pf-ui-scale, 1))), 1fr)); gap: 2px 16px; align-items: start; }
+.agents-settings .agents-model .desktop-field { grid-template-columns: calc(54px * var(--pf-ui-scale, 1)) minmax(0, 1fr); }
+.agents-add { justify-self: start; margin-inline-start: -8px; }
 .agents-settings .desktop-field-hint > span { display: block; }
 .agents-settings .pf-inline-input:placeholder-shown { padding-inline-end: 8px; }
 
