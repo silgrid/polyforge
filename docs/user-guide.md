@@ -222,8 +222,9 @@ session if it is idle. You can ask it to follow up.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
   go to one, or to stop one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
 - **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
-- **Permissions** are the agent's, never wider than those of the session that started it. One that is public
-  to teammates hands on less: what it starts asks you before it changes anything.
+- **Permissions** are the agent's, never wider than those of the session that started it. From one that is
+  public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a
+  timer brought about asks you before it changes anything.
 - **Archiving** a session archives the ones it started and stops those still running; restoring brings back only
   the one you pick. Deleting it leaves them, listed like any other session.
 - **Antigravity** cannot be kept off the network, so a session that may not use the network cannot start one on it.

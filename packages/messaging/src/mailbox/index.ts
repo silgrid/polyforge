@@ -34,6 +34,8 @@ export interface MailboxPorts {
   /** Of a step or a ticket butler; an ordinary session belongs to every project of its workspace. */
   projectOf(session: string): Project | undefined;
   inProject?(session: string, scope: Project): boolean;
+  /** Who opened the turn it is in: `user`, or the id of a letter; nothing for its harness, for the host, and between turns. */
+  openedBy?(session: string): string | undefined;
   agent?(session: string): { name?: string; gone?: boolean; startedBy?: string; public?: boolean } | undefined;
   admitMail(input: { address: LocalAddress; message: Message; stopped(): boolean; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
@@ -104,7 +106,7 @@ function targetAddress(value: string): LocalAddress {
   return storage;
 }
 
-export function createMailbox({ state, bus, projectOf, inProject, agent, admitMail, echoed, validateReply, notifyFailure,
+export function createMailbox({ state, bus, projectOf, inProject, openedBy, agent, admitMail, echoed, validateReply, notifyFailure,
   available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -652,6 +654,12 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
+  /** Whether the turn a session is in goes back to its user: they opened it, or the answer to a task of theirs did. */
+  function forUser(session: string): boolean {
+    const by = openedBy?.(session), answered = by && store.get(`session:${session}`, by)?.replyTo;
+    return by === 'user' || (answered !== undefined && store.locate(answered)?.message.task === 'own');
+  }
+
   async function sendLocal(actor: { address: LocalAddress; source: MailSource; dispatch?: MailDispatch; generation?: number; concrete?: string },
     input: LocalSendInput): Promise<LocalSendResult> {
     if (invalidText(input.text)) throw new PfError('CORE-400', 'Invalid message text.');
@@ -726,7 +734,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(writer && reader?.startedBy === actorSession && { task: writer.public ? 'shared' as const : 'own' as const }),
+      ...(writer && reader?.startedBy === actorSession && { task: writer.public && !forUser(actorSession!) ? 'shared' as const : 'own' as const }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),

@@ -117,7 +117,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules, state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
-    agent: sessionNamed, heir: id => service.store.heir(id),
+    agent: sessionNamed, openedBy: id => service.hosts.get(id)?.openedBy, heir: id => service.store.heir(id),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
     ticketSlug(scope, wi) {

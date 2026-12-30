@@ -241,6 +241,43 @@ test("a public session's task is an ordinary letter, and so is a later one, goin
   assert.ok(latest(id).prompts[2]!.includes(`${letter}再看文档\n`));
 });
 
+test('from a public session a task has the authorization of its user only in a turn they opened, or one its answer opened', { timeout: 30_000 }, async t => {
+  const w = await agentWorld(t), parent = await w.session(), { sessions, mailbox } = w.services;
+  const sent = async (id: string) => { await w.ask(parent, id, '再看测试'); return w.latest(id).prompts.at(-1)!; };
+  const start = async () => { const id = await w.start(parent, '--agent', 'review', '--text', '看改动'); return [id, w.latest(id).prompts[0]!] as const; };
+  const done = (id: string, text = '好。') => { w.latest(id).say(text); w.latest(id).settle(); };
+  const wakes = (text: string) => w.eventually(() => assert.ok(w.latest(parent).prompts.at(-1)!.includes(text)));
+  await sessions.patch(owner, { id: parent, public: true });
+
+  await sessions.deliver(owner, { id: parent, text: '派个人去改' });
+  const [mine, task] = await start();
+  assert.ok(task.includes(`${ownTask}看改动`), task);
+  done(parent); done(mine, '甲做完了。'); await wakes('甲做完了。');
+  assert.ok((await sent(mine)).includes(`${ownTask}再看测试`), 'its answer goes on with what the user asked');
+  done(parent); done(mine, '甲又做完了。'); await wakes('甲又做完了。');
+  assert.ok((await sent(mine)).includes(`${ownTask}再看测试`), 'and so on');
+  done(parent); done(mine, '甲都做完了。'); await wakes('甲都做完了。'); done(parent);
+
+  mailbox.accept({ id: 'msg_1', from: 'agent:0b7e2f3c-9d54-4c1e-8a35-6f0d1b2c3d4e@aihub', to: `session:${parent}`, text: '请改接口', at: new Date().toISOString(),
+    source: 'agent', sender: { own: false, name: '李四' } });
+  await wakes('请改接口');
+  await sessions.command(owner, { session: sessions.store.sessions.get(parent)!, input: { type: 'prompt', message: '快点', streamingBehavior: 'steer' }, images: [], verify() {}, admitWrite() {} });
+  const [theirs, asked] = await start();
+  assert.ok(asked.includes(`${letter}看改动`), 'a word of the user in the middle leaves the turn what it is');
+  assert.ok((await sent(mine)).includes(`${letter}再看测试`), 'whoever it goes to');
+  done(mine, '乙做完了。'); done(parent); await wakes('乙做完了。'); done(parent);
+  done(theirs, '丙做完了。'); await wakes('丙做完了。');
+  assert.ok((await sent(theirs)).includes(`${letter}再看测试`), 'nor does its answer make it one');
+  done(parent); done(theirs, '丙又做完了。'); await wakes('丙又做完了。'); done(parent);
+
+  w.latest(parent).turn();
+  assert.ok((await start())[1].includes(`${letter}看改动`), 'a timer or background work');
+  done(parent);
+  mailbox.accept({ id: 'go-on:1', from: 'user:owner@localhost', to: `session:${parent}`, text: '接着做。', at: new Date().toISOString(), source: 'system' });
+  await wakes('接着做。');
+  assert.ok((await start())[1].includes(`${letter}看改动`), 'the word of the host to go on');
+});
+
 test('no words in a letter make it a task: only the line the host writes over it does', { timeout: 30_000 }, async t => {
   const { services, session, start, ask, latest } = await agentWorld(t);
   const shared = await session('claude', '公开'), reader = await session('claude', '私有');

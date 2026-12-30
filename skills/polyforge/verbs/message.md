@@ -228,8 +228,9 @@ only as said below for `coder`.
   does not reach the other. It cannot start others. When it needs the user's confirmation the
   user sees it in the list and answers there. One that waits for that during a host update does
   not go on by itself: the letter that comes says it was cut off.
-- From a session that is public to teammates the task is an ordinary letter: the other one asks
-  the user before it changes anything.
+- From a session that is public to teammates the other one changes things without asking when the
+  user's own words opened this turn, or the answer to a task from such a turn did. In any other turn,
+  as one a letter opened, the task is an ordinary letter: it asks the user before it changes anything.
 
 | Refusal | What to do |
 |---|---|
