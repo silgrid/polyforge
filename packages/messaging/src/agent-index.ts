@@ -15,7 +15,7 @@ export type AgentIndexPorts = {
   session(id: string): { name?: string } | undefined;
   ticket(wi: string): string | undefined;
 };
-export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; person?: string };
+export type Unanswered = { writer: Address; sender?: LetterSender; letters: AgentRoundLetter[]; byStarter: boolean; person?: string };
 export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
@@ -40,7 +40,7 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
   function roundHere({ id, title, state, lastId, lastAt, writer, ...sides }: LocalRound): AgentRound {
     const from = partyHere(sides.from), to = partyHere(sides.to);
     const { answer, progress } = state === 'waiting' && sides.to.address.startsWith('session:') ? here.standing(lastId, sides.to.address) : {};
-    return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }),
+    return { id, title, state: answer === 'stopped' ? 'stopped' : state, lastId, lastAt, from, to, ...(progress && { progress }), ...(writer === 'from' && { byStarter: true }),
       ...(state === 'pending' && (writer === 'from' ? waiting(from, to, sides.to.gone) : waiting(to, from, sides.from.gone))) };
   }
 
@@ -64,7 +64,7 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
     const state = row.state === 'answered' && row.last_id.startsWith(stoppedLetterPrefix) ? 'stopped' : row.state as AgentRoundState;
     const last = row.writer ?? ((from.mine !== to.mine ? to.mine : !to.agent || row.to.closed) ? 'from' : 'to');
     return { id: row.id, profile: at.profile, title: row.title, state, lastId: row.last_id, lastAt: row.last_at, from, to,
-      ...(progress && { progress: progressOf(progress) }),
+      ...(progress && { progress: progressOf(progress) }), ...((state === 'waiting' || state === 'working' || (state === 'pending' && last === 'from')) && { byStarter: true }),
       ...(state === 'pending' && (last === 'from' ? waiting(from, to, row.to.closed) : waiting(to, from, row.from.closed))) };
   }
 
@@ -130,12 +130,12 @@ export function createAgentIndex({ mailbox, office, drafts, progress: here, sess
     async unanswered(id: string, profile?: string): Promise<Unanswered> {
       const since = <Row>(rows: Row[], writer: (row: Row) => unknown) => rows.slice(rows.findLastIndex(row => writer(row) !== writer(rows.at(-1)!)) + 1);
       if (profile === undefined) {
-        const rows = since(messagesHere(id), ({ from }) => mailbox.now(from as LocalAddress));
-        return { writer: rows.at(-1)!.from, sender: rows.at(-1)!.sender, letters: rows.map(letterHere) };
+        const rows = since(messagesHere(id), ({ from }) => mailbox.now(from as LocalAddress)), last = rows.at(-1)!;
+        return { writer: last.from, sender: last.sender, byStarter: mailbox.round(id)!.round.writer === 'from', letters: rows.map(letterHere) };
       }
       const { letters, ...seat } = await office.roundThere(profile, id), rows = since(letters, row => row.from_start === true), last = rows.at(-1)!;
       return { writer: `${last.from_agent}@aihub` as HubAddress, sender: { own: last.sender_id === seat.user, owner: last.sender_name, ...(last.from_agent_name && { name: last.from_agent_name }) },
-        letters: rows.map(row => letterThere({ profile, ...seat }, row)),
+        byStarter: last.from_start === true, letters: rows.map(row => letterThere({ profile, ...seat }, row)),
         ...(last.sender_id !== seat.user && { person: last.sender_id }) };
     },
     async done(id: string, done: boolean, profile?: string): Promise<void> {

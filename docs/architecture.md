@@ -386,12 +386,13 @@ stored. What nobody has is worked out as it is read, so it is listed whether the
 not. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
 came to, or the one that took over from it, while the letter got in, the session is open and its
 workspace is bound to that AIHub; else the round waits again. That decides where it is counted and
-who reads the next letter. `liaison.json` in the state directory keeps, by AIHub, only which of the
-waiting letters the liaison was told of. An AIHub's part is there while this host is the primary
-one: taken away and given back, it begins with what waits then, which is listed and wakes nobody.
-`packages/messaging/src/liaison-overviews.ts` has the liaison look at each bound project once and
-keeps its answer in `liaison/<AIHub>__<project>.md` until the project is unbound; its letters name
-these files.
+who reads the next letter. A letter is passed for the side that wrote it: what the other side writes
+goes to the writer, and waits when that one is gone. `liaison.json` in the state directory keeps, by
+AIHub, only which of the waiting letters the liaison was told of. An AIHub's part is there while
+this host is the primary one: taken away and given back, it begins with what waits then, which is
+listed and wakes nobody. `packages/messaging/src/liaison-overviews.ts` has the liaison look at each
+bound project once and keeps its answer in `liaison/<AIHub>__<project>.md` until the project is
+unbound; its letters name these files.
 
 A paired device reads the rounds over AIHub, as it does the team's chats, and of those on this
 host only the ones nobody has. It reads

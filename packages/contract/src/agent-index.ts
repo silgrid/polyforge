@@ -50,7 +50,7 @@ export function progressWords({ state, since, command }: AgentProgress, now: num
 
 export type AgentRound = {
   id: string; profile?: string; draft?: true; title: string; from: AgentParty; to: AgentParty; state: AgentRoundState;
-  gone?: string; returned?: string; reading?: true; lastId: string; lastAt: string; progress?: AgentProgress;
+  gone?: string; returned?: string; reading?: true; byStarter?: true; lastId: string; lastAt: string; progress?: AgentProgress;
 };
 export type AgentRoundLetter = { id: string; at?: string; text: string; from: AgentParty; undelivered?: true };
 

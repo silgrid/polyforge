@@ -43,7 +43,7 @@ export type Message = Content & {
   sender?: LetterSender;
   toName?: string;
   sent?: { at: string; to: Address };
-  passed?: { hub: string; matter: string; covers: string[] };
+  passed?: { hub: string; matter: string; byStarter: boolean; covers: string[] };
   was?: { address: LocalAddress; name?: string };
   /** The box it came for, when another session has taken over since. */
   first?: LocalAddress;

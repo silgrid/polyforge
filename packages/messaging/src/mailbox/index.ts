@@ -615,8 +615,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return { state, ...(state === 'failed' && { reason }) };
   }
 
-  function passes(hub: string): Pass[] {
-    return store.all().filter(({ address, message: { id, passed } }) => passed?.hub === hub && !store.movedOn(address, id))
+  function passes(hub: string, matter: string | undefined, byStarter: boolean): Pass[] {
+    return store.all().filter(({ address, message: { id, passed } }) =>
+      passed?.hub === hub && passed.matter === matter && passed.byStarter === byStarter && !store.movedOn(address, id))
       .sort((a, b) => a.message.at < b.message.at ? 1 : -1)
       .map(({ address, message: { id, passed } }) => ({ ...passed!, id, reader: canonical(address), failed: store.status(address, id)?.state === 'failed' }));
   }
@@ -631,7 +632,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const original = located.message;
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const own = (address: string) => canonical(address as LocalAddress) === actorAddress, fromMatch = own(original.from);
-    const matter = rounds.find(original.id)?.round.id, passed = passes('').filter(pass => pass.matter === matter), [last] = passed;
+    const round = rounds.find(original.id)?.round, passed = passes('', round?.id, round?.from.address === canonical(original.from as LocalAddress)), [last] = passed;
     const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || passed.some(({ reader }) => reader === actorAddress) || isGone(original.to, original.toName !== undefined));
     const toMatch = own(original.to) || takes;
     if (!fromMatch && !toMatch) deny();

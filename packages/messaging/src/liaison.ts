@@ -56,13 +56,12 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   const elsewhere = (key: string) => key && !receives(key) ? new PfError('CORE-409', `AIHub「${key}」的信由主机 ${receivers.get(key) ?? '别的主机'} 收。`) : undefined;
   const answers = (key: string, id: string) => reader(id)?.some(({ hub }) => hub === key) || (key === here && reader(id) !== undefined);
   const has = (key: string, pass: Pass | undefined) => pass && !pass.failed && answers(key, idOf(pass.reader)) ? pass.reader : undefined;
-  const lastPass = (key: string, id: string) => mailbox.passes(key).find(({ matter }) => matter === id);
   function matters(rows: AgentRound[]): Matter[] {
-    const own = session()?.id, passes = new Map([...new Set(rows.map(row => row.profile ?? here))].map(key => [key, mailbox.passes(key)]));
+    const own = session()?.id;
     return rows.flatMap((row): Matter[] => {
-      const key = row.profile ?? here, pass = passes.get(key)!.find(({ matter }) => matter === row.id);
-      const direct = own !== undefined && row.to.session === own && (row.state === 'waiting' || row.state === 'working' || (key === here && row.state === 'undelivered'));
+      const key = row.profile ?? here, direct = own !== undefined && row.to.session === own && row.byStarter === true && row.state !== 'pending' && row.state !== 'done';
       if (!direct && row.state !== 'pending') return [];
+      const [pass] = mailbox.passes(key, row.id, row.byStarter === true);
       return [{ key, direct, pass, taker: has(key, pass), row: direct ? { ...row, state: 'pending', to: { mine: true } } : row }];
     });
   }
@@ -70,11 +69,11 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
   const waits = async (key: string, id: string, { letters }: Unanswered) =>
     (await mattersAt(key)).some(({ row }) => row.id === id && row.lastId === letters.at(-1)!.id) && !elsewhere(key);
 
-  function give(key: string, id: string, to: LocalAddress, { letters, writer, sender }: Unanswered, note = ''): string {
-    const pass = lastPass(key, id), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
+  function give(key: string, id: string, to: LocalAddress, { letters, writer, sender, byStarter }: Unanswered, note = ''): string {
+    const [pass] = mailbox.passes(key, id, byStarter), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
     if (!fresh.length) return pass!.id;
     const { id: signal, from } = letters.at(-1)!, letter = `passed:${key}:${randomUUID()}`;
-    mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), passed: { hub: key, matter: id, covers: fresh.map(row => row.id) },
+    mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), passed: { hub: key, matter: id, byStarter, covers: fresh.map(row => row.id) },
       text: [`${partyName(from)} 的来信（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}），由你来回。直接用 \`pf ${key && `--profile ${key} `}msg reply ${signal} --text "回信"\` 回对方。`,
         ...(note && [`附言：${note}`]), ...quoted(fresh)].join('\n') });
     return letter;
@@ -132,7 +131,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     receives,
     registers: (profile: string, id: string): boolean => receives(profile) && session()?.id === id,
     handed: (profile: string, conversation: string, reader: LocalAddress): LocalAddress | undefined =>
-      reader === boxOf(session()?.id ?? '') ? has(profile, lastPass(profile, conversation)) : undefined,
+      reader === boxOf(session()?.id ?? '') ? has(profile, mailbox.passes(profile, conversation, true)[0]) : undefined,
     async settle(profile: string): Promise<void> {
       try { receivers.set(profile, await office.receiver(profile)); }
       catch (error) { return log(`${profile}: 联络员：${errorText(error)}`); }
