@@ -666,6 +666,10 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = row;
     return { ...rest, ...(harness && { harness }), ...(model && { model }), ...(effort && { effort }), ...(access && { access }) };
   };
+  const openings = ({ opening, openings, ...row }) => {
+    const written = Object.entries(openings ?? {}).filter(([, text]) => text.trim());
+    return { ...row, ...(opening?.trim() && { opening }), ...(written.length && { openings: Object.fromEntries(written) }) };
+  };
   const draftSession = id => [...rows.values()].find(row => row.draft === id && !row.archived);
   function draftView(draft) {
     const { fresh, problem, ...content } = draft;
@@ -694,7 +698,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     if (at < 0) return [{ error: '这份草稿已经不在了。' }, 404];
     if (input.action === 'draft-change') {
       if (agentDrafts[at].problem && input.change.prompt === undefined) return [{ error: `设置读不出来：${agentDrafts[at].problem}。` }, 400];
-      agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks) : { ...agentDrafts[at], ...input.change };
+      agentDrafts[at] = input.change.picks ? agentPicks(agentDrafts[at], input.change.picks)
+        : openings({ ...agentDrafts[at], ...input.change, openings: { ...agentDrafts[at].openings, ...input.change.openings } });
       return [agentsReply()];
     }
     const { fresh, problem, ...content } = agentDrafts[at];
@@ -1418,7 +1423,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);
           }
-          const agent = chosen ? { id: chosen.id, name: chosen.name } : rows.get(input.replaces)?.agent;
+          const agent = chosen ? { id: chosen.id, name: chosen.name, ...(input.project && { project: input.project }) } : rows.get(input.replaces)?.agent;
           const id = `fixture-${++next}`;
           const now = Date.now();
           rows.set(id, { id, harness, agent, cwd: input.cwd, context: [], running: false, lastMessageAt: now, counted: 0, seenAt: now, archived: false });

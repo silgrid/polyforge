@@ -143,7 +143,7 @@ export class Workstation {
       return this.connection.openTerminal(state.host, input as Input<'openTerminal'>);
     }
     if (action === 'create') {
-      const { cwd, replaces, harness, agent } = input as Input<'create'>;
+      const { cwd, replaces, harness, agent, project } = input as Input<'create'>;
       if (harness) {
         const installation = state.host.harnesses?.find(row => row.id === harness);
         if (installation && !harnessUsable(installation)) {
@@ -151,7 +151,7 @@ export class Workstation {
         }
         this.requireHarness(state, harness);
       }
-      const session = await state.api.create(harness ?? { agent }, cwd.trim(), replaces);
+      const session = await state.api.create(harness ?? { agent, project }, cwd.trim(), replaces);
       state.sessions.set(session.id, session);
       return session;
     }

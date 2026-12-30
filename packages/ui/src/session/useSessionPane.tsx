@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { BackgroundTask, ContextUsage } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
@@ -157,9 +157,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       detach?.();
     };
   }, []);
-  const summaryId = useId();
-  const summaryToggle = useRef<HTMLButtonElement>(null);
-  const [summaryOpen, setSummaryOpen] = useState(false);
   const feedback = useContext(FeedbackContext);
   const positionKey = `${key}:${id}`;
   useLayoutEffect(() => { notify.current = { onSettled, onActivity, onToolEnd }; }, [onSettled, onActivity, onToolEnd]);
@@ -611,14 +608,14 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     input.current?.focus({ preventScroll: true });
   }
 
-  return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
+  return { transport, session, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
     shownDetail, messageLocks, started, handover, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
-    dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
+    dialogs, tasks, error, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop,
     stopping, stopDisabled, resume, resuming, resumeFailed, retrying, elsewhere, place, unstarted, switching, composerOpen, composerForm, menus,

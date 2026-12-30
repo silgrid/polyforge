@@ -62,7 +62,7 @@ export const emit = (page: Page, event: object) => post(page, 'emit', { event })
 export const calls = async (page: Page, type: string) =>
   (await (await page.request.get('/__fixture/trace')).json() as { type?: string; pathname: string }[]).filter(call => call.type === type);
 /** As the host does it, with no page asking. */
-export const handsOver = async (page: Page) => expect((await page.request.post(`/api/agent/${old}`,
+export const handsOver = async (page: Page, id = old) => expect((await page.request.post(`/api/agent/${id}`,
   { headers: { origin: new URL(page.url()).origin }, data: { type: 'handover', text: note } })).ok()).toBe(true);
 /** What the host answers while the session is being handed over, and afterwards. */
 export const refusesWords = (page: Page) => page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'prompt'

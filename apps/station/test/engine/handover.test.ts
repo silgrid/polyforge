@@ -37,12 +37,13 @@ test('the settings go along with the note, the old address and its history', T, 
   assert.equal(w.services.sessions.hosts.get(old)?.gone, true);
 
   const agent = await w.makeAgent({ name: '审查', prompt: '只看不改' });
-  const { sessionId } = await w.services.sessions.ensure(owner, { agent, cwd: w.root });
+  const { sessionId } = await w.services.sessions.ensure(owner, { agent, project: 'default/polyforge', cwd: w.root });
   await w.services.sessions.resume(owner, { id: sessionId });
   await w.services.sessions.deliver(owner, { id: sessionId, text: '看看这个\n改动' });
   w.latest(sessionId).settle();
   const reviewer = await handOver(sessionId);
   assert.deepEqual([row(reviewer).agent, row(reviewer).title], [row(sessionId).agent, '看看这个 改动']);
+  assert.equal(row(reviewer).agent!.project, 'default/polyforge');
 });
 
 test('another harness keeps a look-only session look-only', T, async t => {

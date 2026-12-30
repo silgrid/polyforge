@@ -1718,43 +1718,6 @@
   height: 15px;
 }
 
-.session-summary {
-  flex: none;
-  max-height: min(138px, 21dvh);
-  margin-block-end: 5px;
-  padding: 10px 12px;
-  overflow: auto;
-  border-radius: var(--r12);
-  background: var(--sub);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  overflow-wrap: anywhere;
-}
-
-.session-summary dl {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 3px 10px;
-  margin: 0;
-}
-
-.session-summary dt {
-  color: var(--muted);
-}
-
-.session-summary dd {
-  margin: 0;
-}
-
-.session-summary h2 {
-  margin-block: 4px 1px;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  font-weight: var(--pf-ui-medium);
-}
-
-.session-summary p {
-  color: var(--muted);
-}
-
 .session-composer {
   flex: none;
   min-width: 0;

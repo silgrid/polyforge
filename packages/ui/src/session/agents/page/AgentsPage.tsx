@@ -6,6 +6,7 @@ import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../
 import { agentKinds } from '../AgentMenu.tsx';
 import { useAgents } from '../agents.ts';
 import type { AgentsClient, AgentsIcon } from '../agents.ts';
+import type { AgentStart } from '../ProjectRows.tsx';
 import { AgentDetail } from './AgentDetail.tsx';
 import { AgentEditor, draftName, dropLabel } from './AgentEditor.tsx';
 import type { AgentEditorProps } from './AgentEditor.tsx';
@@ -20,7 +21,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   sessionDefaults?: readonly SettingsHarnessDefaults[];
   publicSessions: boolean;
   sessions: AgentSessions;
-  onStart: (agent: string, cwd?: string) => void;
+  onStart: (start: AgentStart) => void;
 }) {
   const { agents, drafts, error, change, reload } = useAgents(client);
   const narrow = useNarrow();

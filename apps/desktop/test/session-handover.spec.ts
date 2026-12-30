@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/Handover.tsx, packages/ui/src/session/handover.css, packages/ui/src/session/composer-state.ts, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pane-layout.ts, apps/desktop/src/renderer/useDesktop.tsx, packages/ui/src/session/session-age.ts, packages/ui/src/session/context-level.ts, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { button, open as openAgents, opens, prompts, row, spaces } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { age, body, byItself, calls, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, next, old, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
 
@@ -184,6 +185,24 @@ test('a tab behind changes without taking the view, and its files go along', asy
   await expect(link(page)).toContainText('交接来');
   await expect(box(page)).toHaveValue('先放着');
   await expect(files(page)).toHaveCount(1);
+});
+
+test('the opening message of an agent does not go to the session that took over', async ({ page }) => {
+  await openAgents(page, { empty: true, workspaces: spaces, agents: [opens], harnesses: { pi: 'ready' } });
+  const said = prompts(page);
+  await row(page, '代审').click();
+  await button(page, '开始会话').click();
+  await page.getByRole('menuitem', { name: /^网关/ }).click();
+  await expect.poll(() => said).toEqual(['看限流配置。']);
+  await handsOver(page, 'fixture-1');
+  await expect(link(page)).toContainText('交接来', { timeout: 15_000 });
+  await expect(main(page).locator('article')).toHaveCount(1);
+  await expect(main(page).locator('article')).toContainText('修「登录超时后页面一直转圈」');
+  await page.reload();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^看限流配置。/ }).first().click();
+  await expect(main(page).locator('article')).toHaveCount(1);
+  expect(said).toEqual(['看限流配置。']);
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
 });
 
 test('a started session shows its facts and never a way to hand over', async ({ page }) => {

@@ -14,27 +14,25 @@ import { ModelControls } from '../models/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
-import type { Message, History } from '@polyforge/contract';
-import { continuation, excerpt, messageLimit } from './composer-state.ts';
+import { continuation, messageLimit } from './composer-state.ts';
 import { pastedFiles } from '../kit/image-attachments.ts';
-import { type PanelProps, type SessionLocation, forkUnknownText } from './session-panel-props.ts';
-import { sentAttachments } from '../kit/session-upload.ts';
-import { ownWords, readQuoted } from './quoted-message.ts';
+import { type PanelProps, forkUnknownText } from './session-panel-props.ts';
+import { readQuoted } from './quoted-message.ts';
 import { QuotedCard } from './QuotedCard.tsx';
 
 type Pane = ReturnType<typeof useSessionPane>;
 
 export function Composer({ state: pane, panel: { transport, connection, onActivity, onOpenSession } }: { state: Pane; panel: PanelProps }) {
-  const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
+  const { session, updateComposer, onForgetFork, harnessChoice, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
-    summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
+    feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
     elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
-  const onGone = () => (input.current ?? summaryToggle.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
+  const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
   const background = <SessionBackground items={runningWork(tools, history.tools, tasks)} started={started} onOpenSession={onOpenSession}
     onStopSession={async ({ id }) => { await call(transport, 'stop', { key: connection.key, id }); onActivity?.(); }} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
     reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} onGone={onGone} />;
@@ -83,13 +81,10 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         <AwaitedLetters session={session.id} sessions={connection.list.sessions} running={status.running} onGone={onGone} />
         {background}
         {needsConfirmation && showStop && !session.archived && stopButton(pane, false)}
-        <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
-          onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
         {feedback && <FeedbackAction feedback={feedback} workspace={session.workspace ?? undefined}
           refusal={summaryRefusal} summarize={summarize} />}
         {handover && <HandoverPopover handover={handover} onGone={onGone} />}
       </div>
-      <SessionSummary id={summaryId} open={summaryOpen} messages={messages} history={history} cwd={session.cwd} location={location} />
       {composerOpen && <form ref={composerForm} className="session-composer" data-running={status.running && !needsConfirmation || undefined}
         data-harness={session.harness}
         onSubmit={(event: FormEvent) => {
@@ -223,26 +218,4 @@ function FeedbackAction({ feedback, workspace, refusal, summarize }: {
       </div>;
     }}
   </SessionPopover>;
-}
-
-function SessionSummary({ id, open, messages, history, cwd, location }: {
-  id: string; open: boolean; messages: Message[]; history: History; cwd: string; location?: SessionLocation;
-}) {
-  if (!open) return <section id={id} hidden />;
-  const firstPrompt = messages.find(message => message.role === 'user' && message.text.trim());
-  const latestPrompt = messages.findLast(message => message.role === 'user' && message.text.trim());
-  const latestReply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
-  const positions = new Map(history.entryIds.map((entry, index) => [entry, index]));
-  const after = !latestPrompt ? -1 : latestPrompt.entryId === undefined ? Infinity : positions.get(latestPrompt.entryId) ?? Infinity;
-  const recentTools = [...new Set(history.tools.filter(tool => (positions.get(tool.entryId) ?? -1) > after).map(tool => tool.name))];
-  return <section className="session-summary" id={id} aria-label="会话总结" tabIndex={0}>
-    <dl>
-      {firstPrompt && <><dt>{history.hasMore ? '最早可见请求' : '起始请求'}</dt><dd>{excerpt(sentAttachments(ownWords(firstPrompt.text)).text, 140)}</dd></>}
-      {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(ownWords(latestPrompt.text)).text, 140)}</dd></>}
-      {latestReply && <><dt>最近回复</dt><dd>{excerpt(latestReply.text, 180)}</dd></>}
-      {recentTools.length > 0 && <><dt>最近回复中的工具</dt><dd>{recentTools.join('、')}</dd></>}
-      {location && <><dt>项目范围</dt><dd>{location.project || '对话'}</dd></>}
-      <dt>工作目录</dt><dd>{cwd || '未报告'}</dd>
-    </dl>
-  </section>;
 }

@@ -1,23 +1,22 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import type { AgentsIcon } from '../agents.ts';
-import { MenuPopup, MenuRow } from '../MenuPopup.tsx';
+import { MenuPopup } from '../MenuPopup.tsx';
+import { AgentPlaces, placeOf, projectName, type AgentStart } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
 
 type Edit = Extract<AgentChange, { action: 'change' }>['change'];
-const projectsOf = ({ bindings }: Workspace) =>
-  bindings.flatMap(({ profile, projects }) => projects.map(project => `${profile}·${project}`)).join(' ') || '未配置项目';
 
 export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionDefaults, publicSessions, sessions, change, onStart, editing, onEdit, onDelete, onBack }: {
   agent: Agent; icon: AgentsIcon; workspaces: Workspace[];
   harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; publicSessions: boolean; sessions: AgentSessions;
   change: (input: AgentChange) => Promise<string | undefined>;
-  onStart: (agent: string, cwd?: string) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack?: () => void;
+  onStart: (start: AgentStart) => void; editing: boolean; onEdit: () => void; onDelete: () => void; onBack?: () => void;
 }) {
   const { id, builtin, ...own } = agent;
   const [anchor, setAnchor] = useState<HTMLElement>();
@@ -29,10 +28,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
       throw error;
     }
   };
-  const start = (cwd?: string) => () => {
-    setAnchor(undefined);
-    onStart(id, cwd);
-  };
+  const openings = Object.entries(own.openings ?? {});
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
       {onBack && <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />}
@@ -48,13 +44,14 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
     <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
     <AgentRuns agent={id} {...sessions} />
+    {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
+      {own.opening && <><dt>默认</dt><dd>{own.opening}</dd></>}
+      {openings.map(([key, text]) => <Fragment key={key}><dt>{projectName(key)}<small>{placeOf(workspaces, key)}</small></dt><dd>{text}</dd></Fragment>)}</dl></section>}
     <section aria-label="提示词"><h2>提示词</h2><div className="agents-prompt">{own.prompt}</div></section>
-    {anchor && <MenuPopup anchor={anchor} label="在哪个工作空间干活？" onClose={() => setAnchor(undefined)}>
-      <p aria-hidden="true">在哪个工作空间干活？</p>
-      {workspaces.map(workspace => <MenuRow key={workspace.path} icon={icon} name="folder" title={workspace.name} note={projectsOf(workspace)}
-        run={start(workspace.path)} />)}
-      {workspaces.length > 0 && <hr />}
-      <MenuRow icon={icon} name="session" title="不用工作空间" note="在主机根目录打开" run={start()} />
+    {anchor && <MenuPopup anchor={anchor} label="在哪个项目干活？" onClose={() => setAnchor(undefined)}>
+      <p aria-hidden="true">在哪个项目干活？</p>
+      <AgentPlaces icon={icon} agent={agent} workspaces={workspaces.filter(item => !item.disabled)}
+        onPick={start => { setAnchor(undefined); onStart(start); }} />
     </MenuPopup>}
   </section>;
 }

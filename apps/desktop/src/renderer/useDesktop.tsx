@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, effectiveHarness, errorText, namedBy } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText, namedBy, randomUuid } from '@polyforge/contract';
 import type { Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM } from '@polyforge/ui/kit/state';
@@ -41,7 +41,7 @@ import { useClientState } from '@polyforge/ui/kit/state';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
-import { useAgents, type AgentsClient } from '@polyforge/ui/session/agents';
+import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
 import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, placeLabel, removedWorkspaceLabel, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
@@ -773,7 +773,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string,
-    first?: { harness: Harness; requested: HarnessPicks; agent?: undefined } | { agent: string; harness?: undefined; requested?: undefined },
+    first?: { harness: Harness; requested: HarnessPicks; agent?: undefined } | AgentStart & { harness?: undefined; requested?: undefined },
     opened?: (row: Session) => void, letter?: HandedLetter) {
     if (!connection || harnessSetup.loading) return;
     setCenterPage('conversation');
@@ -786,7 +786,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       openSettings('models', { section: 'install' });
       return;
     }
-    void startSession(cwd, first?.agent ? { agent: first.agent } : { harness }, (row, key) => {
+    void startSession(cwd, first?.agent ? { agent: first.agent, project: first.project } : { harness }, (row, key) => {
+      if (first?.agent && first.opening) {
+        sendQueue().add({ session: row.id, requestId: randomUuid(), text: first.opening, images: [], kind: 'prompt', state: 'held' });
+      }
       if (draft || letter) updateSessionComposer(key, row.id, current => ({ ...current, ...letter, draft: draft ?? '' }));
       opened?.(row);
       revealInNavigation(row);
@@ -838,7 +841,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
     openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
-    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
+    updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };
 }

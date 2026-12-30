@@ -44,7 +44,8 @@ export type Session = {
   pinnedAt?: number;
   kind?: 'workflow';
   blank?: boolean;
-  agent?: { id: string; name: string };
+  /** `project` is `AIHub/name`, and so is a key of an agent's `openings`. */
+  agent?: { id: string; name: string; project?: string };
   startedBy?: string;
   /** The session that took over. */
   handedTo?: string;
@@ -52,16 +53,18 @@ export type Session = {
   handover?: { over?: { messages: number } | { megabytes: number }; step?: 'waiting' | 'writing' | 'moving'; since?: number; byUser?: true; failed?: string };
   age?: SessionAge;
 };
-export type SessionStart = { harness: Harness; agent?: undefined } | { agent: string; harness?: undefined };
+export type SessionStart = { harness: Harness; agent?: undefined; project?: undefined } | { agent: string; project?: string; harness?: undefined };
 export type AgentPicks = { harness?: Harness; model?: ModelRef; effort?: string; access?: string };
-export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; public?: boolean } & AgentPicks;
+export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; opening?: string; openings?: Record<string, string>;
+  public?: boolean } & AgentPicks;
 export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
 type AgentSetting = { public: boolean } | { picks: AgentPicks };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }
   | { action: 'delete'; id: string }
   | { action: 'draft'; id?: string }
-  | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string } }
+  | { action: 'draft-change'; id: string; change: AgentSetting | { name: string } | { note: string } | { prompt: string }
+    | { opening: string } | { openings: Record<string, string> } }
   | { action: 'draft-save' | 'draft-drop'; id: string };
 export type AgentsReply = { agents: Agent[]; drafts: AgentDraft[]; saved?: string };
 export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };

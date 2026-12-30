@@ -83,7 +83,7 @@ export async function checkComposer(page: Page, budget: { box: number; total: nu
   const meta = page.locator('.session-meta');
   await expect(meta.locator('.session-location')).toBeVisible();
   await expect(meta.locator('.session-state')).toHaveText('空闲');
-  await expect(meta.getByRole('button', { name: '总结', exact: true })).toBeVisible();
+  await expect(meta.getByRole('button')).toHaveText(['反馈']);
   const above = await box(page, '.session-meta');
   const form = await box(page, '.session-composer-box');
   expect(above.y + above.height).toBeLessThanOrEqual(form.y + 1);

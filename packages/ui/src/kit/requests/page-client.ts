@@ -313,7 +313,7 @@ export class PageClient {
     catch (error) { throw workspaceRefusal(error); }
   }
 
-  async create(start: Harness | { agent: string }, cwd: string, replaces?: string): Promise<Session> {
+  async create(start: Harness | { agent: string; project?: string }, cwd: string, replaces?: string): Promise<Session> {
     const plain = typeof start === 'string';
     const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...(plain ? { harness: start } : start), cwd, replaces } })
       .catch((error: unknown) => { throw plain ? error : workspaceRefusal(error); });

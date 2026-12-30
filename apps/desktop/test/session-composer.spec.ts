@@ -60,25 +60,11 @@ async function open(page: Page, query = '') {
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
 }
 
-test('meta row and summary name the project and workstation', async ({ page }) => {
-  const toolKey = '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b';
-  const messages = [
-    { role: 'user', content: [{ type: 'text', text: '历史提问' }] },
-    { type: 'tool', toolKey, toolName: 'read', ended: true, isError: false, output: 'ok' },
-    { role: 'assistant', content: [{ type: 'text', text: 'Pi 历史回答' }] },
-  ];
-  await page.route(/\/api\/sessions\/seed-pi\?/, route => route.fulfill({
-    json: { sessionId: 'seed-pi', context: { messages, entryIds: ['entry-0', 'entry-1', 'entry-2'], hasMore: false } },
-  }));
+test('the meta row names the project and workstation', async ({ page }) => {
   await open(page, '?project=Polyforge');
   const location = page.locator('.session-location');
   await expect(location).toContainText('Polyforge · 开发工作机');
   await expect(location.getByTitle('/fixture/work')).toHaveText('Polyforge · 开发工作机');
-  await page.getByRole('button', { name: '总结', exact: true }).click();
-  const summary = page.getByRole('region', { name: '会话总结' });
-  await expect(summary.locator('dt')).toHaveText(['起始请求', '最近回复', '最近回复中的工具', '项目范围', '工作目录']);
-  await expect(summary.locator('dd')).toHaveText(['历史提问', 'Pi 历史回答', 'read', 'Polyforge', '/fixture/work']);
-  await expect(summary.getByRole('heading')).toHaveCount(0);
 
   await open(page);
   await expect(location).toContainText('对话 · 开发工作机');

@@ -136,8 +136,8 @@ test('a session starts from the page, in a workspace or without one', async ({ p
   const bodies: unknown[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') bodies.push(request.postDataJSON()); });
   await button(page, '开始会话').click();
-  const menu = page.getByRole('menu', { name: '在哪个工作空间干活？' });
-  await expect(menu.getByRole('menuitem')).toHaveText(['workdefault·polyforge', 'site未配置项目', '不用工作空间在主机根目录打开']);
+  const menu = page.getByRole('menu', { name: '在哪个项目干活？' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge等你先说', '就在这个工作空间没绑项目 · 等你先说', '不用工作空间在主机根目录打开 · 等你先说']);
   await expect(menu.getByRole('menuitem').first()).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
@@ -166,7 +166,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
   const reading = Promise.withResolvers<void>();
   await page.route('**/api/sessions', async route => { await reading.promise; await route.fallback(); });
   await button(page, '开始会话').click();
-  await page.getByRole('menuitem', { name: /^work/ }).click();
+  await page.getByRole('menuitem', { name: /^polyforge/ }).click();
   await expect(opened).toHaveAttribute('data-session', 'fixture-1');
   await expect(titles).toHaveText(['代码审查']);
   reading.resolve();
@@ -195,7 +195,7 @@ test('a started session is listed at once and stays', async ({ page }) => {
 test('with Antigravity alone, starting opens a session on it', async ({ page }) => {
   await open(page, { harnesses: { antigravity: 'ready' } });
   await button(page, '开始会话').click();
-  await page.getByRole('menuitem', { name: /^work/ }).click();
+  await page.getByRole('menuitem', { name: /^polyforge/ }).click();
   await expect(page.locator('.conversation-pane [role=textbox], .conversation-pane textarea').first()).toBeVisible();
   await expect(page.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('antigravity');
 });
@@ -229,7 +229,7 @@ const menuScript = buildSync({
       const [log, setLog] = useState([]);
       const say = text => setLog(list => [...list, text]);
       return <><button onClick={event => setAnchor(event.currentTarget)}>加号</button><output>{log.join(' ')}</output>
-        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} onPick={agent => say('pick:' + agent)} onManage={() => say('manage')}
+        {anchor && <AgentMenu anchor={anchor} icon={() => <i />} agents={agents} workspaces={[]} bare={false} onPick={start => say('pick:' + start?.agent)} onManage={() => say('manage')}
           onClose={() => setAnchor(undefined)} />}</>;
     }
     function Page() {
