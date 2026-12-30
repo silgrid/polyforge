@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
-import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/host';
+import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Start, type StepAccess } from '@polyforge/session/host';
 import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
-import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import type { MemberFailure, RunParts, steps, workflow } from '@polyforge/workflow/host';
+import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
+import type { RunOptions, RunParts, steps, workflow } from '@polyforge/workflow/host';
 import { write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
@@ -19,33 +19,20 @@ export type Claim = {
   project: string; lane: string; slug?: string; pin?: LanePin; settings: ProjectSettings; seq?: number; content?: string; goal?: string;
   repos: { name: string; source: string; target: string; branch?: string; adopt?: string; wip?: string }[];
 };
-type Issued = Pick<Dispatch, 'env' | 'stepAgent' | 'commandPath' | 'stationPath'> & {
-  language?: string; revoke(): void; bind?(session: string): void;
-};
-export type StartOptions = {
+export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessionHarness'> & {
   claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
   snapshot?: ReturnType<typeof workflow>['lanes']['snapshot'];
   pin?(wi: string, pin: LanePin): Promise<void>;
-  sessions?: {
+  sessions?: Omit<NonNullable<RunOptions['sessions']>, 'start' | 'resume'> & {
     start(p: ToolPrincipal, input: Start & { profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
     resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
-    deliver(p: ToolPrincipal, input: { id: string; text: string; dispatch?: string }, signal?: AbortSignal): Promise<unknown>;
-    stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
-    onAvailable?(id: string, source: 'user' | 'agent', listener: () => void, internal?: boolean, steer?: boolean): () => void;
-    promote?(id: string): void;
   };
-  mailbox?: {
-    hold?(id: string): Promise<unknown> | void;
-    resume(id: string, kind?: 'formal' | 'ordinary', onBoundary?: () => void): Promise<unknown>;
-    expireDispatch?(id: string, reason?: string, dispatch?: MailDispatch, opts?: { retainFormal?: boolean }): Promise<unknown> | void;
+  mailbox?: Omit<NonNullable<RunOptions['mailbox']>, 'ownerMessage'> & {
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
     ownerMessage?(scope: MailScope, id: string): Promise<Pick<Message, 'workItem' | 'ref'> | undefined>;
   };
-  memberFailed?(failure: MemberFailure): void;
-  dispatch?(wi: string, step: string, round: number, hub: NonNullable<LaneStep['hub']>): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
   workspaceOf?(project: string): string | undefined;
-  sessionHarness?(id: string): Harness | undefined;
   log?(line: string): void;
 };
 

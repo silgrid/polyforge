@@ -109,12 +109,12 @@ test('both models build for a browser, and only the host entry gives the engine'
 
 test('the workflow package leans on nothing about tickets, AIHub or workspaces', () => {
   const { dependencies } = JSON.parse(readFileSync(join(workflowDir, 'package.json'), 'utf8'));
-  assert.deepEqual(Object.keys(dependencies).sort(), ['@polyforge/contract', '@polyforge/kernel', 'yaml']);
+  assert.deepEqual(Object.keys(dependencies).sort(), ['@polyforge/contract', '@polyforge/events', '@polyforge/kernel', 'yaml']);
   const files = readdirSync(join(workflowDir, 'src'), { recursive: true, encoding: 'utf8' }).filter(path => path.endsWith('.ts'));
   assert.ok(files.includes(join('engine', 'store.ts')));
   for (const path of files) {
     const source = readFileSync(join(workflowDir, 'src', path), 'utf8');
-    assert.doesNotMatch(source, /@polyforge\/(?!contract\b|kernel\b)|\/api\/v1\/workflows|doRaw/, path);
+    assert.doesNotMatch(source, /@polyforge\/(?!contract\b|events\b|kernel\b)|\/api\/v1\/workflows|doRaw/, path);
   }
   assert.ok(!('laneRegistry' in host));
 });
