@@ -134,7 +134,7 @@ async function twoDevices() {
   const savedTabs = async () => JSON.stringify((await get('/api/client-state')).body.state.paneLayout ?? null);
   await L.https(origin, 'PATCH', '/api/client-state', { cookie: host, body: { paneLayout: null } });
   const pcTab = await web.open(origin, host), row = (tab: Tab) => tab.page.getByText('升级前的话').first(), lists = '**/api/sessions';
-  await row(pcTab).waitFor({ timeout: 20_000 }); const none = await savedTabs(); check('空页面打开时主机上没存过标签', none === 'null', none);
+  await row(pcTab).waitFor({ timeout: 20_000 }); const [read] = pcTab.stateReads, state = read.ok() ? (await read.json()).state : undefined; check('空页面自己读到主机上没存过标签', !!state && !state.paneLayout, { status: read.status(), state });
   // The empty page's list polls wait until the other page's tabs are saved.
   let pass = () => {}; const saved = new Promise<void>(ok => { pass = ok; }); await pcTab.page.route(lists, async (x: any) => { await saved; await x.continue(); });
   const idle = await web.open(origin, host); tabs.push(idle); await row(idle).click({ timeout: 20_000 });

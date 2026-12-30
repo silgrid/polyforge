@@ -272,8 +272,11 @@ test('a reload reopens the last panes and tabs of this workstation and skips ses
 });
 
 test('an empty page keeps the tabs another page saved, and closing the last tab is still saved', async ({ page, request }) => {
+  const stateRead = page.waitForResponse(read => read.request().method() === 'GET' && new URL(read.url()).pathname === '/api/client-state');
   await signIn(page);
-  expect(await savedState(page)).not.toHaveProperty('paneLayout');
+  const read = await stateRead;
+  expect(read.ok()).toBe(true);
+  expect((await read.json() as { state: object }).state).not.toHaveProperty('paneLayout');
   const layouts: unknown[] = [];
   page.on('request', sent => {
     if (sent.method() !== 'PATCH' || new URL(sent.url()).pathname !== '/api/client-state') return;
