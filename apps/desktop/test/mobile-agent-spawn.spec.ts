@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { spawnWorld } from './agent-spawn-fixture.ts';
+import { spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { drawer, openPhoneApp } from './phone-fixture.ts';
 
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .shell-rail, .session-view, .session-meta, .session-started-by')]
@@ -40,6 +40,19 @@ test('on a phone the started sessions open from the drawer and from above the me
   await fits(page);
   await started.first().click();
   await expect(from).toBeVisible();
+});
+
+test('on a phone a long title of a started session leaves its stop in sight @phone-390-only', async ({ page }) => {
+  const world = spawnWorld(), name = '看登录超时的改动，只挑漏洞，不改任何文件，'.repeat(3);
+  Object.assign(world.sessions.find(({ id }) => id === tests)!, { name });
+  await openPhoneApp(page, world);
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await drawer(page).getByRole('button', { name: '修登录超时 Claude Code' }).click();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).click();
+  const stop = page.getByRole('button', { name: `停止「${name}」` });
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await stop.click();
+  await expect(stop).toHaveCount(0);
 });
 
 test('on a phone the row of started sessions is low and belongs to its session @phone-390-only', async ({ page }) => {
