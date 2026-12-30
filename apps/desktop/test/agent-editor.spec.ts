@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, notes, open, opens, picked, prompts, refuseWrites,
-  reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open, opens, picked,
+  prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -61,7 +61,8 @@ test('a new agent opens beside a conversation the user starts, can be written by
   await expect(row(page, '检查接口')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: '检查接口' })).toBeVisible();
   await expect(detail(page).getByText('对照接口文档检查代码。')).toBeVisible();
-  for (const name of ['Harness', '模型', 'Effort', '权限']) await expect(picked(page, name)).toHaveText(follow);
+  await expect(models(page)).toContainText('跟随主机：用第一个装好的 Harness 和它的默认模型。');
+  await expect(picked(page, '权限')).toHaveText(follow);
   await expect(unsaved(page)).toHaveCount(0);
   expect(sent[0]).toEqual({ action: 'draft' });
   expect(sent.at(-1)).toMatchObject({ action: 'draft-save' });
@@ -73,7 +74,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await say(page, '再加一条');
   await expect(content(page)).toHaveAttribute('inert');
   for (const name of ['保存', '丢弃']) await expect(head(page, name)).toBeDisabled();
-  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', harness: 'codex' } });
+  await fixture(page, 'agent-draft', { id: 'reviewer', draft: { name: '代审 PR', prompt: '审完回信。\n没有问题就直接说。', models: [{ harness: 'codex' }] } });
   await expect(box(page, '提示词')).toHaveValue('审完回信。\n没有问题就直接说。');
   await expect(box(page, '名字')).toHaveValue('代审 PR');
   await expect(content(page).getByRole('combobox', { name: 'Harness' }).locator('option:checked')).toHaveText('Codex');
@@ -82,7 +83,7 @@ test('the content follows as soon as one tool ends, is locked while the AI repli
   await expect(tag(page)).toHaveText('没保存');
   await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Pi');
   await content(page).getByRole('switch', { name: /^公开给队友/ }).uncheck();
-  await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ harness: 'pi', public: false, name: '代审 PR' })]);
+  await expect.poll(() => drafts(page)).toEqual([expect.objectContaining({ models: [{ harness: 'pi' }], public: false, name: '代审 PR' })]);
 });
 
 test('a message waits for the unsaved text, once, and is not sent when it cannot be written', async ({ page }) => {
@@ -466,6 +467,7 @@ test('what could not be written says so after leaving, by the name the agent has
   await box(page, '名字').press('Enter');
   await expect.poll(async () => (await drafts(page))[0].name).toBe('检查接口');
   const setting = await hold(page, 'draft-change');
+  await add(page, '选一个模型', content).click();
   await content(page).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
   await expect.poll(() => Boolean(setting.route)).toBe(true);
   await head(page, '返回列表').click();

@@ -1,6 +1,6 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent } from '@polyforge/contract';
+import { backgroundId, candidateHarnesses, candidatePicksOf, harnessEfforts, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, sameModel, type Agent, type AgentModel } from '@polyforge/contract';
 import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
@@ -18,11 +18,12 @@ import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
 import { autoHandover } from './auto-handover.ts';
 import { handover } from './handover.ts';
+import { modelChain, modelName, same, type Choice } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, writeNote }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'writeNote'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, switching, settled, writeNote }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'switching' | 'settled' | 'writeNote'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -72,7 +73,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const backgroundSessionIds: string[] = [];
     const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
-      if (status?.running) runningSessionIds.push(session.id);
+      const offer = status?.running ? undefined : chain.offer(session.id);
+      if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
       if (status?.background) backgroundSessionIds.push(session.id);
       let place = places.get(session.cwd);
@@ -86,31 +88,53 @@ export function createPages(options: SessionOptions, store: SessionStore,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
         workspace, general: session.cwd === root, ...named(session), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
-  async function agentStart(agent: Agent | undefined, project?: string) {
+  function choiceOf({ harness, model: own, effort: level }: AgentModel): Choice {
+    const { model: usual, effort: usualLevel } = options.initialOptions?.(harness)?.requested ?? {}, model = own ?? usual, effort = level ?? (own ? undefined : usualLevel);
+    return { harness, ...(model || effort ? { requested: { ...(model && { model }), ...(effort && { effort }) } } : {}) };
+  }
+
+  /** Codex takes `ultra` and `persistent` for some of its models only. */
+  async function fit({ harness, requested: { model, effort } = {} }: Choice): Promise<Choice> {
+    const catalog = effort && !harnessEfforts[harness].includes(effort) ? await readCatalog(options.adapters[harness]!, workspaceRoot()) : null;
+    const row = catalog?.models.find(row => sameModel(row, model ?? catalog.defaultModel)), usual = options.initialOptions?.(harness)?.requested;
+    return choiceOf({ harness, model, effort: row && !row.efforts?.includes(effort!) ? sameModel(model, usual?.model) ? usual?.effort : undefined : effort });
+  }
+
+  const chain = modelChain({ store, hostFor, holdSession, changed: () => options.onChange?.(),
+    choices: ({ agent }) => (agents.read().find(({ id }) => id === agent?.id)?.models ?? []).map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at),
+    account: harness => options.adapters[harness]?.account?.().key,
+    async refusal({ harness }, { access }) {
+      if (!await harnessAvailable(harness)) return `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。`;
+      return harness === 'antigravity' ? agyNetworkRefusal((access ?? allowAll).network) : undefined;
+    },
+    fit,
+    start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt }, { harness, requested }) {
+      const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy });
+      store.update(next, { title, pinnedAt });
+      return next;
+    },
+    passOn: (from, to, more) => options.onTakeOver?.(from, to, more), moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
+  const skippedNote = (session: Session) => chain.places.get(session.id)?.tried.map(({ model, why }) => `${model}：${why}`).join('\n') + `\n这次用备用：${modelName(session)}。`;
+
+  async function agentStart(agent: Agent | undefined, project?: string, access?: Session['access']) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
-    let harness: Harness | undefined;
-    for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses) {
-      if (await harnessAvailable(candidate)) { harness = candidate; break; }
-    }
-    if (!harness) {
-      throw refused(409, agent.harness ? `${harnessLabel(agent.harness)} 尚未就绪，请查看模型设置中的安装状态。` : '没有可用的 Harness，请先在设置中安装');
-    }
-    const defaults = options.initialOptions?.(harness);
+    const list = (agent.models ?? []).map(choiceOf), { next, behind, skipped } = await chain.pick(list, { access });
+    const resting = list[skipped.findIndex(({ until }) => until)], chosen = next ?? (resting && await fit(resting));
+    let harness = chosen?.harness;
+    for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && await harnessAvailable(candidate)) harness = candidate;
+    if (!harness) throw refused(409, skipped.map(({ why }) => why).join('') || '没有可用的 Harness，请先在设置中安装');
+    const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
     const [hub, ...name] = project?.split('/') ?? [];
     const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
-    const model = agent.model ?? defaults?.requested?.model;
-    const catalog = agent.effort && !agent.model && !harnessEfforts[harness].includes(agent.effort) ? await readCatalog(options.adapters[harness]!, workspaceRoot()) : null;
-    const row = catalog?.models.find(row => sameModel(row, model ?? catalog.defaultModel));
-    const own = row && !row.efforts?.includes(agent.effort!) ? undefined : agent.effort;
-    const effort = own ?? (agent.model ? undefined : defaults?.requested?.effort);
-    return { harness, start: {
-      ...(model || effort ? { requested: { ...(model && { model }), ...(effort && { effort }) } } : {}),
+    return { harness, ...(next && skipped.length && { place: { at: next, behind, tried: skipped } }), start: {
+      ...(requested && { requested }),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
       public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, ...(project && { project }), prompt: agent.prompt + working },
     } };
@@ -133,13 +157,40 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(403, '会话只能建在工作空间或主机根目录。');
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(agents.read().find(row => row.id === input.agent), input.project as string | undefined);
+    const { harness, start, place } = input.agent === undefined ? { ...await harnessStart(input.harness as Harness, input.replaces), place: undefined } : await agentStart(agents.read().find(row => row.id === input.agent), input.project as string | undefined);
     const created = store.create(harness, cwd, start);
+    if (place) chain.places.set(created.id, place);
     return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
     deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
+
+  /** Its user goes on with the next model: here in the same harness, else in a session that takes over. */
+  async function nextModel(session: Session): Promise<Session> {
+    const offer = chain.offer(session.id), host = hostFor(session);
+    if (!offer?.next) throw refused(409, '没有可以换的模型了。', { accepted: false });
+    const { next: { harness, requested }, text } = offer, why = harness === session.harness ? host.stopRefusal('交接')?.text : handOver.refusal(session);
+    if (why) throw refused(409, why, { accepted: false });
+    if (harness === session.harness) {
+      await host.stopFor('停下');
+      store.update(session, { requested });
+      chain.taken(session.id, session.id);
+      host.note(`换成备用：${modelName(session)}，接着做。`);
+      await deliver({ kind: 'user' }, { id: session.id, source: 'agent', text: `换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${text}` });
+      return session;
+    }
+    const last = store.history(session.id, 50).messages.findLast(message => message && 'role' in message && message.role === 'assistant');
+    const words = last && 'content' in last ? last.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') : '';
+    try {
+      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, { requested });
+      chain.taken(session.id, next.id);
+      return next;
+    } catch (error) {
+      await chain.refused(session, error instanceof PfError ? error.detail : String(error));
+      throw error;
+    }
+  }
 
   /** Both dates add up: `since` then changes with either side, and when the agent goes. */
   function handoverSettings() {
@@ -183,18 +234,31 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
     if (!agent && project !== undefined) throw refused(400, '--project 要和 --agent 一起写。');
     if (!text.trim()) throw refused(400, '--text 要写明任务');
-    const { harness: on, start } = agent
-      ? await agentStart(!harness || harness === agent.harness ? agent : { ...agent, harness, model: undefined, effort: undefined },
-        await projectFor(parent, project))
-      : await harnessStart(harness!, undefined);
-    const chosen = model === undefined ? undefined : candidatePicksOf({ harness: on, model: String(model), effort: '' })?.requested.model;
-    const picks = readPicks({ model: chosen, effort }, on);
-    if (!picks || (model !== undefined && !chosen)) throw refused(400, '模型或 Effort 写得不对。');
+    const picksFor = (on: Harness) => {
+      const chosen = model === undefined ? undefined : candidatePicksOf({ harness: on, model: String(model), effort: '' })?.requested.model, picks = readPicks({ model: chosen, effort }, on);
+      if (!picks || (model !== undefined && !chosen)) throw refused(400, '模型或 Effort 写得不对。');
+      return picks;
+    };
+    let models = agent?.models ?? [];
+    const first = harness ?? models[0]?.harness;
+    if (agent && first && (harness ?? model ?? effort) !== undefined) {
+      const picks = picksFor(first), at = models.findIndex(row => row.harness === first && (!picks.model || sameModel(choiceOf(row).requested?.model, picks.model)));
+      const [head = { harness: first }, ...behind] = at < 0 ? [] : models.slice(at);
+      models = [{ ...head, ...picks }, ...behind];
+    }
+    const { harness: on, start, place } = agent ? await agentStart({ ...agent, models }, await projectFor(parent, project), parent.access)
+      : { ...await harnessStart(harness!, undefined), place: undefined };
+    const picks = models.length ? {} : picksFor(on);
     const access = strictest(start.access ?? allowAll, parent.access ?? allowAll);
     const offline = on === 'antigravity' ? agyNetworkRefusal(access.network) : undefined;
     if (offline) throw refused(409, `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${offline}）`);
-    const child = store.create(on, parent.cwd, { ...start, ...((chosen || effort !== undefined) && { requested: { ...(!chosen && start.requested), ...picks } }),
+    const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
       access, public: parent.public ?? false, startedBy: id });
+    const host = hostFor(child);
+    if (place) {
+      chain.places.set(child.id, place);
+      host.note(skippedNote(child));
+    }
     const title = Array.from(text.trim().split(/[。：；！？\n]/u)[0]!).slice(0, 40).join('').trim();
     if (validTitle(title)) store.update(child, { title });
     return child;
@@ -202,10 +266,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived);
+    const all = [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
-    const found = all.filter(row => row.id === wanted || `agent:${row.id}@localhost` === wanted || calledOf(row) === wanted);
+    const found = all.filter(row => row.id === known || calledOf(row) === wanted);
     if (!found.length) throw refused(404, `你派出去的会话里没有「${wanted}」。现在有：${list(all)}`);
     if (found.length > 1) throw refused(409, `有几个「${wanted}」，写地址。${list(found)}`);
     return { id: found[0]!.id, name: calledOf(found[0]!) };
@@ -450,6 +514,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
+        if (chain.places.has(session.id) && store.unused(session)) host.note(skippedNote(session));
         if (input.editOf !== undefined) {
           const facts = harnessFact(session.harness);
           if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
@@ -474,7 +539,17 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (session.kind || !reloadable(session.harness)) throw refused(400, '此会话不能重新加载插件和 MCP。', { accepted: false });
         await host.reload(verify);
         return { success: true };
-      case 'abort': await (options.onAbort?.(session, () => host.abort()) ?? host.abort()); return { success: true };
+      case 'abort': {
+        const now = store.sessions.get(await settled(session.id))!, stop = async () => hostOf(now.id)?.abort();
+        await (options.onAbort?.(now, stop) ?? stop());
+        return { success: true };
+      }
+      case 'next_model': {
+        const pending = nextModel(session);
+        options.onFork?.(pending);
+        const { id: sessionId, harness, cwd } = await pending;
+        return { success: true, sessionId, harness, cwd };
+      }
       case 'extension_ui_response':
         if (!validId(input.id)) throw refused(400, 'Invalid input request ID.');
         await host.answer(input.id as string, input);
@@ -483,6 +558,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, handovers: auto,
+  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

@@ -46,7 +46,7 @@ export async function agentPromptEverywhere(t: TestContext, harness: 'claude' | 
     assert.deepEqual(editing(request), [], message);
   };
 
-  const agent = await saveAgent(input => service.agents.change(user, input), { name: '代码审查（我的）', prompt, harness, access: 'look' });
+  const agent = await saveAgent(input => service.agents.change(user, input), { name: '代码审查（我的）', prompt, models: [{ harness }], access: 'look' });
   const { sessionId: id } = await service.ensure(user, { agent, cwd });
   await service.agents.change(user, { action: 'delete', id: agent });
   await carries(id, '第一问');

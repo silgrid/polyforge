@@ -432,6 +432,10 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     relay(address, message => ({ ...message, to, first: message.first ?? address }), giveUp);
     return to;
   }
+  /** The same letter for the session that takes over; the one it came to keeps its own. */
+  function passOn(message: Message, to: LocalAddress, more: string) {
+    store.put({ ...message, to, first: message.first ?? message.to as LocalAddress, read: false, status: 'pending', more: [message.more, more].filter(Boolean).join('\n') });
+  }
   async function migrateSession(scope: Project, session: string, wi: string) {
     const target = resolveButler?.(scope, wi) ?? butlerAddress(scope);
     const any = relay(`session:${session}`, message => toButler({ ...message, workItem: wi, source: inferredSource(message), hub: scope.hub, project: scope.project, scope }, target));
@@ -961,7 +965,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };

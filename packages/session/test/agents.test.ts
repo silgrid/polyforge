@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { AgentPicks } from '@polyforge/contract';
 import { saveHandoverSettings } from '@polyforge/settings/host';
 import { createAgents, sessions, type Adapter } from '../index.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
@@ -30,7 +31,7 @@ test('a host starts with three built-in agents, the first two on 只看, and wri
   ]);
   for (const agent of agents.read()) {
     assert.ok(agent.prompt.length > 0);
-    assert.deepEqual([agent.harness, agent.model, agent.effort, agent.public], [undefined, undefined, undefined, undefined]);
+    assert.deepEqual([agent.models, agent.public], [undefined, undefined]);
   }
   assert.deepEqual(readdirSync(state), []);
 });
@@ -40,7 +41,7 @@ test('an agent made, changed, copied and deleted is the same after a restart', a
   const id = await save({ ...own, name: '  整理发布说明 ' });
   assert.deepEqual(reopen().at(-1), { id, builtin: false, ...own });
 
-  const text = { name: '发布说明', note: '', prompt: '只写用户看得到的变化。\n' }, picks = { harness: 'claude', model: { id: 'opus' }, effort: 'high', access: 'guard' } as const;
+  const text = { name: '发布说明', note: '', prompt: '只写用户看得到的变化。\n' }, picks = { models: [{ harness: 'claude', model: { id: 'opus' }, effort: 'high' }], access: 'guard' } satisfies AgentPicks;
   assert.equal(await save(text, id), id);
   for (const change of [{ public: false }, { picks }]) {
     agents.change({ action: 'change', id, change });
@@ -66,9 +67,9 @@ test('a built-in agent takes its four settings as one set, 公开 and its handov
   const { agents, reopen } = home(t);
   agents.change({ action: 'change', id: 'review', change: { public: false } });
   assert.deepEqual([row(reopen(), 'review').public, row(reopen(), 'review').access], [false, 'look']);
-  agents.change({ action: 'change', id: 'review', change: { picks: { harness: 'pi' } } });
+  agents.change({ action: 'change', id: 'review', change: { picks: { models: [{ harness: 'pi' }] } } });
   const review = row(reopen(), 'review');
-  assert.deepEqual([review.harness, review.access, review.public, review.name], ['pi', undefined, false, '代码审查']);
+  assert.deepEqual([review.models, review.access, review.public, review.name], [[{ harness: 'pi' }], undefined, false, '代码审查']);
   agents.change({ action: 'change', id: 'review', change: { handover: { auto: false } } });
   assert.deepEqual(row(reopen(), 'review'), { ...review, handover: { auto: false } });
   agents.change({ action: 'change', id: 'review', change: { handover: {} } });
@@ -82,7 +83,7 @@ test('a built-in agent takes its four settings as one set, 公开 and its handov
 });
 
 test('an agent keeps its own handover lines, each on its own', async t => {
-  const { state, file, agents, drafts, reopen, save } = home(t), made = await save({ ...own, harness: 'pi' });
+  const { state, file, agents, drafts, reopen, save } = home(t), made = await save({ ...own, models: [{ harness: 'pi' }] });
   const set = (id: string, handover: object) => agents.change({ action: 'change', id, change: { handover } });
   for (const id of ['review', made]) {
     const before = row(reopen(), id);
@@ -90,16 +91,16 @@ test('an agent keeps its own handover lines, each on its own', async t => {
       set(id, handover);
       assert.deepEqual(row(reopen(), id), { ...before, handover });
     }
-    for (const change of [{ picks: { harness: 'claude', access: 'look' } }, { public: false }]) agents.change({ action: 'change', id, change });
-    const { handover, harness, public: shared } = row(reopen(), id);
-    assert.deepEqual([handover, harness, shared], [{ auto: false, messages: 100, megabytes: 100_000 }, 'claude', false]);
+    for (const change of [{ picks: { models: [{ harness: 'claude' }], access: 'look' } }, { public: false }]) agents.change({ action: 'change', id, change });
+    const { handover, models, public: shared } = row(reopen(), id);
+    assert.deepEqual([handover, models, shared], [{ auto: false, messages: 100, megabytes: 100_000 }, [{ harness: 'claude' }], false]);
     set(id, { megabytes: 100_000 });
     assert.deepEqual(row(reopen(), id).handover, { megabytes: 100_000 });
   }
   const { saved: copy } = await drafts().change({ kind: 'user' }, { action: 'draft', id: 'review' });
   await drafts().change({ kind: 'user' }, { action: 'draft-save', id: copy });
   assert.deepEqual(row(reopen(), copy!).handover, { megabytes: 100_000 });
-  await save({ ...own, name: '改名', harness: 'claude' }, made);
+  await save({ ...own, name: '改名', models: [{ harness: 'claude' }] }, made);
   assert.deepEqual([row(reopen(), made).name, row(reopen(), made).handover], ['改名', { megabytes: 100_000 }]);
 
   const kept = readFileSync(file, 'utf8'), range = (max: number, min: number) => `请输入 ${min} 到 ${max} 之间的整数，填 0 就不看这一条。`;
@@ -128,19 +129,20 @@ test('an agent keeps its own handover lines, each on its own', async t => {
 test('an agent past its limits, or with settings that do not go together, is refused and nothing is written', async t => {
   const { state, file, agents, drafts, save } = home(t), { place } = drafts();
   const name = '名字须为一行文字，1 到 60 个字。', note = '说明须为一行文字，最多 120 个字。', prompt = '提示词须有 1 到 20000 个字。';
-  const picks = 'harness、model 或 effort 写得不对。';
+  const picks = 'models 写得不对。';
   for (const [change, detail] of [
     [{ name: '' }, name], [{ name: ' ' }, name], [{ name: '字'.repeat(61) }, name], [{ name: '一行\n两行' }, name], [{ name: undefined }, name],
     [{ note: '字'.repeat(121) }, note], [{ note: '一行\n两行' }, note],
     [{ prompt: '' }, prompt], [{ prompt: ' \n' }, prompt], [{ prompt: '字'.repeat(20_001) }, prompt],
-    [{ harness: 'antigravity', effort: 'high' }, picks], [{ model: { id: 'opus' } }, picks], [{ effort: 'high' }, picks],
-    [{ harness: 'pi', model: { id: 'opus' } }, picks], [{ harness: 'claude', effort: 'minimal' }, picks], [{ harness: 'codex', model: { provider: 'openai', id: 'gpt' } }, picks], [{ access: 'custom' }, '没有这个权限档：custom。'],
+    ...[{ harness: 'antigravity', effort: 'high' }, { model: { id: 'opus' } }, { effort: 'high' }, { harness: 'pi', model: { id: 'opus' } }, { harness: 'claude', effort: 'minimal' },
+      { harness: 'codex', model: { provider: 'openai', id: 'gpt' } }].map(model => [{ models: [model] }, picks] as const),
+    [{ access: 'custom' }, '没有这个权限档：custom。'],
     [{ public: 'yes' }, '公开状态无效。'],
   ] as const) {
     const { prompt, ...settings } = { ...own, ...change };
     assert.throws(() => place({ prompt, agent: JSON.stringify(settings) }), { httpStatus: 400, detail }, JSON.stringify(change).slice(0, 80));
   }
-  for (const wrong of [{ harness: 'antigravity', effort: 'high' }, { effort: 'high' }, { harness: 'pi', model: { id: 'opus' } }, { access: 'custom' }]) {
+  for (const wrong of [{ models: [{ harness: 'antigravity', effort: 'high' }] }, { models: [{ effort: 'high' }] }, { models: [{ harness: 'pi', model: { id: 'opus' } }] }, { access: 'custom' }]) {
     assert.throws(() => agents.change({ action: 'change', id: 'review', change: { picks: wrong } }), { httpStatus: 400, detail: '智能体的设置无效。' });
   }
   for (const input of [{}, { action: 'save' }, { action: 'create', agent: own }, { action: 'change', id: 'review' }, { action: 'change', id: 'review', change: {} },
@@ -163,8 +165,8 @@ test('an agent keeps its opening message, the default one and those of its proje
   const opening = '整理这一版的改动。\n先看升级说明。\n';
   const said = await edit({ opening }, { openings: { 'gmi/网关': '看限流。' } }, { openings: { 'default/网关': '看文档。' } });
   assert.deepEqual([said.opening, said.openings], [opening, { 'gmi/网关': '看限流。', 'default/网关': '看文档。' }]);
-  for (const setting of [{ picks: { harness: 'pi' } }, { public: false }]) agents.change({ action: 'change', id, change: setting });
-  assert.deepEqual(row(reopen(), id), { ...said, harness: 'pi', public: false });
+  for (const setting of [{ picks: { models: [{ harness: 'pi' }] } }, { public: false }]) agents.change({ action: 'change', id, change: setting });
+  assert.deepEqual(row(reopen(), id), { ...said, models: [{ harness: 'pi' }], public: false });
 
   const less = await edit({ opening: ' \n' }, { openings: { 'gmi/网关': '' } });
   assert.deepEqual([Object.hasOwn(less, 'opening'), less.openings], [false, { 'default/网关': '看文档。' }]);
@@ -225,4 +227,19 @@ test('the examples of the authoring skill save as they are', async t => {
     assert.deepEqual(saved, { ...JSON.parse(agent), prompt, builtin: false });
   }
   assert.deepEqual(reopen().slice(3).map(({ name }) => name), ['开发', '代审']);
+});
+
+test('an older agents file reads as one model each and is written anew by the next save', t => {
+  const { file, agents, reopen } = home(t);
+  const old = { builtin: { review: { picks: { harness: 'pi', effort: 'high', access: 'look' } } }, own: [{ id: 'a', ...own, picks: { harness: 'codex', model: { id: 'big' }, effort: 'high' } }, { id: 'b', ...own, picks: {} }] };
+  writeFileSync(file, JSON.stringify(old));
+  assert.deepEqual(row(agents.read(), 'review').models, [{ harness: 'pi', effort: 'high' }]);
+  assert.deepEqual(row(agents.read(), 'a').models, [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }]);
+  assert.equal(row(agents.read(), 'b').models, undefined);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), old, 'reading writes nothing');
+  agents.change({ action: 'change', id: 'b', change: { public: true } });
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.builtin.review.picks, { models: [{ harness: 'pi', effort: 'high' }], access: 'look' });
+  assert.deepEqual(saved.own[0].picks, { models: [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }] });
+  assert.deepEqual(row(reopen(), 'a').models, [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }]);
 });
