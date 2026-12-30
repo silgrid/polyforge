@@ -33,7 +33,7 @@ export type Scope = {
   retry: () => void;
 };
 
-export type ScopeWorkspaces = { index?: WorkspaceIndex; error?: string; revision: number; reload: () => void };
+export type ScopeWorkspaces = { index?: WorkspaceIndex; error?: string; revision: number; reload: () => Promise<WorkspaceIndex | undefined> };
 
 function optionsOf(bindings: readonly Binding[], mode: ScopeMode, cells: readonly Pick<CellRef, 'profile' | 'builtin'>[] = []): ScopeOption[] {
   const options = new Map<string, ScopeOption>();

@@ -10,7 +10,7 @@ const transport = { call: async () => workspaceIndex(await hostJson('/api/worksp
 
 export function useFixtureWorkspaces(connected = true): ScopeWorkspaces & { changed: () => void } {
   const { state, revision, load } = useWorkspaceRead(transport, connected ? 'fixture' : undefined);
-  return { index: state?.index, error: state?.error, revision, reload: () => void load('fixture'), changed: () => void load('fixture', true) };
+  return { index: state?.index, error: state?.error, revision, reload: () => load('fixture'), changed: () => void load('fixture', true) };
 }
 
 export function FixturePageState({ children }: { children: ReactNode }) {

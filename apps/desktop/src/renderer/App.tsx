@@ -144,7 +144,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
-    referenceTarget, openWorkItem, readWorkItem, openReadItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
+    referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, letterAt, setLetterAt, all, dispatchFromPanes, closing, closeBlank } = state;
@@ -257,7 +257,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               {attention > 99 ? '99+' : attention}</span> : null}
           </button>)}
         <SystemNotices key={connection?.key} icon={Icon} blocked={dataBlocked}
-          readWorkItem={readWorkItem} onOpenWorkItem={row => { openReadItem(row); foldPanel('work-items'); }}
+          findWorkItem={async place => { const found = await findTicket(place); return () => { showWorkItem(found); foldPanel('work-items'); }; }}
           findSession={id => { const heir = heirOf(all, id); return all.find(row => row.id === heir); }}
           onOpenSession={(row, letter) => { openSession(row); setLetterAt(letter === undefined ? undefined : { session: row.id, goTo: { letter } }); foldPanel('conversation'); }} />
         <ThemeMenu value={theme} onChange={setTheme} icon={Icon} />

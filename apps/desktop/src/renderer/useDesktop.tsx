@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, effectiveHarness, errorText, namedBy, randomUuid, workRow } from '@polyforge/contract';
-import type { Harness, HarnessPicks, Session, TaskRow, WorkRow } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText, namedBy, randomUuid } from '@polyforge/contract';
+import type { Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM } from '@polyforge/ui/kit/state';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
@@ -14,7 +14,7 @@ import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
-import type { ReadTicket, WorkItemFocus } from '@polyforge/ui/workitem';
+import { useTicketFinder, type WorkItemFocus } from '@polyforge/ui/workitem/find';
 import { emptyComposer, movedDraft, unsentContent } from '@polyforge/ui/session/pane';
 import type { ComposerState, GoTo } from '@polyforge/ui/session/pane';
 import { fileEdits } from '@polyforge/ui/files/model';
@@ -40,7 +40,7 @@ import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
-import { call, hostBackground, hostJson, onHostBackground } from '@polyforge/ui/kit/browser';
+import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
 import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
 import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, workspaceKey } from '@polyforge/ui/session/model';
@@ -184,7 +184,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [mobileNav, setMobileNav] = useState(false);
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
-  const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus | ReadTicket>();
+  const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
   const [letterAt, setLetterAt] = useState<{ session: string; goTo: GoTo }>();
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
@@ -307,8 +307,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workspaceState = workspaces.state;
   const workspaceIndex = workspaceState?.index;
   const scopeWorkspaces: ScopeWorkspaces = { index: workspaceIndex, error: workspaceState?.error, revision: workspaces.revision,
-    reload: () => { if (connection) void loadWorkspaces(connection.key); } };
-  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]);
+    reload: async () => connection && loadWorkspaces(connection.key) };
+  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) void scopeWorkspaces.reload(); }, [centerPage]);
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const cardProjects = useMemo(() => {
@@ -479,24 +479,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }, []);
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
-  const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => { setWorkItemFocus({ ...at, wi }); showWorkItems(); };
-  async function readWorkItem(wi: string, profile: string): Promise<WorkRow> {
-    const { key } = connection!;
-    const [index, { item }] = await Promise.all([call(transport, 'workspaces', { key }),
-      hostJson(`/api/polyforge/work-items/${encodeURIComponent(wi)}?${new URLSearchParams({ profile })}`)]);
-    adoptWorkspaces(key, index);
-    const row = workRow(item, false);
-    if (!index.workspaces.some(({ disabled, bindings }) => !disabled && bindings.some(binding => binding.profile === row.profile && binding.projects.includes(row.project)))) {
-      throw new Error(`项目 ${row.project} 不在已启用的工作空间里。`);
-    }
-    return row;
-  }
-  const openReadItem = (row: WorkRow) => { setWorkItemFocus({ row }); showWorkItems(); };
+  const findTicket = useTicketFinder(scopeWorkspaces);
+  const showWorkItem = (focus: WorkItemFocus) => { setWorkItemFocus(focus); showWorkItems(); };
+  const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => showWorkItem({ ...at, wi });
   const sessionBindings = registered.find(item => item.path === sessionWorkspace)?.bindings;
   const openRef = useRef(openWorkItem);
   openRef.current = wi => openWorkItem?.(wi, sessionBindings?.find(({ projects }) => projects.includes(wi.split('#')[0]!)));
   const sessionRefs = useMemo(() => dataBlocked ? undefined : { open: (wi: string) => openRef.current?.(wi) }, [dataBlocked]);
-  const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile, project: task.project }); showWorkItems(); };
+  const openTask = dataBlocked ? undefined : (task: TaskRow) => showWorkItem({ task: task.id, profile: task.profile, project: task.project });
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
 
   useLayoutEffect(() => {
@@ -865,7 +855,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     jobsOpened, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
-    openInFiles, referenceTarget, openWorkItem, readWorkItem, openReadItem, sessionRefs, openTask, pickable,
+    openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };

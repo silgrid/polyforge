@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/work-ref.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/dashboard/ItemDetail.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/twin-world.ts
+// carries: packages/ui/src/kit/work-ref.ts, packages/ui/src/workitem/find/index.ts, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/dashboard/ItemDetail.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/test/twin-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
@@ -19,11 +19,11 @@ async function opened(page: Page, hub: 'team' | 'lab') {
   await expect(notice(page)).toHaveCount(0);
 }
 
-async function routeMessages(page: Page, { profile, wi, slug } = { profile: 'lab', wi: 'wi_l12', slug: 'shop#12' }) {
+async function routeMessages(page: Page, { profile = 'lab', wi = 'wi_l12', slug = 'shop#12', said: text = '帮忙看下 shop#12' } = {}) {
   const at = '2026-12-29T10:00:00Z', from = { mine: false, person: '何澄', agent: 'session', name: '排序实验' };
   await page.route(url => url.pathname.startsWith('/api/team-messages'), route => {
     const { pathname, searchParams } = new URL(route.request().url()), lab = searchParams.get('profile') === 'lab';
-    if (pathname !== '/api/team-messages') return route.fulfill({ json: { unread: 0, messages: [{ id: 'm1', text: '帮忙看下 shop#12', createdAt: at, mine: false }] } });
+    if (pathname !== '/api/team-messages') return route.fulfill({ json: { unread: 0, messages: [{ id: 'm1', text, createdAt: at, mine: false }] } });
     return route.fulfill({ json: { owner: 'me', contacts: lab ? [{ id: 'he', name: '何澄' }] : [], projects: [{ name: 'shop', members: [] }],
       conversations: lab ? [{ id: 'c1', kind: 'direct', peer: 'he', name: '何澄', unread: 0 }] : [] } });
   });
@@ -98,6 +98,28 @@ test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => 
     await opened(page, 'lab');
     expect(reads.filter(read => read.startsWith('team'))).toEqual([]);
   });
+});
+
+test('a letter names only the ticket\'s id: with a binding the open 工单 page has not read yet, it still opens in its workspace', async ({ page }) => {
+  await routeMessages(page, { said: '帮忙看下 wi_l12' });
+  let bound = false, stale = 0;
+  await page.route(/\/api\/workspaces$/, async route => {
+    const index = await (await route.fetch()).json();
+    if (!bound) stale++;
+    return route.fulfill({ json: bound ? index : { ...index, workspaces: index.workspaces.map((space: { path: string; bindings: object[] }) => space.path === '/fixture/site'
+      ? { ...space, bindings: [{ profile: 'lab', projects: ['blog'] }] } : space) } });
+  });
+  await openTwins(page);
+  const before = stale;
+  await page.locator('#session-navigation').getByRole('button', { name: '工单入口', exact: true }).click();
+  await expect.poll(() => stale).toBeGreaterThan(before);
+  bound = true;
+  await showTool(page, '团队消息');
+  await team(page).getByRole('group', { name: '数据范围' }).getByRole('button').click();
+  await team(page).getByRole('radio', { name: 'lab', exact: true }).click();
+  await team(page).getByRole('button', { name: /^何澄/ }).click();
+  await team(page).getByRole('button', { name: 'wi_l12', exact: true }).click();
+  await opened(page, 'lab');
 });
 
 test('a task opens in its own workspace', async ({ page }) => {

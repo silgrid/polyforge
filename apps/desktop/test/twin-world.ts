@@ -52,6 +52,10 @@ export async function showSession(page: Page, directory: RegExp, name: string) {
   const drawer = page.getByRole('button', { name: /^会话导航/ });
   if (await drawer.isVisible()) await drawer.click();
   const rail = page.locator('#session-navigation'), row = rail.getByTitle(name, { exact: true });
-  if (!await row.isVisible()) await rail.getByRole('button', { name: directory }).first().click();
+  const group = rail.getByRole('button', { name: directory }).first();
+  await expect(async () => {
+    if (await group.getAttribute('aria-expanded') !== 'true') await group.click();
+    await expect(row).toBeVisible({ timeout: 500 });
+  }).toPass();
   await row.click();
 }

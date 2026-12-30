@@ -1,7 +1,7 @@
-// carries: packages/ui/src/messaging/SystemNotices.tsx, packages/ui/src/messaging/system-notices.css, packages/contract/src/notices.ts, packages/ui/src/kit/menu.ts, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/ShellIcon.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/twin-world.ts
+// carries: packages/ui/src/messaging/SystemNotices.tsx, packages/ui/src/messaging/system-notices.css, packages/contract/src/notices.ts, packages/ui/src/kit/menu.ts, packages/ui/src/kit/ReadFailure.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/find/index.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/ShellIcon.tsx, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/twin-world.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { backToList, bell, lost, popover, routeNotices, row, unreceived, unsent, waiting } from './system-notices-fixture.ts';
+import { ago, backToList, bell, lost, popover, routeNotices, row, unreceived, unsent, waiting } from './system-notices-fixture.ts';
 import { openTwins, showSession, workspaces } from './twin-world.ts';
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -89,6 +89,62 @@ test('from a workspace without a project the ticket of another opens there, read
   expect(reads).toEqual(['lab wi_l12']);
 });
 
+test('closed while its ticket was being read, a notice opens nothing, and the one pressed next opens its own', async ({ page }) => {
+  await routeNotices(page, [waiting(), waiting({ id: 'blog', title: 'blog#3 没跑起来', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
+  await openTwins(page);
+  const slow = Promise.withResolvers<void>();
+  let asked = 0;
+  await page.route(/\/api\/workspaces$/, async route => {
+    if (asked++) return route.fallback();
+    const index = await (await route.fetch()).json();
+    await slow.promise;
+    return route.fulfill({ json: { ...index, workspaces: index.workspaces.filter(({ path }: { path: string }) => path !== '/fixture/site') } });
+  });
+  await bell(page).click();
+  await row(page, 'shop#12 没跑起来').click();
+  await expect.poll(() => asked).toBe(1);
+  await page.keyboard.press('Escape');
+  await bell(page).click();
+  await row(page, 'blog#3 没跑起来').click();
+  await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
+  slow.resolve();
+  await page.waitForTimeout(500);
+  await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
+});
+
+test('a number pressed before a notice, and read after it, does not take the place of the notice\'s ticket', async ({ page }) => {
+  await routeNotices(page, [waiting({ id: 'blog', title: 'blog#3 没跑起来', place: { profile: 'lab', project: 'blog', wi: 'wi_l3', slug: 'blog#3' } })]);
+  await openTwins(page);
+  const slow = Promise.withResolvers<void>();
+  let asked = 0;
+  await page.route(/\/api\/polyforge\/work-items\/shop%2312\?/, async route => { asked++; await slow.promise; await route.fallback(); });
+  await showSession(page, /^商城/, 'Pi 历史');
+  await page.locator('.conversation-pane:visible').getByRole('button', { name: 'shop#12', exact: true }).click();
+  await expect.poll(() => asked).toBe(1);
+  await bell(page).click();
+  await row(page, 'blog#3 没跑起来').click();
+  await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
+  slow.resolve();
+  await page.waitForTimeout(500);
+  await expect(heading(page)).toHaveText('#3 文章页显示阅读时长');
+});
+
+test('the notice of the ticket already open shows what the ticket says now, and a comment being written stays', async ({ page }) => {
+  await routeNotices(page, [waiting()]);
+  await openTwins(page);
+  await bell(page).click();
+  await row(page, 'shop#12 没跑起来').click();
+  await expect(heading(page)).toHaveText('#12 试一种新的推荐排序');
+  await page.locator('.work-detail').getByRole('textbox', { name: '写一条评论' }).fill('写到一半');
+  await page.route(/\/api\/polyforge\/work-items\/wi_l12\?/, route => route.fulfill({ json: { item: { id: 'wi_l12', slug: 'shop#12', project: 'shop', profile: 'lab',
+    goal: '试一种新的推荐排序', status: 'ready', displayStatus: 'ready', updatedAt: ago(0), content: '正文改过了。' } } }));
+  await bell(page).click();
+  await row(page, 'shop#12 没跑起来').click();
+  await expect(popover(page)).toHaveCount(0);
+  await expect(page.locator('.work-detail')).toContainText('正文改过了。');
+  await expect(page.locator('.work-detail').getByRole('textbox', { name: '写一条评论' })).toHaveValue('写到一半');
+});
+
 test('a notice the host did not mark read stays unread, and a failed read shows over the list already there', async ({ page }) => {
   const host = await routeNotices(page, [waiting({ place: undefined }), old]);
   await openTwins(page);
@@ -118,12 +174,12 @@ test('a ticket this host cannot open says why in the popover, and 回到列表 g
   await row(page, 'legacy#1 你的答复没送到').click();
   await expect(popover(page).getByRole('heading', { name: 'legacy#1 你的答复没送到' })).toBeVisible();
   await expect(popover(page)).toContainText('这张票已不在等开跑，你的答复：「用方案二」。');
-  await expect(popover(page)).toContainText('这张票打不开：项目 legacy 不在已启用的工作空间里。');
+  await expect(popover(page)).toContainText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');
   await expect(page.getByRole('main', { name: '工作', exact: true })).toHaveCount(0);
   await backToList(page).click();
   await expect(popover(page).getByRole('listitem')).toHaveCount(3);
   await row(page, 'shop#99 没跑起来').click();
-  await expect(popover(page)).toContainText('这张票打不开：未找到此工单。');
+  await expect(popover(page)).toContainText('已添加的工作空间中没有工单 shop#99。');
   await backToList(page).click();
   await row(page, 'web#3 没跑起来').click();
   await expect(popover(page).getByRole('heading', { name: 'web#3 没跑起来' })).toBeVisible();

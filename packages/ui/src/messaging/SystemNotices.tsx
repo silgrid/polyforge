@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, ReactNode, RefObject } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { Session, SystemNotice, SystemNotices as Listing, WorkRow } from '@polyforge/contract';
+import type { Session, SystemNotice, SystemNotices as Listing } from '@polyforge/contract';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { placePopover, useMenu } from '../kit/menu.ts';
@@ -9,6 +9,7 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { ListNote } from '../kit/ReadFailure.tsx';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
+import type { WorkItemPlace } from '../kit/work-ref.ts';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { Button, useClosed } from '../kit/ui/index.ts';
 import { timeLabel } from './parts.tsx';
@@ -16,7 +17,7 @@ import './system-notices.css';
 
 const endpoint = '/api/notices';
 
-type Opening = { readWorkItem: (wi: string, profile: string) => Promise<WorkRow>; onOpenWorkItem: (row: WorkRow) => void;
+type Opening = { findWorkItem: (place: { wi: string } & WorkItemPlace) => Promise<() => void>;
   findSession: (id: string) => Session | undefined; onOpenSession: (row: Session, letter?: string) => void };
 
 export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { icon: ComponentType<{ name: 'bell' }>; blocked?: string }) {
@@ -58,7 +59,7 @@ export function SystemNotices({ icon: Icon, blocked, ...opening }: Opening & { i
   </div>;
 }
 
-function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, readWorkItem, onOpenWorkItem, findSession, onOpenSession }: Opening & {
+function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, findWorkItem, findSession, onOpenSession }: Opening & {
   id: string; popup: RefObject<HTMLDivElement | null>; anchor: RefObject<HTMLDivElement | null>;
   notices?: SystemNotice[]; note: ReactNode; onClose: () => void; onRead: (notice: SystemNotice) => void;
 }) {
@@ -82,11 +83,11 @@ function NoticesPopover({ id, popup, anchor, notices, note, onClose, onRead, rea
     }
     setOpening(true);
     try {
-      const row = await readWorkItem(place.wi, place.profile);
+      const show = await findWorkItem(place);
       if (closed.current) return;
       onClose();
-      onOpenWorkItem(row);
-    } catch (caught) { setShown({ notice, why: `这张票打不开：${errorText(caught)}` }); } finally { setOpening(false); }
+      show();
+    } catch (caught) { setShown({ notice, why: errorText(caught) }); } finally { setOpening(false); }
   }
 
   const { title, reason, at, letter, why = shown?.why } = shown?.notice ?? {};
