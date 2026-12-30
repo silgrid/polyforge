@@ -91,7 +91,7 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNot
                 <th scope="col" className="wf-step-short">返工到</th><th scope="col" className="wf-step-wide">交付要求</th></tr></thead>
               <tbody>{header.steps.map((step, index) => <tr key={`${index}-${step.id}`}>
                 <td className="wf-step-short">{index + 1}</td><td className="wf-step-short"><code>{step.id}</code></td>
-                <td className="wf-step-short">{runText[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
+                <td className="wf-step-short">{runText(step)}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
                 <td className="wf-step-short">{step.budget || '主机默认'}</td>
                 <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
                 <td className="wf-step-wide">{owesText(step)}</td>

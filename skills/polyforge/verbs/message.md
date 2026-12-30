@@ -259,6 +259,8 @@ step cannot call this.
   session and opens a new one.
 - `--resume` continues the step's previous session, one a letter woke included; a step that
   never started opens a new one.
+- A step whose `run` is a script is started the same way, without `--model`; the script reads
+  `--context`, and its end wakes the butler with `tool.done`.
 - `--context` adds text to the brief. For a step already in its formal round it goes into that
   session, in the same round, the same text once. When the session does not take it, the
   command fails with the reason (`DAEMON-409`) and the step keeps running: send the text with

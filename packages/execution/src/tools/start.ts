@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
-import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Start, type StepAccess } from '@polyforge/session/host';
+import { agyStepRefusal, cleanupDispatch, conciseRule, programEnv, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Start, type StepAccess } from '@polyforge/session/host';
 import { candidatePicks, candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
-import type { RunOptions, RunParts, steps, workflow } from '@polyforge/workflow/host';
+import { freezeHeader, type RunOptions, type RunParts, type steps, type workflow } from '@polyforge/workflow/host';
 import { PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
@@ -35,7 +35,9 @@ export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessi
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
   workspaceOf?(project: string): string | undefined;
   log?(line: string): void;
+  programs?: ProgramHost;
 };
+export type ProgramHost = { base: Parameters<typeof programEnv>[0]['base']; commandPath(): string; secrets(): string[]; daemonID: string };
 
 type WorkspaceRules = { readonly path: string; readonly content: string };
 const maxWorkspaceRulesBytes = 256 * 1024;
@@ -107,10 +109,17 @@ export function sessionStepParts(workspaceOf: (run: Run) => string | undefined):
   };
 }
 
-export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
+export async function programOf({ base, commandPath, secrets, daemonID }: ProgramHost, wi: string, capsuleDir: string) {
+  return programEnv({ base, commandPath: commandPath(), secrets: secrets(), capsuleDir, additions: { PF_WI_ID: wi, PF_DAEMON_ID: daemonID } });
+}
+
+export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
   return {
     ...sessionStepParts(run => options.workspaceOf?.(run.lane.project)),
     candidate: (run, step, explicit) => stepCandidate(options, run, step, explicit),
+    async program({ wi, lane }) {
+      return { workspace: options.workspaceOf!(lane.project)!, env: await programOf(options.programs!, wi, capsuleDir(options.root, wi)) };
+    },
     async background(run, step) {
       const { memory, childrenBranch } = frozenLane(run.lane);
       return [ticketAddressBook(options.guard, options.root, run.wi), memory, childrenBranch && 'Children: runtime-state/children.json',
@@ -212,7 +221,7 @@ export function claims(options: ToolOptions, { acquireSlot, release }: Pick<Retu
           const context = previous ?? await options.stepServices?.prepare?.(wi, scene.childrenBranch, claim.settings.memory_policy);
           const replan = checkout?.run && returnedToDraft(checkout.run);
           const settings = replan ? claim.settings : checkout?.run?.settings ?? claim.settings;
-          frozen = { lane: { project: claim.project, header, lane_pin: pin, ...context, ...scene }, settings };
+          frozen = { lane: { project: claim.project, header: freezeHeader(header), lane_pin: pin, ...context, ...scene }, settings };
           if (replan) write(intent(wi), Buffer.from(String(checkout!.run!.round)), 0o600);
           await checkout?.install();
           if (!previous || replan) freezeText(dir, claim);

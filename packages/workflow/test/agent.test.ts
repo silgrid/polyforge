@@ -62,7 +62,7 @@ test('a version from the registry is held to the same check', async t => {
 
 test('the example of the authoring skill is saved as one workflow and read back as written', async t => {
   const skill = await readFile(new URL('../../../skills/lane-authoring/SKILL.md', import.meta.url), 'utf8');
-  const files = Object.fromEntries(Array.from(skill.matchAll(/^```markdown (\S+)\n([\s\S]*?)^```$/gm), m => [m[1]!, m[2]!]));
+  const files = Object.fromEntries(Array.from(skill.matchAll(/^```markdown ((?!weekly)\S+)\n([\s\S]*?)^```$/gm), m => [m[1]!, m[2]!]));
   const { access, models } = parseAgent(files['AGENT.md']);
   assert.deepEqual([access, models?.length], ['allow-all', 2]);
   const { lanes } = workflow({ factory: await makeFactory(t, ['alpha']), custom: customWorkflowsDir(await temp(t, 'skill-')) });

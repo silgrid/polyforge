@@ -1,4 +1,4 @@
-import { LANE_FORMAT, LANE_TOOLS, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
+import { LANE_FORMAT, LANE_TOOLS, scriptOf, type LaneHeader, type LaneOwe, type LaneStep } from '@polyforge/contract';
 import { parse, stringify } from 'yaml';
 export type { LaneHeader, LaneFiles, LaneStep, LanePin } from '@polyforge/contract';
 
@@ -82,7 +82,14 @@ function readHeader(md: string, name: string | undefined, copy: boolean): LaneHe
     check(s.id !== 'session', 'steps.id session is reserved for manual claims');
     check(s.id !== 'butler', 'steps.id butler is reserved for the session that decides');
     ids.add(s.id);
-    check(s.run === 'session' || LANE_TOOLS.some(tool => s.run === `tool:${tool}`), `${s.id}.run`);
+    const script = typeof s.run === 'string' && s.run.startsWith('scripts/');
+    check(s.run === 'session' || LANE_TOOLS.some(tool => s.run === `tool:${tool}`) || (script && s.run.endsWith('.ts')), `${s.id}.run`);
+    if (script) {
+      relativeFile(s.run);
+      check('budget' in s, `${s.id}.budget 脚本步骤要写时限`);
+      for (const key of ['brief', 'access', 'hub']) check(!(key in s), `${s.id}.${key} 脚本步骤不能写`);
+    }
+    if ('interrupt' in s) check(script && s.interrupt === 'never', `${s.id}.interrupt 只有脚本步骤能写，值只有 never`);
     if (s.run === 'session' || 'brief' in s) {
       check(text(s.brief), `${s.id}.brief`);
       relativeFile(s.brief);
@@ -106,6 +113,8 @@ export function validateHeader(md: string, files: Iterable<string>, name?: strin
   const paths = new Set(files);
   for (const step of header.steps) {
     if (step.brief) check(paths.has(step.brief), `${step.id}.brief 缺少 ${step.brief}`);
+    const script = scriptOf(step);
+    if (script) check(paths.has(script), `${step.id}.run 缺少 ${script}`);
   }
   return header;
 }
@@ -115,7 +124,7 @@ const HEADER_KEYS = {
   branch: true, fits: true, params: true, done: true, steps: true,
 } satisfies Record<keyof LaneHeader, true>;
 const STEP_KEYS = {
-  id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true,
+  id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true, interrupt: true,
 } satisfies Record<keyof LaneStep, true>;
 
 export function authoringErrors(header: LaneHeader): string[] {

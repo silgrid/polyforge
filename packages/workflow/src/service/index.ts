@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { readFile, readdir, rm } from 'node:fs/promises';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
-import { LANE_AGENT_FILE, LANE_TRIAL_FILE, workedBySession } from '@polyforge/contract';
+import { LANE_TRIAL_FILE, workedBySession } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
 import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
 import {
@@ -11,7 +11,7 @@ import {
 } from './copies.ts';
 import { LaneError } from './errors.ts';
 import {
-  builtinNames, contentHash, customDirNames, emptyLaneManifest, isBuiltinName, latestVersion, loadLane, loadTrial, nextVersionLabel,
+  builtinNames, contentHash, customDirNames, emptyLaneManifest, isBuiltinName, laneFiles, latestVersion, loadLane, loadTrial, nextVersionLabel,
   readContent, readContentFiles, readLaneManifest, readTreeFiles, recoverCustomDirs, removeCustomDir, shortHash, validateLaneFiles,
   versionLabelForHash, withTrial, writeContent, writeCustomDir, writeLaneManifest, type LaneManifest, type LaneManifestEntry,
 } from './installed.ts';
@@ -67,7 +67,10 @@ async function saveSnapshot(dir: string, files: LaneFiles) {
     if (path === 'LANE.md') at('lane.briefs-published');
     await writeAsync(join(dir, path), Buffer.from(files[path]), 0o644);
   }
-  if (files[LANE_AGENT_FILE] === undefined) await rm(join(dir, LANE_AGENT_FILE), { force: true });
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    const path = join(entry.parentPath, entry.name);
+    if (entry.isFile() && !Object.hasOwn(files, relative(dir, path))) await rm(path);
+  }
 }
 
 async function reconcileManifestLocked(custom: string, manifest: LaneManifest | null, sessions?: LaneSessionPort): Promise<LaneManifest | null> {
@@ -498,8 +501,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       try { header = parseHeader(md); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const name = header.lane;
-      const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief && raw[brief] !== undefined) files[brief] = raw[brief]!;
-      if (raw[LANE_AGENT_FILE]?.trim()) files[LANE_AGENT_FILE] = raw[LANE_AGENT_FILE];
+      const files = laneFiles(header, raw);
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const errors = authoringErrors(header);

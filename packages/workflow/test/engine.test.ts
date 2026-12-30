@@ -1,78 +1,18 @@
 // carries: packages/workflow/src/engine/*
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
-import {
-  butlerSession, Guard, runs, runWords, serve, Slots, type LaneSnapshot, type RunOptions, type RunParts, type SessionParts,
-} from '@polyforge/workflow/host';
-import { fakeHost, kept, until } from './stand-ins.ts';
+import { test } from 'node:test';
+import type { LaneSnapshot } from '@polyforge/workflow/host';
+import { engine, id, owner, project, stage } from './engine-world.ts';
+import { until } from './stand-ins.ts';
 
-const id = 'run_3', hub = 'here', project = 'notes';
-const owner = { kind: 'user' } as const;
 const header = { lane: 'note', max_rework: 1,
   done: [{ file: 'artifacts/note.md' }, { handoff: 'verdict' }, { evidence: 'words' }],
   steps: [{ id: 'write', run: 'session', brief: 'write.md', owes: [{ file: 'artifacts/note.md' }, { evidence: 'words' }] },
     { id: 'check', run: 'session', brief: 'check.md', owes: [{ handoff: 'verdict' }] }] };
 const lane: LaneSnapshot = { project, repos: [], header };
 
-function stage(t: TestContext, home = 'runs') {
-  const root = mkdtempSync(join(tmpdir(), 'engine-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const place = (run: string) => join(root, home, run), dir = place(id);
-  mkdirSync(join(dir, 'lane'), { recursive: true });
-  mkdirSync(join(dir, 'artifacts'));
-  for (const name of ['LANE', 'write', 'check']) writeFileSync(join(dir, 'lane', `${name}.md`), `${name === 'LANE' ? '---\nlane: note\n---\n' : ''}The ${name} text.\n`);
-  mkdirSync(join(root, 'runs', id), { recursive: true });
-  return { root: join(root, 'runs'), place, dir, ...kept() };
-}
-
-function engine(on: ReturnType<typeof stage>) {
-  const host = fakeHost(on), { bus, turns, note } = host;
-  const guard: Guard = new Guard({ root: on.root, hub, bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }), stepTimeoutMs: 3_600_000,
-    stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} }, sessionMessages: session => [session],
-  }, { dir: on.place, copy: () => undefined, apart: () => undefined, unreachable: () => false,
-    landing: () => ({ queues: () => false, async leave() {}, async recover() {} }) });
-  const options: RunOptions = { hub, guard,
-    sessions: host.steps,
-    dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); } },
-  };
-  const parts: RunParts = { dir: on.place, words: runWords, heads: async () => ({}), plan: async () => undefined,
-    ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
-    opening: () => 'Be brief.', background: async (_, step) => [`Known to ${step}.`], cleanup() {} };
-  const { handlers, life, resume } = runs(options, parts);
-  const call = serve(options, handlers);
-
-  const ending = new Set<Promise<unknown>>();
-  const butlerParts: SessionParts = { dir: parts.dir, words: runWords, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
-    agent: async () => undefined, books: async () => ({ handbooks: 'How to run it.' }), addressBook: () => '',
-    pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
-  const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions: host.butlers, ending, async park() {},
-    mailbox: { async migrate() {}, async migrateSession(_, from) { note(`letters move from ${from}`); } },
-    onError(error) { if (!host.dead) throw error; } }, butlerParts, () => { note('butler gone'); });
-  const worker = (step: string) => {
-    const now = guard.get(id);
-    return { kind: 'step', wi: id, session: now.step === step && now.session ? now.session : guard.members(id).woken[step]?.session } as const;
-  };
-  return { guard, butler, resume, life, call,
-    async turn(kind: string, act: () => Promise<unknown>) {
-      const turn = await until(() => turns.shift());
-      assert.match(turn.text, new RegExp(`"kind":"${kind}"`));
-      await act();
-      turn.end();
-      return turn;
-    },
-    dispatch: (step: string, more: object = {}) => call({ kind: 'butler' }, '/agent/start', { wi: id, role: 'step', step, ...more }),
-    decide: (action: 'rework' | 'done' | 'park', why: string, more: object = {}) =>
-      call({ kind: 'butler' }, '/run/decide', { wi: id, action, why, expect: guard.get(id), ...more }),
-    handoff: (step: string, status: 'done' | 'ask', body: string) => call(worker(step), '/step/handoff', { status, body }),
-    async counts(exit: number) {
-      const begun = await call(worker('write'), '/step/run', { phase: 'begin', argv: ['wc'], label: 'words' }) as { id: string };
-      await call(worker('write'), '/step/run', { phase: 'end', id: begun.id, exit });
-    },
-    async die() { host.die(); await butler.stop(); } };
-}
 const verdict = (word: string) => `---\nverdict: ${word}\n---\nRead it.`;
 
 test('a run goes from its first step to done with neither ticket nor AIHub, over a change of engine half-way', async t => {

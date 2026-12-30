@@ -49,7 +49,7 @@ pf agent start --role step <票> <步骤>
 
 票的正文只由你这样写回，步骤不能改；步骤在来信里提出要改，按上面的提问办法问用户。
 
-收到 `step.handed_off`，读交接正文（done / fail / ask）和步骤产物。逐项核对 owes、证据号、退出码、仓库 head 与干净状态。缺项或过期不能当作通过；先按车道核实历史证据和适用范围，确有缺项退回原步骤补。按这张票的车道判断下一步、返工、停票、完成或失败；不根据步骤自称成功作判断。
+收到 `step.handed_off`，或脚本步的 `tool.done`（`tool` 是 `script`，交接由主机写好），读交接正文（done / fail / ask）和步骤产物。逐项核对 owes、证据号、退出码、仓库 head 与干净状态。缺项或过期不能当作通过；先按车道核实历史证据和适用范围，确有缺项退回原步骤补。按这张票的车道判断下一步、返工、停票、完成或失败；不根据步骤自称成功作判断。
 
 ```text
 pf run check <票> <步骤>
@@ -77,7 +77,7 @@ pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expe
 
 ### 工具步：sync、publish、merge
 
-决定后执行对应动作。会话步用 `pf agent start --role step`；工具步按车道调用 `pf run sync`、`pf run publish`、`pf run merge`。需要时用 `pf run landings`、`known-red`、`release-object` 查询。
+决定后执行对应动作。会话步和脚本步（`run: scripts/…`）用 `pf agent start --role step`；工具步按车道调用 `pf run sync`、`pf run publish`、`pf run merge`。需要时用 `pf run landings`、`known-red`、`release-object` 查询。
 
 **sync**
 
@@ -99,7 +99,7 @@ pf run decide <票> --next <步骤> --why <理由> --evidence <证据号> --expe
 - 必要检查失败也会报出检查名，不重试合并，按车道返工或问人。
 - 返回 `waiting` 是在等人合入，没有事件会叫醒你：停票，问题里写 PR 链接和「合好后回一句」，用户回复后再跑 merge（这种情况不用先 sync）。
 
-`tool.done` 原因为 station_restart 时先查状态，再重做中断的幂等工具。
+`tool.done` 原因为 station_restart 时先查状态，再重做中断的幂等工具；是脚本就重新派这一步。
 
 ### 卡住、限流和额度
 

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import type { LedgerEntry } from '@polyforge/execution/model';
+import { scriptEnd, type LedgerEntry } from '@polyforge/execution/model';
 import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/models';
 import type { GoTo } from '@polyforge/ui/session/pane';
@@ -66,6 +66,7 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const session = run === 'session' || Boolean(step.woken);
   const idle = step.startedAt === undefined;
   const tool = session ? undefined : stepTool(ledger, step.id);
+  const script = scriptEnd(tool);
   const started = !idle || step.round > 1;
   const rounds: { round: number; turn?: number }[] = started && step.sessions.at(-1)?.round !== step.round ? [...step.sessions, { round: step.round }] : step.sessions;
   const [picked, setPicked] = useState<{ step: string; round: number; goTo: GoTo }>();
@@ -109,10 +110,13 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
       : <div className="step-flyout-note" tabIndex={0} role="region" aria-label={session ? `${name}的会话` : `${name}的结果`}>
         {session ? <p className="step-flyout-none">{nothing}</p>
           : idle ? <p className="step-flyout-none">{step.state === 'skipped' ? '这一步跳过了，没有结果。' : '这一步还没开始，没有结果。'}</p>
-          : <><p className="step-flyout-who">程序</p>
+          : <><p className="step-flyout-who">{run === 'tool:script' ? '脚本' : '程序'}</p>
             {toolLines(tool).map((row, index) => <p key={index}>{row.repo && <b>{row.repo}</b>} {row.text}
               {row.commit && <> <code>{row.commit.slice(0, 7)}</code></>}
-              {row.link && <> <a href={row.link} target="_blank" rel="noreferrer">{row.link}</a></>}</p>)}</>}
+              {row.link && <> <a href={row.link} target="_blank" rel="noreferrer">{row.link}</a></>}</p>)}
+            {script && !tool?.cause && <p className="step-flyout-text">{script.text}</p>}
+            {script && Object.entries(script.fields).map(([key, value]) => <p key={key}><code>{key}</code> {value}</p>)}
+            {script?.output && <><p className="step-flyout-who">日志 {script.log} 的最后几行</p><pre>{script.output}</pre></>}</>}
       </div>}
   </dialog>;
 }

@@ -65,7 +65,7 @@ function engine(on: ReturnType<typeof stage>) {
       on.letters.set(letter.id, letter);
       on.sent.push(letter.id);
     },
-    steps: { candidate: () => ({ harness: 'pi' }), prepare: () => ({}), opening: () => '', background: async () => [], cleanup() {} },
+    steps: { candidate: () => ({ harness: 'pi' }), prepare: () => ({}), opening: () => '', background: async () => [], cleanup() {}, program: async () => ({ workspace: on.work, env: {} }) },
     executor: { select: async () => ({ harness: 'pi', requested: undefined }), handbook: async () => '执行者手册。', addressBook: () => '通讯录。', threshold: () => Infinity,
       pass: () => ({ env: {}, bind() {}, revoke() {} }) },
     projects: { freeze: () => ({}), agent: () => undefined },

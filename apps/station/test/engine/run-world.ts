@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isRunID, type WorkflowRun } from '@polyforge/contract';
@@ -32,15 +32,16 @@ steps:
 ---
 写好一页，审过才算完。
 `;
+const note = { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) };
 type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number };
 export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
 
-export async function world(t: TestContext) {
+export async function world(t: TestContext, name = 'note', files: Record<string, string> = note, given: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
-  const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', 'note');
-  for (const dir of [ws, join(config, '..'), join(custom, 'steps'), bin]) await mkdir(dir, { recursive: true });
+  const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', name);
+  for (const dir of [ws, join(config, '..'), custom, bin]) await mkdir(dir, { recursive: true });
   const asked: string[] = [], bound: string[] = [];
   const tickets = new Map<string, Ticket>(), ended: { wi: string; status: string }[] = [], refuse: { end?: number; claim?: number } = {};
   const aihub = createServer(async (req, res) => {
@@ -76,8 +77,10 @@ export async function world(t: TestContext) {
   const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
   await writeFile(config, `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\n[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\nproject.note.hub = "default"\n`, { mode: 0o600 });
   await writeFile(join(bin, 'pf'), '#!/bin/sh\n', { mode: 0o755 });
-  await writeFile(join(custom, 'LANE.md'), lane);
-  for (const step of ['write', 'check']) await writeFile(join(custom, 'steps', `${step}.md`), `${step} 的说明。\n`);
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(custom, path)), { recursive: true });
+    await writeFile(join(custom, path), text);
+  }
 
   let live: Live[] = [];
   const slow: { start?: Promise<void> } = {};
@@ -99,7 +102,7 @@ export async function world(t: TestContext) {
     const services = stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
       workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0', '--git-remote-base', join(root, 'remote')]);
-    const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}` }, home, cwd: root, log() {} }, services);
+    const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}`, ...given }, home, cwd: root, log() {} }, services);
     await engine.start();
     return { services, engine };
   };
@@ -133,7 +136,7 @@ export async function world(t: TestContext) {
       execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(root, 'remote', `${id}.git`)]);
       return id;
     },
-    get live() { return live; }, get services() { return host.services; }, get hub() { return host.services.hub('default') as Connection; }, get runs() { return host.services.runs(); },
+    get live() { return live; }, get engine() { return host.engine; }, get services() { return host.services; }, get hub() { return host.services.hub('default') as Connection; }, get runs() { return host.services.runs(); },
     async session(name = '开它的会话') {
       const { id } = await host.services.sessions.start(owner, { cwd: ws, harness: 'pi' });
       await host.services.sessions.patch(owner, { id, name });

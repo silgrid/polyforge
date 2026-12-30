@@ -89,7 +89,7 @@ test('the old entries give the very objects of the new place', () => {
   for (const [name, value] of Object.entries({ ...oldMembers, ...oldSlots })) {
     for (const place of [host, execution]) assert.equal((place as Record<string, unknown>)[name], value, name);
   }
-  assert.deepEqual(Object.keys(oldModel).sort(), ['project', 'returnedToDraft', 'startsOf', 'ticketOpen']);
+  assert.deepEqual(Object.keys(oldModel).sort(), ['project', 'returnedToDraft', 'scriptEnd', 'startsOf', 'startsStep', 'ticketOpen']);
   assert.deepEqual([...Object.keys(oldMembers), ...Object.keys(oldSlots)].sort(), ['Gate', 'MemberStore', 'Slots', 'ledgerTakesOver',
     'locateSession', 'memberIndex', 'memberSteps', 'previousSession', 'recoverWoken']);
   assert.equal(Object.getPrototypeOf(Store), host.Store);

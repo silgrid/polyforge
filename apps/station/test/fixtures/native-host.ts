@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { later, stop } from '../../../../test/fixtures/teardown.ts';
+import { stationEntries } from '../../bundle/package.mjs';
 
 export const repo = fileURLToPath(new URL('../../../..', import.meta.url));
 export const version = '0.3.0-rc.5';
@@ -64,7 +65,13 @@ export async function nativeHost(t: TestContext, hub = true) {
   await writeFile(join(config, 'config.toml'), `${hub ? connection : ''}[workspace."${ws}"]\nname = "fixture"\n${hub ? `[workspace."${ws}".project.fixture]\nhub = "default"\n` : ''}`, { mode: 0o600 });
   const env = { HOME: home, PATH: `${join(current, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`, PF_STATION_STATE: state,
     PF_STATION_ORIGIN: 'https://fixture.example.ts.net', PF_STATION_PREVIEW_ORIGIN: 'https://fixture.example.ts.net:8443', PF_STATION_PORT: String(await ports()) };
-  execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
+  const built = join(dir, 'built');
+  execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', built, '--version', version]);
+  for (const [from, name, mode] of await stationEntries(built)) {
+    await mkdir(dirname(join(release, name)), { recursive: true });
+    await copyFile(from, join(release, name));
+    await chmod(join(release, name), mode);
+  }
   execFileSync(process.execPath, [join(repo, 'apps/pf/scripts/build.mjs'), '--outfile', join(release, 'bin/pf.mjs'), '--version', version]);
   await writeFile(join(release, 'bin/pf'), '#!/bin/sh\nexec "${0%/*}/../runtime/bin/node" "${0%/*}/pf.mjs" "$@"\n', { mode: 0o755 });
   const start = async (engine = true) => {

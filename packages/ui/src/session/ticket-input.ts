@@ -79,11 +79,12 @@ const causes: Record<string, string> = {
   exit_model_class: '模型用不了，看额度、登录和型号', rate_limited: '模型限流', upstream_transient: '模型服务临时出错',
   model_error: '模型报错', model_hung: '模型一直没有回应', harness_silent: '一直没有动静', tool_hung: '工具卡住了',
   step_timeout_long_task: '超过了时长上限', step_timeout_slow_model: '模型太慢，超过了时长上限',
-  'step.overtime': '超过了时长上限', 'step.stalled': '太久没有动静',
+  'step.overtime': '超过了时长上限', no_result: '没交结果就退出了', 'step.stalled': '太久没有动静',
 };
-const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
-type EventData = { step?: string; round?: number; cause?: string; reason?: string };
-type Place = { step: string; at: string; why?: string };
+export const causeWords = (cause: string) => causes[cause] ?? (/^exit_\d+$/.test(cause) ? causes.exit! : cause);
+type EventData = { step?: string; round?: number; cause?: string; reason?: string; result?: string };
+type Place = { step: string; at: string; why?: string; ended: string };
+export const scriptWords = (result?: string, cause?: string) => (!cause && { done: '跑完了', fail: '没做成', ask: '停下来问' }[result ?? '']) || '没跑完';
 const eventWords: Record<string, [string, (place: Place) => string]> = {
   'run.opened': ['开票', () => '票开跑了，从第一步开始。'],
   'run.recovered': ['接着跑', ({ step }) => `主机重启后接着跑${step && `，停在${step}`}。`],
@@ -97,7 +98,7 @@ const eventWords: Record<string, [string, (place: Place) => string]> = {
   'member.failed': ['步骤没跑成', ({ at, why }) => `${at}还没轮到就停了${why ? `：${why}` : ''}。`],
   'landing.lost': ['合并锁丢了', () => '合并锁丢了，要重新同步。'],
   'landing.granted': ['拿到合并锁', () => '轮到这张票合并了，接着同步。'],
-  'tool.done': ['步骤结束', ({ at, why }) => `${at}没跑完${why ? `：${why}` : ''}。`],
+  'tool.done': ['步骤结束', ({ at, why, ended }) => `${at}${ended}${why ? `：${why}` : ''}`.replace(/[^。？！.?!]$/, '$&。')],
 };
 
 const dispatched = /^(?:还没正式轮到你，是 (\S+) 的消息叫醒了你。\n\n)?(?:Language: .*\n\n)?\S+ · (\S+)@(\d+)(?:\n|$)/;
@@ -157,7 +158,7 @@ function systemInput(text: string, words: TicketWords): TicketInput {
       if (kind === 'run.recovered' && answers.length) return [];
       const known = eventWords[kind], step = data.step ? stepLabel(data.step) : '';
       const n = data.step ? round(data.step, data.round) : undefined, why = data.reason ?? data.cause;
-      return [known ? [known[0], known[1]({ step, at: `${step || '步骤'}${n ? `第 ${n} 轮` : ''}`, why: why && causeWords(why) })] : ['事件', kind]];
+      return [known ? [known[0], known[1]({ step, at: `${step || '步骤'}${n ? `第 ${n} 轮` : ''}`, why: why && causeWords(why), ended: scriptWords(data.result, data.cause) })] : ['事件', kind]];
     });
     rows.push(...answers.map((answer): [string, string] => ['你的正式答复', `你的正式答复：${answer}`]));
     const about = new Set(rows.map(row => row[0]));

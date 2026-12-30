@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { isRunID, RunsScope } from '@polyforge/contract';
 import { answerJSON, type Identity, type RouteHandler } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
-import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, runAddressBook, sessionStepParts, stepCandidate,
+import { butlerPick, directoryButler, directoryExecution, memberMailboxPort, namedCandidate, programOf, runAddressBook, sessionStepParts, stepCandidate,
   ticketOnly, type ToolOptions } from '@polyforge/execution';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
@@ -10,7 +10,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { reapOrphans } from '@polyforge/session/host';
 import { configFile, projectSettings, type ProjectSettings } from '@polyforge/settings';
-import { customWorkflowsDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
+import { customWorkflowsDir, runDir, runOpen, workflow, workflowRuns } from '@polyforge/workflow/host';
 import { CapsulesDir, freezeSettings, registeredWorkspacePaths } from '@polyforge/workspace';
 import { record } from '../http.ts';
 import { dispatcher } from '../local.ts';
@@ -24,6 +24,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
   const { hostDataDir, workflowsDir, harnessRoot, dataDir, operatorAgentDir, operatorAgentDirExplicit, socketPath, configPath, supervision } = cell().cfg;
   const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = supervision;
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
+  const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
   const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
   function boundSettings(key?: string): ProjectSettings {
     const [cell, name] = key?.split('/') ?? [];
@@ -48,6 +49,7 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     },
     tell: ({ id, from, to, wi, text }) => mailbox.tell(`session:${to}`, { id, from: `session:${from}`, text, workItem: wi }),
     steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
+      program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
       background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
     projects: { freeze: (name, key) => freezeSettings(boundSettings(key), name, live().getDefaultModels()),
       agent(name, key) {

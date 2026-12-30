@@ -21,7 +21,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
    引用的 `_shared/…` 说明也要一起复制，让新目录内的相对路径成立。
    `<custom_dir>` 下以 `_` 开头的目录由主机管理，不要手改；只有 `_shared/` 可以自己放共用说明。
 4. 自定义车道是独立的一份，内置车道更新不会并进来。
-5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤全用 `run: session`，不写 `branch`、`hub`，
+5. 不建票也能跑（`pf workflow start <车道>`）的车道，步骤只用 `run: session` 和脚本，不写 `branch`、`hub`，
    也不欠 `plan-fast`、`plan-light`、`plan-full` 这三种检查；步骤要用的东西由它们自己写进 `artifacts/`。
 
 ## 头只写工具要读的事实
@@ -32,7 +32,7 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 - `format` 是数字，不是字符串；`lane` 与目录同名，不以 `.` 或 `_` 开头，
   不含路径分隔符，也不能叫 `session`（保留给主会话做的票）；`summary` 是一句非空说明。
 - `steps` 是非空列表。每项的 `id` 唯一，匹配 `[a-z][a-z0-9-]*`；`session` 和 `butler` 是保留 id。
-  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`。
+  `run` 只选 `session`、`tool:sync`、`tool:publish`、`tool:merge`，或自己写的脚本 `scripts/<名字>.ts`（见「自己写脚本」）。
 - `session` 必须给 `brief`：相对车道目录、实际存在的文件，如 `steps/build.md`。
   `tool:sync` 也可给 `brief`，供冲突时同名会话使用。
 - **列表顺序画主路径**。`back: [build]` 从本步画返工箭头到 build，
@@ -64,7 +64,8 @@ description: 在 Polyforge 主机上新建、复制、修改、校验、试跑�
 可选的步骤字段：
 
 - `budget: 30m`：墙钟时限，正时长，单位 `ms`、`s`、`m`、`h`，可连写如 `1h15m`。
-  不写用主机默认；超时不是交接成功。
+  不写用主机默认，脚本步骤必须写；超时不是交接成功。
+- `interrupt: never`：只有脚本步骤能写，主机更新时等它跑完，最多等到 `budget`。不写就直接打断。
 - `access`：`files`、`network` 是字符串，`deny` 是字符串列表。只写任务需要的权限。
 - `hub`：允许步骤通过 `pf step hub` 写入时才列 `verbs`，如 `{verbs: [file]}`；
   可选 `attrs` 也是字符串列表。不要把账户凭据写进车道。
@@ -123,7 +124,7 @@ verdict: redo
 ### 管家：核对后决定
 
 - `pf run start <票>` 认领；`show <票>` 看当前步骤、轮次和最近交接。
-  `pf agent start --role step <票> <步骤>` 开会话；醒着的步骤会在原会话转正，
+  `pf agent start --role step <票> <步骤>` 开会话，也起脚本；醒着的步骤会在原会话转正，
   `--resume` 续开上一个会话（从没启动过时改为新开），退回说明用 `--context`。
   `member.failed` 说明哪个没轮到的步骤没起来或中途停了，票没停也不算返工。
 - `pf run check <票> <步骤>` 逐项看 `owes` 的 `ok`、`missing`、`stale`。
@@ -254,6 +255,99 @@ failed: [{build: {code: true}}, review, sync, {verify: {red: [plan-light]}}, {bu
 empty: [build, review, sync, verify, publish, merge]
 ```
 
+## 自己写脚本
+
+照着跑就行、不需要判断的事（拉数据、整理文件、调接口）写成脚本：不开会话，快，也不费额度。
+要读懂内容、要取舍的，仍用 `session`。下面是一份完整的例子，每个代码块的文件名相对于自定义车道的目录。
+
+```markdown weekly/LANE.md
+---
+format: 1
+lane: weekly
+summary: 每周把提交整理成一份周报。
+acceptance: none
+params: {since: last monday, repo: .repo/web-app}
+done: [{file: artifacts/report.md}]
+steps:
+  - id: collect
+    run: scripts/collect.ts
+    budget: 10m
+    owes: [{handoff: count}]
+  - id: write
+    run: session
+    brief: steps/write.md
+    back: [collect]
+    owes: [{file: artifacts/report.md}]
+---
+# weekly
+
+## 目标
+artifacts/report.md 是一份能直接发出去的周报。
+
+## 正常路径
+collect → write → 完成。
+
+## 步骤
+- collect：脚本。count 是 0 就说明这周没有提交，直接去 write 写一句话。
+- write：读 artifacts/list.md 写周报，核对每一条都有出处。
+
+## 何时问人
+仓库目录不对、脚本连着失败两次时，把原因发给用户。
+
+## 硬底线
+不编没有提交支持的内容。
+
+## 返工与停票
+脚本失败先看原因：参数不对就问人，偶然失败重跑一次。
+```
+
+```ts weekly/scripts/collect.ts
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { label } from './lib/words.ts';
+
+export default async ({ params, dir, workspace, run, log }) => {
+  const out = await run('git', ['log', '--since', params.since, '--format=%s'], { cwd: join(workspace, params.repo) });
+  const rows = out.split('\n').filter(Boolean).map(label);
+  log(`读到 ${rows.length} 条`);
+  await mkdir(join(dir, 'artifacts'), { recursive: true });
+  await writeFile(join(dir, 'artifacts', 'list.md'), rows.join('\n'));
+  return { status: 'done', text: `整理了 ${rows.length} 条，在 artifacts/list.md`, fields: { count: rows.length } };
+};
+```
+
+```ts weekly/scripts/lib/words.ts
+export const label = (subject: string) => `- ${subject.trim()}`;
+```
+
+```markdown weekly/steps/write.md
+读 artifacts/list.md，把同一件事的几条并成一条，写成 artifacts/report.md。
+没有提交就写「这周没有改动」。用 pf step handoff 交接，附文件路径。
+```
+
+```yaml weekly/trial.yaml
+normal: [collect, write]
+rework: 写得不对就让 write 自己改，不退回会话步骤
+failed: [{collect: {status: fail}}, collect, write]
+empty: [{collect: {handoff: {count: 0}}}, write]
+```
+
+- **收到**：`params`（值都是字符串）、`dir`（这次运行的目录，也是当前目录）、`workspace`、
+  `last`（上一次交接 `{step, status, text, fields}`，没有就是空）、`context`（管家派这一步时用 `--context` 带的话）、
+  `run(程序, 参数, {cwd})`（不经过 shell，返回输出，退出码不是 0 就抛错）、`log(...)`（写进这一步的日志）。
+- **返回**：`status`（`done`、`fail`、`ask`）、`text`（一段话）、`fields`（交接头的字段，值写一行；没有就不写）。
+  抛错、返回的写法不对，都算没做成。
+- **字段**：必须写 `budget`；不写 `brief`、`access`、`hub`。
+- **引用**：只能引用 `scripts/` 里的 `.ts`（写全 `.ts`）和 `node:` 开头的自带模块，不能用 npm 的包；
+  项目里装好的程序用 `run` 起。类型用 `import type`，不能用 `enum`。保存和校验只看 `run` 写的文件在不在，引用写错了，跑到这一步才报错。
+- **三种系统都要能跑**：路径用 `node:path` 拼，起程序用 `run`，不写 shell 命令。
+- **要能重跑**：主机更新、断电会把它打断，由管家决定重跑。写文件就整个重写，不要往后追加；
+  调外部接口先查做过没有。
+- **不在脚本里用 `pf`**（建票、发信都不行）：没有东西拦着它，结果也没有保证。把结果交出来，由管家做。
+- **不要放在改代码和验证之间**：脚本交 `done`，也算「这个提交验证过」。发通知这类脚本放在验证之后。
+- 超时、叫停、没交结果就退出，主机替它交接成 `fail`，写明原因和日志最后几行；主机重启打断的没有交接。
+- `scripts/` 里只放文本文件，整个目录跟着车道一起保存。
+
 ## 试跑：假走四条路，看东西对不对得上
 
 试跑按 `trial.yaml` 把流程假走一遍，几秒出结果，不起会话、不用模型、不碰真仓库。
@@ -281,7 +375,7 @@ empty: [build, review, sync, verify, publish, merge]
 | `handoff: {verdict: redo}` | 交接里的字段换成这个值 |
 | `red: [plan-light]` | 这几项证据没通过 |
 | `missing: ['file:artifacts/a.md']` | 这几项没交，只能写这一步 `owes` 里有的 |
-| `status: fail` 或 `ask` | 交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail` |
+| `status: fail` 或 `ask` | 交接写的是失败，或停下来问人；问完接着做，就把这一步再写一次。工具步骤只能写 `fail`，脚本步骤只能写它和 `handoff` |
 
 `tool:sync` 默认是目标分支有新提交、合进来了；`{sync: {code: true}}` 是带进来的就是要合的代码；
 `{sync: {code: false}}` 是什么都没带进来。`tool:publish` 和 `tool:merge` 只能写 `status: fail`。

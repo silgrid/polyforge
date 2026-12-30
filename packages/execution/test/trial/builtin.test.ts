@@ -54,17 +54,20 @@ for (const [name, expected] of Object.entries(walked)) {
   });
 }
 
-for (const [file, expected] of [
+for (const [file, expected, dir = ''] of [
   ['skills/lane-authoring/SKILL.md', walked.develop!],
+  ['skills/lane-authoring/SKILL.md', [
+    ['pass', 'collect write done', 0], ['na', '', 0], ['pass', 'collect collect write done', 0], ['pass', 'collect write done', 0],
+  ], 'weekly/'],
   ['docs/reference/workflow-contract.md', [
     ['pass', 'draft check done', 0], ['pass', 'draft check draft check done', 0], ['pass', 'draft check ask', 0], ['pass', 'draft ask', 0],
   ]],
-] as [string, [string, string, number][]][]) {
-  test(`the example lane of ${file} passes its trial with the trial data beside it`, async () => {
+] as [string, [string, string, number][], string?][]) {
+  test(`the example lane ${dir}LANE.md of ${file} passes its trial with the trial data beside it`, async () => {
     const text = readFileSync(join(repo, file), 'utf8');
     const block = (name: string) => new RegExp(`^\`\`\`\\w+ ${name}\\n([\\s\\S]*?)^\`\`\`$`, 'm').exec(text)?.[1];
-    const trial = block('trial\\.yaml');
+    const trial = block(`${dir}trial\\.yaml`);
     assert.ok(trial);
-    await passes({ header: parseHeader(block('LANE\\.md')!), trial }, expected);
+    await passes({ header: parseHeader(block(`${dir}LANE\\.md`)!), trial }, expected);
   });
 }

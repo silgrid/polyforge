@@ -1,11 +1,11 @@
 import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { isRunID, RunsScope, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
+import { isRunID, RunsScope, scriptOf, type AgentSettings, type LaneHeader, type LanePin, type LaneRead, type WorkflowRun } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { movesRun, project as replay, runOpen, startsStep, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
@@ -13,6 +13,7 @@ import { ownerReply } from './done.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
+import { freezeHeader } from './snapshot.ts';
 import { runDir, Store } from './store.ts';
 import type { Choice, RunOptions, RunParts, StepSettings } from './step.ts';
 import { runWords as words } from './words.ts';
@@ -35,7 +36,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   mailbox: NonNullable<RunOptions['mailbox']> & SessionOptions['mailbox'];
   tell(letter: RunLetter): void;
   lanes: { read(name: string): Promise<LaneRead>; snapshot(name: string, dir: string, pin: LanePin): Promise<unknown> };
-  steps: Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
+  steps: Pick<RunParts, 'candidate' | 'program' | 'prepare' | 'opening' | 'background' | 'cleanup'>;
   executor: Pick<SessionParts, 'pass' | 'threshold'> & {
     select(workspace: string, models: string[] | undefined): ReturnType<SessionParts['select']>; handbook(): Promise<string>; addressBook(wi: string): string;
   };
@@ -52,7 +53,7 @@ function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly str
   const evidence = (keys: string[]) => keys.filter(key => elsewhere.some(name => key === `evidence:${name}`)).map(key => key.slice('evidence:'.length));
   const owed = steps.map(step => ({ step: step.id, names: evidence(owesOf(step)) })), all = new Set(owed.flatMap(({ names }) => names));
   const found: Unmet = {
-    tools: steps.flatMap(({ run }) => run === 'session' ? [] : [run.slice('tool:'.length)]), ...(branch && { branch }),
+    tools: steps.flatMap(step => step.run === 'session' || scriptOf(step) ? [] : [step.run.slice('tool:'.length)]), ...(branch && { branch }),
     verbs: steps.flatMap(({ id, hub: asked }) => asked?.verbs.length ? [{ step: id, names: asked.verbs }] : []),
     evidence: [...owed, { names: evidence(done.map(oweKey)).filter(name => !all.has(name)) }].filter(({ names }) => names.length),
   };
@@ -191,7 +192,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const wi = reserve(input.workspace);
     try {
       await lanes.snapshot(name, join(dir(wi), 'lane'), pin);
-      await guard.open(wi, { ...input, project, header: { ...header, params: { ...header.params, ...params } } as Lane['header'], lane_pin: pin }, settings);
+      await guard.open(wi, { ...input, project, header: freezeHeader({ ...header, params: { ...header.params, ...params } }) as Lane['header'], lane_pin: pin }, settings);
     } catch (error) {
       rmSync(dir(wi), { recursive: true });
       rmSync(join(root, wi));
@@ -238,7 +239,7 @@ export function workflowRuns(options: WorkflowRunsOptions) {
 
   function worked(wi: string) {
     const ledger = guard.ledger(wi), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
-    return ledger.slice(since).some(({ change }) => change.kind === 'step.started')
+    return ledger.slice(since).some(({ change }) => startsStep(change))
       || Object.values(guard.members(wi).woken).some(({ seq }) => seq >= ledger[since]!.seq);
   }
   async function recover() {

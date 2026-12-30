@@ -1,16 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mailWait, reasonCode, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
+import { mailWait, reasonCode, scriptOf, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
-import type { Run } from '../model/run.ts';
+import { busy, clearsSteps, movesRun, type Run } from '../model/run.ts';
 import { memberSteps } from './members.ts';
+import { scripts } from './script.ts';
 import { frozenLane } from './snapshot.ts';
 import type { Issued, Prepared, RunOptions, RunParts, RunPrincipal, StepProfile, StepSettings } from './step.ts';
 
 export type StepInput = { wi: string; role: 'step'; step: string; resume?: boolean; harness?: Harness; model?: string; effort?: string; context?: string };
 export type MemberFailure = { wi: string; step: string; session?: string; model?: string; reason: string };
 export type WakeInput = { wi: string; step: string; from: string; signal?: AbortSignal };
+export type StartedStep = { step: string; round: number; session?: string };
 export type WakeResult = { state: 'awake' | 'started' | 'queued'; step: string; session?: string };
 
 function candidateSpec(harness?: string, model?: string, effort?: string): string | undefined {
@@ -30,6 +32,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   const issued = new Map<string, Entry>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
+  const script = scripts(options, parts);
   guard.onExpire(id => options.mailbox?.expireDispatch?.(id));
   function stepQueue<T>(wi: string, step: string, fn: () => Promise<T>): Promise<T> {
     const key = `${wi}\0${step}`;
@@ -52,22 +55,35 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   }
   const key = (wi: string) => `${hub}/${wi}`;
   const release = (wi: string) => guard.slots.release('job', key(wi));
-  const slotWaits = new Map<string, Promise<void>>();
-  function acquireSlot(wi: string, signal?: AbortSignal): Promise<void> {
+  const slotWaits = new Map<string, { granted: Promise<void>; waiting: number; off: AbortController }>();
+  async function acquireSlot(wi: string, signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
-    let wait = slotWaits.get(wi);
-    if (!wait) {
-      const next = guard.slots.acquire('job', key(wi)).finally(() => { if (slotWaits.get(wi) === next) slotWaits.delete(wi); });
-      slotWaits.set(wi, next);
-      wait = next;
+    const off = new AbortController();
+    const wait = slotWaits.get(wi) ?? { granted: guard.slots.acquire('job', key(wi), off.signal), waiting: 0, off };
+    slotWaits.set(wi, wait);
+    wait.waiting++;
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const abort = () => reject(signal!.reason);
+    signal?.addEventListener('abort', abort, { once: true });
+    wait.granted.then(resolve, reject);
+    try { await promise; }
+    finally {
+      signal?.removeEventListener('abort', abort);
+      if (!--wait.waiting) {
+        slotWaits.delete(wi);
+        wait.off.abort();
+      }
     }
-    if (!signal) return wait;
-    return new Promise<void>((resolve, reject) => {
-      const abort = () => reject(signal.reason ?? new Error('Aborted'));
-      signal.addEventListener('abort', abort, { once: true });
-      wait!.then(() => { signal.removeEventListener('abort', abort); resolve(); },
-        error => { signal.removeEventListener('abort', abort); reject(error); });
-    });
+  }
+  const turns = new Set<{ wi: string; look(): void }>();
+  const look = (wi: string) => { for (const turn of turns) if (turn.wi === wi) turn.look(); };
+  guard.onChange(({ wi }) => look(wi));
+  async function slotWhile(wi: string, still: () => void, signal?: AbortSignal) {
+    const over = new AbortController();
+    const turn = { wi, look() { try { still(); } catch (error) { over.abort(error); } } };
+    turns.add(turn);
+    try { await acquireSlot(wi, signal ? AbortSignal.any([signal, over.signal]) : over.signal); }
+    finally { turns.delete(turn); }
   }
   async function close(session: string, cause?: string) {
     const entry = issued.get(session);
@@ -117,20 +133,29 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   async function stop({ wi }: { wi: string }) {
     const { session } = guard.get(wi);
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
+    look(wi);
     if (session) {
       const held = guard.held(wi);
       await close(session, 'stopped');
       if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
         .catch(error => { if (guard.get(wi).session === session) throw error; });
     }
+    await script.stop(wi);
     await guard.stopAll(wi, 'stopped');
     return guard.get(wi);
   }
-  async function step(input: StepInput, p: RunPrincipal, signal?: AbortSignal) {
+  function sameRound(wi: string, step: string) {
+    const spec = frozenLane(guard.get(wi).lane).header.steps.find(({ id }) => id === step), strict = spec && scriptOf(spec);
+    const turn = () => `${stopEpoch.get(wi)}@${guard.ledger(wi).findLast(({ change }) => movesRun(change) && (strict || !('tool' in change) || change.tool === 'script'))?.seq}`;
+    const before = turn();
+    return () => { if (turn() !== before) throw new PfError(ERROR_CODES.ErrDaemonConflict, '已经不是这一轮了'); };
+  }
+  async function step(input: StepInput, p: RunPrincipal, signal?: AbortSignal): Promise<StartedStep> {
     if (input.role !== 'step') throw new PfError('DAEMON-400', 'Expected --role step');
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
-    if (guard.get(input.wi).status === 'active') await acquireSlot(input.wi, signal);
-    return stepQueue(input.wi, input.step, () => runStep(input, p, signal));
+    const run = guard.get(input.wi), still = sameRound(input.wi, input.step);
+    if (run.status === 'active') await slotWhile(input.wi, still, signal);
+    return stepQueue(input.wi, input.step, () => runStep(input, p, still, signal));
   }
   function modelOf(run: Run, step: string) {
     const settings: StepSettings = run.settings;
@@ -146,13 +171,13 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   function notSkipped(run: Run, step: string) {
     if ((run.settings as StepSettings).step?.[step]?.skip) throw new PfError(ERROR_CODES.ErrDaemonConflict, `设置里跳过了步骤 ${step}，不派它；按跳过处理，接着往下走`);
   }
+  const paramsOf = (run: Run, step: string) => ({ ...frozenLane(run.lane).header.params, ...(run.settings as StepSettings).step?.[step]?.params });
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !stepUsesSession(spec)) throw new Error(`Unknown session step: ${step}`);
     const cwd = parts.dir(run.wi), lane = join(cwd, 'lane');
-    const settings = (run.settings as StepSettings).step?.[step];
-    const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
+    const params = Object.entries(paramsOf(run, step)).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     return { spec, cwd, lane, params };
   }
   function profileFor(run: Run, ctx: ReturnType<typeof stepContext>, step: string, dispatch: Issued,
@@ -240,13 +265,13 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     return undefined;
   }
   async function promote(wi: string, step: string, session: string, model: string | undefined, context: string | undefined,
-    p: RunPrincipal, signal?: AbortSignal) {
+    p: RunPrincipal, still: () => void, signal?: AbortSignal) {
     const run = guard.get(wi);
-    if (run.awaiting !== 'butler') throw new Error('Run is busy');
     const view = guard.view(session);
     if (!view || view.wi !== wi || view.step !== step || view.round !== 0) throw new Error('Not the current session');
     const selected = model ?? modelOf(run, step);
-    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, () => {
+    const active = await guard.apply(wi, { kind: 'step.started', step, session, ...(selected && { model: selected }) }, run, now => {
+      still();
       const woken = guard.members(wi).woken[step];
       if (woken?.session !== session || !woken.live) throw new Error('Not the current session');
     });
@@ -271,7 +296,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     }
     return { session, step, round: active.round };
   }
-  async function runStep(input: StepInput, p: RunPrincipal, signal?: AbortSignal) {
+  async function runStep(input: StepInput, p: RunPrincipal, still: () => void, signal?: AbortSignal): Promise<StartedStep> {
     const { wi, step, resume, context, harness, model, effort } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
@@ -279,18 +304,24 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (resume && (harness !== undefined || model !== undefined || effort !== undefined)) throw new Error('Cannot set --model on --resume');
     const explicit = candidateSpec(harness, model, effort);
     const awake = awakeOf(wi, step, run);
-    if (!awake?.formal) notSkipped(run, step);
+    if (awake?.formal) {
+      if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
+      return { session: awake.session, step, round: run.round };
+    }
+    still();
+    if (run.awaiting !== 'butler') throw busy(run);
+    notSkipped(run, step);
+    const spec = frozenLane(run.lane).header.steps.find(s => s.id === step), path = spec && scriptOf(spec);
+    if (path) {
+      if (explicit) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${step} 是脚本，不用模型`);
+      return script.start(run, step, path, { params: paramsOf(run, step), context }, still, signal);
+    }
     if (awake) {
-      if (awake.formal) {
-        if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
-        return { session: awake.session, step, round: run.round };
-      }
-      if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, signal);
+      if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, still, signal);
       await close(awake.session);
       await markWokenStopped(wi, step, awake.session);
       run = guard.get(wi);
     }
-    if (run.awaiting !== 'butler') throw new Error('Run is busy');
     const ctx = stepContext(run, step);
     const previous = resume ? guard.previousSession(wi, step) : undefined;
     const resumed = Boolean(resume && previous);
@@ -320,7 +351,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       const entry: Entry = { wi, step, dispatch, notes: new Set(context ? [context] : []) };
       issued.set(id, entry);
       await options.mailbox?.hold?.(id);
-      const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
+      const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run, still);
       if (startupExit) throw failure;
       const sessionId = id;
       const payload = { id: sessionId, text, dispatch: `${hub}/${wi}/${step}/${active.round}/${sessionId}` };
@@ -347,17 +378,18 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
     const epoch = stopEpoch.get(wi) ?? 0;
     const initial = guard.get(wi);
-    if (initial.status !== 'active' || initial.tool) return { state: 'queued', step };
-    try { await acquireSlot(wi, signal); }
+    if (initial.status !== 'active' || clearsSteps(initial)) return { state: 'queued', step };
+    const stopped = () => (stopEpoch.get(wi) ?? 0) !== epoch;
+    try { await slotWhile(wi, () => { if (stopped()) throw new Error('Run stopped'); }, signal); }
     catch (error) {
       if (signal?.aborted) throw error;
       const cur = guard.get(wi);
-      if (cur.status !== 'active' || cur.tool) return { state: 'queued', step };
+      if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
       throw error;
     }
     return stepQueue(wi, step, async () => {
       const run = guard.get(wi);
-      if ((stopEpoch.get(wi) ?? 0) !== epoch || run.status !== 'active' || run.tool) return { state: 'queued', step };
+      if (stopped() || run.status !== 'active' || clearsSteps(run)) return { state: 'queued', step };
       const awake = awakeOf(wi, step, run);
       if (awake) {
         if (!awake.formal) {
@@ -371,7 +403,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       let id: string | undefined;
       let dispatch: Issued | undefined;
       let model = modelOf(run, step);
-      const abandoned = () => (stopEpoch.get(wi) ?? 0) !== epoch || guard.get(wi).status !== 'active' || !!guard.get(wi).tool;
+      const abandoned = () => stopped() || guard.get(wi).status !== 'active' || clearsSteps(guard.get(wi));
       const cleanup = async () => {
         if (id) {
           if (issued.has(id)) await close(id);
@@ -434,7 +466,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         await cleanup();
         if (signal?.aborted) throw error;
         const cur = guard.get(wi);
-        if ((stopEpoch.get(wi) ?? 0) !== epoch || cur.status !== 'active' || cur.tool) return { state: 'queued', step };
+        if (stopped() || cur.status !== 'active' || clearsSteps(cur)) return { state: 'queued', step };
         options.memberFailed?.({ wi, step, ...(id && { session: id }), ...(model && { model }), reason: errorText(error) });
         throw error;
       }

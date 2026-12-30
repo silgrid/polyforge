@@ -13,10 +13,11 @@ export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
 
 export type LaneStep = {
   id: string;
-  run: 'session' | `tool:${LaneTool}`;
+  run: 'session' | `tool:${LaneTool | 'script'}` | `scripts/${string}`;
   brief?: string;
   back?: string[];
   budget?: string;
+  interrupt?: 'never';
   owes?: LaneOwe[];
   access?: { files?: string; network?: string; deny?: string[] };
   metric?: LaneMetric;
@@ -24,6 +25,8 @@ export type LaneStep = {
 };
 
 export const stepUsesSession = ({ run, brief }: { run: string; brief?: string }) => run === 'session' || (run === 'tool:sync' && !!brief);
+
+export const scriptOf = ({ run, script }: { run: string; script?: string }) => run === 'tool:script' ? script : run.startsWith('scripts/') ? run : undefined;
 
 export type LaneHeader = {
   format: typeof LANE_FORMAT;
