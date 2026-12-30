@@ -20,6 +20,8 @@ test('AGENT.md reads as models, access and a prompt, each of them optional, and 
   assert.throws(() => parseAgent('---\nmodels: [nope]\n---\n'), /AGENT\.md 格式错误: AGENT\.md\.models\[0\]/);
   assert.throws(() => parseAgent('---\nmodel: pi:a/b\n---\n'), /AGENT\.md\.model \(allowed: models, access\)/);
   assert.throws(() => parseAgent('---\n- look\n---\n'), /AGENT\.md 格式错误: AGENT\.md/);
+  for (const open of ['---\naccess: look\n先问清给谁看。', '---\r\naccess: look\r\n', '---']) assert.throws(() => parseAgent(open), /AGENT\.md 格式错误：开头的 --- 没有结束的 ---/);
+  assert.equal(parseAgent('先问清。\n\n---\n\n再动手。').prompt, '先问清。\n\n---\n\n再动手。');
 });
 
 test('AGENT.md is part of a workflow: its version, its history, a clone and a frozen snapshot, and a wrong one is refused', async t => {
@@ -48,9 +50,11 @@ test('AGENT.md is part of a workflow: its version, its history, a clone and a fr
   const cleared = await writeLane(lanes, 'own', { ...files, 'AGENT.md': '\n' }, { ifHash: withAgent.hash });
   assert.equal(cleared.hash, without.hash);
   const copy = await lanes.openCopy({ kind: 'edit', name: 'own' });
-  const wrong = await lanes.writeCopy(copy.id, { path: 'AGENT.md', content: '---\naccess: ask\n---\n' });
-  assert.match(wrong.errors.join(), /AGENT\.md 格式错误/);
-  await assert.rejects(lanes.saveCopy(copy.id), laneCode('lane-invalid'));
+  for (const content of ['---\naccess: ask\n---\n', '---\naccess: look\n先问清给谁看。']) {
+    const wrong = await lanes.writeCopy(copy.id, { path: 'AGENT.md', content });
+    assert.match(wrong.errors.join(), /AGENT\.md 格式错误/);
+    await assert.rejects(lanes.saveCopy(copy.id), laneCode('lane-invalid'));
+  }
 });
 
 test('a version from the registry is held to the same check', async t => {

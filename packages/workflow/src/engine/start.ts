@@ -473,5 +473,5 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     });
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  return { undelivered, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps };
+  return { undelivered, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps, notSkipped };
 }

@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { ProjectSettings } from '@polyforge/contract';
+import { presets } from '@polyforge/session/host';
 import { eventually } from '../../../../test/fixtures/teardown.ts';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
 import { address, decide, dispatch, T, world, type Live, type World } from './run-world.ts';
@@ -56,6 +57,20 @@ test('without AGENT.md and settings the host decides, and a session whose access
   store.update(store.sessions.get(first.id)!, { access: { autonomy: 'ask', files: 'any', network: 'open', confirm: [], deny: [] } });
   await row(w, 'run_1').restart();
   assert.notEqual(w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1')!.id, first.id);
+});
+
+test('a workflow that may only look never takes up a session that may do more', T, async t => {
+  const w = await world(t);
+  await agent(w, '---\naccess: look\n---\n');
+  await w.ok(await w.session(), 'workflow', 'start', 'note');
+  await w.turn('run_1', 'run.opened', async () => {});
+  const { store } = w.services.sessions, latest = () => w.live.findLast(({ env }) => env.PF_BUTLER_WI === 'run_1')!, first = latest();
+  await row(w, 'run_1').restart();
+  assert.equal(latest().id, first.id);
+  store.update(store.sessions.get(first.id)!, { access: presets.guard });
+  await row(w, 'run_1').restart();
+  assert.notEqual(latest().id, first.id);
+  assert.deepEqual(latest().access, presets.look);
 });
 
 test('a run takes the settings of the project it names, keeps them, and never sends out a step they skip', T, async t => {

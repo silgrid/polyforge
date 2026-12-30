@@ -111,7 +111,7 @@ export const answer: AnswerOp<AnswerInput, AnswerResult> = async (ctx, input) =>
       throw new ParkError(input.wi, park, 'door', e);
     }
     try {
-      raw = await answerRoute(ctx, input.wi, { answer_text: input.text, answered_by: who, wake: park }, ctx.identity.user);
+      raw = await answerRoute(ctx, input.wi, { answer_text: input.text, answered_by: who, wake: ack.wake }, ctx.identity.user);
     } catch (e) {
       throw new ParkError(input.wi, park, 'wake', e);
     }

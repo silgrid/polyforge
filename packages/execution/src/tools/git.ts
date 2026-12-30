@@ -205,7 +205,7 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
   await forge.clean(input).catch(left);
   return { name, head, base, commit, status: 'merged', ...(checks?.length ? { checks } : {}), ...(cleanup && { cleanup }) };
 }
-export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T> }) {
+export function gitTool(options: ToolOptions, tool: Tool, life: { withSteps<T>(wi: string, fn: () => Promise<T>): Promise<T>; notSkipped(run: Run, step: string): void }) {
   return async (input: ToolInputs['/run/sync'] & ToolInputs['/run/merge'], _: ToolPrincipal, signal?: AbortSignal) => {
     const { wi } = input;
     const { guard } = options;
@@ -213,8 +213,9 @@ export function gitTool(options: ToolOptions, tool: Tool, locks: { withSteps<T>(
     const specs = start.lane.header.steps.filter(s => s.run === `tool:${tool}`);
     const step = (specs.find(s => s.id === start.step) ?? specs[0])?.id;
     if (!step) throw new Error(`Missing tool:${tool} step`);
+    life.notSkipped(start, step);
     let stopped: string[] = [];
-    const begin = () => locks.withSteps(wi, async () => {
+    const begin = () => life.withSteps(wi, async () => {
       stopped = Object.entries(guard.members(wi).woken).filter(([, woken]) => woken.live).map(([id]) => id);
       return guard.apply(wi, { kind: 'tool.started', tool, step }, start);
     });
