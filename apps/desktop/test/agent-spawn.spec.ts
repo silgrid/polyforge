@@ -174,6 +174,19 @@ test('stopping a started session from the list says when it fails, then ends it,
   await expect(fold(page)).toHaveText('派出 2 个');
 });
 
+test('a long title of a started session leaves its stop in sight', async ({ page }) => {
+  const world = spawnWorld(), name = '看登录超时的改动，只挑漏洞，不改任何文件，'.repeat(4);
+  Object.assign(world.sessions.find(({ id }) => id === tests)!, { name });
+  expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
+  await signIn(page);
+  await row(page, '修登录超时 Claude Code').click();
+  await button(page).click();
+  const stop = work(page).getByRole('button', { name: `停止「${name}」` });
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await stop.click();
+  await expect(button(page)).toHaveCount(0);
+});
+
 test('a started session at work leaves 从此处编辑 open, the session\'s own task does not', async ({ page }) => {
   await open(page);
   await row(page, '修登录超时 Claude Code').click();

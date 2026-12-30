@@ -173,6 +173,10 @@
   display: flex;
 }
 
+.session-view .session-running-started > button {
+  min-width: 0;
+}
+
 .session-view .session-running-started > button + button {
   flex: none;
   width: auto;
