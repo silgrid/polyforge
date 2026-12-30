@@ -35,7 +35,7 @@ export interface MailboxPorts {
   projectOf(session: string): Project | undefined;
   inProject?(session: string, scope: Project): boolean;
   agent?(session: string): { name?: string; gone?: boolean; startedBy?: string; public?: boolean } | undefined;
-  admitMail(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
+  admitMail(input: { address: LocalAddress; message: Message; stopped(): boolean; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
   validateReply?(input: { actor: LocalAddress; original: Message; target: LocalAddress }): Promise<void> | void;
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
@@ -292,7 +292,8 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
     }
-    if (stayed.has(message.id)) return { outcome: 'deferred', reason: 'session-stopped', wait: false };
+    const stopped = () => stayed.has(message.id) && !isGone(address);
+    if (stopped()) return stoppedFirst;
     if (await echoed?.({ address, message })) {
       if (store.setStatus(address, message.id, 'delivered')) publishStatus(address, message.id, 'delivered');
       clearWaiting(address, message.id);
@@ -306,10 +307,11 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     claimed.add(message.id);
     let result: MailAdmitResult;
     try {
-      result = await admitMail({ address, message, onBoundary });
+      result = await admitMail({ address, message, stopped, onBoundary });
     } catch (error) {
       result = { outcome: mailWait(reasonCode(error)) ? 'deferred' : 'failed', reason: errorText(error) };
     }
+    if (result.outcome === 'failed' && stopped()) result = stoppedFirst;
     if (result.outcome === 'failed') return fail(address, message, result.reason ?? 'delivery-failed');
     if (result.outcome === 'accepted') {
       clearWaiting(address, message.id);
@@ -326,6 +328,7 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
     .sort((a, b) => Number(b.id.startsWith('go-on:')) - Number(a.id.startsWith('go-on:')));
   /** What waited for a session when it was stopped: it stays there until the session goes on. */
   const stayed = new Set<string>();
+  const stoppedFirst: MailAdmitResult = { outcome: 'deferred', reason: 'session-stopped', wait: false };
   const staying = (address: LocalAddress) => stayed.size ? undelivered(address).filter(({ id }) => stayed.has(id)) : [];
   const letGo = (address: LocalAddress) => staying(address).filter(({ id }) => stayed.delete(id)).length > 0;
   /** Its user spoke in it. */
@@ -336,9 +339,10 @@ export function createMailbox({ state, bus, projectOf, inProject, agent, admitMa
   /** Stops a session and says how many letters wait for it to go on; one that could not be stopped gets them as before. */
   async function halt(id: string, stop: () => Promise<unknown>): Promise<number> {
     const address = keyFor(id);
-    for (const message of undelivered(address)) stayed.add(message.id);
+    const added = undelivered(address).filter(message => !stayed.has(message.id) && stayed.add(message.id));
     try { await stop(); } catch (error) {
-      void goOn(id).catch(() => {});
+      for (const message of added) stayed.delete(message.id);
+      void flush(address).catch(() => {});
       throw error;
     }
     return staying(address).length;
