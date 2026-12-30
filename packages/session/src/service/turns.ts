@@ -710,7 +710,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   /** The host's own word to a session it holds; it waits for no one else. */
-  const say = (input: { id: string; text: string }) => acquire({ ...input, source: 'agent' }, undefined, true);
+  const say = (input: { id: string; text: string; sendId: string }) => acquire({ ...input, source: 'agent' }, undefined, true);
 
   /** Has the session write its handover note, and gives what it said. */
   async function writeNote(id: string, signal?: AbortSignal): Promise<string> {
@@ -747,8 +747,11 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   return {
     start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
     hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
-    /** Who has the session now, once no handover of it is under way. */
-    async settled(id: string): Promise<string> { while (paused.has(id = store.heir(id))) await Promise.all(paused.get(id)!); return id; },
+    /** Who has the session now, once no handover to it is under way. */
+    async settled(id: string): Promise<string> {
+      for (let held; (held = [...paused].find(([other]) => store.heir(other) === store.heir(id)));) await Promise.all(held[1]);
+      return store.heir(id);
+    },
     deadlineCause: (id: string, budgetMs: number) => stopping.get(id)?.cause ?? supervisionCause(id, watches.get(id)?.deadlineCause(budgetMs)),
     progress: (id: string) => watches.get(id)?.progress(),
     quotaUntil: (id: string) => holds.get(id)?.until,

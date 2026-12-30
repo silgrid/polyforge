@@ -99,6 +99,7 @@ export class SessionHost {
   /** Who opened the running turn, or the last one: the id of the message sent, `own` for the harness itself. */
   opener?: string;
   private exiting = false;
+  private firstNote?: string;
   private readonly listeners = new Set<Listener>();
   readonly epoch = randomUUID();
   private seq = 0;
@@ -531,7 +532,12 @@ export class SessionHost {
     else this.note(text);
   }
 
+  /** Of a session not begun yet it waits for the process: Antigravity opens none over a history it does not know. */
   note(text: string): void {
+    if (!this.slot?.runtime && this.store.unused(this.session)) {
+      this.firstNote = text;
+      return;
+    }
     this.publish(this.recordMessage(this.stamp({ type: 'message_end', message: accountNotice(text) }, randomUUID())));
   }
 
@@ -691,6 +697,8 @@ export class SessionHost {
     }
     slot.runtime = runtime;
     this.runtimeAt = Date.now();
+    if (this.firstNote) this.note(this.firstNote);
+    this.firstNote = undefined;
     return runtime;
   }
 

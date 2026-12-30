@@ -170,7 +170,7 @@ test('on duty it changes its model by itself', T, async t => {
   await w.ask(from, a, '请审二');
   fail(a);
   assert.deepEqual([s().busy(a), out(a)], [true, undefined], 'nobody is asked');
-  await w.eventually(() => assert.match(texts(a).at(-1)!, /^换了模型[\s\S]*最后的要求是：\n\n[\s\S]*请审一/));
+  await w.eventually(() => assert.match(texts(a).at(-1)!, /^换了模型[\s\S]*没做完的来信：\n\n[\s\S]*请审一/));
   assert.deepEqual([listed(), on(a)], [[a], ['claude', 'small']]);
   await s().agents.change(owner, { action: 'draft', id: agent } as never);
   await s().agents.change(owner, { action: 'draft-change', id: agent, change: { prompt: '新提示词' } } as never);
@@ -206,7 +206,7 @@ test('a backup that does not start is passed over; what a session it started sti
   await w.eventually(() => assert.ok(row(a).handedTo));
   const b = row(a).handedTo!;
   assert.deepEqual([listed(), on(b)], [[b], ['pi', 'glm']]);
-  assert.match(texts(b)[0]!, /最后的要求：[\s\S]*查好了/);
+  assert.match(texts(b)[0]!, /没做完的来信：[\s\S]*查好了/);
 });
 
 test('stopped while it changes its model, the one that took over stops', T, async t => {

@@ -124,8 +124,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return why && `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${why}）`;
   }
 
-  const chain = modelChain({ store, hostFor, holdSession, changed: () => options.onChange?.(),
-    choices: ({ agent }) => (agents.read().find(({ id }) => id === agent?.id)?.models ?? []).map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at),
+  /** The same model twice, as when one follows the host, counts once. */
+  const chainOf = (models: AgentModel[] = []) => models.map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at);
+
+  const chain = modelChain({ store, hostFor, holdSession, switching, changed: () => options.onChange?.(),
+    choices: ({ agent }) => chainOf(agents.read().find(({ id }) => id === agent?.id)?.models),
     account: harness => options.adapters[harness]?.account?.().key,
     async refusal({ harness }, { access }) {
       if (!await harnessAvailable(harness)) return `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。`;
@@ -142,15 +145,15 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function agentStart(agent: Agent | undefined, project?: string, access?: Session['access']) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
-    const list = (agent.models ?? []).map(choiceOf), { next, behind, skipped } = await chain.pick(list, { access });
-    const resting = list[skipped.findIndex(({ until }) => until)], chosen = next ?? (resting && await fit(resting));
+    const list = chainOf(agent.models), { next, behind, skipped } = await chain.pick(list, { access });
+    const rests = skipped.findIndex(({ until }) => until), chosen = next ?? (rests < 0 ? undefined : await fit(list[rests]!));
     let harness = chosen?.harness;
     for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && await harnessAvailable(candidate)) harness = candidate;
     if (!harness) throw refused(409, skipped.map(({ why }) => why).join('') || '没有可用的 Harness，请先在设置中安装');
     const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
     const [hub, ...name] = project?.split('/') ?? [];
     const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
-    return { harness, ...(next && skipped.length && { place: { at: next, behind, tried: skipped } }), start: {
+    return { harness, ...(chosen && list.length > 1 && { place: next ? { at: next, behind, tried: skipped } : { at: chosen, behind: list.slice(rests + 1), tried: [] } }), start: {
       ...(requested && { requested }),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
       public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, ...(project && { project }), prompt: agent.prompt + working },
@@ -200,7 +203,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const host = hostFor(session);
     if (!place) return;
     chain.places.set(session.id, place);
-    host.note(skippedNote(session));
+    if (place.tried.length) host.note(skippedNote(session));
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
@@ -217,13 +220,15 @@ export function createPages(options: SessionOptions, store: SessionStore,
       store.update(session, { requested });
       chain.taken(session.id, session.id);
       host.note(`换成备用：${modelName(session)}，接着做。`);
-      await say({ id: session.id, text: `换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${text}` });
+      const { turn } = await say({ id: session.id, sendId: `go-on:${crypto.randomUUID()}`, text: `换了模型，从停下的地方接着做；做完的不要重做。\n\n${text}` });
+      // On duty the session is held until here: should this not start, the round that ends asks for the next.
+      if (!switching(session.id)) await turn.submitted;
       return session;
     }
     const last = store.history(session.id, 50).messages.findLast(message => message && 'role' in message && message.role === 'assistant');
     const words = last && 'content' in last ? last.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') : '';
     try {
-      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, requested ?? {});
+      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, requested ?? {});
       chain.taken(session.id, next.id);
       return next;
     } catch (error) {
@@ -530,8 +535,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
       case 'get_commands':
         if (Object.keys(input).length !== 1) throw refused(400, 'get_commands takes no other field.', { accepted: false });
         return { ...await host.commands(verify) };
-      case 'set_harness_options':
-        return await host.configureHarness(input.change, verify);
+      case 'set_harness_options': {
+        const now = await host.configureHarness(input.change, verify);
+        chain.withdraw(session.id);
+        return now;
+      }
       case 'fork': {
         if (session.kind === 'workflow') throw refused(400, '工作流会话不能分叉。', { accepted: false });
         const facts = harnessFact(session.harness);
@@ -564,7 +572,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
         }
-        if (chain.places.has(session.id) && store.unused(session)) host.note(skippedNote(session));
+        if (chain.places.get(session.id)?.tried.length && store.unused(session)) host.note(skippedNote(session));
         if (input.editOf !== undefined) {
           const facts = harnessFact(session.harness);
           if (!facts.features.fork) throw refused(400, `${facts.displayName} does not support message edit.`, { accepted: false });
