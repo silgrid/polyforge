@@ -570,7 +570,7 @@ test('the opening message is written and saved, for one project too, and is gone
   await expect(box(page, '网关 的开场消息')).toHaveValue('看限流配置。');
   await head(page, '保存').click();
   const shown = detail(page).getByRole('region', { name: '开场消息' });
-  await expect(shown.locator('dt')).toHaveText(['默认', '旧站', '网关']);
+  await expect(shown.locator('dt')).toHaveText(['默认', '旧站old-ws', '网关gmi-ws']);
   await expect(shown.locator('dd')).toHaveText(['看一下当前分支。\n先看测试。', '看旧站。', '看限流配置。']);
 
   await button(page, '编辑').click();
@@ -592,7 +592,8 @@ const starts = (page: Page) => {
 const started = (cwd: string, project?: string, agent = 'opens') => ({ type: 'ensure_session', agent, cwd, ...(project && { project }) });
 
 test('the opening message of the picked project is sent, once, where the project is', async ({ page }) => {
-  await open(page, { empty: true, workspaces: spaces, agents: [opens, notes], harnesses: { pi: 'ready', claude: 'ready' } });
+  const twins = { ...opens, id: 'twins', name: '两处同名', openings: { 'gmi/polyforge': '看网关这边。', 'default/polyforge': '看主仓库。' } };
+  await open(page, { empty: true, workspaces: spaces, agents: [opens, notes, twins], harnesses: { pi: 'ready', claude: 'ready' } });
   const said = prompts(page), made = starts(page);
   const menu = page.getByRole('menu', { name: '在哪个项目干活？' }), project = (at: number) => menu.getByRole('menuitem', { name: /^polyforge/ }).nth(at);
   const start = async (name: string, item: typeof menu, message?: string) => {
@@ -605,6 +606,8 @@ test('the opening message of the picked project is sent, once, where the project
     await expect.poll(() => said.slice(before)).toEqual(message ? [message] : []);
     if (message) await expect(pane(page).locator('article').filter({ hasText: message })).toHaveCount(1);
   };
+  await row(page, '两处同名').click();
+  await expect(detail(page).getByRole('region', { name: '开场消息' }).locator('dt')).toHaveText(['默认', 'polyforgegmi-ws', 'polyforgeosp-ws']);
   await row(page, '代审').click();
   await button(page, '开始会话').click();
   await expect(menu.getByRole('group').locator('h3')).toHaveText(['gmi-ws', 'osp-ws', 'notes']);

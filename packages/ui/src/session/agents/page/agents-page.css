@@ -32,7 +32,7 @@
 .agents-openings > :is(h2, p) { margin: 0; }
 .agents-openings > div { display: grid; grid-template-columns: 72px minmax(0, 1fr) 28px; gap: 4px 8px; align-items: start; width: 100%; }
 .agents-openings > div > span { padding-top: 7px; color: var(--muted); font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.agents-openings > div > span small { display: block; font-size: calc(11px * var(--pf-ui-scale, 1)); }
+:is(.agents-openings, .agents-opening-list) small { display: block; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .agents-openings .desktop-form-error { grid-column: 1 / -1; }
 .agents-draft { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .agents-draft > .agents-row-name { flex: 1 0 100%; }

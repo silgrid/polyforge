@@ -5,7 +5,7 @@ import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
-import { AgentPlaces, projectName, type AgentStart } from '../ProjectRows.tsx';
+import { AgentPlaces, placeOf, projectName, type AgentStart } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
@@ -28,7 +28,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
       throw error;
     }
   };
-  const openings = [['默认', own.opening], ...Object.entries(own.openings ?? {}).map(([key, text]) => [projectName(key), text])].filter(([, text]) => text);
+  const openings = Object.entries(own.openings ?? {});
   return <section className="agents-detail pf-inline-scope" aria-label="智能体详情">
     <header className="agents-detail-head">
       {onBack && <Button kind="icon" className="agents-back" data-back-action="" aria-label="返回列表" icon={<BackIcon />} onClick={onBack} />}
@@ -44,8 +44,9 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
     <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
     <AgentRuns agent={id} {...sessions} />
-    {openings.length > 0 && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
-      {openings.map(([name, text], at) => <Fragment key={at}><dt>{name}</dt><dd>{text}</dd></Fragment>)}</dl></section>}
+    {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
+      {own.opening && <><dt>默认</dt><dd>{own.opening}</dd></>}
+      {openings.map(([key, text]) => <Fragment key={key}><dt>{projectName(key)}<small>{placeOf(workspaces, key)}</small></dt><dd>{text}</dd></Fragment>)}</dl></section>}
     <section aria-label="提示词"><h2>提示词</h2><div className="agents-prompt">{own.prompt}</div></section>
     {anchor && <MenuPopup anchor={anchor} label="在哪个项目干活？" onClose={() => setAnchor(undefined)}>
       <p aria-hidden="true">在哪个项目干活？</p>

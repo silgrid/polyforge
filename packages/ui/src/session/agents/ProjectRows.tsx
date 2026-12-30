@@ -7,6 +7,8 @@ export type AgentStart = { agent: string; cwd?: string; project?: string; openin
 export const projectsIn = ({ bindings }: Workspace) =>
   bindings.flatMap(({ profile, projects }) => projects.map(name => ({ key: `${profile}/${name}`, name })));
 export const projectName = (key: string) => key.slice(key.indexOf('/') + 1);
+export const placeOf = (workspaces: Workspace[], key: string) =>
+  workspaces.find(item => projectsIn(item).some(row => row.key === key))?.name ?? '没绑工作空间';
 export const startOf = ({ id, opening, openings }: Agent, cwd?: string, project?: string): AgentStart =>
   ({ agent: id, cwd, project, opening: (project && openings?.[project]) ?? opening });
 

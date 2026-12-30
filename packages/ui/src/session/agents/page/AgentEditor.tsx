@@ -7,7 +7,7 @@ import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../
 import { holdText, openingProject, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
-import { projectName, ProjectRows, projectsIn } from '../ProjectRows.tsx';
+import { placeOf, projectName, ProjectRows, projectsIn } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
@@ -133,8 +133,7 @@ export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs
                 <textarea {...field('opening', '默认开场消息')} rows={2} maxLength={openingLimit} placeholder="不写就等你先说" />{error('opening')}</div>
               {written.map(key => {
                 const name = projectName(key), label = `${name} 的开场消息`;
-                const place = workspaces.find(item => projectsIn(item).some(row => row.key === key))?.name ?? '没绑工作空间';
-                return <div key={key}><span>{name}<small>{place}</small></span>
+                return <div key={key}><span>{name}<small>{placeOf(workspaces, key)}</small></span>
                   <textarea {...field(`openings/${key}`, label)} rows={2} maxLength={openingLimit} autoFocus={added.includes(key)} />
                   <RemoveButton label={`去掉 ${label}`} onClick={() => dropOpening(key)} />
                   {error(`openings/${key}`)}</div>;
