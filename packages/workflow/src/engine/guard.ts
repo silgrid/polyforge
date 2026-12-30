@@ -387,9 +387,10 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
-    const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
-    const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
+    const { steps } = run.lane.header;
+    const nearest = steps.slice(0, steps.findIndex(s => s.id === run.step) + 1).findLast(s => s.run === 'tool:sync' || s.run === 'tool:merge');
+    const unmerged = nearest?.id === run.step && (change.kind !== 'tool.done' || change.cause !== undefined);
+    if (run.status !== 'active' || !(nearest?.run === 'tool:sync' || unmerged)) {
       await this.landing.leave(wi);
     }
     await this.#publish(run, run.session ?? prev?.session);

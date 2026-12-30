@@ -79,6 +79,17 @@ test('an image and a sub-agent of an earlier stretch are still found', T, async 
   assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: third, task: 'a1' })), /查完了/);
 });
 
+test('a sub-agent of the stretch on Antigravity is read from the one that took over', T, async t => {
+  const { w, store, ask, rounds, follow } = await world(t), agy = await w.session('antigravity'), task = 'aaaaaaaa-0000-4000-8000-000000000000';
+  rounds(agy, 'agy', 1);
+  store().appendTool(agy, { type: 'tool', toolKey: 'k1', toolName: 'Agent', agent: { status: 'completed', toolCount: 0, tools: [], agentId: task }, ended: true });
+  const logs = join(w.root, '.gemini', 'antigravity-cli', 'brain', task, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-30T14:19:10Z', content: '查完了' })}\n`);
+  const next = follow(agy, 'claude', 'claude', 1);
+  assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: next, task })), /查完了/);
+});
+
 test('whatever is changed by an earlier address is changed in the stretch at hand; what is read by it ends with it', T, async t => {
   const { w, store, row, heard, first, second, third, ask } = await world(t);
   const change = (body: object) => ask('PATCH', '/api/sessions/{id}', { id: first, body });

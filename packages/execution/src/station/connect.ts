@@ -1,7 +1,5 @@
-import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { candidatePicks, harnessFacts, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
@@ -20,6 +18,7 @@ import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } f
 import { CellTaskFace, Guard, capsuleDir, newTaskManager, placeCapsule, productionSteps, pullRequests,
   returnedToDraft, runTools, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
+import { userRemote } from '../tools/remote.ts';
 import { ticketAnswers } from './answers.ts';
 import { laneClaims } from './laneclaim.ts';
 import { laneSessionPort } from './lane-session.ts';
@@ -32,7 +31,6 @@ import { claimHeld, refusalReason, ticketStarts, type TicketStarts } from './sta
 import { ticketViews } from './views.ts';
 import { inboxLoop } from './watch.ts';
 
-const exec = promisify(execFile);
 const ALIGNMENT_INTERVAL_MS = 60_000;
 
 export interface EngineInputs {
@@ -252,7 +250,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
     },
-    forge: pullRequests({ run: async (repo, cmd, args, signal) => (await exec(cmd, args, { cwd: repo.dir, signal })).stdout.trim(),
+    forge: pullRequests({ run: (repo, cmd, args, signal = controller.signal) => userRemote(repo, cmd, args, signal),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
   const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),

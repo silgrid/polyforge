@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
 	"github.com/silgrid/polyforge/internal/common/machinesign"
 )
@@ -150,8 +152,79 @@ func TestMachinesFaceAuth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	if code, _ := e.do(t, "GET", "/api/v1/machines", k2.Plain, nil, nil); code != 403 {
-		t.Fatalf("writer key: %d", code)
+	for id, operator := range map[string]any{"m-mine": u2.ID, "m-spare": u2.ID, "m-gone": u2.ID, "m-theirs": e.adminID, "m-ownerless": nil} {
+		if _, err := e.db.Exec(`INSERT INTO machines(id, operator_id, mode, last_heartbeat_at) VALUES (?1,?2,?3,?4)`,
+			id, operator, map[bool]string{true: "removed"}[id == "m-gone"], time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	listed := func(key string) string {
+		var out machinesResp
+		code, body := e.do(t, "GET", "/api/v1/machines", key, nil, &out)
+		if code != 200 || out.Count != len(out.Machines) {
+			t.Fatalf("machine list: %d %s", code, body)
+		}
+		ids := make([]string, 0, len(out.Machines))
+		for _, m := range out.Machines {
+			ids = append(ids, m.ID)
+		}
+		slices.Sort(ids)
+		return strings.Join(ids, " ")
+	}
+	if got := listed(k2.Plain); got != "m-mine m-spare" {
+		t.Fatalf("a member's list = %q", got)
+	}
+	if got := listed(e.key); got != "m-mine m-ownerless m-spare m-theirs" {
+		t.Fatalf("an admin's list = %q", got)
+	}
+	if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, e.adminID); err != nil {
+		t.Fatalf("project: %v", err)
+	}
+	running := map[string]string{}
+	for _, project := range []string{"alpha", "beta"} {
+		if err := e.admin.AddMember(e.adminProjectID(t, project), u2.ID, "writer"); err != nil {
+			t.Fatalf("membership: %v", err)
+		}
+		var wi struct {
+			ID string `json:"id"`
+		}
+		if code, body := e.do(t, "POST", "/api/v1/work-items", e.key, map[string]any{"project": project, "goal": "g"}, &wi); code != 201 {
+			t.Fatalf("ticket in %s: %d %s", project, code, body)
+		}
+		running[project] = wi.ID
+	}
+	scoped, err := e.admin.CreateAPIKey(u2.ID, "wr-alpha", e.adminProjectID(t, "alpha"))
+	if err != nil {
+		t.Fatalf("scoped key: %v", err)
+	}
+	if _, err := e.db.Exec(`UPDATE machines SET live_wi_ids=?1 WHERE id='m-mine'`, fmt.Sprintf(`[%q,%q,"wi_unknown"]`, running["alpha"], running["beta"])); err != nil {
+		t.Fatalf("seed live tickets: %v", err)
+	}
+	for key, want := range map[string]string{scoped.Plain: running["alpha"], k2.Plain: running["alpha"] + " " + running["beta"], e.key: running["alpha"] + " " + running["beta"] + " wi_unknown"} {
+		var out machinesResp
+		if code, body := e.do(t, "GET", "/api/v1/machines", key, nil, &out); code != 200 {
+			t.Fatalf("machine list: %d %s", code, body)
+		}
+		for _, m := range out.Machines {
+			if got := strings.Join(m.LiveWIIDs, " "); m.ID == "m-mine" && got != want {
+				t.Fatalf("running tickets = %q, want %q", got, want)
+			}
+		}
+	}
+	primary := func() string {
+		var id string
+		if err := e.db.QueryRow(`SELECT COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, u2.ID).Scan(&id); err != nil {
+			t.Fatalf("read the primary machine: %v", err)
+		}
+		return id
+	}
+	if code, body := e.do(t, "PUT", "/api/v1/machines/m-spare/primary", k2.Plain, nil, nil); code != 200 || primary() != "m-spare" {
+		t.Fatalf("own machine as primary: %d %s, now %q", code, body, primary())
+	}
+	for _, id := range []string{"m-theirs", "m-ownerless"} {
+		if code, body := e.do(t, "PUT", "/api/v1/machines/"+id+"/primary", k2.Plain, nil, nil); code != 403 || primary() != "m-spare" {
+			t.Fatalf("%s as primary: %d %s, now %q", id, code, body, primary())
+		}
 	}
 	if code, body := e.do(t, "GET", "/api/v1/machines", e.key, nil, nil); code != 200 {
 		t.Fatalf("admin: %d %s", code, body)

@@ -61,11 +61,20 @@ export interface AcpCatalogCleanup extends AcpCatalogSession {
   timeoutMs: number;
 }
 
+export interface AcpAgents {
+  begin(): void;
+  called(update: Record<string, unknown>): { args: Record<string, unknown>; show(): void } | undefined;
+  failed(toolCallId: string): void;
+  takeCall(toolCallId: string, begins: boolean, name?: unknown): string | undefined;
+  settle(status: 'completed' | 'stopped'): void;
+}
+
 export interface AcpAdapterOptions {
   args?: readonly string[];
   account?(): { key: string; name: string; args: readonly string[] };
   env?: Readonly<Record<string, string>>;
   policy?: AcpPolicy;
+  agents?(sessionId: string, emit: (event: Record<string, unknown>) => void): AcpAgents;
   available?: () => boolean | Promise<boolean>;
   handshakeTimeoutMs?: number;
   optionTimeoutMs?: number;
@@ -83,7 +92,7 @@ interface Mapping {
 type Turn = { token?: string; cancelled: boolean; settled: boolean; done: Promise<void>; resolveDone(): void };
 type SegmentBlock = { kind: 'text'; text: string } | { kind: 'thinking'; thinking: string } | { kind: 'image'; image: Record<string, unknown> };
 type Segment = { kind?: 'text' | 'thinking'; blocks: SegmentBlock[] };
-type ToolState = { name: string; args?: unknown; ended: boolean; result?: unknown; images?: HistoryImage[] };
+type ToolState = { name: string; args?: unknown; ended: boolean; agent?: boolean; result?: unknown; images?: HistoryImage[] };
 type Approval = {
   id: string;
   requestId: AcpId;
@@ -226,6 +235,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let killTimer: ReturnType<typeof setTimeout> | undefined;
   let frames: AcpFrames;
+  let agents: AcpAgents | undefined;
   const tools = new Map<string, ToolState>();
   const approvals = new Map<string, Approval>();
   const save = input.saveImage && ((image: RawImage) => input.saveImage!(image));
@@ -364,9 +374,21 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     emit({ type: 'message_end', message: { role: 'user', content: projected.content, timestamp: Date.now() } });
   }
 
+  function endTool(id: string, state: ToolState, isError: boolean): void {
+    state.ended = true;
+    emit({ type: 'tool_execution_end', toolCallId: id, toolName: state.name, result: state.result ?? { content: [] }, isError, ...(state.images?.length ? { images: state.images } : {}) });
+    if (isError) agents?.failed(id);
+  }
+
+  function settleAgents(status: 'completed' | 'stopped'): void {
+    for (const [id, state] of tools) if (state.agent && !state.ended) endTool(id, state, false);
+    agents?.settle(status);
+  }
+
   function handleUpdate(update: AcpUpdate): void {
     if (update.sessionId && sessionId && update.sessionId !== sessionId) return;
     const value = update.update;
+    if (agents?.takeCall(str(value.toolCallId), update.type === 'tool_call', value.name)) return;
     switch (update.type) {
       case 'agent_message_chunk':
         if (isRecord(value.content) && value.content.type === 'image') streamImage(value.content);
@@ -379,7 +401,9 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         flushSegment();
         const tool = acpTool(value);
         if (!tool.id || !tool.name) return;
-        const state: ToolState = { name: tool.name, args: tool.args, ended: false };
+        const card = agents?.called(value);
+        if (card) Object.assign(tool, { name: 'Agent', args: card.args });
+        const state: ToolState = { name: tool.name, args: tool.args, ended: false, ...(card && { agent: true }) };
         const content = acpToolContent(value);
         if (content.length || value.rawOutput !== undefined) {
           const projected = projectImageBlocks(content, save, false);
@@ -389,11 +413,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         }
         tools.set(tool.id, state);
         emit({ type: 'tool_execution_start', toolCallId: tool.id, toolName: tool.name, ...(tool.args !== undefined ? { args: tool.args } : {}), ...(tool.kind && { kind: tool.kind }) });
-        if (tool.status === 'completed' || tool.status === 'failed') {
-          state.ended = true;
-          emit({ type: 'tool_execution_end', toolCallId: tool.id, toolName: tool.name, result: state.result ?? { content: [] },
-            isError: tool.status === 'failed', ...(state.images?.length ? { images: state.images } : {}) });
-        }
+        card?.show();
+        if (tool.status === 'completed' || tool.status === 'failed') endTool(tool.id, state, tool.status === 'failed');
         return;
       }
       case 'tool_call_update': {
@@ -417,15 +438,8 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
           if (projected.images.length) state.images = projected.images;
           else delete state.images;
         }
-        if (tool.status === 'completed' || tool.status === 'failed') {
-          state.ended = true;
-          emit({
-            type: 'tool_execution_end', toolCallId: tool.id, toolName: name, result: state.result ?? { content: [] },
-            isError: tool.status === 'failed', ...(state.images?.length ? { images: state.images } : {}),
-          });
-        } else if (state.result) {
-          emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: name, partialResult: state.result });
-        }
+        if (tool.status === 'completed' || tool.status === 'failed') endTool(tool.id, state, tool.status === 'failed');
+        else if (state.result) emit({ type: 'tool_execution_update', toolCallId: tool.id, toolName: name, partialResult: state.result });
         return;
       }
       case 'usage_update': {
@@ -513,7 +527,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (decision === 'deny' || (decision === 'confirm' && unattended)) { respondWith(pick('reject_once')); return; }
     }
     const subject = str(toolCall.title) || str(toolCall.kind) || '工具';
-    const id = `acp-permission:${randomUUID()}`;
+    const id = `acp-permission:${randomUUID()}`, agent = agents?.takeCall(str(toolCall.toolCallId), true);
     const expiresAt = Date.now() + permissionTimeout;
     const approval: Approval = {
       id, requestId: message.id, options: optionMap, offered: parsedOptions, turn,
@@ -523,7 +537,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     approvals.set(id, approval);
     const always = parsedOptions.some(o => o.kind === 'allow_always');
     const plain = pick('allow_once') && pick('reject_once') && parsedOptions.length === (always ? 3 : 2);
-    emit({ type: 'extension_ui_request', id, title: `ACP 请求使用 ${subject}`, expiresAt, ...(plain
+    emit({ type: 'extension_ui_request', id, title: `ACP 请求使用 ${subject}`, expiresAt, ...(agent && { agent }), ...(plain
       ? { method: 'confirm', message: options.policy?.command?.(toolCall) ?? '', ...(always && { always: '总是允许' }) } : { method: 'select', options: labels }) });
   }
 
@@ -540,6 +554,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const parsed = acpPromptResult(response);
     flushSegment();
     clearApprovals(current, true);
+    settleAgents(parsed.ok && parsed.stopReason !== 'cancelled' ? 'completed' : 'stopped');
     if (!parsed.ok) turnFailed(current, (parsed.error ?? 'ACP prompt failed').slice(0, 2000));
     const usage = !response.error ? acpResultUsage(response.result) : null;
     if (usage) {
@@ -573,6 +588,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   function exitReported(info: { code: number; signal: string; stderrTail: string }): void {
     if (exited) return;
     clearApprovals(undefined, false);
+    settleAgents('stopped');
     exited = true;
     clearTimers();
     const active = turn !== undefined;
@@ -608,6 +624,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   function close(): void {
     if (closing || exited) return;
     clearApprovals(undefined, false);
+    settleAgents('stopped');
     closing = true;
     if (turn) turn.resolveDone();
     turn = undefined;
@@ -695,6 +712,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         options.optionTimeoutMs ?? defaultOptionMs);
       modeId = typeof reply.modeId === 'string' && reply.modeId ? reply.modeId : options.policy.defaultMode;
     }
+    agents = options.agents?.(sessionId, emit);
     const wantedModel = input.requested?.model?.id;
     if (wantedModel) await applyModel(wantedModel, mapping ? callToResume : call);
   } catch (error) {
@@ -747,6 +765,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (text) prompt.push({ type: 'text', text });
       for (const image of images) prompt.push({ type: 'image', data: image.data, mimeType: image.mimeType });
       tools.clear();
+      agents?.begin();
       const { promise: done, resolve: resolveDone } = Promise.withResolvers<void>();
       const current: Turn = { ...(turnId ? { token: turnId } : {}), cancelled: false, settled: false, done, resolveDone };
       turn = current;
@@ -767,6 +786,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         if (closing || exited || turn !== current) return;
         current.settled = true;
         turn = undefined;
+        settleAgents('stopped');
         turnFailed(current, 'ACP session/prompt failed before a response');
         emit(markTurn({ type: 'agent_settled' }, current.token));
         current.resolveDone();
@@ -780,6 +800,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (current.cancelled) { await current.done; return; }
       current.cancelled = true;
       clearApprovals(current, true);
+      settleAgents('stopped');
       try { await frames.notify('session/cancel', { sessionId }); }
       catch (error) { fail(error); throw error; }
       if (closing || exited || turn !== current) return;

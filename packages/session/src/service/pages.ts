@@ -10,6 +10,7 @@ import { readCatalog } from '../session-defaults.ts';
 import { claudeTranscript } from '../adapters/claude-fork.ts';
 import { codexThread, deleteCodexThread } from '../adapters/codex-threads.ts';
 import type { ImageAttachment } from '../adapters/types.ts';
+import { agyBackgroundTranscript } from '../agy-background.ts';
 import { claudeBackgroundTranscript } from '../claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../pi-background.ts';
 import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
@@ -24,7 +25,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'switching' | 'settled' | 'writeNote' | 'say'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, exited, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -474,7 +475,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const { session, task: taskId, part, method, verify, body } = call;
     const { id } = session;
     requireWorkflowHostSession(_principal, session);
-    if ((session.harness === 'claude' && (part === 'transcript' || part === 'detach')) ||
+    if ((session.harness === 'claude' && (part === 'transcript' || part === 'detach')) || (session.harness === 'antigravity' && part === 'transcript') ||
         ((session.harness === 'claude' || session.harness === 'codex') && (part === 'output' || part === 'stop'))) {
       if (part === 'detach') {
         if (method !== 'POST') throw refused(405, 'Method not allowed.');
@@ -495,6 +496,10 @@ export function createPages(options: SessionOptions, store: SessionStore,
       if (tail !== undefined && (!/^\d{1,4}$/.test(tail) || Number(tail) > piTranscriptRows)) throw refused(400, 'Invalid tail.');
       verify();
       if (part === 'output' && !backgroundId(taskId)) throw refused(404, '找不到这个后台任务。');
+      if (session.harness === 'antigravity') {
+        if (!store.agentTool(id, taskId)) throw refused(404, '找不到这个子 Agent 的记录。');
+        return agyBackgroundTranscript(taskId, Number(tail) || undefined);
+      }
       return part === 'output' ? await (hostOf(id) ?? hostFor(session)).backgroundOutput(taskId)
         : await claudeBackgroundTranscript(id, taskId, Number(tail) || undefined);
     }
@@ -570,6 +575,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (input.type === 'get_harness_options') {
       return await host.harnessOptions(input.catalog === true, verify);
     }
+    await exited(session.id);
     if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
     admitWrite();
     switch (input.type) {

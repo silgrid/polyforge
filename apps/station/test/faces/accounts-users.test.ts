@@ -76,6 +76,16 @@ test('machine views use the machines refusal wording; user operations keep their
   assert.equal(write.body.error, '只有 AIHub 管理员能管理用户。');
 });
 
+test('a member sees the machines of their own and names another one the primary', async t => {
+  const f = await fixture(t, { cells: registryRows(['team', 'serving', 'desk']), hubs: { team: hub('usr_zhang', { primary: 'desk', memberMachines: ['desk', 'spare'] }) } });
+  const view = async () => (await f.get(`${api}/list?profile=team&view=machines`)).body;
+  const { machines, primary_machine_id } = await view();
+  assert.deepEqual([primary_machine_id, machines.map(({ id }: { id: string }) => id)], ['desk', ['desk', 'spare']]);
+  assert.deepEqual((await f.post({ profile: 'team', action: 'primary', machine: 'spare' })).body, { ok: true });
+  assert.equal((await view()).primary_machine_id, 'spare');
+  assert.equal((await f.post({ profile: 'team', action: 'primary', machine: 'laptop' })).status, 403);
+});
+
 test('an admin removes a lost machine; each refusal says why', async t => {
   const f = await fixture(t, { cells: registryRows(['team', 'serving'], ['public', 'serving']), hubs: { team: hub('usr_admin'), public: hub('usr_zhang') } });
   const remove = async (profile = 'team', extra: Record<string, unknown> = {}) => {

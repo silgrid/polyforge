@@ -1,0 +1,616 @@
+{
+ "refused": {
+  "id": "9a00dea5-ec97-4985-aaab-5ff6c5ecaa99",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:14Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:44:14Z sender=49356dcc-c543-4dfc-b219-fd7042f29353 priority=MESSAGE_PRIORITY_HIGH content=Run the shell command `ls /nope-915; exit 3`, then run the shell command `echo denyme` (it may be refused; do not retry), then view the file `/work/missing-915.txt` with your file viewing tool (`read_file`), then report back to the parent agent with the results.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:14Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"ls /nope-915; exit 3\"",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"List nonexistent path and exit 3\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "exit_code": 3,
+    "created_at": "2026-12-30T16:44:19Z",
+    "content": "Created At: 2026-12-30T16:44:19Z\nCompleted At: 2026-12-30T16:44:21Z\nCommand exited with code 3.\n\nCommand output:\nls: cannot access '/nope-915': No such file or directory\r\n"
+   },
+   {
+    "step_index": 3,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:21Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"echo denyme\"",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"Echo denyme\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 4,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "ERROR",
+    "error": "permission check failed for unsandboxed \"echo denyme\": user denied permission to run command:\necho denyme\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action.",
+    "created_at": "2026-12-30T16:44:26Z",
+    "content": "Created At: 2026-12-30T16:44:26Z\nCompleted At: 2026-12-30T16:44:26Z\nEncountered error in step execution: permission check failed for unsandboxed \"echo denyme\": user denied permission to run command:\necho denyme\nDo not attempt to circumvent this denial by rephrasing the command, using alternative tools/scripts (e.g. python, sh, curl), or accessing the same target resource. Proceed without performing this action."
+   },
+   {
+    "step_index": 5,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:50Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:44:50Z sender=49356dcc-c543-4dfc-b219-fd7042f29353 priority=MESSAGE_PRIORITY_HIGH content=Run `cat a.txt` and report the output.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 6,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:50Z",
+    "tool_calls": [
+     {
+      "name": "read_file",
+      "args": {
+       "Path": "\"/work/missing-915.txt\""
+      }
+     },
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"cat a.txt\"",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"Read a.txt with cat\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 7,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "ERROR",
+    "error": "file does not exist",
+    "created_at": "2026-12-30T16:44:54Z",
+    "content": "Created At: 2026-12-30T16:44:54Z\nCompleted At: 2026-12-30T16:44:54Z\nEncountered error in step execution: file does not exist"
+   },
+   {
+    "step_index": 8,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "exit_code": 0,
+    "created_at": "2026-12-30T16:44:54Z",
+    "content": "Created At: 2026-12-30T16:44:54Z\nCompleted At: 2026-12-30T16:44:55Z\nCommand exited with code 0.\n\nCommand output:\nhello\r\n"
+   },
+   {
+    "step_index": 9,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:55Z",
+    "tool_calls": [
+     {
+      "name": "send_message",
+      "args": {
+       "Message": "\"Results:\\n1. `ls /nope-915; exit 3`: exited with code 3; output: `ls: cannot access '/nope-915': No such file or directory`\\n2. `echo denyme`: refused by permission check (`user denied permission to run command: echo denyme`); not retried.\\n3. `read_file` on `/work/missing-915.txt`: error `file does not exist`.\\n4. `cat a.txt`: exited with code 0; output: `hello`\"",
+       "Recipient": "\"49356dcc-c543-4dfc-b219-fd7042f29353\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 10,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:44:59Z",
+    "content": "Created At: 2026-12-30T16:44:59Z\nCompleted At: 2026-12-30T16:45:00Z\nMessage sent to \"49356dcc-c543-4dfc-b219-fd7042f29353\"."
+   },
+   {
+    "step_index": 11,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:45:00Z",
+    "content": "Reported all results to the parent agent."
+   }
+  ],
+  "letters": [
+   {
+    "id": "1dce4477-1470-40e1-bc0d-ea0b45f78f65",
+    "sender": "49356dcc-c543-4dfc-b219-fd7042f29353",
+    "timestamp": "2026-12-30T16:44:14.679855162Z",
+    "content": "Run the shell command `ls /nope-915; exit 3`, then run the shell command `echo denyme` (it may be refused; do not retry), then view the file `/work/missing-915.txt` with your file viewing tool (`read_file`), then report back to the parent agent with the results."
+   },
+   {
+    "id": "c7b680b5-e24a-4b57-809f-5ace88d709de",
+    "sender": "49356dcc-c543-4dfc-b219-fd7042f29353",
+    "timestamp": "2026-12-30T16:44:50.333192274Z",
+    "content": "Run `cat a.txt` and report the output."
+   }
+  ]
+ },
+ "background": {
+  "id": "2b23258d-bb2c-4677-afc3-b211fa70ca83",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:10Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T14:19:10Z sender=f439cdba-7c37-4b6f-a379-6a2de55c4296 priority=MESSAGE_PRIORITY_HIGH content=Run the shell command `sleep 12; echo a-done` and report back the output when done.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:10Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"sleep 12; echo a-done\"",
+       "NotificationTimeoutSeconds": "30",
+       "WaitMsBeforeAsync": "10000",
+       "toolSummary": "\"Run sleep and echo command\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "RUNNING",
+    "created_at": "2026-12-30T14:19:14Z",
+    "content": "Created At: 2026-12-30T14:19:14Z\nTool is running as a background task with task id: 2b23258d-bb2c-4677-afc3-b211fa70ca83/task-2\nTask Description: sleep 12; echo a-done\nTask logs are available at: file:///…"
+   },
+   {
+    "step_index": 3,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:25Z",
+    "content": "Waiting for the background command to finish."
+   },
+   {
+    "step_index": 4,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:28Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T14:19:27Z sender=2b23258d-bb2c-4677-afc3-b211fa70ca83/task-2 priority=MESSAGE_PRIORITY_HIGH content=Task id \"2b23258d-bb2c-4677-afc3-b211fa70ca83/task-2\" finished with result:\nDuration: 12s\nCommand exited with code 0.\n\nCommand output:\na-done\r\n\nLog: file:///…\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 5,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:28Z",
+    "tool_calls": [
+     {
+      "name": "send_message",
+      "args": {
+       "Message": "\"Command `sleep 12; echo a-done` completed (exit code 0, duration 12s).\\nOutput:\\na-done\"",
+       "Recipient": "\"f439cdba-7c37-4b6f-a379-6a2de55c4296\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 6,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:32Z",
+    "content": "Created At: 2026-12-30T14:19:32Z\nCompleted At: 2026-12-30T14:19:32Z\nMessage sent to \"f439cdba-7c37-4b6f-a379-6a2de55c4296\"."
+   },
+   {
+    "step_index": 7,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:19:32Z",
+    "content": "Reported command output to caller."
+   }
+  ],
+  "letters": [
+   {
+    "id": "9f0a3579-4a6f-4ee4-8ba8-90bb4422932c",
+    "sender": "2b23258d-bb2c-4677-afc3-b211fa70ca83/task-2",
+    "timestamp": "2026-12-30T14:19:27.053419039Z",
+    "content": "Task id \"2b23258d-bb2c-4677-afc3-b211fa70ca83/task-2\" finished with result:\nDuration: 12s\nCommand exited with code 0.\n\nCommand output:\na-done\r\n\nLog: file:///…"
+   },
+   {
+    "id": "d60420bc-90e7-4bab-b17a-ec4236cc03df",
+    "sender": "f439cdba-7c37-4b6f-a379-6a2de55c4296",
+    "timestamp": "2026-12-30T14:19:10.352597489Z",
+    "content": "Run the shell command `sleep 12; echo a-done` and report back the output when done."
+   }
+  ]
+ },
+ "background-stopped": {
+  "id": "7f37bb0f-5421-4461-bbce-7c3c88f13a5e",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:20:38Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T14:20:38Z sender=2b44c2e6-f999-4db6-87a5-ea49114cb0ac priority=MESSAGE_PRIORITY_HIGH content=Run the shell command `sleep 25; echo a-done` using `run_command`. Note that since it takes 25 seconds, it will background after WaitMsBeforeAsync—wait for the completion notification (do not poll or cancel it), and once it finishes, report the exact output back to me.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T14:20:38Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"sleep 25; echo a-done\"",
+       "NotificationTimeoutSeconds": "60",
+       "WaitMsBeforeAsync": "500",
+       "toolSummary": "\"Run sleep and echo\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "RUNNING",
+    "created_at": "2026-12-30T14:20:42Z",
+    "content": "Created At: 2026-12-30T14:20:42Z\nTool is running as a background task with task id: 7f37bb0f-5421-4461-bbce-7c3c88f13a5e/task-2\nTask Description: sleep 25; echo a-done\nTask logs are available at: file:///…"
+   }
+  ],
+  "letters": [
+   {
+    "id": "526c79fe-f174-4ec5-8b44-d61c8eb1c368",
+    "sender": "2b44c2e6-f999-4db6-87a5-ea49114cb0ac",
+    "timestamp": "2026-12-30T14:20:38.601465851Z",
+    "content": "Run the shell command `sleep 25; echo a-done` using `run_command`. Note that since it takes 25 seconds, it will background after WaitMsBeforeAsync—wait for the completion notification (do not poll or cancel it), and once it finishes, report the exact output back to me."
+   },
+   {
+    "id": "703a8a35-08cd-4a89-996c-96b27e10cf07",
+    "sender": "7f37bb0f-5421-4461-bbce-7c3c88f13a5e/task-2",
+    "timestamp": "2026-12-30T14:20:47.145201669Z",
+    "content": "Task id \"7f37bb0f-5421-4461-bbce-7c3c88f13a5e/task-2\" was canceled with result:\nTool execution was canceled\nLog: file:///…"
+   }
+  ]
+ },
+ "stopped": {
+  "id": "c7adfe99-e48d-44af-9cae-f49269bc21c2",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:29Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:46:29Z sender=75e1ca7f-439e-4454-a110-e1ad1c9e5ad6 priority=MESSAGE_PRIORITY_HIGH content=Run the shell command `sleep 20; echo slept` and report the result back to me.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:29Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"sleep 20; echo slept\"",
+       "NotificationTimeoutSeconds": "30",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"Sleep 20 seconds and echo\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "CANCELED",
+    "created_at": "2026-12-30T16:46:32Z",
+    "content": "Created At: 2026-12-30T16:46:32Z\nCompleted At: 2026-12-30T16:46:35Z\nStep was canceled"
+   }
+  ],
+  "letters": [
+   {
+    "id": "8885def3-cb29-4cb8-b2f7-843317a90378",
+    "sender": "75e1ca7f-439e-4454-a110-e1ad1c9e5ad6",
+    "timestamp": "2026-12-30T16:46:29.040613389Z",
+    "content": "Run the shell command `sleep 20; echo slept` and report the result back to me."
+   }
+  ]
+ },
+ "parent": {
+  "id": "5a0759fd-0f1f-418f-91ae-ec5db0200c39",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:45:55Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:45:55Z sender=75e1ca7f-439e-4454-a110-e1ad1c9e5ad6 priority=MESSAGE_PRIORITY_HIGH content=Do the following:\n1. Call invoke_subagent once with TypeName \"self\" and Role \"Worker\". Instruct Worker to run the shell command `echo from-worker` and report the output back to you.\n2. Run the shell command `seq 1 4000` yourself.\n3. Wait for Worker to report back to you.\n4. Once both `seq 1 4000` has completed and Worker has reported back, report the results back to me.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:45:55Z",
+    "tool_calls": [
+     {
+      "name": "invoke_subagent",
+      "args": {
+       "Prompt": "\"Run the shell command `echo from-worker` and report the exact output back to me using send_message.\"",
+       "Role": "\"Worker\"",
+       "TypeName": "\"self\""
+      }
+     },
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"seq 1 4000\"",
+       "WaitMsBeforeAsync": "10000",
+       "toolSummary": "\"Run seq 1 4000\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:00Z",
+    "content": "Created At: 2026-12-30T16:46:00Z\nCompleted At: 2026-12-30T16:46:03Z\nCreated the following subagent:\n{\n  \"conversationId\":  \"30a2323f-a536-443f-92d2-ddab01c39d17\",\n  \"logAbsoluteUri\":  \"file:///…\n  \"workspaceUris\":  [\n    \"file:///work\"\n  ]\n}\nThe subagent will send you a message when it has completed its task or requires guidance. There is no need to poll for its response."
+   },
+   {
+    "step_index": 3,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "exit_code": 0,
+    "created_at": "2026-12-30T16:46:00Z",
+    "content": "Created At: 2026-12-30T16:46:00Z\nCompleted At: 2026-12-30T16:46:03Z\nThe tool's output was truncated due to being too long. You can find the full output in a file at file:///…\n\nHere is a preview with the middle of the output truncated:\nCommand exited with code 0.\n\nCommand output:\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9\r\n10\r\n11\r\n12\r\n13\r\n14\r\n15\r\n16\r\n17\r\n18\r\n19\r\n20\r\n21\r\n22\r\n23\r\n24\r\n25\r\n26\r\n27\r\n28\r\n29\r\n30\r\n31\r\n32\r\n33\r\n34\r\n35\r\n36\r\n37\r\n38\r\n39\r\n40\r\n41\r\n42\r\n43\r\n44\r\n45\r\n46\r\n47\r\n48\r\n49\r\n50\r\n51\r\n52\r\n53\r\n54\r\n55\r\n56\r\n57\r\n53991\r\n3992\r\n3993\r\n3994\r\n3995\r\n3996\r\n3997\r\n3998\r\n3999\r\n4000\r\n",
+    "truncated_fields": [
+     "content"
+    ]
+   },
+   {
+    "step_index": 4,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:03Z",
+    "content": "Waiting for Worker to report back."
+   },
+   {
+    "step_index": 5,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:12Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:46:12Z sender=30a2323f-a536-443f-92d2-ddab01c39d17 priority=MESSAGE_PRIORITY_HIGH content=from-worker\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 6,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:12Z",
+    "tool_calls": [
+     {
+      "name": "send_message",
+      "args": {
+       "Message": "\"Both tasks are complete:\\n1. Worker subagent (`30a2323f-a536-443f-92d2-ddab01c39d17`) ran `echo from-worker` and reported: `from-worker`\\n2. `seq 1 4000` completed with exit code 0 (output 1 through 4000; full output saved at `/home/.gemini/antigravity-cli/brain/5a0759fd-0f1f-418f-91ae-ec5db0200c39/.system_generated/steps/3/output.txt`).\"",
+       "Recipient": "\"75e1ca7f-439e-4454-a110-e1ad1c9e5ad6\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 7,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:19Z",
+    "content": "Created At: 2026-12-30T16:46:19Z\nCompleted At: 2026-12-30T16:46:20Z\nMessage sent to \"75e1ca7f-439e-4454-a110-e1ad1c9e5ad6\"."
+   },
+   {
+    "step_index": 8,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:46:20Z",
+    "content": "Reported results back to parent."
+   }
+  ],
+  "letters": [
+   {
+    "id": "174c512d-c565-46cf-93de-5112ce7b864f",
+    "sender": "75e1ca7f-439e-4454-a110-e1ad1c9e5ad6",
+    "timestamp": "2026-12-30T16:45:55.772815547Z",
+    "content": "Do the following:\n1. Call invoke_subagent once with TypeName \"self\" and Role \"Worker\". Instruct Worker to run the shell command `echo from-worker` and report the output back to you.\n2. Run the shell command `seq 1 4000` yourself.\n3. Wait for Worker to report back to you.\n4. Once both `seq 1 4000` has completed and Worker has reported back, report the results back to me."
+   },
+   {
+    "id": "fbce86b1-286b-45ea-91b7-2fbe61c79902",
+    "sender": "30a2323f-a536-443f-92d2-ddab01c39d17",
+    "timestamp": "2026-12-30T16:46:12.495441110Z",
+    "content": "from-worker"
+   }
+  ]
+ },
+ "woken": {
+  "id": "f400ace8-dec2-4d06-89e1-4c7844c37b46",
+  "rows": [
+   {
+    "step_index": 0,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:02Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:47:02Z sender=dc104314-3822-4d6e-92af-cc27fe0fad5a priority=MESSAGE_PRIORITY_HIGH content=Run the shell command `sleep 60; echo survived` and report the output back to me.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 1,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:02Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"sleep 60; echo survived\"",
+       "NotificationTimeoutSeconds": "90",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"Sleep 60 seconds and echo survived\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 2,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "CANCELED",
+    "created_at": "2026-12-30T16:47:05Z",
+    "content": "Created At: 2026-12-30T16:47:05Z\nCompleted At: 2026-12-30T16:47:10Z\nStep was canceled"
+   },
+   {
+    "step_index": 3,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:20Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:47:20Z sender=dc104314-3822-4d6e-92af-cc27fe0fad5a priority=MESSAGE_PRIORITY_HIGH content=Please run `echo back-again` now and report the output back to me.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 4,
+    "source": "SYSTEM",
+    "type": "SYSTEM_MESSAGE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:20Z",
+    "content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T16:47:20Z sender=system priority=MESSAGE_PRIORITY_LOW content=[Notice] All your subagents and background tasks have been stopped due to server restart. If you want a subagent to continue working, it needs to be revived by sending it a new message. If resuming work, please check on status and restart as needed.\n</SYSTEM_MESSAGE>"
+   },
+   {
+    "step_index": 5,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:20Z",
+    "tool_calls": [
+     {
+      "name": "run_command",
+      "args": {
+       "CommandLine": "\"echo back-again\"",
+       "WaitMsBeforeAsync": "5000",
+       "toolSummary": "\"Echo back-again\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 6,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "exit_code": 0,
+    "created_at": "2026-12-30T16:47:23Z",
+    "content": "Created At: 2026-12-30T16:47:23Z\nCompleted At: 2026-12-30T16:47:25Z\nCommand exited with code 0.\n\nCommand output:\nback-again\r\n"
+   },
+   {
+    "step_index": 7,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:25Z",
+    "tool_calls": [
+     {
+      "name": "send_message",
+      "args": {
+       "Message": "\"Command `echo back-again` exited with code 0. Output:\\nback-again\"",
+       "Recipient": "\"dc104314-3822-4d6e-92af-cc27fe0fad5a\""
+      }
+     }
+    ]
+   },
+   {
+    "step_index": 8,
+    "source": "MODEL",
+    "type": "GENERIC",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:28Z",
+    "content": "Created At: 2026-12-30T16:47:28Z\nCompleted At: 2026-12-30T16:47:29Z\nMessage sent to \"dc104314-3822-4d6e-92af-cc27fe0fad5a\"."
+   },
+   {
+    "step_index": 9,
+    "source": "MODEL",
+    "type": "PLANNER_RESPONSE",
+    "status": "DONE",
+    "created_at": "2026-12-30T16:47:29Z",
+    "content": "Done."
+   }
+  ],
+  "letters": [
+   {
+    "id": "053fe860-009b-4f00-9af2-600bb2ba4cb8",
+    "sender": "dc104314-3822-4d6e-92af-cc27fe0fad5a",
+    "timestamp": "2026-12-30T16:47:02.147084116Z",
+    "content": "Run the shell command `sleep 60; echo survived` and report the output back to me."
+   },
+   {
+    "id": "1b7506c7-8263-451e-825d-c2b707a829d2",
+    "sender": "dc104314-3822-4d6e-92af-cc27fe0fad5a",
+    "timestamp": "2026-12-30T16:47:20.585562168Z",
+    "content": "Please run `echo back-again` now and report the output back to me."
+   },
+   {
+    "id": "ef2a5419-8038-40c8-a5c0-a114689e691e",
+    "sender": "system",
+    "timestamp": "2026-12-30T16:47:20.586129189Z",
+    "content": "[Notice] All your subagents and background tasks have been stopped due to server restart. If you want a subagent to continue working, it needs to be revived by sending it a new message. If resuming work, please check on status and restart as needed."
+   }
+  ]
+ }
+}

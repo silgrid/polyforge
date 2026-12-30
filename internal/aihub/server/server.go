@@ -109,7 +109,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/projects/{project}/ready-queue", s.auth(s.hReadyQueue))
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
-	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
+	m.HandleFunc("GET /api/v1/machines", s.auth(s.hListMachines))
 	m.HandleFunc("DELETE /api/v1/machines/{id}", s.authAdmin(s.hRemoveMachine))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
 	m.HandleFunc("PUT /api/v1/machines/{id}/primary", s.auth(s.hPrimaryMachine))
@@ -1244,18 +1244,33 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 	if err != nil {
 		return err
 	}
+	readable, err := s.readableProjects(idn)
+	if err != nil {
+		return err
+	}
+	var wis []string
+	for _, m := range rows {
+		wis = append(wis, m.LiveWIIDs...)
+	}
+	owners, err := s.WIs.Owners(wis)
+	if err != nil {
+		return err
+	}
+	unreadable := func(wi string) bool {
+		return readable != nil && !slices.Contains(readable, owners[wi].ProjectID)
+	}
 	staleAfter := s.machinesStaleAfter()
 	now := time.Now()
 	out := make([]api.MachineStatus, 0, len(rows))
 	for _, m := range rows {
-		if m.Mode == core.MachineRemoved {
+		if m.Mode == core.MachineRemoved || (idn.Role != "admin" && m.OperatorID != idn.UserID) {
 			continue
 		}
 		st := api.MachineStatus{
 			ID:              m.ID,
 			RuntimeVersion:  m.RuntimeVersion,
 			Mode:            m.Mode,
-			LiveWIIDs:       m.LiveWIIDs,
+			LiveWIIDs:       slices.DeleteFunc(m.LiveWIIDs, unreadable),
 			LastHeartbeatAt: m.LastHeartbeatAt,
 			PublicKey:       m.PublicKey,
 			Launcher:        m.Launcher,
