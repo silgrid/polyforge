@@ -1,12 +1,10 @@
 import type { Agent, Workspace } from '@polyforge/contract';
+import { projectsIn } from '../model/session-groups.ts';
 import type { AgentsIcon } from './agents.ts';
 import { MenuRow } from './MenuPopup.tsx';
 
 export type AgentStart = { agent: string; cwd?: string; project?: string; opening?: string };
 
-export const projectsIn = ({ bindings }: Workspace) =>
-  bindings.flatMap(({ profile, projects }) => projects.map(name => ({ key: `${profile}/${name}`, name })));
-export const projectName = (key: string) => key.slice(key.indexOf('/') + 1);
 export const placeOf = (workspaces: Workspace[], key: string) =>
   workspaces.find(item => projectsIn(item).some(row => row.key === key))?.name ?? '没绑工作空间';
 export const startOf = ({ id, opening, openings }: Agent, cwd?: string, project?: string): AgentStart =>

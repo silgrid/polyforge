@@ -219,7 +219,7 @@ test('TestRepoClonesUnregisteredWarns', T, async () => {
   const ws = t.dir();
   reposDirty(reposClone(t, ws, 'cl-stray', 'main'));
   const detail = reposRow((await reposDoctor(reposHub(), ws)).doc, 'warn');
-  assert.ok(detail.includes('cl-stray') && detail.includes('not registered in any mapped project'), detail);
+  assert.ok(detail.includes('cl-stray') && detail.includes('not registered in any project of this workspace'), detail);
   assert.ok(!detail.includes('--project e2e --repo cl-stray'), detail);
 });
 
@@ -265,7 +265,7 @@ test('TestRepoClonesUnreachableSplit', T, async () => {
   reposDirty(reposClone(t, wsB, 'cl-local', 'release/v0.0.27'));
   detail = reposRow((await reposDoctor(reposHub({ unreachable: true }), wsB)).doc, 'warn');
   assert.ok(detail.includes('cl-local'), detail);
-  assert.ok(!detail.includes('not registered in any mapped project'), detail);
+  assert.ok(!detail.includes('not registered in any project of this workspace'), detail);
   assert.ok(detail.includes('the assignment face is incomplete: DAEMON-503: '), detail);
 });
 
@@ -287,4 +287,33 @@ test('TestRepoClonesWiReadFailSkip', T, async () => {
   reposDirty(reposClone(t, ws, 'cl-dial', 'polyforge/e2e-9'));
   const detail = reposRow((await reposDoctor(reposHub({ items: { 'e2e#9': 'ready' }, slugged: new Set(['e2e#9']) }), ws)).doc, 'skip');
   assert.ok(detail.includes('cl-dial'), detail);
+});
+
+test('a delivery branch is asked of the AIHub its project is bound to in that workspace', T, async () => {
+  const ws = t.dir(), asked: string[] = [];
+  reposDirty(reposClone(t, ws, 'app', 'polyforge/web-3'));
+  const st = await fakeStation(t, { hub: ({ path, profile }) => {
+    if (!path.startsWith('/api/v1/work-items/')) return { body: '{"items":[]}' };
+    asked.push(`${profile} ${decodeURIComponent(path)}`);
+    return profile === 'gmi' ? { body: '{"id":"wi_x","slug":"web#3","project":"web","status":"running"}' } : { status: 404, body: '{"code":"CORE-404","detail":"no such work item"}' };
+  } });
+  const m = machine(t, st.socket, []);
+  writeFileSync(m.cfgPath, `[host]\nsocket = "${st.socket}"\n[hub.default]\nserver = "http://d.invalid"\napi_key = "k"\n[hub.gmi]\nserver = "http://g.invalid"\napi_key = "k"\n[workspace."${ws}"]\nname = "w"\nproject.api = { hub = "default" }\nproject.web = { hub = "gmi" }\n`, { mode: 0o600 });
+  reposRow((await doctorJSON(m.env)).doc, 'pass');
+  assert.deepEqual(asked, ['gmi /api/v1/work-items/web#3']);
+});
+
+test('a clone is named after the projects of its own workspace only', T, async () => {
+  const ws = t.dir(), beside = t.dir();
+  for (const name of ['app', 'far']) reposDirty(reposClone(t, ws, name, 'main'));
+  const st = await fakeStation(t, { hub: ({ path, profile }) => {
+    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path)?.[1];
+    const repos = { web: profile === 'gmi' ? ['app'] : [], api: [], other: ['app', 'far'] }[project ?? ''];
+    return { body: repos ? JSON.stringify({ name: project, repos: repos.map(name => ({ name })) }) : '{"items":[]}' };
+  } });
+  const m = machine(t, st.socket, []);
+  writeFileSync(m.cfgPath, `[host]\nsocket = "${st.socket}"\n[hub.default]\nserver = "http://d.invalid"\napi_key = "k"\n[hub.gmi]\nserver = "http://g.invalid"\napi_key = "k"\n[workspace."${ws}"]\nname = "w"\nproject.api = { hub = "default" }\nproject.web = { hub = "gmi" }\n[workspace."${beside}"]\nname = "b"\nproject.other = { hub = "default" }\n`, { mode: 0o600 });
+  const detail = reposRow((await doctorJSON(m.env)).doc, 'warn');
+  assert.ok(detail.includes('--project web --repo app') && detail.includes('far is not registered in any project of this workspace'), detail);
+  assert.ok(!detail.includes('other'), detail);
 });

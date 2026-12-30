@@ -39,6 +39,28 @@ test('landing attribution prefers records, then qualified references and target 
   assert.deepEqual(result.landings.map(l => l.tickets), [['p#7'], ['p#2', 'p#3'], []]);
 });
 
+test('a landing keeps the ticket of another project that shares the repository', async t => {
+  const { tools, owner, repo, base, options, start } = world(t, header);
+  const run = await start();
+  const cases: [string, string[]][] = [
+    ['a#13: fix', ['a#13']],
+    ['Merge a#14: more', ['a#14']],
+    ['Merge pull request #9 from x/y\n\na#15: the title in the body', ['a#15']],
+    ['a#13: adapt\n\nafter b#5', ['a#13', 'b#5']],
+    ['issue#5: at the start', ['issue#5']],
+    ['fix, see issue#5', []],
+    ['plain', []],
+    ['b#2: mine', ['b#2']],
+    ['mine, see b#3', ['b#3']],
+  ];
+  let to = '';
+  for (const [i, [message]] of cases.entries()) { save(repo, `file${i}`, 'x'); to = commit(repo, message); }
+  options.project = async () => ({ branch: 'main', items: [], repos: run.lane.repos, records: {} });
+  const { landings } = await tools.call(owner, '/run/landings', { project: 'b', from: base, to });
+  assert.deepEqual(landings.map(l => l.tickets), cases.map(([, tickets]) => tickets));
+  assert.deepEqual(landings.filter(l => l.unticketed).map(l => l.subject), ['fix, see issue#5', 'plain']);
+});
+
 test('starting the step already awaited returns its session instead of dispatching again', async t => {
   const w = world(t, header);
   await w.start();

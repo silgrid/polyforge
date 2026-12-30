@@ -148,15 +148,26 @@ export function createPages(options: SessionOptions, store: SessionStore,
       all.map(({ id, name, note }) => `${name}（${note || id}）`).join('；')}${wanted === undefined ? `。Harness：${candidateHarnesses.join('、')}` : ''}`);
   }
 
+  /** The project a started agent works on, as `AIHub/name`; a command names it by its name alone. */
+  async function projectFor({ agent, cwd }: Session, wanted: unknown) {
+    const at = registry?.of(cwd), bound = at ? await registry!.projects(at) : [];
+    if (wanted === undefined) return agent?.project ?? (bound.length === 1 ? bound[0] : undefined);
+    const names = bound.map(key => key.slice(key.indexOf('/') + 1)), found = bound[names.indexOf(String(wanted))];
+    if (!found) throw refused(404, `这个工作空间没绑项目「${wanted}」。绑了的：${names.join('、') || '一个都没有'}`);
+    return found;
+  }
+
   /** A session another one starts, in its directory. `--harness` with no agent opens an ordinary one. */
-  async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, text }: Record<string, unknown> & { text: string }) {
+  async function startFrom(_principal: Principal, id: string, { agent: wanted, harness, model, effort, project, text }: Record<string, unknown> & { text: string }) {
     const parent = store.sessions.get(id)!;
     if (parent.startedBy) throw refused(403, '你是别的会话派出来的，不能再派别人。自己做，或者在回答里写明要派什么。');
     if (harness !== undefined && !isHarness(harness)) throw refused(400, `没有这个 Harness：${harness}`);
     const agent = wanted === undefined && harness ? undefined : agentNamed(wanted);
+    if (!agent && project !== undefined) throw refused(400, '--project 要和 --agent 一起写。');
     if (!text.trim()) throw refused(400, '--text 要写明任务');
     const { harness: on, start } = agent
-      ? await agentStart(!harness || harness === agent.harness ? agent : { ...agent, harness, model: undefined, effort: undefined })
+      ? await agentStart(!harness || harness === agent.harness ? agent : { ...agent, harness, model: undefined, effort: undefined },
+        await projectFor(parent, project))
       : await harnessStart(harness!, undefined);
     const chosen = model === undefined ? undefined : candidatePicksOf({ harness: on, model: String(model), effort: '' })?.requested.model;
     const picks = readPicks({ model: chosen, effort }, on);

@@ -198,6 +198,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     onKilled: () => void hostMemory.check().catch(() => undefined),
     onBackground: (session, task) => events.broadcast({ type: 'background', session: session.id, task }),
     workspaces: { of: cwd => workspaces.workspaceOf(cwd), protectedPath: root => workspaces.protectedPath(root),
+      projects: async path => (await workspaces.scope.pairs(path))!.map(({ profile, project }) => `${profile}/${project}`),
       disabledAt: cwd => workspaces.disabledAt(cwd), deletedAt: cwd => workspaces.deletedAt(cwd), roots },
     busyOutside: path => workspaceShell.openIn(path),
     initialOptions: harness => sessionDefaults.initialOptions(harness),

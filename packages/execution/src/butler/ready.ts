@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ReposDir } from '@polyforge/workspace';
 
@@ -16,15 +16,9 @@ export function readyLanesOf(text: string): string[] | null {
   return out;
 }
 
-export function readyLanes(ws: string): string[] {
-  let names: string[] = [];
-  try {
-    names = readdirSync(join(ws, ReposDir)).sort();
-  } catch {
-    names = [];
-  }
+export function readyLanes(ws: string, repos: readonly string[]): string[] {
   const declared: string[] = [];
-  for (const n of names) {
+  for (const n of repos) {
     let text: string;
     try {
       text = readFileSync(join(ws, ReposDir, n, ButlerConf), 'utf8');

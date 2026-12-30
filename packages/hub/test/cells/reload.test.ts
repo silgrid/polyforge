@@ -60,7 +60,7 @@ test('TestRefusedReloadRecordsNoKeyRotation: a reload refused for its mapping ap
   });
   await noRotation('cross-Cell conflict');
   write('');
-  await assert.rejects(reloadConfig(c.core), /holds work/);
+  await assert.rejects(reloadConfig(c.core), /这个 AIHub 在本机还有 1 个排队的提交，等它们结束，再动它的最后一个工作空间。/);
   await noRotation('emptied mapping');
   write(mapping);
   const resp = await reloadConfig(c.core);

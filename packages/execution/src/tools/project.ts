@@ -47,6 +47,7 @@ async function patterns(repo: Repo, to: string) {
   }
   return result;
 }
+const titled = /^(?:Merge )?([a-z0-9][a-z0-9_-]*#\d+):/gm;
 async function history(repo: Repo, input: ToolInputs['/run/landings'], records: Record<string, string[]>) {
   const { project, from, to = `origin/${repo.target}` } = input;
   const qualified = new RegExp(`(?<![\\w.-])${project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#(\\d+)\\b`, 'g');
@@ -57,7 +58,8 @@ async function history(repo: Repo, input: ToolInputs['/run/landings'], records: 
     const subject = body.split('\n')[0];
     const named = records[sha];
     const matches = [...body.matchAll(qualified), ...refs.flatMap(r => [...subject.matchAll(r)])];
-    const tickets = named?.length ? named : [...new Set(matches.filter(m => m[1]).map(m => `${project}#${Number(m[1])}`))];
+    const tickets = named?.length ? named : [...new Set([...[...body.matchAll(titled)].map(m => m[1]),
+      ...matches.filter(m => m[1]).map(m => `${project}#${Number(m[1])}`)])];
     return { sha, subject, tickets, repo: repo.name, how: named?.length ? 'record' : tickets.length ? 'message' : 'none',
       ...(!tickets.length && { unticketed: true, author: { name, email } }) };
   });

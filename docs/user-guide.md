@@ -141,13 +141,15 @@ to any other.
   opens an ordinary session at once.
 - **Find it again.** Its sessions are listed under 「智能体」, the first entry
   below 「工作空间」, and not under the workspace they work in. The line below each
-  reads 「代码审查 · osp-ws」: the agent, then the workspace.
+  reads 「代码审查 · osp-ws」: the agent, then the workspace, and the project too
+  when the workspace has several.
 - **The 「智能体」 page** in the sidebar has three built-in agents: 代码审查, 排查问题 and
   写文档. Their name, note and prompt are fixed; 「复制一份来改」 opens a copy you can
   edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
-  or stop one from there.
+  or stop one from there. When they are on several projects, pick one beside the
+  heading to see only its sessions.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks

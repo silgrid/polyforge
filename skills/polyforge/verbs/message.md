@@ -36,7 +36,7 @@ Not here: how far a ticket of this host is (`pf watch`, `pf fleet`), or what a l
 ## Command
 
 ```
-pf agent start --agent <name> --text <task|@file> [--harness H] [--model M] [--effort E]
+pf agent start --agent <name> [--project <name>] --text <task|@file> [--harness H] [--model M] [--effort E]
 pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
 pf agent stop <address|name>
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
@@ -175,6 +175,10 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 
 - `--agent` is the exact name, or the id (built in: `review`, `debug`, `docs`). A name that was
   changed is refused with the names there are now: pick the one meant, or ask the user.
+- `--project` is the name of a project bound to this workspace. Write it when several are bound
+  (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
+  listed under it. Left out, it takes the project of this session, else the only one bound here,
+  else none. An ordinary session takes no `--project`.
 - With `--harness` the agent runs on that one, without its own model and effort. Alone,
   `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
   Antigravity cannot be kept off the network: for work that must stay offline take another.
@@ -201,6 +205,8 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 | 「只有会话里能派智能体。」 | A terminal cannot start one: run it in a session. |
 | 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Take a name from the list. |
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
+| 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
+| 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
 | 「你是别的会话派出来的，不能再派别人。…」 | Do it yourself, or say in the answer what should be started. |
 | 「这个会话不能联网，派出去的也不能，Antigravity 做不到。…」 | Use Pi, Claude Code or Codex. |
 | 「只有会话里能停派出去的会话。」 | Run it in the session that started it. |

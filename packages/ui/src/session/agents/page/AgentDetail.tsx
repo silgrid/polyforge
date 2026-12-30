@@ -3,9 +3,10 @@ import { errorText } from '@polyforge/contract';
 import type { Agent, AgentChange, Workspace } from '@polyforge/contract';
 import { BackIcon, Button, toast, useClosed } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
+import { projectName } from '../../model/session-groups.ts';
 import type { AgentsIcon } from '../agents.ts';
 import { MenuPopup } from '../MenuPopup.tsx';
-import { AgentPlaces, placeOf, projectName, type AgentStart } from '../ProjectRows.tsx';
+import { AgentPlaces, placeOf, type AgentStart } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 import { AgentRuns } from './AgentRuns.tsx';
 import type { AgentSessions } from './AgentRuns.tsx';
@@ -43,7 +44,7 @@ export function AgentDetail({ agent, icon, workspaces, harnessCatalogs, sessionD
     <p className="agents-note">{own.note}</p>
     <AgentPicks agent={agent} harnessCatalogs={harnessCatalogs} sessionDefaults={sessionDefaults} onChange={picks => save({ picks })} />
     <ShareSwitch checked={own.public ?? publicSessions} onChange={shared => save({ public: shared })} />
-    <AgentRuns agent={id} {...sessions} />
+    <AgentRuns agent={id} workspaces={workspaces} {...sessions} />
     {(own.opening || openings.length > 0) && <section aria-label="开场消息"><h2>开场消息</h2><dl className="agents-prompt agents-opening-list">
       {own.opening && <><dt>默认</dt><dd>{own.opening}</dd></>}
       {openings.map(([key, text]) => <Fragment key={key}><dt>{projectName(key)}<small>{placeOf(workspaces, key)}</small></dt><dd>{text}</dd></Fragment>)}</dl></section>}

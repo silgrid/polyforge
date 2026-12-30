@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { readConfig } from '@polyforge/settings/host';
 import { formatLane } from '@polyforge/workflow/host';
 import { writeProjectSettings } from '../../../../test/fixtures/project-settings.ts';
-import { recordingHub } from '../../../../test/ts/hub.mts';
+import { eventually } from '../../../../test/fixtures/teardown.ts';
+import { recordingHub, udsCall } from '../../../../test/ts/hub.mts';
 import type { Connection } from '@polyforge/execution';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
+import { production } from '../../src/production.ts';
 import { headless } from './headless.ts';
+import { letGo } from './let-go.ts';
 
 async function twoProjects(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'admission-'));
@@ -148,4 +153,49 @@ project.b.hub = "default"
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(refreshA.mock.callCount(), 1);
   assert.equal(refreshB.mock.callCount(), 1);
+});
+
+for (const how of ['disabled', 'removed'] as const) test(`a parked ticket goes on after its project moves to another workspace: the old one is ${how}`, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'moved-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const config = join(root, 'config.toml'), socket = join(root, 's'), wi = 'wi_first';
+  const a = join(root, 'a'), b = join(root, 'b'), factory = join(root, 'lanes'), remote = join(root, 'remote');
+  for (const dir of [a, b, join(factory, 'demo')]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(factory, 'demo', 'LANE.md'), formatLane({ format: 1, lane: 'demo', summary: 'fixture', acceptance: 'none',
+    steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
+  writeFileSync(join(factory, 'demo', 'work.md'), 'step');
+  execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(remote, `${wi}.git`)]);
+  let lane_pin: unknown;
+  const hub = await recordingHub(t, ({ uri, body }) => {
+    if (uri.endsWith('/claim')) lane_pin = JSON.parse(body.toString()).lane_pin;
+    const item = { id: wi, seq: 1, slug: 'demo#1', status: 'ready', project: 'demo', bundle_name: 'demo', goal: 'test', lane_pin };
+    return { status: 200, body: JSON.stringify(!uri.includes(wi) ? { items: [], machines: [] }
+      : uri.endsWith('/claim') ? { claim: { repos: [] }, work_item: item }
+      : uri.endsWith('/session-verify') ? { matches: true, status: 'running' } : item) };
+  });
+  const bound = 'project.demo.hub = "default"\n';
+  const write = (workspaces: string) => writeFileSync(config, `[hub.default]\nserver = "${hub.url}"\napi_key = "fixture"\n${workspaces}`, { mode: 0o600 });
+  write(`[workspace."${a}"]\nname = "a"\n${bound}[workspace."${b}"]\nname = "b"\n`);
+  const launch = parseEngineArgs(['--config', config, '--workflows-dir', factory, '--data-dir', join(root, 'data'), '--socket', socket,
+    '--machine-id', 'here', '--git-remote-base', remote, '--heartbeat-every', '0', '--pi-bin', '/nonexistent/pi']);
+  const station = production(readConfig({ PF_STATION_STATE: join(root, 'state'), PF_STATION_PASSWORD: 'fixture',
+    PF_STATION_ORIGIN: 'https://host.test', PF_STATION_WORKSPACE: a }), launch,
+    { env: { HOME: root, PATH: process.env.PATH }, home: root, cwd: root, log() {} });
+  await station.start();
+  try {
+    const c = station.services.hub('default') as Connection, user = { kind: 'user' } as const;
+    const { step, round } = await c.tools.call(user, '/run/start', { wi }) as { step: string; round: number };
+    await c.tools.call(user, '/run/decide', { wi, action: 'park', why: 'engine: disk full', question: 'Is there room?', expect: { step, round } });
+    await letGo(c, wi);
+    write(`${how === 'disabled' ? `[workspace."${a}"]\nname = "a"\ndisabled = true\n` : ''}[workspace."${b}"]\nname = "b"\n${bound}`);
+    assert.equal((await udsCall(socket, 'POST', '/config/reload', { 'content-type': 'application/json' }, '{}')).status, 200);
+    await station.services.reconcile();
+    await c.answerWaiting(wi, 'yes');
+    await eventually(() => {
+      const { status, awaiting } = c.guard.get(wi);
+      assert.deepEqual([status, awaiting], ['active', 'butler']);
+    });
+    assert.equal(c.projects.rows.get('demo')?.pair.workspace, b);
+    assert.equal(readlinkSync(join(c.root, wi)), join(a, 'capsules/demo-1'));
+  } finally { await station.close(); }
 });

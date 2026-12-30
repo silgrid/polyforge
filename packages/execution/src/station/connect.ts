@@ -267,7 +267,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         text: `${slug || wi} ${reason}`, at, read: false, status: 'delivered', source: 'system',
         notice: true, hub, project, ref: { wi }, ...(slug && { slug }), reason }).catch(error => log(errorText(error)));
     } });
-  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { repos: projectRepos, starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   async function cancel(wi: string) {
     if (guard.list().some(run => run.wi === wi)) await tools.cancel(wi);
@@ -413,7 +413,7 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
   const pending = () => get()?.pending() ?? 0;
   const runningTasks = () => get()?.analysis.tasksHeld() ?? 0;
   return {
-    jobs: () => get()?.held().map(run => ({ workItem: run.wi, project: run.lane.project, state: 'running' })) ?? [],
+    jobs: () => get()?.held().map(run => ({ workItem: run.wi, slug: run.lane.slug as string | undefined, project: run.lane.project, state: 'running' })) ?? [],
     queue: { idle: () => !running() && !pending(), lenPending: pending, lenQueued: pending, maxConcurrent: max, setMaxConcurrent: n => get()?.setMax(n) },
     runningSlots: running, runningTasks, tasksHeld: runningTasks, heartbeatMode: () => slots.snapshot().paused ? 'paused' : 'running',
     hostSlots: { max: () => slots.max('job'), setMax: n => slots.setMax('job', n), setTaskMax: n => tasks.setMax(n) },

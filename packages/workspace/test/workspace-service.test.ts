@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
     activity: { busy: () => hooks.busy, sessions: () => 2, stop: () => hooks.stop() }, ...extra, source: {
     file, resolvePath: dir => existsSync(dir) ? realpathSync(dir) : dir,
     registry: async () => { hooks.reads++; return hubs.map(profile => ({ profile, state: 'serving' as const })); },
-    reload: async profile => { reloads.push(profile); },
+    reload: async profile => { reloads.push(profile); }, check: async () => {},
     project: async (_, name) => hooks.check(name), projects: async () => ({ items: [] }),
   } });
   const service = start();

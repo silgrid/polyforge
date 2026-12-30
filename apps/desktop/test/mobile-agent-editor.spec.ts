@@ -129,3 +129,22 @@ test('the opening message fits @phone-390-only', async ({ page }) => {
   }
   await fits(page);
 });
+
+test('the project filter fits @phone-390-only', async ({ page }) => {
+  const world = runsWorld(24), name = 'a-project-with-quite-a-long-name-of-its-own';
+  const workspaces = { list: [{ ...spaces.list[0]!, bindings: [{ profile: 'gmi', projects: [name, '网关'] }] }, ...spaces.list.slice(1)] };
+  await open(page, { ...world, workspaces, sessions: world.sessions.map((row, at) =>
+    row.agent && row.cwd === '/fixture/work' ? { ...row, agent: { ...row.agent, project: at % 2 ? `gmi/${name}` : 'gmi/网关' } } : row) });
+  await row(page, '代码审查').click();
+  const runs = detail(page).getByRole('region', { name: '用它开的会话' }), filter = runs.getByRole('combobox', { name: '项目' });
+  for (const option of ['全部项目', `gmi-ws · ${name}`]) {
+    await filter.selectOption(option);
+    const title = (await runs.getByRole('heading').boundingBox())!, box = (await filter.boundingBox())!;
+    expect(Math.abs(title.y + title.height / 2 - box.y - box.height / 2)).toBeLessThan(2);
+    expect(title.height).toBeLessThan(30);
+    expect(box.x).toBeGreaterThanOrEqual(title.x + title.width);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await fits(page);
+  }
+  await expect(runs.getByRole('listitem').first()).toContainText(name);
+});
