@@ -125,6 +125,10 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <div className="desktop-field"><span className="desktop-field-label" aria-hidden="true">{label}</span>{children}</div>;
 }
 
+export function DutySwitch(props: { checked: boolean; onChange: (onDuty: boolean) => Promise<void> }) {
+  return <InlineSwitch {...props} className="agents-share" label="长期值守" description="每个工作空间固定一个会话，一直放在左侧；太长了自动换新会话接着做。" />;
+}
+
 export function ShareSwitch(props: { checked: boolean; onChange: (shared: boolean) => Promise<void> }) {
   return <InlineSwitch {...props} className="agents-share" label="公开给队友" description="用它开的会话，队友能找到、能写信，也看得到它在不在忙。给它写信的人还能看到处理那封信时的最新一句话，别的对话看不到。" />;
 }

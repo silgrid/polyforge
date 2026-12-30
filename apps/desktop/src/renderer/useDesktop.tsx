@@ -391,7 +391,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const term = filter.trim().toLowerCase();
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, groupKeys, shownCount, started,
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, groupKeys, shownCount, started,
     filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
   const listedPlace = (row: Session) => placed(all.find(({ id }) => id === row.startedBy && started.has(id)) ?? row);
   const sessionPlace = session && listedPlace(session);
@@ -399,7 +399,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
-    : (sessionPlace && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
+    : (sessionPlace && !sessionPlace.onDuty && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
@@ -725,8 +725,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   function revealInNavigation(row: Session) {
     const place = listedPlace(row);
     const key = groupKey(place);
-    if (key) setExpandedGroup(key);
-    else setGeneralExpanded(true);
+    if (!key) setGeneralExpanded(true);
+    else if (!place.onDuty) setExpandedGroup(key);
     if (place.workspace || key === agentsKey) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
@@ -789,8 +789,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       openSettings('models', { section: 'install' });
       return;
     }
-    void startSession(cwd, first?.agent ? { agent: first.agent, project: first.project } : { harness }, (row, key) => {
-      if (first?.agent && first.opening) {
+    void startSession(cwd, first?.agent ? { agent: first.agent, project: first.project } : { harness }, (row, key, existing) => {
+      if (first?.agent && first.opening && !existing) {
         sendQueue().add({ session: row.id, requestId: randomUuid(), text: first.opening, images: [], kind: 'prompt', state: 'held' });
       }
       if (draft || letter) updateSessionComposer(key, row.id, current => ({ ...current, ...letter, draft: draft ?? '' }));
@@ -824,7 +824,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup, started,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,

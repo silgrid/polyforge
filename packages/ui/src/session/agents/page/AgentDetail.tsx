@@ -23,7 +23,7 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
 }) {
   const { id, builtin, ...own } = agent;
   const [anchor, setAnchor] = useState<HTMLElement>();
-  const closed = useClosed();
+  const closed = useClosed(), where = own.onDuty ? '在哪个工作空间值守？' : '在哪个项目干活？';
   const save = async (edit: Edit) => {
     try { await change({ action: 'change', id, change: edit }); }
     catch (error) {
@@ -50,16 +50,16 @@ export function AgentDetail({ agent, icon, workspaces, sessions, picked, change,
     </header>
     <div className="agents-cols">
       <AgentRuns key={picked} agent={id} workspaces={workspaces} {...sessions} />
-      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} />
+      <AgentSettings {...host} agent={agent} onPicks={picks => save({ picks })} onLines={changeLines} onShare={shared => save({ public: shared })} onDuty={onDuty => save({ onDuty })} />
       {openings.length > 0 && <section className="agents-card agents-said" aria-label="开场消息"><header><h2>开场消息</h2></header>
         {openings.map(({ key, name, place, text }) => <details key={key}>
           <summary className="pf-disclosure"><b>{name}</b>{place && <small>{place}</small>}<span>{text.split('\n', 1)}</span></summary>
           <SafeSessionMarkdown text={text} asWritten /></details>)}</section>}
       <section className="agents-card" aria-label="提示词"><header><h2>提示词</h2></header><FoldedMarkdown text={own.prompt} asWritten /></section>
     </div>
-    {anchor && <MenuPopup anchor={anchor} label="在哪个项目干活？" onClose={() => setAnchor(undefined)}>
-      <p aria-hidden="true">在哪个项目干活？</p>
-      <AgentPlaces icon={icon} agent={agent} workspaces={workspaces.filter(item => !item.disabled)}
+    {anchor && <MenuPopup anchor={anchor} label={where} onClose={() => setAnchor(undefined)}>
+      <p aria-hidden="true">{where}</p>
+      <AgentPlaces icon={icon} agent={agent} sessions={sessions.rows} workspaces={workspaces.filter(item => !item.disabled)}
         onPick={start => { setAnchor(undefined); onStart(start); }} />
     </MenuPopup>}
   </section>;

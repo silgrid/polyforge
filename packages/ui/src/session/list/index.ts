@@ -270,7 +270,7 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     await readList(connection.key);
   }
 
-  async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},
+  async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string, existing?: boolean) => void | Promise<void>, picks: HarnessPicks = {},
     replaces?: string) {
     if (!connection || createInFlight.current) return;
     const key = connection.key;
@@ -280,11 +280,11 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     let followUp: void | Promise<void>;
     let row: Session;
     try {
-      const made = await call(transport, 'create', { key, cwd, ...start, ...(replaces && { replaces }) });
+      const { existing, ...made } = await call(transport, 'create', { key, cwd, ...start, ...(replaces && { replaces }) });
       row = { ...made, title: made.agent?.name ?? (cwd === root ? '新对话' : '新会话') };
       if (currentConnectionKey.current !== key) return;
-      setCreated(current => [row, ...current]);
-      followUp = run(row, key);
+      setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
+      followUp = run(row, key, existing);
       onCreated();
     } catch (error) {
       if (currentConnectionKey.current === key) toast(`新建会话失败：${errorText(error)}`, { tone: 'error' });

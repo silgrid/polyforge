@@ -55,8 +55,10 @@ export function RelatedSession({ session, connection, onOpen, onRestore }: { ses
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
     : [`从「${other.title}」交接来`, '看原来的'];
   const old = handedTo ? session : other?.handedTo === id ? other : undefined;
+  let last = old;
+  for (let next = last; next; next = sessions.find(row => row.id === next!.handedTo)) last = next;
   return <div className="session-started-by"><SessionIcon name={startedBy ? 'spark' : 'flow'} />
     <span>{text}</span>
     {other && onOpen && <button type="button" className="session-link" onClick={() => onOpen(other)}>{back}</button>}
-    {old && onRestore && <button type="button" className="session-link" onClick={() => onRestore(old)}>换回去</button>}</div>;
+    {old && onRestore && !last!.onDuty && <button type="button" className="session-link" onClick={() => onRestore(old)}>换回去</button>}</div>;
 }

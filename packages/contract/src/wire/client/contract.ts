@@ -226,7 +226,7 @@ type Operations = {
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   history: [{ key: string; id: string; before?: string; tail?: number; from?: string }, History];
-  create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session];
+  create: [{ key: string; cwd: string; replaces?: string } & SessionStart, Session & { existing?: true }];
   agents: [{ key: string }, AgentsReply];
   changeAgent: [{ key: string; input: AgentChange }, AgentsReply];
   agentDraftSession: [{ key: string; draft: string }, Session];

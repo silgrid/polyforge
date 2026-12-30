@@ -36,6 +36,7 @@ export function projectOf(row: Session, workspaces: readonly Workspace[]) {
 
 export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
   if (!row.agent) return groupLabel(row, workspaces);
+  if (row.onDuty) return [row.title !== row.agent.name && row.agent.name, groupLabel(row, workspaces)].filter(Boolean).join(' · ');
   const { key, several } = projectOf(row, workspaces);
   return [row.agent.name, several && key && projectName(key), !row.general && groupLabel(row, workspaces)].filter(Boolean).join(' · ');
 }
@@ -43,7 +44,7 @@ export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
 export const byLatest = (rows: readonly Session[]) => rows.toSorted((a, b) => latest(b) - latest(a));
 
-export const isPinned = (row: Session) => row.pinnedAt !== undefined && !row.archived && !row.deletedWorkspace;
+export const isPinned = (row: Session) => row.pinnedAt !== undefined && !row.archived && !row.deletedWorkspace && !row.onDuty;
 const pinnedFirst = (rows: readonly Session[]) =>
   [...rows.filter(isPinned).sort((a, b) => a.pinnedAt! - b.pinnedAt!), ...rows.filter(row => !isPinned(row))];
 
@@ -64,9 +65,11 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const matches = (row: Session) => !term
     || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${projects.get(row.workspace ?? '') ?? ''} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
-  const current = sessions.filter(row => !row.archived);
+  const pickable = sessions.filter(row => !row.archived && shown(row)), current = sessions.filter(row => !row.archived && !row.onDuty);
+  const dutyRows = pickable.filter(row => row.onDuty && matches(row)).sort((a, b) =>
+    a.agent!.name.localeCompare(b.agent!.name) || groupLabel(a, workspaces).localeCompare(groupLabel(b, workspaces)));
   const filtered = (rows: readonly Session[]) => filterSessions(rows, filter, new Set([...inUse, ...rows.filter(isPinned).map(row => row.id)]));
-  const listed = new Set(filtered(current).visible.map(row => row.id));
+  const listed = new Set([...dutyRows, ...filtered(current).visible].map(row => row.id));
   const isUnder = (row: Session) => row.startedBy !== undefined && !row.deletedWorkspace && listed.has(row.startedBy);
   const under = current.filter(isUnder);
   const { visible, filtered: filteredCount, aged: agedCount } = filtered(current.filter(row => !isUnder(row)));
@@ -101,12 +104,12 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
 
   return {
     started: Map.groupBy(pinnedFirst(byLatest(under)), row => row.startedBy!),
-    pickable: current.filter(shown),
+    pickable, dutyRows,
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
     generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
-      ...[...deletedRows.keys()].map(deletedKey), ...(!term || agentRows.length ? [agentsKey] : [])],
-    shownCount: [generalRows, agentRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
+      ...[...deletedRows.keys()].map(deletedKey), ...(!term || agentRows.length || dutyRows.length ? [agentsKey] : [])],
+    shownCount: [generalRows, agentRows, dutyRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
       .reduce((count, rows) => count + rows.length, 0),
     archivedGroups, archivedCount: archived.length, filteredCount, agedCount,
   };

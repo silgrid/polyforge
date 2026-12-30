@@ -313,16 +313,16 @@ export class PageClient {
     catch (error) { throw workspaceRefusal(error); }
   }
 
-  async create(start: Harness | { agent: string; project?: string }, cwd: string, replaces?: string): Promise<Session> {
+  async create(start: Harness | { agent: string; project?: string }, cwd: string, replaces?: string): Promise<Session & { existing?: true }> {
     const plain = typeof start === 'string';
     const response = await this.json(pageAgent.create, { body: { type: 'ensure_session', ...(plain ? { harness: start } : start), cwd, replaces } })
       .catch((error: unknown) => { throw plain ? error : workspaceRefusal(error); });
-    const { sessionId, harness, agent } = response;
+    const { sessionId, harness, agent, onDuty, existing } = response;
     if (response.success !== true || !validId(sessionId) || !isCandidateHarness(harness) || (plain && harness !== start)) {
       throw new Error('主机未确认新会话，请刷新列表核对。');
     }
     return { id: sessionId, harness, cwd, title: '新会话', archived: false, workspace: null, general: false,
-      ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }) };
+      ...(agent === undefined ? { blank: true } : { agent: agent as Session['agent'] }), ...(onDuty === true && { onDuty }), ...(existing === true && { existing }) };
   }
 
   async agentDraftSession(draft: string): Promise<Session> {

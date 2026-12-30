@@ -23,7 +23,7 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, workspaceGroups, openGroup, started,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, pulledRefresh, listPull, placeLabel } = state;
@@ -71,17 +71,19 @@ export function SessionNavigation({ state, hostUpdate, updateMark }: { state: Re
     value={filter} onChange={event => setFilter(event.target.value)} disabled={!connection} /></label>;
   const agentsExpanded = Boolean(term) || openGroup === agentsKey;
   const workspaceGroupsView = (close?: () => void) => <section className="shell-workspace-groups" aria-label="工作空间">
-    {connection && (!term || agentRows.length > 0) && <section className="shell-directory shell-workspace">
+    {connection && (!term || agentRows.length + dutyRows.length > 0) && <section className="shell-directory shell-workspace">
       <div className="shell-directory-head">
         <button type="button" className="shell-button shell-directory-toggle" aria-expanded={agentsExpanded}
           data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === agentsKey} onClick={() => toggleGroup(agentsKey)}>
           <Icon name="folder" /><span className="shell-workspace-label"><span className="shell-workspace-name">{agentsLabel}</span>
             <small className="shell-workspace-tags">智能体的会话都在这里</small></span>
-          <small className="shell-group-count">{agentRows.length}</small>
+          <small className="shell-group-count">{agentRows.length + dutyRows.length}</small>
         </button>
       </div>
-      {agentsExpanded && <div className="shell-directory-rows">{agentRows.length ? renderSessionRows(agentRows)
-        : <p className="shell-list-note shell-group-empty">还没有智能体的会话。点工作空间的加号就能开一个。</p>}</div>}
+      {(agentsExpanded || dutyRows.length > 0) && <div className="shell-directory-rows">{renderSessionRows(dutyRows)}
+        {agentsExpanded && dutyRows.length > 0 && agentRows.length > 0 && <hr className="shell-pins-line" />}
+        {agentsExpanded && renderSessionRows(agentRows)}
+        {!agentRows.length && !dutyRows.length && <p className="shell-list-note shell-group-empty">还没有智能体的会话。点工作空间的加号就能开一个。</p>}</div>}
     </section>}
     {workspaceGroups.map(({ path, rows, workspace }) => {
       const key = workspaceKey(path);
