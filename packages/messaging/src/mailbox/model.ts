@@ -43,12 +43,13 @@ export type Message = Content & {
   sender?: LetterSender;
   toName?: string;
   sent?: { at: string; to: Address };
-  covers?: string[];
+  passed?: { hub: string; matter: string; covers: string[] };
   was?: { address: LocalAddress; name?: string };
   /** The box it came for, when another session has taken over since. */
   first?: LocalAddress;
   toStep?: true;
   task?: LetterTask;
+  forMate?: true;
   /** What the host adds below its words for the session that takes it over. */
   more?: string;
   aihub?: string;
@@ -56,6 +57,7 @@ export type Message = Content & {
   /** A letter over AIHub: written by the side that opened the matter. */
   fromStart?: boolean;
 };
+export type Pass = NonNullable<Message['passed']> & { id: string; reader: LocalAddress; failed: boolean };
 export type Query = { since?: string; unread?: boolean };
 
 export function deliveryText(message: Message): string {

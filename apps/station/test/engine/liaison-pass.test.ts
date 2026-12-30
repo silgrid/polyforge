@@ -1,6 +1,7 @@
 // carries: packages/messaging/src/liaison.ts packages/messaging/src/local-mail.ts packages/messaging/src/post-office.ts apps/pf/src/verbs/msg/index.ts apps/station/src/services.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { owner } from '../../src/services.ts';
 import { liaisonWorld } from './liaison-world.ts';
 
@@ -57,13 +58,13 @@ test('what comes before the answer goes straight to the session, alone; what AIH
   await w.eventually(() => assert.ok(w.prompts(share)[2]?.includes(third)));
 });
 
-test('passing twice writes one letter, also when the host stopped before it noted the first', T, async t => {
+test('passing twice writes one letter, also when the host stopped in between', T, async t => {
   const { w, share, deploy, asked, pass } = await woken(t);
   await Promise.all([pass(asked, share), pass(asked, share)]);
   const letters = (id: string) => w.services.mailbox.lettersIn(`session:${id}`).filter(row => row.id.startsWith('passed:'));
   assert.equal(letters(share).length, 1);
   w.settleAll();
-  w.services.mailbox.accept({ ...letters(share)[0]!, to: `session:${deploy}` });
+  await pass(asked, deploy);
   for (const hub of ['red', 'blue']) w.services.office.detach(hub);
   await w.restart({ stop: true, ready: () => { w.connect(); } });
   await w.turn();
@@ -155,7 +156,30 @@ test('a private session at work on a teammate\'s letter hands out tasks without 
   await w.write('直接问旧部署', { to: deploy });
   await w.turn();
   await w.reads(deploy, '直接问旧部署');
-  for (const id of [share, deploy]) assert.match(await heads(id), / own=yes name=/);
+  for (const id of [share, deploy]) {
+    assert.match(await heads(id), / own=yes name=/);
+    const child = w.live.at(-1)!;
+    w.latest(id).settle();
+    child.say('看完了');
+    child.settle();
+    await w.eventually(() => assert.match(w.latest(id).prompts.at(-1)!, /^\[local message id=result:/));
+    assert.match(await heads(id), / own=yes name=/);
+  }
+});
+
+test('a letter of this host passed on and back is with the last one it was passed to', T, async t => {
+  const { w, share, deploy, liaison } = await woken(t);
+  const asker = await w.session(w.app, '发信的');
+  await w.services.sessions.resume(owner, { id: asker });
+  const { id } = JSON.parse((await w.pf(asker, ['--json', 'msg', 'send', '--to', `agent:${liaison}@localhost`, '--text', '谁管登录'])).stdout);
+  for (const to of [share, deploy, share]) {
+    assert.deepEqual(said(await w.pf(liaison, ['msg', 'pass', id, '--to', `agent:${to}@localhost`])), [0, '']);
+    await setTimeout(2);
+  }
+  await w.pf(asker, ['msg', 'reply', id, '--text', '很急']);
+  await w.reads(share, '很急');
+  w.settleAll();
+  assert.deepEqual([share, deploy].map(reader => w.prompts(reader).filter(text => text.includes('很急')).length), [1, 0]);
 });
 
 test('a session of this host writes to the liaison itself: the letter waits in the list, is passed, answered, and what follows goes to who has it', T, async t => {

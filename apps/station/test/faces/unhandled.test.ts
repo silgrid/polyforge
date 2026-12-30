@@ -27,6 +27,7 @@ test('a paired phone reads a letter of this host that nobody has, marks it done 
   assert.deepEqual([await rows(), await status(unread.id)], [[], 403]);
   assert.equal(await status(unread.id, '/done', post({ done: false })), 200);
   assert.deepEqual((await rows()).length, 1);
+  assert.equal(await status(unread.id, '/done', post({ done: false })), 403);
   assert.equal(await status(unread.id, '/pass', post({ session: busy, note: '你看过日志' })), 200);
   assert.deepEqual(await rows(), []);
   await w.reads(busy, '附言：你看过日志');

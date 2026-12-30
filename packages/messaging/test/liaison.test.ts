@@ -1,6 +1,6 @@
 // carries: packages/messaging/src/liaison.ts packages/messaging/src/post-office.ts packages/messaging/src/agent-index.ts
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -145,10 +145,11 @@ test('a letter is passed when it was written for the session: a write that faile
   await turn();
   const { id } = await write('谁在管部署');
   await turn();
-  one.now.broken = 'passed:';
-  await assert.rejects(one.liaison.pass({ id, to: C }), /disk full/);
+  const box = join(one.state, 'mailbox', `${encodeURIComponent(`session:${C}`)}.jsonl`);
+  mkdirSync(box);
+  await assert.rejects(one.liaison.pass({ id, to: C }), /EISDIR/);
+  rmSync(box, { recursive: true });
   assert.deepEqual(await one.titles(), ['谁在管部署']);
-  one.now.broken = '';
   const again = host(t, [LIAISON, A, C], one.state);
   assert.equal(again.texts(C).length, 0);
   one.now.refuses = A;
@@ -204,7 +205,7 @@ test('an AIHub is scanned once at a time, and what is settled leaves the file', 
   await turn();
   await one.liaison.pass({ id, to: C });
   const kept = () => JSON.parse(readFileSync(join(one.state, 'liaison.json'), 'utf8')).red;
-  assert.deepEqual([kept().seen, Object.values(kept().given)], [[id], [{ session: C, last: id }]]);
+  assert.deepEqual(kept(), [id]);
   await one.office.reply(actor(C), id, { text: '我管' });
   const line = hub.line('m-one');
   let asked = 0, open = 0, most = 0;
@@ -216,7 +217,7 @@ test('an AIHub is scanned once at a time, and what is settled leaves the file', 
     return line.client.agentConversations(params);
   } } });
   await Promise.all([one.liaison.scan('red'), one.liaison.scan('red'), one.liaison.scan('red')]);
-  assert.deepEqual([asked, most, kept()], [2, 2, { seen: [], given: {} }]);
+  assert.deepEqual([asked, most, kept()], [2, 2, []]);
 });
 
 test('letters of one id at two AIHubs are two letters', async t => {
@@ -364,4 +365,89 @@ test('a liaison whose Harness did not start is woken by the letter once it does;
   hub.offline = true;
   await one.liaison.pass({ id, to: C });
   assert.equal(one.texts(C, 'passed:').length, 1);
+});
+
+test('what follows in a matter written to the liaison is in the box of who has it before AIHub is told so, also when that one answered the first letter just then', async t => {
+  const { hub, one, mate, turn, write } = world(t);
+  await turn();
+  await write('叫醒');
+  await turn();
+  await turn();
+  const { id } = await write('直接问联络员的', `agent:${LIAISON}`);
+  await turn();
+  await one.liaison.pass({ id, to: C });
+  await mate.office.reply(actor(MATE), id, { text: '我等着用' });
+  await one.office.receive('red', hub.inbox('m-one'));
+  await one.office.reply(actor(C), id, { text: '答第一封' });
+  await turn();
+  await turn();
+  assert.deepEqual([LIAISON, C].map(reader => one.texts(reader).filter(text => text.includes('我等着用')).length), [0, 1]);
+});
+
+test('a letter that did not get in is nobody\'s, also once another session took over from the one it was passed to', async t => {
+  const { one, turn, write } = world(t);
+  await turn();
+  const { id } = await write('谁在管部署');
+  await turn();
+  one.now.refuses = A;
+  await assert.rejects(one.liaison.pass({ id, to: A }), /起不来/);
+  one.now.refuses = '';
+  one.heirs.set(A, C);
+  await turn();
+  assert.deepEqual([await one.titles(), one.woken()], [['谁在管部署'], ['谁在管部署']]);
+  await one.liaison.pass({ id, to: C });
+  assert.deepEqual([await one.titles(), one.texts(C, 'passed:').length], [[], 1]);
+});
+
+test('a letter passed back to the first session is read there again, and that one has it', async t => {
+  const { one, mate, turn, write } = world(t);
+  await turn();
+  const { id } = await write('谁在管部署');
+  await turn();
+  for (const to of [A, C, A]) {
+    await one.liaison.pass({ id, to });
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+  await mate.office.reply(actor(MATE), id, { text: '在吗' });
+  await turn();
+  assert.deepEqual([A, C].map(reader => [one.texts(reader).length, one.texts(reader).filter(text => text.includes('在吗')).length]), [[3, 1], [1, 0]]);
+});
+
+test('a host that stops being the primary one while a letter is read does not pass it', async t => {
+  const { hub, one, turn, write } = world(t), line = hub.line('m-one');
+  await turn();
+  const { id } = await write('谁在管部署');
+  await turn();
+  one.office.detach('red');
+  one.office.attach('red', { ...line, client: { ...line.client, async listMessages(...asked) {
+    hub.primary.set('usr_1', 'm-spare');
+    await one.liaison.settle('red');
+    return line.client.listMessages(...asked);
+  } } });
+  await assert.rejects(one.liaison.pass({ id, to: C }), /由主机 spare 收/);
+  assert.deepEqual(one.texts(C), []);
+});
+
+test('a matter settled while the shared projects are looked up does not wake the liaison', async t => {
+  const { hub, one, turn, write } = world(t), line = hub.line('m-one');
+  await turn();
+  const { id } = await write('办完了的');
+  one.office.detach('red');
+  one.office.attach('red', { ...line, client: { ...line.client, async projectContacts(project) {
+    await hub.line('m-two').client.setRoundDone(hub.letters.find(row => row.id === id)!.conversation_id, true, `agent:${MATE}`);
+    return line.client.projectContacts(project);
+  } } });
+  await turn();
+  await turn();
+  assert.deepEqual(one.woken(), []);
+});
+
+test('letters to the sessions of this host come in while AIHub does not say which host is the primary one', async t => {
+  const { hub, one, turn, write } = world(t), line = hub.line('m-one');
+  await turn();
+  one.office.detach('red');
+  one.office.attach('red', { ...line, client: { ...line.client, me: async () => { throw new Error('me is down'); } } });
+  await write('给分享权限的', `agent:${A}`);
+  await turn();
+  assert.deepEqual([one.texts(A), one.logs.some(row => row.includes('me is down'))], [['给分享权限的'], true]);
 });

@@ -27,7 +27,7 @@ export type PostOfficePorts = {
   log(line: string): void;
   agents(profile: string): api.AgentRow[] | undefined;
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
-  handed?(profile: string, conversation: string, reader: LocalAddress): boolean;
+  handed?(profile: string, conversation: string, reader: LocalAddress): LocalAddress | undefined;
   now?(): number;
   answerMs?: number;
 };
@@ -69,7 +69,6 @@ function passing(error: unknown): boolean {
 }
 
 export const progressOf = ({ id: _id, ...progress }: api.LetterProgress) => progress as AgentProgress;
-export const passedPrefix = (profile: string) => `passed:${profile}:`;
 export const stoppedOf = (letter: string) => `${stoppedLetterPrefix}${letter.slice('msg_'.length)}`;
 
 /** A letter is on disk before AIHub hears of it, and stored in the reader's mailbox before AIHub is told so. */
@@ -321,19 +320,20 @@ export function createPostOffice({ state, mailbox, log, agents, butler, handed, 
     return box === undefined || box === 'ended' ? 'user:owner@localhost' : box;
   };
   function store(line: Line, mail: api.AgentMail): string {
-    const to = readerOf(line.profile, mail.to_agent);
-    if (!to) {
+    const reader = readerOf(line.profile, mail.to_agent);
+    if (!reader) {
       line.known = undefined;
       return 'agent_gone';
     }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     if (wi && mailbox.letter(mail.id)) return 'stored';
-    if (handed?.(line.profile, mail.conversation_id, to) || mailbox.reached(to).some(({ id, covers, status }) => covers?.includes(mail.id) && id.startsWith(passedPrefix(line.profile)) && status !== 'failed')) return 'stored';
+    const taker = handed?.(line.profile, mail.conversation_id, reader), to = taker ?? reader;
+    if (mailbox.has(to, line.profile, mail.id)) return 'stored';
     if (mail.id.startsWith(stoppedLetterPrefix)) {
       mailbox.tell(to, { id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, text: mail.text, ...(wi && { workItem: wi }) });
       return 'stored';
     }
-    mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, text: mail.text, at: mail.created_at,
+    mailbox.accept({ id: mail.id, from: `${mail.from_agent}@aihub` as HubAddress, to, ...(taker && { first: reader }), text: mail.text, at: mail.created_at,
       source: mail.from_agent.startsWith('butler:') ? 'butler' : 'agent', ...(wi && { workItem: wi }),
       ...(mail.reply_to && { replyTo: mail.reply_to }), aihub: line.profile, conversation: mail.conversation_id, fromStart: mail.from_start === true,
       sender: { own: mail.sender_id === line.user(), owner: mail.sender_name,

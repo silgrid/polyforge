@@ -381,13 +381,14 @@ host reads its pending rounds, if this host is the user's primary one there (it 
 that AIHub's mail, so another host's letters wake nobody), and wakes the liaison by a letter for
 each it has not told it of; the liaison passes it on with `pf msg pass`, or its owner does on the
 page. The session gets the words and answers the writer itself, and AIHub then has it as the reader;
-until it does, the writer's further letters go straight to it. What nobody has is worked out as it
-is read, so it is listed whether the liaison runs or not. `liaison.json` in the state directory
-keeps, by AIHub, which letters the liaison was told of and which session has which round; both go
-when the round is settled. A session has it while it can answer: it got the letter, is open, and its
-workspace is bound to that AIHub; else the round waits again. Who has a round decides where it is
-counted and who reads the next letter. An AIHub's part is there while this host is the primary one:
-taken away and given back, it begins with what waits then, which is listed and wakes nobody.
+until it does, the writer's further letters go into its mailbox, before AIHub is told that they are
+stored. What nobody has is worked out as it is read, so it is listed whether the liaison runs or
+not. Who has a round is read from the mailboxes alone (`passes`): the session the last passed letter
+came to, or the one that took over from it, while the letter got in, the session is open and its
+workspace is bound to that AIHub; else the round waits again. That decides where it is counted and
+who reads the next letter. `liaison.json` in the state directory keeps, by AIHub, only which of the
+waiting letters the liaison was told of. An AIHub's part is there while this host is the primary
+one: taken away and given back, it begins with what waits then, which is listed and wakes nobody.
 `packages/messaging/src/liaison-overviews.ts` has the liaison look at each bound project once and
 keeps its answer in `liaison/<AIHub>__<project>.md` until the project is unbound; its letters name
 these files.

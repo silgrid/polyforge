@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { partyName, type AgentIndex, type AgentRound, type AgentRoundGroup, type AgentRoundLetter } from '@polyforge/contract';
@@ -6,12 +7,12 @@ import type { AgentRounds, RoundsWanted, Unanswered } from './agent-index.ts';
 import type { SessionNow } from './hand-back.ts';
 import type { Bound, Overviews } from './liaison-overviews.ts';
 import { arrived, type LetterResult } from './local-mail.ts';
-import type { createMailbox, LocalAddress, Project } from './mailbox/index.ts';
-import { passedPrefix, type PostOffice } from './post-office.ts';
+import type { createMailbox, LocalAddress, Pass, Project } from './mailbox/index.ts';
+import type { PostOffice } from './post-office.ts';
 
 export type LiaisonPorts = {
   state: string;
-  mailbox: Pick<ReturnType<typeof createMailbox>, 'acceptAgain' | 'failure' | 'flush' | 'now' | 'pending' | 'round'>;
+  mailbox: Pick<ReturnType<typeof createMailbox>, 'accept' | 'acceptAgain' | 'failure' | 'flush' | 'has' | 'now' | 'passes' | 'pending' | 'round'>;
   office: Pick<PostOffice, 'receiver' | 'shared' | 'conversationOf'>;
   rounds: Pick<AgentRounds, 'list' | 'open' | 'unanswered' | 'done'>;
   overviews: Pick<Overviews, 'tend' | 'path'>;
@@ -22,14 +23,13 @@ export type LiaisonPorts = {
   bound(): Promise<Bound[]>;
   log(line: string): void;
 };
-type Given = { session: string; last: string };
-type Book = { seen: string[]; given: Record<string, Given> };
-type Matter = { key: string; row: AgentRound; direct: boolean; taker?: string };
+type Matter = { key: string; row: AgentRound; direct: boolean; pass?: Pass; taker?: LocalAddress };
 export type PassInput = { id: string; to: string; note?: string; profile?: string; byLiaison?: true };
 export type Passed = Pick<LetterResult, 'id' | 'from' | 'to' | 'state'>;
 
 const here = '';
 const boxOf = (id: string): LocalAddress => `session:${id}`;
+const idOf = (box: LocalAddress) => box.slice('session:'.length);
 const cameId = (key: string, letter: string) => `came:${key}:${letter}`;
 const quoted = (letters: AgentRoundLetter[]) => letters.map(({ from, text }) => `${partyName(from, true)}：${text}`.split('\n').map(line => `> ${line}`).join('\n'));
 const settledMeanwhile = () => new PfError('CORE-404', '没有找到这封没人接的信：可能已经有人回了，或者办完了。');
@@ -37,7 +37,7 @@ const settledMeanwhile = () => new PfError('CORE-404', '没有找到这封没人
 export function createLiaison({ state, mailbox, office, rounds, overviews, session, open, reader, name, bound, log }: LiaisonPorts) {
   const file = join(state, 'liaison.json');
   let kept = existsSync(file) ? readFileSync(file, 'utf8') : '{}', trouble = '';
-  const books = JSON.parse(kept) as Record<string, Book>;
+  const books = JSON.parse(kept) as Record<string, string[]>;
   const receivers = new Map<string, string | undefined>(), scanning = new Set<string>(), finished = new Set<string>(), turns = new Map<string, Promise<unknown>>();
   const receives = (profile: string) => receivers.has(profile) && receivers.get(profile) === undefined;
 
@@ -53,72 +53,65 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     return turn;
   }
 
+  const elsewhere = (key: string) => key && !receives(key) ? new PfError('CORE-409', `AIHub「${key}」的信由主机 ${receivers.get(key) ?? '别的主机'} 收。`) : undefined;
   const answers = (key: string, id: string) => reader(id)?.some(({ hub }) => hub === key) || (key === here && reader(id) !== undefined);
-  function takerOf(key: string, id: string): string | undefined {
-    const given = books[key]?.given[id], now = given && mailbox.now(boxOf(given.session)).slice('session:'.length);
-    return now && answers(key, now) && !mailbox.failure(boxOf(now), `${passedPrefix(key)}${given.last}`) ? now : undefined;
-  }
+  const has = (key: string, pass: Pass | undefined) => pass && !pass.failed && answers(key, idOf(pass.reader)) ? pass.reader : undefined;
+  const lastPass = (key: string, id: string) => mailbox.passes(key).find(({ matter }) => matter === id);
   function matters(rows: AgentRound[]): Matter[] {
-    const own = session()?.id;
+    const own = session()?.id, passes = new Map([...new Set(rows.map(row => row.profile ?? here))].map(key => [key, mailbox.passes(key)]));
     return rows.flatMap((row): Matter[] => {
-      const key = row.profile ?? here, taker = takerOf(key, row.id);
+      const key = row.profile ?? here, pass = passes.get(key)!.find(({ matter }) => matter === row.id);
       const direct = own !== undefined && row.to.session === own && (row.state === 'waiting' || row.state === 'working' || (key === here && row.state === 'undelivered'));
       if (!direct && row.state !== 'pending') return [];
-      return [{ key, direct, row: direct ? { ...row, state: 'pending', to: { mine: true } } : row, ...(taker && { taker }) }];
+      return [{ key, direct, pass, taker: has(key, pass), row: direct ? { ...row, state: 'pending', to: { mine: true } } : row }];
     });
   }
   const mattersAt = async (key: string) => matters(await rounds.open(key || undefined));
-  async function unanswered(key: string, id: string): Promise<Unanswered | undefined> {
-    const read = await rounds.unanswered(id, key || undefined), now = (await mattersAt(key)).find(({ row }) => row.id === id);
-    return now?.row.lastId === read.letters.at(-1)!.id ? read : undefined;
+  const waits = async (key: string, id: string, { letters }: Unanswered) =>
+    (await mattersAt(key)).some(({ row }) => row.id === id && row.lastId === letters.at(-1)!.id) && !elsewhere(key);
+
+  function give(key: string, id: string, to: LocalAddress, { letters, writer, sender }: Unanswered, note = ''): string {
+    const pass = lastPass(key, id), fresh = has(key, pass) === to ? letters.filter(letter => !mailbox.has(to, key, letter.id)) : letters;
+    if (!fresh.length) return pass!.id;
+    const { id: signal, from } = letters.at(-1)!, letter = `passed:${key}:${randomUUID()}`;
+    mailbox.accept({ id: letter, from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }), passed: { hub: key, matter: id, covers: fresh.map(row => row.id) },
+      text: [`${partyName(from)} 的来信（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}），由你来回。直接用 \`pf ${key && `--profile ${key} `}msg reply ${signal} --text "回信"\` 回对方。`,
+        ...(note && [`附言：${note}`]), ...quoted(fresh)].join('\n') });
+    return letter;
   }
 
-  function give(key: string, id: string, to: string, { letters, writer, sender }: Unanswered, note = ''): { letter: string; read: Promise<void> } {
-    const book = books[key]!, last = takerOf(key, id) === to ? book.given[id]!.last : undefined;
-    const { id: signal, from } = letters.at(-1)!, fresh = letters.slice(letters.findIndex(letter => letter.id === last) + 1);
-    const letter = `${passedPrefix(key)}${signal}`, flags = key && `--profile ${key} `;
-    if (fresh.length) {
-      mailbox.acceptAgain({ id: letter, from: writer, to: boxOf(to), at: new Date().toISOString(), source: 'system', ...(sender && { sender }), covers: fresh.map(row => row.id),
-        text: [`${partyName(from)} 的来信（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}），由你来回。直接用 \`pf ${flags}msg reply ${signal} --text "回信"\` 回对方。`,
-          ...(note && [`附言：${note}`]), ...quoted(fresh)].join('\n') });
-    }
-    book.given[id] = { session: to, last: signal };
-    book.seen = [...new Set([...book.seen, signal])];
-    save();
-    return { letter, read: mailbox.flush(boxOf(to)) };
-  }
-
-  async function wake(key: string, { letters, writer, sender, person }: Unanswered): Promise<void> {
-    const to = await open(), { id: signal, from } = letters.at(-1)!;
+  async function wake(key: string, id: string, told: string[]): Promise<void> {
+    const read = await rounds.unanswered(id, key || undefined), { letters, writer, sender, person } = read, { id: signal, from } = letters.at(-1)!;
     const own = key ? (await bound()).filter(({ hub }) => hub === key).map(({ project }) => project) : [];
     const projects = key ? (person ? await office.shared(key, person, own) : own).map(project => ({ hub: key, project }))
-      : reader(mailbox.now(writer as LocalAddress).slice('session:'.length)) ?? [];
-    const notes = projects.flatMap(({ hub, project }) => overviews.path(hub, project) ?? []);
-    mailbox.acceptAgain({ id: cameId(key, signal), from: writer, to: boxOf(to), at: new Date().toISOString(), source: 'system', ...(sender && { sender }),
+      : reader(idOf(mailbox.now(writer as LocalAddress))) ?? [];
+    const notes = projects.flatMap(({ hub, project }) => overviews.path(hub, project) ?? []), to = boxOf(await open());
+    if (!await waits(key, id, read)) return;
+    mailbox.acceptAgain({ id: cameId(key, signal), from: writer, to, at: new Date().toISOString(), source: 'system', ...(sender && { sender }),
       text: [`${partyName(from)} 来信，没有会话在接（信号 ${signal}，${key ? `AIHub ${key}` : '本机的信'}）。`,
         projects.length ? `共同的项目：${projects.map(({ project }) => project).join('、')}` : '没有共同的项目。', ...quoted(letters),
         ...(notes.length ? ['项目概览：', ...notes] : [])].join('\n') });
-    books[key]!.seen = [...new Set([...books[key]!.seen, signal])];
+    told.push(signal);
     save();
   }
 
   async function look(key: string): Promise<void> {
-    const all = await mattersAt(key), before = books[key];
-    const ids = new Set(all.map(({ row }) => row.id)), last = all.map(({ row }) => row.lastId);
-    const book = books[key] = { seen: before ? before.seen.filter(id => last.includes(id)) : last,
-      given: Object.fromEntries(Object.entries(before?.given ?? {}).filter(([id]) => ids.has(id))) };
+    const all = await mattersAt(key), last = all.map(({ row }) => row.lastId), told = books[key] = books[key]?.filter(id => last.includes(id)) ?? last;
     save();
-    const told = (id: string) => book.seen.includes(id) && !mailbox.failure(boxOf(session()?.id ?? ''), cameId(key, id));
-    for (const { taker, direct, row: { id, lastId } } of all) {
-      if (taker ? book.given[id]!.last === lastId : direct || told(lastId)) continue;
-      const read = await unanswered(key, id);
-      if (read && taker) void give(key, id, taker, read).read;
-      else if (read) await wake(key, read);
+    for (const { taker, pass, direct, row: { id, lastId } } of all) {
+      if (taker) {
+        if (mailbox.has(taker, key, lastId)) continue;
+        const read = await rounds.unanswered(id, key || undefined);
+        if (await waits(key, id, read)) give(key, id, taker, read);
+      } else if (!direct && !pass?.covers.includes(lastId) && (!told.includes(lastId) || mailbox.failure(boxOf(session()?.id ?? ''), cameId(key, lastId)))) {
+        await wake(key, id, told);
+      }
     }
   }
 
   async function find(id: string, profile?: string): Promise<{ key: string; id: string }> {
-    if (profile && !receives(profile)) throw new PfError('CORE-409', `AIHub「${profile}」的信由主机 ${receivers.get(profile) ?? '别的主机'} 收。`);
+    const refused = profile && elsewhere(profile);
+    if (refused) throw refused;
     async function at(key: string) {
       const all = await mattersAt(key), known = all.find(({ row }) => row.id === id || row.lastId === id);
       const matter = known?.row.id ?? (key ? await office.conversationOf(key, id) : mailbox.round(id)?.round.id);
@@ -138,10 +131,11 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     speaks: (id: string): boolean => session()?.id === id,
     receives,
     registers: (profile: string, id: string): boolean => receives(profile) && session()?.id === id,
-    handed: (profile: string, conversation: string, reader: LocalAddress): boolean =>
-      reader === boxOf(session()?.id ?? '') && takerOf(profile, conversation) !== undefined,
+    handed: (profile: string, conversation: string, reader: LocalAddress): LocalAddress | undefined =>
+      reader === boxOf(session()?.id ?? '') ? has(profile, lastPass(profile, conversation)) : undefined,
     async settle(profile: string): Promise<void> {
-      receivers.set(profile, await office.receiver(profile));
+      try { receivers.set(profile, await office.receiver(profile)); }
+      catch (error) { return log(`${profile}: 联络员：${errorText(error)}`); }
       if (receives(profile)) return;
       delete books[profile];
       save();
@@ -164,8 +158,8 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
       const open = matters([...pending!.rows.filter(row => row.profile), ...away!.rows, ...(profile === undefined ? await rounds.open() : [])])
         .filter(({ key, taker }) => !taker && (key === here || receives(key)));
       const at = new Set([...own?.running ? [own.opener] : [], ...own ? mailbox.pending([boxOf(own.id)]).map(({ message }) => message.id) : []]);
-      const rows = open.map(({ key, row }): AgentRound => {
-        const given = books[key]?.given[row.id], returned = given && name(given.session);
+      const rows = open.map(({ key, row, pass }): AgentRound => {
+        const returned = pass && name(idOf(pass.reader));
         return { ...row, ...(returned && { returned }), ...((at.has(cameId(key, row.lastId)) || at.has(row.lastId)) && { reading: true as const }) };
       }).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
       const moved = new Set(open.flatMap(({ key, direct, row }) => direct ? [`${key}/${row.id}`] : []));
@@ -184,6 +178,7 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
     async mark(id: string, done: boolean, profile?: string): Promise<void> {
       if (done && profile === undefined && await waitsHere(id)) finished.add(id);
       await rounds.done(id, done, profile);
+      if (!done && profile === undefined) finished.delete(id);
     },
     async pass({ id, to, note, profile, byLiaison }: PassInput): Promise<Passed> {
       const projects = reader(to);
@@ -196,13 +191,12 @@ export function createLiaison({ state, mailbox, office, rounds, overviews, sessi
           throw new PfError('CORE-409', '转不过去：那个会话做的项目，对方都不在里面。换一个，或者留给用户。');
         }
       }
-      const { letter, writer, read } = await inTurn(key, async () => {
-        if (!books[key]) await look(key);
-        const now = await unanswered(key, matter);
-        if (!now) throw settledMeanwhile();
-        return { ...give(key, matter, to, now, note), writer: now.writer };
+      const { letter, writer } = await inTurn(key, async () => {
+        const read = await rounds.unanswered(matter, key || undefined);
+        if (!await waits(key, matter, read)) throw elsewhere(key) ?? settledMeanwhile();
+        return { letter: give(key, matter, mailbox.now(boxOf(to)), read, note), writer: read.writer };
       });
-      await read;
+      await mailbox.flush(boxOf(to));
       const reason = mailbox.failure(boxOf(to), letter);
       return arrived({ id: letter, from: writer, to: `agent:${to}@localhost`, state: reason ? 'failed' : 'sent', reason });
     },

@@ -188,6 +188,7 @@ export function mailboxStore(state: string) {
       current.states.set(id, { state: 'delivered' });
       current.givenBack.add(id);
     },
+    movedOn(address: LocalAddress, id: string) { return box(address).givenBack.has(id); },
     done(address: LocalAddress, id: string) { return box(address).done.get(id); },
     setDone(address: LocalAddress, id: string, last: string | null) {
       append(address, { done: id, last });
