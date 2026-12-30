@@ -158,8 +158,9 @@ to any other.
   edit. An agent's settings are chosen on its own page, where 「跟随主机设置」 takes
   what the host has at the moment a session opens. The page also lists the
   sessions opened with it, how long each worked and how large it is: open, archive
-  or stop one from there. When they are on several projects, pick one beside the
-  heading to see only its sessions.
+  or stop one from there. 「我开的」 are your own, 「派来的」 those another session
+  started; the line below each of these leads to the session that started it. When they
+  are on several projects, pick one beside the heading to see only its sessions.
 - **Make or change one by talking.** 「新建智能体」 and 「编辑」 open a page with a
   conversation on the left and the agent on the right; on a phone they are two tabs.
   Say what it should do: the AI asks what is missing, writes the prompt and picks
@@ -188,6 +189,7 @@ an ordinary one, and goes on without waiting. The result comes back by itself as
 session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
+  Each shows the agent that does it, or 「普通会话」, when it last had a message and its harness.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks: open the list to
   go to one, or to stop one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
 - **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
@@ -226,7 +228,7 @@ session opened with it.
   themselves, and its letters are its own again.
 - **Settings.** 「设置 › 此主机 › 运行」 has 「会话自动交接」, 「消息条数」 and 「记录文件大小（MB）」 for all sessions of the host, the
   ticket butlers too. Switched off, a session that long only gets the yellow button; 0 leaves a line out.
-  An agent can have its own three, below 「权限」 on its page: what you leave at 「跟随主机」 follows the host. They hold at
+  An agent can have its own three, in 「设置」 on its page under 「会话太长时」: what you leave at 「跟随主机」 follows the host. They hold at
   once for all sessions opened with it, also those already open; one already past a new line only gets the yellow button.
 - A started session has no button: it hands its result back when it is done.
 
