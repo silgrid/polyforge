@@ -279,7 +279,7 @@ test('while a turn runs, and in a session another one started, there is nothing 
   await box(page).fill('跑一轮');
   await send(page).click();
   await expect(chip(page)).toBeDisabled();
-  await release(page, old);
+  await expect(() => release(page, old)).toPass();
   await expect(chip(page)).toBeEnabled();
   await page.getByRole('button', { name: /^派出 / }).click();
   await rows(page, '派出去的').click();
