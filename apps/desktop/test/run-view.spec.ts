@@ -823,12 +823,12 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   await connect(page);
   const butler = await openConversation(page);
   const event = from(butler, '系统 · 步骤交接');
-  await expect(event.locator('.session-markdown')).toHaveText('构建第 1 轮交接完成。');
+  await expect(event.locator('.session-message-text')).toHaveText('构建第 1 轮交接完成。');
   await expect(event.locator('time')).toHaveText(/^\d\d:\d\d$/);
   await expect(from(butler, '系统 · 票管家手册')).toContainText('手册和通讯录');
   await expect(from(butler, '审查').locator('.session-markdown')).toHaveText('缺一条测试，已退回。');
   await expect(from(butler, '你').locator('.session-message-text')).toHaveText('审查还要多久？');
-  await expect(from(butler, '系统 · 输入').locator('.session-markdown')).toHaveText('主机换了写法的内容');
+  await expect(from(butler, '系统 · 输入').locator('.session-message-text')).toHaveText('主机换了写法的内容');
   await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
   await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
 
@@ -862,12 +862,26 @@ test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的
   release();
 });
 
+test('what the host sums up of a ticket stays as written', async ({ page }) => {
+  const answers = ['改 src/*.ts 和 test/*.ts\n- 先跑 `一遍', '再跑` 一遍'];
+  await routeWorkItem(page);
+  await resetHost(page);
+  await routeHistory(page, 'ticket-butler-473', [{ role: 'user', text: [wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' }),
+    ...answers.map((answer, at) => `# 正式答复 build-${at} — polyforge#473\n${answer}\n冻结车道：develop`)].join('\n\n') }]);
+  await connect(page);
+  const butler = await openConversation(page), said = butler.locator('.session-message[data-from="system"] .session-message-body');
+  await expect(said).toBeVisible();
+  expect(await said.evaluate(node => (node.firstElementChild as HTMLElement).innerText)).toBe(['构建第 1 轮交接完成。', ...answers.map(answer => `你的正式答复：${answer}`)].join('\n'));
+});
+
 test('what you, another session and the system say each have their own colour', async ({ page }) => {
+  const words = '缺一条测试，`login.ts` 已退回。\n\n> 见 [说明](https://example.com)，`src/login.ts` 也看';
   await routeWorkItem(page);
   await resetHost(page);
   await routeHistory(page, 'ticket-butler-473', [
     { role: 'user', text: `---\nname: butler-ticket\n---\n\n${addresses}\n\n${wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' })}` },
-    { role: 'user', requestId: 'm-1', text: letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，`login.ts` 已退回。\n\n> 见 [说明](https://example.com)') },
+    { role: 'user', requestId: 'm-1', text: letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, words) },
+    { role: 'user', requestId: 'm-2', text: letterText({ id: 'm-2', from: 'station', source: 'system' }, words) },
     { role: 'user', requestId: 'r-1', text: '审查还要多久？' },
   ]);
   await connect(page);
@@ -882,9 +896,10 @@ test('what you, another session and the system say each have their own colour', 
   const butler = await openConversation(page);
   for (const [at, theme] of themes.entries()) {
     await chooseTheme(page, theme);
-    const bubbles = ['你', '审查', '系统 · 步骤交接'].map(who => from(butler, who).locator('.session-message-body'));
+    const bubbles = ['你', '审查', '系统 · 通知', '系统 · 步骤交接'].map(who => from(butler, who).locator('.session-message-body'));
     const colours = await Promise.all([...bubbles, butler.locator('.session-view')].map(filled));
     expect(colours[0], theme).toBe(plain[at]);
+    expect(colours[3], theme).toBe(colours[2]);
     expect(new Set(colours).size, `${theme} ${colours}`).toBe(4);
     for (const bubble of bubbles) for (const { text, ratio } of await contrasts(bubble)) expect(ratio, `${theme}：${text}`).toBeGreaterThanOrEqual(4.5);
   }
@@ -1284,7 +1299,7 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
   const dispatch = from(popover, '系统 · 派发任务');
-  await expect(dispatch.locator('.session-markdown')).toHaveText('构建 · 第 1 轮：车道改到本地');
+  await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
   await dispatch.getByRole('button', { name: '看全文' }).click();
   await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');

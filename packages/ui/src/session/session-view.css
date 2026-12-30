@@ -5,8 +5,8 @@
   --session-user-bg: #e4efec;
   --session-letter-bg: #e5eefc;
   --session-letter-line: #bcd1f5;
-  --session-system-bg: #fdeced;
-  --session-system-line: #f3cdd1;
+  --session-system-bg: #fdf3d9;
+  --session-system-line: #ecd8a4;
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -25,16 +25,16 @@
   --session-user-bg: #26352f;
   --session-letter-bg: #22304a;
   --session-letter-line: #36507e;
-  --session-system-bg: #3a262a;
-  --session-system-line: #5d3a41;
+  --session-system-bg: #3a3222;
+  --session-system-line: #5e5030;
 }
 
 [data-theme='mist'] .session-view {
   --session-user-bg: #d8e8e3;
   --session-letter-bg: #dde9fa;
   --session-letter-line: #b3caee;
-  --session-system-bg: #fae6e6;
-  --session-system-line: #ecc6c7;
+  --session-system-bg: #f7efd3;
+  --session-system-line: #dfcf9b;
 }
 
 .session-view :focus-visible {
@@ -2619,6 +2619,9 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
 }
 .session-message[data-from] .session-markdown :not(pre) > code {
   background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.session-message[data-from] .session-markdown blockquote code {
+  color: var(--text);
 }
 .session-message[data-from] .session-message-body > .session-markdown p {
   white-space: normal;

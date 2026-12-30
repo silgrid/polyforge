@@ -8,6 +8,7 @@ export type TicketInput = {
   raw?: string;
   more?: '看原文' | '看全文';
   note?: true;
+  letter?: true;
 };
 
 export type TicketWords = {
@@ -129,7 +130,7 @@ export function letterInput({ from, source, sender, text }: Letter, words: Ticke
     : from.startsWith('user:') ? from.slice('user:'.length).replace(/@.*$/, '')
     : source === 'step' ? '别的步骤'
     : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '别的会话';
-  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text };
+  return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: text, letter: true };
 }
 
 function systemInput(text: string, words: TicketWords): TicketInput {

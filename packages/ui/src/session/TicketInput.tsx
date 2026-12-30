@@ -36,12 +36,13 @@ function Bubble({ input, at, messageKey, targetId, selected, onError }: {
   const [open, setOpen] = useState(false);
   const { row, shown, tap } = useTapped();
   const rawId = useId();
-  const { from, who, line, raw, more, note } = input;
+  const { from, who, line, raw, more, note, letter } = input;
   return <article ref={row} className="session-message" data-role="user" data-from={from} data-message-key={messageKey} id={targetId}
     tabIndex={targetId ? -1 : undefined} data-selected={selected || undefined} data-actions-shown={open || shown || undefined} onClick={tap}>
     <InputSender who={who} at={at} letter={from === 'other'} />
     <div className="session-message-body">
-      {note ? <FoldedMarkdown className="session-handover-note" text={line} /> : <SafeSessionMarkdown text={line} asWritten />}
+      {note ? <FoldedMarkdown className="session-handover-note" text={line} />
+        : letter ? <SafeSessionMarkdown text={line} asWritten /> : <p className="session-message-text">{line}</p>}
       {more && <button type="button" className="session-input-more" aria-expanded={open} aria-controls={open ? rawId : undefined}
         onClick={() => setOpen(!open)}>{open ? '收起' : more}</button>}
       {open && <pre id={rawId} className="session-input-raw" tabIndex={0}>{raw}</pre>}

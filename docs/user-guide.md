@@ -609,7 +609,7 @@ at the top (tickets that have not started, letters that did not arrive).
 
 In the session itself such a letter stands on the right in a pale blue bubble
 with an envelope: who wrote it, and its words alone, set as Markdown. What the
-system says is pale red, what you say green. A session you have not
+system says is pale yellow, what you say green. A session you have not
 named that a letter opened takes its name from the letter's words.
 
 Without an AIHub the tab still shows this host's own rounds. A paired phone
