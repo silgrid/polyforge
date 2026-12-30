@@ -50,12 +50,12 @@ test('started sessions are one line below the one that started them, and open to
 
 test('a started session shows its agent, the time and its Harness', async ({ page }) => {
   test.setTimeout(90_000);
-  const minute = 60_000, long = '按来信审查合并请求的代审智能体', started = page.locator('.shell-started .shell-session-item');
+  const minute = 60_000, long = '按来信审查合并请求的代审智能体', title = '看登录超时的改动，再把重试和提示一起看完，写清楚哪里要改', started = page.locator('.shell-started .shell-session-item');
   const show = async (width: number, font: string, agent: string, group?: { id: string; name: string }) => {
     const world = spawnWorld({ reviewing: true }), now = Date.now();
     const [from, reviewing, testing] = world.sessions as (typeof world.sessions[number] & { agent?: object; pinnedAt?: number; harness: string })[];
     Object.assign(from!, { agent: group });
-    Object.assign(reviewing!, { agent: { id: 'review', name: agent }, pinnedAt: 1 });
+    Object.assign(reviewing!, { agent: { id: 'review', name: agent }, pinnedAt: 1, ...(agent === long && { name: title }) });
     testing!.harness = 'claude';
     Object.assign(world.lastMessageAt, { [review]: now - 13 * minute, [tests]: now - 58 * minute });
     expect((await page.request.post('/__fixture/reset', { data: { ...world, clientState: { leftSidebarWidth: width, uiFontSizeStandard: font } } })).ok()).toBe(true);
@@ -79,7 +79,7 @@ test('a started session shows its agent, the time and its Harness', async ({ pag
     }
     await page.mouse.move(700, 400);
   }
-  await expect(row(page, '看登录超时的改动 Pi')).toHaveAccessibleDescription(`智能体 ${long} · 13分钟前 · 2 条消息 · pi · 运行中 · 已固定`);
+  await expect(row(page, `${title} Pi`)).toHaveAccessibleDescription(`智能体 ${long} · 13分钟前 · 2 条消息 · pi · 运行中 · 已固定`);
   await expect(row(page, '手机宽度跑测试 Claude Code')).toHaveAccessibleDescription('普通会话 · 58分钟前 · 1 条消息 · Claude Code · 运行中');
 
   await show(224, '13', '代码审查', { id: 'docs', name: '写文档' });

@@ -77,7 +77,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={`${agent.id}/${selected ?? ''}`} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
           editing={opening.busy} onEdit={() => edit(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}
