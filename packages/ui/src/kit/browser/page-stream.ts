@@ -23,6 +23,7 @@ export const stallGraceMs = 50;
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
 
 export const wakeStaleMs = 3_000;
+const wokenTimeoutMs = 3 * hostHeartbeatMs;
 const liveStreams = new Set<PageStream>();
 
 export function wakeStreams(now = Date.now()) {
@@ -86,6 +87,7 @@ export class PageStream {
   private readonly id = Promise.withResolvers<string>();
   private ended = false;
   private expired = false;
+  private timer?: ReturnType<typeof setTimeout>;
   private readonly api: StreamApi;
   private readonly hooks: StreamHooks;
   private readonly createdAt = Date.now();
@@ -107,9 +109,20 @@ export class PageStream {
   }
 
   expireIfQuiet(now: number) {
-    if (this.ended || now - (this.lastFrameAt ?? this.createdAt) <= wakeStaleMs) return;
+    if (this.ended) return;
+    const quiet = now - (this.lastFrameAt ?? this.createdAt);
+    if (quiet > wakeStaleMs) this.expire();
+    else this.expireIn(wokenTimeoutMs - quiet);
+  }
+
+  private expire() {
     this.expired = true;
     this.controller.abort();
+  }
+
+  private expireIn(ms: number) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = setTimeout(() => this.expire(), stallGraceMs); }, ms);
   }
 
   debug(): PageStreamDebug {
@@ -165,18 +178,14 @@ export class PageStream {
   }
 
   private async read() {
-    let timedOut = false;
-    const abort = () => { timedOut = true; this.controller.abort(); };
-    const expire = () => { timer = setTimeout(abort, stallGraceMs); };
-    let timer = setTimeout(expire, openTimeoutMs);
+    this.expireIn(openTimeoutMs);
     let text = closedText;
     let reason: StreamEnd = 'host';
     try {
       const body = await this.api.openStream(this.controller.signal);
       for await (const value of sse(body)) {
         if (this.ended) break;
-        clearTimeout(timer);
-        timer = setTimeout(expire, idleTimeoutMs);
+        this.expireIn(idleTimeoutMs);
         const frame = record(value);
         this.lastFrameAt = Date.now();
         if (frame.type === 'heartbeat') this.heartbeats++;
@@ -210,10 +219,10 @@ export class PageStream {
         }
       }
     } catch (error) {
-      text = timedOut || this.expired ? '等待主机事件超时。' : errorText(error);
-      reason = timedOut || this.expired ? 'timeout' : 'error';
+      text = this.expired ? '等待主机事件超时。' : errorText(error);
+      reason = this.expired ? 'timeout' : 'error';
     } finally {
-      clearTimeout(timer);
+      clearTimeout(this.timer);
       this.finish(text, true, reason);
     }
   }

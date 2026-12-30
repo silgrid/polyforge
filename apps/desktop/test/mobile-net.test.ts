@@ -4,7 +4,7 @@ import test from 'node:test';
 import { ConnectionStatus } from '@polyforge/ui/kit/browser';
 import { probeMs, probeTimeoutMs, RequestLinks } from '@polyforge/ui/kit/browser';
 import { hiddenBar, nextBar, requestShowAfterMs, showAfterMs } from '../src/renderer/connection-bar-state.ts';
-import { PageStream, wakeStaleMs } from '@polyforge/ui/kit/browser';
+import { idleTimeoutMs, PageStream, stallGraceMs, wakeStaleMs } from '@polyforge/ui/kit/browser';
 import { noteConnection, readPageDebug } from '@polyforge/ui/kit/browser';
 import type { PageClient } from '@polyforge/ui/kit/requests';
 
@@ -74,23 +74,33 @@ test('the bar waits 5 s while only short requests are down, 2 s once anything el
   assert.equal(nextBar(hiddenBar, { down: true, since, sources: ['session'] }, since + showAfterMs).state.phase, 'down');
 });
 
+function openStream() {
+  let push!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(controller) { push = controller; } });
+  const api = {
+    openStream: async (signal: AbortSignal) => {
+      signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch {} });
+      return body;
+    },
+    streamCommand: async () => undefined,
+  } as unknown as PageClient;
+  const ended: (string | undefined)[] = [];
+  const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
+  const feed = (frame: object) => push.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(frame)}\n\n`));
+  feed({ type: 'stream', id: 'page-1' });
+  return { stream, ended, feed };
+}
+
+const neverOpens = {
+  openStream: (signal: AbortSignal) => new Promise<ReadableStream<Uint8Array>>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }),
+  streamCommand: async () => undefined,
+} as unknown as PageClient;
+
 test('coming back, a stream quiet for longer than one missed heartbeat ends as timed out; a lively one stays', { timeout: 5_000 }, async () => {
-  const make = () => {
-    let push!: ReadableStreamDefaultController<Uint8Array>;
-    const body = new ReadableStream<Uint8Array>({ start(controller) { push = controller; } });
-    const api = {
-      openStream: async (signal: AbortSignal) => {
-        signal.addEventListener('abort', () => { try { push.error(signal.reason); } catch {} });
-        return body;
-      },
-      streamCommand: async () => undefined,
-    } as unknown as PageClient;
-    const ended: (string | undefined)[] = [];
-    const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
-    push.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: 'stream', id: 'page-1' })}\n\n`));
-    return { stream, ended };
-  };
-  const quiet = make();
+  assert.equal(wakeStaleMs, 3_000);
+  const quiet = openStream();
   await tick();
   const watch = quiet.stream.open('watch', 'w1', { session: 'a' }, { event: () => undefined, lost: () => undefined });
   await watch;
@@ -106,14 +116,8 @@ test('coming back, a stream quiet for longer than one missed heartbeat ends as t
 });
 
 test('a stream still opening from the outage (no first frame for longer than one missed heartbeat) is replaced too', { timeout: 5_000 }, async () => {
-  const api = {
-    openStream: (signal: AbortSignal) => new Promise<ReadableStream<Uint8Array>>((_resolve, reject) => {
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    }),
-    streamCommand: async () => undefined,
-  } as unknown as PageClient;
   const ended: (string | undefined)[] = [];
-  const stream = new PageStream(api, { opened: () => undefined, ended: lost => { ended.push(lost); } });
+  const stream = new PageStream(neverOpens, { opened: () => undefined, ended: lost => { ended.push(lost); } });
   const watch = stream.open('watch', 'w1', { session: 'a' }, { event: () => undefined, lost: () => undefined }).catch(() => undefined);
   const started = stream.debug().createdAt;
   stream.expireIfQuiet(started + wakeStaleMs);
@@ -124,6 +128,34 @@ test('a stream still opening from the outage (no first frame for longer than one
   await tick();
   assert.equal(stream.debug().ended, true);
   assert.deepEqual(ended, ['等待主机事件超时。']);
+});
+
+test('coming back within one missed heartbeat, a stream is given three heartbeats from its last frame; a frame gives it its usual time back', { timeout: 5_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const pass = async (ms: number) => {
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 3; i++) await tick();
+  };
+  const silent = openStream(), lively = openStream();
+  const opening = new PageStream(neverOpens, { opened: () => undefined, ended: () => undefined });
+  const ended = () => [silent.stream, lively.stream, opening].map(stream => stream.debug().ended);
+  await pass(0);
+  await pass(1_000);
+  for (const stream of [silent.stream, lively.stream, opening]) stream.expireIfQuiet(Date.now());
+  await pass(1_000);
+  for (const stream of [silent.stream, lively.stream, opening]) stream.expireIfQuiet(Date.now());
+  await pass(3_000);
+  lively.feed({ type: 'heartbeat' });
+  await pass(900);
+  assert.deepEqual(ended(), [false, false, false]);
+  await pass(100);
+  await pass(stallGraceMs);
+  assert.deepEqual(ended(), [true, false, true]);
+  await pass(idleTimeoutMs - 1_100);
+  assert.deepEqual(ended(), [true, false, true]);
+  await pass(1_100);
+  await pass(stallGraceMs);
+  assert.deepEqual(ended(), [true, true, true]);
 });
 
 test('the 调试 log keeps each outage: when, how long, and every link down in it', { timeout: 5_000 }, () => {
