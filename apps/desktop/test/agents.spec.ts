@@ -437,6 +437,8 @@ test('an agent on duty has one session in each workspace', async ({ page }) => {
   expect(await (await existing).json()).toMatchObject({ existing: true, onDuty: true });
   await expect(pane).toHaveAttribute('data-session', 'fixture-2');
   await expect(onDuty).toHaveCount(2);
+  await expect(pane.getByText('待发送', { exact: false })).toHaveCount(0);
+  expect(said).toEqual(['和 main 比，重点看 Go。']);
 
   await back();
   await duty().uncheck();

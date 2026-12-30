@@ -146,7 +146,7 @@
 .shell-session-title { color: var(--text); }
 .shell-session-row[aria-current] .shell-session-title { font-weight: var(--pf-ui-medium); }
 .shell-session-on-duty { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.shell-session-on-duty > .pf-tag { flex: none; }
+.shell-session-on-duty > .pf-tag { flex: none; padding-block: 0; }
 .shell-session-text { display: grid; flex: 1; min-width: 0; gap: 1px; line-height: 1.3; }
 .shell-session-meta { overflow: hidden; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .shell-session-status { display: grid; place-items: center; flex: none; width: 12px; height: 12px; margin-top: 2px; }

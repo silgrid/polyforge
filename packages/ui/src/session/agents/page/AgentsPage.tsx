@@ -71,7 +71,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           </section>}
           {kinds.map(({ label, rows }) => <section key={label} aria-label={label}><h2>{label}</h2>
             {rows.map(row => <button key={row.id} type="button" className="pf-list-row" aria-pressed={row === agent} onClick={() => setSelected(row.id)}>
-              <AgentFace agent={row} /><span className="agents-row-name"><strong>{row.name}</strong>{row.onDuty && <span className="pf-tag">值守</span>}</span>
+              <AgentFace agent={row} /><span className="agents-row-name"><strong>{row.name}</strong>{row.onDuty && <span className="pf-tag" data-tone="blue">值守</span>}</span>
               <span className="agents-work">{workSummary(sessions.rows.filter(({ agent }) => agent?.id === row.id), sessions.activity)}</span>
               {row.note && <small>{row.note}</small>}</button>)}
           </section>)}
