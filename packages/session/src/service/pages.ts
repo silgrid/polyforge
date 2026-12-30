@@ -178,7 +178,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function nextModel(session: Session): Promise<Session> {
     const offer = chain.offer(session.id), host = hostFor(session);
     if (!offer?.next) throw refused(409, '没有可以换的模型了。', { accepted: false });
-    const { next: { harness, requested } } = offer, text = chain.redo.get(session.id)!, why = harness === session.harness ? host.stopRefusal('交接')?.text : handOver.refusal(session);
+    const { next: { harness, requested } } = offer, text = chain.atWork(session), why = harness === session.harness ? host.stopRefusal('交接')?.text : handOver.refusal(session);
     if (why) throw refused(409, why, { accepted: false });
     if (harness === session.harness) {
       await host.stopFor('停下');
@@ -191,7 +191,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const last = store.history(session.id, 50).messages.findLast(message => message && 'role' in message && message.role === 'assistant');
     const words = last && 'content' in last ? last.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') : '';
     try {
-      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, { requested });
+      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, { requested }, session.doing);
       chain.taken(session.id, next.id);
       return next;
     } catch (error) {

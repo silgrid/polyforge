@@ -125,7 +125,7 @@ const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
   lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
-    ended(session: Session, text: string | undefined, opener: string | undefined, fault?: { error: string; resetsAt?: number }): void }) {
+    ended(session: Session, well: boolean, fault?: { error: string; resetsAt?: number }): void }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
   const watches = new Map<string, ReturnType<typeof watchTurn>>();
@@ -414,7 +414,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const pending = waiting.get(id);
       if (!host.closed) handovers.quiet(id, cause === undefined && !error);
       if ((current || error || event.type === 'agent_settled') && !item.kind && !item.dispatch && !item.startedBy && !paused.has(id)) {
-        handovers.ended(item, current?.text, host.opener, error && !host.stopped ? { error, resetsAt } : undefined);
+        handovers.ended(item, cause === undefined && !error, error && !host.stopped ? { error, resetsAt } : undefined);
       }
       if (!current && !native && pending && cause === undefined && !error) return;
       if (error && resetsAt && (current || native) && (watches.has(id) || butler)) {
