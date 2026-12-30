@@ -66,6 +66,8 @@ test('only known, valid saved values are taken', () => {
   assert.deepEqual(decodeClientState({ polyforgeFolded: true }), { polyforgeFolded: true });
   assert.deepEqual(decodeClientState({ polyforgeFolded: false }), { polyforgeFolded: false });
   assert.deepEqual(decodeClientState({ polyforgeFolded: 'yes' }), {});
+  assert.deepEqual(decodeClientState({ agentsFolded: true }), { agentsFolded: true });
+  assert.deepEqual(decodeClientState({ agentsFolded: 'yes' }), {});
   assert.deepEqual(decodeClientState({ sessionRecentDays: 0 }), { sessionRecentDays: 0 });
   assert.equal(defaultClientState.theme, 'system');
   assert.deepEqual(decodeClientState({ theme: 'system', aihubTheme: 'dark' }), { theme: 'system' });

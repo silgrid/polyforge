@@ -108,7 +108,7 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
     workspaceGroups, directoryRows: new Map([...directoryRows].map(([cwd, rows]) => [cwd, pinnedFirst(rows)])), deletedRows,
     generalRows: pinnedFirst(generalRows), agentRows: pinnedFirst(agentRows),
     groupKeys: [...workspaceGroups.map(group => workspaceKey(group.path)), ...[...directoryRows.keys()].map(directoryKey),
-      ...[...deletedRows.keys()].map(deletedKey), ...(!term || agentRows.length || dutyRows.length ? [agentsKey] : [])],
+      ...[...deletedRows.keys()].map(deletedKey)],
     shownCount: [generalRows, agentRows, dutyRows, ...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
       .reduce((count, rows) => count + rows.length, 0),
     archivedGroups, archivedCount: archived.length, filteredCount, agedCount,

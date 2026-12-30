@@ -167,6 +167,45 @@ test('a session on duty keeps its tag @phone-390-only', async ({ page, request }
   await fitsWidth(page);
 });
 
+test('智能体 folds away with one tap, and the workspaces do not move it @phone-390-only', async ({ page, request }) => {
+  const agent = { id: 'watch', name: '代审' };
+  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ ...agent, onDuty: true }],
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/site', name: 'site', bindings: [] }] },
+    sessions: [{ id: 'duty', name: '审登录页', cwd: '/fixture/work', agent }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }] } })).ok()).toBe(true);
+  await signIn(page);
+  await navButton(page).click();
+  const agents = rail(page).getByRole('button', { name: /智能体的会话都在这里/ }), duty = rail(page).getByRole('button', { name: /^审登录页/ });
+  const site = rail(page).locator('.shell-directory-toggle[title="/fixture/site"]'), work = rail(page).locator('.shell-directory-toggle[title="/fixture/work"]');
+  await expect(duty).toBeVisible();
+  await site.tap();
+  await expect(duty).toBeVisible();
+  await agents.tap();
+  await expect(duty).toHaveCount(0);
+  await expect(site).toHaveAttribute('aria-expanded', 'true');
+  await work.tap();
+  await expect(agents).toHaveAttribute('aria-expanded', 'false');
+  await fitsWidth(page);
+  await page.reload();
+  await navButton(page).click();
+  await expect(agents).toHaveAttribute('aria-expanded', 'false');
+  await expect(duty).toHaveCount(0);
+
+  await site.tap();
+  await rail(page).getByRole('button', { name: '筛选会话', exact: true }).tap();
+  const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
+  await filter.fill('审登录页');
+  await expect(duty).toBeVisible();
+  await filter.fill('');
+  await expect(duty).toHaveCount(0);
+  await expect(site).toHaveAttribute('aria-expanded', 'true');
+  await agents.tap();
+  await duty.tap();
+  await expect(rail(page)).toBeHidden();
+  await navButton(page).click();
+  await expect(duty).toBeVisible();
+  await expect(site).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
   await signIn(page);

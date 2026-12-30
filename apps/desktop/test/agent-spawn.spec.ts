@@ -60,7 +60,6 @@ test('a started session shows its agent, the time and its Harness', async ({ pag
     Object.assign(world.lastMessageAt, { [review]: now - 13 * minute, [tests]: now - 58 * minute });
     expect((await page.request.post('/__fixture/reset', { data: { ...world, clientState: { leftSidebarWidth: width, uiFontSizeStandard: font } } })).ok()).toBe(true);
     await signIn(page);
-    if (group) await rail(page).getByRole('button', { name: /智能体的会话都在这里/ }).click();
     await fold(page).click();
     await expect(started).toHaveCount(2);
   };
@@ -158,8 +157,7 @@ test('a search lists started sessions by themselves', async ({ page }) => {
 test('without the session that started them they are listed at their own place, and say it is archived', async ({ page }) => {
   await open(page, { archived: [parent], testing: 'done' });
   await expect(fold(page)).toHaveCount(0);
-  await expect(items(page)).toHaveText(['手机宽度跑测试', '价格表支持多币种']);
-  await rail(page).getByRole('button', { name: /智能体的会话都在这里/ }).click();
+  await expect(items(page)).toHaveText(['看登录超时的改动', '手机宽度跑测试', '价格表支持多币种']);
   await row(page, '看登录超时的改动 Pi').click();
   await expect(row(page, '看登录超时的改动 Pi').locator('.shell-session-meta')).toHaveText('代码审查 · web-app');
   await expect(from(page)).toHaveText('由「修登录超时」（已归档）派出回到那个会话');
@@ -299,8 +297,7 @@ test('when a started session does not stop, the host says which, the others are 
   await expect(page.locator('.desktop-toast')).toHaveText('会话已归档，但它派出去的「看登录超时的改动」没停下、没有归档，可以在列表里单独归档。');
   await expect(confirm).toHaveCount(0);
   await expect(rail(page).getByRole('button', { name: '已归档 2', exact: true })).toBeVisible();
-  await rail(page).getByRole('button', { name: /智能体的会话都在这里/ }).click();
-  await expect(items(page)).toHaveText(['看登录超时的改动']);
+  await expect(items(page)).toHaveText(['看登录超时的改动', '价格表支持多币种']);
 });
 
 test('archiving asks nothing when no started session runs', async ({ page }) => {

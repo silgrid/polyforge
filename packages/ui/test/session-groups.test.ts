@@ -28,7 +28,7 @@ test('each session is listed at its place, the latest message first', () => {
   assert.deepEqual([...groups.directoryRows].map(([cwd, rows]) => [cwd, ids(rows)]), [['/tmp/x', ['loose']]]);
   assert.deepEqual([...groups.deletedRows].map(([name, rows]) => [name, ids(rows)]), [['Gone', ['gone']]]);
   assert.deepEqual(groups.agentRows, []);
-  assert.deepEqual(groups.groupKeys, ['w:/w/a', 'd:/tmp/x', 'x:Gone', agentsKey]);
+  assert.deepEqual(groups.groupKeys, ['w:/w/a', 'd:/tmp/x', 'x:Gone']);
   assert.equal(groups.shownCount, 7);
 });
 
@@ -45,7 +45,7 @@ test('the sessions on duty are apart from the others of 智能体, by agent and 
   assert.equal(groups.shownCount, 5);
   assert.equal(groups.pickable.length, 6);
   assert.deepEqual(['z-a', 'root'].map(id => placeLabel(sessions.find(item => item.id === id)!, spaces)), ['z · A', '对话']);
-  assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, [agentsKey]);
+  assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, []);
 });
 
 test('a search finds what a session on duty started, however old and though the one on duty does not match', () => {
@@ -152,7 +152,7 @@ test('a session of an agent is listed under 智能体 only, the pinned first', (
   assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['plain']);
   assert.deepEqual(ids(groups.generalRows), ['talk']);
   assert.equal(groups.directoryRows.size, 0);
-  assert.deepEqual(groups.groupKeys, ['w:/w/a', agentsKey]);
+  assert.deepEqual(groups.groupKeys, ['w:/w/a']);
   assert.equal(groups.shownCount, 7);
   assert.equal(groups.pickable.length, 7);
 });
@@ -177,7 +177,7 @@ test('a search finds the sessions of an agent by its name, and leaves 智能体 
   const sessions = [row('one', review), row('two', docs), row('plain')];
   const found = group(sessions, { term: '代码审查' });
   assert.deepEqual(ids(found.agentRows), ['one']);
-  assert.deepEqual(found.groupKeys, [agentsKey]);
+  assert.deepEqual(found.groupKeys, []);
   assert.deepEqual(group(sessions, { term: 'plain' }).groupKeys, ['w:/w/a']);
 });
 

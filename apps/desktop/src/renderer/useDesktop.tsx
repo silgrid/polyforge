@@ -398,10 +398,11 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
+  const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
+  if (sessionGroup !== agentsKey) followed.current = sessionGroup;
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
-    : (sessionPlace && !sessionPlace.onDuty && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
-  const openUnfiltered = useRef(openGroup);
-  if (!term) openUnfiltered.current = openGroup;
+    : followed.current || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
+  const agentsExpanded = !clientState.agentsFolded || Boolean(term);
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
@@ -728,8 +729,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const place = listedPlace(row);
     const key = groupKey(place);
     if (!key) setGeneralExpanded(true);
-    else if (!place.onDuty) setExpandedGroup(key);
-    else if (expandedGroup === undefined) setExpandedGroup(openUnfiltered.current);
+    else if (key !== agentsKey) setExpandedGroup(key);
     if (place.workspace || key === agentsKey) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
@@ -827,7 +827,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, started,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, started,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,

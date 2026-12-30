@@ -152,7 +152,8 @@ to any other.
 - **Find it again.** Its sessions are listed under 「智能体」, the first entry
   below 「工作空间」, and not under the workspace they work in. The line below each
   reads 「代码审查 · osp-ws」: the agent, then the workspace, and the project too
-  when the workspace has several.
+  when the workspace has several. Click the entry to fold them all away, and again to show them; it stays as you
+  left it, whichever workspace you open.
 - **The 「智能体」 page** in the sidebar has five built-in agents: 写代码, 代码审查,
   审方案, 排查问题 and 写文档. 写代码 changes code in a copy of its own and commits there: it leaves the
   directory you work in alone, and merges or pushes only when you tell it to. 审方案 looks for holes in a
@@ -193,7 +194,7 @@ to any other.
   gets the default opening message.
   - Switched on, it takes the session you used last with the agent in each workspace; the others stay as they are.
     Switched off, all of them stay as ordinary sessions. Archive the one on duty and 「开始会话」 opens a new one.
-  - It stays in the sidebar however long nothing happened, also while 「智能体」 is folded, and cannot be pinned.
+  - It stays first under 「智能体」 in the sidebar however long nothing happened, and cannot be pinned.
   - When it gets too long it goes on in a new session by itself, whatever 「会话自动交接」 says; how long is too long is
     still set there. The new one starts with the agent's present prompt and first model, and letters to the old one
     reach it. Set both numbers to 0 and it never changes.
