@@ -504,7 +504,8 @@ test('letters to the sessions of this host come in while AIHub does not say whic
   one.office.attach('red', { ...line, client: { ...line.client, me: async () => { throw new Error('me is down'); } } });
   await write('给分享权限的', `agent:${A}`);
   await turn();
-  assert.deepEqual([one.texts(A), one.logs.some(row => row.includes('me is down'))], [['给分享权限的'], true]);
+  await turn();
+  assert.deepEqual([one.texts(A), one.logs.filter(row => row.includes('me is down')).length], [['给分享权限的'], 1]);
 });
 
 test('passing a letter is for what its writer writes: what the session that has it adds goes to the writer, and waits in the list once that one is gone', async t => {
