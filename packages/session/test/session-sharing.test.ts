@@ -121,7 +121,7 @@ test('a fork of a started session gets the list of agents, without its own', asy
     told.set(input.id, (input.agents ?? []).map(({ id }) => id));
     return await adapter.start(input);
   } };
-  const service = sessions({ state, workspace: state, adapters: { claude } });
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude } });
   const source = service.store.create('claude', state, { agent: { id: 'review', name: '代码审查', prompt: '只看不改。' }, startedBy: 'other' });
   writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
     .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));

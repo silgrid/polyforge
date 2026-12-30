@@ -136,7 +136,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && await harnessAvailable(candidate)) harness = candidate;
     if (!harness) {
       const usable: string[] = [];
-      for (const other of candidateHarnesses) if (!list.some(row => row.harness === other) && await harnessAvailable(other)) usable.push(harnessLabel(other));
+      for (const other of candidateHarnesses) if (!list.some(row => row.harness === other) && !offline(other, access) && await harnessAvailable(other)) usable.push(harnessLabel(other));
       throw refused(409, skipped.map(({ why }) => why).join('') + (usable.length ? `现在能用的：${usable.join('、')}。` : '') || '没有可用的 Harness，请先在设置中安装');
     }
     const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
