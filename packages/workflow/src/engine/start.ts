@@ -92,7 +92,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
-    if (!keepsStarted.has(cause)) await options.stopStarted?.(session);
+    if (!keepsStarted.has(cause)) await options.stopStarted?.(session).catch(() => {});
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
       // Not before: its commands may still wind down, and the next exclusive one would start beside them.
@@ -138,6 +138,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     look(wi);
     if (session) {
+      await options.stopStarted?.(session);
       const held = guard.held(wi);
       await close(session, 'stopped');
       if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })

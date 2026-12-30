@@ -20,7 +20,7 @@ import { createStation } from '../../src/station.ts';
 import { cookieOf, jsonApi } from '../faces/http-station.ts';
 
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
-export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; access?: Access; say(text: string): void; settle(): void; exit(): void };
+export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; access?: Access; say(text: string): void; settle(): void; exit(): void; fail(error: string): void };
 export type Answer = (uri: string, body: string) => unknown;
 
 export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}, answer: Answer = () => undefined,
@@ -47,20 +47,21 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   }
 
   let live: Live[] = [];
-  const ends: string[] = [], held: { opening?: Promise<void>; broken?: string } = {};
+  const ends: string[] = [], held: { opening?: Promise<void>; delivering?: Promise<void>; broken?: string } = {};
   const adapter = { available: async () => { await held.opening; return true; }, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
     async start({ id, env, access, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (id === held.broken || held.broken === 'all') throw new Error('no such binary');
       const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], access, prompts: [], seen: 0, closed: false,
-        say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+        say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); },
+        fail(error) { onEvent({ type: 'prompt_error', errorMessage: error }); onEvent({ type: 'agent_settled' }); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
       };
       live.push(session);
       return {
-        async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { take(text); },
-        permissionsBusy: () => false, async abort() { session.settle(); }, close() { ends.push(id); session.closed = true; setImmediate(() => onExit()); },
+        async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { await held.delivering; take(text); },
+        permissionsBusy: () => false, async abort() { onEvent({ type: 'agent_settled', aborted: true }); }, close() { ends.push(id); session.closed = true; setImmediate(() => onExit()); },
       };
     } } as unknown as Adapter;
   const boot = async () => {
@@ -72,6 +73,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
     const services = station?.services ?? stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
       workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => [], protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0']);
+    if (!station) void services.catchUp();
     engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}`, ...given }, home, cwd: root, log() {} }, services);
     await engine.start();
     return { services, engine, station };

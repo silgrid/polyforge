@@ -194,7 +194,7 @@ for (const at of ['before the task is sent on', 'after it is sent on, before the
     await delay(300);
     for (const child of w.live.slice(before)) if (child.id !== w.parent && child.prompts.length) done(child, '做完了。');
     await delay(300);
-    assert.deepEqual(w.results(w.parent), [at.startsWith('after the old') ? '做完了。' : '主机中途退出，没做完。\n\n停下前写到：\n\n一半。']);
+    assert.deepEqual(w.results(w.parent), [at.startsWith('after') ? '做完了。' : '主机中途退出，没做完。\n\n停下前写到：\n\n一半。']);
   });
 }
 

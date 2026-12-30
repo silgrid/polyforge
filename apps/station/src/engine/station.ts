@@ -228,6 +228,7 @@ class Station implements EngineHost {
       await hubStarted(c.core);
       const connection = this.#connection(c);
       this.#services.hubs.set(c.profile, connection);
+      this.#services.handBackAll();
       if (align) await connection.reconcile();
     } catch (error) {
       await this.#stopHub(c, 'connection startup failed');
@@ -266,6 +267,7 @@ class Station implements EngineHost {
       this.#runs = assembleRuns(this.#services, this.#tokens, () => engineOf(this.#registry.entry(DefaultProfile)!.hub), this.#opts);
       await this.#runs.recover();
       this.#services.useRuns(this.#runs);
+      this.#services.handBackAll();
       this.#runs.serve();
       await eachHub(async c => this.#connections.get(c.profile)?.reconcile());
     } catch (err) {

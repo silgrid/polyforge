@@ -51,9 +51,7 @@ export type SessionOptions = {
   onHandover?(from: string): Promise<void>;
   onTakeOver?(from: string, to: string, more: string): void;
   onNoModelLeft?(id: string, why: string): Promise<void>;
-  /** The user stops it on its page. */
-  onAbort?(session: Session, abort: () => Promise<void>): Promise<unknown>;
-  onLeaving?(session: Session, why: string): Promise<unknown>;
+  onEnding?(session: Session, act: () => Promise<void>, why?: string): Promise<unknown>;
   stepOf?(id: string): { hub: string; wi: string; run: string; step: string } | undefined;
   /** The user spoke in it. */
   onPrompt?(id: string): void;
@@ -147,7 +145,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
-  const stepAccesses = new Map<string, Access>();
+  const stepAccesses = new WeakMap<SessionHost, Access>();
   const prefaces = new Set<string>();
   const restedAt = new Map<string, number>(), exits = new Map<string, Promise<void>>();
   const rested = (id: string) => { restedAt.set(id, Date.now()); };
@@ -359,7 +357,6 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       if (latest && latest.id !== item.id) throw refused(409, '管家会话已退役。', { accepted: false });
     }
     const resolved = harnessRegistry.resolve(item.harness, item.dispatch ? 'step' : butler ? 'butler' : 'interactive');
-    if (profile.kind === 'step') stepAccesses.set(id, stepAccess(profile.access));
     if (!resolved.ok) throw new PfError('', resolved.refusal);
     const adapter = resolved.adapter;
     let exitCause: string | undefined;
@@ -485,6 +482,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
         : error ? classifyExitFacts({ stderrTail: '', lastErrors: [watches.get(id)?.failure() || error], turnError: true }) : undefined);
     }, () => { notifyLifecycle(id); notifyAvailable(id); handovers.idle(id); }, boundary, () => notifySteer(id));
     live.set(id, host);
+    if (profile.kind === 'step') stepAccesses.set(host, stepAccess(profile.access));
     host.watchExit(() => {
       if (live.get(id) !== host) return;
       if (item.dispatch || butler) live.delete(id);
@@ -780,7 +778,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
 
   return {
     start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, exited, drop,
-    hostOf: (id: string) => live.get(id), accessOf: ({ id, access }: Session) => stepAccesses.get(id) ?? access, switching: (id: string) => paused.has(id),
+    hostOf: (id: string) => live.get(id), accessOf: ({ id, access }: Session) => stepAccesses.get(live.get(id)!) ?? access, switching: (id: string) => paused.has(id),
     /** Who has the session now, once no handover to it is under way. */
     async settled(id: string): Promise<string> {
       for (let held; (held = [...paused].find(([other]) => store.heir(other) === store.heir(id)));) await Promise.all(held[1]);

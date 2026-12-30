@@ -251,10 +251,13 @@ test('a task of a step is open from the moment it is saved until it is answered,
   await send('two');
   await send('three');
   assert.equal(handBack.open(B), true);
-  assert.equal(await handBack.settle(B, '它被归档了，没做完。'), 2);
+  await assert.rejects(handBack.ends(B, async () => { throw new Error('still busy'); }, '会话已归档，没做完。'), /still busy/);
+  assert.deepEqual([handBack.open(B), said().length, mailbox.pending([child!]).length], [true, 1, 2]);
+  await handBack.ends(B, async () => {}, '会话已归档，没做完。');
   assert.deepEqual([handBack.open(B), said().length, mailbox.pending([child!])], [false, 2, []]);
-  assert.match(String(said()[1]![0]), /第 1 件：它被归档了，没做完。[\s\S]*第 2 件：它被归档了，没做完。/);
-  assert.equal(await handBack.settle(B, 'again'), undefined);
+  assert.match(String(said()[1]![0]), /第 1 件：会话已归档，没做完。[\s\S]*第 2 件：会话已归档，没做完。/);
+  await handBack.ends(B, async () => {});
+  assert.equal(said().length, 2);
   mine = false;
   await assert.rejects(send('four'), /not its turn/);
   assert.equal(handBack.open(B), false);

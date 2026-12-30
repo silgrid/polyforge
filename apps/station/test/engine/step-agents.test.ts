@@ -137,7 +137,6 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
     const restart = async () => {
       w.services.leaveGoOn();
       await w.restart();
-      await w.services.catchUp();
       await up(id, '主机刚重启过');
     };
     await restart();
@@ -152,6 +151,122 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
     await eventually(() => assert.equal(w.latest(id)!.closed, true));
   });
 }
+
+const act = (w: World, id: string, input: { type: string; message?: string; streamingBehavior?: string }) => w.services.sessions.command(owner,
+  { session: w.services.sessions.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
+async function interject(w: World, id: string) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  w.held.delivering = promise;
+  const taken = act(w, id, { type: 'prompt', message: '快一点', streamingBehavior: 'steer' });
+  await eventually(() => assert.ok(w.services.sessions.hosts.get(id)!.debug().busy.delivering));
+  return { taken, free: resolve };
+}
+
+for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
+  test(`what an agent of ${kind} came to when the host died waits for its step through one more restart`, T, async t => {
+    const { w, wi, start, up, again } = await begin(t), id = await start(await w.step(wi, 'write'));
+    await up(id, '看改动');
+    await w.restart();
+    await w.restart();
+    await again();
+    const step = await w.step(wi, 'write');
+    await eventually(() => assert.match(results(step).join(), /主机中途退出，没做完。/));
+    assert.equal(results(step).length, 1);
+    assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+  });
+}
+
+for (const how of ['deleted', 'taken up again'] as const) {
+  test(`only the model that took over owes the step an answer, with the session before it ${how}`, T, async t => {
+    const { w, wi, start, up, concludes, waits } = await run(t), step = await w.step(wi, 'write');
+    await saveAgent(input => w.services.sessions.agents.change(owner, input), { name: '换着来', prompt: '看。', callable: true, access: 'allow-all', models: [{ harness: 'pi' }, { harness: 'claude' }] });
+    const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动'));
+    (await up(id, '看改动')).fail('402: You have hit your usage limit.');
+    let next = '';
+    await eventually(() => { next = w.services.sessions.store.sessions.get(id)!.handedTo ?? ''; assert.ok(next); });
+    await up(next, '看改动');
+    if (how === 'deleted') await w.services.sessions.erase(owner, { id, removeWorktrees: false });
+    else await w.services.sessions.patch(owner, { id, archived: false });
+    assert.equal(results(step).length, 0);
+    await waits(step);
+    await concludes(next, '没有问题。', step);
+    assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+  });
+}
+
+test('a stop waits for the word an agent is just taking, and says so when it cannot stop one', T, async t => {
+  const { w, wi, start, up, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  const { taken, free } = await interject(w, id);
+  assert.match((await w.pf(undefined, 'workflow', 'stop', wi)).stderr, /「看改动」没停下/);
+  assert.deepEqual([w.latest(id)!.closed, step.closed, (await w.show(wi)).state], [false, false, 'running']);
+  await waits(step);
+  const stopping = w.ok(undefined, 'workflow', 'stop', wi);
+  setTimeout(() => free(), 300);
+  await Promise.all([taken, stopping]);
+  assert.deepEqual([w.latest(id)!.closed, step.closed, (await w.show(wi)).state], [true, true, 'stopped']);
+});
+
+test('an agent that could not be archived or deleted still owes its answer', T, async t => {
+  const { w, wi, start, up, write, concludes, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  await write(step, id, '再看测试');
+  const { taken, free } = await interject(w, id);
+  await assert.rejects(w.services.sessions.patch(owner, { id, archived: true }), /稍后再归档/);
+  await assert.rejects(w.services.sessions.erase(owner, { id, removeWorktrees: false }), /稍后再删除/);
+  assert.equal(results(step).length, 0);
+  await waits(step);
+  free();
+  await taken;
+  await concludes(id, '没有问题。', step);
+  await up(id, '再看测试');
+  await concludes(id, '测试也没问题。', step);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+});
+
+test('an agent still being opened when its step is stopped and goes on in the same session is not left behind', T, async t => {
+  const { w, wi, stop } = await run(t), step = await w.step(wi, 'write');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  w.held.opening = promise;
+  const opening = w.pf(step, 'agent', 'start', '--agent', '主编', '--text', '看测试');
+  await new Promise(done => setTimeout(done, 200));
+  await stop();
+  w.held.opening = undefined;
+  await w.ok(undefined, 'workflow', 'continue', wi);
+  await w.turn(wi, 'run.resumed', dispatch(w, wi, 'write'));
+  assert.equal((await w.step(wi, 'write')).id, step.id);
+  resolve();
+  assert.match((await opening).stderr, /还没轮到你，不能派/);
+  assert.deepEqual([...w.services.sessions.store.sessions.values()].filter(row => row.startedBy === step.id), []);
+});
+
+test('a step that is only awake writes to none of its agents, gone or not, nor to the user in their place', T, async t => {
+  const { w, wi, start, up, concludes, next } = await run(t), step = await w.step(wi, 'write'), ids = [await start(step), await start(step, '看测试')];
+  for (const id of ids) {
+    await up(id, '看');
+    await concludes(id, '没有问题。', step);
+  }
+  const letters = results(step).map(text => /id=(result:\S+)/.exec(text)![1]!);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+  await next('check');
+  await w.services.sessions.patch(owner, { id: ids[0]!, archived: true });
+  await w.services.sessions.erase(owner, { id: ids[1]!, removeWorktrees: false });
+  await w.ok(await w.step(wi, 'check'), 'msg', 'send', '--to', at(step.id), '--text', '这句什么意思');
+  const writer = await w.step(wi, 'write'), before = w.services.mailbox.ownerInbox({}).length;
+  for (const letter of letters) assert.match((await w.pf(writer, 'msg', 'reply', letter, '--text', '再看看')).stderr, /还没轮到你，不能派/);
+  assert.equal(w.services.mailbox.ownerInbox({}).length, before);
+});
+
+test('an agent the user stops on its page answers all it was given in one letter', T, async t => {
+  const { w, wi, start, up, write } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  for (const text of ['再看测试', '再看文档']) assert.equal((await write(step, id, text)).code, 0);
+  await act(w, id, { type: 'abort' });
+  await eventually(() => assert.equal(results(step).length, 1));
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+  assert.equal(results(step).length, 1);
+  assert.match(results(step)[0]!, /第 3 件：被停止了，没做完。/);
+});
 
 test('tasks that were never delivered go with the agent that is stopped, and do not come back', T, async t => {
   const { w, wi, start, write, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
@@ -168,7 +283,7 @@ test('tasks that were never delivered go with the agent that is stopped, and do 
   assert.ok(!w.heard(id).some(text => /再看(测试|文档)/.test(text)), w.heard(id).join('\n'));
 });
 
-for (const [how, words] of [['archived', '被归档了'], ['deleted', '被删掉了'], ['out of reach', '没送进去']] as const) {
+for (const [how, words] of [['archived', '会话已归档，没做完。'], ['deleted', '会话已删除，没做完。'], ['out of reach', '任务没送进去：']] as const) {
   test(`a step that waits for an agent that is ${how} is told, and hands off`, T, async t => {
     const { w, wi, start, write, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
     await up(id, '看改动');

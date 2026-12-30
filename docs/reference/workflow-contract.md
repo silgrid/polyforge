@@ -287,7 +287,8 @@ The step cannot hand off while a task it gave has no answer; the refusal names t
 answered when the agent replies, fails, or is stopped, archived or deleted, or when the letter cannot be
 delivered; in the last cases the host answers for it, and that letter wakes the step. What the user writes to
 the agent on its page is no task. A step that has said its last word and still waits is not over;
-its `budget` goes on counting. When the step is stopped, its agents are stopped first. A restart of the host
+its `budget` goes on counting. When the step is stopped, its agents are stopped first; if one does not
+stop, the command names it and the step goes on. A restart of the host
 leaves them: they go on, and the step gets their answers once it is back.
 
 ### Handoff

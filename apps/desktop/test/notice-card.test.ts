@@ -55,3 +55,10 @@ test('a conclusion of a session whose models all failed is a failed one, whateve
   assert.equal(status(`第 1 件：做完了\n\n第 2 件：${error}\n没有换模型：停不下来`), 'failed');
   assert.equal(status('看完了，没有问题。\n\n文案「没有换模型：」用得对。'), 'completed');
 });
+
+test('a conclusion the host wrote for a session that was cut short is no completed one', () => {
+  for (const [words, expected] of [['被停止了，没做完。', 'stopped'], ['会话已归档，没做完。', 'failed'], ['会话已删除，没做完。', 'failed'], ['任务没送进去：session-not-found', 'failed']] as const) {
+    assert.equal(status(words), expected);
+    assert.equal(status(`第 1 件：看完了\n\n第 2 件：${words}`), expected);
+  }
+});

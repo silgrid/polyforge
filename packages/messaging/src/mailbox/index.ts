@@ -291,6 +291,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   }
   async function fail(address: LocalAddress, message: Message, reason: string, recorded = false): Promise<MailAdmitResult> {
     claimed.delete(message.id);
+    stayed.delete(message.id);
     clearWaiting(address, message.id);
     if (backToOwner(address, message, reason)) return { outcome: 'accepted' };
     if (formalOwner(message) && !recorded && await formalUndelivered?.({ message, reason }) === false) {
@@ -312,7 +313,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (isHeld(address) && !formalOwner(message)) {
       return { outcome: 'deferred', reason: 'dispatch-startup', wait: false };
     }
-    const stopped = () => stayed.has(message.id) && !isGone(address);
+    const stopped = () => halting.has(address) || (stayed.has(message.id) && !isGone(address));
     if (stopped()) return stoppedFirst;
     if (await echoed?.({ address, message })) {
       if (store.setStatus(address, message.id, 'delivered')) publishStatus(address, message.id, 'delivered');
@@ -347,7 +348,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     .filter(({ id, notice }) => !notice && store.status(address, id)?.state === 'pending')
     .sort((a, b) => Number(b.id.startsWith('go-on:')) - Number(a.id.startsWith('go-on:')));
   /** What waited for a session when it was stopped: it stays there until the session goes on. */
-  const stayed = new Set<string>();
+  const stayed = new Set<string>(), halting = new Set<LocalAddress>();
   const hostStopping: MailAdmitResult = { outcome: 'deferred', reason: 'host-stopping', wait: false };
   const stoppedFirst: MailAdmitResult = { outcome: 'deferred', reason: 'session-stopped', wait: false };
   const staying = (address: LocalAddress) => stayed.size ? undelivered(address).filter(({ id }) => stayed.has(id)) : [];
@@ -361,7 +362,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   async function halt(id: string, stop: () => Promise<unknown>): Promise<number> {
     const address = keyFor(id);
     for (const message of undelivered(address)) stayed.add(message.id);
-    await stop();
+    halting.add(address);
+    try { await stop(); } finally { halting.delete(address); }
     return staying(address).length;
   }
   function flush(given: LocalAddress, opts: { formal?: boolean; onBoundary?: () => void } = {}) {
@@ -433,6 +435,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   }
   function takeBack(address: LocalAddress, id: string) {
     claimed.delete(id);
+    stayed.delete(id);
     clearWaiting(address, id);
     giveUp(address, id);
   }
@@ -462,6 +465,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   /** The same letter for the session that takes over; the one it came to keeps its own. */
   function passOn(message: Message, to: LocalAddress, more: string) {
     store.put({ ...message, to, first: message.first ?? message.to as LocalAddress, read: false, status: 'pending', more: [message.more, more].filter(Boolean).join('\n') });
+    store.retract(message.to as LocalAddress, message.id);
   }
   async function migrateSession(scope: Project, session: string, wi: string) {
     const target = resolveButler?.(scope, wi) ?? butlerAddress(scope);
@@ -708,6 +712,12 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     let fresh = input.replyTo === undefined;
     let gone: LocalAddress | undefined;
     let goneName: string | undefined;
+    const actorSession = actor.concrete ?? dispatchId(actor.address);
+    const asked = input.replyTo === undefined ? undefined : store.locate(input.replyTo, actor.address)?.message;
+    const child = asked ? canonical(asked.from as LocalAddress) === actor.address ? asked.to : asked.from : input.to;
+    const box = child === undefined ? undefined : mailStorageAddress(child);
+    const starts = actorSession !== undefined && box?.startsWith('session:') === true && (agent?.(sessionIDOf(canonical(box))!)?.startedBy === actorSession
+      || store.inbox(box).some(row => row.task && row.from === actor.address));
     if (input.replyTo !== undefined) {
       const reply = await prepareReply(actor.address, input.replyTo, actor.source);
       original = reply.original;
@@ -745,7 +755,6 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const scope = input.scope ?? (original?.hub !== undefined && original.project !== undefined
       ? { hub: original.hub, project: original.project }
       : original?.scope);
-    const actorSession = actor.concrete ?? dispatchId(actor.address);
     const dispatch = input.dispatch ?? actor.dispatch ?? (actorSession ? dispatchOf?.(actorSession) : undefined);
     const generation = input.generation ?? actor.generation;
     const step = input.step ?? input.ref?.step ?? original?.step;
@@ -757,12 +766,12 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
     const byStep = actor.source === 'step', writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
     const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
-    const starts = actorSession !== undefined && reader?.startedBy === actorSession, called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
+    const task = starts && reader !== undefined, called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: input.read === true, status: input.read ? 'delivered' : 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(writer && starts && { task: writer.public && !forUser(actorSession) ? 'shared' as const : 'own' as const }),
-      ...(byStep && starts && { task: 'own' as const, sender: { own: true, ...(dispatch?.step && { name: dispatch.step }) } }),
+      ...(writer && task && { task: writer.public && !forUser(actorSession) ? 'shared' as const : 'own' as const }),
+      ...(byStep && task && { task: 'own' as const, sender: { own: true, ...(dispatch?.step && { name: dispatch.step }) } }),
       ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),

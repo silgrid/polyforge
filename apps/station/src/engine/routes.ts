@@ -70,11 +70,12 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
-function starter(services: StationServices, { identity, headers }: RouteRequest): { id: string; actor: LocalActor } {
+function starter(services: StationServices, { identity, headers }: RouteRequest): { id: string; actor: LocalActor; round?: number } {
   const { actor, session } = stationLocalContext(services, identity, headers);
   if (session === undefined) throw new PfError('AUTH-403', '只有会话里能派智能体、停派出去的会话。');
-  if (identity.kind === 'step' && !services.formalTurn(session)) throw services.refusedTurn();
-  return { id: session, actor };
+  const turn = services.formalTurn(session);
+  if (identity.kind === 'step' && !turn) throw services.refusedTurn();
+  return { id: session, actor, round: turn?.view.round };
 }
 export const executionRoutes = [
   ...toolOps.map(op => route(op, toolCall)),
@@ -86,9 +87,9 @@ export const executionRoutes = [
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
   hostRoute(socket.agentOpen, async ({ services, body, req }) => {
-    const { id, actor } = starter(services, req), box = services.mailbox.local(actor);
+    const { id, actor, round } = starter(services, req), box = services.mailbox.local(actor);
     const text = String(body.text ?? ''), child = await services.sessions.startFrom(owner, id, { ...body, text });
-    const letter = await box.send({ to: `session:${child.id}`, text }).catch(error => {
+    const letter = await (services.formalTurn(id)?.view.round === round ? box.send({ to: `session:${child.id}`, text }) : Promise.reject(services.refusedTurn())).catch(error => {
       services.sessions.removeUnused(owner, { id: child.id });
       throw error;
     });

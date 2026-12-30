@@ -4,7 +4,7 @@ import { Slots, answerQuestion, returnedToDraft, ticketMail, type Connected, typ
 import { butlerAddress, createDirectory, createMailbox, type Message, type Project } from '@polyforge/messaging';
 import { createDrafts, createHandBack, createPostOffice, createProgress, type SessionNow } from '@polyforge/messaging/host';
 import { editsAgent, sessions, useRefusal, type Harness, type Session, type SessionOptions, type Sessions, type TurnLimits } from '@polyforge/session/host';
-import { isRunID, type HarnessUse } from '@polyforge/contract';
+import type { HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import type { workflowRuns } from '@polyforge/workflow/host';
@@ -13,7 +13,6 @@ import { bindEventSources } from './events.ts';
 export type RunsCell = MailCell & Omit<ReturnType<typeof workflowRuns>, keyof MailCell> & { admission(): void };
 
 export const owner = { kind: 'user' } as const;
-const stoppedText = '它被停掉了，没做完。';
 const goOnText = '主机刚重启过，后台任务已停。先看做到哪一步，再接着做；做完的不要重做。';
 
 export function stationServices(options: SessionOptions, bus = createBus(), log: (line: string) => void = console.error, jobs = defaultMaxConcurrentJobs()) {
@@ -59,23 +58,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }),
       ...(session.startedBy && { startedBy: session.startedBy }), public: service.publicSessions()(session) };
   }
-  const { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({
-    hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log });
-  function stepOf(id: string) {
-    for (const [hub, { guard }] of cells()) {
-      const { wi, step } = guard.placeOfSession(id) ?? {}, run = guard.list().find(row => row.wi === wi);
-      if (run && step) return { hub, wi: run.wi, step, run: isRunID(run.wi) ? `${run.lane.header.lane} · ${run.wi}` : String(run.lane.slug ?? run.wi) };
-    }
-  }
+  const { cells, stepOf, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, formalTurn, refusedTurn, rules } = ticketMail({
+    hubs, runs: () => runs, cellFor, service: () => service, mailbox: () => mailbox, waitsFor, workspaceState, protocolOf, log,
+    moved: (hub, wi) => bus.publish(topics.run(hub, wi), 'member.changed', { wi }) });
   const service: Sessions = sessions({ ...options, limits: sessionLimits,
     lettersWait: id => mailbox.awaits(`session:${id}`),
     onChange() { options.onChange?.(); office.sessionsChanged(); },
-    async onAbort({ id, startedBy }, abort) {
-      if (!startedBy) return abort();
-      await mailbox.halt(id, abort);
-      await handBack.settle(id, stoppedText);
-    },
-    onLeaving: ({ id }, why) => handBack.settle(id, why),
+    onEnding: ({ id }, act, why) => handBack.ends(id, act, why),
     stepOf,
     onPrompt(id) { void mailbox.goOn(id).catch(error => log(errorText(error))); },
     onHandover: from => mailbox.flush(`session:${from}`).catch(error => log(errorText(error))),
@@ -128,7 +117,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function sessionNow(id: string): SessionNow | undefined {
     const { store, hosts } = service, known = store.sessions.get(id), starter = store.sessions.get(known?.startedBy ?? '');
     const host = hosts.get(id), status = host?.status();
-    return known && { away: starter?.archived === true || known.handedTo !== undefined, running: status?.running === true || service.switching(id), awaiting: status?.awaitingInput === true,
+    return known && { away: starter?.archived === true || known.handedTo !== undefined || (starter?.dispatch === 'step' && !stepOf(starter.id)), running: status?.running === true || service.switching(id), awaiting: status?.awaitingInput === true,
       background: (host?.backgroundTasks() ?? []).flatMap(({ kind, taskId }) => kind === 'cron' ? [] : [taskId]),
       closed: host?.closed === true, gone: host?.gone !== false, stopped: host?.stopped === true,
       opener: host?.opener, answers: since => store.answersSince(id, since) };
@@ -137,18 +126,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   function protocolOf(session: { harness: Harness }): string {
     return (options.stepAdapters?.[session.harness] ?? options.adapters[session.harness])?.protocol ?? session.harness;
   }
-  const startedBy = (id: string) => [...service.store.sessions.values()].filter(row => row.startedBy === id && !row.archived);
-  function waitsFor(id: string): string[] {
-    return startedBy(id).filter(row => handBack.open(row.id)).map(row => { const { name, auto } = calledBy(row); return name ?? auto ?? row.id; });
-  }
-  async function stopStarted(id: string) {
-    await Promise.all(startedBy(id).map(row => stopAgent(row.id).catch(error => log(`stop ${row.id}: ${errorText(error)}`))));
-  }
+  function waitsFor(id: string): string[] { return service.waited(id, handBack.open); }
+  const stopStarted = (id: string) => service.stopStarted(id, stopAgent);
   const mailbox: ReturnType<typeof createMailbox> = createMailbox({ ...rules,
-    saved({ from, to }) {
-      const sent = [from, to].flatMap(address => service.store.sessions.get(address.replace(/^session:/, ''))?.startedBy ?? [])[0], place = sent && service.store.sessions.get(sent)?.dispatch === 'step' && stepOf(sent);
-      if (place) bus.publish(topics.run(place.hub, place.wi), 'member.changed', { wi: place.wi });
-    },
     taskFailed: ({ address, message, reason }) => handBack.undelivered(address.slice('session:'.length), message, reason), state: options.state, bus, projectOf,
     inProject: (id, { hub, project }) => projectsOf(id).some(own => own.hub === hub && own.project === project),
     agent: sessionNamed, openedBy: id => service.hosts.get(id)?.openedBy, heir: id => service.store.heir(id),
@@ -287,8 +267,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   /** What a stop left unanswered, except by a session archived since. */
   async function catchUp() {
     await reconcile();
-    for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id);
+    handBackAll();
   }
+  function handBackAll() { for (const { id, archived } of service.store.sessions.values()) if (!archived) handBack.attempt(id); }
   /** Called before the engine stops. A held letter is stored and not delivered; the next start delivers it. */
   function leaveGoOn() {
     for (const [id, host] of service.hosts) {
@@ -304,7 +285,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const id = await service.settled(given);
     return handBack.stop(id, async () => service.hosts.get(id)?.stopFor('停下'));
   }
-  return { catchUp, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
+  return { catchUp, handBackAll, leaveGoOn, stopAgent, stopStarted, waitsFor, formalTurn, refusedTurn, recheckTicket(profile: string, wi: string) { const connection = cells().get(profile); if (connection) recheckTicket(profile, connection, wi); },
     bus, sessions: service, slots, mailbox, directory, office, progress, drafts, sessionNamed, projectsOf, hub, hubs, cells, runs: startedRuns, useRuns(cell: RunsCell | undefined) { runs = cell; }, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
