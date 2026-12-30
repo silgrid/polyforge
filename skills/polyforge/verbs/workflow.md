@@ -36,7 +36,8 @@ write to each other: one whose turn has not come is woken by the letter and may 
   nothing; use `pf submit`. Other evidence is recorded with `pf step run --label <label> -- <command>`.
   `exclusive` means one run of that lane at a time in a workspace.
 - **A question** is for the user and is sent to no session: the run waits, `status` shows what it asks,
-  and `continue <run> --text "<the user's answer>"` takes it on with the answer.
+  and `continue <run> --text "<the user's answer>"` takes it on with the answer. The user can also open the
+  session that runs it and say it there: while it waits or is stopped, his words answer it or take it on.
 - `stop` holds a run: no letter and no restart moves it until `continue`, whose `--text` reaches
   the session that decides, and letters to that session wait until then. A run stopped with a question
   open still needs the answer. A run that ended cannot be continued.

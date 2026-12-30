@@ -4,7 +4,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
-import { clearsSteps, type Guard as RunGuard, type butlerSession } from '@polyforge/workflow/host';
+import { clearsSteps, type Guard as RunGuard, type butlerSession, type speaking } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
 import { ownerPaused } from './card-facts.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
@@ -34,6 +34,7 @@ export interface Connected {
   retryClaimed?(wi: string): unknown;
   parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
+  speak: MailCell['speak'];
   projectOf(session: string): string | undefined;
   projectsAt?(cwd: string): string[];
   directory(): DirectoryContribution;
@@ -46,8 +47,9 @@ export interface Connected {
 export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
   guard: RunGuard;
   tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
-  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach' | 'restart'> | undefined };
+  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'pair' | 'view' | 'attach' | 'restart'> | undefined };
   answering?(wi: string): boolean;
+  speak: ReturnType<typeof speaking>['speak'];
 };
 
 function restartResume(guard: RunGuard, run: Run, message: Message, session: string) {

@@ -782,7 +782,7 @@ test("a ticket butler of a workspace's second AIHub gets its letters", async t =
     const { station, prompts, start } = await boundTo(t, hubs);
     const sessionId = await start({ profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'gmi', project: 'web', wi: 'wi_b', generation: 1 } });
     const { guard, projects } = station.hubs.get('gmi')!;
-    projects.tickets!.set('web', new Map([['wi_b', { view: () => ({ sessionId }), attach: async () => sessionId, stop() {} }]]) as never);
+    projects.tickets!.set('web', new Map([['wi_b', { view: () => ({ sessionId }), attach: async () => sessionId, letters() {}, stop() {} }]]) as never);
     await guard.open('wi_b', { project: 'web', slug: 'web#3', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
     const scope = { hub: 'gmi', project: 'web' };
     await station.mailbox.ingest({ id: 'letter-1', from: 'session:11111111-1111-4111-8111-111111111111', to: 'butler:gmi/web', text: 'the step says hi',

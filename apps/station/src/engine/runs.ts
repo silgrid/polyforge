@@ -38,6 +38,10 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
       services.recheckTicket(hub, run.wi);
     },
     home: workspace => join(workspace, CapsulesDir), reap: wi => reapOrphans({ wi, daemonID }),
+    admission(workspace) {
+      if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused');
+      if (workspace && services.workspaceState(workspace) !== 'active') throw new PfError('DAEMON-409', '工作空间停用了，启用后再接着跑');
+    },
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     dispatch(wi, step) {
       const token = tokens.mint({ kind: 'step', cell: hub, project, wi, step, round: 0, spawnN: runs.guard.get(wi).seq });
@@ -68,7 +72,6 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     projectOf: (id: string) => sessions.store.sessions.get(id)?.butler?.cell === hub || guard.placeOfSession(id) || guard.placeOfFixed(id) ? project : undefined,
     directory: () => ({ cell: hub, executions: guard.list().map(run => directoryExecution(run, hub, String(run.lane.workspace), guard.members(run.wi))),
       butlers: [...rows.values()].map(row => directoryButler(row.view())) }),
-    admission() { if (slots.snapshot().paused) throw new PfError('DAEMON-409', 'Host is paused'); },
   };
 }
 

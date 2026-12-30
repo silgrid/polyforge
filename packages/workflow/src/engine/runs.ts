@@ -14,6 +14,7 @@ import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
 import { freezeHeader } from './snapshot.ts';
+import { speaking } from './speak.ts';
 import { runDir, Store } from './store.ts';
 import type { Choice, RunOptions, RunParts, StepSettings } from './step.ts';
 import { runWords as words } from './words.ts';
@@ -45,6 +46,7 @@ export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlin
   home(workspace: string): string;
   stepTimeoutMs(): number;
   reap(wi: string): Promise<void>;
+  admission(workspace?: string): void;
   changed?(run: Run): void;
   log(line: string): void;
 };
@@ -230,6 +232,13 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
 
+  const { inTurn, speak } = speaking({ sessions, find: wi => guard.list().find(run => run.wi === wi), rowOf: wi => rows.get(wi),
+    stoodAt: wi => guard.get(wi).status === 'needs_owner' ? lastMove(wi).seq : undefined, asks: ({ wi }) => questionOf(wi) !== undefined,
+    hear: (run, note) => {
+      options.admission(laneOf(run).workspace);
+      return inTurn(run.wi, () => goOn(run.wi, { note }));
+    } });
+
   function worked(wi: string) {
     const ledger = guard.ledger(wi), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
     return ledger.slice(since).some(({ change }) => startsStep(change))
@@ -252,6 +261,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
+  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, speak, admission: options.admission, goOn: (wi: string, input?: Parameters<typeof goOn>[1]) => inTurn(find(wi).wi, () => goOn(wi, input)), recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
     call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

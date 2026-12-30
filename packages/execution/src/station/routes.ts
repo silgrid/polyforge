@@ -13,7 +13,8 @@ export interface EngineServices {
   bus: Bus;
   sessions: Sessions;
   hub(profile: string): { guard: Guard; tools: ReturnType<typeof runTools>; activityRows(): api.MachineLiveJob[];
-    parkOf?(run: Run): 'parked' | 'paused' | undefined; answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined> };
+    parkOf?(run: Run): 'parked' | 'paused' | undefined; answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
+    inTurn?<T>(wi: string, act: () => Promise<T>): Promise<T> };
   replyOwnerAnswer?(input: { scope: { hub: string; project: string }; mail: Message; text: string }): Promise<{ id: string }> | { id: string };
 }
 
@@ -82,10 +83,11 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
 }
 
 export async function answerOwnerLetter(services: EngineServices, scope: { hub: string; project: string }, mail: Message, text?: string) {
-  const { guard, parkOf, answerWaiting } = services.hub(scope.hub);
+  const { guard, parkOf, answerWaiting, inTurn } = services.hub(scope.hub);
   const wi = mail.to === 'owner' && !mail.read && text !== undefined ? mail.ref?.wi : undefined;
   const run = wi && guard.list().find(row => row.wi === wi);
-  return run && parkOf?.(run) ? answerWaiting!(run.wi, text!) : ownerReply(services, scope, mail.id, text);
+  const reply = () => ownerReply(services, scope, mail.id, text);
+  return run && parkOf?.(run) ? answerWaiting!(run.wi, text!) : run && inTurn ? inTurn(run.wi, reply) : reply();
 }
 
 /** AIHub names a question by its id alone. */

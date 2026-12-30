@@ -21,7 +21,9 @@ without a question: the answer then has a message ID of its own. A pending answe
 pending for that dispatch and is not promised to another generation; an
 ended dispatch reports that it was not delivered. Ordinary messages are not
 answers and cannot authorize `--per-owner`. For a simple pause without a
-question use `pf resume <id>`.
+question use `pf resume <id>`. The user can also say it in the session that runs
+the ticket: while the ticket waits or is paused, his words there are the same formal answer. Whoever
+comes second hears 「已经答过了」: do not send it again.
 
 ## Success
 

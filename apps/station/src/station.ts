@@ -205,6 +205,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     initialOptions: harness => sessionDefaults.initialOptions(harness),
     publicByDefault: () => readPublicSessions(state),
     onEnd: id => events.endSession(id),
+    onHost: id => events.follow(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
   const { store, hosts, hostFor } = services.sessions;

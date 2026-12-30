@@ -2,7 +2,7 @@ import { readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/
 import { maxHandbookBytes } from '@polyforge/execution';
 import { butlerHandbookParts, type workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
-import { handoverRanges, inRange, rangeText } from '@polyforge/contract';
+import { handoverRanges, inRange, isRunID, rangeText, RunsScope } from '@polyforge/contract';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
@@ -37,10 +37,11 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     return { ...item, ...(usage && { context: { used: usage.usedTokens, threshold: services.threshold() } }) };
   }
   function ticketView(cell: string, project: string, wi: string) {
-    const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
+    const item = services.cells().get(cell)?.projects.rowFor(project, wi)?.view();
     return item && { ...withUsage(item), public: services.sessions.butlerPublic({ cell, project, wi }) };
   }
   type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
+  const runsRow: Mapped = { pair: { profile: RunsScope.hub, project: RunsScope.project, workspace: '' } };
   function view({ pair }: Mapped, questions: ReturnType<typeof services.mailbox.ownerInbox>, wanted?: string) {
     const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
     const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
@@ -65,6 +66,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       const questions = services.mailbox.ownerInbox({ unread: true });
       const rows = [...services.hubs.values()].flatMap(({ projects }) =>
         [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, questions, wanted)));
+      if (isRunID(wanted)) rows.push(view(runsRow, questions, wanted));
       call.verify();
       json(call.res, 200, { ...readHandoverSettings(state), rows });
     },
@@ -89,12 +91,11 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       return book(driver);
     }),
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
-      const driver = row(profile, project);
       const wi = typeof input.wi === 'string' ? input.wi : '';
-      const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
-      if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
+      const ticket = services.cells().get(profile)?.projects.rowFor(project, wi);
+      if (!ticket) throw new HttpError(404, '它在这台主机上没有在跑。');
       await ticket.restart();
-      return { row: view(driver, services.mailbox.ownerInbox({ unread: true }), wi) };
+      return { row: view(ticket, services.mailbox.ownerInbox({ unread: true }), wi) };
     }),
   };
 }

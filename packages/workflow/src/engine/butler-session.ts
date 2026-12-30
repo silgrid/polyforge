@@ -27,7 +27,7 @@ export type SessionOptions = Pick<ButlerOptions, 'hub' | 'project' | 'wi' | 'par
     store: { sessions: Map<string, Session>; update(session: Session, patch: { archived?: boolean; butler?: Key }): unknown };
     hosts: Map<string, { watchExit(left: () => void): () => void; status(): { running: boolean }; held?: unknown; backgroundRunning?: unknown }>;
     start(p: Principal, input: Open & { harness: CandidateHarness; requested?: Picks; access?: LaneAgent['access']; cwd: string; butler: Key }, signal?: AbortSignal): Promise<Session>;
-    resume(p: Principal, input: Open & { id: string }, signal?: AbortSignal): Promise<Session>;
+    resume(p: Principal, input: Omit<Open, 'lifecycle'> & { id: string; lifecycle?: Lifecycle }, signal?: AbortSignal): Promise<Session>;
     turn(p: Principal, input: { id: string; text: string; source: 'workflow-system' }, signal?: AbortSignal): Promise<unknown>;
     stop(p: Principal, input: { id: string }): unknown;
     contextUsage(p: Principal, input: { id: string }): ContextUsage | undefined;

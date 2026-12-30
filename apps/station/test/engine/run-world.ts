@@ -7,14 +7,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isRunID, type WorkflowRun } from '@polyforge/contract';
+import { isRunID, sse, type WorkflowRun } from '@polyforge/contract';
 import { run } from '@polyforge/pf/kernel';
 import type { Connection } from '@polyforge/execution';
-import type { Adapter, Session } from '@polyforge/session/host';
+import type { Adapter, Session, SessionOptions } from '@polyforge/session/host';
+import { readConfig } from '@polyforge/settings/host';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
-import { createEngine } from '../../src/engine/index.ts';
+import { assembleCalls } from '../../src/assemble.ts';
+import { createEngine, type EngineHost } from '../../src/engine/index.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { owner, stationServices } from '../../src/services.ts';
+import { createStation } from '../../src/station.ts';
 
 export const T = { timeout: 120_000 };
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -34,9 +37,10 @@ steps:
 `;
 const note = { 'LANE.md': lane, ...Object.fromEntries(['write', 'check'].map(step => [`steps/${step}.md`, `${step} 的说明。\n`])) };
 type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number };
-export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
+export type Live = Pick<Session, 'requested' | 'access'> & { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; say(text: string): void; settle(): void; exit(): void };
 
-export async function world(t: TestContext, name = 'note', files: Record<string, string> = note, given: Record<string, string> = {}) {
+export async function world(t: TestContext, name = 'note', files: Record<string, string> = note, given: Record<string, string> = {},
+  own: { pages?: boolean } & Pick<SessionOptions, 'idleExit'> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
@@ -68,6 +72,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status, clean_pause: cleanly.has(row.id) });
       if (said.clean_pause === false) cleanly.delete(row.id);
       if (uri.endsWith('/session-attach')) row.status = 'running';
+      if (uri.endsWith('/resume-parked')) row.status = said.to;
       if (uri.endsWith('/cancel')) row.status = 'canceled';
       return json(row);
     }
@@ -90,7 +95,7 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
   const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: ['one', 'two'].map(id => ({ provider: 'fixture', id })) }),
     async start({ id, env, dispatch, requested, access, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (env?.PF_BUTLER_WI) await slow.start;
-      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+      const session: Live = { id, requested, access, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); }, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -102,18 +107,28 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       };
     } } as unknown as Adapter;
   const boot = async () => {
-    const services = stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
-      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+    const env = { PATH: `${bin}:${process.env.PATH}`, ...given }, log = () => {};
     const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0', '--git-remote-base', join(root, 'remote')]);
-    const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}`, ...given }, home, cwd: root, log() {} }, services);
+    let engine: EngineHost | undefined;
+    const page = readConfig({ PF_STATION_PASSWORD: 'page', PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: ws, PF_STATION_PF: join(bin, 'pf') });
+    const station = own.pages ? createStation({ adapters: { pi: adapter, claude: adapter }, runtime: { log, env },
+      config: Object.assign(page, { factoryWorkflows: builtins, customWorkflows: join(custom, '..'), pfCalls: assembleCalls({ engine: () => engine?.router ?? null, env, configPath: config }) }) }) : undefined;
+    const services = station?.services ?? stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter }, idleExit: own.idleExit,
+      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => bound, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+    engine = await createEngine(launch, { env, home, cwd: root, log }, services);
     await engine.start();
-    return { services, engine };
+    if (station) {
+      await new Promise<void>(resolve => station.server.listen(0, '127.0.0.1', resolve));
+      page.origin.port = String((station.server.address() as AddressInfo).port);
+    }
+    return { services, engine, station, origin: page.origin.origin };
   };
   let host = await boot();
   const close = async () => {
     await host.services.mailbox.close(0);
     await host.engine.shutdown('test');
     await Promise.all([...host.services.sessions.hosts.values()].map(session => session.close()));
+    await host.station?.close();
   };
   later(t, () => close());
   const pf = async (from: Live | string | undefined, ...args: string[]) => {
@@ -149,6 +164,25 @@ export async function world(t: TestContext, name = 'note', files: Record<string,
       await close();
       live = [];
       host = await boot();
+    },
+    async page() {
+      const { origin } = host, headers = { origin, 'content-type': 'application/json' };
+      const login = await fetch(`${origin}/api/web-auth`, { method: 'POST', headers, body: '{"password":"page"}' }), cookie = login.headers.get('set-cookie')!.split(';', 1)[0]!;
+      const call = async (path: string, body?: object, more: Record<string, string> = {}) => {
+        const reply = await fetch(origin + path, { headers: { ...headers, cookie, ...more }, ...(body && { method: 'POST', body: JSON.stringify(body) }) });
+        return { ...await reply.json() as Record<string, any>, status: reply.status } as Record<string, any> & { status: number };
+      };
+      const say = (id: string, message: string, more: object = {}, key?: string) => call(`/api/agent/${id}`, { type: 'prompt', message, ...more }, key ? { 'idempotency-key': key } : {});
+      async function watch(session: string) {
+        const cut = new AbortController(), heard: Record<string, any>[] = [];
+        later(t, () => cut.abort());
+        const { body } = await fetch(`${origin}/api/stream`, { headers: { cookie }, signal: cut.signal });
+        const frames = sse(body!) as AsyncGenerator<Record<string, any>>, { value } = await frames.next();
+        void (async () => { for await (const frame of frames) if (frame.channel === 'one') heard.push(frame.event); })().catch(() => {});
+        const { status } = await call(`/api/stream/${value.id}/watch`, { channel: 'one', session });
+        return { status, heard };
+      }
+      return { call, say, watch };
     },
     show: async (wi: string) => JSON.parse(await ok(undefined, '--json', 'workflow', 'status', wi)) as WorkflowRun,
     async turn(wi: string, kind: string, act: (it: Live) => Promise<unknown>) {

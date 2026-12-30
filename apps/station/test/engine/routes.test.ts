@@ -652,7 +652,7 @@ test('an answer from Slack to a released ticket starts it with the words, once h
   await opened('wi_stop');
   await toldOnce(t, prompts, '磁盘清好了');
   await w.services.answerQuestion('default', id, '磁盘清好了');
-  await assert.rejects(w.services.answerQuestion('default', id, '还没有'), /already acknowledged/);
+  await assert.rejects(w.services.answerQuestion('default', id, '还没有'), /已经答过了/);
   assert.deepEqual(c.questions(), []);
 });
 
