@@ -63,9 +63,10 @@ ticket butler goes by its member name), `session`, `workItem`,
 Without a filter it lists sessions; the tickets' butlers come with `?role=butler`.
 `GET /api/aihub-agents?session=&q=&after=` answers eight agents of other machines
 at a time, from the directory of the AIHub that session's workspace is bound to
-(bound to several, one AIHub after the other, a page from one of them),
+(bound to several, one AIHub after the other, a page from one of them;
+one that cannot be read is skipped and its reason listed in `missing`),
 with `me` (the AIHub user this host acts for) and, while several AIHubs are
-connected, `profile`; why it cannot be read is the refusal's text. The local
+connected, `profile`; the refusal's text says why when the last one cannot be read. The local
 directory needs no AIHub login or selected project. A paired device gets the same
 two lists as the host user, for the composer's 「@」 menu, and 403 on the host-user-only pages.
 
@@ -451,7 +452,7 @@ A write needs an explicit `Origin` equal to the origin the request matched, runs
 
 | Route | Answer |
 | --- | --- |
-| `POST /api/feedback/preview` `{wi?, profile?, workspace?, step?, include?: ["chat"\|"code"], errorCode?, errorText?, clientVersion?}` | `{draft}` (pf feedback's draft: `kind`, `versions`, `items:[{id, label, content, bytes, keep}]`, `error_code`). A work item needs its `profile`, a Cell with a pair in scope (403 otherwise); `workspace` must be registered; the preview runs in that workspace (the code changes are its `git diff HEAD`), else in the workstation root. Without a work item, a Cell that cannot be reached still answers the versions and the system |
+| `POST /api/feedback/preview` `{wi?, profile?, workspace?, step?, include?: ["chat"\|"code"], errorCode?, errorText?, clientVersion?}` | `{draft}` (pf feedback's draft: `kind`, `versions`, `items:[{id, label, content, bytes, keep}]`, `error_code`). A work item needs its `profile`, a Cell with a pair in scope (403 otherwise); `workspace` must be registered; the preview runs in that workspace (the code changes are its `git diff HEAD`), else in the workstation root. Without a work item, a workspace bound to no project or a Cell that cannot be reached still answers the versions and the system |
 | `POST /api/feedback/issue` `{draft}` | `{result:{title, url, rest}}`: the prefilled new-issue link (`https://github.com/silgrid/polyforge/issues/new?title=…&body=…`) and the body's part it could not carry (`""` when none); a secret-shaped item is 422 `CORE-422` with pf's words in `detail`, a draft without a summary or over GitHub's 65536-character body 400; nothing is stored |
 
 ## AIHub 大盘

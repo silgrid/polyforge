@@ -74,6 +74,7 @@ let pictures: Map<string, { mime: string; bytes: Buffer }>;
 let imageGate: Promise<void> | undefined;
 let missingHubs: AgentIndex['missing'];
 let connected: string[];
+let lab: { conversations: Conversation[]; down?: true };
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds') && !call.path.startsWith('/api/message-drafts'));
 const waitReminder = (n: number, extra: Partial<AgentNotice> = {}): AgentNotice => ({ id: `ready-wait:public:wi_wait${n}:${at('08:29')}`,
   text: `polyforge#${n} 提交后一直没开跑：主机没有空位`, at: at('08:29'), read: false, wi: `wi_wait${n}`, slug: `polyforge#${n}`, reason: '主机没有空位', ...extra });
@@ -211,7 +212,11 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
     return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
   }
   if (searchParams.get('profile') === 'lab') {
-    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: [], projects: [] });
+    if (lab.down) return json(response, { error: '读不到。' }, 502);
+    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts: [], conversations: lab.conversations, projects: [] });
+    const chat = lab.conversations.find(({ id }) => path.startsWith(`${endpoint}/${id}`));
+    if (chat && method === 'POST') chat.unread = 0;
+    if (chat) return json(response, { messages: [message('lab-1', '推荐排序试好了，你看一下。', '09:20')], unread: chat.unread, newestSeq: 1 });
     return json(response, { error: '会话不存在' }, 404);
   }
   if (image) {
@@ -345,6 +350,7 @@ test.beforeEach(async ({ page }) => {
   pictures = new Map();
   missingHubs = [];
   connected = ['public'];
+  lab = { conversations: [] };
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { backgrounds: null } })).ok()).toBe(true);
 });
@@ -421,7 +427,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(posts()).toEqual([{ to: 'target-he', text: '第一条消息' }]);
   expect(calls.some(call => call.path === `${endpoint}/team%2Fzhou%20%231`)).toBe(true);
   expect(calls.every(call => call.cookie && !call.auth)).toBe(true);
-  expect(teamCalls().every(call => call.search === scope())).toBe(true);
+  expect(teamCalls().every(call => call.search === scope() || call.search === scope('lab') && call.path === endpoint)).toBe(true);
 });
 
 test('unknown outcome retains the draft, requires a readable refresh, and never resends on its own', async ({ page }) => {
@@ -802,7 +808,7 @@ test('with words not sent the panel stays on its AIHub when a workspace is picke
   await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
 });
 
-test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {
+test('the panel shows one AIHub at a time, and reads the list of the others too', async ({ page }) => {
   await signIn(page, { origin });
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
@@ -811,7 +817,60 @@ test('the panel reads one AIHub; another one is read on its own', async ({ page 
   await pickScope(panel(page), 'lab', { label: 'AIHub' });
   await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
   await expect(row(page, '周遥')).toHaveCount(0);
-  expect(teamCalls().map(call => call.search)).toEqual([scope(), scope('lab')]);
+  await expect.poll(() => teamCalls().map(call => [call.path, call.search]).sort()).toEqual([scope('lab'), scope('lab'), scope(), scope()].map(search => [endpoint, search]));
+});
+
+for (const width of [1440, 390]) test.describe(`unread elsewhere at ${width}`, () => {
+  if (width === 390) test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test(`unread of another AIHub counts and leads there (${width})`, async ({ page }, testInfo) => {
+    notices = [];
+    for (const chat of index) chat.unread = 0;
+    lab.conversations = [{ id: 'lab-lin', kind: 'direct', peer: 'lin', name: '林一', unread: 3 }];
+    await signIn(page, { origin });
+    const three = async () => {
+      await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
+      await expect(panel(page).getByRole('tab', { name: '团队', exact: true })).toHaveAccessibleDescription('3 条未读');
+      await expect(elsewhere).toHaveText(/^其他 AIHublab有新消息3$/);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    };
+    const elsewhere = panel(page).getByRole('region', { name: '其他 AIHub', exact: true });
+    const again = async () => {
+      const read = page.waitForResponse(response => response.url().endsWith(`${endpoint}${scope('lab')}`));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await read;
+    };
+    await toggle(page).click();
+    await expect(row(page, '周遥')).toBeVisible();
+    await three();
+    expect((await elsewhere.boundingBox())!.y).toBeLessThan((await panel(page).getByRole('region', { name: '单聊', exact: true }).boundingBox())!.y);
+    await page.screenshot({ path: testInfo.outputPath(`unread-elsewhere-${width}.png`) });
+
+    lab.down = true;
+    await again();
+    await expect(row(page, '周遥')).toBeVisible();
+    await three();
+    delete lab.down;
+
+    unavailable = '连不上 AIHub，稍后会再试。';
+    await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
+    await expect(panel(page).getByText(unavailable, { exact: true })).toBeVisible();
+    await three();
+    await page.screenshot({ path: testInfo.outputPath(`unread-elsewhere-down-${width}.png`) });
+    await row(page, 'lab').click();
+    await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
+    await expect(elsewhere).toHaveCount(0);
+    await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
+    await openRow(page, '林一');
+    await expect(toggle(page)).not.toHaveAccessibleDescription(/未读/);
+
+    lab.down = true;
+    unavailable = undefined;
+    await pickScope(panel(page), 'public', { label: 'AIHub' });
+    await expect(row(page, '周遥')).toBeVisible();
+    await expect(elsewhere).toHaveCount(0);
+    await expect(toggle(page)).not.toHaveAccessibleDescription(/未读/);
+  });
 });
 
 test.describe('work item references', () => {
@@ -830,7 +889,8 @@ test.describe('work item references', () => {
     let readFails = true;
     const readBodies: unknown[] = [];
     await page.route('**/api/team-messages**', route => {
-      const { pathname } = new URL(route.request().url());
+      const { pathname, search } = new URL(route.request().url());
+      if (search !== scope()) return route.fulfill({ json: { owner, contacts: [], projects: [], conversations: [] } });
       if (pathname === endpoint) return route.fulfill({ json: {
         owner, contacts: [contacts[0]], projects: [{ name: 'polyforge', members: [contacts[0].id] }],
         conversations: [{ id: zhouId, kind: 'direct', peer: contacts[0].id, name: contacts[0].name, unread: 2 }],

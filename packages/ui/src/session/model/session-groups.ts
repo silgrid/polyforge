@@ -60,8 +60,9 @@ export function groupSessions({ sessions: rows, workspaces, filter, inUse, term 
   const enabled = workspaces.filter(item => !item.disabled);
   const disabledPaths = new Set(workspaces.filter(item => item.disabled).map(item => item.path));
   const shown = (row: Session) => !row.workspace || !disabledPaths.has(row.workspace);
+  const projects = new Map(workspaces.map(item => [item.path, projectsIn(item).map(({ name }) => name).join(' ')]));
   const matches = (row: Session) => !term
-    || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
+    || `${row.title} ${row.cwd} ${placeLabel(row, workspaces)} ${projects.get(row.workspace ?? '') ?? ''} ${harnessLabel(row.harness)}`.toLowerCase().includes(term);
 
   const current = sessions.filter(row => !row.archived);
   const filtered = (rows: readonly Session[]) => filterSessions(rows, filter, new Set([...inUse, ...rows.filter(isPinned).map(row => row.id)]));

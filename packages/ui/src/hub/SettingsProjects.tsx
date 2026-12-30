@@ -9,7 +9,7 @@ import { Button, ConfirmActionDialog, ErrorDetail, toast, useConfirmAction } fro
 import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { AddRow, FoldRow, RemoveButton } from '../kit/settings/rows.tsx';
-import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
+import { placeOf, placeProblem, placeTaken, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget } from '../kit/settings/types.ts';
@@ -19,7 +19,7 @@ import { ProjectJira } from './ProjectJira.tsx';
 import { projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
-import { cellName } from '../kit/aihub-label.ts';
+import { cellLabel, cellName } from '../kit/aihub-label.ts';
 import type { SettingsProps } from '../models/settings-types.ts';
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
@@ -121,8 +121,10 @@ function PlaceSelect({ props, profile, project, onMove }: { props: SettingsProps
   const at = placeOf(index, profile, project) ?? '';
   const spaces = index?.workspaces.filter(space => !space.disabled || space.path === at) ?? [];
   return <InlineSelect layout="bare" label={`${project} 的工作空间`} value={index && at} placeholder="未知"
-    options={[{ value: '', label: '不用' }, ...spaces.map(space => ({ value: space.path, label: space.name })),
-      ...at && !spaces.some(space => space.path === at) ? [{ value: at, label: at }] : []]}
+    options={[{ value: '', label: '不用' }, ...spaces.map(space => {
+      const taken = placeTaken(space, profile, project);
+      return { value: space.path, disabled: !!taken, label: taken ? `${space.name}（已有 ${cellLabel(index?.cells, taken)} 的同名项目）` : space.name };
+    }), ...at && !spaces.some(space => space.path === at) ? [{ value: at, label: at }] : []]}
     onChange={index && props.onBindWorkspace && !placeProblem(index, profile) ? to => onMove(profile, project, to) : undefined} />;
 }
 

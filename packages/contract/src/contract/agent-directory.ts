@@ -8,7 +8,7 @@ export type LocalAgent = {
   lastMessageAt?: number;
 };
 
-export type AihubAgents = { agents: AgentEntry[]; next_cursor?: string; me?: string; profile?: string };
+export type AihubAgents = { agents: AgentEntry[]; next_cursor?: string; me?: string; profile?: string; missing?: string[] };
 
 export type DashboardAgents = DashboardGap & {
   profile: string; readAt: string; issue?: DashboardIssue;

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { takenProjects } from '@polyforge/contract';
-import type { BindingResult, WorkspaceBinding, WorkspaceIndex } from '@polyforge/contract';
+import type { BindingResult, Workspace, WorkspaceBinding, WorkspaceIndex } from '@polyforge/contract';
 import { toast } from './ui/toast.tsx';
 
 function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
@@ -13,6 +13,9 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
 
 export const placeOf = (index: WorkspaceIndex | undefined, profile: string, project: string) =>
   index && takenProjects(index, profile).get(project)?.path;
+
+export const placeTaken = (space: Workspace, profile: string, project: string) =>
+  space.bindings.find(row => row.profile !== profile && row.projects.includes(project))?.profile;
 
 export function placeProblem(index: WorkspaceIndex | undefined, profile: string) {
   if (!index) return;
