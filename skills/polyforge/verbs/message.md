@@ -41,6 +41,7 @@ pf agent start --harness <H> --text <task|@file> [--model M] [--effort E]
 pf agent stop <address|name>
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent draft <directory>
+pf agent templates
 pf agent self
 pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
 pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
@@ -175,7 +176,8 @@ when the user names a harness or an agent (智能体, the 「智能体」 page),
 does. Not for code meant to be merged (file a ticket), not for a small errand nobody was named
 for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 
-- `--agent` is the exact name, or the id (built in: `review`, `debug`, `docs`). A name that was
+- `--agent` is the exact name, or the id (built in: `review`, `debug`, `docs`). `pf agent templates`
+  lists the saved ones, a name, a note and an id a line, and the harnesses. A name that was
   changed is refused with the names there are now: pick the one meant, or ask the user.
 - `--project` is the name of a project bound to this workspace. Write it when several are bound
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is

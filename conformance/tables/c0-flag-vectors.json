@@ -1305,7 +1305,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -1333,7 +1333,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -1361,7 +1361,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -3242,7 +3242,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -3270,7 +3270,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -3298,7 +3298,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf verb:\n  -after int\n    \tsequence cursor\n  -attr value\n    \tkey=value (repeatable)\n  -config string\n    \tconfig file (default ~/.config/polyforge/cli.toml)\n  -data-dir string\n    \tAIHub data directory (default \"/var/lib/polyforge/aihub\")\n  -every int\n    \tcadence\n    \tsecond line of the usage (default 60)\n  -goal value\n    \tnew goal\n  -json\n    \tmachine-readable output (server JSON as-is)\n  -label value\n    \tlabel (repeatable)\n  -limit int\n    \tmax items (default 50)\n  -n int\n    \ta number\n  -on\n    \ta bool defaulting to true (default true)\n  -quoted string\n    \ta default needing %q (default \"a \\\"b\\\"\\tc\")\n  -s NAME\n    \ta NAME from the usage\n  -x\tone-letter bool\n",
+      "output": "",
       "rest": [],
       "values": {
         "after": "0",
@@ -4053,7 +4053,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf cancel:\n",
+      "output": "",
       "rest": [],
       "values": {},
       "visited": []
@@ -4156,7 +4156,7 @@
       ],
       "err": "flag: help requested",
       "help": true,
-      "output": "Usage of pf cancel:\n",
+      "output": "",
       "rest": [],
       "values": {},
       "visited": []

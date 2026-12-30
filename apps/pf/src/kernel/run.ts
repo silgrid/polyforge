@@ -3,7 +3,7 @@ import { envelopeLine } from '@polyforge/contract/host';
 import { asPfError, errorText, exitCode } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
-import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
+import { FlagHelpError, FlagSet, parseCommandArgs, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { butlerRefusal, profileFlagRefusal, stepRefusal, taskRefusal } from './stepctx.ts';
 import { stepWorkItem, taskProcessID } from '@polyforge/execution';
@@ -26,6 +26,8 @@ export function run(argv: readonly string[], io: RunIO, opts: RunOptions = {}): 
   return withEnv(io.env, () => runIn(argv, io, opts));
 }
 
+const isHelp = (word: string | undefined): boolean => word === '--help' || word === '-h';
+
 async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Promise<number> {
   const table = opts.commands ?? commands;
   const { stdout, stderr, env } = io;
@@ -41,8 +43,10 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   const versionFlag = gfs.bool('version', false, 'print version and exit');
   try {
     gfs.parse(argv);
-  } catch {
-    return 2;
+  } catch (e) {
+    if (!(e instanceof FlagHelpError)) return 2;
+    printUsage(stdout, table);
+    return 0;
   }
   if (versionFlag.value) {
     stdout.write((jsonFlag.value ? versionJSON() : version) + '\n');
@@ -61,19 +65,20 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     printUsage(stderr, table);
     return 2;
   }
+  const help = async (name: string): Promise<number> => {
+    try {
+      return await printCommandUsage(stdout, name, table);
+    } catch (e) {
+      renderError({ json, stderr }, e);
+      return e instanceof VerbMissingError ? 2 : exitCode(e);
+    }
+  };
   if (args[0] === 'help') {
     if (args.length === 2 && args[1] === helpTopicExtensions) {
       printExtensions(stdout);
       return 0;
     }
-    if (args.length === 2) {
-      try {
-        return await printCommandUsage(stdout, args[1]!, table);
-      } catch (e) {
-        renderError({ json, stderr }, e);
-        return e instanceof VerbMissingError ? 2 : exitCode(e);
-      }
-    }
+    if (args.length === 2 && !isHelp(args[1])) return help(args[1]!);
     printUsage(stdout, table);
     return 0;
   }
@@ -82,6 +87,8 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     stderr.write(`pf: unknown command ${diagnosticString(args[0]!)} (see \`pf help\`)\n`);
     return 2;
   }
+  const words = args.slice(1, args.length - rest.length);
+  if (isHelp(words[0]) || (isHelp(words.at(-1)) && !words.at(-2)!.startsWith('-'))) return help(cmd.name);
 
   const taskID = taskProcessID(env);
   if (taskID !== '' && stepWorkItem(env) === '') {
@@ -144,13 +151,14 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   let pos: string[];
   try {
     pos = parseCommandArgs(fs, args.slice(1));
-  } catch {
-    return 2;
+  } catch (e) {
+    return e instanceof FlagHelpError ? help(cmd.name) : 2;
   }
   try {
     await verb.run(cli, fs, pos);
   } catch (e) {
     if (e instanceof ExitStatus) return e.code;
+    if (e instanceof FlagHelpError) return help(cmd.name);
     renderError(cli, e);
     return exitCode(e);
   }

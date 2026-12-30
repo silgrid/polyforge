@@ -35,6 +35,20 @@ export const fileUsage =
   'pf file note list [<id>] [--project P] [--milestone M] [--state S]\n' +
   followupUsage + '\n' +
   releaseUsage + '\n\n' +
+  'Other flags of create and edit:\n' +
+  '  --content TEXT      markdown background; - reads stdin, @file reads a file\n' +
+  '  --label LABEL       label (repeatable; edit replaces the whole set)\n' +
+  '  --priority P        low|normal|high|urgent\n' +
+  '  --milestone NAME    milestone name (edit: "" clears it)\n' +
+  '  --bundle NAME       non-empty makes an execution ticket; session = the main\n' +
+  '                      session works it by hand, no workflow runs it (edit: ""\n' +
+  '                      unbinds; only while the ticket is queued, never claimed)\n' +
+  '  --parent ID         parent work item id (edit: only "", which detaches it)\n' +
+  '  --attr PATH=JSON    create: business attr (repeatable; a dotted path nests:\n' +
+  '                      split.origin=X stores {"split":{"origin":"X"}})\n' +
+  '  --waiting-on VALUE  edit: waiting_on value\n' +
+  '  --assignee USER     edit, in preparation only: the executor, a user id; only\n' +
+  '                      their primary host claims it ("" = back to the reporter)\n\n' +
   'review hands in the plan review of a draft, needs_owner or unclaimed\n' +
   'ready ticket: --content the conclusion, with one line 结论：通过,\n' +
   '结论：改后通过 or 结论：退回; --skip the owner\'s words for no review. The\n' +

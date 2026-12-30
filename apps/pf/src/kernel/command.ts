@@ -1,5 +1,5 @@
 import type { CliContext } from './context.ts';
-import { type FlagSet, type Writer } from './flag.ts';
+import { FlagSet, type Writer } from './flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { verbModules } from './verbs-index.ts';
 
@@ -138,6 +138,10 @@ export async function printCommandUsage(w: Writer, name: string, table: readonly
   }
   const verb = await cmd.load();
   w.write(`usage: ${verb.usage}\n\n${cmd.summary}\n`);
+  const fs = new FlagSet('pf ' + cmd.name, w);
+  verb.setup(fs);
+  if (fs.hasFlags()) w.write('\nFlags:\n');
+  fs.printDefaults();
   return 0;
 }
 

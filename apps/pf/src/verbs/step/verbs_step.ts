@@ -54,8 +54,7 @@ export const step: Verb = {
   async run(cli, _fs, args) {
     if (cli.step === '' && args[0] === 'note') return sessionNote(cli, args.slice(1));
     if (cli.step === '' && args[0] === 'plan' && args.some(a => a === '--base' || a.startsWith('--base='))) return sessionPlan(cli, args.slice(1));
-    const handoffHelp = args.length === 2 && args[0] === 'handoff' && (args[1] === '-h' || args[1] === '--help');
-    if (cli.step === '' && !handoffHelp) {
+    if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
     if (args.length === 0) throw new Error('step: expected handoff, run, plan, recall, memory, remember, hub, note or followup (see `pf help step`)');

@@ -1,7 +1,7 @@
 {
-  "commit": "20126a7dd2c58b84bc411c15d11ef8647012fc2c",
-  "describe": "v0.3.0-dev.20261229.1-15-g20126a7dd",
+  "commit": "97cf02ff69a1d73e61f1094fed4a394c4701d042",
+  "describe": "v0.3.0-dev.20261229.5-51-g97cf02ff6",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestAihubFaceVerbExitCodeGoldens,TestPF233HelpFileNamesRedo",
-  "recorded_at": "2026-12-29T05:16:16.362Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestStepSubactionHelpReachesNoDaemon,TestHelpRegistryListsTheExtensionsTopic,TestPF233HelpFileNamesRedo",
+  "recorded_at": "2026-12-30T03:46:55.790Z"
 }

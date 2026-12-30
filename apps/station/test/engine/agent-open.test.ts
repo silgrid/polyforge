@@ -283,11 +283,20 @@ test('the session that edits an agent is on no list, and still starts another ag
   await eventually(() => assert.deepEqual(results(editing), ['没有问题。']));
 });
 
-test('the command the authoring skill gives for the names in use lists them', { timeout: 30_000 }, async t => {
-  const { session, pf, makeAgent } = await agentWorld(t);
-  await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
+test('pf agent templates lists the saved agents and opens nothing', { timeout: 30_000 }, async t => {
+  const { services, session, pf, makeAgent } = await agentWorld(t);
+  const id = await makeAgent({ name: '代审', note: '审 PR', prompt: '审。' });
+  const saved = services.sessions.agents.read().agents.map(({ id, name, note }) => ({ id, name, note }));
+  assert.deepEqual(saved.map(row => row.id), ['review', 'debug', 'docs', id]);
   const skill = await readFile(new URL('../../../../skills/agent-authoring/SKILL.md', import.meta.url), 'utf8');
-  const [, command] = /先用不带参数的 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
-  const { stdout, stderr } = await pf(await session(), command!.split(' '));
-  for (const name of ['代码审查', '代审']) assert.ok((stdout + stderr).includes(name), stdout + stderr);
+  const [, command] = /先用 `pf ([^`]+)` 看现有的名字/.exec(skill)!;
+  const from = await session(), before = services.sessions.store.sessions.size;
+  for (const caller of [from, undefined]) {
+    assert.deepEqual(await pf(caller, command!.split(' ')), { code: 0, stderr: '',
+      stdout: [...saved.map(row => `${row.name}  ${row.note}  ${row.id}`), 'Harness：pi、claude、antigravity、codex', ''].join('\n') });
+    const { code, stdout } = await pf(caller, ['agent', 'templates', '--json']);
+    assert.equal(code, 0);
+    assert.deepEqual(JSON.parse(stdout), { agents: saved, harnesses: ['pi', 'claude', 'antigravity', 'codex'] });
+  }
+  assert.equal(services.sessions.store.sessions.size, before);
 });
