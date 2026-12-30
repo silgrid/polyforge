@@ -197,7 +197,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const permissions = useSessionPermissions(id, !record && !unavailable && !session.archived && !workflow, status.running);
   const outbox = sendQueue();
   const queued = useSyncExternalStore(outbox.subscribe, () => outbox.list(id));
-  const queuedMessages = pending?.direct ? queued.filter(entry => entry.requestId !== pending.requestId) : queued;
+  const queuedMessages = pending?.direct || pending?.harness ? queued.filter(entry => entry.requestId !== pending.requestId) : queued;
   const nextHarness = composer.harness ?? pending?.harness ?? queuedMessages.find(entry => entry.harness)?.harness;
   const changing = pending?.phase === 'sending' && Boolean(pending.harness);
   const modelless = sessionOptions.noModels, noModels = modelless && !nextHarness;

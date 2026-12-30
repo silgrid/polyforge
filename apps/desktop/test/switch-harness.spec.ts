@@ -210,6 +210,7 @@ test('the page reloaded while it changes, the words are there once', async ({ pa
   await expect(main(page)).toBeVisible();
   await expect.poll(async () => (await asked(page)).length).toBe(2);
   await expect(status(page)).toHaveText('正在换到 Codex…');
+  await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
   await post(page, 'switch-go', {});
   await switched(page, 'switched-1');
   await page.waitForTimeout(3_000);
