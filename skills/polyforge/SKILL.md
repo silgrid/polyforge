@@ -92,7 +92,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | owner-directed code work on a project repo / upgrade a library / bump the dependency / fix this bug in the repo / change the code / make it do X / refactor X / 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X | `verbs/execute-intent.md` (execution intent → execution ticket: `file create --bundle <lane>` + `submit`; the session agent never hand-executes) | AIHub + daemon |
 | no workflow for this one / just do it here / work this ticket in the session / 不走工作流 / 你直接改 / 在会话里做这张票 | `verbs/submit.md` (Working a ticket in this session: a ticket all the same, `pf submit <id> --session`, `pf wrap`; only on the owner's words) | AIHub + daemon |
 | run it / submit it / start this work item / execute / 跑起来 / 执行这个 WI / 提交执行 | `verbs/submit.md` (its acceptance check and plan review first) | daemon |
-| outsource a research errand / have a fresh agent look into X / start a background investigation / 起个任务 / 外包给一个新 agent / 调研一下 X / 派个只读跑腿 | `verbs/task.md` (a read-only errand runs in the session's own sub-agent: research / analysis / report / pre-review only — a code change stays on the execution-ticket route above) | session |
+| outsource a research errand / have a fresh agent look into X / start a background investigation / 起个任务 / 外包给一个新 agent / 调研一下 X / 派个只读跑腿 | `verbs/task.md` (a read-only errand runs in the session's own sub-agent unless the user names an agent: research / analysis / report only — see 「Who does a piece of work」; a code change stays on the execution-ticket route above) | session |
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
 | how's it going / show progress / what step is it on / watch this one / follow it / 看看进度 / 跑到哪了 / 观察一下 / 盯着 | `verbs/watch.md` (`pf watch`) | daemon |
@@ -112,7 +112,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
-| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/message.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; a harness or an agent is named — an errand for no one in particular stays with `verbs/task.md`, and code meant to be merged goes by a ticket) | daemon |
+| have Pi review this / get the review agent to look at it / let Codex run the tests / hand this to another agent / ask that reviewer again / stop that reviewer / 让 Pi 看一下这次改动 / 叫代码审查查一遍 / 换 Codex 跑一遍测试 / 派个智能体去查 / 再问问刚才那个审查 / 叫停刚才那个审查 | `verbs/message.md` (「Having another agent do it」: `pf agent start --agent`, `pf agent stop`; who gets it: 「Who does a piece of work」 below; code meant to be merged goes through a ticket's workflow, and to `coder` only for a ticket this session has claimed, also when it is named) | daemon |
 | agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/message.md` (agents on every host: `pf agent list`; `done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 我的反馈在哪 | `skills/polyforge-feedback/SKILL.md` | session |
@@ -129,6 +129,19 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | help / what skills / usage / 速查 / 怎么用 | `verbs/help.md` | CLI |
 | how do I customize / extend / configure polyforge / where are the config keys / 怎么扩展 / 自定义 / 配置 polyforge | `verbs/extensions.md` (`pf help extensions`) | CLI |
 | what version / which build / what's this binary / 什么版本 / 查版本 | `verbs/version.md` | CLI |
+
+### Who does a piece of work
+
+| Order | Who | When |
+|---|---|---|
+| 1 | the agent the user names | always, 写代码 (`coder`) only for a ticket this session has claimed |
+| 2 | an agent rule 7 of the host's session rules lists | code to write, a change to review, a cause not found: not small, told in full in one letter |
+| 3 | your own sub-agent | what is left, and every look-up or errand no agent was named for |
+| 4 | you | the rest, and small things |
+
+The list holds the agents with 「会话可以自己派它」 on, on the 「智能体」 page; no list
+means none. A ticket's plan is reviewed as `skills/ticket-talk/SKILL.md`, step 5,
+says, whatever its size. How to start one: `verbs/message.md`.
 
 Cells and their API keys are managed on the host page (the Host's Cells —
 one per AIHub profile — are added, rekeyed and removed in its Settings ›
@@ -334,11 +347,14 @@ Nine standing rules, binding on every polyforge session:
    gate — no root-cause, no verification, no review, no delivery record. The one
    exception is the owner saying so — 「不走工作流」, 「你直接改」, 「在会话里做这张票」 ("no
    workflow", "just do it here") — never your own judgement, and only for the work or the
-   tickets named then. You do it yourself: a ticket every time, claimed first
-   (`pf submit <id> --session`), your own working copy (never `.repo/`), the tests your
-   change touches, `<project>#<seq>` in the landing commit, `pf wrap <id>` to close; and
-   ask the owner before any push, PR or merge. `verbs/submit.md` ("Working a ticket in
-   this session") owns the steps.
+   tickets named then. You do it yourself, or hand its units to 写代码 agents (`coder`): a
+   ticket every time, claimed first (`pf submit <id> --session`), also when the owner names
+   the agent, your own working copy (never `.repo/`), the tests your change touches,
+   `<project>#<seq>` in the landing commit, `pf wrap <id>` to close. Merging a unit into
+   your own copy needs no question; ask the owner before a push, a PR or a merge into the
+   target branch. `verbs/submit.md` ("Working a ticket in this session") owns the steps.
+   A session opened with 写代码 does the code work it is given: this rule is for the
+   session that gave it.
    A change whose outcome is still open (「我觉得 X 有点问题，想改一下」) goes through the
    `ticket-talk` skill before any filing; one already spelled out (「把 X 的超时改成 30 秒」)
    is filed or run as above; a mere question (「X 是怎么工作的」) is just answered.
@@ -348,8 +364,9 @@ Nine standing rules, binding on every polyforge session:
    the acceptance check of `verbs/submit.md` — and, beside it, its plan review
    (not for `--session`: no plan review, no `pf file review`): no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
-   through `ticket-talk`; a ticket still in `draft` has not passed its review — your own
-   read-only sub-agent looks for holes, and `pf file review <id>` records the conclusion.
+   through `ticket-talk`; a ticket still in `draft` has not passed its review — the agent
+   审方案 (`plan-review`), else your own read-only sub-agent, looks for holes, and
+   `pf file review <id>` records the conclusion.
    Nothing on the host prepares a ticket for you.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**
    Nothing keeps `<workspace>/.repo/<repo>` current: a claim clones fresh into the
@@ -487,7 +504,9 @@ packages), claude steps run with `--safe-mode`.
   guard and tools own the run. Routing an
   execution intent into the lifecycle — filing the execution ticket that carries it and
   submitting it — is routing, not executing (`verbs/execute-intent.md`); the hands-on
-  work happens only in the daemon's claimed capsule.
-- Never touch a Capsule, a worktree, or any execution state file.
+  work happens only in the daemon's claimed capsule, or for a ticket claimed with
+  `--session` in this session's own copies.
+- Never touch a Capsule, a worktree of a workflow's run, or any execution state file. Your own
+  copy and those `coder` handed back are yours.
 - Never invent error codes or CLI shapes: use exactly the codes and flags the
   surfaces emit today; when a fragment and reality disagree, trust the surface.

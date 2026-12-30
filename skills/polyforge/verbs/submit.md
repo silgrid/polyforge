@@ -329,11 +329,24 @@ moves a ticket in preparation to ready and claims it for the session: it is runn
 its current step reads `session`, and no lane runs it (no capsule). It takes
 one of the project's places for running tickets. Then:
 
-- do the work in the session's own working copy of the repo — never under
-  `.repo/` (that is the reading copy, rule 8);
-- run the tests your change touches; an independent review only when the owner
-  asks for one;
-- ask the owner before any push, PR or merge;
+- work in the session's own copy of the repo, never in the files under `.repo/`
+  (the reading copy, rule 8). Make it from there: `git -C .repo/<repo> worktree
+  add --no-track -b polyforge/<project>-<seq>
+  "<workspace>/.polyforge-worktrees/<repo>-<seq>" origin/<default branch>`;
+- take the execution table unit by unit; 「不拆」 is one unit. When the host's
+  session rules list 写代码 (`coder`), start one for each unit whose
+  dependencies are merged, several at once (`verbs/message.md`); small changes
+  you make yourself. Before that commit what the unit needs in your own copy;
+  what the user left uncommitted in theirs is never yours to commit: ask when the
+  unit needs it;
+- read what comes back. Done and its checks passed: `git merge --no-ff <commit>`
+  into your own copy, without asking, conflicts included, then run the tests the
+  change touches. 「未完成」, or a check failed or not run: do not merge; write to
+  that session to go on or take over, and start no unit that depends on it;
+- when all is merged and the change is not small, have 代码审查 (`review`) look at
+  the whole of it when the session rules list it; what to change is yours to
+  judge. When they do not, an independent review only when the owner asks for one;
+- ask the owner before a push, a PR or a merge into the target branch;
 - record what you chose, doubted or noticed with `pf step note --wi <id>
   --kind <decision|question|notice|out-of-scope|risk> --title "<one line>"
   [<reason>]` (the same kinds as a step's); `pf step note list --wi <id>`

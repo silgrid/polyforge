@@ -172,10 +172,12 @@ decision. A question alone does not park a run. Never invent an answer.
 
 ## Having another agent do it (`pf agent start --agent`)
 
-Opens a real session on this host, in this session's directory, and sends it the task. Use it
-when the user names a harness or an agent (智能体, the 「智能体」 page), or an instruction of yours
-does. Not for code meant to be merged (file a ticket), not for a small errand nobody was named
-for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
+Opens a real session on this host, in this session's directory, and sends it the task. Who gets
+a piece of work goes by the order in `SKILL.md`, 「Who does a piece of work」: an agent (智能体, the
+「智能体」 page) or a harness the user or an instruction of yours names; else one that rule 7 of the
+host's session rules lists, those with 「会话可以自己派它」 on. Not for a small errand nobody was named for
+(`verbs/task.md`), not for a session that is already open (`pf msg send`), and code of a project
+only as said below for `coder`.
 
 - `--agent` is the exact name, or the id (built in: `coder`, `review`, `plan-review`, `debug`,
   `docs`). `pf agent templates` lists the saved ones, a name, a note and an id a line, and the
@@ -185,7 +187,9 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
   (「这次做的项目」 in your prompt, or what the task is about): the started session keeps it and is
   listed under it. Left out, it takes the project of this session, else the only one bound here,
   else none. An ordinary session takes no `--project`.
-- With `--harness` the agent runs on that one, without its own model and effort. Alone,
+- Leave `--harness` out: the host goes through the agent's own models in order, also for one the
+  user names that rule 7 does not list. Write it when the user names a harness, or for an agent
+  rule 7 lists without one. With it the agent runs on that one, without its own model and effort. Alone,
   `--harness` opens an ordinary session. `pi`, `claude`, `antigravity` and `codex` all work.
   Antigravity cannot be kept off the network: for work that must stay offline take another.
   It takes no `--effort`: its strength is part of the model's name.
@@ -222,7 +226,8 @@ for (`verbs/task.md`), not for a session that is already open (`pf msg send`).
 | Refusal | What to do |
 |---|---|
 | 「只有会话里能派智能体。」 | A terminal cannot start one: run it in a session. |
-| 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Take a name from the list. |
+| 「没有智能体「…」。现在有：…」, 「写明 --agent 或 --harness。…」 | Named by the user: take the one meant from the list. Your own choice: take none of these, go on in the order. |
+| 「… 尚未就绪…现在能用的：…」 | Rule 7 lists the agent without a harness: `--harness` with one of these. Any other: change nothing by yourself, tell the user when they named it, else go on in the order. |
 | 「有几个「…」，写编号。…」 | Use the id beside the one meant. |
 | 「这个工作空间没绑项目「…」。绑了的：…」 | Take a name from the list. When none is bound, leave `--project` out. |
 | 「--project 要和 --agent 一起写。」 | Name an agent, or leave `--project` out. |
