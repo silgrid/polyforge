@@ -360,7 +360,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   }
   /** Stops a session and says how many letters wait for it to go on. */
   async function halt(id: string, stop: () => Promise<unknown>): Promise<number> {
-    const address = keyFor(id);
+    const address: LocalAddress = `session:${id}`;
     for (const message of undelivered(address)) stayed.add(message.id);
     halting.add(address);
     try { await stop(); } finally { halting.delete(address); }
@@ -459,7 +459,10 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const id = sessionIDOf(address), next = id ? heir(id) : undefined;
     if (!next || next === id) return address;
     const to = `session:${next}` as const;
-    relay(address, message => ({ ...message, to, first: message.first ?? address }), giveUp);
+    relay(address, message => {
+      if (message.task) store.retract(address, message.id);
+      return { ...message, to, first: message.first ?? address };
+    }, giveUp);
     return to;
   }
   /** The same letter for the session that takes over; the one it came to keeps its own. */
@@ -716,8 +719,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const asked = input.replyTo === undefined ? undefined : store.locate(input.replyTo, actor.address)?.message;
     const child = asked ? canonical(asked.from as LocalAddress) === actor.address ? asked.to : asked.from : input.to;
     const box = child === undefined ? undefined : mailStorageAddress(child);
-    const starts = actorSession !== undefined && box?.startsWith('session:') === true && (agent?.(sessionIDOf(canonical(box))!)?.startedBy === actorSession
-      || store.inbox(box).some(row => row.task && row.from === actor.address));
+    const inSession = actorSession !== undefined && box?.startsWith('session:') === true, starts = inSession && agent?.(sessionIDOf(canonical(box))!)?.startedBy === actorSession;
     if (input.replyTo !== undefined) {
       const reply = await prepareReply(actor.address, input.replyTo, actor.source);
       original = reply.original;
@@ -785,7 +787,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       ...(toDispatch && { toDispatch }),
       ...(toGeneration !== undefined && { toGeneration }),
     };
-    const saved = byStep && starts && inTurn ? await inTurn(actorSession, () => save(msg)) : save(msg);
+    const saved = byStep && inTurn && (starts || (inSession && store.inbox(box).some(row => row.task && row.from === actor.address))) ? await inTurn(actorSession, () => save(msg)) : save(msg);
     if (!saved) {
       return { id, ...standing(target, id), from: actor.address, to: target };
     }

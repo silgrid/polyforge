@@ -351,9 +351,16 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && !row.archived);
-  const waited = (id: string, open: (id: string) => boolean) => started(id).filter(row => open(row.id)).map(calledOf);
+  const archiving = new Set<string>();
+  const waited = (id: string, open: (id: string) => boolean) => [...store.sessions.values()]
+    .filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)) && open(row.id)).map(calledOf);
 
-  async function stopStarted(id: string, stop: (id: string) => Promise<unknown>): Promise<void> {
+  async function stopStarted(id: string, stop: (id: string) => Promise<unknown>, whenItCan?: true): Promise<void> {
+    const again = (row: Session): Promise<unknown> => stop(row.id).catch(error => {
+      process.stderr.write(`${row.id}: ${errorText(error)}\n`);
+      setTimeout(() => void (store.sessions.has(row.id) && again(row)), 1_000).unref();
+    });
+    if (whenItCan) return void await Promise.all(started(id).map(again));
     const left = await Promise.all(started(id).map(row => stop(row.id).then(() => [],
       (error: unknown) => [`「${calledOf(row)}」没停下：${error instanceof PfError ? error.detail : errorText(error)}`])));
     if (left.flat().length) throw refused(409, left.flat().join('\n'));
@@ -374,11 +381,12 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function archive(item: Session): Promise<void> {
     refuseChanging(item.id, '归档');
+    archiving.add(item.id);
     store.update(item, { archived: true });
     await ending(item, () => stopFor(item.id, '归档').catch(error => {
       store.update(item, { archived: undefined });
       throw error;
-    }), '会话已归档，没做完。');
+    }), '会话已归档，没做完。').finally(() => archiving.delete(item.id));
   }
 
   function removeUnused(_principal: Principal, { id }: Ref) {

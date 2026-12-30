@@ -288,7 +288,8 @@ answered when the agent replies, fails, or is stopped, archived or deleted, or w
 delivered; in the last cases the host answers for it, and that letter wakes the step. What the user writes to
 the agent on its page is no task. A step that has said its last word and still waits is not over;
 its `budget` goes on counting. When the step is stopped, its agents are stopped first; if one does not
-stop, the command names it and the step goes on. A restart of the host
+stop, the command names it and the step goes on. When the step ends by itself, one that is too busy to stop
+is stopped as soon as it can be. A restart of the host
 leaves them: they go on, and the step gets their answers once it is back.
 
 ### Handoff

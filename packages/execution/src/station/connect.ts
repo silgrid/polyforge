@@ -58,7 +58,7 @@ export interface StationWiring {
   office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   progress?: Pick<Progress, 'agents' | 'letters'>;
   waitsFor?(session: string): string[];
-  stopStarted?(session: string): Promise<unknown>;
+  stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
   threshold(): number;
 }
 

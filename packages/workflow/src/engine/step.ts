@@ -39,7 +39,7 @@ export type RunOptions = {
   questions?(wi: string): Promise<unknown[]>;
   quota?(run: Run): unknown;
   waitsFor?(session: string): string[];
-  stopStarted?(session: string): Promise<unknown>;
+  stopStarted?(session: string, whenItCan?: true): Promise<unknown>;
   log?(line: string): void;
 };
 export type RunParts = {

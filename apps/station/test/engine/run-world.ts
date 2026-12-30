@@ -47,7 +47,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   }
 
   let live: Live[] = [];
-  const ends: string[] = [], held: { opening?: Promise<void>; delivering?: Promise<void>; broken?: string } = {};
+  const ends: string[] = [], held: { opening?: Promise<void>; delivering?: Promise<void>; closing?: Promise<void>; broken?: string } = {};
   const adapter = { available: async () => { await held.opening; return true; }, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
     async start({ id, env, access, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (id === held.broken || held.broken === 'all') throw new Error('no such binary');
@@ -61,7 +61,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
       live.push(session);
       return {
         async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { await held.delivering; take(text); },
-        permissionsBusy: () => false, async abort() { onEvent({ type: 'agent_settled', aborted: true }); }, close() { ends.push(id); session.closed = true; setImmediate(() => onExit()); },
+        permissionsBusy: () => false, async abort() { onEvent({ type: 'agent_settled', aborted: true }); }, close() { ends.push(id); session.closed = true; setImmediate(() => void Promise.resolve(held.closing).then(() => onExit())); },
       };
     } } as unknown as Adapter;
   const boot = async () => {

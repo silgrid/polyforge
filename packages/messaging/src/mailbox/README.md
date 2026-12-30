@@ -35,7 +35,8 @@ mark, and the old box takes it again should the handover be undone. A letter ove
 given back under the address that last wrote in its matter, else the box it came for (`first`).
 `passOn(letter, to, more)` is the one exception to that: when the next model of an agent takes over a task,
 the letter itself, already delivered, goes into the box of the new session as a new one, under its id, and
-`more` stands below its words. The old box keeps its copy retracted, so only the new session owes the answer, whatever
+`more` stands below its words. The old box keeps its copy retracted, and so it does for a task
+still waiting in it, so only the new session owes the answer, whatever
 becomes of the old one. The answer is keyed by that id, so the two
 sessions give one between them.
 `reached(address)` lists the letters of the new box and the old ones together, to tell whether an answer came.

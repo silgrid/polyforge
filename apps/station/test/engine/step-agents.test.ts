@@ -28,7 +28,7 @@ const results = (it: Live) => it.prompts.filter(text => text.includes(' id=resul
 function helpers(w: World, wi: string) {
   return {
     wi,
-    start: async (from: Live, text = '看改动') => idIn(await w.ok(from, 'agent', 'start', '--agent', '主编', '--text', text)),
+    start: async (from: Live | string, text = '看改动') => idIn(await w.ok(from, 'agent', 'start', '--agent', '主编', '--text', text)),
     write: (from: Live, id: string, text: string) => w.pf(from, 'msg', 'send', '--to', at(id), '--text', text),
     async up(id: string, words: string) {
       await eventually(() => assert.ok(w.latest(id)?.prompts.at(-1)?.includes(words), words));
@@ -152,7 +152,7 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
   });
 }
 
-const act = (w: World, id: string, input: { type: string; message?: string; streamingBehavior?: string }) => w.services.sessions.command(owner,
+const act = (w: World, id: string, input: { type: string; message?: string; text?: string; streamingBehavior?: string }) => w.services.sessions.command(owner,
   { session: w.services.sessions.store.sessions.get(id)!, input, images: [], verify() {}, admitWrite() {} });
 async function interject(w: World, id: string) {
   const { promise, resolve } = Promise.withResolvers<void>();
@@ -178,10 +178,11 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
 
 for (const how of ['deleted', 'taken up again'] as const) {
   test(`only the model that took over owes the step an answer, with the session before it ${how}`, T, async t => {
-    const { w, wi, start, up, concludes, waits } = await run(t), step = await w.step(wi, 'write');
+    const { w, wi, write, up, concludes, waits } = await run(t), step = await w.step(wi, 'write');
     await saveAgent(input => w.services.sessions.agents.change(owner, input), { name: '换着来', prompt: '看。', callable: true, access: 'allow-all', models: [{ harness: 'pi' }, { harness: 'claude' }] });
-    const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动'));
-    (await up(id, '看改动')).fail('402: You have hit your usage limit.');
+    const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动')), first = await up(id, '看改动');
+    assert.equal((await write(step, id, '再看测试')).code, 0);
+    first.fail('402: You have hit your usage limit.');
     let next = '';
     await eventually(() => { next = w.services.sessions.store.sessions.get(id)!.handedTo ?? ''; assert.ok(next); });
     await up(next, '看改动');
@@ -190,6 +191,9 @@ for (const how of ['deleted', 'taken up again'] as const) {
     assert.equal(results(step).length, 0);
     await waits(step);
     await concludes(next, '没有问题。', step);
+    await waits(step);
+    await up(next, '再看测试');
+    await concludes(next, '测试也没问题。', step);
     assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
   });
 }
@@ -198,13 +202,57 @@ test('a stop waits for the word an agent is just taking, and says so when it can
   const { w, wi, start, up, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
   await up(id, '看改动');
   const { taken, free } = await interject(w, id);
-  assert.match((await w.pf(undefined, 'workflow', 'stop', wi)).stderr, /「看改动」没停下/);
+  const failing = w.pf(undefined, 'workflow', 'stop', wi);
+  await new Promise(done => setTimeout(done, 200));
+  assert.match((await w.pf(step, 'agent', 'start', '--agent', '主编', '--text', '看测试')).stderr, /还没轮到你，不能派/);
+  assert.match((await failing).stderr, /「看改动」没停下/);
   assert.deepEqual([w.latest(id)!.closed, step.closed, (await w.show(wi)).state], [false, false, 'running']);
   await waits(step);
+  const other = await start(step, '看测试');
+  await up(other, '看测试');
   const stopping = w.ok(undefined, 'workflow', 'stop', wi);
   setTimeout(() => free(), 300);
   await Promise.all([taken, stopping]);
-  assert.deepEqual([w.latest(id)!.closed, step.closed, (await w.show(wi)).state], [true, true, 'stopped']);
+  assert.deepEqual([w.latest(id)!.closed, w.latest(other)!.closed, step.closed, (await w.show(wi)).state], [true, true, true, 'stopped']);
+});
+
+test('an agent too busy to stop when its step fails is stopped once it can be', T, async t => {
+  const { w, wi, start, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  const { taken, free } = await interject(w, id);
+  step.exit();
+  await eventually(() => assert.equal(w.runs.guard.get(wi).session, undefined), 20_000);
+  assert.equal(w.latest(id)!.closed, false);
+  free();
+  await taken;
+  await eventually(() => assert.equal(w.latest(id)!.closed, true));
+});
+
+test('a step waits for an agent being archived until that has stopped and is answered for', T, async t => {
+  const { w, wi, start, up, waits } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
+  await up(id, '看改动');
+  const { promise, resolve } = Promise.withResolvers<void>();
+  w.held.closing = promise;
+  const archiving = w.services.sessions.patch(owner, { id, archived: true });
+  await eventually(() => assert.equal(w.latest(id)!.closed, true));
+  await waits(step);
+  assert.equal(results(step).length, 0);
+  resolve();
+  await archiving;
+  assert.equal(results(step).length, 1);
+  assert.equal((await w.handoff(step, 'done', '写了。')).code, 0);
+});
+
+test('a session taken up again after its handover sends no tasks to the agents that went with it', T, async t => {
+  const { w, start, up } = await run(t), old = await w.session(), id = await start(old);
+  await up(id, '看改动');
+  w.latest(id)!.settle();
+  const { sessionId: heir } = await act(w, old, { type: 'handover', text: '说明' }) as { sessionId: string };
+  assert.equal(w.services.sessions.store.sessions.get(id)!.startedBy, heir);
+  await w.services.sessions.patch(owner, { id: old, archived: false });
+  await w.ok(old, 'msg', 'send', '--to', at(id), '--text', '顺便问一句');
+  await up(id, '顺便问一句');
+  assert.equal(w.services.mailbox.lettersIn(`session:${id}`).at(-1)!.task, undefined);
 });
 
 test('an agent that could not be archived or deleted still owes its answer', T, async t => {

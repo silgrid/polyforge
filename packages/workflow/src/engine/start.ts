@@ -31,7 +31,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
     notes: Set<string>;
   };
-  const issued = new Map<string, Entry>();
+  const issued = new Map<string, Entry>(), stopping = new Set<string>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
   const script = scripts(options, parts);
@@ -87,12 +87,12 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     try { await acquireSlot(wi, signal ? AbortSignal.any([signal, over.signal]) : over.signal); }
     finally { turns.delete(turn); }
   }
-  async function close(session: string, cause?: string) {
+  async function close(session: string, cause?: string, startedStopped = false) {
     const entry = issued.get(session);
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
-    if (!keepsStarted.has(cause)) await options.stopStarted?.(session).catch(() => {});
+    if (!startedStopped && !keepsStarted.has(cause)) await options.stopStarted?.(session, true);
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
       // Not before: its commands may still wind down, and the next exclusive one would start beside them.
@@ -138,11 +138,14 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     stopEpoch.set(wi, (stopEpoch.get(wi) ?? 0) + 1);
     look(wi);
     if (session) {
-      await options.stopStarted?.(session);
-      const held = guard.held(wi);
-      await close(session, 'stopped');
-      if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
-        .catch(error => { if (guard.get(wi).session === session) throw error; });
+      stopping.add(session);
+      try {
+        await options.stopStarted?.(session);
+        const held = guard.held(wi);
+        await close(session, 'stopped', true);
+        if (guard.get(wi).session === session) await guard.apply(wi, { kind: 'step.ended', session, cause: 'stopped', ...held })
+          .catch(error => { if (guard.get(wi).session === session) throw error; });
+      } finally { stopping.delete(session); }
     } else {
       const last = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' || (change.kind === 'step.ended' && change.cause === 'station_restart'))?.change;
       if (last?.kind === 'step.ended') await options.stopStarted?.(last.session);
@@ -475,6 +478,6 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     });
   }
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  const dispatched = (session: string) => issued.has(session) && (guard.view(session)?.round ?? 0) > 0;
+  const dispatched = (session: string) => issued.has(session) && !stopping.has(session) && (guard.view(session)?.round ?? 0) > 0;
   return { undelivered, dispatched, step, stop, ended, close, release, acquireSlot, takeBrief, wake, withSteps };
 }
