@@ -197,8 +197,10 @@ only as said below for `coder`.
   sees the files, not this conversation. How the answer comes back is added by the host.
 - Start 写代码 (`coder`) on project code only for a ticket this session has claimed with
   `pf submit <id> --session`, also when the user names it. The task names the repository's directory, the
-  commit to start from and a short name no other job uses, such as `886-a`; paths are absolute. It sees
-  commits only: commit what the job needs in your own copy. Never commit what the user left uncommitted;
+  commit to start from and a short name no other job uses, such as `886-a`; paths are absolute. That
+  directory is your own copy, the one you work the ticket in, never the one under `.repo/`: a commit made
+  in another clone cannot be merged into yours, nor its copy removed from there. `coder`
+  sees commits only: commit what the job needs in your own copy. Never commit what the user left uncommitted;
   ask when the job needs it.
 - `coder` works in a copy of its own, `<workspace>/.polyforge-worktrees/<repo>-<name>` on the branch
   `coder/<name>`, and its answer names the directory, the branch and the commit. Merge only what it says is
