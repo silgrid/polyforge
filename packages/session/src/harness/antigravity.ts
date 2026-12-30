@@ -1,6 +1,7 @@
 import { harnessFacts, type HarnessFacts } from '@polyforge/contract';
 import { sessionMarker } from '@polyforge/contract/host';
 import { createAcpAdapter, type AcpCatalogCleanup, type AcpPolicy, type SelectAcp } from '../adapters/acp.ts';
+import { agyAgents } from '../adapters/agy-subagents.ts';
 import { antigravityPolicy } from '../access/antigravity.ts';
 import { agyAccount } from '../agy-account.ts';
 import { launchEnvironment } from '../driver.ts';
@@ -52,7 +53,7 @@ export function agyCatalogCleanup({ sessionId, command, cwd, env, accountArgs, t
 export function createAntigravityAdapter(select: SelectAcp, state: string, available?: () => boolean | Promise<boolean>,
   options: { cleanupTimeoutMs?: number } = {}) {
   return createAcpAdapter(select, {
-    args: ['acp'], account: () => agyAccount(state), policy: acpPolicy, cleanupSession: agyCatalogCleanup,
+    args: ['acp'], account: () => agyAccount(state), policy: acpPolicy, agents: agyAgents, cleanupSession: agyCatalogCleanup,
     ...(options.cleanupTimeoutMs !== undefined ? { cleanupTimeoutMs: options.cleanupTimeoutMs } : {}),
     ...(available ? { available } : {}),
   });

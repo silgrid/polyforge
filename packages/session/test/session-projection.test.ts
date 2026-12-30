@@ -127,6 +127,40 @@ test('a sub-agent that outlives its call saves its final state once', async t =>
   assert.doesNotMatch(await readFile(join(stateDir, '..', 'history.jsonl'), 'utf8'), /Repeated|private-/);
 });
 
+test('a sub-agent that goes on in a later turn is running in the history too, for a page that joins and after a restart', async t => {
+  const { id, state, host, history, emit, exit } = await session(t);
+  const call = { toolCallId: 'agent', toolName: 'Agent' }, task = { type: 'background_task', taskId: 'a1', kind: 'agent', label: '复核', toolCallId: 'agent' };
+  const report = (status: string, result?: string) => {
+    emit({ type: 'subagent_update', ...call, agent: { status, toolCount: 0, tools: [], background: true, agentId: 'a1', ...(result && { result }) } });
+    emit({ ...task, status });
+  };
+  const card = () => {
+    const row = history().findLast(row => row && 'key' in row);
+    return row && 'key' in row ? [row.key, row.agent?.status, row.agent?.result] : [];
+  };
+  emit({ type: 'tool_execution_start', ...call, args: { description: '复核' } });
+  report('running');
+  emit({ type: 'tool_execution_end', ...call, isError: false, result: '' });
+  report('completed', '第一次');
+  emit({ type: 'agent_settled' });
+  const [key] = card();
+  assert.deepEqual(card(), [key, 'completed', '第一次']);
+
+  host.prompt('hold');
+  await delay(20);
+  report('running');
+  assert.deepEqual(card(), [key, 'running', undefined]);
+  assert.deepEqual(host.backgroundTasks().map(({ taskId, toolKey, status }) => [taskId, toolKey, status]), [['a1', key, 'running']]);
+  const lines = await readFile(join(state, 'sessions', id, 'history.jsonl'), 'utf8').then(text => text.split('\n').length);
+  report('running');
+  assert.equal((await readFile(join(state, 'sessions', id, 'history.jsonl'), 'utf8')).split('\n').length, lines, 'once');
+  report('completed', '第二次');
+  assert.deepEqual(card(), [key, 'completed', '第二次']);
+  report('running');
+  exit(new Error('gone'));
+  assert.deepEqual([card(), host.backgroundTasks()], [[key, 'running', undefined], []]);
+});
+
 test('a sub-agent\'s input request stays open past the turn and is still answered; the main agent\'s closes with it', async t => {
   const { host, answers, emit } = await session(t);
   const ask = (id: string, agent?: string) => emit({ type: 'extension_ui_request', id, method: 'confirm', title: 'Bash',

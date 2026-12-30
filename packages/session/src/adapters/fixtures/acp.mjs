@@ -1,5 +1,8 @@
 #!/usr/bin/env node
-import { appendFileSync, closeSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 export function acpConfig(argv = process.argv.slice(2), env = process.env) {
@@ -111,7 +114,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (trimmed.startsWith('permission-run ')) return trimmed;
+    if (trimmed.startsWith('permission-run ') || trimmed.startsWith('agents ')) return trimmed;
     if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-child', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
@@ -119,7 +122,10 @@ function main() {
   function cancel() {
     cancelled++;
     log({ kind: 'cancel', sessionId });
-    if (activePrompt?.scenario === 'ignore-cancel') return;
+    if (activePrompt?.scenario === 'ignore-cancel' || deaf) return;
+    if (activePrompt?.scenario.startsWith('agents ')) {
+      for (const [id, name] of open) send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: id, name: 'run_command', status: 'failed', title: name }));
+    }
     if (activePrompt?.scenario === 'cancel-late') {
       setTimeout(() => {
         send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late tail' } }));
@@ -135,6 +141,72 @@ function main() {
     if (activePrompt) finishPrompt({ stopReason: 'cancelled' });
   }
 
+  const brain = (...at) => join(homedir(), '.gemini', 'antigravity-cli', 'brain', at[0], '.system_generated', ...at.slice(1));
+  const put = (path, text) => { mkdirSync(dirname(path), { recursive: true }); appendFileSync(path, text); };
+  const open = new Map();
+  let deaf = false, letters = 0, answered;
+
+  function letter(to, sender, content, tool, age = 0) {
+    const id = `${process.pid}-${String(1000 - ++letters)}`;
+    put(brain(to, 'messages', `${id}.json`), JSON.stringify({ id, recipient: to, sender, timestamp: new Date(Date.now() - age).toISOString(), content,
+      ...(tool && { sourceMetadata: { tool: { conversationId: sender, stepIndex: 2, toolCall: tool } } }) }));
+  }
+
+  function spawned(parent, call, role, child, prompt) {
+    put(brain(parent, 'subagents', `${child}.json`), JSON.stringify({ conversationId: child, subagentDescriptor: { typeName: 'self', role }, state: 'SUBAGENT_STATE_ALIVE' }));
+    letter(child, `${child}/task-9`, 'Task finished');
+    letter(child, parent, prompt, { id: call, name: 'invoke_subagent', argumentsJson: JSON.stringify({ Prompt: prompt, Role: role, TypeName: 'self' }) });
+    put(brain(child, 'logs', 'transcript.jsonl'), `${JSON.stringify({ step_index: 0, source: 'SYSTEM', type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: new Date().toISOString(),
+      content: `<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-30T14:19:10Z sender=${parent} priority=MESSAGE_PRIORITY_HIGH content=${prompt}\n</SYSTEM_MESSAGE>` })}\n`);
+  }
+
+  const agentSteps = {
+    spawn(call, role, child, prompt = 'Do it.') {
+      const rawInput = { Prompt: prompt, Role: role, TypeName: 'self' }, tool = { toolCallId: call, name: 'invoke_subagent', kind: 'other', title: 'Run invoke_subagent', rawInput };
+      send(update(sessionId, { sessionUpdate: 'tool_call', ...tool, status: 'in_progress' }));
+      if (child) spawned(sessionId, call, role, child, prompt);
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', ...tool, status: 'completed' }));
+    },
+    below: (parent, child) => spawned(parent, `call_${child}`, 'Worker', child, 'Do its part.'),
+    run(child, call, command) {
+      const id = `${child}:${call}`, tool = { toolCallId: id, name: 'run_command', kind: 'execute', title: command, rawInput: { CommandLine: command } };
+      open.set(id, command);
+      send(update(sessionId, { sessionUpdate: 'tool_call', ...tool, status: 'pending' }));
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', ...tool, status: 'in_progress' }));
+    },
+    ran(child, call, status = 'completed') {
+      const id = `${child}:${call}`;
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', toolCallId: id, name: 'run_command', kind: 'execute', title: open.get(id), status, rawOutput: { output: 'done', exit_code: 0 } }));
+      open.delete(id);
+    },
+    async ask(child, call, command) {
+      const tool = { toolCallId: `${child}:${call}`, name: 'run_command', kind: 'execute', title: command, rawInput: { CommandLine: command } };
+      send(update(sessionId, { sessionUpdate: 'tool_call', ...tool, status: 'pending' }));
+      const { promise, resolve } = Promise.withResolvers();
+      answered = resolve;
+      send({ id: `ask-${++permissionSeq}`, method: 'session/request_permission', params: { sessionId, toolCall: { ...tool, status: 'pending' },
+        options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }, { optionId: 'deny', name: 'Deny', kind: 'reject_once' }] } });
+      const allowed = (await promise)?.outcome?.optionId === 'allow';
+      send(update(sessionId, { sessionUpdate: 'tool_call_update', ...tool, status: allowed ? 'completed' : 'failed' }));
+      if (!allowed) letter(sessionId, 'system', `Subagent "${child}" has been explicitly canceled by the user and will be idle until you send a message to it directly.`);
+    },
+    letter: (child, content, age) => letter(sessionId, child, content, undefined, age),
+    tell: (child, message) => send(update(sessionId, { sessionUpdate: 'tool_call', toolCallId: `tell-${++permissionSeq}`, name: 'send_message', kind: 'other', title: 'Run send_message', status: 'completed', rawInput: { Message: message, Recipient: child } })),
+    say: text => send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } })),
+    wait: ms => pause(ms),
+    hold: () => new Promise(() => {}),
+    deaf() { deaf = true; },
+  };
+
+  async function play(prompt) {
+    for (const id of open.keys()) agentSteps.ran(...id.split(':'), 'failed');
+    for (const [step, ...args] of JSON.parse(prompt.scenario.slice(7))) {
+      await agentSteps[step](...args);
+      if (activePrompt !== prompt) return;
+    }
+    finishPrompt({ stopReason: 'end_turn' });
+  }
+
   function runPrompt(id, params) {
     if (!sessionId || params.sessionId !== sessionId) {
       error(id, -32004, 'session not found');
@@ -142,6 +214,7 @@ function main() {
     }
     const scenario = promptScenario(params);
     activePrompt = { id, scenario, params };
+    if (scenario.startsWith('agents ')) { void play(activePrompt); return; }
     if (scenario === 'exit') {
       log({ kind: 'exit', scenario });
       setTimeout(() => process.exit(3), 5);
@@ -324,6 +397,7 @@ function main() {
     log({ kind: 'recv', message });
     const { id, method, params } = message;
     if (message.error || (message.result !== undefined && !method)) {
+      if (String(id).startsWith('ask-')) { answered(message.result); return; }
       if (activePermission && String(id) === activePermission) {
         const outcome = message.error ? 'client-error'
           : message.result?.outcome?.outcome === 'selected' ? String(message.result.outcome.optionId) : 'cancelled';
