@@ -3247,6 +3247,12 @@ test("an agent's draft has one session, on this host's page and a phone alike, t
   assert.equal(JSON.parse(await readFile(join(state, 'sessions', session, 'meta.json'), 'utf8')).archived, true);
   await assert.rejects(api.agentDraftSession(id!), { status: 404, message: '这份草稿已经不在了。' });
   assert.equal((await api.create({ agent: id! }, workspace)).harness, 'pi');
+
+  await api.changeAgent({ action: 'draft', id });
+  assert.equal((await api.agentDraftSession(id!)).id, session);
+  assert.equal((await postAgent(raw, session, cookie, { type: 'prompt', message: '上次为什么这么写' })).status, 200);
+  assert.deepEqual([calls.prompts.at(-1), calls.starts.at(-1)!.cwd, calls.starts.at(-1)!.id], ['上次为什么这么写', cwd, session]);
+  assert.match(JSON.stringify(await api.history(session)), /帮我写一个[^]*上次为什么这么写/);
 });
 
 test('an agent\'s session keeps the name, prompt and permission it was opened with, on another Harness and after a restart too', { timeout: 20_000 }, async t => {

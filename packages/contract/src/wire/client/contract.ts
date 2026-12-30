@@ -51,6 +51,8 @@ export type Session = {
   onDuty?: true;
   /** The session that took over. */
   handedTo?: string;
+  /** An earlier stretch of the session it was handed to, as its harness was changed: one conversation. */
+  continued?: true;
   /** `over`: the line it passed. `step`: it is being handed over, else it had better be. `since`: when its note was begun. */
   handover?: { over?: { messages: number } | { megabytes: number }; step?: 'waiting' | 'writing' | 'moving'; since?: number; byUser?: true; failed?: string };
   age?: SessionAge;
@@ -93,6 +95,8 @@ export type HistoryImage = { sha256: string; mimeType: 'image/png' | 'image/jpeg
 export type Message = {
   role: 'user' | 'assistant'; text: string; images?: HistoryImage[]; entryId?: string; requestId?: string; timestamp?: number;
   model?: string; provider?: string; thinking?: string; thinkingMs?: number;
+  /** Of a message from before the harness was changed: the one it was with. */
+  harness?: Harness;
 };
 export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; text: string; timestamp?: number };
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
@@ -249,7 +253,7 @@ type Operations = {
   sessionCommands: [{ key: string; id: string }, SessionCommands];
   reloadSession: [{ key: string; id: string }, void];
   send: [{ key: string; id: string; watch: string; text: string; images?: ImageAttachment[]; delivery?: DeliveryMode; editOf?: string;
-    requestId?: string; retry?: true }, void];
+    requestId?: string; retry?: true; harness?: Harness; stops?: string[] }, string | undefined];
   stop: [{ key: string; id: string }, 'requested' | 'idle'];
   backgroundOutput: [{ key: string; id: string; taskId: string; before?: number }, BackgroundOutput];
   stopBackground: [{ key: string; id: string; taskId: string }, void];

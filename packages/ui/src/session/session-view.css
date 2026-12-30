@@ -421,6 +421,24 @@
   font-size: inherit;
 }
 
+.session-message-status[data-phase='asks'] {
+  color: var(--amber);
+}
+
+.session-message-status[data-phase='asks'] > :is(p, ul) {
+  flex-basis: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-message-status li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .session-message-actions {
   display: flex;
   align-items: center;
@@ -711,6 +729,10 @@
   transform: rotate(180deg);
 }
 
+.session-view .session-notice-open { flex: 0 1 auto; width: auto; }
+.session-notice-open + .session-notice-toggle { margin-inline-start: 6px; }
+.session-notice-said { max-height: 60dvh; overflow: auto; user-select: text; }
+
 .session-notice-title {
   min-width: 0;
   overflow: hidden;
@@ -720,6 +742,8 @@
 }
 
 .session-account-note { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); text-align: center; overflow-wrap: anywhere; }
+.session-account-note[data-line] { display: flex; align-items: center; gap: 10px; }
+.session-account-note[data-line]::before, .session-account-note[data-line]::after { flex: 1; height: 1px; background: var(--line); content: ''; }
 
 .session-notice-row[data-source='error'] .session-notice-title {
   flex: 1;
@@ -2531,6 +2555,20 @@ html[data-handheld] .session-dialog-last:has(.session-dialog-option) [data-tap]:
 
   .session-view .session-chip {
     min-height: 30px;
+  }
+
+  .session-view .session-message-status .session-link {
+    min-height: 40px;
+  }
+
+  .session-view .session-chip[data-picker='harness'] {
+    position: relative;
+  }
+
+  .session-view .session-chip[data-picker='harness']::after {
+    position: absolute;
+    inset: -10px 0 0;
+    content: '';
   }
 
   .session-view button.session-paperclip {

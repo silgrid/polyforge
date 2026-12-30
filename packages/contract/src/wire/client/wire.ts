@@ -1,4 +1,4 @@
-import { backgroundId, contextUsage, messageImageTypes, subagentWorktree, waitingTaskLimit } from '../../index.ts';
+import { backgroundId, contextUsage, isCandidateHarness, messageImageTypes, subagentWorktree, waitingTaskLimit } from '../../index.ts';
 import type { BackgroundTask, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, WaitingTask } from '../../index.ts';
 import type { AskedQuestion, Dialog, Event, HistoryImage, HistoryNotice, HistoryTool, Message, ToolDetail } from './contract.ts';
 import type { BackgroundOutput, BackgroundTranscript, TranscriptRow } from './contract.ts';
@@ -99,13 +99,14 @@ export function message(value: unknown): Message | null {
   const thought = source.role === 'assistant' ? thinkingBlocks(source.content) : undefined;
   const { text, thinking } = thought ? replyParts(blocks, thought.blocks) : { text: Object.values(blocks).join('\n'), thinking: '' };
   if (!text && !images.length && !thinking) return null;
-  const { timestamp, model, provider, entryId, requestId } = source;
+  const { timestamp, model, provider, entryId, requestId, harness } = source;
   return {
     role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
     ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && validRequestId(requestId) ? { requestId } : {}),
     ...(thinking ? { thinking } : {}), ...(thought?.ms ? { thinkingMs: thought.ms } : {}),
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),
     ...(source.role === 'assistant' && modelName(provider) ? { provider } : {}),
+    ...(isCandidateHarness(harness) ? { harness } : {}),
   };
 }
 

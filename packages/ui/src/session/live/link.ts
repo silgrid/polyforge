@@ -93,7 +93,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     queued: () => sending.queued,
     flush: () => void sending.flush(),
   });
-  const sending = createSending(scope, { pendingNow, composerUpdate, activity, unavailable, watch, history,
+  const sending = createSending(scope, { pendingNow, composerUpdate, notify, activity, unavailable, watch, history,
     session: { get lease() { return current; }, get known() { return leased; } },
     readStatus: () => void sync(false) });
 
@@ -337,6 +337,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
       else if (!history.opening) void sync();
     },
     async stop() {
+      if (sending.halted()) return 'idle';
       try { return await call(transport, 'stop', address); }
       finally { if (!scope.closed) void sync(false); }
     },

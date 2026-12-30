@@ -877,7 +877,7 @@ test('before its first message a new tab switches Harness in the composer, delet
   const tabs = selected(page).getByRole('tab');
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
   await expect(selected(page).getByRole('button', { name: '选择模型', exact: true })).toBeVisible();
-  await expect(chip).toHaveCount(0);
+  await expect(chip).toHaveText('pi');
 
   await plainSession(rail(page).getByRole('button', { name: '在 work 新建会话', exact: true }));
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
@@ -934,7 +934,8 @@ test('before its first message a new tab switches Harness in the composer, delet
 
   await selected(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect(selected(page).locator('[data-streaming]')).toBeVisible();
-  await expect(chip).toHaveCount(0);
+  await expect(chip).toHaveText('Claude Code');
+  await expect(chip).toBeDisabled();
   expect((await trace(page)).filter(row => row.type === 'prompt').map(row => row.pathname)).toEqual(['/api/agent/fixture-6']);
   expect((await page.request.post('/__fixture/release', { data: { id: 'fixture-6' } })).ok()).toBe(true);
   await expect(rail(page).getByRole('button', { name: '先写好的草稿 Claude Code', exact: true })).toBeVisible();

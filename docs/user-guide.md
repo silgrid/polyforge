@@ -138,6 +138,27 @@ is fine; the chat path is the main road.
 - **After a change of its MCP servers open a new session**; there is no `/reload`, and they are set in
   `~/.codex/config.toml`.
 
+## Changing the Harness of a session
+
+You can go on with another Harness in the middle of a session. Under the message box press the name of the one it uses
+and pick another; nothing happens until you send the next message, and until then you can pick again. The title, the
+permission, the pin and the agent stay, and scrolling back shows one conversation with a line 「从这里起用 Codex」.
+
+- **What goes along** is what you and the Harness said, up to 64 KB. When it is longer, your own messages come first,
+  then the latest answers. The changed files, the last command with its result and the path of the full record always
+  go along, so it can look up the rest. Output of commands and pictures do not: it reads a file again when it needs it.
+- **Changing back** works the same way: the first Harness gets the conversation anew, also what was done in between.
+- **Model and Effort** start at the defaults of the new Harness; change them after the first message.
+- **While it is answering you cannot change**: stop it first. A session it started and that is still at work holds the
+  change up as well.
+- **Background commands and scheduled tasks stop.** The page lists them and asks; ask the new Harness to set the
+  scheduled ones up again.
+- **If the new Harness does not start** you are still with the old one, and the message says why with 「重试」 and
+  「改后重发」. Tasks that were stopped for it do not come back by themselves.
+- **Messages before the line** can be neither edited nor used to open a new session from there.
+- The address of the session changes. Letters to the old one still arrive.
+- Only sessions you opened yourself can change; steps, ticket butlers and sessions started by others cannot.
+
 ## Agents: sessions with a fixed brief
 
 An agent (智能体) is a saved way to open a session: a prompt, and the Harness,
@@ -171,6 +192,8 @@ to any other.
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
+  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another
@@ -215,15 +238,22 @@ strength is part of the model's name. It cannot be kept off the network.
 
 **A session can hand work to another one.** Say who should do it, such as 「让 Pi 的代码审查看一下这次改动」
 or 「换 Codex 跑一遍测试」. The session opens another one in the same directory, with the agent you named or
-an ordinary one, and goes on without waiting. The result comes back by itself as a letter, which wakes the
+an ordinary one, and goes on without waiting. The result comes back by itself, which wakes the
 session if it is idle. You can ask it to follow up.
 
 - **Where they are.** In the sidebar they are folded below the session that started them, as 「派出 2 个 · 1 个在跑」.
   Each shows the agent that does it, or 「普通会话」, when it last had a message and its harness.
   Those not done yet also count in 「后台 N」 above its message box, with its own sub-agents and tasks. Open the list to
-  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Click one to go
-  to it; the red icon stops one that runs or waits for you. On top of a started session, 「回到那个会话」 leads back.
-- **They ask you, not the session.** 「1 个待确认」 in either place means that one waits for your answer: open it.
+  see each on one line: the mark of its harness, its name and how long it has been running, or 「待确认」. Those done come
+  last, as 「已结束」; when no other work is left the button reads 「派出 N」.
+- **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
+  done, its result. What you write at the bottom goes to it directly, while it works or after. When it
+  cannot take your words now, they stay in the box with the reason; send them again later. It has no stop button:
+  「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
+- **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
+  within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
+- **The result** is one line on the left, like that of a sub-agent: which one, and 「已完成」, 「失败」 or 「已停止」. Click the state for
+  all of it, the name for the panel. Results from before look the same. If the session is deleted, they show as letters.
 - **Permissions** are the agent's, never wider than those of the session that started it. From one that is
   public to teammates, what you asked for yourself is done without asking you again. What a teammate's letter or a
   timer brought about asks you before it changes anything.

@@ -7,12 +7,11 @@ import { SessionPopover } from './SessionPopover.tsx';
 import type { RunningItem } from './session-running.ts';
 import { StartedItem } from './StartedSessions.tsx';
 import type { StartedWork } from './StartedSessions.tsx';
-import type { Session } from '@polyforge/contract';
 import './session-running-detail.css';
 
-const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
+export const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视', cron: '定时任务' } as const;
 
-function RunningItems({ items, started, reveal, asked, onOpen, onOpenSession, onStopSession, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
+function RunningItems({ items, started, reveal, asked, onOpen, onStarted, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
   & { close: () => void; focusToggle: () => void }) {
   useEffect(() => { if (reveal) close(); }, [reveal, close]);
   const known = useRef(asked);
@@ -21,9 +20,10 @@ function RunningItems({ items, started, reveal, asked, onOpen, onOpenSession, on
     if (document.activeElement?.closest('.session-running')) focusToggle();
     close();
   }, [asked, close, focusToggle]);
-  const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting) || started.some(({ since }) => since !== undefined));
+  const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting) || started.some(({ activity, since }) => activity && since !== undefined));
+  const line = (work: StartedWork) => <StartedItem key={work.row.id} {...work} now={now} onOpen={() => onStarted(work.row.id)} />;
   return <ul className="session-running" aria-label="运行中的子 Agent 和任务，以及派出的会话">
-    {started.map(work => <StartedItem key={work.row.id} {...work} now={now} onOpen={() => { close(); onOpenSession?.(work.row); }} onStop={() => onStopSession(work.row)} />)}
+    {started.filter(({ activity }) => activity).map(line)}
     {items.map(item => {
       const detail = item.task && onDetail ? item.task : undefined;
       const action = detail ? '查看详情' : item.target ? '查看卡片' : undefined;
@@ -43,6 +43,7 @@ function RunningItems({ items, started, reveal, asked, onOpen, onOpenSession, on
         </button>
       </li>;
     })}
+    {started.filter(({ activity }) => !activity).map(line)}
   </ul>;
 }
 
@@ -51,7 +52,7 @@ export function SessionState({ word }: { word: string }) {
 }
 
 type BackgroundProps = {
-  items: RunningItem[]; started: StartedWork[]; onOpenSession?: (row: Session) => void; onStopSession: (row: Session) => Promise<unknown>; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
+  items: RunningItem[]; started: StartedWork[]; onStarted: (id: string) => void; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
   reveal?: { key: string };
   asked?: string;
   onGone: () => void;
@@ -65,11 +66,11 @@ export const dockPopover = { buttonClassName: 'session-background', popoverClass
   wide: true, above: '.session-notices:has(> .session-dialog)' };
 
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
-  const count = items.length + list.started.length;
+  const count = items.length + list.started.filter(({ activity }) => activity).length;
   const awaiting = list.started.filter(({ activity }) => activity === 'awaiting').length;
   const asks = awaiting ? `${awaiting} 个待确认` : '';
-  return <SessionPopover {...dockPopover} label={`后台：${count} 个子 Agent、任务或派出的会话在运行${asks && `，${asks}`}`}
-    buttonContent={`后台 ${count}${asks && ` · ${asks}`}`} onGone={onGone} under=".session-running-detail">
+  return <SessionPopover {...dockPopover} label={count ? `后台：${count} 个子 Agent、任务或派出的会话在运行${asks && `，${asks}`}` : `派出的会话：${list.started.length} 个，都已结束`}
+    buttonContent={count ? `后台 ${count}${asks && ` · ${asks}`}` : `派出 ${list.started.length}`} onGone={onGone} under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;
 }

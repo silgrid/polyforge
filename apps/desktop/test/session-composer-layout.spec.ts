@@ -10,7 +10,7 @@ test('at 1280px the state sits above the composer box, the box holds only the te
   await checkComposer(page, { box: 50, total: 110 });
   await checkTables(page);
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('草稿');
-  for (const name of ['发送', '添加附件', '选择模型']) {
+  for (const name of ['发送', '添加附件', '选择 Harness', '选择模型']) {
     await page.keyboard.press('Tab');
     await expect(page.getByRole('button', { name, exact: true })).toBeFocused();
   }

@@ -1,4 +1,4 @@
-import { taskWords } from '@polyforge/contract';
+import { taskWords, type Harness } from '@polyforge/contract';
 import type { RuntimeInput } from './types.ts';
 
 export const SHELL_RULE = [
@@ -49,6 +49,7 @@ export const SESSION_RULES = [
 
 /** For Codex and Antigravity, whose questions do not reach the page. */
 export const ASK_IN_REPLY_RULES = SESSION_RULES.replace(askWithTool, askInReply);
+export const rulesOf = (harness: Harness) => harness === 'codex' || harness === 'antigravity' ? ASK_IN_REPLY_RULES : SESSION_RULES;
 
 const agentRule = [
   '7. For a piece of work take the agent the user names, else one below that fits, else your own sub-agent, else do it',
@@ -82,8 +83,8 @@ export const AGENT_DRAFT_RULES = [
 ].join('\n');
 
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
-export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = []): string {
+export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = [], carried?: string): string {
   const listed = agents.map(({ id, name, note, models }) => `\n   - \`${id}\` ${name}${models?.length ? ` [${models[0]!.harness}]` : ''}${note && `: ${note}`}`);
   const own = listed.length ? `${session}\n${agentRule}${listed.join('')}` : session, rules = kind === 'workflow' ? `${own}\n\n${WORKFLOW_RULES}` : own;
-  return agentPrompt ? `${rules}\n\nThe user opened this session with an agent. The agent's instructions:\n${agentPrompt}` : rules;
+  return [rules, agentPrompt && `The user opened this session with an agent. The agent's instructions:\n${agentPrompt}`, carried].filter(Boolean).join('\n\n');
 }

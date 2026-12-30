@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { AgentIndex, AgentRound } from '@polyforge/contract';
 import { awaiting, command, gateway, lost, others, packing, queued, question, routeRounds, stopped, stoppedUnknown, toStarted, working } from './agent-progress-fixture.ts';
-import { parent, spawnWorld } from './agent-spawn-fixture.ts';
+import { parent, review, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { signIn } from './page-fixture.ts';
 
 const pane = (page: Page) => page.getByRole('main', { name: '当前会话' });
@@ -11,7 +11,10 @@ const awaited = (page: Page) => page.locator('.session-meta .session-awaited');
 const background = (page: Page) => page.locator('.session-meta').getByRole('button', { name: /^后台：/ });
 const letters = (page: Page) => page.getByRole('list', { name: '等回信的信' }).getByRole('listitem');
 
-async function open(page: Page, rounds: { away: AgentRound[]; local?: AgentRound[]; missing?: AgentIndex['missing'] }, options: Parameters<typeof spawnWorld>[0] = { testing: 'done' }) {
+/** No started session beside the awaited. */
+const alone = { testing: 'done' as const, archived: [review, tests] };
+
+async function open(page: Page, rounds: { away: AgentRound[]; local?: AgentRound[]; missing?: AgentIndex['missing'] }, options: Parameters<typeof spawnWorld>[0] = alone) {
   expect((await page.request.post('/__fixture/reset', { data: spawnWorld(options) })).ok()).toBe(true);
   const reads = await routeRounds(page, rounds);
   await signIn(page);
@@ -85,7 +88,7 @@ test('in a narrow pane the name gives way first, and what they do stays whole', 
   await page.setViewportSize({ width: 1100, height: 800 });
   const rounds = { away: [gateway(working)], local: [] };
   for (const [options, words] of [
-    [{ testing: 'done' }, ['对方在做，已 19 分钟', '等确认，已 4 分钟', '失联，已 18 分钟', '还没轮到，已 9 分钟', '还没回']],
+    [alone, ['对方在做，已 19 分钟', '等确认，已 4 分钟', '失联，已 18 分钟', '还没轮到，已 9 分钟', '还没回']],
     [{ testing: 'awaiting', reviewing: true }, ['对方在做', '等确认', '失联', '还没轮到', '还没回']],
   ] as const) {
     await page.unrouteAll();

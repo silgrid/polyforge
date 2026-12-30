@@ -197,13 +197,13 @@ export type MessageActions = { edit: (message: Message) => void; cancelEdit: () 
 export const MessageLocks = createContext<{ edit?: string; fork?: string }>({});
 
 function EditButton({ value, actions }: { value: Message; actions: MessageActions }) {
-  const why = useContext(MessageLocks).edit;
+  const locked = useContext(MessageLocks).edit, why = value.harness ? '换 Harness 以前的消息，不能从此处编辑。' : locked;
   return <button className="session-plain" type="button" title={why ?? '从此处编辑，此会话内创建分支'} aria-disabled={why ? true : undefined}
     onClick={() => why ? toast(why) : actions.edit(value)}><BackIcon className="session-icon" strokeWidth={16 / 15} />从此处编辑</button>;
 }
 
-function ForkButton({ entryId, actions, busy }: { entryId: string; actions: MessageActions; busy: boolean }) {
-  const why = useContext(MessageLocks).fork;
+function ForkButton({ entryId, before, actions, busy }: { entryId: string; before: boolean; actions: MessageActions; busy: boolean }) {
+  const locked = useContext(MessageLocks).fork, why = before ? '换 Harness 以前的消息，不能从此处新开会话。' : locked;
   return <button className="session-plain" type="button"
     title={why ?? '新会话，从此处创建独立副本'} aria-disabled={why ? true : undefined} data-active={busy || undefined}
     onClick={() => why ? toast(why) : actions.fork(entryId)}>
@@ -307,7 +307,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     {edit && actions && (edit === 'editing'
       ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
       : <EditButton value={value} actions={actions} />)}
-    {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} actions={actions} busy={fork === 'busy'} />}
+    {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} before={Boolean(value.harness)} actions={actions} busy={fork === 'busy'} />}
     {time}
   </div>;
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}

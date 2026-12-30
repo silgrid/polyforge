@@ -1,12 +1,15 @@
 import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
+import type { Harness, ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
 import type { History, HistoryNotice, Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { parseCheck } from './check-card.ts';
 import type { CheckResult } from './check-card.ts';
 import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
+import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
+import { resultNotice } from './started-session.ts';
+import type { StartedNotice } from './started-session.ts';
 import { isRecord } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
@@ -285,7 +288,7 @@ function ProcessFold({ id, label, wake, defaultOpen, reveal, children, after }: 
 }
 
 type Row = {
-  node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: HistoryNotice; role?: Message['role'] | 'notice'; key?: string;
+  node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: StartedNotice; role?: Message['role'] | 'notice'; key?: string;
   timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; account?: boolean; silent?: boolean; thinking?: boolean;
   pending?: boolean; failed?: boolean;
 };
@@ -305,6 +308,7 @@ export type MessageLook = { switched: boolean; final: boolean };
 
 const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '', error: '模型错误', account: '账号' };
 
+const startedLabel = '派出的会话';
 export type NoticeTarget = (id: string) => ToolRun | undefined;
 
 const noticeFailed = ({ source, text }: HistoryNotice) => {
@@ -312,6 +316,9 @@ const noticeFailed = ({ source, text }: HistoryNotice) => {
   const parsed = parseNotice(text);
   return parsed?.kind !== 'compaction' && parsed?.status === 'failed';
 };
+
+/** `titles`: of the sessions this one started; `open` shows one of them that is not archived. */
+export const StartedContext = createContext<{ titles: ReadonlyMap<string, string>; open(id: string): (() => void) | undefined }>({ titles: new Map(), open: () => undefined });
 
 function noticeTitle(text: string, target?: NoticeTarget): { title: string; label?: string; card?: ToolRun } {
   const parsed = parseNotice(text);
@@ -321,12 +328,15 @@ function noticeTitle(text: string, target?: NoticeTarget): { title: string; labe
   return { card, label, title: label ?? (parsed.command ? oneLine(parsed.command, 120) : parsed.id) };
 }
 
-function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
+function NoticeRow({ notice, target, onLocate }: { notice: StartedNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
-  if (notice.source === 'account') return <p className="session-account-note">{notice.text}</p>;
+  if (notice.source === 'account') return <p className="session-account-note" data-line={notice.entryId.startsWith('from-') || undefined}>{notice.text}</p>;
   const parsed = parseNotice(notice.text);
   const work = parsed && parsed.kind !== 'compaction' ? parsed : undefined;
-  const { title, card } = noticeTitle(notice.text, target);
+  const { title: named, card } = noticeTitle(notice.text, target);
+  const show = useContext(StartedContext).open(notice.session ?? ''), title = notice.session && work?.label ? work.label : named;
+  const icon = <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : notice.source === 'error' ? 'warning' : 'terminal'} />;
+  const name = <span className="session-notice-title"><span className="session-sr-only">{notice.session ? startedLabel : noticeSource[notice.source]}：</span>{title}</span>;
   const raw = !parsed && notice.text.includes('\n');
   const body = work ? Boolean(work.command || work.output || work.more || work.reason || work.signal) : raw;
   const failure = notice.source === 'error';
@@ -334,10 +344,10 @@ function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target
   return <div className="session-notice-row" data-source={notice.source}>
     <div className="session-notice-card" data-state={state} data-open={open || undefined}>
       <div className="session-notice-head">
+        {show && <button type="button" className="session-notice-toggle session-notice-open" title="打开它的面板" aria-haspopup="dialog" onClick={show}>{icon}{name}</button>}
         <button type="button" className="session-notice-toggle" aria-expanded={body ? open : undefined} disabled={!body}
           title={notice.text.length > 200 ? `${notice.text.slice(0, 200)}…` : notice.text} onClick={() => setOpen(!open)}>
-          <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : failure ? 'warning' : 'terminal'} />
-          <span className="session-notice-title"><span className="session-sr-only">{noticeSource[notice.source]}：</span>{title}</span>
+          {show ? <span className="session-sr-only">{title}：</span> : <>{icon}{name}</>}
           {work && <span className="session-notice-state">{noticeState(work)}</span>}
           {work && noticeTime(work) && <span className="session-notice-time">{noticeTime(work)}</span>}
           {body && <SessionIcon name="down" />}
@@ -353,7 +363,7 @@ function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target
         </div>}
         {work?.signal && <p>信号 <code>{work.signal}</code></p>}
         {work?.output && <p>{work.kind === 'agent' ? '记录' : '输出'} <code>{work.output}</code></p>}
-        {work?.more && <pre className="session-notice-more" tabIndex={0}>{work.more}</pre>}
+        {work?.more && notice.session ? <div className="session-notice-said" tabIndex={0}><SafeSessionMarkdown text={work.more} /></div> : work?.more && <pre className="session-notice-more" tabIndex={0}>{work.more}</pre>}
         {raw && <pre className="session-notice-more" tabIndex={0}>{failure ? notice.text.slice(notice.text.indexOf('\n') + 1) : notice.text}</pre>}
       </div>}
     </div>
@@ -386,7 +396,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   live: Message[];
   arrivals?: WeakMap<Message, number>;
   renderMessage: (message: Message, index: number, look: MessageLook) => ReactNode;
-  renderHead: (model?: ModelRef, streaming?: boolean) => ReactNode;
+  renderHead: (model?: ModelRef, streaming?: boolean, harness?: Harness) => ReactNode;
   streamed?: ReactNode;
   replying?: boolean;
   speaking?: boolean;
@@ -444,11 +454,24 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
   const failed = (run: ToolRun) => run.status === 'error' || run.agent?.status === 'failed' || Boolean(parseCheck(run.result));
   const toolRow = (run: ToolRun): Row => ({ run, tool: true, ...(failed(run) ? { failed: true } : {}) });
-  const messageRow = (message: Message, index: number): Row => ({
+  const { titles } = useContext(StartedContext);
+  const noticeRow = (notice: StartedNotice): Row => ({
+    node: notice.source === 'wake' ? null
+      : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget} onLocate={onLocate} />,
+    notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+    ...(noticeFailed(notice) ? { failed: true } : {}),
+    ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : notice.source === 'account' ? { account: true } : {}),
+  });
+  const messageRow = (message: Message, index: number): Row => {
+    const result = resultNotice(message, titles);
+    return result ? noticeRow(result) : ownRow(message, index);
+  };
+  const ownRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
     ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
     ...(message.role === 'assistant' && showThinking && message.thinking ? { thinking: true } : {}),
     ...(message.model ? { model: { id: message.model, ...(message.provider ? { provider: message.provider } : {}) } } : {}),
+    ...(message.harness && { harness: message.harness }),
   });
 
   const rows: Row[] = [];
@@ -456,13 +479,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     ...Array.from(cards.values()).filter(run => firstToolEntry.has(run.key)).map(run => ({ at: firstToolEntry.get(run.key)!, row: toolRow(run) })),
     ...(history.notices ?? []).flatMap(notice => {
       const at = positions.get(notice.entryId);
-      return at === undefined ? [] : [{ at, row: {
-        node: notice.source === 'wake' ? null
-          : <NoticeRow key={`notice:${notice.entryId}`} notice={notice} target={noticeTarget} onLocate={onLocate} />,
-        notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
-        ...(noticeFailed(notice) ? { failed: true } : {}),
-        ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : notice.source === 'account' ? { account: true } : {}),
-      } }];
+      return at === undefined ? [] : [{ at, row: noticeRow(notice) }];
     }),
   ].sort((a, b) => a.at - b.at);
   let next = 0;
@@ -527,8 +544,8 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
     const causes = noted.map((notice): WakeCause => {
       const work = parseNotice(notice.text);
       const { title, label, card } = noticeTitle(notice.text, noticeTarget);
-      return { title: label ?? (card && title),
-        ...(work && work.kind !== 'compaction' ? { kind: work.kind === 'agent' ? '子 Agent ' : '后台任务', state: noticeState(work) } : {}) };
+      return { title: 'session' in notice && work && work.kind !== 'compaction' ? work.label : label ?? (card && title),
+        ...(work && work.kind !== 'compaction' ? { kind: 'session' in notice ? startedLabel : work.kind === 'agent' ? '子 Agent ' : '后台任务', state: noticeState(work) } : {}) };
     });
     const over = (run: ToolRun) => (run.agent && run.agent.status !== 'running') || history.notices?.some(({ text }) => {
       const work = parseNotice(text);
@@ -546,7 +563,7 @@ export const SessionTools = memo(function SessionTools({ runs, history, live, ar
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
     const streaming = Boolean(streamed || replying) && index === turns.length - 1;
-    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming)}</Fragment>;
+    const head = turn.head && <Fragment key={`head:${anchor?.key ?? 'start'}`}>{renderHead(turn.head.model, streaming, turn.head.harness)}</Fragment>;
     if (turn.kind === 'flat') {
       return [...renderRows(anchor ? [anchor] : []), head, ...renderRows(anchor ? turn.rows.slice(1) : turn.rows, turn)];
     }

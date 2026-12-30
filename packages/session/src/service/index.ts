@@ -13,7 +13,7 @@ export function sessions(options: SessionOptions) {
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const sharing = createSharing(options, store);
   const turns = createTurns(options, store, harnessRegistry, sharing.lastButler, id => pages.forgetSeen(id), session => pages.agentsFor(session), { quiet: (id, well) => pages.handovers.quiet(id, well), idle: id => pages.handovers.idle(id),
-    ended: (...args) => pages.chain.ended(...args) });
+    ended: (...args) => pages.chain.ended(...args), changing: id => pages.changing(id) !== undefined });
   const pages = createPages(options, store, turns, sharing, harnessAvailable);
   const workflows = createWorkflowSessions(options, store, turns, harnessAvailable);
   // Last: whoever listens is not built yet while this starts, and what a start changes is told to nobody.

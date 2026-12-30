@@ -1,5 +1,5 @@
 import { readLetter, referenceMark } from '@polyforge/contract';
-import type { Message, Session } from '@polyforge/contract';
+import type { Harness, Message, Session } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import { readQuoted } from './quoted-message.ts';
 import { restoreDraft } from './pending-send.ts';
@@ -24,9 +24,14 @@ export type ComposerState = {
   paused?: boolean;
   turnFailed?: boolean;
   editing?: string;
+  /** The one the next words go to, when it is another. */
+  harness?: Harness;
   steering?: Readonly<Record<string, Steering>>;
 };
 export const emptyComposer: ComposerState = { draft: '', attachments: [], references: [] };
+
+export const unsentSteering = ({ draft, sent }: Steering) =>
+  Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown');
 
 export const unsentContent = ({ draft, letter, attachments, references, mentions, attaching, pending }: ComposerState): boolean =>
   Boolean(draft.trim() || letter || attachments.length || references.length || mentions?.length || attaching) ||
@@ -35,10 +40,12 @@ export const unsentContent = ({ draft, letter, attachments, references, mentions
 /** What one session's box holds unsent, put into another's. */
 export function movedDraft(sessions: ReadonlyMap<string, ComposerState>, from: string, to: string): Map<string, ComposerState> | undefined {
   const left = sessions.get(from), pending = left?.pending;
-  const asked = pending?.asked && pending, failed = !asked && (pending?.phase === 'failed' || pending?.phase === 'unknown');
-  if (!left || !unsentContent({ ...left, attaching: false })) return undefined;
+  const asked = (pending?.asked || pending?.harness && pending.phase === 'unknown') && pending, failed = !asked && (pending?.phase === 'failed' || pending?.phase === 'unknown');
+  const steering = Object.entries(left?.steering ?? {}).filter(([, held]) => unsentSteering(held));
+  if (!left || !steering.length && !unsentContent({ ...left, attaching: false })) return undefined;
   const target = sessions.get(to) ?? emptyComposer;
-  let there = { ...restoreDraft(target, { ...left, editing: undefined }), letterCount: target.letter ? target.letterCount : left.letterCount };
+  let there = { ...restoreDraft(target, { ...left, editing: undefined }), letterCount: target.letter ? target.letterCount : left.letterCount,
+    ...(steering.length && { steering: { ...target.steering, ...Object.fromEntries(steering) } }) };
   if (failed) there = restoreDraft(there, { ...pending.restore, editing: undefined });
   if (asked) there.pending = asked;
   return new Map(sessions).set(to, there).set(from, { ...emptyComposer, attaching: left.attaching, ...(pending && !failed && !asked && { pending }) });

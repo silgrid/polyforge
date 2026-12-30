@@ -26,7 +26,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
 
   function removeSession(call: PageCall): void {
     if (call.url.search) throw refused(400, '删除会话不接受查询参数。');
-    json(call.res, 200, sessions.removeUnused(call.principal, { id: call.params.id }));
+    json(call.res, 200, sessions.removeUnused(call.principal, { id: store.now(call.params.id) }));
   }
 
   async function changeSession(call: PageCall): Promise<void> {
@@ -38,14 +38,14 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     try { verify(); } catch (error) {
       throw error instanceof HttpError ? new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'refused' }) : error;
     }
-    json(call.res, 200, await sessions.patch(call.principal, { ...input, id: call.params.id }));
+    json(call.res, 200, await sessions.patch(call.principal, { ...input, id: store.now(call.params.id) }));
   }
 
   async function deleteWithHistory(call: PageCall): Promise<void> {
     const { url } = call;
     const removeWorktrees = url.search === '?worktrees=remove';
     if (url.search && !removeWorktrees) throw refused(400, '删除会话不接受查询参数。');
-    json(call.res, 200, await sessions.erase(call.principal, { id: call.params.id, removeWorktrees }));
+    json(call.res, 200, await sessions.erase(call.principal, { id: store.now(call.params.id), removeWorktrees }));
   }
 
   async function streamAction({ req, res, url, token, params, operation }: PageCall) {
@@ -74,7 +74,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
   async function permissions(call: PageCall) {
     const { req, res, verify, params } = call;
     const method = call.operation.method;
-    const session = store.sessions.get(params.id);
+    const session = store.sessions.get(method === 'POST' ? store.now(params.id) : params.id);
     if (!session) throw new HttpError(404, 'Session not found.');
     if (method === 'POST' && session.kind === 'workflow') {
       throw refused(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
@@ -91,7 +91,8 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
   async function background(call: PageCall) {
     const { req, res, url, verify, params, operation } = call;
     const method = call.operation.method;
-    const { id, task: taskId } = params;
+    const { task: taskId } = params;
+    const id = store.stretches(params.id).slice(1).find(at => store.agentTool(at, taskId)) ?? params.id;
     const part = operation.path.split('/').at(-1)!;
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.');
@@ -177,12 +178,12 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
 
   async function agent(call: PageCall) {
     const { req, res, verify, params, operation } = call;
-    const id = params.id;
     const action = operation.path.endsWith('/lease') ? '/lease' : '';
+    const id = action ? params.id : store.now(params.id);
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
     if (action === '/lease') {
-      const host = readHost(session);
+      const host = store.now(id) === id ? readHost(session) : undefined;
       if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
       return json(res, 200, { success: true, ...host.status(), ...(sessions.switching(id) && { running: true }) });
     }
@@ -191,6 +192,8 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
       throw error;
     });
     verify();
+    // What was agreed to is what ran in the stretch it was asked of.
+    if (id !== params.id) delete input.stops;
     const images = readImages(input.images);
     const header = req.headers['idempotency-key'];
     const sendId = typeof header === 'string' && validId(header) ? header : undefined;
