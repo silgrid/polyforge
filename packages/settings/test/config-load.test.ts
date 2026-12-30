@@ -106,13 +106,13 @@ test('a hub plan contains only its active mappings; cwd selection resolves links
   assert.deepEqual(plan.workspaces(), [ws.workspace]);
   assert.deepEqual(plan.projects(), ['a']);
   assert.equal(plan.workspaceFor('a'), ws.workspace);
-  assert.throws(() => plan.workspaceFor('c'), settings.UnmappedError);
+  assert.throws(() => plan.workspaceFor('c'), { name: 'UnmappedError', message: '项目 c 的工作空间「paused」停用了：去「设置 › 工作空间」启用' });
   assert.throws(() => plan.workspaceFor('b'), settings.UnmappedError);
   assert.equal(settings.workspacePlan(doc, 'missing').isEmpty(), true);
   const index = Object.keys(doc.hub).flatMap(id => settings.indexOf(id, settings.workspacePlan(doc, id)));
-  assert.equal(settings.matchCwd(index, alias, 'b'), 'other');
-  assert.equal(settings.matchCwd(index, ws.workspace + '-sibling', 'a'), null);
-  assert.throws(() => settings.matchCwd(index, alias, ''), settings.AmbiguousCwdError);
+  assert.equal(settings.matchCwd(index, alias, 'b', ['other']), 'other');
+  assert.equal(settings.matchCwd(index, ws.workspace + '-sibling', 'a', []), null);
+  assert.throws(() => settings.matchCwd(index, alias, '', []), settings.AmbiguousCwdError);
   await file.update(hub, null, file.read(hub));
   assert.deepEqual(file.read(ws).value?.project, { b: other });
   assert.deepEqual(file.read(disabled).value, { name: 'paused', disabled: true });

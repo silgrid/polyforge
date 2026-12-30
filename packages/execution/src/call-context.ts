@@ -6,7 +6,7 @@ import type { AihubClient } from '@polyforge/hub';
 import type { LaneRoots } from '@polyforge/workflow/host';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
-  AmbiguousCwdError, configFile, defaultConfigPath, DefaultProfile, matchCwd,
+  AmbiguousCwdError, candidates, configFile, defaultConfigPath, DefaultProfile, matchCwd,
   resolveHost, unknownProfileDetail, validName, workspacePlan, type ConfigDocument,
   type IndexEntry, type Plan,
 } from '@polyforge/settings';
@@ -24,6 +24,7 @@ export interface CallInit {
   env: Readonly<Record<string, string | undefined>>;
   cwd: string;
   now?: () => Date;
+  notice?: (line: string) => void;
   link: StationLink;
   version: string;
   work: Pick<WorkContext<AihubClient>, 'versionCheck' | 'cutoff'>;
@@ -135,7 +136,12 @@ export class CallContext<Init extends CallInit = CallInit> {
       throw indexUnreadable(err as Error);
     }
     try {
-      return matchCwd(rows, this.cwd, this.#projectHint) ?? DefaultProfile;
+      const project = this.#projectHint;
+      const bound = Object.values(this.config.workspace).flatMap(({ name, project: map }) => map?.[project] ? [{ name, hub: map[project].hub }] : []);
+      const found = matchCwd(rows, this.cwd, project, bound.map(row => row.hub)) ?? DefaultProfile;
+      const near = candidates(rows, this.cwd).map(row => row.profile), at = bound.find(row => row.hub === found);
+      if (at && !(near.length ? near : [DefaultProfile]).includes(found)) this.#init.notice?.(`项目 ${project} 在 AIHub ${found}（工作空间 ${at.name}）\n`);
+      return found;
     } catch (err) {
       if (err instanceof AmbiguousCwdError) this.#ambiguity = err;
       throw new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);

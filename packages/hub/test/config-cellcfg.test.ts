@@ -37,13 +37,13 @@ test('TestMatchCwd', t => {
   const sub = join(a, 'deep', 'er');
   mkdirSync(sub, { recursive: true });
   const idx: IndexEntry[] = [{ profile: 'default', workspace: b, projects: ['d'] }, { profile: 'alpha', workspace: a, projects: ['x'] }];
-  assert.equal(matchCwd(idx, sub, ''), 'alpha');
-  assert.equal(matchCwd(idx, b, 'unrelated'), 'default');
-  assert.equal(matchCwd(idx, tempDir(t), ''), null);
-  assert.equal(matchCwd(idx, '', ''), null);
+  assert.equal(matchCwd(idx, sub, '', []), 'alpha');
+  assert.equal(matchCwd(idx, b, 'unrelated', []), 'default');
+  assert.equal(matchCwd(idx, tempDir(t), '', []), null);
+  assert.equal(matchCwd(idx, '', '', []), null);
   const link = join(b, 'link');
   symlinkSync(a, link);
-  assert.equal(matchCwd([{ profile: 'alpha', workspace: link, projects: ['x'] }], sub, ''), 'alpha', 'a workspace mapped through a symlink');
+  assert.equal(matchCwd([{ profile: 'alpha', workspace: link, projects: ['x'] }], sub, '', []), 'alpha', 'a workspace mapped through a symlink');
 });
 
 test('TestMatchCwdSharedDirectory', t => {
@@ -55,11 +55,11 @@ test('TestMatchCwdSharedDirectory', t => {
     { profile: 'alpha', workspace: elsewhere, projects: ['a3'] },
     { profile: 'default', workspace: tempDir(t), projects: ['b1x'] },
   ];
-  for (const [hint, want] of [['a2', 'alpha'], ['b1', 'beta'], ['a3', 'alpha']]) assert.equal(matchCwd(idx, shared, hint!), want, hint);
-  for (const hint of ['', 'ghost', 'b1x']) {
+  for (const [hint, want] of [['a2', 'alpha'], ['b1', 'beta'], ['a3', 'alpha'], ['b1x', 'default']]) assert.equal(matchCwd(idx, shared, hint!, [want!]), want, hint);
+  for (const hint of ['', 'ghost']) {
     let err: unknown;
     try {
-      matchCwd(idx, shared, hint);
+      matchCwd(idx, shared, hint, []);
     } catch (e) {
       err = e;
     }
@@ -71,7 +71,7 @@ test('TestMatchCwdSharedDirectory', t => {
     if (hint === '') assert.ok(err.message.includes(' and this command names no project, so '));
   }
   try {
-    matchCwd(idx, shared, 'ghost');
+    matchCwd(idx, shared, 'ghost', []);
   } catch (e) {
     assert.equal((e as Error).message,
       `the working directory ${shared} is a workspace of 2 Cells (Cell alpha maps project(s) a1, a2 in ${shared}; Cell beta maps project(s) b1 in ${shared}) and project "ghost" picks none of them, so the command's Cell is ambiguous and nothing was sent — name the project with --project <project> or the work item as <project>#<seq>, or name the Cell with --profile <name>`);

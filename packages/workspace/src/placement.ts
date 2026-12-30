@@ -12,15 +12,14 @@ export function unboundProjectRequired(verb: string, file: string): Error {
   return new Error(`${verb}: --project is required — this Cell is unbound (no [workspace] mapping is configured in ${file}), so no project is implied: pass --project P (AIHub decides whether you may use it), or bind a workspace on the host page`);
 }
 
-function placementError(plan: Plan, file: string, verb: string, project: string): Error | null {
+function placementError(plan: Plan, verb: string, project: string): Error | null {
   if (plan.isEmpty()) return null;
   try {
     plan.workspaceFor(project);
     return null;
   } catch (e) {
     if (!(e instanceof UnmappedError)) throw e;
-    const ue = new UnmappedError(e.project, file);
-    return new Error(`${verb}: ${ue.message}; mapped here: ${plan.projects().join(', ')}`, { cause: ue });
+    return new Error(`${verb}: ${e.message}。这个 AIHub 在本机绑了：${plan.projects().join('、')}`, { cause: e });
   }
 }
 
@@ -32,7 +31,7 @@ export async function checkPlacementProject(cli: PlacementContext, verb: string,
   } catch (e) {
     throw new WrappedError(`${verb}: `, e);
   }
-  const err = placementError(routed.plan, routed.file, verb, project);
+  const err = placementError(routed.plan, verb, project);
   if (err !== null) throw err;
 }
 
