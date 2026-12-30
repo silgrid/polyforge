@@ -253,7 +253,8 @@ model chains keep Antigravity for the uses it supports.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Codex candidates are
-`codex:<model>[:<effort>]` with the efforts `low`, `medium`, `high`, `xhigh` and `max`. Keep the order and do not repeat
+`codex:<model>[:<effort>]` with the efforts `low`, `medium`, `high`, `xhigh` and `max`;
+`ultra` and `persistent` are for sessions and agents only, not for a candidate. Keep the order and do not repeat
 candidates. A step uses the `workflows.<lane>.step.<id>.models` this host sets
 for the project and the ticket's workflow, otherwise
 `host.default_models`. A ticket butler uses `butler.ticket.models`, otherwise

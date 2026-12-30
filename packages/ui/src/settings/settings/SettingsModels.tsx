@@ -6,7 +6,7 @@ import { Button, ErrorDetail } from '../../kit/ui/index.ts';
 import { installationLabels } from '../../models/useHarnessSetup.ts';
 import { internalProvider } from '../../models/model-label.ts';
 import { candidateHarnesses, errorText, harnessFacts, harnessLabel } from '@polyforge/contract';
-import { effortLabel } from '@polyforge/contract';
+import { effortLabel, effortNote } from '@polyforge/contract';
 import type { Harness, PermissionChoice, PiExtensionsState } from '@polyforge/contract';
 import { AddConnection, AddProviderKey, ConnectionCard, ConnectionModelPicker } from './ConnectionForm.tsx';
 import { isEditableConnection, providerLabel } from '../../models/connection-types.ts';
@@ -542,7 +542,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
   const fields = [
     { field: 'model', label: phone ? '新会话默认模型' : '模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
     ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: phone ? `新会话默认${SETTINGS_TERMS.effort}` : '思考',
-      options: values.effortOptions, description: values.effortDescription, unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` }] : []),
+      options: values.effortOptions?.filter(({ value }) => !effortNote(value)), description: values.effortDescription, unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` }] : []),
   ] as const;
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];

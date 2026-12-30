@@ -1,4 +1,4 @@
-import { candidateHarnesses, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
+import { candidateHarnesses, harnessEfforts, harnessFacts, isCandidateHarness as isHarness, providerLabel, sameModel } from '@polyforge/contract';
 import type { Catalog, Harness, HarnessPicks, ModelRef } from '@polyforge/contract';
 import { loadSessionDefaults, saveSessionDefaults } from '@polyforge/settings/host';
 import { PfError } from '@polyforge/kernel';
@@ -30,7 +30,7 @@ function supportedEfforts(harness: Harness, catalog: Catalog | null, model = cat
   return [...facts[harness].efforts].filter(level => levels?.includes(level));
 }
 
-function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
+export function readCatalog(adapter: Adapter, cwd: string): Promise<Catalog | null> {
   return Promise.resolve().then(() => adapter.catalog?.(cwd) ?? null).catch(() => null);
 }
 
@@ -135,7 +135,7 @@ function changeDefaults(harness: Harness, field: Field, value: string, before: D
     else delete requested.model;
     if (requested.effort && !supportedEfforts(harness, catalog, requested.model, facts).includes(requested.effort)) delete requested.effort;
   } else {
-    if (value && !supportedEfforts(harness, catalog, requested.model, facts).includes(value)) throw unsupportedEffort();
+    if (value && !(harnessEfforts[harness].includes(value) && supportedEfforts(harness, catalog, requested.model, facts).includes(value))) throw unsupportedEffort();
     if (value) requested.effort = value;
     else delete requested.effort;
   }

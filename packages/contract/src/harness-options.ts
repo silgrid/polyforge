@@ -11,7 +11,9 @@ export type HarnessOptions = {
   locked: boolean;
   catalog?: Catalog | null;
 };
-const effortNames = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高' }));
+const effortNames = new Map(Object.entries({ off: '关闭', minimal: '最低', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最高', ultra: '极限', persistent: '持续' }));
+const effortNotes = new Map(Object.entries({ ultra: 'ultra：派子代理一起做，可能跑很久、很费额度', persistent: 'persistent：会跑很久、很费额度' }));
+export const effortNote = (level: string) => effortNotes.get(level);
 export const effortLabel = (level: string) => effortNames.get(level) ?? level;
 export const managedPiProvider = /^polyforge-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

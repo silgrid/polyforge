@@ -204,16 +204,17 @@ test('ultra and persistent are for a session and an agent, not for the defaults 
   await reset(page, { harnesses: installed, workspaces, agents: [nightly],
     settings: { cells: [], tiers: [{ id: 'default', name: 'default', candidates: ['codex:gpt-6.3-astra:max'], builtin: true }], canWriteTiers: true } });
   await hostSettings(page);
-  await openCodex(page);
+  await signIn(page);
+  await sessionEffort(page, '电脑-会话七档');
+  await agentEffort(page, '电脑-智能体极限');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Codex');
   await settingsTab(page, '默认值').click();
   await expect(section(page, '默认值').getByRole('combobox', { name: '思考', exact: true }).locator('option')).toHaveText(['沿用原生默认值', ...five]);
   await goToSettings(page, '此主机');
   await settingsTab(page, '默认模型').click();
   await settingsPage(page).getByRole('button', { name: '选择 Effort', exact: true }).first().click();
   await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['默认', ...five]);
-  await page.reload();
-  await sessionEffort(page, '电脑-会话七档');
-  await agentEffort(page, '电脑-智能体极限');
 });
 
 test.describe('on a phone', () => {
