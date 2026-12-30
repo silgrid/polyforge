@@ -93,7 +93,7 @@ test('a fork is as public as its source', async t => {
   }
 });
 
-test('a fork of an agent\'s session is that agent\'s too, with the prompt and the permission its source has, and no one started it', async t => {
+test('a fork of an agent\'s session is that agent\'s too, with the prompt and the permission its source has, and no one started it; it is not on duty', async t => {
   const { state, open, saved } = host(t);
   const home = process.env.HOME;
   process.env.HOME = state;
@@ -102,12 +102,15 @@ test('a fork of an agent\'s session is that agent\'s too, with the prompt and th
   mkdirSync(project, { recursive: true });
   const service = open();
   const agent = { id: 'review', name: '代码审查', prompt: '只看不改。' };
-  const source = service.store.create('claude', state, { agent, access: presets.look, startedBy: 'other' });
+  const source = service.store.create('claude', state, { agent, access: presets.look });
+  await service.agents.change(owner, { action: 'change', id: 'review', change: { onDuty: true } } as never);
+  service.store.update(source, { startedBy: 'other' });
   writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
     .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));
   service.store.append(source.id, { role: 'user', content: [{ type: 'text', text: '第一问\n原样' }] }, 'first');
   const child = await forkSession(service.store, source, 'first', () => {});
   assert.deepEqual([saved(child.id).agent, saved(child.id).access, saved(child.id).startedBy], [agent, presets.look, undefined]);
+  assert.deepEqual(service.rows(owner).sessions.filter(row => 'onDuty' in row).map(row => row.id), [source.id]);
 });
 
 test('a session that replaces an empty one, for another harness, is as public as it was set', async t => {

@@ -18,18 +18,18 @@ import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
 import { autoHandover } from './auto-handover.ts';
 import { handover } from './handover.ts';
-import { lines, modelChain, modelName, same, type Choice } from './model-chain.ts';
+import { lines, modelChain, modelName, same, type Choice, type Place } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, switching, settled, writeNote }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'switching' | 'settled' | 'writeNote'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'switching' | 'settled' | 'writeNote' | 'say'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const workspaceRoot = () => (typeof options.workspace === 'function' ? options.workspace() : options.workspace);
   const registry = options.workspaces;
-  const agents = createAgents(options.state);
+  const agents = createAgents(options.state, adopt);
   const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
     archive: (principal, id) => patch(principal, { id, archived: true }), erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
@@ -62,18 +62,30 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';
   const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
+  const placeOf = (cwd: string) => registry?.of(cwd) ?? cwd;
+  const settingsOfAgents = () => { try { return agents.handovers(); } catch { /* The page of the agents says why; the sessions go by the host. */ return new Map() as ReturnType<typeof agents.handovers>; } };
+  const present = (id: string | undefined) => { const row = store.sessions.get(store.heir(id ?? '')); return row?.archived ? undefined : row; };
+  const postOf = ({ agent, cwd }: Pick<Session, 'agent' | 'cwd'>) => agent && settingsOfAgents().get(agent.id)?.duty?.[placeOf(cwd)];
+  /** A handover leaves the pointer alone: it is followed. */
+  const onDuty = (own = settingsOfAgents()) => new Set([...own.values()].flatMap(({ duty = {} }) => Object.values(duty)).flatMap(id => present(id) ?? []).filter(({ cwd }) => !registry?.deletedAt(cwd)).map(({ id }) => id));
+
+  /** The session used last in each workspace. */
+  function adopt(id: string): Record<string, string> {
+    const own = [...store.sessions.values()].filter(row => row.agent?.id === id && !row.startedBy && !row.archived);
+    return Object.fromEntries(own.sort((a, b) => store.lastMessageAt(a) - store.lastMessageAt(b)).map(row => [placeOf(row.cwd), row.id]));
+  }
   const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }),
     ...(handedTo && { handedTo }) });
 
   function rows(_principal: Principal) {
-    const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states();
+    const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states(), duty = onDuty();
     const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
     const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
-      const offer = status?.running ? undefined : chain.offer(session.id);
+      const offer = status?.running || switching(session.id) ? undefined : chain.offer(session.id);
       if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
       if (status?.awaitingInput) awaitingSessionIds.push(session.id);
       if (status?.background) backgroundSessionIds.push(session.id);
@@ -87,7 +99,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         name: calledOf(session), archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...named(session), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        workspace, general: session.cwd === root, ...named(session), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
         ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -125,7 +137,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       store.update(next, { title, pinnedAt });
       return next;
     },
-    passOn: (from, to, more) => options.onTakeOver?.(from, to, more), moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
+    passOn: (from, to, more) => options.onTakeOver?.(from, to, more), byItself: ({ id }) => onDuty().has(id), pressAll, moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
   const skippedNote = (session: Session) => `${lines(chain.places.get(session.id)!.tried)}\n这次用备用：${modelName(session)}。`;
 
   async function agentStart(agent: Agent | undefined, project?: string, access?: Session['access']) {
@@ -162,14 +174,37 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(403, '会话只能建在工作空间或主机根目录。');
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    const { harness, start, place } = input.agent === undefined ? { ...await harnessStart(input.harness as Harness, input.replaces), place: undefined } : await agentStart(agents.read().find(row => row.id === input.agent), input.project as string | undefined);
+    const agent = input.agent === undefined ? undefined : agents.read().find(row => row.id === input.agent), where = placeOf(cwd);
+    const found = () => agent && present(postOf({ agent, cwd }));
+    const begun = found() ? undefined : input.agent === undefined ? { ...await harnessStart(input.harness as Harness, input.replaces), place: undefined } : await agentStart(agent, input.project as string | undefined);
+    const existing = found();
+    if (existing) return { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd, ...named(existing), onDuty: true, existing: true };
+    const { harness, start, place } = begun!, duty = agent?.onDuty || onDuty().has(input.replaces as string);
     const created = store.create(harness, cwd, start);
     if (place) chain.places.set(created.id, place);
-    return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
+    if (duty) {
+      store.update(created, { title: created.agent!.name });
+      agents.post(created.agent!.id, where, created.id);
+    }
+    return { success: true, sessionId: created.id, harness, cwd, ...named(created), ...(duty && { onDuty: true }) };
+  }
+
+  /** The one on duty begins anew: with the present prompt, on the first model that works. */
+  async function startAgain(old: Session, harness: Harness, chosen?: Session['requested']) {
+    if (!onDuty().has(old.id)) return { harness, start: { agent: old.agent, ...(chosen ? { requested: chosen } : harness === old.harness ? { requested: old.requested } : (await harnessStart(harness, old.id)).start) } };
+    const now = agents.read().find(row => row.id === old.agent!.id)!;
+    return await agentStart(chosen || harness !== old.harness ? { ...now, models: [{ harness, ...chosen }] } : now, old.agent!.project);
+  }
+
+  function began(session: Session, place?: Place): void {
+    const host = hostFor(session);
+    if (!place) return;
+    chain.places.set(session.id, place);
+    host.note(skippedNote(session));
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
-    deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
+    deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
   /** Its user goes on with the next model: here in the same harness, else in a session that takes over. */
   async function nextModel(session: Session): Promise<Session> {
@@ -182,13 +217,13 @@ export function createPages(options: SessionOptions, store: SessionStore,
       store.update(session, { requested });
       chain.taken(session.id, session.id);
       host.note(`换成备用：${modelName(session)}，接着做。`);
-      await deliver({ kind: 'user' }, { id: session.id, source: 'agent', text: `换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${text}` });
+      await say({ id: session.id, text: `换了模型，从停下的地方接着做；做完的不要重做。最后的要求是：\n\n${text}` });
       return session;
     }
     const last = store.history(session.id, 50).messages.findLast(message => message && 'role' in message && message.role === 'assistant');
     const words = last && 'content' in last ? last.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') : '';
     try {
-      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, { requested });
+      const next = await handOver.run(session, `${offer.tried.at(-1)!.model} 用不了了（${offer.tried.at(-1)!.why}），换你接着做。这份说明是主机写的。\n\n最后的要求：\n\n${text}${words && `\n\n最后说到：\n\n${words}`}`, harness, requested ?? {});
       chain.taken(session.id, next.id);
       return next;
     } catch (error) {
@@ -196,15 +231,24 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw error;
     }
   }
+  function press(session: Session): Promise<Session> {
+    const pending = nextModel(session);
+    options.onFork?.(pending);
+    return pending;
+  }
+  /** On duty nobody is asked. What cannot be changed now, as a session it started is at work, stays as the card. */
+  async function pressAll(session: Session): Promise<void> {
+    await new Promise(resolve => setImmediate(resolve));
+    for (let last, next; (next = chain.offer(session.id)?.next) && next !== last; last = next) await press(session).catch(() => undefined);
+  }
 
   /** Both dates add up: `since` then changes with either side, and when the agent goes. */
   function handoverSettings() {
     const host = readHandoverSettings(options.state);
-    let own: ReturnType<typeof agents.handovers> | undefined;
-    try { own = agents.handovers(); } catch { /* The page of the agents says why; the sessions go by the host. */ }
-    return ({ agent }: Session) => {
-      const { handover, handoverSince = 0 } = (agent && own?.get(agent.id)) ?? {};
-      return { ...host, ...handover, since: host.since + handoverSince };
+    const own = settingsOfAgents(), onDutyNow = onDuty(own);
+    return ({ id, agent }: Session) => {
+      const { handover, handoverSince = 0 } = (agent && own.get(agent.id)) ?? {}, duty = onDutyNow.has(id);
+      return { ...host, ...handover, ...(duty && { auto: true }), duty, since: host.since + handoverSince };
     };
   }
 
@@ -259,11 +303,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (cannot) throw refused(409, cannot);
     const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
       access, public: parent.public ?? false, startedBy: id });
-    const host = hostFor(child);
-    if (place) {
-      chain.places.set(child.id, place);
-      host.note(skippedNote(child));
-    }
+    began(child, place);
     const title = Array.from(text.trim().split(/[。：；！？\n]/u)[0]!).slice(0, 40).join('').trim();
     if (validTitle(title)) store.update(child, { title });
     return child;
@@ -328,7 +368,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
           throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
             { ok: false, outcome: 'refused' });
         }
-      } else if (!input.archived && item.archived) store.update(item, { archived: undefined, handedTo: undefined, shortSince: undefined });
+      } else if (!input.archived && item.archived) {
+        const first = postOf(item), last = present(item.id);
+        if (first && last && store.heir(first) === last.id) agents.post(item.agent!.id, placeOf(item.cwd), last.id);
+        store.update(item, { archived: undefined, handedTo: undefined, shortSince: undefined });
+      }
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
       if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
@@ -373,6 +417,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw refused(500, '无法删除 Claude Code 的会话文件，会话未删除。', { ok: false, outcome: 'refused' });
       }
     }
+    if (item.handedTo && postOf(item) === id) agents.post(item.agent!.id, placeOf(item.cwd), item.handedTo);
     for (const row of store.sessions.values()) if (row.handedTo === id) store.update(row, { handedTo: item.handedTo });
     drop(id);
     if (item.harness === 'pi') await removePiBackground(id).catch(() => undefined);
@@ -550,9 +595,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
         return { success: true };
       }
       case 'next_model': {
-        const pending = nextModel(session);
-        options.onFork?.(pending);
-        const { id: sessionId, harness, cwd } = await pending;
+        const { id: sessionId, harness, cwd } = await press(session);
         return { success: true, sessionId, harness, cwd };
       }
       case 'extension_ui_response':

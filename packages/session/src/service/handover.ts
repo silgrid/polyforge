@@ -1,28 +1,30 @@
 import { childUnfinishedText, handoverText } from '@polyforge/contract';
 import { errorText, failure } from '@polyforge/kernel';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
+import type { Place } from './model-chain.ts';
 import type { Turns } from './turns.ts';
 
-export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf, picksOn, moved }: Pick<Turns, 'hostFor' | 'sessionBusy' | 'drop'> & {
+export function handover({ store, hostFor, sessionBusy, deliver, drop, calledOf, startAgain, began, moved }: Pick<Turns, 'hostFor' | 'sessionBusy' | 'drop'> & {
   store: SessionStore; deliver(input: { id: string; text: string; source: 'agent' }): Promise<unknown>; calledOf(session: Session): string;
-  picksOn(harness: Harness, replaces: string): Promise<SessionInitialOptions>; moved?(from: string): unknown;
+  startAgain(old: Session, harness: Harness, chosen?: Session['requested']): Promise<{ harness: Harness; start: SessionInitialOptions & Pick<Session, 'agent'>; place?: Place }>; moved?(from: string): unknown;
+  began(session: Session, place?: Place): void;
 }) {
   function refusal(old: Session): string | undefined {
     const atWork = [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
     return old.archived ? '会话已归档，不能交接。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
   }
-  async function run(old: Session, text: string, harness: Harness, chosen?: SessionInitialOptions): Promise<Session> {
-    const { requested, access, agent, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
+  async function run(old: Session, text: string, harness: Harness, chosen?: Session['requested']): Promise<Session> {
+    const { access, public: shared, pinnedAt } = old, name = calledOf(old).replace(/\s+/gu, ' ');
     const host = hostFor(old), started = [...store.sessions.values()].filter(row => row.startedBy === old.id);
     const why = refusal(old);
     if (why) throw failure(409, why, { accepted: false });
     const next = await host.fork(async verify => {
-      const picks = chosen ?? (harness === old.harness ? { requested } : await picksOn(harness, old.id));
+      const { harness: on, start, place } = await startAgain(old, harness, chosen);
       verify();
-      const session = store.create(harness, old.cwd, { ...picks, access, agent, public: shared ?? false });
+      const session = store.create(on, old.cwd, { ...start, access, public: shared ?? false });
       try {
         store.update(session, { title: name, pinnedAt });
-        hostFor(session);
+        began(session, place);
         await deliver({ id: session.id, source: 'agent', text: handoverText({ from: old.id, note: text, session: { name, history: store.historyFile(old.id) } }) });
         verify();
       } catch (error) { drop(session.id); throw error; }

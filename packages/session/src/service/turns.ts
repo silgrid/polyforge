@@ -412,7 +412,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
       const native = spontaneous.has(id);
       const pending = waiting.get(id);
       if (!host.closed) handovers.quiet(id, cause === undefined && !error);
-      if ((current || error) && !item.kind && !item.dispatch && !item.startedBy && !paused.has(id)) {
+      if ((current || error) && !item.kind && !item.dispatch && !item.startedBy && (!paused.has(id) || current?.turn.source === 'agent')) {
         handovers.ended(item, current && !host.opener?.startsWith('go-on:') ? current.text : undefined, error && !host.stopped ? { error, resetsAt } : undefined);
       }
       if (!current && !native && pending && cause === undefined && !error) return;
@@ -709,6 +709,9 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     finally { signal?.removeEventListener('abort', cancel); }
   }
 
+  /** The host's own word to a session it holds; it waits for no one else. */
+  const say = (input: { id: string; text: string }) => acquire({ ...input, source: 'agent' }, undefined, true);
+
   /** Has the session write its handover note, and gives what it said. */
   async function writeNote(id: string, signal?: AbortSignal): Promise<string> {
     const mark = store.history(id, 1).entryIds.at(-1);
@@ -742,7 +745,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
   }
 
   return {
-    start, stop, resume, turn, writeNote, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
+    start, stop, resume, turn, writeNote, say, holdSession, admit, onAvailable, hosts: live, hostFor, session, active, sessionBusy, drop,
     hostOf: (id: string) => live.get(id), switching: (id: string) => paused.has(id),
     /** Who has the session now, once no handover of it is under way. */
     async settled(id: string): Promise<string> { while (paused.has(id = store.heir(id))) await Promise.all(paused.get(id)!); return id; },
