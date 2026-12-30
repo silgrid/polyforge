@@ -229,8 +229,8 @@ test('a ticket whose row goes while the words left for it are handed over starts
 });
 
 for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
-  test(`ready discovery reports ${code} once and stops polling without stopping a ticket butler or losing a submission`, async t => {
-    const { row, program, starts, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], false, { auto_run: true });
+  test(`ready discovery reports ${code} once and goes on when access comes back, without stopping a ticket butler or losing a submission`, async t => {
+    const { row, program, starts, opened, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], false, { auto_run: true });
     starts.submit('kept', { project: 'demo', slug: 'demo#9', at: '2026-01-01T00:00:00Z' });
     const before = row.view();
     assert.equal(projects.autoStart(), true);
@@ -238,18 +238,36 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
     t.after(station.bus.subscribe(['hub/local'], { epoch: station.bus.epoch, seq: 0 }, event => {
       if ('kind' in event) events.push([event.kind, event.data]);
     }));
-    const read = t.mock.method(client, 'readyItems', async () => { throw new AihubError(code, 'denied'); });
+    let denied = true;
+    const free = { item: { id: 'free', project: 'demo', bundle_name: 'lane', priority: 'normal' }, claim: { heldBy: '', capabilities: [] } };
+    const kept = { item: { ...free.item, id: 'kept' }, claim: { heldBy: 'held', capabilities: [] } };
+    const read = t.mock.method(client, 'readyItems', async () => {
+      if (denied) throw new AihubError(code, 'denied');
+      return [kept, free];
+    });
     await program.driver.refresh();
     await projects.reconcile();
     await program.driver.refresh();
     assert.deepEqual(events, [['queue_fetch_denied', { project: 'demo', class: 'authorization' }]]);
     assert.equal(logs.filter(line => line.includes('queue_fetch_denied')).length, 1);
-    assert.equal(read.mock.callCount(), 1);
+    assert.equal(read.mock.callCount(), 3);
     assert.ok(starts.submission('kept'));
     assert.match(starts.reason('kept')!, /没有权限/);
+    assert.match(program.driver.queue().unread!, /没有权限/);
     assert.deepEqual(row.view(), before);
     assert.equal(projects.autoStart(), true);
     assert.equal(children.length, 1);
+    denied = false;
+    await program.driver.refresh();
+    assert.deepEqual(opened, ['free']);
+    assert.ok(starts.submission('kept'));
+    assert.equal(starts.reason('kept'), 'held');
+    assert.equal(program.driver.queue().unread, undefined);
+    denied = true;
+    await program.driver.refresh();
+    await program.driver.refresh();
+    assert.equal(events.length, 2);
+    assert.equal(logs.filter(line => line.includes('queue_fetch_denied')).length, 2);
   });
 }
 

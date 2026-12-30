@@ -201,7 +201,9 @@ fails reports that unit "not checked" with the reason — never a silently clean
   repo with no remotes at all flags unpushed). Clean, pushed units pass.
 - **What covers**: the unit checked out on its work item's **delivery branch**
   `polyforge/<project>-<seq>` and that WI read from aihub as **in flight**
-  (any status but a terminal one: `draft` … `wrapping`). Everything else is uncoverage:
+  (any status but a terminal one: `draft` … `wrapping`). The WI is asked of
+  the AIHub its project is bound to in that workspace; a project not bound there,
+  of the row's own AIHub. Everything else is uncoverage:
   any other branch or a detached HEAD, and a terminal delivery face (`done` /
   `failed` / `canceled`) or a 404 answer (the WI does not exist — a definitive fact,
   never an unknown) warn.
@@ -210,9 +212,9 @@ fails reports that unit "not checked" with the reason — never a silently clean
   when nothing locally decidable remains, `warn` annotating its skips when both fire);
   a locally decidable unit (any non-delivery branch, a detached HEAD) still warns.
 - **Assignment facts (enrich only)**: the registry is read from aihub (`GET /projects/<p>`,
-  each mapped project) only when a warning fires — and only for detail: `--project P
-  --repo R` in the remediation when R is registered by exactly one project;
-  "not registered in any mapped project" when every assignment face answered and R is
+  each project of the unit's workspace, on the AIHub it is bound to) only when a
+  warning fires — and only for detail: `--project P --repo R` in the remediation when R is registered by exactly one project;
+  "not registered in any project of this workspace" when every assignment face answered and R is
   recorded by none; the bare remediation when the assignment face went unread (the
   row notes the incompleteness). The assign face never moves warn/skip.
 - **What the warning says** (each unit's sentence, nothing auto-done — the doctor

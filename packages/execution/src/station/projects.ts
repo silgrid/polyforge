@@ -30,11 +30,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   let closed = false;
   const denied = new Set<string>();
   async function ready(project: string, machine: string) {
-    if (denied.has(project)) return undefined;
     try {
-      return await client.readyItems(project, machine);
+      const items = await client.readyItems(project, machine);
+      denied.delete(project);
+      return items;
     } catch (error) {
       if (!(error instanceof AihubError) || ![401, 403, 404].includes(error.httpStatus)) throw error;
+      if (denied.has(project)) return undefined;
       denied.add(project);
       bus.publish(topics.hub(hub), 'queue_fetch_denied', { project, class: 'authorization' });
       log(`${hub}/${project}: queue_fetch_denied (${error.code})`);
