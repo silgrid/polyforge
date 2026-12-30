@@ -13,19 +13,19 @@ import { listenStation } from '../../src/faces/socket.ts';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 
-export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; agentPrompt?: string; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
+export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; agentPrompt?: string; carried?: string; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; killed(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity, claude, projects = [] }: { antigravity?: Adapter; claude?: Adapter; projects?: string[] } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [] }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
+  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string } = {}, places: string[] = [];
-  const adapter = (harness: Harness): Adapter => ({ available: async () => !absent.has(harness), accessCapability: async () => ({ refusal: () => undefined }),
-    async start({ id, requested, agentPrompt, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+  const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }),
+    async start({ id, requested, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
-      const session: Live = { id, harness, requested, agentPrompt, agents, prompts: [],
+      const session: Live = { id, harness, requested, agentPrompt, carried, agents, prompts: [],
         say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); },
         settle(extra = {}) { onEvent({ type: 'agent_settled', ...extra }); },
         background(status) { onEvent({ type: 'background_task', taskId: 'b1', kind: 'bash', status, label: 'npm test' }); },
@@ -50,7 +50,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, projects
   const boot = () => {
     const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : places.find(place => cwd.startsWith(place)) ?? root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },
-      adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
+      adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: { ...adapter('codex'), ...(codexBinary && { taskLaunch: async () => ({ binary: codexBinary }) as never }) }, antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     return services;
   };
@@ -71,7 +71,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, projects
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, gone, places, lines, live, broken, absent, stuck, slow, defaults, pf, latest, eventually,
+  return { root, gone, places, lines, live, broken, absent, stuck, slow, checking, defaults, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

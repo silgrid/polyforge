@@ -2,13 +2,11 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
 import { test, type TestContext } from 'node:test';
 import { message } from '@polyforge/contract';
 import type { Harness } from '@polyforge/session/host';
-import { sessionPages } from '../../src/faces/sessions.ts';
 import { owner } from '../../src/services.ts';
-import { letterWorld } from './letter-world.ts';
+import { switchWorld } from './switch-world.ts';
 
 const T = { timeout: 30_000 };
 const said = (role: string, text: string) => ({ role, content: [{ type: 'text', text }] });
@@ -16,10 +14,7 @@ const wordsOf = (row: any) => row.content?.[0]?.text as string;
 
 /** A conversation in three stretches: Claude Code, Codex, Claude Code again. */
 async function world(t: TestContext) {
-  const w = await letterWorld(t), store = () => w.services.sessions.store, row = (id: string) => store().sessions.get(id)!;
-  const home = process.env.HOME;
-  process.env.HOME = w.root;
-  t.after(() => { process.env.HOME = home; });
+  const w = await switchWorld(t), { store, row, heard } = w, ask = async (...given: Parameters<typeof w.page>) => (await w.page(...given)).value as any;
   const rounds = (id: string, name: string, count: number) => {
     for (let at = 1; at <= count; at++) {
       store().append(id, said('user', `${name} 问 ${at}`), `${name}-u${at}`, `${name}-r${at}`);
@@ -36,15 +31,6 @@ async function world(t: TestContext) {
   const first = await w.session('claude');
   rounds(first, 'one', 7);
   const second = follow(first, 'codex', 'two', 5), third = follow(second, 'claude', 'three', 6);
-  async function ask(method: string, path: string, { id, query = '', body, ...params }: Record<string, any>) {
-    let text = '';
-    const { pages } = sessionPages({ sessions: w.services.sessions, events: {}, readHost: ({ id }: { id: string }) => w.services.sessions.hosts.get(id) } as never);
-    await pages[`${method} ${path}` as keyof typeof pages]!({ operation: { method, path }, principal: owner, params: { id, ...params }, verify() {}, admitWrite() {},
-      url: new URL(`http://host/${query}`), req: Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { headers: { 'content-type': 'application/json' } }),
-      res: { writeHead() { return this; }, setHeader() {}, end(part: string) { text = part; } } } as never);
-    return JSON.parse(text);
-  }
-  const heard = (id: string, words: RegExp) => w.eventually(() => assert.match(w.latest(id).prompts.at(-1)!, words));
   return { w, store, row, heard, rounds, follow, first, second, third, ask };
 }
 

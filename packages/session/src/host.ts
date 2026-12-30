@@ -634,7 +634,7 @@ export class SessionHost {
     return failure(409, '会话正在处理另一条命令，请稍后再试。', { accepted: false, reason: 'session-busy' });
   }
 
-  stopRefusal(action: '从此处编辑' | '重新加载' | '交接'): { reason: SessionBusy; text: string } | undefined {
+  stopRefusal(action: '从此处编辑' | '重新加载' | '交接' | '换 Harness'): { reason: SessionBusy; text: string } | undefined {
     const { slot } = this;
     const reason = this.status().awaitingInput ? 'awaiting-input'
       : this.turn || this.dispatching ? 'turn-running'
@@ -670,6 +670,7 @@ export class SessionHost {
         id: this.session.id, cwd: this.session.cwd, stateDir, requested: this.session.requested,
         ...(this.session.kind ? { kind: this.session.kind } : {}),
         ...(this.session.agent ? { agentPrompt: this.session.agent.prompt } : {}),
+        ...(this.session.carried ? { carried: this.session.carried } : {}),
         access: this.session.access, ...(slot.resumeAt !== undefined ? { resumeAt: slot.resumeAt } : {}),
         ...(this.env ? { env: this.env } : {}),
         authorizePermissionApplication: () => this.authorizeCommand(),

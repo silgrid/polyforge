@@ -5,8 +5,8 @@ const idOf = (prompt: string) => /^\[local message id=(\S+)/.exec(prompt)![1]!;
 /** Each harness names its shell its own way; Antigravity gives a title and a kind. */
 const shell = (harness: string) => harness === 'antigravity' ? { toolName: 'npm test', kind: 'execute' } : { toolName: harness === 'pi' ? 'bash' : 'Bash' };
 
-export async function letterWorld(t: TestContext) {
-  const world = await agentWorld(t);
+export async function letterWorld(t: TestContext, options?: Parameters<typeof agentWorld>[1]) {
+  const world = await agentWorld(t, options);
   const { pf, ask, latest, eventually, live } = world;
   return { ...world,
     get services() { return world.services; },

@@ -86,7 +86,7 @@ export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
-type SessionStartOptions = SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy' | 'taking' | 'carried'>;
+export type SessionStartOptions = SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy' | 'taking' | 'carried'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }

@@ -16,7 +16,9 @@ import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
+import { sessionRules } from '../adapters/session-rules.ts';
 import { autoHandover } from './auto-handover.ts';
+import { carry } from './carry.ts';
 import { handover } from './handover.ts';
 import { lines, modelChain, modelName, same, type Choice, type Place } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
@@ -76,6 +78,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
   const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }),
     ...(handedTo && { handedTo }) });
+  const tallyOf = (session: Session) => store.stretches(session.id).map(id => store.tally(store.sessions.get(id)!))
+    .reduce((sum, own) => sum && own && { ...own, messages: sum.messages + own.messages, rounds: sum.rounds + own.rounds, worked: sum.worked + own.worked });
 
   function rows(_principal: Principal) {
     const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states(), duty = onDuty();
@@ -83,7 +87,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
     const backgroundSessionIds: string[] = [];
-    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
+    const sessions = [...store.sessions.values()].filter(session => !session.kind && session.dispatch !== 'step' && !session.taking && !editsAgent(session)).sort((a, b) => b.createdAt - a.createdAt).map(session => {
       const status = hostOf(session.id)?.status();
       const offer = status?.running || switching(session.id) ? undefined : chain.offer(session.id);
       if (status?.running || switching(session.id)) runningSessionIds.push(session.id);
@@ -92,14 +96,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
-      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = store.tally(session), handover = handoverOf(session);
+      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = tallyOf(session), handover = handoverOf(session);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: calledOf(session), archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...named(session), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
+        workspace, general: session.cwd === root, ...named(session), ...(store.now(session.id) !== session.id && { continued: true }), ...(duty.has(session.id) && { onDuty: true }), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
         ...(offer && { modelOut: { tried: offer.tried, ...(offer.next && { next: { harness: offer.next.harness, ...offer.next.requested } }) } }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
@@ -124,16 +128,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return why && `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${why}）`;
   }
 
+  async function unfit(harness: Harness, { access }: Pick<Session, 'access'>): Promise<string | undefined> {
+    if (!await harnessAvailable(harness)) return `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。`;
+    return offline(harness, access);
+  }
+
   /** The same model twice, as when one follows the host, counts once. */
   const chainOf = (models: AgentModel[] = []) => models.map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at);
 
   const chain = modelChain({ store, hostFor, holdSession, switching, changed: () => options.onChange?.(),
     choices: ({ agent }) => chainOf(agents.read().find(({ id }) => id === agent?.id)?.models),
     account: harness => options.adapters[harness]?.account?.().key,
-    async refusal({ harness }, { access }) {
-      if (!await harnessAvailable(harness)) return `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。`;
-      return offline(harness, access);
-    },
+    refusal: ({ harness }, session) => unfit(harness, session),
     fit,
     start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt }, { harness, requested }) {
       const next = store.create(harness, cwd, { requested, access, agent, public: shared ?? false, startedBy });
@@ -210,7 +216,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (place.tried.length) host.note(skippedNote(session));
   }
 
-  const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
+  const handOver = handover({ store, hostFor, sessionBusy, admit, drop, holdSession, switching, calledOf, moved: options.onHandover, unfit,
+    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id,
+      carried: carry(store, old, sessionRules(undefined, old.agent?.prompt, undefined, agentsFor(old))) }),
     deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
   /** Its user goes on with the next model: here in the same harness, else in a session that takes over. */
@@ -407,8 +415,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
       ...(publicSessions()(item) && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
+  /** The latest stretch first: what a failure leaves is an archived session to delete again. */
+  async function erase(principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
+    for (const stretch of store.stretches(id)) await eraseStretch(principal, { id: stretch, removeWorktrees });
+    return { ok: true, sessionId: id };
+  }
+
   /** The checks and the removal run without awaiting, so a prompt that started meanwhile refuses the delete. */
-  async function erase(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
+  async function eraseStretch(_principal: Principal, { id, removeWorktrees }: Ref & { removeWorktrees: boolean }) {
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     requireWorkflowHostSession(_principal, item);
@@ -440,7 +454,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     // Codex keeps a thread that a fork still reads from.
     const binary = thread && await codexBinary();
     if (binary) await deleteCodexThread(binary, thread).catch(() => undefined);
-    return { ok: true, sessionId: id };
   }
 
   async function background(_principal: Principal, call: {
@@ -536,6 +549,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }) {
     const { session, input, images, sendId, verify, admitWrite } = call;
     requireWorkflowHostSession(_principal, session);
+    if (input.type === 'prompt' && input.harness !== undefined && (session.kind || session.dispatch || session.startedBy || editsAgent(session))) {
+      throw refused(409, '只有你自己开的会话能换 Harness。', { accepted: false, reason: 'not-switched' });
+    }
     const host = hostFor(session);
     if (input.type === 'get_harness_options') {
       return await host.harnessOptions(input.catalog === true, verify);
@@ -582,6 +598,21 @@ export function createPages(options: SessionOptions, store: SessionStore,
         const message = input.message;
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
+        }
+        if (input.harness !== undefined) {
+          const changed = (now: Session) => ({ success: true, sessionId: now.id, harness: now.harness, cwd: now.cwd });
+          if (!isHarness(input.harness)) throw refused(400, '没有这个 Harness。', { accepted: false });
+          if (sendId && store.stretches(session.id).some(id => store.sessions.get(id)!.switchedBy === sendId)) return changed(session);
+          if (input.harness !== session.harness) {
+            if (input.editOf !== undefined) throw refused(409, '正在编辑旧消息，不能换 Harness，先取消编辑。', { accepted: false, reason: 'not-switched' });
+            const pending = handOver.change(session, input.harness, input.stops === true, { text: message, images, sendId }, verify);
+            options.onFork?.(pending);
+            const next = await pending;
+            auto.forget(session.id);
+            chain.withdraw(session.id);
+            options.onPrompt?.(next.id);
+            return changed(next);
+          }
         }
         if (chain.places.get(session.id)?.tried.length && store.unused(session)) host.note(skippedNote(session));
         if (input.editOf !== undefined) {
