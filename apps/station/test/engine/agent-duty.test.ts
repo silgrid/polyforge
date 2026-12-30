@@ -189,6 +189,8 @@ test('a handover goes on with the first model that may do what the old one may, 
   w.latest(b).settle(); await set({ picks: { models: [{ harness: 'codex' }] } });
   const reply = await s().command(owner, { session: row(b), input: { type: 'handover', text: '接着做' }, images: [], verify() {}, admitWrite() {} } as never) as { sessionId: string; harness: string };
   assert.deepEqual([reply.harness, row(reply.sessionId).harness], ['codex', 'codex']);
+  w.latest(reply.sessionId).settle(); await set({ picks: {} }); w.absent.add('pi').add('claude');
+  const c = await passOver(reply.sessionId); assert.equal(row(c).harness, 'codex', 'also for an agent without a model');
 });
 
 const big = { harness: 'claude', model: { id: 'big' } }, small = { harness: 'claude', model: { id: 'small' } }, pi = { harness: 'pi', model: { provider: 'z', id: 'glm' } }, limit = '402: usage limit';

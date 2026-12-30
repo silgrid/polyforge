@@ -148,7 +148,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const list = chainOf(agent.models), { next, behind, skipped } = await chain.pick(list, { access });
     const rests = skipped.findIndex(({ until }) => until), chosen = next ?? (rests < 0 ? undefined : await fit(list[rests]!));
     let harness = chosen?.harness;
-    for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && await harnessAvailable(candidate)) harness = candidate;
+    for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && !offline(candidate, access) && await harnessAvailable(candidate)) harness = candidate;
     if (!harness) throw refused(409, skipped.map(({ why }) => why).join('') || '没有可用的 Harness，请先在设置中安装');
     const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
     const [hub, ...name] = project?.split('/') ?? [];
