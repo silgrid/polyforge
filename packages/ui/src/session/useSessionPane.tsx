@@ -46,7 +46,7 @@ import { toast } from '../kit/ui/index.ts';
 import { FeedbackContext } from '../kit/feedback/context.ts';
 import type { Handover, HandoverChange } from './Handover.tsx';
 import { useStartedWork } from './StartedSessions.tsx';
-import { heirOf } from './list/index.ts';
+import { heirOf } from './model/session-groups.ts';
 import { resultNotice } from './notice-card.ts';
 import { reportPrompt } from './session-report.ts';
 import { onSessionReloaded, reloadSession } from './session-reload.ts';

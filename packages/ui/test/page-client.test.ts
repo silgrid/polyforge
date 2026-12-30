@@ -48,8 +48,8 @@ test('a refused agent session says what the host said, and a listed session keep
   const refusing = new PageClient(async () => { throw new HttpError('主机请求失败（HTTP 409）：没有可用的 Harness', 409, { error: '没有可用的 Harness' }); });
   await assert.rejects(refusing.create({ agent: 'review' }, '/work'), { message: '没有可用的 Harness' });
   const agent = { id: 'review', name: '代码审查' };
-  const listing = new PageClient(async () => Response.json({ sessions: [{ id: 's1', cwd: '/work', harness: 'pi', agent }, { id: 's2', cwd: '/work', harness: 'pi' }] }));
-  assert.deepEqual((await listing.list()).sessions.map(row => row.agent), [agent, undefined]);
+  const listing = new PageClient(async () => Response.json({ sessions: [{ id: 's1', cwd: '/work', harness: 'pi', agent, createdAt: 5 }, { id: 's2', cwd: '/work', harness: 'pi' }] }));
+  assert.deepEqual((await listing.list()).sessions.map(row => [row.agent, row.createdAt]), [[agent, 5], [undefined, undefined]]);
 });
 
 test('agents are read and changed at one address', async () => {

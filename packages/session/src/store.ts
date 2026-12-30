@@ -680,7 +680,7 @@ export class SessionStore {
     return { found, reached, hasMore, wake,
       messages: page.map(row => 'message' in row
         ? { ...row.message, ...(harness && { harness }), ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
-        : tools.get(row.tool.toolKey) ?? row.tool),
+        : { ...(tools.get(row.tool.toolKey) ?? row.tool), ...(harness && { harness }) }),
       entryIds: page.map(row => row.id),
     };
   }

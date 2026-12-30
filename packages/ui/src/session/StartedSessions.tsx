@@ -6,17 +6,16 @@ import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { call } from '../kit/transport.ts';
 import { HarnessIcon } from './HarnessIcon.tsx';
 import { activityText, backgroundSessions, sessionActivity, workText } from './session-activity.ts';
-import type { SessionActivity } from './session-activity.ts';
+import type { ActivityOf, SessionActivity } from './session-activity.ts';
 import { elapsed } from './session-running.ts';
 import { DialogCard } from './SessionDialog.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { watchSession } from './started-session.ts';
 import { latestStretchOf } from './model/session-groups.ts';
 
-type Activity = (id: string) => SessionActivity | undefined;
 export type StartedWork = { row: Session; activity?: SessionActivity; since?: number };
 
-export function workSummary(rows: readonly Session[], activity: Activity) {
+export function workSummary(rows: readonly Session[], activity: ActivityOf) {
   const states = rows.map(row => workText(activity(row.id)));
   const most = (['待确认', '在跑'] as const).find(state => states.includes(state));
   return most && `${states.filter(state => state === most).length} 个${most}`;

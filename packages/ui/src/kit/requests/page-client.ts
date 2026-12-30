@@ -136,15 +136,15 @@ export class PageClient {
   async list(): Promise<SessionList> {
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, workingSince, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
-        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
+        general?: boolean; deletedWorkspace?: string; createdAt?: number; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
         agent?: Session['agent']; onDuty?: true; handedTo?: string; continued?: true; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[]; workingSince?: Record<string, number>;
       defaultCwd?: string };
-    const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
+    const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, createdAt, modified,
       lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, continued, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
-      ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
+      ...(deletedWorkspace && { deletedWorkspace }), ...(createdAt !== undefined && { createdAt }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
       ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }), ...(startedBy && { startedBy }),
       ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(continued && { continued }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));

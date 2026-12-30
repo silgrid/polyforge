@@ -290,7 +290,8 @@ export function historyNotice(value: unknown, entryId: string): HistoryNotice | 
   if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake', 'error', 'account'].includes(row.source as string)) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
-  return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
+  return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}),
+    ...(isCandidateHarness(row.harness) && { harness: row.harness }) };
 }
 
 function toolDetail(row: Record<string, unknown>): ToolDetail {
@@ -315,7 +316,7 @@ function queuePreview(value: unknown): string[] | undefined {
 export function historyTool(value: unknown, entryId: string): HistoryTool | undefined {
   const row = record(value);
   if (row.type !== 'tool' || !validToolKey(row.toolKey) || !validRequestId(row.toolName)) return;
-  const identity = { entryId, key: row.toolKey, name: row.toolName, ...toolDetail(row) };
+  const identity = { entryId, key: row.toolKey, name: row.toolName, ...toolDetail(row), ...(isCandidateHarness(row.harness) && { harness: row.harness }) };
   if (row.ended !== true) return { ...identity, status: 'unknown' };
   return {
     ...identity,

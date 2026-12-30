@@ -59,6 +59,11 @@ test('from the latest page back to the first, every row comes once and in order,
   assert.throws(() => store().history(third, 5, 'absent'), /History cursor was not found/);
   assert.throws(() => store().history(third, 5, 'three-u2', 'absent'), /History cursor was not found/);
   assert.deepEqual(store().history(first, 100).entryIds, rowsOf('one', 7));
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash' });
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash', ended: true, isError: false });
+  store().appendTool(third, { type: 'tool', toolKey: 'k2', toolName: 'Bash' });
+  assert.deepEqual(store().history(third, 100).messages.flatMap(row => 'toolKey' in row ? [[row.toolKey, 'harness' in row ? row.harness : undefined]] : []),
+    [['k1', 'claude'], ['k1', 'claude'], ['k2', undefined]]);
 });
 
 test('an image and a sub-agent of an earlier stretch are still found', T, async t => {
