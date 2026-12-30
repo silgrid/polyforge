@@ -17,9 +17,7 @@ import type { Adapter } from './types.ts';
 type Row = Record<string, any>;
 const agentPrompt = '只看不改。', carried = `这个会话中途换了 Harness。\n\n用户：\n${'代号是蓝鲸。'.repeat(2_000)}`;
 
-/** What each harness was given as its rules at every start, as its own process saw it. */
 const harnesses: Record<string, { file: string; vars?(binary: string, log: string): Record<string, string>; adapter(binary: string, state: string, log: string): Adapter; given(row: Row): string | undefined;
-  /** Whether a second start took up what the first left. */
   resumed(rows: Row[], state: string): unknown }> = {
   'Claude Code': { file: 'claude.mjs', vars: (binary, log) => ({ PF_STATION_CLAUDE: binary, PF_STATION_CLAUDE_FIXTURE_LOG: log }), adapter: () => claude,
     given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1], resumed: rows => rows.some(({ args }) => args?.includes('--resume')) },

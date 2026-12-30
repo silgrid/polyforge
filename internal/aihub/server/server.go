@@ -110,6 +110,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/machines/heartbeat", s.auth(s.hHeartbeat))
 	m.HandleFunc("GET /api/v1/fleet/live", s.auth(s.hFleetLive))
 	m.HandleFunc("GET /api/v1/machines", s.authAdmin(s.hListMachines))
+	m.HandleFunc("DELETE /api/v1/machines/{id}", s.authAdmin(s.hRemoveMachine))
 	m.HandleFunc("POST /api/v1/machines/{id}/rekey", s.authAdmin(s.hRekeyMachine))
 	m.HandleFunc("PUT /api/v1/machines/{id}/primary", s.auth(s.hPrimaryMachine))
 	m.HandleFunc("GET /api/v1/machines/inbox", s.signedMachine(laneInbox, s.hMachineInbox))
@@ -1198,6 +1199,20 @@ func (s *Server) hRekeyMachine(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+func (s *Server) hRemoveMachine(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if idn.KeyScope != nil {
+		return core.Fail(api.ErrAuthForbidden, "", "api key is scoped to one project; removing a machine takes an unscoped admin key")
+	}
+	lost := func(lastHeartbeatAt string) bool {
+		_, stale, _ := machineHeartbeat(lastHeartbeatAt, time.Now(), s.machinesStaleAfter())
+		return stale
+	}
+	if err := s.Admin.RemoveMachine(r.PathValue("id"), lost); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 func (s *Server) hPrimaryMachine(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	if err := s.Admin.SetPrimaryMachine(idn.UserID, r.PathValue("id")); err != nil {
 		return err
@@ -1233,6 +1248,9 @@ func (s *Server) hListMachines(w http.ResponseWriter, r *http.Request, idn *iden
 	now := time.Now()
 	out := make([]api.MachineStatus, 0, len(rows))
 	for _, m := range rows {
+		if m.Mode == core.MachineRemoved {
+			continue
+		}
 		st := api.MachineStatus{
 			ID:              m.ID,
 			RuntimeVersion:  m.RuntimeVersion,

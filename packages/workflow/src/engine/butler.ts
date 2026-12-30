@@ -16,7 +16,6 @@ export interface ButlerOptions {
   onError(error: unknown): void;
 }
 
-/** What the engine does not know about a run's directory and its owner's answers. */
 export type ButlerParts = {
   dir(wi: string): string;
   answers: { pending(wi: string): { id: string; wi: string; text: string; frozenLane?: unknown }[]; consume(wi: string, id: string): unknown };
@@ -98,7 +97,6 @@ function wakeQueue(options: QueueOptions) {
     get idle() { return !busy && !pending.size; } };
 }
 
-/** Wakes the session that runs a run: once when it opens, then for what it has to act on. */
 export function runButler(options: ButlerOptions, parts: ButlerParts) {
   const { hub, project, guard, bus, onError, wi } = options;
   const listeners = new Map<string, () => void>();

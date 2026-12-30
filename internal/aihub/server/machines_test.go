@@ -672,3 +672,163 @@ func TestHeartbeatRaceOverHTTP(t *testing.T) {
 		e.checkOneRaceWinner(t, id, e.raceHeartbeats(t, id, contenders), contenders, operators)
 	}
 }
+
+func (e *srvEnv) removeMachine(t *testing.T, key, id string) (int, []byte) {
+	t.Helper()
+	return e.do(t, "DELETE", "/api/v1/machines/"+id, key, nil, nil)
+}
+
+func (e *srvEnv) listedStale(t *testing.T, id string) (stale, listed bool) {
+	t.Helper()
+	var out machinesResp
+	if code, raw := e.do(t, "GET", "/api/v1/machines", e.key, nil, &out); code != http.StatusOK || out.Count != len(out.Machines) {
+		t.Fatalf("GET machines: %d %s", code, raw)
+	}
+	for _, m := range out.Machines {
+		if m.ID == id {
+			return m.Stale, true
+		}
+	}
+	return false, false
+}
+
+func TestRemoveMachineHidesItUntilItReportsAgain(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb")
+	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b", "mode": "running"}, nil)
+	kept := func() string {
+		var primary string
+		if err := e.db.QueryRow(`SELECT COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, b.user).Scan(&primary); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join([]string{e.machineRow(t, "m-b", "public_key"), e.machineRow(t, "m-b", "operator_id"), e.machineRow(t, "m-b", "role"), primary}, " ")
+	}
+	before := kept()
+	if !strings.HasSuffix(before, " m-b") {
+		t.Fatalf("m-b is not its person's primary machine: %s", before)
+	}
+
+	at := e.heard(t, "m-b", time.Hour)
+	for range 2 {
+		if code, raw := e.removeMachine(t, e.key, "m-b"); code != http.StatusOK {
+			t.Fatalf("remove = %d %s", code, raw)
+		}
+		if _, listed := e.listedStale(t, "m-b"); listed {
+			t.Fatal("a removed machine is still listed")
+		}
+	}
+	if _, listed := e.listedStale(t, "m-a"); !listed {
+		t.Fatal("another machine went with it")
+	}
+	if after := kept(); after != before {
+		t.Fatalf("the row changed: %s, was %s", after, before)
+	}
+	if state := a.states(t)["agent:sb"]; state != "lost "+at {
+		t.Fatalf("its session is %q, want lost %s", state, at)
+	}
+	a.writes(t, "agent:sa", "agent:sb", "meanwhile")
+
+	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b", "mode": "running"}, nil)
+	if stale, listed := e.listedStale(t, "m-b"); !listed || stale {
+		t.Fatalf("after its next report: listed %v, stale %v", listed, stale)
+	}
+	if after := kept(); after != before {
+		t.Fatalf("it came back as another: %s, was %s", after, before)
+	}
+	if got := b.waiting(t); got != "sb<meanwhile" {
+		t.Fatalf("the letter written meanwhile: %q", got)
+	}
+
+	e.heard(t, "m-b", time.Hour)
+	if code, raw := e.removeMachine(t, e.key, "m-b"); code != http.StatusOK {
+		t.Fatalf("remove again = %d %s", code, raw)
+	}
+	b.must(t, "POST", hbPath, map[string]any{"machine_id": "m-b"}, nil)
+	if stale, listed := e.listedStale(t, "m-b"); !listed || stale {
+		t.Fatalf("after a report without a mode: listed %v, stale %v", listed, stale)
+	}
+}
+
+func TestRemoveMachineRefusesOneThatHoldsWork(t *testing.T) {
+	c := newForceEndCase(t)
+	e := c.e
+	var held struct {
+		Slug string `json:"slug"`
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/"+c.id, e.key, nil, &held); code != http.StatusOK || held.Slug == "" {
+		t.Fatalf("get: %d %s", code, raw)
+	}
+	refused := func(why, key, machine string, code int, class, reason string) []byte {
+		t.Helper()
+		got, raw := e.removeMachine(t, key, machine)
+		if c, r := errEnvelope(t, raw); got != code || c != class || r != reason {
+			t.Fatalf("%s = %d %s, want %d %s %s", why, got, raw, code, class, reason)
+		}
+		return raw
+	}
+
+	refused("online and holding work", e.key, "mh", 409, "CORE-409", "MACHINE_ONLINE")
+	c.heartbeatAgo(t, 6*time.Minute)
+	scoped, err := e.admin.CreateAPIKey(e.adminID, "one project", e.adminProjectID(t, "alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused("not an admin", c.holder, "mh", 403, "AUTH-403", "")
+	refused("an admin's key for one project", scoped.Plain, "mh", 403, "AUTH-403", "")
+	refused("an unknown machine", e.key, "m-none", 404, "CORE-404", "")
+
+	second := createExecWIOverHTTP(t, e, "also held")
+	for _, status := range []string{"running", "paused", "wrapping"} {
+		e.sql(t, `UPDATE work_items SET status=?2 WHERE id=?1`, c.id, status)
+		e.ticketAt(t, second, status, "mh")
+		var said struct {
+			Extra struct {
+				Held string `json:"held_slugs"`
+			} `json:"extra"`
+		}
+		raw := refused("holding a "+status+" one", e.key, "mh", 409, "CORE-409", "MACHINE_HOLDS_WORK")
+		if err := json.Unmarshal(raw, &said); err != nil || said.Extra.Held != held.Slug+" alpha#2" {
+			t.Fatalf("held_slugs %q (%v), want %s alpha#2", said.Extra.Held, err, held.Slug)
+		}
+	}
+	if stale, listed := e.listedStale(t, "mh"); !listed || !stale {
+		t.Fatalf("a refused removal hid the machine: listed %v, stale %v", listed, stale)
+	}
+	e.ticketAt(t, second, "ready", nil)
+
+	e.sql(t, `UPDATE work_items SET status='running' WHERE id=?1`, c.id)
+	if code, raw := e.do(t, "POST", c.path, c.writer, offlineBody("mh", c.fp), nil); code != http.StatusOK {
+		t.Fatalf("take over: %d %s", code, raw)
+	}
+	e.sql(t, `UPDATE machines SET live_wi_ids=?1 WHERE id='mh'`, `["`+c.id+`"]`)
+	if code, raw := e.removeMachine(t, e.key, "mh"); code != http.StatusOK {
+		t.Fatalf("remove one that holds work only in its last report = %d %s", code, raw)
+	}
+	if s := c.status(t); s != "ready" {
+		t.Fatalf("status %s, want ready", s)
+	}
+	if p := supersededPayload(t, e, c.id); p["basis"] != api.BasisHolderOffline {
+		t.Fatalf("history %v", p)
+	}
+}
+
+func TestHeartbeatCannotReportARemovedMode(t *testing.T) {
+	e := newSrvEnv(t)
+	pub, priv := machineKey(t)
+	beat := func(mode string) (int, []byte) {
+		return e.doSigned(t, "POST", hbPath, e.key, "m-mode", priv, 0, map[string]any{"machine_id": "m-mode", "public_key": pub, "mode": mode})
+	}
+	if code, raw := beat("removed"); code != http.StatusBadRequest || errCodeOf(raw) != api.ErrCoreBadInput {
+		t.Fatalf("registering with it = %d %s, want 400", code, raw)
+	}
+	if code, raw := beat("running"); code != http.StatusOK {
+		t.Fatalf("register = %d %s", code, raw)
+	}
+	if code, raw := beat("removed"); code != http.StatusBadRequest || errCodeOf(raw) != api.ErrCoreBadInput {
+		t.Fatalf("reporting it = %d %s, want 400", code, raw)
+	}
+	if _, listed := e.listedStale(t, "m-mode"); !listed {
+		t.Fatal("a refused report took the machine off the list")
+	}
+}

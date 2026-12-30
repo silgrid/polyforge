@@ -1,7 +1,8 @@
 // carries: packages/ui/src/session/notice-card.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseNotice } from '@polyforge/ui/session/model';
+import { letterText } from '@polyforge/contract';
+import { parseNotice, resultNotice } from '@polyforge/ui/session/model';
 
 test('a Claude background command that completed: its id, command, state and time', () => {
   assert.deepEqual(parseNotice('Background task `bq4wuq12r` completed\ncommand: cd /work; npm test · duration 516.9s'),
@@ -36,4 +37,21 @@ test('a compaction reads as itself; words no rule knows are none', () => {
   assert.deepEqual(parseNotice('上下文已压缩'), { kind: 'compaction' });
   assert.equal(parseNotice('后台任务 build 已结束（退出码 0），输出见 bg_output。'), undefined);
   assert.equal(parseNotice('Background task `x` exploded\ncommand: a'), undefined);
+});
+
+const started = new Map([['s1', '看改动']]);
+const status = (words: string) => {
+  const text = letterText({ id: 'result:l1', from: 'session:s1', source: 'agent', sender: { own: true, name: '看改动' } }, words);
+  const notice = parseNotice(resultNotice({ role: 'user', text }, started)!.text);
+  return notice && 'status' in notice ? notice.status : undefined;
+};
+
+test('a conclusion of a session whose models all failed is a failed one, whatever the errors look like', () => {
+  const error = 'opus：API Error 500\n\n{"type":"overloaded"}\n\n请稍后再试\ngpt-6.3：额度用完了';
+  for (const words of [`${error}\n没有换模型：停不下来`, `${error}\n没有换模型：停不下来\n\n停下前写到：\n\n看到一半`, `几个模型都用不了：\n${error}`]) {
+    assert.equal(status(words), 'failed', words);
+    assert.equal(status(words.replaceAll('\n', '\r\n')), 'failed', `CRLF ${words}`);
+  }
+  assert.equal(status(`第 1 件：做完了\n\n第 2 件：${error}\n没有换模型：停不下来`), 'failed');
+  assert.equal(status('看完了，没有问题。\n\n文案「没有换模型：」用得对。'), 'completed');
 });

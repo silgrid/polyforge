@@ -39,21 +39,15 @@ export type RunOptions = {
   questions?(wi: string): Promise<unknown[]>;
   quota?(run: Run): unknown;
 };
-/** What the engine does not know about its runs; whoever starts them hands it in. */
 export type RunParts = {
   dir(wi: string): string;
   heads(run: Run, cwd?: string): Promise<Heads>;
-  /** The commands a planned evidence label stands for; nothing for a plain label. */
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
-  /** What a run owes besides its workflow, to be done. */
   owed?(wi: string): Promise<(facts: Facts) => Item[]>;
-  /** The step a parked run starts over from, when the reason says so. */
   over?(why: string, wi: string): string | undefined;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
-  /** The model a step runs on: the one asked for, or the step's own. */
   candidate(run: Run, step: string, explicit?: string): Candidate;
   prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, project: string): Prepared;
-  /** Said first to every step, and what it is told after its workflow and brief. */
   opening(): string;
   background(run: Run, step: string): Promise<(string | undefined)[]>;
   cleanup(wi: string, env: Readonly<Record<string, string>>): unknown;

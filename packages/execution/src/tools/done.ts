@@ -34,7 +34,6 @@ async function wrapReport({ workItem }: ToolOptions, wi: string): Promise<Item> 
   return { key: 'wrap_report', ...(!item.attrs?.wrap_report && { why: '还没登记收尾，先执行 pf run wrap' }) };
 }
 
-/** What a ticket owes besides its lane: the wrap report, and a check of every commit it landed. */
 export function ticketOwes(options: ToolOptions): NonNullable<RunParts['owed']> {
   return async wi => {
     const report = await wrapReport(options, wi);

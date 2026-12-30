@@ -21,8 +21,7 @@ const from = (page: Page) => page.locator('.session-started-by');
 const box = (page: Page) => pane(page).getByRole('textbox', { name: '消息', exact: true });
 const panel = (page: Page) => page.getByRole('dialog', { name: '派出的会话详情' });
 const card = (page: Page, title: string) => pane(page).locator('.session-dialog').filter({ hasText: `派出的会话「${title}」` });
-/** The page reads the list of sessions every 5 seconds. */
-const soon = { timeout: 15_000 };
+const afterListPoll = { timeout: 15_000 };
 const settle = async (page: Page, id: string) => expect((await page.request.post('/__fixture/release', { data: { id } })).ok()).toBe(true);
 const asks = async (page: Page, id: string, dialog: object) => expect((await page.request.post('/__fixture/dialog', { data: { id, dialog } })).ok()).toBe(true);
 const prompt = async (page: Page, id: string) => (await page.waitForRequest(request => request.url().endsWith(`/api/agent/${id}`) && request.postDataJSON()?.type === 'prompt')).postDataJSON();
@@ -203,7 +202,7 @@ test('one that waits for an answer is said before one that runs, and is asked ab
   await expect(work(page).getByRole('listitem')).toHaveText(['看登录超时的改动运行中', '手机宽度跑测试待确认']);
   await expect(work(page).locator('[data-activity="awaiting"]')).toHaveCount(1);
   await settle(page, review);
-  await expect(button(page)).toHaveText('后台 1 · 1 个待确认', soon);
+  await expect(button(page)).toHaveText('后台 1 · 1 个待确认', afterListPoll);
   await expect(work(page).getByRole('listitem')).toHaveText(['手机宽度跑测试待确认', '看登录超时的改动已结束']);
   await page.keyboard.press('Escape');
   await fold(page).click();
@@ -212,7 +211,7 @@ test('one that waits for an answer is said before one that runs, and is asked ab
   await expect(asked(page)).toHaveText([along]);
   await page.getByRole('dialog').getByRole('button', { name: '取消' }).click();
   await settle(page, tests);
-  await expect(button(page)).toHaveText('派出 2', soon);
+  await expect(button(page)).toHaveText('派出 2', afterListPoll);
   await expect(fold(page)).toHaveText('派出 2 个');
 });
 
@@ -286,8 +285,8 @@ test('in 后台 each started session is one line: the mark of its Harness, and h
 });
 
 test('a started session opens in a panel over the one that started it: task, steps, state and time; it is told more there, and opens whole', async ({ page }) => {
-  const world = spawnWorld(), call = { type: 'tool', toolKey: '5b1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e09', toolName: 'Bash', args: { command: 'npm ci' }, ended: true, isError: false, output: 'added 12 packages' };
-  world.sessions.find(({ id }) => id === tests)!.context.push(call, call); // The host keeps where a tool began and where it ended.
+  const world = spawnWorld(), began = { type: 'tool', toolKey: '5b1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e09', toolName: 'Bash', args: { command: 'npm ci' }, ended: true, isError: false, output: 'added 12 packages' }, ended = began;
+  world.sessions.find(({ id }) => id === tests)!.context.push(began, ended);
   expect((await page.request.post('/__fixture/reset', { data: world })).ok()).toBe(true);
   await signIn(page);
   await row(page, '修登录超时 Claude Code').click();
@@ -311,7 +310,7 @@ test('a started session opens in a panel over the one that started it: task, ste
   await expect(panel(page).getByRole('list', { name: '已发送的插话' })).toContainText('已送达');
   await expect(panel(page).getByRole('region', { name: '过程' })).toContainText('先跑登录那几条');
   await settle(page, tests);
-  await expect(panel(page).locator('.session-running-detail-status')).toHaveText('已结束', soon);
+  await expect(panel(page).locator('.session-running-detail-status')).toHaveText('已结束', afterListPoll);
   await expect(panel(page).getByRole('region', { name: '结果' })).toContainText('流式回答完成');
   await expect(panel(page).locator('.session-running-detail-time')).toHaveText(/\d/);
   await page.keyboard.press('Escape');
@@ -322,8 +321,7 @@ test('a started session opens in a panel over the one that started it: task, ste
   await expect(from(page)).toContainText('由「修登录超时」派出');
 });
 
-/** The panel of the one that runs, and what goes to it as the host sees it. */
-async function telling(page: Page, answer: (route: Route, sends: Request[]) => Promise<void>) {
+async function openPanelToTell(page: Page, answer: (route: Route, sends: Request[]) => Promise<void>) {
   await open(page);
   await row(page, '修登录超时 Claude Code').click();
   await button(page).click();
@@ -341,7 +339,7 @@ const refusal = (reason: string) => ({ status: 409, json: { accepted: false, rea
 
 test('words a started session does not take stay in the box with the reason, and go once it takes them', async ({ page }) => {
   let takes = false;
-  const { sends, words, go, sent } = await telling(page, route => takes ? route.fallback() : route.fulfill(refusal('steer-unsupported')));
+  const { sends, words, go, sent } = await openPanelToTell(page, route => takes ? route.fallback() : route.fulfill(refusal('steer-unsupported')));
   await words.fill('先跑登录那几条');
   await go.click();
   await expect(panel(page).getByRole('alert')).toHaveText('没送到：当前 Harness 不支持在回复中插话。');
@@ -357,7 +355,7 @@ test('words a started session does not take stay in the box with the reason, and
 });
 
 test('words that reach a started session as its turn ends go to it as its next ones', async ({ page }) => {
-  const { sends, key, words, go, sent } = await telling(page, async (route, sends) => {
+  const { sends, key, words, go, sent } = await openPanelToTell(page, async (route, sends) => {
     if (sends.length > 1) return route.fallback();
     await settle(page, tests);
     await route.fulfill(refusal('turn-ended'));
@@ -371,7 +369,7 @@ test('words that reach a started session as its turn ends go to it as its next o
 });
 
 test('words whose answer was lost are delivered only once they are in its history themselves, and go again as the same ones', async ({ page }) => {
-  const { key, words, go, sent } = await telling(page, (route, sends) => sends.length > 1 ? route.fallback() : route.abort());
+  const { key, words, go, sent } = await openPanelToTell(page, (route, sends) => sends.length > 1 ? route.fallback() : route.abort());
   await words.fill('继续');
   await go.click();
   await expect(sent).toContainText('结果未知');
@@ -390,7 +388,7 @@ test('words whose answer was lost are delivered only once they are in its histor
 });
 
 test('what the panel holds unsent goes along when the session that started it changes its harness', async ({ page }) => {
-  const { words, go, sent } = await telling(page, route => route.abort());
+  const { words, go, sent } = await openPanelToTell(page, route => route.abort());
   await words.fill('先跑登录那几条');
   await go.click();
   await expect(sent).toContainText('结果未知');
@@ -401,7 +399,7 @@ test('what the panel holds unsent goes along when the session that started it ch
   await page.getByRole('option', { name: 'Codex' }).click();
   await box(page).fill('换你接着做');
   await box(page).press('Enter');
-  await expect(page.locator('.conversation-pane[data-selected="true"][data-session="switched-1"]')).toBeVisible(soon);
+  await expect(page.locator('.conversation-pane[data-selected="true"][data-session="switched-1"]')).toBeVisible(afterListPoll);
   await button(page).click();
   await work(page).getByRole('button', { name: /^手机宽度跑测试/ }).click();
   await expect(words).toHaveValue('再看一眼手机上');
@@ -414,7 +412,7 @@ test('what started sessions ask is answered from the session that started them, 
   await row(page, '修登录超时 Claude Code').click();
   await asks(page, tests, lint);
   await asks(page, review, channel);
-  await expect(card(page, '手机宽度跑测试')).toContainText('npm run lint', soon);
+  await expect(card(page, '手机宽度跑测试')).toContainText('npm run lint', afterListPoll);
   await expect(card(page, '看登录超时的改动')).toContainText('选择发布渠道');
   await expect(button(page)).toHaveText('后台 2 · 2 个待确认');
   await expect(pane(page).getByRole('textbox', { name: '消息', exact: true })).toBeEnabled();
@@ -531,7 +529,7 @@ test('when all are done their number is said, and each still opens', async ({ pa
   await expect(panel(page).locator('.session-running-detail-status')).toHaveText('运行中');
   await expect(panel(page).getByRole('list', { name: '已发送的插话' })).toContainText('已送达');
   await settle(page, review);
-  await expect(panel(page).locator('.session-running-detail-status')).toHaveText('已结束', soon);
+  await expect(panel(page).locator('.session-running-detail-status')).toHaveText('已结束', afterListPoll);
 });
 
 test('archiving asks when a started session runs, says that all go along, and one is restored by itself', async ({ page }) => {

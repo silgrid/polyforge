@@ -27,7 +27,6 @@ async function until<T>(read: () => T | undefined | false): Promise<T> {
   throw new Error('waited too long');
 }
 
-/** What outlives one set of the engine: the files, and the sessions that were opened. */
 function stage(t: TestContext, kept = 'runs') {
   const root = mkdtempSync(join(tmpdir(), 'engine-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -39,7 +38,6 @@ function stage(t: TestContext, kept = 'runs') {
   return { root: join(root, 'runs'), place, dir, calls: [] as string[], texts: new Map<string, string>(), butlers: new Map() as Butlers, opened: 0, long: false };
 }
 
-/** One set of the engine on fake sessions and letters: no ticket, no repository, no AIHub. */
 function engine(on: ReturnType<typeof stage>) {
   let dead = false, seq = 0;
   const note = (call: string) => { if (!dead) on.calls.push(call); };
@@ -110,7 +108,6 @@ function engine(on: ReturnType<typeof stage>) {
     return { kind: 'step', wi: id, session: now.step === step && now.session ? now.session : guard.members(id).woken[step]?.session } as const;
   };
   return { guard, butler, resume, life, call,
-    /** Does what the butler would in its next turn, which has to be about this. */
     async turn(kind: string, act: () => Promise<unknown>) {
       const turn = await until(() => turns.shift());
       assert.match(turn.text, new RegExp(`"kind":"${kind}"`));

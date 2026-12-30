@@ -11,7 +11,6 @@ import { letterWorld } from './letter-world.ts';
 
 export type Answer = { status: number; value: Record<string, unknown> };
 
-/** A host asked the way a page asks it, its harnesses' own records under a home of its own. */
 export async function switchWorld(t: TestContext, options?: Parameters<typeof agentWorld>[1]) {
   const w = await letterWorld(t, options), home = process.env.HOME;
   process.env.HOME = w.root;
@@ -34,14 +33,12 @@ export async function switchWorld(t: TestContext, options?: Parameters<typeof ag
     async restart(...given: Parameters<typeof w.restart>) { requests = createRequestIds(); return w.restart(...given); },
     store, row, page, command,
     send: (id: string, message: string, harness?: Harness, more: object = {}, sendId?: string) => command(id, { type: 'prompt', message, ...(harness && { harness }), ...more }, sendId),
-    /** The change is expected to come about; gives the new address. */
     async switched(id: string, message: string, harness: Harness, more?: object, sendId?: string): Promise<string> {
       const { status, value } = await this.send(id, message, harness, more, sendId);
       assert.equal(status, 200, JSON.stringify(value));
       assert.equal(value.harness, harness);
       return value.sessionId as string;
     },
-    /** One round, answered. */
     async round(id: string, text: string, answer: string) {
       await w.services.sessions.resume(owner, { id });
       await w.services.sessions.deliver(owner, { id, text });

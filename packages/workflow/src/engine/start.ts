@@ -21,7 +21,6 @@ function candidateSpec(harness?: string, model?: string, effort?: string): strin
   return `${harness}:${model}${effort ? `:${effort}` : ''}`;
 }
 
-/** The sessions of a run's steps: dispatched, woken by a letter, made formal, stopped. */
 export function steps(options: RunOptions, parts: RunParts, cleanup: (session: string) => void) {
   const { hub, guard, sessions } = options;
   type Entry = {
