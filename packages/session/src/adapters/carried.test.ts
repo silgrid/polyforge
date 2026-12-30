@@ -1,6 +1,7 @@
 // carries: packages/session/src/adapters/session-rules.ts packages/session/src/adapters/claude.ts packages/session/src/adapters/codex.ts packages/session/src/adapters/pi.ts packages/session/src/access/antigravity.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,17 +18,23 @@ type Row = Record<string, any>;
 const agentPrompt = '只看不改。', carried = `这个会话中途换了 Harness。\n\n用户：\n${'代号是蓝鲸。'.repeat(2_000)}`;
 
 /** What each harness was given as its rules at every start, as its own process saw it. */
-const harnesses: Record<string, { file: string; vars?(binary: string, log: string): Record<string, string>; adapter(binary: string, state: string, log: string): Adapter; given(row: Row): string | undefined }> = {
+const harnesses: Record<string, { file: string; vars?(binary: string, log: string): Record<string, string>; adapter(binary: string, state: string, log: string): Adapter; given(row: Row): string | undefined;
+  /** Whether a second start took up what the first left. */
+  resumed(rows: Row[], state: string): unknown }> = {
   'Claude Code': { file: 'claude.mjs', vars: (binary, log) => ({ PF_STATION_CLAUDE: binary, PF_STATION_CLAUDE_FIXTURE_LOG: log }), adapter: () => claude,
-    given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1] },
-  Codex: { file: 'codex.mjs', adapter: (binary, state) => createCodexAdapter(() => binary, state, () => true), given: ({ params }) => params?.developerInstructions },
-  Pi: { file: 'pi.mjs', vars: (_, log) => ({ PF_STATION_PI_FIXTURE_ARGS: log }), adapter: binary => createPiAdapter(() => binary),
-    given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1] },
+    given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1], resumed: rows => rows.some(({ args }) => args?.includes('--resume')) },
+  Codex: { file: 'codex.mjs', adapter: (binary, state) => createCodexAdapter(() => binary, state, () => true), given: ({ params }) => params?.developerInstructions,
+    resumed: rows => rows.some(({ method }) => method === 'thread/resume') },
+  Pi: { file: 'pi.mjs', vars: (_, log) => ({ PF_STATION_PI_FIXTURE_ARGS: log, PF_STATION_PI_FIXTURE_TRANSCRIPT: '1' }), adapter: binary => createPiAdapter(() => binary),
+    given: ({ args = [] }) => args[args.indexOf('--append-system-prompt') + 1],
+    resumed: (_, state) => readFileSync(join(state, 'runtime', 'native.jsonl'), 'utf8').trim().split('\n').slice(1).map(line => JSON.parse(line))
+      .every(({ parentId }, at, all) => parentId === (all[at - 1]?.id ?? null) && all.length === 2) },
   Antigravity: { file: 'acp.mjs', adapter: (binary, _, log) => createAcpAdapter(() => binary, { env: { S4_ACP_FIXTURE_LOG: log }, policy: antigravityPolicy }),
-    given: ({ message }) => message?.params?._meta?.antigravity?.systemPrompt?.append },
+    given: ({ message }) => message?.params?._meta?.antigravity?.systemPrompt?.append,
+    resumed: rows => rows.some(({ message }) => message?.method === 'session/resume') },
 };
 
-async function starts(t: TestContext, { file, vars, adapter, given }: typeof harnesses[string]) {
+async function starts(t: TestContext, { file, vars, adapter, given, resumed }: typeof harnesses[string]) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-carried-'))), binary = join(root, file), log = join(root, 'log.jsonl');
   const input = { id: randomUUID(), cwd: join(root, 'work'), stateDir: join(root, 'state', 'runtime'), access: undefined, agentPrompt, carried };
   for (const dir of [input.cwd, input.stateDir]) await mkdir(dir, { recursive: true });
@@ -47,7 +54,9 @@ async function starts(t: TestContext, { file, vars, adapter, given }: typeof har
     runtime.close();
     await exit.promise;
   }
-  return (await readFile(log, 'utf8')).trim().split('\n').flatMap(line => given(JSON.parse(line)) ?? []);
+  const rows = (await readFile(log, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Row);
+  assert.ok(resumed(rows, join(root, 'state')), 'the second start took up the first');
+  return rows.flatMap(row => given(row) ?? []);
 }
 
 for (const [name, harness] of Object.entries(harnesses)) {

@@ -183,7 +183,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
     const session = store.sessions.get(id);
     if (!session) throw new HttpError(404, 'Session not found.', { accepted: false });
     if (action === '/lease') {
-      const host = readHost(session);
+      const host = store.now(id) === id ? readHost(session) : undefined;
       if (!host) throw new HttpError(409, 'Session is not running.', { code: 'not-running' });
       return json(res, 200, { success: true, ...host.status(), ...(sessions.switching(id) && { running: true }) });
     }
@@ -192,6 +192,8 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
       throw error;
     });
     verify();
+    // What was agreed to is what ran in the stretch it was asked of.
+    if (id !== params.id) delete input.stops;
     const images = readImages(input.images);
     const header = req.headers['idempotency-key'];
     const sendId = typeof header === 'string' && validId(header) ? header : undefined;

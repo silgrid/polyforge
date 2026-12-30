@@ -32,6 +32,7 @@ test('one request changes the harness and sends the words, once and as they were
   assert.match(carried!, /回答（Claude Code）：\n记住了/);
   assert.doesNotMatch(carried!, /接着做$/m);
   assert.equal(w.services.sessions.hosts.get(old)?.gone, true);
+  assert.deepEqual(await w.page('POST', '/api/agent/{id}/lease', { id: old }), { status: 409, value: { error: 'Session is not running.', code: 'not-running' } });
   w.latest(next).settle();
 
   await w.restart({ stop: true });

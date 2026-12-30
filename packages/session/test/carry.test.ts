@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { letterText } from '@polyforge/contract';
 import { sessionRules } from '../src/adapters/session-rules.ts';
-import { carry } from '../src/service/carry.ts';
+import { carriedText, carry as carried } from '../src/service/carry.ts';
 import { SessionStore, type Session, type ToolProjection } from '../src/store.ts';
 
+const carry = (...given: Parameters<typeof carried>) => carriedText(carried(...given));
 const bytes = (text: string) => Buffer.byteLength(text);
 
 async function world(t: TestContext) {
@@ -26,7 +27,10 @@ async function world(t: TestContext) {
   };
   return { store, say, tool, follow, first: store.create('claude', '/work') };
 }
-const order = (text: string, ...words: string[]) => assert.deepEqual([...words].sort((a, b) => text.indexOf(a) - text.indexOf(b)), words);
+const order = (text: string, ...words: string[]) => {
+  for (const word of words) assert.ok(text.includes(word), word);
+  assert.deepEqual([...words].sort((a, b) => text.indexOf(a) - text.indexOf(b)), words);
+};
 
 test('a short conversation goes along whole, with the files, the last command and the record of every stretch', async t => {
   const { store, say, tool, follow, first } = await world(t);
@@ -43,7 +47,7 @@ test('a short conversation goes along whole, with the files, the last command an
   const text = carry(store, second, sessionRules());
   for (const id of [first.id, second.id]) assert.ok(text.includes(store.historyFile(id)));
   order(text, '用户：\n代号是蓝鲸', '回答（Claude Code）：\n记住了', '来信：\n', '同事的信', '回答（Codex）：\n回了信');
-  assert.match(text, /改过的文件：\n- \/work\/a\.ts\n- \/work\/new\.ts\n\n/);
+  assert.match(text, /改过的文件，最近的在前：\n- \/work\/new\.ts\n- \/work\/a\.ts\n\n/);
   assert.match(text, /npm test\n42 个通过x+\n…（后面略）\n\n/);
   assert.doesNotMatch(text, /旧的结果|没有全带/);
 });
@@ -72,13 +76,34 @@ test('when even the words of its user are too long, the first and the latest sta
 test('a long prompt and a list of agents take their room from it: the argument stays under 120 KB', async t => {
   const { store, say, first } = await world(t), agents = Array.from({ length: 40 }, (_, at) => ({ id: `agent-${at}`, name: `智能体 ${at}`, note: '说明'.repeat(60) }));
   for (let at = 1; at <= 60; at++) { say(first, 'user', `要求 ${at}。`); say(first, 'assistant', '长'.repeat(1_000)); }
-  const prompt = '提'.repeat(20_000), carried = carry(store, first, sessionRules(undefined, prompt, undefined, agents));
-  assert.ok(bytes(carried) < 60 * 1024);
-  assert.ok(bytes(sessionRules(undefined, prompt, undefined, agents, carried)) <= 120 * 1024 + 2);
+  const prompt = '提'.repeat(20_000), text = carry(store, first, sessionRules(undefined, prompt, undefined, agents));
+  assert.ok(bytes(text) < 60 * 1024);
+  assert.ok(bytes(sessionRules(undefined, prompt, undefined, agents, text)) <= 120 * 1024);
 });
 
-test('what a session was begun with goes on to the next harness too', async t => {
-  const { store, say } = await world(t), forked = store.create('codex', '/work', { carried: '更早的对话：代号是蓝鲸' });
-  say(forked, 'user', '接着做');
-  order(carry(store, forked, sessionRules()), '更早的对话：代号是蓝鲸', '用户：\n接着做');
+test('the files, the command and the records have a share of their own, all counted: long ones do not push out what its user said', async t => {
+  const { store, say, tool, first } = await world(t), deep = '长'.repeat(330);
+  say(first, 'user', `唯一的要求${'甲'.repeat(10_000)}`);
+  for (let at = 1; at <= 60; at++) tool(first, 'Write', { file_path: `/work/${deep}/${at}.ts` });
+  tool(first, 'Bash', { command: 'git ls-files -z' }, { output: 'a.ts\0b.ts\0'.repeat(400) });
+  say(first, 'assistant', '回答里的\0空字节');
+  let at = first;
+  for (let n = 0; n < 60; n++) { const next = store.create('codex', '/work', { taking: at.id }); store.update(next, { taking: undefined, continues: at.id }); store.takeOver(next); at = next; }
+  const text = carry(store, at, sessionRules());
+  assert.ok(bytes(text) <= 64 * 1024, `${bytes(text)}`);
+  assert.ok(!text.includes('\0'));
+  for (const words of ['唯一的要求', `甲\n\n`, `/${deep}/60.ts`, store.historyFile(at.id), 'a.ts␀b.ts']) assert.ok(text.includes(words), words.slice(0, 80));
+});
+
+test('what a session was begun with goes on to the next harness message by message', async t => {
+  const { store, say, first } = await world(t);
+  say(first, 'user', '更早的要求：代号是蓝鲸');
+  for (let at = 1; at <= 30; at++) { say(first, 'user', `要求 ${at}。`); say(first, 'assistant', `回答 ${at}。${'长'.repeat(600)}`); }
+  const forked = store.create('codex', '/work', { carried: carried(store, first, sessionRules()) });
+  for (let at = 1; at <= 20; at++) { say(forked, 'user', `后来 ${at}。`); say(forked, 'assistant', `后答 ${at}。${'长'.repeat(600)}`); }
+  const text = carry(store, forked, sessionRules());
+  assert.ok(bytes(text) <= 64 * 1024);
+  order(text, '更早的要求：代号是蓝鲸', '要求 1。', '要求 30。', '后来 1。', '后来 20。', '后答 20。');
+  assert.ok(!text.includes('回答 1。'));
+  assert.equal(text.split('这个会话中途换了 Harness').length, 2);
 });

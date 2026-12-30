@@ -10,6 +10,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
   began(session: Session, place?: Place): void;
   unfit(harness: Harness, session: Session): Promise<string | undefined>; takingFrom(old: Session, harness: Harness): SessionStartOptions;
 }) {
+  const changing = new Set<string>();
   const childAtWork = (old: Session) => [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
   function refusal(old: Session): string | undefined {
     const atWork = childAtWork(old);
@@ -47,7 +48,6 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     const check = () => {
       const busy = host.stopRefusal('换 Harness'), tasks = host.backgroundTasks(), child = childAtWork(old);
       const why = old.archived ? '会话已归档，不能换 Harness。'
-        : switching(old.id) ? '会话正在换，请稍后再试。'
         : child ? childUnfinishedText(calledOf(child), '换 Harness')
         : busy && busy.reason !== 'background-work' ? busy.text : undefined;
       if (why) throw no(why);
@@ -55,22 +55,33 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         throw no(`换 Harness 会停掉后台任务和定时任务：${tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: tasks.map(({ kind, label }) => ({ kind, label })) });
       }
     };
+    if (switching(old.id)) throw no('会话正在换，请稍后再试。');
     check();
-    const cannot = await unfit(harness, old);
-    if (cannot) throw no(cannot);
-    verify();
-    check();
-    const stopped = host.backgroundTasks().map(({ label }) => label), { promise, resolve } = Promise.withResolvers<void>();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    changing.add(old.id);
     holdSession(old.id, promise);
+    try {
+      const cannot = await unfit(harness, old);
+      if (cannot) throw no(cannot);
+      verify();
+      check();
+      return await replace(old, harness, words, no);
+    } finally {
+      changing.delete(old.id);
+      resolve();
+    }
+  }
+  async function replace(old: Session, harness: Harness, words: Omit<Delivery, 'id'>, no: (why: string) => PfError): Promise<Session> {
+    const host = hostFor(old), stopped = host.backgroundTasks().map(({ label }) => label);
     let next: Session | undefined;
     try {
       await host.stopFor('停下');
       return await host.fork(async unchanged => {
         next = store.create(harness, old.cwd, takingFrom(old, harness));
-        hostFor(next);
-        const result = await admit({ ...words, id: next.id, source: 'user' });
+        const taken = hostFor(next), result = await admit({ ...words, id: next.id, source: 'user' });
         if (result.outcome !== 'accepted') throw failure(409, result.detail ?? result.reason);
         await result.turn.submitted;
+        taken.recordOpening(words.text, words.images);
         unchanged();
         store.update(next, { taking: undefined, continues: old.id, switchedBy: words.sendId,
           title: calledOf(old).replace(/\s+/gu, ' '), pinnedAt: old.pinnedAt, public: old.public ?? false });
@@ -79,10 +90,10 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         return next;
       });
     } catch (error) {
-      if (next?.taking) drop(next.id);
+      if (next) drop(next.id);
       throw no(`${next ? `${harnessLabel(harness)} 没接上：` : ''}${error instanceof PfError ? error.detail : errorText(error)}${
         stopped.length ? `已经停掉的任务不会自己回来：${stopped.join('、')}` : ''}`);
-    } finally { resolve(); }
+    }
   }
-  return { run, refusal, change };
+  return { run, refusal, change, changing: (id: string) => changing.has(id) };
 }
