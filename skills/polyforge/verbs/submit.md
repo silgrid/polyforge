@@ -45,6 +45,11 @@ one, `--models` beats step models, which beat the host default chain
 butler settings are this host's own for each project
 (Settings › AIHub › 项目); the step ones are frozen on claim.
 
+The session that submitted the ticket gets one letter when it ends — done,
+failed or canceled while it ran — or when it could not start; its questions go
+to the owner, not to this session. Do not wait or poll for it. Submitting the
+ticket again from another session moves the letter there.
+
 ## Before submitting: the placement precheck
 
 `pf submit` always targets the local daemon, and the claim lands where

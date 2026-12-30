@@ -87,14 +87,15 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     retry = setTimeout(() => { retry = undefined; void attach().catch(onError); }, 5000 * 2 ** (failures - 1));
     retry.unref?.();
   }
+  const stood = () => failure(409, '停住了，接着跑它才会动', { reason: 'session-stopped' });
   async function attach() {
     if (removed) throw new Error(parts.words.removed);
-    if (standsStill(currentRun())) throw failure(409, '停住了，接着跑它才会动', { reason: 'session-stopped' });
+    if (standsStill(currentRun())) throw stood();
     if (retry || state === 'stopped') throw new Error(reason);
     if (opening) return opening;
     if (id && pass && sessions.hosts.has(id)) return id;
     opening = open().catch(error => {
-      if (state !== 'no-model') failed(error);
+      if (state !== 'no-model' && !standsStill(currentRun())) failed(error);
       throw error;
     }).finally(() => { opening = undefined; });
     return opening;
@@ -123,6 +124,10 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     const session = await started;
     id = session.id;
     generation = session.butler!.generation;
+    if (standsStill(currentRun())) {
+      await detach();
+      throw stood();
+    }
     pass.bind(id);
     unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
     become('running');

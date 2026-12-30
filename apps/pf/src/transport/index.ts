@@ -1,5 +1,5 @@
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
-import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase, stationClient } from '@polyforge/execution';
+import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase, stationClient, type OpContext } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 
 import type { CliContext } from '../kernel/index.ts';
@@ -12,6 +12,11 @@ export function withStationSession(engine: EngineTransport, env: Readonly<Record
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session);
   if (!uuid || env.PF_WI_ID || env.PF_TASK_ID || env.PF_STEP_TOKEN || env.PF_BUTLER_TOKEN) return engine;
   return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
+}
+
+export async function sessionContext(cli: CliContext): Promise<OpContext> {
+  const ctx = await cli.opContext();
+  return { ...ctx, engine: withStationSession(ctx.engine, cli.env) };
 }
 
 export const localClient = (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));

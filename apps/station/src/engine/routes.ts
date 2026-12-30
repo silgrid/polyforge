@@ -131,10 +131,10 @@ export const executionRoutes = [
     const { wi, session } = req.identity.claims;
     return c.tools.stepCall({ kind: 'step', wi, session }, body as Parameters<typeof c.tools.stepCall>[1], req.signal);
   }),
-  route(socket.postJobsClaim, async ({ c, req, body }) => {
+  route(socket.postJobsClaim, async ({ services, c, req, body }) => {
     c.admission();
     if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.every(m => typeof m === 'string'))) throw bad('Expected model candidates');
-    const result = await c.submit(req.params.wi, body.models as string[] | undefined);
+    const result = await c.submit(req.params.wi, body.models as string[] | undefined, body.resume ? undefined : stationSessionID(services, req.headers));
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),

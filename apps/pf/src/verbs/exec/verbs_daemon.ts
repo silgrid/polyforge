@@ -16,7 +16,7 @@ import type { Op, OpContext, RawJSON } from '@polyforge/execution';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
-import { holdExclusive } from '../../transport/index.ts';
+import { holdExclusive, sessionContext } from '../../transport/index.ts';
 import { renderStatus } from './render.ts';
 import { displayName } from '../../shared/wi.ts';
 import { closeName, objectOf, replyFields, stringField } from '../../shared/response.ts';
@@ -55,7 +55,7 @@ export const submitVerb: Verb = {
       return submitSession(cli, id, fs.on('allow-no-acceptance'), fs.on('approve'));
     }
     if (bundle !== '') return submitAdopt(cli, id, bundle, fs.text('priority'), models);
-    const ctx = await cli.opContext();
+    const ctx = await sessionContext(cli);
     const { name, raw } = await submitTicket(ctx, { wi: id, laneRequires: laneRule(cli), approve: fs.on('approve'),
       allowNoAcceptance: fs.on('allow-no-acceptance'), priority: fs.text('priority'), models });
     finishRead(cli, raw, source => decode(cliT.SubmitResponse, source), (sr) => printSubmitted(cli, name, sr), true);
@@ -71,7 +71,7 @@ async function submitSession(cli: CliContext, id: string, noAcceptance: boolean,
   if (cli.step !== '') {
     throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --session refused inside a workflow step: a session claim is the owner's move (${stepModeNote(cli.env)})`);
   }
-  const ctx = await cli.opContext();
+  const ctx = await sessionContext(cli);
   const { name, wi } = await submitPrecheck(ctx.hub, id);
   if (wi !== null && !noAcceptance) await submitAcceptanceCheck({ ...wi, bundle_name: wi.bundle_name || sessionLane }, name, laneRule(cli));
   let raw: RawJSON;
@@ -108,7 +108,7 @@ async function submitAdopt(cli: CliContext, id: string, bundle: string, priority
     throw new PfError(ERROR_CODES.ErrDaemonForbidden, `pf submit --adopt-capsule refused inside a workflow step: adopting a capsule chain is the owner's move (${stepModeNote(cli.env)})`);
   }
   const abs = resolve(cli.cwd, bundle);
-  const ctx = await cli.opContext();
+  const ctx = await sessionContext(cli);
   const { name, adopt, raw } = await submitAdopted(ctx, { wi: id, bundle: abs, priority, models });
   const combined = Buffer.from(JSON.stringify({ ...objectOf(raw), adopt }));
   finishRead(cli, combined, source => decode(cliT.SubmitResponse, source), (sr) => {

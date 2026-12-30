@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { isRunID, type WorkflowRun } from '@polyforge/contract';
+import { run } from '@polyforge/pf/kernel';
+import type { Connection } from '@polyforge/execution';
+import type { Adapter } from '@polyforge/session/host';
+import { eventually, later } from '../../../../test/fixtures/teardown.ts';
+import { createEngine } from '../../src/engine/index.ts';
+import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { owner, stationServices } from '../../src/services.ts';
+
+export const T = { timeout: 120_000 };
+const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+const lane = `---
+lane: note
+format: 1
+summary: 边写边审，写成一页说明
+max_rework: 2
+acceptance: none
+params: {topic: ""}
+done: [{file: artifacts/note.md}, {handoff: verdict}]
+steps:
+  - {id: write, run: session, brief: steps/write.md, owes: [{file: artifacts/note.md}]}
+  - {id: check, run: session, brief: steps/check.md, back: [write], owes: [{handoff: verdict}]}
+---
+写好一页，审过才算完。
+`;
+type Ticket = Record<'id' | 'slug' | 'project' | 'goal' | 'content' | 'status' | 'bundle_name' | 'priority' | 'created_at', string> & { seq: number };
+export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
+
+export async function world(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
+  later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const ws = join(root, 'ws'), data = join(root, 'data'), home = join(root, 'home'), sock = join(root, 's'), bin = join(root, 'bin');
+  const config = join(home, '.config', 'polyforge', 'config.toml'), custom = join(data, 'custom-workflows', 'note');
+  for (const dir of [ws, join(config, '..'), join(custom, 'steps'), bin]) await mkdir(dir, { recursive: true });
+  const asked: string[] = [];
+  const tickets = new Map<string, Ticket>(), ended: { wi: string; status: string }[] = [], refuse: { end?: number; claim?: number } = {};
+  const aihub = createServer(async (req, res) => {
+    const uri = decodeURIComponent(req.url!), chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    asked.push(req.url!);
+    const json = (value: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value)); };
+    const row = [...tickets.values()].find(({ id, slug }) => uri.includes(id) || uri.includes(slug));
+    if (uri.endsWith('/session-end') && !row) return json({ code: 'CORE-404' }, 404);
+    if (row) {
+      const said = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      if (/\/(session-)?claim$/.test(uri)) {
+        if (refuse.claim) return json({ code: 'CORE-409', detail: 'refused' }, refuse.claim);
+        row.status = 'running';
+        return json({ claim: { repos: [] }, work_item: { ...row, lane_pin: said.lane_pin } });
+      }
+      if (uri.endsWith('/session-end')) {
+        if (refuse.end) return json({ code: 'CORE-500', detail: 'refused' }, refuse.end);
+        row.status = said.status;
+        ended.push({ wi: row.id, status: said.status });
+        return json({});
+      }
+      if (uri.endsWith('/session-verify')) return json({ matches: true, status: row.status });
+      if (uri.endsWith('/cancel')) row.status = 'canceled';
+      return json(row);
+    }
+    if (tickets.size && uri.includes('/ready-queue')) return json({ view: 'items', items: [...tickets.values()].filter(({ status }) => status === 'ready').map(item => ({ ...item, held_by: '' })) });
+    if (tickets.size && uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({ code: 'CORE-404', error: 'no such ticket' }, 404);
+  });
+  await new Promise<void>(resolve => aihub.listen(0, '127.0.0.1', resolve));
+  later(t, () => aihub.close());
+  const server = `http://127.0.0.1:${(aihub.address() as AddressInfo).port}`;
+  await writeFile(config, `[hub.default]\nserver = "${server}"\nuser_id = "usr_owner"\n[host]\ndefault_models = ["pi:fixture/one"]\n[workspace."${ws}"]\nname = "ws"\nproject.note.hub = "default"\n`, { mode: 0o600 });
+  await writeFile(join(bin, 'pf'), '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(join(custom, 'LANE.md'), lane);
+  for (const step of ['write', 'check']) await writeFile(join(custom, 'steps', `${step}.md`), `${step} 的说明。\n`);
+
+  let live: Live[] = [];
+  const slow: { start?: Promise<void> } = {};
+  const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
+    async start({ id, env, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+      if (env?.PF_BUTLER_WI) await slow.start;
+      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
+      const take = (text: string) => {
+        session.prompts.push(text);
+        onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+      };
+      live.push(session);
+      return {
+        async prompt(text: string) { onEvent({ type: 'agent_start' }); take(text); }, async deliver(text: string) { take(text); },
+        permissionsBusy: () => false, async abort() { session.settle(); }, close() { session.closed = true; setImmediate(() => onExit()); },
+      };
+    } } as unknown as Adapter;
+  const boot = async () => {
+    const services = stationServices({ state: join(root, 'state'), workspace: ws, publicByDefault: () => false, adapters: { pi: adapter, claude: adapter },
+      workspaces: { of: (cwd: string) => cwd.startsWith(ws) ? ws : undefined, projects: async () => [], protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined } } as never, undefined, () => {});
+    const launch = parseEngineArgs(['--config', config, '--data-dir', data, '--socket', sock, '--workflows-dir', builtins, '--machine-id', 'm', '--heartbeat-every', '0', '--git-remote-base', join(root, 'remote')]);
+    const engine = await createEngine(launch, { env: { PATH: `${bin}:${process.env.PATH}` }, home, cwd: root, log() {} }, services);
+    await engine.start();
+    return { services, engine };
+  };
+  let host = await boot();
+  const close = async () => {
+    await host.services.mailbox.close(0);
+    await host.engine.shutdown('test');
+    await Promise.all([...host.services.sessions.hosts.values()].map(session => session.close()));
+  };
+  later(t, () => close());
+  const pf = async (from: Live | string | undefined, ...args: string[]) => {
+    let stdout = '', stderr = '';
+    const code = await run(args, { stdin: { readAll: () => Buffer.alloc(0) }, cwd: ws,
+      stdout: { write: (text: string) => { stdout += text; return true; } }, stderr: { write: (text: string) => { stderr += text; return true; } },
+      env: { PATH: process.env.PATH ?? '', HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data, PF_DAEMON_SOCKET: sock,
+        ...(typeof from === 'string' ? { PF_STATION_SESSION: from } : from?.env) } } as never);
+    return { code, stdout, stderr };
+  };
+  const ok = async (from: Live | string | undefined, ...args: string[]) => {
+    const { code, stdout, stderr } = await pf(from, ...args);
+    assert.equal(code, 0, `${args.join(' ')}: ${stderr}`);
+    return stdout;
+  };
+  const latest = (id: string) => live.findLast(session => session.id === id);
+  const heard = (id: string) => live.filter(session => session.id === id).flatMap(({ prompts }) => prompts);
+  const cell = (wi: string) => isRunID(wi) ? host.services.runs() : host.services.hub('default');
+  return { root, ws, asked, pf, ok, latest, heard, slow, tickets, ended, refuse, cell,
+    ticket(n = 1) {
+      const id = `wi_t${n}`;
+      tickets.set(id, { id, slug: `note#${n}`, seq: n, project: 'note', goal: '写一页', content: '## 验收\n- AC1 做完。\n', status: 'ready', bundle_name: 'note', priority: 'normal', created_at: '2026-12-30T00:00:00Z' });
+      execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(root, 'remote', `${id}.git`)]);
+      return id;
+    },
+    get live() { return live; }, get services() { return host.services; }, get hub() { return host.services.hub('default') as Connection; }, get runs() { return host.services.runs(); },
+    async session(name = '开它的会话') {
+      const { id } = await host.services.sessions.start(owner, { cwd: ws, harness: 'pi' });
+      await host.services.sessions.patch(owner, { id, name });
+      return id;
+    },
+    async restart() {
+      await close();
+      live = [];
+      host = await boot();
+    },
+    show: async (wi: string) => JSON.parse(await ok(undefined, '--json', 'workflow', 'status', wi)) as WorkflowRun,
+    async turn(wi: string, kind: string, act: (it: Live) => Promise<unknown>) {
+      let it!: Live;
+      await eventually(() => {
+        it = live.findLast(({ env }) => env.PF_BUTLER_WI === wi)!;
+        assert.ok(it && it.prompts.length > it.seen, `waiting for ${kind}`);
+      });
+      const text = it.prompts[it.seen++]!;
+      assert.match(text, new RegExp(`"kind":"${kind}"`));
+      await act(it);
+      it.settle();
+      return text;
+    },
+    async step(wi: string, step: string) {
+      let it!: Live;
+      await eventually(() => {
+        it = live.findLast(({ env, closed }) => env.PF_WI_ID === wi && env.PF_STEP === step && !closed)!;
+        assert.ok(it?.prompts.length, `waiting for ${step}`);
+      });
+      return it;
+    },
+    async handoff(it: Live, status: string, body: string) {
+      const file = join(root, 'body.md');
+      await writeFile(file, body);
+      return pf(it, 'step', 'handoff', '--status', status, '--body', `@${file}`);
+    } };
+}
+export type World = Awaited<ReturnType<typeof world>>;
+export const dispatch = (w: World, wi: string, step: string) => (it: Live) => w.ok(it, 'agent', 'start', '--role', 'step', wi, step, '--resume');
+export const decide = (w: World, wi: string, ...args: string[]) => async (it: Live) => {
+  const { step, round } = w.cell(wi).guard.get(wi);
+  return w.ok(it, 'run', 'decide', wi, ...args, '--expect', `${step ?? ''}@${round}`);
+};
+export const address = (text: string, member: string) => new RegExp(`${member}[^\\n]*?(agent:[0-9a-f-]+@localhost)`).exec(text)![1]!;
+export const verdict = (word: string) => `---\nverdict: ${word}\n---\n看过了。`;

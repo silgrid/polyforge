@@ -8,7 +8,7 @@ import { drainRefusal, isBuiltinServer, type HubEngine, type HostServices } from
 import type { PostOffice, Progress } from '@polyforge/messaging/host';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
-import type { createMailbox } from '@polyforge/messaging';
+import { butlerAddress, type createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
 import { claudeConfigDir } from '@polyforge/settings/host';
 import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/host';
@@ -16,7 +16,7 @@ import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
-  returnedToDraft, runTools, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
+  returnedToDraft, runTools, ticketOpen, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
 import { userRemote } from '../tools/remote.ts';
 import { ticketAnswers } from './answers.ts';
@@ -161,7 +161,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     appendFileSync(join(dir, `${id}.jsonl`), JSON.stringify(event) + '\n', { mode: 0o600, flush: true });
     bus.publish(`wi/${hub}/${project}`, event.kind, { wi: id, ...body });
   }
-  async function submit(ref: string, models?: string[]) {
+  async function submit(ref: string, models?: string[], opener?: string) {
     const raw = await client.getWorkItemRaw(ref);
     if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
     const item: api.WorkItem & { repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
@@ -182,7 +182,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const cwd = workspace(project);
     const missing = missingClones(cwd, repositories);
     await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
-    starts.submit(id, { project, at, slug: submitted.slug });
+    starts.submit(id, { project, at, slug: submitted.slug, ...(opener && { opener }) });
     if (guard.list().some(run => run.wi === id && answers.parkOf(run) === 'parked')) await answers.setAside(id);
     station.sources.submitted(hub, submitted.project, id);
     await projects.rowFor(project)?.driver.refresh();
@@ -252,7 +252,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
-    changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); },
+    changed({ wi, project, slug, at, opener }, error) {
+      bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error });
+      if (opener) mailbox.tell(`session:${opener}`, { id: `start:${wi}:${at}`, from: butlerAddress({ hub, project }), workItem: wi, text: `${slug}（${wi}）没能开跑：${error}` });
+    },
     gone({ wi, project, slug }) {
       const words = answers.keptAnswers(wi, project).map(({ text }) => `「${text}」`).join('');
       if (!words) return;
@@ -301,7 +304,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   } });
   const recoverRuns = runRecovery(link, { progress, answers, checks, lanes, settings, signal: controller.signal });
   guard.onChange(event => {
-    if (!('removed' in event) && !returnedToDraft(event) && answers.parkOf(event) !== 'parked') starts.drop(event.wi);
+    if (!('removed' in event) && !returnedToDraft(event) && answers.parkOf(event) !== 'parked') {
+      const opener = starts.submission(event.wi)?.opener;
+      if (opener && opener !== event.opener && ticketOpen(event)) void guard.apply(event.wi, { kind: 'run.taken', opener }).catch(error => log(errorText(error)));
+      else starts.drop(event.wi);
+    }
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
     station.recheckTicket(hub, event.wi);

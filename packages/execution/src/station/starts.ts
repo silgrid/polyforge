@@ -6,7 +6,7 @@ import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
 
-export type Submission = { project: string; slug: string; at: string };
+export type Submission = { project: string; slug: string; at: string; opener?: string };
 export type StartTicket = { wi: string; project: string; slug?: string };
 export type PendingStart = StartTicket & { at?: string; waiting: boolean; reason?: string; failed?: string };
 
@@ -31,7 +31,7 @@ export interface StartOptions {
   ticket(wi: string): Promise<Pick<api.WorkItem, 'status'> & { waiting_for?: api.WaitingBlocker[] | null }>;
   waitingForSlot(wi: string): boolean;
   stopping(): boolean;
-  changed(ticket: StartTicket, error?: string): void;
+  changed(ticket: StartTicket & Partial<Submission>, error?: string): void;
   gone(ticket: StartTicket): void;
   log(line: string): void;
 }
@@ -84,9 +84,10 @@ export function ticketStarts(options: StartOptions) {
       const reason = shown(error);
       options.log(`start ${wi}: ${errorText(error)}`);
       if (!claimed.has(wi) && (refusalReason(error) === 'CLAIM_HELD' || unreachable(error) || refusal(project) !== undefined)) { wait(wi, reason); return; }
-      failures.set(wi, { ...ticket, slug: ticket.slug ?? submission(wi)?.slug, reason });
+      const kept = { ...submission(wi), ...ticket };
+      failures.set(wi, { ...ticket, slug: kept.slug, reason });
       if (claims.sessionID(wi) === undefined) rmSync(file(wi), { force: true });
-      options.changed(ticket, reason);
+      options.changed(kept, reason);
     });
   }
 

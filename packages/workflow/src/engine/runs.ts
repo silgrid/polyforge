@@ -26,7 +26,7 @@ type Lane = LaneSnapshot & Omit<RunInput, 'name' | 'params'> & { header: LaneHea
 type Row = ReturnType<typeof butlerSession>;
 const { hub, project } = RunsScope;
 const laneOf = (run: Run) => run.lane as Lane;
-const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
+export const openerOf = (run: Run) => run.opener ?? laneOf(run).opener;
 const refused = (text: string) => new PfError(ERROR_CODES.ErrDaemonConflict, text);
 
 export type WorkflowRunsOptions = Pick<GuardOptions, 'root' | 'slots' | 'deadlineCause' | 'heldMs' | 'sessionMessages' | 'crashpoint'>
@@ -57,6 +57,12 @@ function unmet({ steps, done = [], branch }: LaneHeader, elsewhere: readonly str
     evidence: [...owed, { names: evidence(done.map(oweKey)).filter(name => !all.has(name)) }].filter(({ names }) => names.length),
   };
   return found.tools.length || found.branch || found.verbs.length || found.evidence.length ? found : undefined;
+}
+
+export function runResult({ wi, status, held }: Run, name: string, last: LedgerEntry['change'], dir: string) {
+  const all = handoffs(dir), said = status === 'fail' ? all.at(-1) : all.findLast(row => row.status === 'done');
+  return [`${name}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir}`,
+    said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
 }
 
 export function workflowRuns(options: WorkflowRunsOptions) {
@@ -107,8 +113,12 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   const heard = new Set<string>();
   const answers: ButlerParts['answers'] = {
     pending(wi) {
-      const { seq } = lastMove(wi), id = `answer:${wi}:${seq}`, text = noteAt(wi, seq);
-      return text === undefined || heard.has(id) ? [] : [{ id, wi, text }];
+      const moves = guard.ledger(wi).filter(({ change }) => movesRun(change));
+      const since = moves.findLastIndex(({ change }) => change.kind !== 'run.resumed' && !(change.kind === 'decision' && change.held));
+      return moves.slice(since + 1).flatMap(({ seq, change }) => {
+        const id = `answer:${wi}:${seq}`;
+        return change.kind === 'run.resumed' && change.note !== undefined && !heard.has(id) ? [{ id, wi, text: change.note }] : [];
+      });
     },
     consume(wi, id) {
       heard.add(id);
@@ -120,15 +130,10 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     if (executing) void mailbox.resume(executing).catch(onError);
   }
 
-  function result({ wi, status, held, lane: { header: { lane } } }: Run) {
-    const last = lastMove(wi).change, said = handoffs(dir(wi)).findLast(row => row.status === 'done');
-    return [`${lane}（${wi}）${held ? '停住了' : status === 'done' ? '做完了' : '没做成'}：${last.kind === 'decision' ? last.why : ''}`, `目录：${dir(wi)}`,
-      said && `最后一次交接（${said.step}）：\n${said.body}`].filter(Boolean).join('\n\n');
-  }
   function tell(run: Run) {
     const { wi } = run, to = openerOf(run);
     if (!to || !run.held && runOpen(run)) return;
-    options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: result(run) });
+    options.tell({ id: run.held ? `stopped:${wi}:${lastMove(wi).seq}` : `result:${wi}`, from: guard.members(wi).butler, to, wi, text: runResult(run, laneOf(run).header.lane, lastMove(wi).change, dir(wi)) });
   }
   function ensure({ wi, lane }: Run) {
     if (rows.has(wi)) return;
