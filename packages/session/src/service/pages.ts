@@ -244,7 +244,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   /** On duty nobody is asked. What cannot be changed now, as a session it started is at work, stays as the card. */
   async function pressAll(session: Session): Promise<void> {
     await new Promise(resolve => setImmediate(resolve));
-    for (let last, next; (next = chain.offer(session.id)?.next) && next !== last; last = next) await press(session).catch(() => undefined);
+    for (let last, next; !session.archived && (next = chain.offer(session.id)?.next) && next !== last; last = next) await press(session).catch(() => undefined);
   }
 
   /** Both dates add up: `since` then changes with either side, and when the agent goes. */
