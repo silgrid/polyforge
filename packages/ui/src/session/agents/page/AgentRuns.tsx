@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { harnessLabel } from '@polyforge/contract';
-import type { Session } from '@polyforge/contract';
-import { Button, ErrorDetail, Pager, useAction } from '@polyforge/ui/kit/components';
+import type { Session, Workspace } from '@polyforge/contract';
+import { Button, ErrorDetail, InlineSelect, Pager, useAction } from '@polyforge/ui/kit/components';
 import { relativeTime, useNow } from '../../../kit/session-time.ts';
-import { byLatest } from '../../model/session-groups.ts';
+import { byLatest, projectName, projectOf } from '../../model/session-groups.ts';
 import { ageFacts } from '../../session-age.ts';
 import { workText } from '../../session-activity.ts';
 import type { SessionActivity } from '../../session-activity.ts';
@@ -13,13 +13,20 @@ export type AgentSessions = {
   rows: readonly Session[]; running: readonly string[]; activity: (id: string) => SessionActivity | undefined; place: (row: Session) => string;
   renderRow: (row: Session, facts: string) => ReactNode; onStop: (row: Session) => Promise<unknown>;
 };
-const perPage = 10;
+const perPage = 10, unknown = 'none';
 
-export function AgentRuns({ agent, rows, running, activity, place, renderRow, onStop }: AgentSessions & { agent: string }) {
+export function AgentRuns({ agent, workspaces, rows, running, activity, place, renderRow, onStop }: AgentSessions & { agent: string; workspaces: Workspace[] }) {
   const [turned, setTurned] = useState(0);
+  const [wanted, setWanted] = useState('');
   const stopping = useAction();
   const now = useNow();
-  const byWork = Object.groupBy(byLatest(rows.filter(row => row.agent?.id === agent && !row.blank)), row => workText(activity(row.id)) ? 'work' : 'rest');
+  const own = byLatest(rows.filter(row => row.agent?.id === agent && !row.blank));
+  const keyOf = (row: Session) => projectOf(row, workspaces).key ?? unknown;
+  const placed = (row: Session) => keyOf(row) === unknown ? place(row) : `${place(row)} · ${projectName(keyOf(row))}`;
+  const kinds = Object.entries(Object.groupBy(own, keyOf)).map(([value, rows]) => ({ value, label: value === unknown ? '没记项目' : placed(rows![0]!) }))
+    .sort((a, b) => Number(a.value === unknown) - Number(b.value === unknown));
+  const picked = kinds.some(({ value }) => value === wanted) ? wanted : '';
+  const byWork = Object.groupBy(own.filter(row => !picked || keyOf(row) === picked), row => workText(activity(row.id)) ? 'work' : 'rest');
   const runs = [...byWork.work ?? [], ...byWork.rest ?? []];
   const page = Math.min(turned, Math.max(0, Math.ceil(runs.length / perPage) - 1));
   const shown = runs.slice(page * perPage, (page + 1) * perPage);
@@ -27,10 +34,13 @@ export function AgentRuns({ agent, rows, running, activity, place, renderRow, on
     const from = rows.find(row => row.id === id);
     return from ? `「${from.title}」` : '已删除的会话';
   };
-  const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), place(row), harnessLabel(row.harness),
+  const facts = (row: Session) => [workText(activity(row.id)) ?? (row.archived ? '已归档' : '空闲'), placed(row), harnessLabel(row.harness),
     row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now), ...ageFacts(row.age).map(({ text }) => text),
     row.startedBy && `由${starter(row.startedBy)}派出`].filter(Boolean).join(' · ');
-  return <section className="agents-runs" aria-label="用它开的会话"><h2>用它开的会话</h2>
+  return <section className="agents-runs" aria-label="用它开的会话">
+    <header><h2>用它开的会话</h2>
+      {kinds.length > 1 && <InlineSelect layout="bare" label="项目" value={picked} options={[{ value: '', label: '全部项目' }, ...kinds]}
+        onChange={value => { setWanted(value); setTurned(0); return false; }} />}</header>
     {stopping.error && <ErrorDetail className="desktop-form-error">{stopping.error}</ErrorDetail>}
     {runs.length ? <ul>{shown.map(row => <li key={row.id}>{renderRow(row, facts(row))}
       {running.includes(row.id) && <Button size="small" aria-label={`停止会话 ${row.title}`} busy={stopping.active === row.id} disabled={stopping.busy}

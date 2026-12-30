@@ -16,7 +16,7 @@ export type Live = { id: string; harness: Harness; agentPrompt?: string; prompts
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity }: { antigravity?: Adapter } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, projects = [] }: { antigravity?: Adapter; projects?: string[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>();
@@ -42,6 +42,7 @@ export async function agentWorld(t: TestContext, { antigravity }: { antigravity?
     } }) as Adapter;
   const boot = () => {
     const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
+      workspaces: { of: () => root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined },
       adapters: { pi: adapter('pi'), claude: adapter('claude'), codex: adapter('codex'), antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));
     return services;

@@ -37,6 +37,8 @@
 .agents-draft { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 8px; border: var(--hair) solid var(--line); border-radius: var(--r8); }
 .agents-draft > .agents-row-name { flex: 1 0 100%; }
 
+.agents-runs > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; margin-bottom: 4px; }
+.agents-runs > header h2 { flex: none; }
 .agents-runs ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .agents-runs li { display: flex; align-items: center; gap: 6px; min-width: 0; border-radius: var(--r8); }
 .agents-runs li:hover { background: var(--hover); }

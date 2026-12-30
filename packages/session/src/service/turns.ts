@@ -32,6 +32,7 @@ export type SessionOptions = {
   facts?: HarnessFactsTable;
   workspaces?: {
     of(cwd: string): string | undefined;
+    projects(path: string): Promise<string[]>;
     protectedPath(root: string): boolean;
     disabledAt(cwd: string): boolean | undefined;
     deletedAt(cwd: string): string | undefined;

@@ -2,7 +2,8 @@ import { useState } from 'react';
 import type { Agent, Workspace } from '@polyforge/contract';
 import type { AgentsIcon } from './agents.ts';
 import { MenuPopup, MenuRow } from './MenuPopup.tsx';
-import { AgentPlaces, projectsIn, startOf, type AgentStart } from './ProjectRows.tsx';
+import { projectsIn } from '../model/session-groups.ts';
+import { AgentPlaces, startOf, type AgentStart } from './ProjectRows.tsx';
 
 export const agentKinds = (agents: readonly Agent[]) => [
   { label: '内置', rows: agents.filter(agent => agent.builtin) },

@@ -317,11 +317,12 @@ async function startAgent(cli: CliContext, args: readonly string[]): Promise<voi
   const f = subFlags(cli, 'agent start');
   const agent = f.string('agent', '', 'the agent, by name or id');
   const text = f.string('text', '', 'the task, or @file');
+  const project = f.string('project', '', "the project of this workspace it works on; instead of this session's own");
   const harness = f.string('harness', '', "instead of the agent's own; with no --agent: an ordinary session");
   const model = f.string('model', '', "instead of the agent's own");
   const effort = f.string('effort', '', "instead of the agent's own");
   if (parseCommandArgs(f, args).length) throw new Error('agent start: no positional arguments');
-  const chosen = Object.entries({ agent, harness, model, effort }).filter(([, flag]) => flag.value !== '').map(([key, flag]) => [key, flag.value]);
+  const chosen = Object.entries({ agent, project, harness, model, effort }).filter(([, flag]) => flag.value !== '').map(([key, flag]) => [key, flag.value]);
   const raw = await (await localClient(cli))(socket.agentOpen, { body: { ...Object.fromEntries(chosen), text: textOf(text.value) } });
   finishRead(cli, raw, JSON.parse, (r: { address: string; name?: string; harness: string }) =>
     cli.stdout.write(`started ${r.name ?? '普通会话'} (${r.harness}) ${r.address}\n` +
@@ -347,7 +348,7 @@ async function draftAgent(cli: CliContext, args: readonly string[]): Promise<voi
 }
 
 const agentVerb: Verb = {
-  usage: 'pf agent start (--agent <name> [--harness H] | --harness H) --text <task|@file> [--model M] [--effort E]\n' +
+  usage: 'pf agent start (--agent <name> [--project <name>] [--harness H] | --harness H) --text <task|@file> [--model M] [--effort E]\n' +
     '       pf agent stop <address|name>\n' +
     '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent draft <directory>\n' +

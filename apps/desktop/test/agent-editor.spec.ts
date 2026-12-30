@@ -453,10 +453,10 @@ const lines = (page: Page) => runs(page).getByRole('listitem');
 test('an agent lists the sessions opened with it: at work first, then the latest, each saying where, with what and by whom', async ({ page }) => {
   await open(page, runsWorld());
   await expect(lines(page)).toContainText([
-    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出/,
-    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · Claude Code · 10分钟前/, /^旧的 1空闲/]);
+    /^看重试的改动待确认 · site · Claude Code · 20分钟前/, /^看登录超时的改动在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出/,
+    /^看价格表的改动空闲 · 对话 · Pi · 5分钟前 · 跑了 3 小时 20 分 · 46 轮 · 12 MB/, /^看说明书已归档 · work · polyforge · Claude Code · 10分钟前/, /^旧的 1空闲/]);
   await expect(lines(page).nth(1).getByRole('button', { name: '看登录超时的改动 Codex' }))
-    .toHaveAccessibleDescription('在跑 · work · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出');
+    .toHaveAccessibleDescription('在跑 · work · polyforge · Codex · 30分钟前 · 跑了 6 分钟 · 2 轮 · 由「修登录超时」派出');
   const [settings, sessions, prompt] = await Promise.all([detail(page).getByRole('switch'), runs(page), detail(page).getByRole('region', { name: '提示词' })]
     .map(async part => (await part.boundingBox())!.y));
   expect(settings).toBeLessThan(sessions!);
@@ -531,6 +531,61 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toBeVisible();
   await expect(main(page).getByText('用它开的会话', { exact: true })).toHaveCount(0);
+});
+
+test('the sessions of an agent are told apart by project', async ({ page }) => {
+  const now = Date.now(), agent = { id: 'review', name: '代码审查' };
+  const at = (name: string, minutes: number, cwd: string, project?: string) =>
+    ({ id: `at-${minutes}`, name, harness: 'claude', cwd, agent: { ...agent, project }, lastMessageAt: now - minutes * 60_000 });
+  const gateway = Array.from({ length: 12 }, (_, n) => at(`网关 ${n + 1}`, 10 + n, '/fixture/work', 'gmi/网关'));
+  const seed = (...rows: ReturnType<typeof at>[]) => ({ ...runsWorld(), workspaces: spaces, archived: [], sessions: rows,
+    lastMessageAt: Object.fromEntries(rows.map(({ id, lastMessageAt }) => [id, lastMessageAt])) });
+  await open(page, seed(at('没写项目', 1, '/fixture/work'), at('只有一个', 2, '/fixture/site'), at('同名的', 3, '/fixture/work', 'gmi/polyforge'),
+    ...gateway, at('换绑前的', 50, '/fixture/site', 'gmi/网关'), at('换绑前同名的', 51, '/fixture/site', 'gmi/polyforge')));
+  const filter = runs(page).getByRole('combobox', { name: '项目' }), range = runs(page).getByText(/^第 .* 条$/);
+  const next = runs(page).getByRole('button', { name: '下一页' });
+  await expect(filter.locator('option')).toHaveText(['全部项目', 'osp-ws · polyforge', 'gmi-ws · polyforge', 'gmi-ws · 网关', '没记项目']);
+  await expect(filter.locator('option:checked')).toHaveText('全部项目');
+  await expect(lines(page).filter({ hasText: /^(没写项目|只有一个|同名的|网关 1空闲)/ })).toContainText([
+    /^没写项目空闲 · gmi-ws · Claude Code/, /^只有一个空闲 · osp-ws · polyforge · Claude Code/, /^同名的空闲 · gmi-ws · polyforge · Claude Code/,
+    /^网关 1空闲 · gmi-ws · 网关 · Claude Code/]);
+  await next.click();
+  await expect(range).toHaveText('第 11–17 条，共 17 条');
+  await expect(lines(page).last()).toContainText(/^换绑前同名的空闲 · osp-ws · polyforge · Claude Code/);
+
+  await filter.selectOption('gmi-ws · 网关');
+  await expect(range).toHaveText('第 1–10 条，共 13 条');
+  await expect(runs(page).getByRole('status')).toHaveCount(0);
+  await next.click();
+  await expect(lines(page)).toContainText([/^网关 11/, /^网关 12/, /^换绑前的空闲 · osp-ws · 网关 · Claude Code/]);
+  await filter.selectOption('gmi-ws · polyforge');
+  await expect(lines(page)).toContainText([/^同名的/, /^换绑前同名的/]);
+  await expect(lines(page)).toHaveCount(2);
+  await expect(range).toHaveCount(0);
+  await filter.selectOption('osp-ws · polyforge');
+  await expect(lines(page)).toContainText([/^只有一个/]);
+  await expect(lines(page)).toHaveCount(1);
+  await filter.selectOption('没记项目');
+  await expect(lines(page)).toContainText([/^没写项目/]);
+  await expect(lines(page)).toHaveCount(1);
+  await lines(page).hover();
+  await lines(page).getByLabel('没写项目 会话菜单').first().click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await page.getByRole('dialog', { name: '删除会话' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(range).toHaveText('第 1–10 条，共 16 条');
+  await expect(filter.locator('option:checked')).toHaveText('全部项目');
+  await expect(filter.locator('option')).toHaveCount(4);
+
+  const rail = page.getByRole('complementary', { name: '会话导航' }).locator('.shell-workspace').filter({ hasText: '智能体的会话都在这里' });
+  const place = (title: string) => rail.locator('.shell-session-item').filter({ hasText: title }).locator('.shell-session-meta');
+  await rail.locator('.shell-directory-toggle').click();
+  await expect(place('只有一个')).toHaveText('代码审查 · osp-ws');
+  await expect(place('同名的').first()).toHaveText('代码审查 · gmi-ws · polyforge');
+
+  await fixture(page, 'reset', { ...world, ...seed(at('甲', 1, '/fixture/site'), at('乙', 2, '/fixture/site', 'default/polyforge')) });
+  await page.reload();
+  await expect(lines(page)).toHaveCount(2);
+  await expect(filter).toHaveCount(0);
 });
 
 test('the opening message is written and saved, for one project too, and is gone once emptied', async ({ page }) => {

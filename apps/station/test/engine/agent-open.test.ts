@@ -40,6 +40,35 @@ test('an agent with an opening message starts on its task, not on that message',
   assert.deepEqual(store.sessions.get(child)!.agent, { id, name: '整理', prompt: '你负责整理。' });
 });
 
+test('an agent started from a session keeps the project: the one named, else that of the session, else the only one here', { timeout: 30_000 }, async t => {
+  const projects = ['gmi/polyforge', 'gmi/网关'];
+  const { root, services, session, start, pf, latest } = await agentWorld(t, { projects }), rows = services.sessions.store.sessions;
+  const line = (hub: string, name: string) => `\n\n这次做的项目：${name}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。`;
+  const kept = async (parent: string, ...args: string[]) => {
+    const id = await start(parent, '--agent', 'review', ...args, '--text', '看');
+    return [rows.get(id)!.agent!.project, /\n\n这次做的项目：.*$/.exec(latest(id).agentPrompt!)?.[0]];
+  };
+  const refused = async (args: string[], words: RegExp) => {
+    const before = rows.size, { code, stderr } = await pf(plain, ['agent', 'start', ...args, '--text', '看']);
+    assert.notEqual(code, 0);
+    assert.match(stderr, words);
+    assert.equal(rows.size, before);
+  };
+  const plain = await session(), { sessionId: gateway } = await services.sessions.ensure(owner, { cwd: root, agent: 'review', project: 'gmi/网关' });
+  services.sessions.hostFor(rows.get(gateway)!);
+  assert.deepEqual(await kept(plain, '--project', '网关'), ['gmi/网关', line('gmi', '网关')]);
+  assert.deepEqual(await kept(gateway), ['gmi/网关', line('gmi', '网关')]);
+  assert.deepEqual(await kept(gateway, '--project', 'polyforge'), ['gmi/polyforge', line('gmi', 'polyforge')]);
+  assert.deepEqual(await kept(plain), [undefined, undefined]);
+  await refused(['--agent', 'review', '--project', '旧站'], /这个工作空间没绑项目「旧站」。绑了的：polyforge、网关/);
+  await refused(['--harness', 'pi', '--project', '网关'], /--project 要和 --agent 一起写。/);
+  projects.splice(0, 2, 'default/polyforge');
+  assert.deepEqual(await kept(plain), ['default/polyforge', line('default', 'polyforge')]);
+  assert.deepEqual(await kept(gateway), ['gmi/网关', line('gmi', '网关')]);
+  projects.length = 0;
+  await refused(['--agent', 'review', '--project', 'polyforge'], /这个工作空间没绑项目「polyforge」。绑了的：一个都没有/);
+});
+
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
   const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;

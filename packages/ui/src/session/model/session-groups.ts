@@ -26,9 +26,18 @@ export function groupLabel(row: Session, workspaces: readonly Workspace[]) {
   return row.deletedWorkspace ? `${row.deletedWorkspace}（${removedWorkspaceLabel}）` : directoryLabel(row.cwd);
 }
 
+export const projectsIn = ({ bindings }: Workspace) =>
+  bindings.flatMap(({ profile, projects }) => projects.map(name => ({ key: `${profile}/${name}`, name })));
+export const projectName = (key: string) => key.slice(key.indexOf('/') + 1);
+export function projectOf(row: Session, workspaces: readonly Workspace[]) {
+  const bound = workspaces.filter(item => item.path === row.workspace).flatMap(projectsIn);
+  return { key: row.agent?.project ?? (bound.length === 1 ? bound[0].key : undefined), several: bound.length > 1 };
+}
+
 export function placeLabel(row: Session, workspaces: readonly Workspace[]) {
   if (!row.agent) return groupLabel(row, workspaces);
-  return row.general ? row.agent.name : `${row.agent.name} · ${groupLabel(row, workspaces)}`;
+  const { key, several } = projectOf(row, workspaces);
+  return [row.agent.name, !row.general && groupLabel(row, workspaces), several && key && projectName(key)].filter(Boolean).join(' · ');
 }
 
 const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;

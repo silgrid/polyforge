@@ -147,6 +147,14 @@ test('the place of a session names its agent and workspace, or the agent alone o
   assert.equal(placeLabel(row('talk', talk), workspaces), '对话');
 });
 
+test('the place of a session names its project too, where its workspace has several', () => {
+  const bound = (...projects: string[]) => [{ ...workspaces[0]!, bindings: [{ profile: 'gmi', projects }] }];
+  const place = (at: Workspace[], project?: string) => placeLabel(row('one', { agent: { ...review.agent, project } }), at);
+  assert.equal(place(bound('polyforge', '网关'), 'gmi/网关'), '代码审查 · A · 网关');
+  assert.equal(place(bound('polyforge', '网关')), '代码审查 · A');
+  assert.equal(place(bound('polyforge'), 'gmi/polyforge'), '代码审查 · A');
+});
+
 const started = { startedBy: 'parent' };
 
 test('a session another one started is listed below that one only, whatever its own place, age or hide rule', () => {
