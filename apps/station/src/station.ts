@@ -483,7 +483,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
 
   // shouldUpgradeCallback is Node 24's and not in @types/node 22, so it is passed as a variable.
   const tls = config.native?.tls;
-  const serverOptions = { headersTimeout: 15_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
+  const serverOptions = { headersTimeout: 15_000, keepAliveTimeout: 30_000, shouldUpgradeCallback: (req: IncomingMessage) => isPreviewTarget(req.url),
     ...(tls ? readTlsPair(tls) : {}) };
   const onRequest = (req: IncomingMessage, res: ServerResponse) => {
     res.setHeader('cache-control', 'no-store');
