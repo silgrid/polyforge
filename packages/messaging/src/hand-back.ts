@@ -22,7 +22,7 @@ export type SessionNow = {
   answers(since: string): { opener: string; text: string; aside?: true }[];
 };
 /** `why`: what cut a task off, by the id of its letter. */
-type State = { why: Map<string, string>; error?: string; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
+type State = { why: Map<string, string>; error?: string; resetsAt?: number; ended?: boolean; timer?: NodeJS.Timeout; halting?: boolean };
 
 const stoppedWords = '被停止了，没做完。';
 const afterBackgroundMs = 2_000;
@@ -48,9 +48,11 @@ const report = (words: string, why?: string) => why ? `${why}${words && `\n\n停
 
 /** Sees when a session stopped, and replies to the tasks of those other sessions started. The reply is keyed by the last letter it answers, so a
  *  letter is answered once. */
-export function createHandBack({ mailbox, session, letters, log }: {
-  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt'>; session(id: string): SessionNow | undefined;
+export function createHandBack({ mailbox, session, letters, log, takesOver }: {
+  mailbox(): Pick<ReturnType<typeof createMailbox>, 'local' | 'lettersIn' | 'repliedBy' | 'halt' | 'passOn' | 'taken'>; session(id: string): SessionNow | undefined;
   letters(): Pick<Progress, 'failed' | 'over'>; log(line: string): void;
+  /** Whether the next model of its agent takes over from a session that failed. */
+  takesOver(id: string, fault: { error: string; resetsAt?: number }): boolean;
 }) {
   const states = new Map<string, State>();
   const stateOf = (id: string) => states.get(id) ?? states.set(id, { why: new Map() }).get(id)!;
@@ -103,6 +105,15 @@ export function createHandBack({ mailbox, session, letters, log }: {
 
   return {
     attempt,
+    passOn(id: string, to: string, more: string): void { for (const task of unanswered(id)) mailbox().passOn(task, boxOf(to), more); },
+    /** No model is left: the tasks go back before the session takes another letter. */
+    async noModelLeft(id: string, why: string): Promise<void> {
+      const child = session(id)!, tasks = unanswered(id), asked = tasks.at(-1);
+      letters().failed(id, why);
+      letters().over(id);
+      cutOff(id, why);
+      if (asked && !child.away) await reply(id, asked, result(tasks, child, stateOf(id).why)).catch(error => log(`hand back ${id}: ${errorText(error)}`));
+    },
     /** The host died in the middle of a turn. */
     cut(id: string): void { cutOff(id, '主机中途退出，没做完。'); },
     row(id: string, event: Record<string, unknown>): void {
@@ -110,7 +121,7 @@ export function createHandBack({ mailbox, session, letters, log }: {
       if (!child) return;
       const state = stateOf(id), { type, aborted } = event, { opener } = child;
       if (type === 'agent_start' || (event.message as { role?: string } | undefined)?.role === 'assistant') state.error = undefined;
-      if (type === 'prompt_error') state.error = String(event.errorMessage);
+      if (type === 'prompt_error') Object.assign(state, { error: String(event.errorMessage), resetsAt: event.resetsAt });
       if (type === 'message_end' && child.running && state.why.size) {
         const tasks = unanswered(id);
         if (opener?.startsWith('go-on:')) state.why.clear();
@@ -118,7 +129,12 @@ export function createHandBack({ mailbox, session, letters, log }: {
       }
       if (type !== 'agent_settled' && type !== 'prompt_done') return;
       const failed = state.error && !(aborted && child.stopped) ? `出错停下了：${state.error}` : aborted ? stoppedWords : undefined;
+      const { error, resetsAt } = state, open = unanswered(id), asked = mailbox().lettersIn(boxOf(id)).find(row => row.id === opener && row.task);
       state.error = undefined;
+      if (failed && error && !child.stopped && (asked || (open.length > 0 && worksOn(open, opener))) && takesOver(id, { error, resetsAt })) {
+        if (asked) mailbox().taken(boxOf(id), asked.id);
+        return;
+      }
       if (failed) letters().failed(id, failed);
       if (failed && worksOn(unanswered(id), opener)) cutOff(id, failed);
       if (state.ended) {

@@ -665,9 +665,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     emit(row.id, { type: 'prompt_done', aborted });
   }
 
-  const agentPicks = (row, { harness, model, effort, access }) => {
-    const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = row;
-    return { ...rest, ...(harness && { harness }), ...(model && { model }), ...(effort && { effort }), ...(access && { access }) };
+  const agentPicks = (row, { models, access }) => {
+    const { models: _models, access: _access, ...rest } = row;
+    return { ...rest, ...(models?.length && { models }), ...(access && { access }) };
   };
   const agentHandover = ({ handover: _handover, ...row }, handover) => ({ ...row, ...(Object.keys(handover).length && { handover }) });
   const editAgent = (row, { picks, handover, public: shared }) => picks ? agentPicks(row, picks) : handover ? agentHandover(row, handover) : { ...row, public: shared };
@@ -1422,7 +1422,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const chosen = agents.find(row => row.id === input.agent);
           if (input.agent !== undefined && !chosen) return json(response, { error: '这个智能体已经不在了。' }, 404);
           const ready = id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating';
-          const harness = input.harness ?? chosen.harness ?? candidateHarnesses.find(ready);
+          const harness = input.harness ?? chosen.models?.[0].harness ?? candidateHarnesses.find(ready);
           if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
           if (!ready(harness)) {
             return json(response, { error: chosen ? `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。` : 'Fixture harness is not ready' }, 409);

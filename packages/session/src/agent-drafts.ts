@@ -51,8 +51,8 @@ function parseSettings(text: string | undefined): Settings {
   return settingsOf(raw);
 }
 
-function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
-  return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...fields.handover(handover), ...picksOf({ harness, model, effort }, 'harness、model 或 effort 写得不对。'),
+function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, models, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
+  return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...fields.handover(handover), ...picksOf({ models, harness, model, effort }, 'models 写得不对。'),
     ...picksOf({ access }, `没有这个权限档：${access}。`), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
@@ -130,7 +130,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if (problem) throw unreadable(problem);
     const { openings, ...one } = record(change)!;
     if (!('picks' in edited)) return putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
-    const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = settings;
+    const { models: _models, access: _access, ...rest } = settings;
     putSettings(id, { ...rest, ...edited.picks });
   }
 

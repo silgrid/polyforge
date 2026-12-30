@@ -72,7 +72,7 @@ test('an agent started from a session keeps the project: the one named, else tha
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
   const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;
-  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', harness: 'claude', model: { id: 'opus' }, effort: 'high' });
+  const saved = await makeAgent({ name: '写测试', prompt: '补测试。', models: [{ harness: 'claude', model: { id: 'opus' }, effort: 'high' }] });
   const own = rows.get(await start(parent, '--agent', saved, '--text', '一'))!;
   assert.deepEqual([own.harness, own.agent!.name, own.requested], ['claude', '写测试', { model: { id: 'opus' }, effort: 'high' }]);
   const chosen = rows.get(await start(parent, '--agent', '写测试', '--model', 'sonnet', '--effort', 'low', '--text', '二'))!;
@@ -131,7 +131,8 @@ test('a started session is held to the stricter of both permissions and shares w
 test("写代码 is held to the host's default and to its starter, 审方案 only looks", { timeout: 60_000 }, async t => {
   const { 'allow-all': all, guard, look } = presets;
   for (const [access, cases] of [[undefined, [[all, all], [guard, guard], [look, look]]], [look, [[all, look]]]] as const) {
-    const { services, session, start } = await agentWorld(t, { access }), { store } = services.sessions, parent = await session();
+    const { services, defaults, session, start } = await agentWorld(t), { store } = services.sessions, parent = await session();
+    if (access) defaults.pi = { access };
     for (const [starter, coder] of cases) {
       const looks = { ...look, confirm: starter.confirm };
       store.update(store.sessions.get(parent)!, { access: starter });

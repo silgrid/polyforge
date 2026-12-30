@@ -47,6 +47,8 @@ export type Message = Content & {
   first?: LocalAddress;
   toStep?: true;
   task?: LetterTask;
+  /** What the host adds below its words for the session that takes it over. */
+  more?: string;
   aihub?: string;
   conversation?: string;
   /** A letter over AIHub: written by the side that opened the matter. */
@@ -56,7 +58,7 @@ export type Query = { since?: string; unread?: boolean };
 
 export function deliveryText(message: Message): string {
   if (formalOwner(message)) return message.text;
-  return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, message.text, message.task);
+  return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, [message.text, message.more].filter(Boolean).join('\n\n'), message.task);
 }
 export interface Mailbox {
   send(from: LocalAddress, to: LocalAddress, content: Content): Promise<{ id: string; to: LocalAddress }>;

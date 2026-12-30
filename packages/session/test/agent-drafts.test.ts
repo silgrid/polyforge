@@ -4,13 +4,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { AgentChange, AgentHandover, AgentsReply } from '@polyforge/contract';
+import type { Agent, AgentChange, AgentHandover, AgentsReply } from '@polyforge/contract';
 import { AGENT_DRAFT_RULES, createAgents, sessions, type Adapter } from '../index.ts';
 import { createAgentDrafts, authoring } from '../src/agent-drafts.ts';
 import { saveAgent } from '../../../test/fixtures/agents.ts';
 
 const owner = { kind: 'user' } as const;
-const dev = { name: '开发', note: '改代码', prompt: '你负责改代码。', harness: 'claude' } as const;
+const dev = { name: '开发', note: '改代码', prompt: '你负责改代码。', models: [{ harness: 'claude' }] } satisfies Partial<Agent>;
 
 function world(t: TestContext, available: () => Promise<boolean> = async () => true) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-drafts-')));
@@ -41,19 +41,19 @@ test('a new agent is a draft of two files until it is saved, and an untouched on
   assert.deepEqual(draft(first, id!), { id, name: '', note: '', prompt: '', fresh: true, untouched: true });
   assert.equal((await act({ action: 'draft' })).saved, id);
   write(id!, 'prompt.md', '你负责审查。\n');
-  write(id!, 'agent.json', '{"name": "代审", "note": "审 PR", "harness": "pi", "access": "look"}');
-  assert.deepEqual(draft(read(), id!), { id, name: '代审', note: '审 PR', prompt: '你负责审查。\n', harness: 'pi', access: 'look', fresh: true });
+  write(id!, 'agent.json', '{"name": "代审", "note": "审 PR", "models": [{"harness": "pi"}], "access": "look"}');
+  assert.deepEqual(draft(read(), id!), { id, name: '代审', note: '审 PR', prompt: '你负责审查。\n', models: [{ harness: 'pi' }], access: 'look', fresh: true });
   assert.notEqual((await act({ action: 'draft' })).saved, id);
 
   await act({ action: 'draft-change', id: id!, change: { prompt: '你负责审查 PR。' } });
-  await act({ action: 'draft-change', id: id!, change: { picks: { harness: 'claude', effort: 'high' } } });
+  await act({ action: 'draft-change', id: id!, change: { picks: { models: [{ harness: 'claude', effort: 'high' }] } } });
   await act({ action: 'draft-change', id: id!, change: { public: true } });
   assert.equal(readFileSync(file(id!, 'prompt.md'), 'utf8'), '你负责审查 PR。');
-  assert.deepEqual(json(id!), { name: '代审', note: '审 PR', harness: 'claude', effort: 'high', public: true });
+  assert.deepEqual(json(id!), { name: '代审', note: '审 PR', models: [{ harness: 'claude', effort: 'high' }], public: true });
 
   const reply = await act({ action: 'draft-save', id: id! });
   assert.equal(reply.saved, id);
-  assert.deepEqual(saved(reply, id!), { id, builtin: false, name: '代审', note: '审 PR', prompt: '你负责审查 PR。', harness: 'claude', effort: 'high', public: true });
+  assert.deepEqual(saved(reply, id!), { id, builtin: false, name: '代审', note: '审 PR', prompt: '你负责审查 PR。', models: [{ harness: 'claude', effort: 'high' }], public: true });
   assert.deepEqual([draft(reply, id!), readdirSync(drafts).includes(id!)], [undefined, false]);
 });
 
@@ -97,7 +97,7 @@ test('handover lines written and emptied again leave the draft untouched', async
   const before = json(id), change = (action: 'change' | 'draft-change', handover: AgentHandover) => act({ action, id, change: { handover } });
   assert.deepEqual(draft(await change('draft-change', { messages: 3000, megabytes: 0 }), id), { id, ...dev, handover: { messages: 3000, megabytes: 0 } });
   assert.deepEqual(json(id), { ...before, handover: { messages: 3000, megabytes: 0 } });
-  await act({ action: 'draft-change', id, change: { picks: { harness: 'claude' } } });
+  await act({ action: 'draft-change', id, change: { picks: { models: [{ harness: 'claude' }] } } });
   assert.deepEqual(draft(await change('draft-change', { megabytes: 0 }), id).handover, { megabytes: 0 });
   assert.deepEqual(draft(await change('draft-change', {}), id), { id, ...dev, untouched: true });
   assert.deepEqual(json(id), before);
@@ -114,22 +114,22 @@ test('a broken agent.json says why, is not saved, and leaves the saved agent and
   for (const [text, problem] of [
     ['{"name": "开发",', /^agent\.json 不是有效的 JSON（.+）$/], ['[]', /^agent\.json 不是有效的 JSON（要写成一个对象）$/],
     [`{"name": "${'字'.repeat(61)}"}`, /^名字须为一行文字，1 到 60 个字$/], ['{"name": "开发", "access": "root"}', /^没有这个权限档：root$/],
-    ['{"name": "开发", "harness": "antigravity", "effort": "high"}', /^harness、model 或 effort 写得不对$/], ['{"name": "开发", "public": "yes"}', /^公开状态无效$/],
+    ['{"name": "开发", "models": [{"harness": "antigravity", "effort": "high"}]}', /^models 写得不对$/], ['{"name": "开发", "public": "yes"}', /^公开状态无效$/],
     ['{"name": "开发", "handover": {"messages": 50}}', /^消息条数（handover\.messages）不对。请输入 100 到 100000 之间的整数，填 0 就不看这一条$/],
   ] as const) {
     for (const id of [own, fresh]) write(id, 'agent.json', text);
     write(own, 'prompt.md', '新的提示词');
     const reply = read();
     assert.match(draft(reply, own).problem!, problem);
-    assert.deepEqual([draft(reply, own).name, draft(reply, own).harness, draft(reply, own).prompt], ['开发', 'claude', '新的提示词']);
+    assert.deepEqual([draft(reply, own).name, draft(reply, own).models?.[0]!.harness, draft(reply, own).prompt], ['开发', 'claude', '新的提示词']);
     assert.equal(draft(reply, fresh).name, '未命名');
     await assert.rejects(act({ action: 'draft-save', id: own }), { httpStatus: 400, message: /设置读不出来：/ });
     await assert.rejects(act({ action: 'draft-change', id: own, change: { note: '改' } }), { httpStatus: 400, message: /设置读不出来：/ });
     await act({ action: 'draft-change', id: own, change: { prompt: '用户自己写的' } });
-    const changed = await act({ action: 'change', id: own, change: { picks: { harness: 'pi' } } });
-    assert.equal(saved(changed, own)!.harness, 'pi');
+    const changed = await act({ action: 'change', id: own, change: { picks: { models: [{ harness: 'pi' }] } } });
+    assert.equal(saved(changed, own)!.models?.[0]!.harness, 'pi');
     assert.equal(readFileSync(file(own, 'agent.json'), 'utf8'), text);
-    await act({ action: 'change', id: own, change: { picks: { harness: 'claude' } } });
+    await act({ action: 'change', id: own, change: { picks: { models: [{ harness: 'claude' }] } } });
   }
   rmSync(file(own, 'agent.json'));
   assert.equal(draft(read(), own).problem, '没有 agent.json');
@@ -168,9 +168,9 @@ test('the settings of the detail page go into an open draft too', async t => {
   const { act, made } = world(t), id = await made();
   await act({ action: 'draft', id });
   await act({ action: 'draft-change', id, change: { note: '新的说明' } });
-  await act({ action: 'change', id, change: { picks: { harness: 'pi', access: 'ask' } } });
+  await act({ action: 'change', id, change: { picks: { models: [{ harness: 'pi' }], access: 'ask' } } });
   const reply = await act({ action: 'change', id, change: { public: false } });
-  assert.deepEqual(draft(reply, id), { id, name: '开发', note: '新的说明', prompt: dev.prompt, harness: 'pi', access: 'ask', public: false });
+  assert.deepEqual(draft(reply, id), { id, name: '开发', note: '新的说明', prompt: dev.prompt, models: [{ harness: 'pi' }], access: 'ask', public: false });
   assert.equal(saved(reply, id)!.note, '改代码');
 });
 

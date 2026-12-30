@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, type Agent, type AgentHandover, type AgentPicks } from '@polyforge/contract';
+import { handoverRanges, inRange, isCandidateHarness, object as record, rangeText, readPicks, sameModel, type Agent, type AgentHandover, type AgentModel, type AgentPicks } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
@@ -95,6 +95,13 @@ function line(name: 'messages' | 'megabytes', label: string, value: unknown) {
   return { [name]: value };
 }
 
+/** Files up to v0.3 name one model by three fields: delete with the first release after it. */
+const modelsIn = ({ models, harness, model, effort }: Record<string, unknown>) => models ?? (harness || model || effort ? [{ harness, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }] : []);
+function renewed({ access, ...picks }: AgentPicks): AgentPicks {
+  const models = modelsIn(picks) as AgentModel[];
+  return { ...(models.length > 0 && { models }), ...(access && { access }) };
+}
+
 export const agentFields = {
   name(value: unknown) {
     const name = typeof value === 'string' ? value.trim() : '';
@@ -130,11 +137,14 @@ export const agentFields = {
     return Object.keys(handover).length ? { handover } : {};
   },
   picks(value: unknown) {
-    const { harness, model, effort, access } = record(value) ?? {};
-    const requested = isCandidateHarness(harness) ? readPicks({ model, effort }, harness)
-      : harness === undefined && model === undefined && effort === undefined ? {} : undefined;
-    if (!requested || (access !== undefined && !presetIds.some(id => id === access))) throw failure(400, '智能体的设置无效。');
-    return { picks: { ...(harness ? { harness } : {}), ...requested, ...(access ? { access } : {}) } as AgentPicks };
+    const { access, ...written } = record(value) ?? {}, given = modelsIn(written);
+    const models = Array.isArray(given) ? given.map((row): AgentModel | undefined => {
+      const { harness, model, effort } = record(row) ?? {}, requested = isCandidateHarness(harness) ? readPicks({ model, effort }, harness) : undefined;
+      return requested && { harness: harness as AgentModel['harness'], ...requested };
+    }) : [undefined];
+    if (!models.every(row => row !== undefined) || (access !== undefined && !presetIds.some(id => id === access))) throw failure(400, '智能体的设置无效。');
+    if (models.some((row, at) => models.findIndex(other => other.harness === row.harness && sameModel(other.model, row.model)) !== at)) throw failure(400, '同一个模型写了两次。');
+    return { picks: { ...(models.length > 0 && { models }), ...(access ? { access } : {}) } as AgentPicks };
   },
 };
 
@@ -150,7 +160,11 @@ export function createAgents(state: string) {
   function load(): Saved {
     try {
       const saved = record(JSON.parse(readFileSync(file, 'utf8')));
-      if (record(saved?.builtin) && Array.isArray(saved?.own)) return saved as Saved;
+      if (record(saved?.builtin) && Array.isArray(saved?.own)) {
+        const { builtin, own } = saved as Saved;
+        for (const row of [...Object.values(builtin), ...own]) if (row.picks) row.picks = renewed(row.picks);
+        return { builtin, own };
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { builtin: {}, own: [] };
     }
