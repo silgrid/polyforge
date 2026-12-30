@@ -62,7 +62,7 @@ export function deliveryText(message: Message): string {
   return letterText({ id: message.id, from: String(message.from), source: message.source, sender: message.sender }, [message.text, message.more].filter(Boolean).join('\n\n'), message.task);
 }
 export interface Mailbox {
-  send(from: LocalAddress, to: LocalAddress, content: Content): Promise<{ id: string; to: LocalAddress }>;
+  send(from: LocalAddress, to: LocalAddress, content: Content): Promise<Omit<LocalSendResult, 'from'>>;
   inbox(address: LocalAddress, query?: Query): Promise<Message[]>;
   ack(address: LocalAddress, id: string, reply?: string): Promise<void>;
 }
@@ -88,7 +88,7 @@ export type LocalSendInput = Content & {
   /** Stored as delivered and read: it wakes nobody. */
   read?: true;
 };
-export type LocalSendResult = { id: string; state: MessageState; from: LocalAddress; to: LocalAddress };
+export type LocalSendResult = { id: string; state: MessageState; reason?: string; from: LocalAddress; to: LocalAddress };
 export type LocalMessageStatus = {
   id: string;
   state: MessageState;

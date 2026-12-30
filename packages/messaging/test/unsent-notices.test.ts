@@ -15,8 +15,8 @@ const from = (session: string) => ({ kind: 'agent' as const, address: `session:$
 
 function host(t: TestContext, state = mkdtempSync(join(tmpdir(), 'unsent-')), crash?: (kind: string, id: string) => boolean) {
   t.after(() => rmSync(state, { recursive: true, force: true }));
-  const now = { admit: { outcome: 'accepted' } as MailAdmitResult, heir: {} as Record<string, string> };
-  const mailbox = createMailbox({ state, projectOf: () => undefined, heir: id => now.heir[id] ?? id, agent: id => names[id] ? { name: names[id] } : undefined,
+  const now = { asked: 0, admit: { outcome: 'accepted' } as MailAdmitResult, heir: {} as Record<string, string> };
+  const mailbox = createMailbox({ state, projectOf: () => undefined, heir: id => { now.asked++; return now.heir[id] ?? id; }, agent: id => names[id] ? { name: names[id] } : undefined,
     bus: { publish(_topic, kind, data) { if (crash?.(kind, String((data as { id?: string }).id))) throw new Error('crash injected'); }, snapshotOf() {} },
     members: { resolve: (address): ReturnType<NonNullable<NonNullable<Parameters<typeof createMailbox>[0]['members']>['resolve']>> =>
       address === `session:${STEP}` ? { kind: 'step', wi: 'wi_1', session: address } : address === `session:${BUTLER}` ? { kind: 'butler', wi: 'wi_1', target: address } : undefined },
@@ -96,6 +96,27 @@ test('a writer another session has taken over from is not told again, nor is the
   await again.mailbox.recover();
   again.mailbox.tell(`session:${A}`, { id: 'undelivered:msg_1', from: 'user:usr_2@aihub', text: '7 天没有送到' });
   assert.deepEqual([again.seen(), again.mailbox.lettersIn(`session:${NEXT}`)], [[], []]);
+});
+
+test('a letter that failed while another session had taken over tells nobody again once that is undone, and its notice leads to the session that wrote it', async t => {
+  const { state, now, mailbox } = host(t);
+  now.admit = { outcome: 'deferred', reason: 'busy', wait: false };
+  const { id } = await mailbox.local(from(A)).send({ to: `agent:${B}@localhost`, text: '在吗' });
+  now.heir[A] = NEXT;
+  now.admit = { outcome: 'failed', reason: '起不来' };
+  await mailbox.flush(`session:${B}`);
+  const again = host(t, state);
+  await again.mailbox.recover();
+  assert.deepEqual([again.seen(), again.mailbox.lettersIn(`session:${A}`)], [[[`unsent:${id}`, '写给「部署」：起不来', { session: A, letter: id }]], []]);
+});
+
+test('a start looks each failed letter up once, not through every letter there is', async t => {
+  const { state, now, mailbox } = host(t), letters = 150;
+  now.admit = { outcome: 'failed', reason: '起不来' };
+  for (let n = 0; n < letters; n++) await mailbox.local(from(A)).send({ to: `agent:${B}@localhost`, text: `第 ${n} 封` });
+  const again = host(t, state);
+  await again.mailbox.recover();
+  assert.ok(again.now.asked < letters * 10, `${again.now.asked} look-ups`);
 });
 
 test('a letter AIHub refuses later, and one it gives up after seven days, are told to the owner once', async t => {

@@ -33,7 +33,7 @@ async function setup(t: TestContext, beforeStart?: (x: { guard: Guard; apply: (.
   const guard = new Guard({ root, hub: scope.hub, bus, slots: new Slots({ job: 2, task: 1, heavy: 1 }, bus), stepTimeoutMs: 3600_000,
     landing: { client: landingLock.client, branch: () => 'main', pollMs: 1 }, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   const tools = runTools({ root, hub: scope.hub, guard, mailbox: { async resume() {}, for: () => ({
-    async send(_from, to, content) { asked.push(`${to}: ${content.text}`); return { id: 'q', to }; }, async inbox() { return []; }, async ack() {} }) } });
+    async send(_from, to, content) { asked.push(`${to}: ${content.text}`); return { id: 'q', to, state: 'delivered' }; }, async inbox() { return []; }, async ack() {} }) } });
   await guard.open(wi, lane, {});
   const options = { ...scope, wi, root, bus, guard, turn: async (input: ButlerTurn) => { turns.push(input); }, onError: (error: unknown) => { errors.push(error); },
     park: ({ step, round }: { step: string; round: number }, why: string, question: string) =>
