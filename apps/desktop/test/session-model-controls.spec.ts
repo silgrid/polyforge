@@ -72,7 +72,7 @@ test('Composer model and Effort', async ({ page, request }, info) => {
   await expect(effortButton).toBeEnabled();
 });
 
-test('a session and a ticket butler in one directory each list their own Effort, whichever is opened first', async ({ page }) => {
+for (const butlerFirst of [false, true]) test(`a session and a ticket butler in one directory each list their own Effort, the ${butlerFirst ? 'butler' : 'session'} opened first`, async ({ page }) => {
   const five = ['低', '中', '高', '极高', '最高'], levels = ['low', 'medium', 'high', 'xhigh', 'max'];
   const model = { id: 'astra', name: 'Astra' };
   await page.route('**/api/agent/*', route => {
@@ -95,9 +95,6 @@ test('a session and a ticket butler in one directory each list their own Effort,
     await page.keyboard.press('Escape');
   };
   await page.setViewportSize({ width: 1440, height: 980 });
-  for (const [first, second] of [[session, butler], [butler, session]]) {
-    await openPane(page, world({ wi: 'wi_a' }));
-    await first!();
-    await second!();
-  }
+  await openPane(page, world({ wi: 'wi_a' }));
+  for (const open of butlerFirst ? [butler, session] : [session, butler]) await open();
 });
