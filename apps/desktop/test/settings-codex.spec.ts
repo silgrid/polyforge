@@ -17,9 +17,8 @@ effort: '', effortOptions: [['', '沿用原生默认值'], ['low', '低'], ['med
 
 const claudeDefaults = { ...codexDefaults, harness: 'claude', context: undefined };
 
-const ultraNote = 'ultra：派子代理一起做，可能跑很久、很费额度', persistentNote = 'persistent：会跑很久、很费额度';
 const five = ['低', '中', '高', '极高', '最高'];
-const seven = [...five, `极限${ultraNote}`, `持续${persistentNote}`];
+const seven = [...five, '极限', '持续'];
 
 const section = (page: Page, name: string) => settingsPage(page).getByRole('region', { name, exact: true });
 
@@ -132,7 +131,7 @@ test('a Codex session has an Effort to pick, an Antigravity one still none', asy
   await page.getByRole('option', { name: 'Codex', exact: true }).click();
   await expect(harness).toHaveText('Codex');
   await effort.click();
-  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['低', '中', '高', '极高', '最高', `极限${ultraNote}`]);
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['低', '中', '高', '极高', '最高', '极限']);
   await shot(page, '电脑-会话选档位');
   await page.getByRole('option', { name: '极高', exact: true }).click();
   await expect(effort).toHaveText('Effort 极高');
@@ -221,10 +220,10 @@ async function agentEffort(page: Page, name: string) {
   const effort = agent.getByRole('combobox', { name: 'Effort', exact: true }), model = agent.getByRole('combobox', { name: '模型', exact: true });
   const names = ['跟随主机设置', ...five, '极限', '持续'];
   await expect(effort.locator('option')).toHaveText(names);
-  await expect(agent.getByText(persistentNote, { exact: true })).toBeVisible();
+  await expect(effort).toHaveValue('persistent');
+  await expect(agent.getByText('很费额度')).toHaveCount(0);
   await effort.selectOption('ultra');
-  await expect(agent.getByText(ultraNote, { exact: true })).toBeVisible();
-  await expect(agent.getByText(persistentNote, { exact: true })).toHaveCount(0);
+  await expect(agent.getByText('很费额度')).toHaveCount(0);
   await shot(page, name);
   await model.selectOption({ label: 'GPT-6.1 Luna' });
   await expect(effort).toHaveValue('');

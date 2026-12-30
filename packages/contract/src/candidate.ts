@@ -6,7 +6,7 @@ export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
 export const codexEfforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 /** Long and costly: for a session its user opens, not for a candidate, which steps and butlers run on. */
-const sessionEfforts = ['ultra', 'persistent'];
+export const sessionEfforts = ['ultra', 'persistent'];
 
 export const candidateHarnesses = ['pi', 'claude', 'antigravity', 'codex'] as const;
 export type CandidateHarness = (typeof candidateHarnesses)[number];

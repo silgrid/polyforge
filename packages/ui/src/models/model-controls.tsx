@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect } from 'react';
 import type { ReactNode } from 'react';
-import { catalogModel, effortLabel, effortNote, harnessFacts, sameModel } from '@polyforge/contract';
+import { catalogModel, effortLabel, harnessFacts, sameModel } from '@polyforge/contract';
 import type { HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { placePopover, roveFocus, useMenu } from '../kit/menu.ts';
@@ -53,7 +53,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
   }));
   const effortRows: Row[] = [
     ...(allowDefaultEffort ? [{ key: '', label: '默认', choose: () => void change({ effort: '' }) }] : []),
-    ...(efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), description: effortNote(effort), choose: () => void change({ effort }) })),
+    ...(efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) })),
   ];
   const harnessRows = (harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
     key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },

@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { effortLabel, effortNote, harnessFacts, harnessLabel } from '@polyforge/contract';
+import { effortLabel, harnessFacts, harnessLabel } from '@polyforge/contract';
 import type { AgentModel, AgentPicks as Picks, ModelRef } from '@polyforge/contract';
 import { Button, ErrorDetail, InlineSelect, InlineSwitch, useAction } from '@polyforge/ui/kit/components';
 import type { SettingsChoice } from '@polyforge/ui/kit/components';
@@ -107,7 +107,7 @@ function ModelPicks({ row: { harness, model, effort }, harnessCatalogs, sessionD
       onChange={value => onChange(row => ({ ...row, model: value ? JSON.parse(value) as ModelRef : undefined,
         effort: row.effort && effortsOf(value).includes(row.effort) ? row.effort : undefined }))} />
     <Pick label="Effort" value={effort} options={[follow, ...levels.map(value => ({ value, label: effortLabel(value) }))]} disabled={!levels.length}
-      hint={effort && effortNote(effort) || (harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。')}
+      hint={harness && !harnessFacts[harness].efforts.length ? `${harnessLabel(harness)} 没有单独的 Effort，强弱在模型名里选。` : model ? !effort && '选了模型时，由 Harness 自己定。' : harness && !levels.length && '先选定模型，才能选 Effort。'}
       onChange={value => onChange(row => ({ ...row, effort: value || undefined }))} />
   </div>;
 }
