@@ -1,6 +1,6 @@
 // carries: packages/session/src/agent-drafts.ts, packages/session/src/agents.ts, packages/session/src/service/pages.ts
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -12,13 +12,12 @@ import { saveAgent } from '../../../test/fixtures/agents.ts';
 const owner = { kind: 'user' } as const;
 const dev = { name: '开发', note: '改代码', prompt: '你负责改代码。', models: [{ harness: 'claude' }] } satisfies Partial<Agent>;
 
-function world(t: TestContext, available: () => Promise<boolean> = async () => true) {
+function world(t: TestContext, available: () => Promise<boolean> = async () => true, start: Adapter['start'] = async () => { throw new Error('no session starts here'); }) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-drafts-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const state = join(root, 'state'), workspace = join(root, 'work'), drafts = join(state, 'agent-drafts');
-  mkdirSync(workspace);
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('no session starts here'); } };
-  const open = () => sessions({ state, workspace, available, adapters: { pi: adapter, claude: adapter } });
+  const state = join(root, 'state'), drafts = join(state, 'agent-drafts');
+  const adapter: Adapter = { available: async () => true, start };
+  const open = () => sessions({ state, workspace: root, available, adapters: { pi: adapter, claude: adapter } });
   let service = open();
   const file = (id: string, name: string) => join(drafts, id, name);
   return {
@@ -216,7 +215,123 @@ test('a draft dropped while its session was opening gets none', async t => {
   assert.equal(w.service.store.sessions.size, 0);
 });
 
-test('saving archives the editing session; dropping a draft or deleting its agent erases it, and nothing else', async t => {
+/** Harnesses that take a conversation up again, but for those in `gone`. */
+function talking(t: TestContext) {
+  const gone = new Set<string>(), started: { id: string; cwd: string; there: boolean }[] = [];
+  const w = world(t, undefined, async ({ id, cwd, onExit }) => {
+    started.push({ id, cwd, there: existsSync(cwd) });
+    if (gone.has(id)) throw new Error('no rollout found');
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() { setImmediate(() => onExit()); } } as Awaited<ReturnType<Adapter['start']>>;
+  });
+  let at = Date.now() - 60_000;
+  const { act, ensure } = w;
+  return { ...w, gone, started, sessionDir: (session: string) => join(w.state, 'sessions', session),
+    async edit(id?: string) {
+      const draft = (await act({ action: 'draft', id })).saved!;
+      return (await ensure(draft)).sessionId;
+    },
+    say(session: string, text: string) {
+      const { store } = w.service;
+      store.append(session, { role: 'user', content: [{ type: 'text', text }] });
+      store.update(store.sessions.get(session)!, { firstMessage: text });
+      at += 1_000;
+      utimesSync(store.historyFile(session), at / 1_000, at / 1_000);
+    },
+    text: (session: string) => JSON.stringify(w.service.store.history(session, 50).messages) };
+}
+
+test('editing an agent again goes on with the last conversation about it, on the new files, after a restart too', async t => {
+  const { act, made, edit, say, text, write, file, drafts, started, reopen, service } = talking(t), id = await made();
+  const first = await edit(id);
+  say(first, '审查写得短一点');
+  write(id, 'prompt.md', '改过的提示词');
+  await act({ action: 'draft-save', id });
+  assert.equal(service.store.sessions.get(first)!.archived, true);
+  reopen();
+  assert.equal(await edit(id), first);
+  assert.match(text(first), /审查写得短一点/);
+  assert.deepEqual(started, [{ id: first, cwd: join(drafts, id), there: true }]);
+  assert.equal(readFileSync(file(id, 'prompt.md'), 'utf8'), '改过的提示词');
+});
+
+test('of several conversations, as an older host left them, the last one said something in goes on', async t => {
+  const { made, act, edit, say, drafts, service: { store } } = talking(t), id = await made();
+  await act({ action: 'draft', id });
+  const [older, latest, blank, other] = [1, 2, 3, 4].map(() => store.create('pi', join(drafts, id), { agent: authoring }).id);
+  say(older!, '第一次');
+  say(latest!, '第二次');
+  say(other!, '别的会话');
+  store.update(store.sessions.get(blank!)!, { firstMessage: '没发出去的一句' });
+  store.sessions.get(other!)!.agent = { id: 'review', name: '代码审查', prompt: '审。' };
+  for (const session of [older, latest, blank, other]) store.update(store.sessions.get(session!)!, { archived: true });
+  assert.equal(await edit(id), latest);
+  assert.deepEqual([older, blank, other].map(session => store.sessions.get(session!)!.archived), [true, true, true]);
+});
+
+test('a conversation the harness does not take up again stays archived and a new one opens; two pages at once get one', async t => {
+  const { made, act, edit, ensure, say, gone, service: { store } } = talking(t), id = await made(), first = await edit(id);
+  say(first, '审查写得短一点');
+  await act({ action: 'draft-save', id });
+  gone.add(first);
+  const second = await edit(id);
+  assert.notEqual(second, first);
+  assert.deepEqual([first, second].map(session => store.sessions.get(session)!.archived), [true, undefined]);
+  say(second, '再短一点');
+  await act({ action: 'draft-save', id });
+  await act({ action: 'draft', id });
+  assert.deepEqual((await Promise.all([ensure(id), ensure(id)])).map(({ sessionId }) => sessionId), [second, second]);
+
+  await act({ action: 'draft-save', id });
+  gone.add(second);
+  await act({ action: 'draft', id });
+  const [third, same] = (await Promise.all([ensure(id), ensure(id)])).map(({ sessionId }) => sessionId);
+  assert.equal(third, same);
+  assert.deepEqual([second, third].map(session => store.sessions.get(session!)!.archived), [true, undefined]);
+});
+
+test('changes discarded while the last conversation was being taken up again leave none open and keep it', async t => {
+  let arrived = () => {}, go = () => {};
+  const asked = new Promise<void>(done => { arrived = done; }), ready = new Promise<void>(done => { go = done; });
+  const w = world(t, undefined, async ({ onExit }) => {
+    arrived();
+    await ready;
+    return { async prompt() {}, async deliver() {}, async abort() {}, close() { setImmediate(() => onExit()); } } as Awaited<ReturnType<Adapter['start']>>;
+  }), { act, ensure, made, read } = w, id = await made(), { store } = w.service;
+  await act({ action: 'draft', id });
+  const { sessionId } = await ensure(id);
+  store.append(sessionId, { role: 'user', content: [{ type: 'text', text: '审查写得短一点' }] });
+  await act({ action: 'draft-save', id });
+  await act({ action: 'draft', id });
+  const opening = ensure(id).catch(() => undefined);
+  await asked;
+  const dropped = act({ action: 'draft-drop', id });
+  go();
+  await Promise.all([dropped, opening]);
+  assert.deepEqual([...store.sessions.values()].filter(session => !session.archived), []);
+  assert.deepEqual([store.sessions.get(sessionId)!.archived, read().drafts], [true, []]);
+});
+
+test('discarding the changes of a saved agent keeps the conversation; a new draft and a deleted agent lose all of theirs', async t => {
+  const { act, made, edit, say, read, drafts, sessionDir, service: { store } } = talking(t), id = await made();
+  const first = await edit(id);
+  say(first, '审查写得短一点');
+  await act({ action: 'draft-drop', id });
+  assert.deepEqual([store.sessions.get(first)!.archived, read().drafts], [true, []]);
+  assert.equal(await edit(id), first);
+  await act({ action: 'draft-save', id });
+
+  const fresh = await edit(), { cwd } = store.sessions.get(fresh)!;
+  say(fresh, '建一个新的');
+  await act({ action: 'draft-drop', id: cwd.slice(drafts.length + 1) });
+  assert.deepEqual([existsSync(sessionDir(fresh)), existsSync(sessionDir(first))], [false, true]);
+
+  const older = store.create('pi', join(drafts, id), { agent: authoring }).id;
+  store.update(store.sessions.get(older)!, { archived: true });
+  await act({ action: 'delete', id });
+  assert.deepEqual([first, older].map(session => existsSync(sessionDir(session))), [false, false]);
+});
+
+test('saving archives the editing session; dropping a draft archives it too, deleting its agent erases it, and nothing else', async t => {
   const w = world(t), { act, ensure, made, read, drafts } = w;
   const id = await made(), kept = await made();
   await act({ action: 'draft', id });
@@ -230,12 +345,13 @@ test('saving archives the editing session; dropping a draft or deleting its agen
   const second = (await ensure(id)).sessionId, other = (await ensure(kept)).sessionId;
   assert.notEqual(second, first);
   await act({ action: 'draft-drop', id });
-  assert.deepEqual([existsSync(sessionDir(second)), existsSync(sessionDir(first)), existsSync(sessionDir(other)), existsSync(sessionDir(beside))], [false, true, true, true]);
+  assert.deepEqual([existsSync(sessionDir(second)), existsSync(sessionDir(first)), existsSync(sessionDir(other)), existsSync(sessionDir(beside))], [true, true, true, true]);
   assert.deepEqual([readdirSync(drafts), saved(read(), id)?.name], [[kept], '开发']);
 
   const reply = await act({ action: 'delete', id: kept });
   assert.deepEqual([saved(reply, kept), reply.drafts, existsSync(sessionDir(other))], [undefined, [], false]);
   assert.ok(saved(await act({ action: 'delete', id }), id) === undefined);
+  assert.deepEqual([first, second, beside].map(session => existsSync(sessionDir(session))), [false, false, true]);
 });
 
 test('a save whose editing session does not stop changes nothing; what the AI wrote until it stopped is saved', async t => {
@@ -245,9 +361,9 @@ test('a save whose editing session does not stop changes nothing; what the AI wr
   let stop = async (): Promise<void> => { throw new Error('会话没能停止'); };
   const { store } = service;
   const drafts = createAgentDrafts<typeof owner>({ state, agents: createAgents(state), store, erase: () => stop(),
-    archive: async (_principal, session) => { await stop(); store.update(store.sessions.get(session)!, { archived: true }); },
+    restore: async () => {}, archive: async (_principal, session) => { await stop(); store.update(store.sessions.get(session)!, { archived: true }); },
     start: async () => ({ harness: 'pi', start: { agent: authoring } }) });
-  await drafts.ensure(id);
+  await drafts.ensure(owner, id);
   await assert.rejects(drafts.change(owner, { action: 'draft-save', id }), { message: '会话没能停止' });
   await assert.rejects(drafts.change(owner, { action: 'draft-drop', id }), { message: '会话没能停止' });
   assert.deepEqual([saved(read(), id)!.name, draft(read(), id).name], ['开发', '开发二号']);
@@ -257,19 +373,19 @@ test('a save whose editing session does not stop changes nothing; what the AI wr
 
 test('a page that opens the draft while its session stops leaves no session behind', async t => {
   for (const action of ['draft-save', 'draft-drop'] as const) {
-    const w = world(t), { act, made } = w, id = await made(), { store } = w.service;
-    await act({ action: 'draft', id });
+    const w = world(t), { act, made } = w, { store } = w.service;
+    const id = (await act({ action: 'draft', ...(action === 'draft-save' && { id: await made() }) })).saved!;
     let opened = 0;
     const end = async (session: string, over: () => void) => {
       if (action === 'draft-save') over();
-      if (!opened++) await drafts.ensure(id);
+      if (!opened++) await drafts.ensure(owner, id);
       if (action === 'draft-drop') over();
     };
-    const drafts = createAgentDrafts<typeof owner>({ state: w.state, agents: createAgents(w.state), store,
+    const drafts = createAgentDrafts<typeof owner>({ state: w.state, agents: createAgents(w.state), store, restore: async () => {},
       archive: (_principal, session) => end(session, () => store.update(store.sessions.get(session)!, { archived: true })),
       erase: (_principal, session) => end(session, () => { store.sessions.delete(session); }),
       start: async () => ({ harness: 'pi', start: { agent: authoring } }) });
-    await drafts.ensure(id);
+    await drafts.ensure(owner, id);
     if (action === 'draft-drop') store.create('pi', join(w.drafts, id), { agent: authoring });
     await drafts.change(owner, { action, id });
     assert.deepEqual([[...store.sessions.values()].filter(row => !row.archived), opened], [[], 2], action);
@@ -284,6 +400,24 @@ test('of two pages that save a draft at once one saves it and the other hears th
   const [refused, ...more] = both.filter(result => result.status === 'rejected');
   assert.equal(more.length, 0);
   assert.equal(refused!.reason.detail, '这份草稿已经不在了。');
+});
+
+test('an agent is deleted with a draft another page opens meanwhile, and not at all while its session does not stop', async t => {
+  const w = world(t), { act, made, read } = w, { store } = w.service, id = await made(), cwd = join(w.drafts, id);
+  const old = store.create('pi', cwd, { agent: authoring }).id;
+  store.update(store.sessions.get(old)!, { archived: true });
+  let stop = async (): Promise<unknown> => { throw new Error('会话没能停止'); };
+  const drafts = createAgentDrafts<typeof owner>({ state: w.state, agents: createAgents(w.state), store, restore: async () => {},
+    archive: async () => {}, erase: async (_principal, session) => { if (!store.sessions.get(session)!.archived) await stop(); store.sessions.delete(session); },
+    start: async () => ({ harness: 'pi', start: { agent: authoring } }) });
+  await act({ action: 'draft', id });
+  await drafts.ensure(owner, id);
+  await assert.rejects(drafts.change(owner, { action: 'delete', id }), { message: '会话没能停止' });
+  assert.deepEqual([store.sessions.has(old), saved(read(), id)!.name], [true, '开发']);
+  rmSync(cwd, { recursive: true });
+  stop = async () => await drafts.change(owner, { action: 'draft', id });
+  await drafts.change(owner, { action: 'delete', id });
+  assert.deepEqual([[...store.sessions.values()].filter(row => row.cwd === cwd), read().drafts, saved(read(), id)], [[], [], undefined]);
 });
 
 test('files handed over become a new draft; what is wrong is refused and nothing is left', t => {

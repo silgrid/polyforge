@@ -192,6 +192,8 @@ to any other.
   yourself too, except while the AI replies. Nothing counts until you press 「保存」,
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
+  「编辑」 goes on with the conversation of the last time, also after a save, so you can ask why something was
+  written as it is. 「放弃修改」 keeps it; 「丢弃」 on an agent never saved deletes it, and so does deleting the agent.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
 - **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
   as your first message once you pick a project. Write one for every project, and another

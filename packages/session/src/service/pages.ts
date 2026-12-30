@@ -32,7 +32,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const registry = options.workspaces;
   const agents = createAgents(options.state, adopt);
   const agentDrafts = createAgentDrafts<Principal>({ state: options.state, agents, store, start: agentStart,
-    archive: (principal, id) => patch(principal, { id, archived: true }), erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
+    archive: (principal, id) => patch(principal, { id, archived: true }),
+    async restore(principal, id) {
+      await patch(principal, { id, archived: false });
+      await hostFor(store.sessions.get(id)!).resume();
+    }, erase: (principal, id) => erase(principal, { id, removeWorktrees: false }) });
   const codexBinary = async () => (await options.adapters.codex?.taskLaunch?.())?.binary;
   const worktreeRoots = () => registry?.roots?.() ?? workspaceRoot();
   const removedText = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
@@ -184,7 +188,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   async function ensure(_principal: Principal, input: Record<string, unknown>) {
-    if (input.draft !== undefined) return await agentDrafts.ensure(input.draft);
+    if (input.draft !== undefined) return await agentDrafts.ensure(_principal, input.draft);
     if (input.agent === undefined && !isHarness(input.harness)) throw refused(400, 'Expected ensure_session and a supported harness.');
     const cwd = authorizedCwd('/', input.cwd);
     if (!cwd) throw refused(403, 'Working directory must resolve inside the workstation workspace.');
