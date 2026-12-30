@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
+import { add, box, button, changes, content, detail, editor, follow, line, list, logs, lookNote, main, model, models, notes, open, picked, prepare, row, select, world } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 
@@ -19,10 +19,8 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   for (const name of ['消息条数', '文件大小（MB）'] as const) await expect(line(page, name)).toBeVisible();
   await expect(detail(page).getByRole('textbox')).toHaveCount(2);
   await expect(detail(page).getByRole('button', { name: /^(保存|删除)$/ })).toHaveCount(0);
-  for (const name of ['Harness', '模型', 'Effort']) await expect(picked(page, name)).toHaveText(follow);
-  await expect(select(page, '模型')).toBeDisabled();
-  await expect(select(page, 'Effort')).toBeDisabled();
-  await expect(detail(page).getByText('先选定 Harness，才能选模型和 Effort。')).toBeVisible();
+  await expect(models(page)).toContainText(hosts);
+  await expect(models(page).getByRole('combobox')).toHaveCount(0);
   await expect(picked(page, '权限')).toHaveText('只看');
   await expect(detail(page).getByText(lookNote)).toBeVisible();
   await expect(select(page, '权限').locator('option')).toHaveText([follow, '只看', '全部放行', '按需确认', '防误操作']);
@@ -45,32 +43,96 @@ test('a built-in agent: only its settings, its handover lines and the sharing ch
   await expect(list(page).getByRole('region', { name: '没保存的' }).getByRole('group')).toHaveText(['代码审查（我的）新建继续编辑丢弃']);
 });
 
+const hosts = '跟随主机：用第一个装好的 Harness 和它的默认模型。';
+
+test('an agent has a first model and others behind it', async ({ page }) => {
+  await open(page);
+  const sent = changes(page), claude = { harness: 'claude' }, opus = { harness: 'claude', model: { id: 'claude-opus-5-5' } };
+  const sonnet = { harness: 'claude', model: { id: 'claude-sonnet-4-5' }, effort: 'high' }, antigravity = { harness: 'antigravity' };
+  const saved = (...models: object[]) => expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'logs', change: { picks: { models, access: 'look' } } });
+  const pick = (rank: string, name: string, option: string) => model(page, rank).getByRole('combobox', { name, exact: true }).selectOption(option);
+  const shown = async (rows: [rank: string, ...picks: string[]][], within = detail) => {
+    await expect(models(page, within).getByRole('listitem')).toHaveCount(rows.length);
+    for (const [rank, ...picks] of rows) await expect(model(page, rank, within).locator('option:checked')).toHaveText(picks);
+  };
+  await row(page, '查线上日志').click();
+  await expect(models(page)).toContainText(hosts);
+  await add(page, '选一个模型').click();
+  await expect(models(page)).not.toContainText(hosts);
+  for (const name of ['模型', 'Effort']) await expect(select(page, name)).toBeDisabled();
+  await expect(models(page).getByText('先选定 Harness，才能选模型和 Effort。')).toBeVisible();
+  await expect(add(page, '加一个备用')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await pick('首选', 'Harness', 'Claude Code');
+  await saved(claude);
+  await shown([['首选', 'Claude Code', follow, follow]]);
+  await expect(models(page).getByText('起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。')).toBeVisible();
+
+  await add(page, '加一个备用').click();
+  await pick('备用 1', 'Harness', 'Claude Code');
+  await saved(claude, opus);
+  await pick('备用 1', '模型', 'Sonnet 4.5');
+  await pick('备用 1', 'Effort', '高');
+  await saved(claude, sonnet);
+  await add(page, '加一个备用').click();
+  await pick('备用 2', 'Harness', 'Antigravity');
+  await saved(claude, sonnet, antigravity);
+  await expect(models(page).getByRole('button', { name: /^上移/ })).toHaveCount(2);
+  await button(page, '上移备用 2').click();
+  await saved(claude, antigravity, sonnet);
+  await button(page, '上移备用 1').click();
+  await saved(antigravity, claude, sonnet);
+
+  await page.reload();
+  await row(page, '查线上日志').click();
+  await shown([['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']]);
+  await button(page, '编辑').click();
+  await shown([['首选', 'Antigravity', follow, follow], ['备用 1', 'Claude Code', follow, follow], ['备用 2', 'Claude Code', 'Sonnet 4.5', '高']], content);
+  await models(page, content).getByRole('button', { name: '删除首选' }).click();
+  await shown([['首选', 'Claude Code', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']], content);
+  expect(sent.at(-1)).toEqual({ action: 'draft-change', id: 'logs', change: { picks: { models: [claude, sonnet], access: 'look' } } });
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await shown([['首选', 'Claude Code', follow, follow], ['备用 1', 'Claude Code', 'Sonnet 4.5', '高']]);
+
+  const refuse = (route: Route) => route.fulfill({ status: 503, json: { error: '主机没有回应。' } });
+  await page.route('**/api/settings/agents', refuse);
+  await button(page, '删除首选').click();
+  await expect(models(page).getByRole('alert')).toHaveText('主机没有回应。');
+  await page.unroute('**/api/settings/agents', refuse);
+  for (const left of [1, 0]) {
+    await button(page, '删除首选').click();
+    await expect(models(page).getByRole('listitem')).toHaveCount(left);
+  }
+  await expect(models(page)).toContainText(hosts);
+  await expect(models(page).getByRole('alert')).toHaveCount(0);
+});
+
 test('changing the Harness or the model puts back what no longer fits', async ({ page }) => {
   await open(page);
   const sent = changes(page);
   const last = () => sent.at(-1);
-  const picks = (value: object) => ({ action: 'change', id: 'notes', change: { picks: value } });
+  const picks = (model: object) => ({ action: 'change', id: 'notes', change: { picks: { models: [model], access: 'guard' } } });
   await row(page, '整理发布说明').click();
   await expect(picked(page, 'Harness')).toHaveText('Claude Code');
-  await expect(select(page, 'Harness').locator('option')).toHaveText([follow, 'Claude Code', 'Pi', 'Codex', 'Antigravity']);
+  await expect(select(page, 'Harness').locator('option')).toHaveText(['Claude Code', 'Pi', 'Codex', 'Antigravity']);
   await expect(picked(page, '模型')).toHaveText('Opus 5.5');
   await expect(picked(page, 'Effort')).toHaveText('极高');
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toHaveCount(0);
 
   await select(page, '模型').selectOption('Sonnet 4.5');
   await expect(picked(page, 'Effort')).toHaveText(follow);
-  expect(last()).toEqual(picks({ harness: 'claude', model: { id: 'claude-sonnet-4-5' }, access: 'guard' }));
+  expect(last()).toEqual(picks({ harness: 'claude', model: { id: 'claude-sonnet-4-5' } }));
   await expect(detail(page).getByText('选了模型时，由 Harness 自己定。')).toBeVisible();
   await select(page, 'Effort').selectOption('高');
   await select(page, '模型').selectOption('Opus 5.5');
-  await expect.poll(last).toEqual(picks({ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'high', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'high' }));
   await expect(picked(page, 'Effort')).toHaveText('高');
   await select(page, '模型').selectOption(follow);
-  await expect.poll(last).toEqual(picks({ harness: 'claude', effort: 'high', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'claude', effort: 'high' }));
   await expect(select(page, 'Effort').locator('option')).toHaveText([follow, '低', '中', '高', '极高']);
 
   await select(page, 'Harness').selectOption('Pi');
-  await expect.poll(last).toEqual(picks({ harness: 'pi', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'pi' }));
   await expect(picked(page, '模型')).toHaveText(follow);
   await expect(picked(page, 'Effort')).toHaveText(follow);
   await expect(select(page, '模型').locator('option')).toHaveText([follow, 'glm-5.3 · 网关']);
@@ -79,12 +141,9 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(select(page, '权限').locator('option:disabled')).toHaveText('防误操作（本机不可用）');
   await expect(detail(page).getByText('防误操作：这台主机上的 Pi 太旧。')).toBeVisible();
   await select(page, '模型').selectOption('glm-5.3 · 网关');
-  await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' }, access: 'guard' }));
-  await select(page, 'Harness').selectOption(follow);
-  await expect.poll(last).toEqual(picks({ access: 'guard' }));
-  await expect(select(page, '模型')).toBeDisabled();
+  await expect.poll(last).toEqual(picks({ harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }));
   await select(page, 'Harness').selectOption('Antigravity');
-  await expect.poll(last).toEqual(picks({ harness: 'antigravity', access: 'guard' }));
+  await expect.poll(last).toEqual(picks({ harness: 'antigravity' }));
   await expect(select(page, 'Effort')).toBeDisabled();
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
 });
@@ -93,6 +152,7 @@ test('a change after one that was not saved keeps the one saved before it', asyn
   await open(page);
   const sent = changes(page), held: Route[] = [];
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
+  await add(page, '选一个模型').click();
   await select(page, 'Harness').selectOption('Pi');
   await select(page, '权限').selectOption('按需确认');
   await expect.poll(() => held.length).toBe(2);
@@ -101,7 +161,7 @@ test('a change after one that was not saved keeps the one saved before it', asyn
   await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
   await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
   await select(page, '权限').selectOption('全部放行');
-  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { harness: 'pi', access: 'allow-all' } } });
+  await expect.poll(() => sent.at(-1)).toEqual({ action: 'change', id: 'review', change: { picks: { models: [{ harness: 'pi' }], access: 'allow-all' } } });
 });
 
 test('an agent has its own handover lines, and what is left empty follows the host', async ({ page }) => {
@@ -177,7 +237,7 @@ test('two handover lines changed at once are both saved', async ({ page }) => {
 });
 
 test('a chosen model the catalog no longer has is still shown', async ({ page }) => {
-  await open(page, { agents: [{ ...notes, model: { id: 'claude-opus-4-1' } }] });
+  await open(page, { agents: [{ ...notes, models: [{ harness: 'claude', model: { id: 'claude-opus-4-1' }, effort: 'xhigh' }] }] });
   await row(page, '整理发布说明').click();
   await expect(picked(page, '模型')).toHaveText('Opus 4.1（已保存，目录未报告）');
   await expect(picked(page, 'Effort')).toHaveText('极高');

@@ -43,6 +43,9 @@ export const list = (page: Page) => main(page).getByRole('navigation', { name: '
 export const row = (page: Page, name: string) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });
 export const detail = (page: Page) => main(page).getByRole('region', { name: '智能体详情' });
 export const select = (page: Page, name: string) => detail(page).getByRole('combobox', { name, exact: true });
+export const models = (page: Page, within = detail) => within(page).getByRole('region', { name: '用哪个模型', exact: true });
+export const model = (page: Page, rank: string, within = detail) => models(page, within).getByRole('listitem', { name: rank, exact: true });
+export const add = (page: Page, name: '选一个模型' | '加一个备用', within = detail) => models(page, within).getByRole('button', { name: `＋ ${name}` });
 export const editor = (page: Page) => main(page).getByRole('region', { name: '智能体编辑页' });
 export const content = (page: Page) => editor(page).getByRole('article', { name: '智能体内容' });
 export const box = (page: Page, name: string) => content(page).getByRole('textbox', { name, exact: true });
