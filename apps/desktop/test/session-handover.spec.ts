@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, open as openAgents, opens, prompts, row, spaces } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
-import { age, body, byItself, calls, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, next, old, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
+import { age, body, byItself, calls, child, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, next, old, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -298,6 +298,26 @@ test('both ends lead to each other, and the note shows alone while a copy has al
   await expect(main(page).getByRole('button', { name: '交接给新会话' })).toHaveCount(0);
   await link(page).getByRole('button', { name: '去新会话' }).click();
   await expect(link(page)).toContainText('交接来');
+});
+
+test('a session on duty is not taken back', async ({ page }) => {
+  const agent = { id: 'watch', name: '代审' }, talk = [say('user', '看一遍')], at = { harness: 'claude', cwd: '/fixture/work', agent, context: talk };
+  await open(page, { agents: [{ ...agent, onDuty: true }], archived: [old, next], first: { name: '最早的', agent, handedTo: next },
+    more: [{ id: next, name: '第二个', ...at, handedTo: child }, { id: child, name: title, ...at }] });
+  const look = async (name: string) => {
+    await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: new RegExp(`^${name}`) }).first().click();
+    await expect(link(page)).toContainText('交接');
+  };
+  await expect(link(page)).toHaveText('从「第二个」交接来看原来的');
+  await page.getByRole('button', { name: /^已归档 2$/ }).click();
+  await look('第二个');
+  await expect(link(page)).toHaveText('已交接给「修登录超时」，写给它的信也转过去了去新会话');
+  await look('最早的');
+  await expect(link(page)).toHaveText('已交接给「第二个」，写给它的信也转过去了去新会话');
+
+  expect((await page.request.post('/api/settings/agents', { headers: { origin: new URL(page.url()).origin },
+    data: { action: 'change', id: 'watch', change: { onDuty: false } } })).ok()).toBe(true);
+  await expect(link(page)).toHaveText('已交接给「第二个」，写给它的信也转过去了去新会话换回去', { timeout: 15_000 });
 });
 
 test('taken back out of the archive, a session no longer says where it went', async ({ page }) => {

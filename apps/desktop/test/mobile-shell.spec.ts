@@ -151,6 +151,22 @@ test('one tap opens the model menu again after back closed it @phone-390-only', 
   await expect(menu).toBeVisible();
 });
 
+test('a session on duty keeps its tag @phone-390-only', async ({ page, request }) => {
+  const name = '每天早上看一遍所有没合的改动，审完把结论写成一封信寄给提交的人';
+  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ id: 'watch', name: '代审', onDuty: true }],
+    sessions: [{ id: 'duty', name, cwd: '/fixture/work', agent: { id: 'watch', name: '代审' } }] } })).ok()).toBe(true);
+  await signIn(page);
+  await navButton(page).click();
+  const row = rail(page).locator('.shell-session-row').filter({ hasText: name }), title = row.locator('.shell-session-title'), tag = row.locator('.pf-tag');
+  await expect(tag).toHaveText('值守');
+  const cut = (element: HTMLElement) => element.scrollWidth > element.clientWidth;
+  expect([await title.evaluate(cut), await tag.evaluate(cut)]).toEqual([true, false]);
+  const [outer, inner, words] = await Promise.all([row, tag, title].map(async item => (await item.boundingBox())!));
+  expect(inner!.x).toBeGreaterThanOrEqual(words!.x + words!.width);
+  expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width);
+  await fitsWidth(page);
+});
+
 test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
   expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
   await signIn(page);

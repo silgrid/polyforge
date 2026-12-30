@@ -32,6 +32,22 @@ test('each session is listed at its place, the latest message first', () => {
   assert.equal(groups.shownCount, 7);
 });
 
+test('the sessions on duty are apart from the others of 智能体, by agent and workspace, whatever their age and the hide rules', () => {
+  const spaces: Workspace[] = [...workspaces, { id: 'workspace-b', path: '/w/b', name: 'B', bindings: [] }];
+  const duty = (id: string, name: string, fields: Partial<Session> = {}) => row(id, { agent: { id: name, name }, onDuty: true, ...fields });
+  const sessions = [duty('z-b', 'z', { workspace: '/w/b', lastMessageAt: 9 }), duty('z-a', 'z', { pinnedAt: 1 }), duty('hidden', 'a', { title: 'draft' }),
+    duty('off', 'a', { workspace: '/w/off' }), duty('root', 'b', { ...talk, title: 'b' }), row('own', { agent: { id: 'z', name: 'z' }, lastMessageAt: Date.now() }),
+    row('sent', { agent: { id: 'z', name: 'z' }, startedBy: 'z-a', lastMessageAt: Date.now() })];
+  const groups = group(sessions, { spaces, rules: ['draft'], days: 15 });
+  assert.deepEqual(ids(groups.dutyRows), ['hidden', 'root', 'z-a', 'z-b']);
+  assert.deepEqual(ids(groups.agentRows), ['own']);
+  assert.deepEqual(ids(groups.started.get('z-a')!), ['sent']);
+  assert.equal(groups.shownCount, 5);
+  assert.equal(groups.pickable.length, 6);
+  assert.deepEqual(['z-a', 'root'].map(id => placeLabel(sessions.find(item => item.id === id)!, spaces)), ['z · A', '对话']);
+  assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, [agentsKey]);
+});
+
 test('an archived session is listed under 已归档 only', () => {
   const groups = group([row('kept'), row('archived', { archived: true })]);
   assert.deepEqual(ids(groups.workspaceGroups[0].rows), ['kept']);

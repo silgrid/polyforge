@@ -1580,6 +1580,58 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(rail(page).getByRole('button', { name: '智能体', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
+test('the sessions on duty stay in the sidebar', async ({ page, request }) => {
+  const day = 86_400_000, now = Date.now(), watch = { agent: { id: 'watch', name: '代审' } };
+  expect((await request.post('/__fixture/reset', { data: { empty: true, agents: [{ id: 'watch', name: '代审', onDuty: true }],
+    clientState: { sessionHideRules: ['EXECUTE'] },
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/site', name: 'site', bindings: [] }] },
+    sessions: [{ id: 'duty-work', name: '审登录页', cwd: '/fixture/work', ...watch }, { id: 'duty-site', name: 'EXECUTE 审首页', cwd: '/fixture/site', ...watch },
+      { id: 'review', name: '审一次', cwd: '/fixture/work', agent: { id: 'review', name: '代码审查' } }, { id: 'plain', name: '普通闲聊', cwd: '/fixture/work' }],
+    lastMessageAt: { 'duty-work': now - 40 * day, 'duty-site': now - 30 * day } } })).ok()).toBe(true);
+  await signIn(page);
+  const titles = agentsGroup(page).locator('.shell-session-title'), duty = ['EXECUTE 审首页', '审登录页'];
+  const work = project(page, '/fixture/work'), plain = rail(page).getByRole('button', { name: /^普通闲聊/ });
+  await expect(titles).toHaveText(duty);
+  await expect(agentsToggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(agentsToggle(page)).toContainText('3');
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  await expect(agentRow(page, '审登录页').locator('.pf-tag')).toHaveText('值守');
+  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveText('代审 · work');
+  await expect(agentRow(page, '审登录页').locator('.shell-session-row')).toHaveAccessibleDescription(/^代审 · work · .* · 值守$/);
+
+  await agentRow(page, '审登录页').locator('.shell-session-row').click();
+  await say(page, 'duty-work', '再看一遍');
+  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveAttribute('title', /^刚刚 · 2 条消息/, { timeout: 15_000 });
+  await expect(titles).toHaveText(duty);
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  await expect(plain).toBeVisible();
+  await page.reload();
+  await expect(selected(page)).toHaveAttribute('data-session', 'duty-work');
+  await expect(titles).toHaveText(duty);
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+
+  await agentRow(page, '审登录页').hover();
+  await agentsGroup(page).locator('summary[aria-label="审登录页 会话菜单"]').click();
+  await expect(agentsGroup(page).getByRole('menuitem')).toHaveText(['重命名', '重新加载插件和 MCP', '归档', '删除']);
+  await page.keyboard.press('Escape');
+  await agentsToggle(page).click();
+  await expect(titles).toHaveText([...duty, '审一次']);
+  await expect(agentsGroup(page).getByRole('separator')).toHaveCount(1);
+  await expect(plain).toHaveCount(0);
+
+  const outer = rail(page).getByRole('button', { name: '工作空间', exact: true });
+  await outer.click();
+  await expect(titles).toHaveCount(0);
+  await outer.click();
+  await expect(titles).toHaveText([...duty, '审一次']);
+
+  for (const [disabled, left] of [[true, ['审登录页']], [false, duty]] as const) {
+    expect((await page.request.patch('/api/workspaces', { headers: { origin: new URL(page.url()).origin }, data: { path: '/fixture/site', disabled } })).ok()).toBe(true);
+    await page.reload();
+    await expect(titles).toHaveText([...left]);
+  }
+});
+
 test('智能体 lists its pinned sessions first, is searched by the agent, and stands apart in 已归档', async ({ page, request }) => {
   const review = { agent: { id: 'review', name: '代码审查' } }, docs = { agent: { id: 'docs', name: '写文档' } };
   expect((await request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }] }, sessions: [
