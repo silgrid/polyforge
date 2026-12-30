@@ -76,7 +76,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
       note={close => !modelRows.length && <p role="status">{reading ?? '暂无可用模型。'}
         {catalog && onManageConnections && <button type="button" className="session-link"
           onClick={() => { close(); onManageConnections(); }}>管理连接</button>}</p>} />}
-    {offered && !harnessChoice?.next && <Picker kind="effort" name="选择 Effort" caption={`Effort ${effortText}`}
+    {offered && !harnessChoice?.next && <Picker kind="effort" name="选择 Effort" caption={effort ? <><span className="session-chip-word">Effort </span>{effortText}</> : `Effort ${effortText}`}
       title={!efforts?.length && catalog && !allowDefaultEffort ? '此模型不支持 Effort'
         : `调整 Effort，当前为${effort ? effortName(effort) : allowDefaultEffort ? '默认' : '未设置'}`}
       heading={`${harness} · ${modelLabel} · Effort`} rows={effortRows} selected={allowDefaultEffort ? effort ?? '' : effort} disabled={locked} onOpen={readCatalog}
@@ -85,7 +85,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
 }
 
 function Picker({ kind, name, caption, title, heading, rows, selected, disabled, note, onOpen }: {
-  kind: 'harness' | 'model' | 'effort'; name: string; caption: string; title: string; heading: string; rows: Row[]; selected?: string; disabled?: boolean;
+  kind: 'harness' | 'model' | 'effort'; name: string; caption: ReactNode; title: string; heading: string; rows: Row[]; selected?: string; disabled?: boolean;
   note: (close: () => void) => ReactNode; onOpen?: () => void;
 }) {
   const { id, open, setOpen, root, popup, items, triggerProps, close } = useMenu('[role="option"]',

@@ -121,6 +121,7 @@
 
 @container (max-width: 390px) {
   .session-option-anchor > .session-chip[data-picker='model'] { max-width: clamp(68px, 25cqw, 95px); }
+  .session-option-anchor:has(> [data-picker='harness']) ~ .session-option-anchor .session-chip-word { display: none; }
 }
 
 @media (max-width: 700px) and (pointer: coarse) {
