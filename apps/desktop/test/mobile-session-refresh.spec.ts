@@ -317,6 +317,50 @@ test('刷新页面 asks before it loses a message that did not go or may not hav
   }
 });
 
+test('刷新页面 asks before it loses queued messages the browser could not keep, and only those @phone-390-only', async ({ page, request }) => {
+  await fixture(request, 'reset', {});
+  await page.addInitScript(() => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'polyforge.sendQueue.v2' && value.includes('第二张')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    };
+  });
+  await signIn(page);
+  const drawer = page.getByRole('complementary', { name: '会话导航' }), box = page.getByLabel('消息', { exact: true });
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  const queued = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
+  const openPi = async () => {
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByTitle('Pi 历史', { exact: true }).click();
+  };
+  const reload = async () => {
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByRole('button', { name: '刷新页面', exact: true }).tap();
+  };
+  const queue = async (text: string) => {
+    await box.fill(text);
+    await page.getByRole('button', { name: '排队', exact: true }).click();
+    await expect(queued.filter({ hasText: text })).toHaveCount(1);
+  };
+  await openPi();
+  await expect(thread(page).getByText('Pi 历史回答')).toBeVisible();
+  await box.fill('跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await queue('第一张');
+  const loaded = page.waitForEvent('load');
+  await reload();
+  await loaded;
+  await expect(queued).toHaveCount(1, { timeout: 20_000 });
+  await queue('第二张');
+  await reload();
+  await expect(ask).toContainText('还没发出或保存，刷新后会丢：待发送的消息。');
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: 380, y: 400 } });
+  await expect(queued).toHaveCount(2);
+});
+
 test('the note at the history\'s foot takes room of its own: the last line stays whole @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request, true);
   const cdp = await page.context().newCDPSession(page);

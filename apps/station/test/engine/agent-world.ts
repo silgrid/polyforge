@@ -13,19 +13,19 @@ import { listenStation } from '../../src/faces/socket.ts';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 
-export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; agentPrompt?: string; carried?: string; echo(): void; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
+export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; access?: Access; agentPrompt?: string; carried?: string; echo(): void; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; killed(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
-export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [] }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[] } = {}) {
+export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [], idleExit }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[]; idleExit?: { after: number; every: number } } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), handled = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string } = {}, places: string[] = [];
   const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }),
-    async start({ id, requested, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+    async start({ id, requested, access, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
-      const session: Live = { id, harness, requested, agentPrompt, carried, agents, prompts: [],
+      const session: Live = { id, harness, requested, access, agentPrompt, carried, agents, prompts: [],
         echo() { onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text: session.prompts.at(-1)! }] } }); },
         say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); },
         settle(extra = {}) { onEvent({ type: 'agent_settled', ...extra }); },
@@ -50,7 +50,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
     return true;
   } });
   const boot = () => {
-    const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
+    const services = wiredServices({ state: join(root, 'state'), workspace: root, idleExit, publicByDefault: () => false, initialOptions: (harness: Harness) => defaults[harness],
       workspaces: { of: (cwd: string) => gone.at ? undefined : places.find(place => cwd.startsWith(place)) ?? root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => gone.at },
       adapters: { pi: adapter('pi'), claude: claude ?? adapter('claude'), codex: { ...adapter('codex'), ...(codexBinary && { taskLaunch: async () => ({ binary: codexBinary }) as never }) }, antigravity: antigravity ?? adapter('antigravity') } }, undefined, () => {});
     later(t, () => Promise.all([...services.sessions.hosts.values()].map(host => host.close())));

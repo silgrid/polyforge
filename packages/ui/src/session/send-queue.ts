@@ -54,13 +54,21 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
   const directs = new Set<string>();
   const held = new Set<string>();
   let revealed: string | undefined;
-  function others(): QueuedMessage[] {
+  let stored = true;
+  function read(): QueuedMessage[] {
     try {
       const saved: unknown = JSON.parse(storage?.getItem(storageKey) ?? '[]');
-      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []).filter(item => !held.has(item.requestId));
+      return (Array.isArray(saved) ? saved : []).flatMap(value => parse(value) ?? []);
     } catch { return []; }
   }
-  for (const message of others()) {
+  function write(rows: QueuedMessage[]): boolean {
+    try {
+      if (rows.length) storage?.setItem(storageKey, JSON.stringify(rows));
+      else storage?.removeItem(storageKey);
+      return storage !== undefined;
+    } catch { return false; }
+  }
+  for (const message of read()) {
     if (held.has(message.requestId)) continue;
     held.add(message.requestId);
     messages.push(message);
@@ -69,11 +77,9 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
 
   function save() {
     for (const { requestId } of messages) held.add(requestId);
-    const kept = [...others(), ...messages];
-    try {
-      if (kept.length) storage?.setItem(storageKey, JSON.stringify(kept));
-      else storage?.removeItem(storageKey);
-    } catch {}
+    const saved = read(), kept = [...saved.filter(item => !held.has(item.requestId)), ...messages], left = kept.filter(waiting);
+    stored = write(kept) || write(left);
+    if (!stored) write(left.filter(({ requestId }) => saved.some(item => item.requestId === requestId)));
   }
   function changed() {
     save();
@@ -146,6 +152,7 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       return () => { listeners.delete(listener); };
     },
     count: () => messages.filter(waiting).length,
+    unsaved: () => !stored && messages.some(waiting),
     reveal() {
       const first = messages.find(waiting) ?? messages[0];
       if (!first) return;

@@ -253,7 +253,8 @@ session if it is idle. You can ask it to follow up.
   last, as 「已结束」; when no other work is left the button reads 「派出 N」.
 - **Look in and talk to one** without leaving: click it in that list. A panel shows its task, its steps so far and, once it is
   done, its result. What you write at the bottom goes to it directly, while it works or after. When it
-  cannot take your words now, they stay in the box with the reason; send them again later. It has no stop button:
+  cannot take your words now, they stay in the box with the reason; send them again later. One that has done nothing for ten minutes gives its memory
+  back; what you write then starts it again, a few seconds later, where it left off. It has no stop button:
   「打开完整会话」 goes to the session itself, where you can stop it, and 「回到那个会话」 on top of it leads back.
 - **They ask you, not the session.** The card appears in the session that started it, with the name of the one that asks,
   within a few seconds. Answer it there; several at once each have their own. Answered elsewhere, it disappears.
