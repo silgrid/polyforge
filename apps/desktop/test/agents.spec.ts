@@ -220,16 +220,23 @@ test('changing the Harness or the model puts back what no longer fits', async ({
   await expect(detail(page).getByText('Antigravity 没有单独的 Effort，强弱在模型名里选。')).toBeVisible();
 });
 
-test('a change after one that was not saved keeps the one saved before it', async ({ page }) => {
+test('the models and the permission wait for each other to be saved, and one that was not saved leaves the other', async ({ page }) => {
   await open(page);
   const sent = changes(page), held: Route[] = [];
+  const locked = async () => {
+    for (const title of ['用哪个模型', '能做什么']) await expect(detail(page).locator(`section[aria-label="${title}"]`)).toHaveAttribute('inert');
+    expect(sent).toHaveLength(held.length);
+  };
   await page.route('**/api/settings/agents', route => route.request().method() !== 'POST' || held.length === 2 ? route.fallback() : void held.push(route));
   await add(page, '选一个模型').click();
   await select(page, 'Harness').selectOption('Pi');
-  await select(page, '权限').selectOption('按需确认');
-  await expect.poll(() => held.length).toBe(2);
+  await expect.poll(() => held.length).toBe(1);
+  await locked();
   await held[0]!.fallback();
   await expect(select(page, '模型')).toBeEnabled();
+  await select(page, '权限').selectOption('按需确认');
+  await expect.poll(() => held.length).toBe(2);
+  await locked();
   await held[1]!.fulfill({ status: 503, json: { error: '主机没有回应。' } });
   await expect(detail(page).getByRole('alert')).toHaveText('主机没有回应。');
   await select(page, '权限').selectOption('全部放行');
