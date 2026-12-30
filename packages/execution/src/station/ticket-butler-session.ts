@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
-import { candidatePicks, type Catalog } from '@polyforge/contract';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
 import { errorText } from '@polyforge/kernel';
-import type { Harness } from '@polyforge/session/host';
 import type { ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { butlerHandbookPreface, butlerSession, type workflow } from '@polyforge/workflow/host';
 import { ticketPreface } from '../addressbook.ts';
 import { butlerParts, readTicketHandbook, type Guard, type TicketButlerOptions } from '../index.ts';
+import { butlerPick } from './butler-pick.ts';
 import type { StationWiring } from './connect.ts';
 
 const handbookWaitMs = 20_000;
@@ -31,20 +30,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
   const { profile: hub, hub: client } = c;
   const onError = (error: unknown) => log(`${hub}/${project}/${wi}: ${errorText(error)}`);
   async function select() {
-    const chain = ticketButlerModels(config, c.live.getDefaultModels());
-    if (!chain?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
-    const catalogs: Partial<Record<Harness, Catalog | null>> = {};
-    const readCatalog = async (harness: Harness) => station.catalog ? await station.catalog(harness, cwd).catch(() => null) : null;
-    for (const candidate of chain) {
-      const pick = candidatePicks(candidate);
-      if (!pick || !await station.available(pick.harness, 'butler').catch(() => false)) continue;
-      if (pick.harness !== 'claude') {
-        if (catalogs[pick.harness] === undefined) catalogs[pick.harness] = await readCatalog(pick.harness);
-        const model = pick.requested.model!;
-        if (catalogs[pick.harness]?.models.every(m => m.id !== model.id || (model.provider && m.provider !== model.provider))) continue;
-      }
-      return pick;
-    }
+    return butlerPick(station, cwd, ticketButlerModels(config, c.live.getDefaultModels()));
   }
   async function readBooks() {
     let unread = false;
@@ -64,7 +50,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     ...butlerParts(root), select, books: readBooks, threshold: () => station.threshold(),
     reread() { config = settingsNow(project) ?? config; },
     preface: handbooks => ticketPreface({ handbooks, guard, root, wi }),
-    pass(generation) {
+    pass(_, generation) {
       const token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: generation, round: 0 });
       return { env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };

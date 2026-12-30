@@ -24,6 +24,9 @@ var butlerHandbooks = []handbookSpec{
 	{file: "ticket.md", name: "butler-ticket", sections: []string{
 		"每次醒来", "你自己能做的", "收尾",
 	}},
+	{file: "run.md", name: "butler-run", sections: []string{
+		"每次醒来", "你能做的", "拿不准就问", "硬规矩",
+	}},
 }
 
 var butlerHandoverSections = []string{

@@ -17,7 +17,7 @@ import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, ty
 import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { CellTaskFace, Guard, capsuleDir, newTaskManager, placeCapsule, productionSteps, pullRequests,
+import { CellTaskFace, Guard, capsuleDir, namedCandidate, newTaskManager, placeCapsule, productionSteps, pullRequests,
   returnedToDraft, runTools, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
 import { laneRegistry } from '../lane-registry.ts';
 import { ticketAnswers } from './answers.ts';
@@ -239,12 +239,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         ...(window > 0 && { PF_TOOL_WINDOW_MS: String(window) }) },
         bind: id => tokens.bindSession(token, id), revoke: () => tokens.revoke(token) };
     },
-    candidate(name) {
-      if (!name) return { harness: 'pi' };
-      const pick = candidatePicks(name);
-      if (!pick) throw new PfError('CORE-400', `Invalid candidate: ${name}`);
-      return pick;
-    },
+    candidate: namedCandidate,
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
     }, followups: client, wrapping: wi => progress.markWrapping(wi), workItem: wi => client.getWorkItem(wi),

@@ -1,5 +1,5 @@
 import {
-  project, returnedToDraft, runOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  movesRun, project, returnedToDraft, runOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from '../model/run.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -45,6 +45,7 @@ export interface GuardParts<T extends Turnstile, C extends Copy> {
   apart(run: Run, other: Run): string | undefined;
   leaves?(run: Run, change: LedgerEntry['change']): boolean;
   unreachable(error: unknown): boolean;
+  broken?(wi: string, error: unknown): void;
   history?(session: string): readonly unknown[];
   log?(line: string): void;
 }
@@ -251,7 +252,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   #nextDispatch(run: Run, prev: Run | undefined, change: LedgerEntry['change']) {
     const chain = this.#dispatches.get(run.wi);
-    if (change.kind === 'run.settings') return chain;
+    if (!movesRun(change)) return chain;
     if (change.kind === 'step.started') {
       const continued = chain?.ended && chain.session === change.session && run.step === prev?.step;
       return { session: change.session, firstRound: continued ? chain.firstRound : run.round, ended: false };
@@ -376,7 +377,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (leaving || change.kind === 'tool.started') await this.#stopMembers(wi);
     this.#store.snapshot(run);
     point('afterSnapshot');
-    if (change.kind !== 'run.settings') {
+    if (movesRun(change)) {
       clearTimeout(this.#timers.get(wi));
       this.#timers.delete(wi);
       if (run.session && !this.#closed) this.#watch(run, timeout);
@@ -515,7 +516,13 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#recovered.length = 0;
     await this.landing.recover();
     for (const wi of this.#store.runs()) {
-      await this.#turn(wi, () => this.#replay(wi));
+      try { await this.#turn(wi, () => this.#replay(wi)); }
+      catch (error) {
+        if (!this.#parts.broken) throw error;
+        this.#runs.delete(wi);
+        this.#index = undefined;
+        this.#parts.broken(wi, error);
+      }
     }
   }
 

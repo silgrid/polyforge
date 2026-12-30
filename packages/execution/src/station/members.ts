@@ -1,5 +1,6 @@
 import { canonicalAgentAddress, parseAddress, type QuotaWait, type RunMembers } from '@polyforge/contract';
-import type { DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
+import type { DirectoryButler, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
+import type { butlerSession } from '@polyforge/workflow/host';
 import type { FixedPlace, Members, Run, SessionPlace } from '../index.ts';
 import type { Link } from './connect.ts';
 
@@ -53,6 +54,10 @@ export function directoryExecution(run: Run, cell: string, workspacePath: string
   };
 }
 
+export function directoryButler({ cell, project, generation, wi, sessionId, state, harness, model, cwd }: ReturnType<ReturnType<typeof butlerSession>['view']>): DirectoryButler {
+  return { cell, project, generation, wi, ...(sessionId && { session: sessionId }), state, ...(harness && { harness }), ...(model && { model }), ...(cwd && { workspace: cwd }) };
+}
+
 export function ticketMembers({ c, station, guard, projects, workspace }: Link) {
   const { profile: hub } = c;
   const { sessions } = station;
@@ -85,15 +90,7 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
       try { workspacePath = workspace(run.lane.project); } catch { workspacePath = undefined; }
       return directoryExecution(run, hub, workspacePath, guard.members(run.wi));
     });
-    const butlerRows = [...projects.tickets.values()].flatMap(tickets => [...tickets.values()]);
-    const butlers = butlerRows.map(row => {
-      const view = row.view();
-      return { cell: view.cell, project: view.project, generation: view.generation,
-        wi: view.wi,
-        ...(view.sessionId && { session: view.sessionId }), state: view.state,
-        ...(view.harness && { harness: view.harness }), ...(view.model && { model: view.model }),
-        ...(view.cwd && { workspace: view.cwd }) };
-    });
+    const butlers = [...projects.tickets.values()].flatMap(tickets => [...tickets.values()]).map(row => directoryButler(row.view()));
     return { cell: hub, mappings, executions, butlers };
   }
   function projectOf(id: string) {
