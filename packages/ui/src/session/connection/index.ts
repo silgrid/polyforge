@@ -19,7 +19,6 @@ type Active = {
   sessions: Map<string, Session>;
   workflowSessions: Map<string, Session>;
   watches: Map<string, Watch>;
-  /** By session, what it sends; the answer is kept once words that change its harness were handed over. */
   sending: Map<string, Promise<unknown> | undefined>;
   cursors: Map<string, Cursor>;
 };
@@ -183,7 +182,6 @@ export class Workstation {
       try { return await state.api.status(id); }
       catch (error) {
         if (!notRunning(error)) throw error;
-        // Its harness was changed: the list brings the session that goes on.
         if (session) return { running: false, awaiting: false };
         for (const watch of [...state.watches.values()].filter(item => item.id === id)) {
           state.watches.delete(watch.token);
@@ -297,7 +295,6 @@ export class Workstation {
         try {
           // A resend of an unknown outcome is not checked: if the first one ran, the session moved on.
           if (retry !== true) {
-            // Its harness was changed meanwhile: the words wait here till they follow it.
             const lease = await state.api.status(session.id).catch((error: unknown) => { throw notRunning(error) ? new TurnRefused('会话换了 Harness；可用后自动发送。', true) : error; });
             if (!watch.ready || !this.isCurrent(state, watch)) throw new HostUnavailable('当前会话的事件流已断开或切换。');
             if (lease.awaiting || (delivery === undefined ? lease.running : !lease.running)) throw new TurnRefused('会话状态已变化，请先核对当前运行状态。');
@@ -323,7 +320,6 @@ export class Workstation {
       }
       case 'stop': {
         const sending = state.sending.has(session.id);
-        // The host stops the new harness's turn only once it has the words that change it.
         const refused = await state.sending.get(session.id)?.then(() => false, error => error instanceof WriteRefused);
         if (refused || !sending && !(await state.api.status(session.id)).running) return 'idle';
         if (this.active !== state) throw hostSwitched();

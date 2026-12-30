@@ -32,7 +32,6 @@ const deliveryRefusals: Record<string, string> = {
   'lifecycle': '会话正在切换；可用后自动发送。',
 };
 const availabilityRefusals = new Set(['session-busy', 'lifecycle']);
-// The new harness may take a minute to start; a stop meanwhile waits for it.
 const switchTimeout = 90_000;
 
 export class HttpError extends Error {

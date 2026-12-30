@@ -696,8 +696,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     : onDuty !== undefined ? agentDuty(row, onDuty) : { ...row, public: shared };
   /** Each place of an agent on duty points at one session, and through those it was handed over to. */
   const dutyPlace = (agent, cwd) => `${agent} ${matchSpace(cwd) ?? workspaceRoot}`;
-  /** The stretch a session is at now, and all of them, the latest first. */
-  const nowOf = id => { const after = [...rows.values()].find(row => row.continues === id); return after ? nowOf(after.id) : id; };
+  const latestStretchOf = id => { const after = [...rows.values()].find(row => row.continues === id); return after ? latestStretchOf(after.id) : id; };
   const stretches = row => row ? [row, ...stretches(rows.get(row.continues))] : [];
   function readStretches(row, search) {
     const all = stretches(row).reverse().flatMap((part, index) => [
@@ -712,10 +711,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     return { ...(before ? { before } : { sessionId: row.id }), context: { messages: page.map(({ message }) => message), entryIds: page.map(({ id }) => id),
       hasMore: start > 0, ...(start > 0 && { oldestEntryId: page[0].id }) } };
   }
-  /** `hold`: the new harness takes until /__fixture/switch-go; `switchFails`: it does not start. */
   async function switchHarness(row, input, sendId) {
     const refuse = (error, more = {}) => ({ refused: { accepted: false, reason: 'not-switched', error, ...more } });
-    // As the host's own requests do: the same one again waits for the first.
     while (row.switching && row.switching.by === sendId) await row.switching.promise;
     const done = [...rows.values()].find(other => other.switchedBy === sendId);
     if (done) return { next: done, again: true };
@@ -1423,7 +1420,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
               .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
-                ...(nowOf(id) !== id && { continued: true }),
+                ...(latestStretchOf(id) !== id && { continued: true }),
                 ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
@@ -1583,7 +1580,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return response.end(kept.bytes);
         }
         const [, family, asked, resource] = /^\/api\/(agent|sessions)\/([^/]+)(?:\/([^/]+))?$/.exec(pathname) ?? [];
-        const id = method === 'GET' || resource === 'lease' ? asked : nowOf(asked);
+        const id = method === 'GET' || resource === 'lease' ? asked : latestStretchOf(asked);
         const row = rows.get(id);
         const keptWorktrees = () => [...background].filter(([slot, item]) => slot.startsWith(`${id}:`) && item.worktree &&
           item.worktree.state !== 'removed');
@@ -1672,13 +1669,13 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } });
         }
         if (resource === 'lease' && method === 'POST') {
-          if (nowOf(id) !== id) return json(response, { error: 'Session is not running', code: 'not-running' }, 409);
+          if (latestStretchOf(id) !== id) return json(response, { error: 'Session is not running', code: 'not-running' }, 409);
           const work = [...background.entries()].filter(([slot, item]) => slot.startsWith(`${row.id}:`) && item.task.status === 'running').length;
           return json(response, { success: true, running: row.running || Boolean(row.switching), awaitingInput: row.awaiting === true,
             ...(row.contextUsage ? { contextUsage: row.contextUsage } : {}), ...(row.usageStats ? { usageStats: row.usageStats } : {}),
             ...(work ? { background: work } : {}) });
         }
-        if (input?.type === 'abort') { if (row.switching) { await row.switching.promise; await sleep(50); } end(rows.get(nowOf(id)), true); return json(response, { success: true, data: null }); }
+        if (input?.type === 'abort') { if (row.switching) { await row.switching.promise; await sleep(50); } end(rows.get(latestStretchOf(id)), true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
         if (input?.type === 'reload') {
           if (row.running) return json(response, { error: '这一轮还在运行：等它结束或先停止，再重新加载。', accepted: false, reason: 'turn-running' }, 409);

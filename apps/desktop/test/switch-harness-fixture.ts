@@ -32,14 +32,12 @@ export async function ask(page: Page, text = words, name = 'Codex') {
   await send(page).click();
 }
 export const release = (page: Page, id: string, text = '补上了，390 宽全过。') => post(page, 'release', { id, reply: { ...say('assistant', text), timestamp: Date.now(), model: 'gpt-6.3-astra' } });
-/** What the host was asked to change, each request once per try. */
 export const asked = async (page: Page) => (await (await page.request.get('/__fixture/trace')).json() as { type?: string; harness?: string; message?: string; stops?: string[]; key?: string; pathname: string }[])
   .filter(call => call.type === 'prompt');
 export async function switched(page: Page, id: string, name = 'Codex') {
   await expect(page.locator(`.conversation-pane[data-selected="true"][data-session="${id}"]`)).toBeVisible({ timeout: 15_000 });
   await expect(line(page, name)).toBeVisible();
 }
-/** Another device changes it, no page of this one asking. */
 export const elsewhere = async (page: Page, harness: string, message: string, id = old) => {
   expect((await page.request.post(`/api/agent/${id}`, { headers: { origin: new URL(page.url()).origin, 'idempotency-key': `other-${harness}` }, data: { type: 'prompt', message, harness } })).ok()).toBe(true);
 };
