@@ -1,7 +1,7 @@
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
 import { backgroundId, candidateHarnesses, candidatePicksOf, harnessFacts, harnessLabel, matchWorkspace, readPicks, reloadable, type Agent } from '@polyforge/contract';
-import { authorizedCwd, claudeConfigDir } from '@polyforge/settings/host';
+import { authorizedCwd, claudeConfigDir, readHandoverSettings } from '@polyforge/settings/host';
 import { isHarness, maxSessionTitle, validId, validTitle, type Harness, type Session, type SessionStore } from '../store.ts';
 import { agyNetworkRefusal, allowAll, presets, strictest, type PresetId } from '../access/index.ts';
 import { createAgentDrafts, editsAgent } from '../agent-drafts.ts';
@@ -15,12 +15,13 @@ import { steerMessage, steerPiSubagent } from '../pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from '../pi-worktree.ts';
 import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
+import { autoHandover } from './auto-handover.ts';
 import { handover } from './handover.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, hostFor, hostOf, sessionBusy }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'hostFor' | 'hostOf' | 'sessionBusy'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, writeNote }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'writeNote'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -45,9 +46,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return terminals ? [...lines, `有 ${terminals} 个终端开在此目录，请先关闭。`] : lines;
   }
 
+  async function stopFor(id: string, action: '注销' | '归档' | '删除'): Promise<void> {
+    auto.forget(id);
+    await hostOf(id)?.stopFor(action);
+  }
+
   async function stopInside(path: string): Promise<void> {
     await Promise.all([...store.sessions.values()].filter(session => matchWorkspace([{ path }], session.cwd) !== undefined)
-      .map(session => hostOf(session.id)?.stopFor('注销')));
+      .map(session => stopFor(session.id, '注销')));
   }
 
   const messageText = (text: unknown): text is string => typeof text === 'string' && text.length <= 100_000 && !text.includes('\0');
@@ -58,7 +64,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     ...(handedTo && { handedTo }) });
 
   function rows(_principal: Principal) {
-    const root = workspaceRoot(), isPublic = publicSessions();
+    const root = workspaceRoot(), isPublic = publicSessions(), handoverOf = auto.states();
     const places = new Map<string, { workspace: string | null; deleted?: string }>();
     const runningSessionIds: string[] = [];
     const awaitingSessionIds: string[] = [];
@@ -71,14 +77,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
       let place = places.get(session.cwd);
       if (!place) places.set(session.cwd, place = { workspace: registry?.of(session.cwd) ?? null, deleted: registry?.deletedAt(session.cwd) });
       const { workspace, deleted } = place;
-      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = store.tally(session);
+      const lastMessageAt = store.lastMessageAt(session), bytes = transcripts.of(session, lastMessageAt), tally = store.tally(session), handover = handoverOf(session);
       if (session.seenAt === undefined && !seenSince.has(session.id)) seenSince.set(session.id, lastMessageAt);
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: calledOf(session), archived: session.archived === true,
         ...(isPublic(session) && { public: true }), lastMessageAt, messageCount: tally?.messages, age: { ...(tally && { rounds: tally.rounds, worked: tally.worked }), ...(bytes !== undefined && { bytes }) }, seenAt: session.seenAt ?? seenSince.get(session.id),
         ...(session.pinnedAt && { pinnedAt: session.pinnedAt }), interrupted: status?.interrupted ?? session.inFlight,
-        workspace, general: session.cwd === root, ...named(session), ...(store.blank(session) && { blank: true }),
+        workspace, general: session.cwd === root, ...named(session), ...(handover && { handover }), ...(store.blank(session) && { blank: true }),
         ...(deleted && { deletedWorkspace: deleted }),
       };
     });
@@ -130,6 +136,9 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   const handOver = handover({ store, hostFor, sessionBusy, drop, calledOf, moved: options.onHandover,
     deliver: input => deliver({ kind: 'user' }, input), picksOn: async (harness, replaces) => (await harnessStart(harness, replaces)).start });
+
+  const auto = autoHandover({ store, sizes: transcripts, settings: () => { const host = readHandoverSettings(options.state); return () => host; },
+    handOver, hostFor, hostOf, holdSession, writeNote, onFork: options.onFork });
 
   function agentNamed(wanted: unknown): Agent {
     const all = agents.read(), found = all.filter(({ id, name }) => id === wanted || name === wanted);
@@ -186,7 +195,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   async function archive(item: Session): Promise<void> {
     store.update(item, { archived: true });
-    try { await hostOf(item.id)?.stopFor('归档'); }
+    try { await stopFor(item.id, '归档'); }
     catch (error) { store.update(item, { archived: undefined }); throw error; }
   }
 
@@ -232,7 +241,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
           throw refused(504, `会话已归档，但它派出去的${left.map(row => `「${calledOf(row)}」`).join('')}没停下、没有归档，可以在列表里单独归档。`,
             { ok: false, outcome: 'refused' });
         }
-      } else if (!input.archived && item.archived) store.update(item, { archived: undefined, handedTo: undefined });
+      } else if (!input.archived && item.archived) store.update(item, { archived: undefined, handedTo: undefined, shortSince: undefined });
     } else if (key === 'public') {
       if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
       if (!mayBePublic(item)) throw refused(409, '步骤会话和工作流会话不能公开。', { ok: false, outcome: 'refused' });
@@ -256,7 +265,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const item = store.sessions.get(id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
     requireWorkflowHostSession(_principal, item);
-    await hostOf(id)?.stopFor('删除');
+    await stopFor(id, '删除');
     if (removeWorktrees && item.harness === 'pi') {
       const roots = worktreeRoots();
       for (const { agentId } of await piSessionWorktrees(id, roots)) {
@@ -407,14 +416,18 @@ export function createPages(options: SessionOptions, store: SessionStore,
       }
       case 'handover': {
         const { text, harness = session.harness } = input;
+        if (text === undefined) { auto.start(session); return { success: true }; }
         if (session.kind) throw refused(400, '此会话不能交接。', { accepted: false });
         if (!messageText(text) || !text.trim() || !isHarness(harness)) throw refused(400, '交接说明是空的或太长，或没有这个 Harness。', { accepted: false });
-        const pending = handOver(session, text, harness);
+        const pending = auto.own(session, text, harness);
         options.onFork?.(pending);
         const { id: sessionId, cwd } = await pending;
         return { success: true, sessionId, harness, cwd };
       }
+      case 'cancel_handover': await auto.cancel(session); return { success: true };
       case 'prompt': {
+        if (session.handedTo) throw refused(409, '会话已交接给新会话。', { accepted: false, reason: 'lifecycle' });
+        auto.goOn(session);
         const message = input.message;
         if (!messageText(message) || (!message.trim() && !images.length)) {
           throw refused(400, 'Prompt is empty or invalid.', { accepted: false });
@@ -451,6 +464,6 @@ export function createPages(options: SessionOptions, store: SessionStore,
     }
   }
 
-  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command,
+  return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, handovers: auto,
     forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

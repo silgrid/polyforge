@@ -12,7 +12,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
-import { SettingsButler } from '@polyforge/ui/execution';
+import { PhoneHandover, SettingsButler } from '@polyforge/ui/execution';
 import { errorText } from '@polyforge/contract';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostAdvanced } from '../pages/ConfigSections.tsx';
@@ -88,6 +88,7 @@ function ShownHost({ props, target, navigate, hosts }: {
         <HostTimeoutRows host={props} />
         <SettingsButler connected={connected} />
       </SettingsSection>}
+      {workstation && phone && <PhoneHandover connected={connected} />}
     </TabPanel>
     <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}</TabPanel>
     <TabPanel id="advanced">{workstation && <HostAdvanced folded={phone} defaultOpen={target.section === 'advanced'} />}</TabPanel>

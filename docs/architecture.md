@@ -252,7 +252,9 @@ butler's threshold check and generation switch run from the session lifecycle
 end callback after any normal round, not from one driver turn: the round's
 waiter is released while ordinary admission is paused, and the note and
 new-generation handover preface run serially on the reserved lifecycle channel
-without triggering another check. The generation comes from the bound session
+without triggering another check. An ordinary session that got too long is
+handed over on the same channel, with the same request for the note
+(`packages/session/src/service/auto-handover.ts`). The generation comes from the bound session
 record, and a pending workflow-system batch waits until the switch succeeds.
 An input registers
 its final text and sendId before writing; runtime echoes arriving while the

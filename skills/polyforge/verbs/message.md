@@ -133,9 +133,10 @@ pf msg contacts
   the reason and its last words. It may only have asked its own owner something: that is no failure, and a real
   answer still arrives. Tell the user; do not write again to press for it unless they ask.
 - **A session that handed over** (its page says 「已交接给…」) is archived; a letter to its old address, or an answer to one
-  it wrote, reaches the session that took over by itself. Keep using the address you have. Handing over is the user's
-  to start, with 「交接给新会话」 in the ring below the session's message box: no `pf` verb does it. When the user asks you
-  to hand over, tell them where the button is.
+  it wrote, reaches the session that took over by itself. Keep using the address you have. The host hands
+  a session over by itself when it got too long, else the user does, with 「交接」 above the session's message box or
+  「交接给新会话」 in the ring below it: no `pf` verb does it. When the user asks you to hand over, tell them where the
+  button is.
 - Answer with `pf msg reply <id>`: it goes back the way the letter came. It does not change
   the read state.
 - `pf msg inbox --agent` is your own mailbox on this host, one line per letter; `--json`

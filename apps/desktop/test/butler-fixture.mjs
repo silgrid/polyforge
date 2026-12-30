@@ -10,7 +10,7 @@ const developHeader = { format: 1, lane: 'develop', summary: '开发', steps: [
 
 export function butlerDefaults() {
   return {
-    handoverThreshold: 600_000,
+    lines: { handoverThreshold: 600_000, auto: true, messages: 1800, megabytes: 300 },
     rows: [
       { cell: 'default', project: 'polyforge',
         ticket: { wi: 'wi_run473', cell: 'default', project: 'polyforge', state: 'running', generation: 1,
@@ -184,12 +184,12 @@ export function createButler(options, sessions, publish) {
         if (!wanted) return view(row);
         return view({ ...row, ended: (row.ended ?? []).filter(item => item.wi === wanted),
           ...(row.ticket?.wi === wanted ? { ticket: { ...row.ticket, public: sessions.get(row.ticket.sessionId)?.public === true } } : { ticket: undefined }) });
-      }), handoverThreshold: state.handoverThreshold });
+      }), ...state.lines });
     }
     if (pathname === '/api/butler/settings' && method === 'PUT') {
       writes.push({ settings: input });
-      state.handoverThreshold = input.handoverThreshold;
-      return send(response, { handoverThreshold: state.handoverThreshold });
+      Object.assign(state.lines, input);
+      return send(response, state.lines);
     }
     if (pathname === '/api/butler/handbook') {
       if (method === 'PUT') {

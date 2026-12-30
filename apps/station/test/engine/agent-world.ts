@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,6 +41,11 @@ export async function agentWorld(t: TestContext, { antigravity, projects = [] }:
         async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
       };
     } }) as Adapter;
+  const lines = new Proxy({ auto: true, messages: 1800, megabytes: 300, since: 0 }, { set(target, key, value) {
+    mkdirSync(join(root, 'state', 'butler'), { recursive: true });
+    writeFileSync(join(root, 'state', 'butler', 'settings.json'), JSON.stringify(Object.assign(target, { [key]: value })));
+    return true;
+  } });
   const boot = () => {
     const services = wiredServices({ state: join(root, 'state'), workspace: root, publicByDefault: () => false,
       workspaces: { of: () => root, projects: async () => projects, protectedPath: () => false, disabledAt: () => false, deletedAt: () => undefined },
@@ -64,7 +70,7 @@ export async function agentWorld(t: TestContext, { antigravity, projects = [] }:
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, live, broken, stuck, slow, pf, latest, eventually,
+  return { root, lines, live, broken, stuck, slow, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

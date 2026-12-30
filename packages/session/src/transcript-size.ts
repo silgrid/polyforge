@@ -25,6 +25,13 @@ export class TranscriptSizes {
     return seen.bytes;
   }
 
+  /** The size now, once it has been looked at. */
+  async read(session: Session, changedAt: number): Promise<number | undefined> {
+    this.of(session, changedAt);
+    await this.last;
+    return this.of(session, changedAt);
+  }
+
   private async look(session: Session, seen: Seen): Promise<void> {
     seen.path ??= await this.find(session);
     seen.bytes = seen.path === undefined ? undefined : (await stat(seen.path).catch(() => undefined))?.size;

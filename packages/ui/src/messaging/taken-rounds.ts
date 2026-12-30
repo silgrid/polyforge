@@ -28,6 +28,7 @@ function subscribe(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 export function sessionReplaced(left: string, next: string) {
+  if (!Object.values(marks).some(mark => mark.session === left)) return;
   keep(Object.fromEntries(Object.entries(marks).map(([key, mark]) => [key, mark.session === left ? { ...mark, session: next } : mark])));
 }
 export function letterLeft(session: string, signal: string) {

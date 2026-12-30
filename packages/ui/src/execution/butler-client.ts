@@ -26,7 +26,9 @@ export type ButlerTicket = {
   sessionId?: string; generation: number; public?: boolean;
 };
 export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd: string };
-export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
+export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number } & HandoverLines;
+/** 0 leaves a line out. */
+export type HandoverLines = { auto: boolean; messages: number; megabytes: number };
 export type ButlerTicketRead = { running?: ButlerTicket; ended?: ButlerEnded };
 export type HandbookFactoryPart = 'common' | 'ticket';
 export type HandbookPart = 'ticketMemory' | HandbookFactoryPart;
@@ -89,9 +91,8 @@ export async function readTicketButler(cell: string, project: string, wi: string
 }
 export const answerTicket = (id: string, reply?: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id, reply } });
 
-export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {
-  return count((await hostJson('/api/butler/settings', { method: 'PUT', body: { handoverThreshold } })).handoverThreshold) ?? handoverThreshold;
-}
+export const saveHandover = async (body: Partial<HandoverLines & { handoverThreshold: number }>) =>
+  await hostJson('/api/butler/settings', { method: 'PUT', body }) as HandoverLines & { handoverThreshold: number };
 
 export async function readHandbook(cell: string, project: string, signal?: AbortSignal): Promise<Handbook> {
   return await hostJson(`/api/butler/handbook?${new URLSearchParams({ cell, project })}`, { signal }) as Handbook;

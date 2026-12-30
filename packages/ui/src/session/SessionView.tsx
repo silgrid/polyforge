@@ -48,7 +48,7 @@ function SessionBody(props: WithEnd<PanelProps>) {
   return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}
     data-keyboard-slide={landmark === 'main' ? '' : undefined}>
     <Title className="session-sr-only">{session.title}</Title>
-    <RelatedSession session={session} connection={props.connection} onOpen={props.onOpenSession} />
+    <RelatedSession session={session} connection={props.connection} onOpen={props.onOpenSession} onRestore={props.onRestoreSession} />
     <SessionList state={state} end={props.transcriptEnd} />
     {props.beforeComposer}
     <Composer state={state} panel={props} />

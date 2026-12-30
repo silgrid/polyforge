@@ -368,10 +368,10 @@ test('a lifecycle pause keeps ordinary waiters unnotified while internal turns r
   const during = service.admit({ id, text: 'during', source: 'user' });
   assert.equal(during instanceof Promise, false);
   assert.equal((during as { outcome?: string }).outcome, 'deferred');
-  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '管家换代中，暂不受理普通输入。' });
-  const internal = service.lifecycleTurn(principal, { id, text: 'summary' });
+  assert.deepEqual(during, { outcome: 'deferred', reason: 'lifecycle', detail: '会话正在切换，暂不受理普通输入。' });
+  const internal = service.writeNote(id);
   await new Promise<void>(resolve => setImmediate(resolve));
-  assert.equal(prompts.at(-1), 'summary');
+  assert.match(prompts.at(-1)!, /^请写一份交接说明/);
   runtimeInput.onEvent({ type: 'prompt_done' });
   await internal;
   assert.equal(notified, 0);

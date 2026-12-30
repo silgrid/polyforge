@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { candidatePicks, handoverPrompt, handoverText, sameModel, type Catalog, type ContextUsage } from '@polyforge/contract';
+import { candidatePicks, handoverText, sameModel, type Catalog, type ContextUsage } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { TokenRegistry } from '@polyforge/identity';
@@ -162,8 +162,8 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
       ready.then(finish, finish);
     });
   }
-  const handoverDue = (usage: ContextUsage | undefined) =>
-    Boolean(usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8));
+  const handoverDue = (id: string, usage: ContextUsage | undefined = sessions.contextUsage(owner, { id })) =>
+    Boolean(sessions.tooLong(id) || usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8));
   const handoverNote = {
     pending: undefined as string | undefined,
     consuming: false,
@@ -171,13 +171,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
     async summaryOf(from: string, captured: number) {
       const bound = sessions.store.sessions.get(from);
       if (!bound || bound.id !== id || bound.butler?.generation !== captured) return undefined;
-      const mark = sessions.store.history(from, 1).entryIds.at(-1);
-      await sessions.lifecycleTurn(owner, { id: from, text: handoverPrompt }, abort.signal);
-      let page = sessions.store.history(from, 100);
-      if (mark && !page.entryIds.includes(mark)) page = sessions.store.history(from, Number.MAX_SAFE_INTEGER);
-      const at = mark ? page.entryIds.lastIndexOf(mark) : -1;
-      const said = page.messages.slice(at + 1).flatMap(message => message && 'role' in message && message.role === 'assistant' ? message.content : []);
-      return handoverText({ from, note: said.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n\n') });
+      return handoverText({ from, note: await sessions.writeNote(from, abort.signal) });
     },
   };
   function lifecycle(): SessionLifecycle {
@@ -215,7 +209,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
           const bound = sessions.store.sessions.get(round.id);
           if (!bound || bound.id !== id || bound.butler?.generation !== generation) return;
           const captured = bound.butler.generation;
-          if (handoverDue(sessions.contextUsage(owner, { id: round.id }))) {
+          if (handoverDue(round.id)) {
             await handover(round.id, captured);
             if (currentRun()?.status === 'needs_owner' && !abort.signal.aborted) await detach();
             return;
@@ -223,7 +217,7 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
           if (currentRun()?.status === 'needs_owner') await detach();
         };
         if (!round.usage) {
-          if (!handoverDue(sessions.contextUsage(owner, { id: round.id })) && currentRun()?.status !== 'needs_owner') return;
+          if (!handoverDue(round.id) && currentRun()?.status !== 'needs_owner') return;
           const work = decide();
           switching = work;
           return work.finally(() => { if (switching === work) switching = undefined; });

@@ -1,43 +1,66 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { harnessLabel } from '@polyforge/contract';
-import type { Harness } from '@polyforge/contract';
-import { Button, Dialog, ErrorDetail, Field, toast, useAction } from '../kit/ui/index.ts';
+import type { Harness, Session } from '@polyforge/contract';
+import { formatBytes, formatDuration } from '../kit/format.ts';
+import { outcomeUnknown } from '../kit/host-login.ts';
+import { useNow } from '../kit/session-time.ts';
+import { Button, Dialog, ErrorDetail, Field, useAction } from '../kit/ui/index.ts';
 import type { HarnessChoice } from '../models/model-controls.tsx';
+import { SessionPopover } from './SessionPopover.tsx';
+import './handover.css';
 
+export type HandoverChange = { type: 'handover'; text?: string; harness?: Harness } | { type: 'cancel_handover' };
 export type Handover = {
-  why?: string; step?: 'writing' | 'written' | 'failed'; written?: string; note?: string; timers: string[]; choice?: HarnessChoice;
-  start: () => void; edit: (note?: string) => void; confirm: (text: string, harness?: Harness) => Promise<void>;
+  now?: Session['handover']; said?: number; bytes?: number; own: boolean; timers: string[]; choice?: HarnessChoice;
+  start: () => void; cancel: () => void; write: (own: boolean) => void; keep: (text: string) => void; confirm: (text: string, harness?: Harness) => Promise<void>;
 };
 
-export function HandoverButton({ handover: { why, start }, label = '交接给新会话', className = 'session-link', onStart }: {
-  handover: Handover; label?: string; className?: string; onStart?: () => void;
-}) {
-  return <button type="button" className={className} title={why} aria-disabled={why ? true : undefined}
-    onClick={() => { if (why) { toast(why); return; } onStart?.(); start(); }}>{label}</button>;
+const steps = [['waiting', '等手上的事做完'], ['writing', '写交接说明'], ['moving', '换到新会话']] as const;
+
+const messages = (count: number) => `${count.toLocaleString('en-US')} 条消息`;
+function sentence({ now: { over, step, byUser, failed } = {}, said = 0, bytes = 0 }: Handover): string {
+  if (step) return over ? `满 ${'messages' in over ? messages(over.messages) : formatBytes(over.megabytes * 1024 ** 2)}，${byUser ? '' : '自动'}换到新会话。` : '正在换到新会话。';
+  if (failed !== undefined) return `没交接成：${failed}。`;
+  return `${over && 'messages' in over ? `已有 ${messages(said)}` : `记录已有 ${formatBytes(bytes)}`}，建议换到新会话接着聊。`;
 }
 
-export function HandoverNotice({ handover }: { handover: Handover }) {
-  const { step, written, edit } = handover;
-  if (step === 'writing') return <p className="session-notice session-handover" role="status">正在写交接说明，写好了在这里给你看。</p>;
-  if (step === 'written') return <div className="session-notice session-notice-action session-handover" role="status">交接说明写好了，看过再交接。
-    <button type="button" className="session-link" onClick={() => edit(written)}>看交接说明</button></div>;
-  if (step === 'failed') return <div className="session-notice session-notice-action session-handover" role="status">交接说明没写出来。
-    <HandoverButton handover={handover} label="再写一次" />
-    <button type="button" className="session-link" onClick={() => edit('')}>自己写</button></div>;
-  return null;
+export function HandoverPopover({ handover, onGone }: { handover: Handover; onGone: () => void }) {
+  const { now, timers, start, cancel, write } = handover, clock = useNow(1_000, now?.step === 'writing');
+  if (!now) return null;
+  const { step, since } = now, failed = now.failed !== undefined, at = steps.findIndex(([name]) => name === step), label = step ? '交接中' : '交接';
+  return <SessionPopover label={label} buttonClassName="session-plain session-handover-chip" popoverClassName="session-context-detail session-handover-pop"
+    maxWidth={280} buttonProps={{ 'data-step': step }} buttonContent={step ? <><i aria-hidden="true" />{label}</> : label} onGone={onGone}>
+    {({ close }) => <div role="dialog" aria-label="交接给新会话">
+      <p>{sentence(handover)}</p>
+      {step && <ol>{steps.map(([name, words], n) => <li key={name} data-state={n < at ? 'done' : n === at ? 'now' : undefined} aria-current={n === at ? 'step' : undefined}>
+        <i aria-hidden="true" /><span>{words}</span>{name === 'writing' && step === name && since && <small>{formatDuration(clock - since)}</small>}</li>)}</ol>}
+      {!step && !failed && timers.length > 0 && <p className="session-handover-timers">{timers.length} 个定时任务会停，由新会话重建。</p>}
+      <div className="session-handover-foot">{step ? <Button size="small" disabled={step === 'moving'} onClick={cancel}>取消交接</Button> : <>
+        {failed ? <Button size="small" onClick={() => { close(); write(true); }}>自己写说明</Button> : <Button size="small" onClick={close}>以后再说</Button>}
+        <Button kind="primary" size="small" onClick={start}>{failed ? '再试一次' : '交接'}</Button></>}</div>
+    </div>}
+  </SessionPopover>;
 }
 
-export function HandoverDialog({ handover: { note = '', timers, choice, edit, confirm } }: { handover: Handover }) {
-  const [text, setText] = useState(note);
+export function HandoverDialog({ handover: { timers, choice, write, keep, confirm } }: { handover: Handover }) {
+  const [text, setText] = useState('');
   const [harness, setHarness] = useState(choice?.current);
   const handing = useAction();
   const other = harness !== choice?.current ? harness : undefined;
-  return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) edit(undefined); }}
-    onSubmit={() => void handing.run(() => confirm(text, other))}
-    footer={<><Button size="small" disabled={handing.busy} onClick={() => edit(undefined)}>取消</Button>
+  const left = useRef(''), unanswered = useRef('');
+  left.current = handing.busy || text === unanswered.current ? '' : text;
+  useEffect(() => () => { if (left.current.trim()) keep(left.current); }, []);
+  const close = () => { left.current = ''; write(false); };
+  const send = () => confirm(text, other).catch(failure => {
+    if (outcomeUnknown(failure)) unanswered.current = text;
+    throw failure;
+  });
+  return <Dialog title="交接给新会话" size="large" onClose={() => { if (!handing.busy) close(); }}
+    onSubmit={() => void handing.run(send)}
+    footer={<><Button size="small" disabled={handing.busy} onClick={close}>取消</Button>
       <Button kind="primary" size="small" type="submit" busy={handing.busy} disabled={!text.trim()}>交接</Button></>}>
     {handing.error && <ErrorDetail>{handing.error}</ErrorDetail>}
-    <Field label="交接说明（可以改）" hint="新会话先读这份说明，再接着做。名字、权限和智能体都沿用；这个会话会归档，写给它的信转给新会话。">
+    <Field label="交接说明" hint="新会话先读这份说明，再接着做。名字、权限和智能体都沿用；这个会话会归档，写给它的信转给新会话。">
       <textarea rows={14} value={text} onChange={event => setText(event.target.value)} />
     </Field>
     {choice && <Field label="接手的用" hint={other && `模型和 Effort 用 ${harnessLabel(other)} 的默认。`}>

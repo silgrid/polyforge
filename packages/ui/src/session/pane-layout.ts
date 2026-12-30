@@ -120,8 +120,9 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
     const owner = listPanes(tree).find(item => item.tabs.some(row => row.id === action.id));
     if (!owner) return reducePanes(layout, { type: 'open', row: action.row, pane: action.pane, fallbackToSelected: true });
     const tabs = owner.tabs.map(row => row.id === action.id ? action.row : row);
-    const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: action.row.id }));
-    return { ...layout, tree: updated, selected: owner.id, reveal: reveal + 1 };
+    const shown = owner.active === action.id;
+    const updated = updateNode(tree, owner.id, () => ({ ...owner, tabs, active: shown ? action.row.id : owner.active }));
+    return { ...layout, tree: updated, reveal: reveal + Number(shown) };
   }
   if (action.type === 'resize') {
     const ratio = Math.max(20, Math.min(80, Math.round(action.ratio)));

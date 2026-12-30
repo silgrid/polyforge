@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
-import { harnessLabel } from '@polyforge/contract';
+import { errorText, harnessLabel } from '@polyforge/contract';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { NewSession } from './NewSession.tsx';
@@ -31,6 +31,7 @@ import { rightSidebarMin } from './sidebar-width.ts';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
 import { NewSessionMenu, SessionPicker } from '@polyforge/ui/session/pane';
 import { SessionPanes } from '@polyforge/ui/session/pane';
+import { heirOf } from '@polyforge/ui/session/list';
 import { PageStateContext, terminalPreferences } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
@@ -143,7 +144,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionDefaults, root, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey, openInFiles,
-    referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
+    referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, moveDraft, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, handOver, continueSession, newSession, switchHarness, all, dispatchFromPanes, closing, closeBlank } = state;
@@ -208,14 +209,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       const from = ticketSessions.current.get(ticket);
       ticketSessions.current.set(ticket, to);
       if (!from || from === to) return;
-      const typed = ({ draft, letter, attachments, references, mentions }: ComposerState) =>
-        Boolean(draft || letter || attachments.length || references.length || mentions?.length);
-      const { sessions } = composerRef.current ?? {};
-      const left = sessions?.get(from), there = sessions?.get(to);
-      if (!left || !typed(left) || (there && typed(there))) return;
-      const { draft, letter, letterCount, attachments, references, mentions } = left;
-      updateSessionComposer(connection.key, to, current => ({ ...current, draft, letter, letterCount, attachments, references, mentions }));
-      updateSessionComposer(connection.key, from, current => ({ ...current, draft: '', letter: undefined, letterCount: undefined, attachments: [], references: [], mentions: undefined }));
+      if (!unsentContent(composerRef.current?.sessions.get(to) ?? emptyComposer)) moveDraft(from, to);
     },
     renderSession: (session, slots) => <SessionPanel {...slots} transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
@@ -275,7 +269,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               readOnly={placed(row).deletedWorkspace ? { workspace: placed(row).deletedWorkspace!, removedWorkspaceLabel,
                 onContinue: canCreate ? draft => continueSession(pane.id, draft) : undefined } : undefined}
               onFork={entryId => forkFrom(row, pane.id, entryId)} fork={forkAttempts.get(row.id)}
-              onForgetFork={() => recordFork(row.id)} onHandover={(text, harness) => handOver(row, pane.id, text, harness)}
+              onForgetFork={() => recordFork(row.id)} onHandover={change => handOver(row, change)}
               location={{ project: placed(row).general ? undefined : groupLabel(placed(row)), workstation: station }}
               harnessChoice={row.harness !== 'unknown' && (placed(row).workspace || placed(row).general) ? {
                 current: row.harness, options: harnessOptions,
@@ -285,6 +279,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
               } : undefined}
               onManageConnections={() => openSettings('models', { harness: row.harness === 'unknown' ? 'pi' : row.harness, section: 'auth' })}
               onOpenSession={opened => openSession(opened, pane.id)}
+              onRestoreSession={old => void setArchived(old, false).then(() => {
+                openSession({ ...old, archived: false, handedTo: undefined }, pane.id);
+                toast('已换回。新会话还开着。');
+              }, error => toast(`没能换回去：${errorText(error)}`, { tone: 'error' }))}
               onNewSession={canCreate ? () => newSession(pane.id) : undefined} />
               : <main className="shell-empty" data-split={panes.length > 1}>
                 <span className="shell-empty-icon"><Icon name={connection ? 'session' : 'station'} /></span>
@@ -402,7 +400,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
-          sessionName={id => { const row = all.find(item => item.id === id && !item.archived); return row && readableTitle(row.title); }}
+          sessionName={id => { const heir = heirOf(all, id), row = all.find(item => item.id === heir && !item.archived); return row && readableTitle(row.title); }}
           onTakeRound={roundTaking.take} onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');

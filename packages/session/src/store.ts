@@ -33,6 +33,8 @@ export type Session = {
   agent?: { id: string; name: string; project?: string; prompt: string };
   startedBy?: string;
   handedTo?: string;
+  /** The `since` of the settings under which it was still short enough: only such a session is handed over by itself. */
+  shortSince?: number;
   contextUsage?: Omit<ContextUsage, 'stats'>;
   /** A key of its own: an older service reads `contextUsage` strictly and would refuse to start on extra fields there. */
   usageStats?: UsageStats;
@@ -315,7 +317,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);

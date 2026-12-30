@@ -48,15 +48,18 @@ export function StartedItem({ row, activity, running, onOpen, onStop }: StartedW
   </li>;
 }
 
-export function RelatedSession({ session: { id, startedBy, handedTo }, connection, onOpen }: { session: Session; connection: Connection; onOpen?: (row: Session) => void }) {
+export function RelatedSession({ session, connection, onOpen, onRestore }: { session: Session; connection: Connection; onOpen?: (row: Session) => void; onRestore?: (row: Session) => void }) {
+  const { id, startedBy, handedTo } = session;
   const { sessions } = connection.list;
   const other = sessions.find(row => handedTo ? row.id === handedTo : startedBy ? row.id === startedBy : row.handedTo === id);
   if (!other && !startedBy) return null;
   const [text, back] = !other ? ['由已删除的会话派出']
     : handedTo ? [`已交接给「${other.title}」，写给它的信也转过去了`, '去新会话']
     : startedBy ? [`由「${other.title}」${other.archived ? '（已归档）派出' : '派出，做完把结论交回去'}`, '回到那个会话']
-    : [`从「${other.title}」交接来`, '看原来的会话'];
+    : [`从「${other.title}」交接来`, '看原来的'];
+  const old = handedTo ? session : other?.handedTo === id ? other : undefined;
   return <div className="session-started-by"><SessionIcon name={startedBy ? 'spark' : 'flow'} />
     <span>{text}</span>
-    {other && onOpen && <button type="button" className="session-link" onClick={() => onOpen(other)}>{back}</button>}</div>;
+    {other && onOpen && <button type="button" className="session-link" onClick={() => onOpen(other)}>{back}</button>}
+    {old && onRestore && <button type="button" className="session-link" onClick={() => onRestore(old)}>换回去</button>}</div>;
 }

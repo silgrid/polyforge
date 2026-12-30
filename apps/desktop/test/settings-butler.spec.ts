@@ -46,6 +46,25 @@ test('票管家换会话 writes to the host; a value out of range or refused say
   await expect(settings(page).getByRole('textbox', { name: /换会话|交接阈值/ })).toHaveCount(0);
 });
 
+test('会话自动交接 is on with its two lines; switched off they still say when to advise, and 0 leaves one out', async ({ page }) => {
+  const section = await open(page, true), auto = section.getByRole('switch', { name: '会话自动交接' });
+  const messages = section.getByRole('textbox', { name: '消息条数' }), size = section.getByRole('textbox', { name: '记录文件大小（MB）' });
+  await expect(auto).toBeChecked();
+  await expect(messages).toHaveValue('1800');
+  await expect(size).toHaveValue('300');
+  await messages.fill('5');
+  await messages.press('Enter');
+  await expect(section.getByRole('alert')).toContainText('100000');
+  await messages.fill('0');
+  await messages.press('Enter');
+  await expect(section.getByRole('alert')).toHaveCount(0);
+  await auto.click();
+  await expect(auto).not.toBeChecked();
+  await expect(messages).toHaveValue('0');
+  await expect(size).toHaveValue('300');
+  await expect.poll(async () => (await (await page.request.get('/__fixture/butler')).json())).toEqual([{ settings: { messages: 0 } }, { settings: { auto: false } }]);
+});
+
 test('a failed read says why', async ({ page }) => {
   const section = await open(page, { refuse: '管家服务未启动。' });
   await expect(section.getByRole('alert')).toHaveText('管家服务未启动。');

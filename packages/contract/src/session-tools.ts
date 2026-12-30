@@ -10,6 +10,7 @@ export const backgroundId = (value: unknown): value is string =>
 export type SubagentWorktree = { agentId?: string; path: string; branch: string; state: 'active' | 'kept' | 'removed' };
 export type BackgroundTask = {
   taskId: string;
+  /** TODO: only Claude Code reports timers (`cron`) so far. A harness that gains them turns its own format into this in its adapter. */
   kind: 'bash' | 'monitor' | 'agent' | 'cron';
   label: string;
   status: 'running' | 'completed' | 'failed' | 'stopped';

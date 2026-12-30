@@ -3,7 +3,6 @@ import type { ContextUsage, UsageCategory } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
 import type { Session } from '@polyforge/contract';
 import { contextLevel } from './context-level.ts';
-import { HandoverButton } from './Handover.tsx';
 import type { Handover } from './Handover.tsx';
 import { ageFacts } from './session-age.ts';
 
@@ -72,8 +71,8 @@ export function ContextUsageDetail({ usage, harness, titleId, age, handover, clo
       {facts.length > 0 && <dl className="session-context-totals">
         {facts.map(({ name, value }) => <div key={name} className="session-context-wide"><dt>{name}</dt><dd>{value}</dd></div>)}
       </dl>}
-      {handover && <HandoverButton handover={handover} className="session-plain session-handover-button" onStart={close} />}
-      {handover?.why && <p className="session-context-note">{handover.why}</p>}
+      {handover && !handover.now?.step && <div className="session-handover-foot">{([['交接给新会话', handover.start], ['自己写说明', () => handover.write(true)]] as const).map(([label, run]) =>
+        <button key={label} type="button" className="session-plain session-handover-button" onClick={() => { close?.(); run(); }}>{label}</button>)}</div>}
     </section>}
     {categories && <Categories rows={categories} contextWindow={contextWindow} titleId={`${titleId}-categories`} />}
     {totals && <section className="session-context-section" aria-labelledby={`${titleId}-totals`}>

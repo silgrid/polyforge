@@ -136,3 +136,21 @@ test('a message that goes at once is marked so until it waits again or leaves; a
   queue.remove('a', 'r-2');
   assert.deepEqual([queue.direct('r-1'), queue.direct('r-2')], [false, false]);
 });
+
+test('what did not go follows into the session that took over; one the old session may have had is left to the user', { timeout: 5_000 }, () => {
+  const storage = memoryStorage(), queue = createSendQueue(storage, () => undefined);
+  queue.add(message('old', 'r-1', { afterTurn: true, editOf: 'u-1' }));
+  queue.add(message('old', 'r-2', { went: 'steer' }));
+  queue.add(message('old', 'r-3', { state: 'failed', error: '拒绝' }));
+  queue.add(message('old', 'r-4', { state: 'delivered' }));
+  queue.add(message('old', 'r-5', { state: 'sending' }));
+  queue.add(message('other', 'r-6'));
+  queue.follow('old', 'new');
+  const unsure = { state: 'unknown', error: '换会话时没收到结果，先看原来的会话里有没有这条' } as const;
+  const moved = (list: QueuedMessage[]) => list.map(({ seq, queuedAt, ...item }) => item);
+  const expected = [message('new', 'r-1', { text: 'to old' }), message('new', 'r-2', { ...unsure, text: 'to old' }), message('new', 'r-3', { text: 'to old', state: 'failed', error: '拒绝' })];
+  assert.deepEqual(moved(queue.list('new')), expected);
+  assert.deepEqual(moved(createSendQueue(storage, () => undefined).list('new')), expected);
+  assert.deepEqual(queue.list('old').map(item => item.requestId), ['r-4', 'r-5']);
+  assert.deepEqual(queue.list('other').map(item => item.requestId), ['r-6']);
+});

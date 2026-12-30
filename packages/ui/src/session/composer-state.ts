@@ -2,6 +2,7 @@ import { readLetter, referenceMark } from '@polyforge/contract';
 import type { Message, Session } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import { readQuoted } from './quoted-message.ts';
+import { restoreDraft } from './pending-send.ts';
 import type { PendingSend } from './pending-send.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { Steering } from './SessionRunningDetail.tsx';
@@ -30,6 +31,17 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
 export const unsentContent = ({ draft, letter, attachments, references, mentions, attaching, pending }: ComposerState): boolean =>
   Boolean(draft.trim() || letter || attachments.length || references.length || mentions?.length || attaching) ||
   pending?.phase === 'failed' || pending?.phase === 'unknown';
+
+/** What one session's box holds unsent, put into another's. */
+export function movedDraft(sessions: ReadonlyMap<string, ComposerState>, from: string, to: string): Map<string, ComposerState> | undefined {
+  const left = sessions.get(from), pending = left?.pending;
+  const failed = pending?.phase === 'failed' || pending?.phase === 'unknown';
+  if (!left || !unsentContent({ ...left, attaching: false })) return undefined;
+  const target = sessions.get(to) ?? emptyComposer;
+  let there = { ...restoreDraft(target, { ...left, editing: undefined }), letterCount: target.letter ? target.letterCount : left.letterCount };
+  if (failed) there = restoreDraft(there, { ...pending.restore, editing: undefined });
+  return new Map(sessions).set(to, there).set(from, { ...emptyComposer, attaching: left.attaching, ...(pending && !failed && { pending }) });
+}
 
 export const messageLimit = 100_000;
 const truncationNote = '\n[记忆正文已截断]';

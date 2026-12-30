@@ -193,16 +193,30 @@ ring below the message box opens to how long it worked (without the time between
 rounds you had and how large its record is; what is not known is left out. An agent's page says the same for each
 session opened with it.
 
-- **Hand over.** Press 「交接给新会话」 there. The session writes a note. Open it, change what you like, choose another
-  harness if you want one, and press 「交接」: a new session opens and goes on from the note. When no note came out, ask
-  again or write it yourself. Until you confirm nothing has changed, and nothing is ever handed over by itself.
+- **By itself.** At 1800 messages or a record of 300 MB, whichever comes first, a session hands over once its work at
+  hand is done. A green 「交接中」 above the message box says so; open it to see how far it is: the work at hand, the
+  note, the new session. 「取消交接」 stops it until the new session starts; the old one goes on and is not handed over
+  by itself again. A round you stopped, or one that failed, starts nothing: the next good one does.
+- **When you press.** A yellow 「交接」 means the session is long enough and waits for you: it was already that long when
+  you upgraded or changed the settings, it has timers, you cancelled it, or the last try came to nothing. Open it and
+  press 「交接」, and the host does the rest. 「交接给新会话」 in the ring does the same at any time. You may close the
+  page meanwhile; after a restart of the host, press again. A task in the background that never ends, such as a
+  watch, keeps it waiting: stop it.
+- **When it fails** the button is yellow and says why, until you try again; in a session not that long yet, until you go
+  on with it. 「再试一次」 uses the note when only the new session did not start. 「自己写说明」, there and in the ring,
+  opens an empty note to write yourself, where you may choose another harness.
 - **What goes along.** The name, workspace, permission, agent and 「公开」 stay as they were, the model and Effort too
-  unless you chose another harness. The old session is archived, and letters written to it reach the new one. A line
-  on top of each leads to the other.
-- **Timers stop.** The dialog lists them; the note asks the new session to set them up again.
-- **Take it back.** Restore the old session from 「已归档」: both go on by themselves, and its letters are its own again.
-- The button is grey while the session answers, waits for you, or has background tasks or started sessions at work; the
-  reason is below it. A started session has none: it hands its result back when it is done.
+  unless you chose another harness. The old session is archived, and letters written to it reach the new one. An open
+  tab goes on in the new session with what you had typed and what waited to be sent. A message whose answer was lost is
+  not sent again by itself: look in the old session whether it arrived. When the old session was waiting
+  for your answer, the new one asks you the same again.
+- **Timers stop.** A session that has any is therefore never handed over by itself. The note asks the new session to set
+  them up again. Only Claude Code tells the host of its timers: those of a Pi extension of your own are not seen.
+- **Take it back.** Press 「换回去」 on top of either session, or restore the old one from 「已归档」: both go on by
+  themselves, and its letters are its own again.
+- **Settings.** 「设置 › 此主机 › 运行」 has 「会话自动交接」, 「消息条数」 and 「记录文件大小（MB）」 for all sessions of the host, the
+  ticket butlers too. Switched off, a session that long only gets the yellow button; 0 leaves a line out.
+- A started session has no button: it hands its result back when it is done.
 
 ## Core concepts
 

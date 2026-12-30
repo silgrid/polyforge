@@ -6,13 +6,19 @@ import { call, hostBackground, hostJson, placeError } from '@polyforge/ui/kit/br
 import { invalidateSessionOptions } from '../../models/useSessionOptions.ts';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
-import type { ForkAttempt } from '@polyforge/ui/session/pane';
+import type { ForkAttempt, HandoverChange } from '@polyforge/ui/session/pane';
 import { unread } from '../model/index.ts';
 import { isSessionTab } from '../pane-layout.ts';
 import { reloadSession } from '../session-reload.ts';
 import type { Pane, PaneAction } from '../pane-layout.ts';
 
 const listPollMs = 5_000;
+
+/** The session that took over last. */
+export function heirOf(sessions: readonly Session[], id: string): string {
+  const next = sessions.find(row => row.id === id)?.handedTo;
+  return next ? heirOf(sessions, next) : id;
+}
 
 export type SessionListInput = {
   transport: Transport;
@@ -25,12 +31,13 @@ export type SessionListInput = {
   refresh: (key: string, workspacesChanged?: boolean) => Promise<void>;
   currentConnectionKey: { current: string | undefined };
   onForked: (row: Session, pane: number) => void;
+  onTakenOver: (from: string, to: string) => void;
   onCreated: () => void;
   onErased: (id: string) => void;
 };
 
 export function useSessionList({ transport, connection, panes, inView, root, dispatchPanes, patchConnection,
-  refresh, currentConnectionKey, onForked, onCreated, onErased }: SessionListInput) {
+  refresh, currentConnectionKey, onForked, onTakenOver, onCreated, onErased }: SessionListInput) {
   const [created, setCreated] = useState<Session[]>([]);
   const createInFlight = useRef<symbol>(undefined);
   const [creating, setCreating] = useState(false);
@@ -49,6 +56,12 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     const byId = new Map(result.sessions.map(row => [row.id, row]));
     patchConnection(key, current => ({ ...current, list: result }));
     setCreated(current => current.filter(item => !byId.has(item.id)));
+    for (const { id: pane, tabs } of panes) for (const tab of tabs) {
+      const next = isSessionTab(tab) && !tab.handedTo && byId.get(tab.id)?.handedTo ? byId.get(heirOf(result.sessions, tab.id)) : undefined;
+      if (!next) continue;
+      onTakenOver(tab.id, next.id);
+      dispatchPanes({ type: 'replace', id: tab.id, row: next, pane });
+    }
     dispatchPanes({ type: 'refresh', rows: byId });
   }
 
@@ -251,13 +264,10 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     void refresh(key);
   }
 
-  async function handOver(session: Session, pane: number, text: string, harness?: Harness) {
+  async function handOver(session: Session, change: HandoverChange) {
     if (!connection) return;
-    const { key } = connection;
-    const { sessionId } = await hostJson(`/api/agent/${encodeURIComponent(session.id)}`,
-      { method: 'POST', body: { type: 'handover', text, ...(harness && { harness }) }, requestId: randomUuid(), timeoutMs: 125_000 });
-    const next = (await readList(key))?.sessions.find(row => row.id === sessionId);
-    if (next) onForked(next, pane);
+    await hostJson(`/api/agent/${encodeURIComponent(session.id)}`, { method: 'POST', body: change, requestId: randomUuid(), timeoutMs: 125_000 });
+    await readList(connection.key);
   }
 
   async function startSession(cwd: string, start: SessionStart, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {},

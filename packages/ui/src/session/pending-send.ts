@@ -77,7 +77,7 @@ export function queueLine(entries: readonly QueuedMessage[], index: number, now:
     case 'sending': return { text: '正在发送…', alert: false };
     case 'delivered': return { text: '', alert: false };
     case 'failed': return { text: `未送达：${entry.error || '主机没有收下这条消息。'}`, alert: true };
-    case 'unknown': return { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
+    case 'unknown': return { text: entry.error ? `${entry.error}。` : '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
   }
   if (now.offline) return { text: entry.went ? '网络中断，发送结果未知；恢复后自动重发，不会重复。' : '离线 · 恢复后发送', alert: false };
   const before = entries.slice(0, index).filter(item => item.state !== 'delivered');
