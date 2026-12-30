@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { socket } from '@polyforge/contract';
+import { RunsScope, socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { version, contractRange } from '@polyforge/host';
 import { durationText } from '@polyforge/kernel';
-import { customWorkflowsDir } from '@polyforge/workflow/host';
+import { customWorkflowsDir, holdsHost, type Run } from '@polyforge/workflow/host';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';
@@ -63,6 +63,7 @@ export interface HostView {
   hubOf(cell: unknown): HubEngine;
   slots: Slots;
   connection(c: unknown): Connection;
+  runs(): Run[];
   taskSlots: { max(): number; running(): number };
   harnesses: HarnessProvider;
 }
@@ -113,7 +114,8 @@ export function statusRoute(h: HostView): RouteHandler {
 }
 
 function busyHubs(h: HostView) {
-  return h.registry.serving().filter(c => h.connection(c).guard.list().some(run => run.tool)).map(c => c.profile);
+  return [...h.registry.serving().map(c => ({ hub: c.profile, runs: h.connection(c).guard.list() })), { hub: RunsScope.hub, runs: h.runs() }]
+    .filter(({ runs }) => runs.some(holdsHost)).map(({ hub }) => hub);
 }
 
 function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {

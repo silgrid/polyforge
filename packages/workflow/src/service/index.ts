@@ -4,14 +4,14 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { LANE_TRIAL_FILE, workedBySession } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
-import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
+import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
 import {
   checkCopyId, copyDir, copyMetaExists, draftsRoot, isCopyId, listCopyMetas, newCopyId, parseCopyFiles, readCopyFilesRaw, readCopyMeta,
   removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
 } from './copies.ts';
 import { LaneError } from './errors.ts';
 import {
-  builtinNames, contentHash, customDirNames, emptyLaneManifest, isBuiltinName, latestVersion, loadLane, loadTrial, nextVersionLabel,
+  builtinNames, contentHash, customDirNames, emptyLaneManifest, isBuiltinName, laneFiles, latestVersion, loadLane, loadTrial, nextVersionLabel,
   readContent, readContentFiles, readLaneManifest, readTreeFiles, recoverCustomDirs, removeCustomDir, shortHash, validateLaneFiles,
   versionLabelForHash, withTrial, writeContent, writeCustomDir, writeLaneManifest, type LaneManifest, type LaneManifestEntry,
 } from './installed.ts';
@@ -122,7 +122,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
   function makeRead(files: LaneFiles, meta: Omit<LanePin, 'hash'>, pin: LanePin | undefined, extra: {
     builtin: boolean; versionLabel: string; trial?: string;
   }): LaneRead {
-    const header = validateHeader(files['LANE.md'], Object.keys(files), meta.name);
+    const header = validateLaneFiles(meta.name, files);
     const hash = contentHash(files);
     if (pin && pin.hash !== hash) throw new LaneError('lane-invalid', `lane_pin hash 不匹配：${meta.name}`);
     return {
@@ -497,7 +497,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       try { header = parseHeader(md); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const name = header.lane;
-      const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief && raw[brief] !== undefined) files[brief] = raw[brief]!;
+      const files = laneFiles(header, raw);
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
       const errors = authoringErrors(header);

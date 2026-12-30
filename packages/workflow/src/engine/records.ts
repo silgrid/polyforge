@@ -1,12 +1,12 @@
 import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
-import { PfError } from '@polyforge/kernel';
+import { PfError, write } from '@polyforge/kernel';
 import { LANE_VERDICTS, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../model/run.ts';
 
 export type Heads = Record<string, { head: string; clean: boolean }>;
-export type Stamp = { step: string; round: number; session: string; heads: Heads };
+export type Stamp = { step: string; round: number; session?: string; heads: Heads };
 export type Evidence = Stamp & {
   id: string; label?: string; unit?: string; expect?: 'pass' | 'fail'; repo?: string;
   argv: string[]; cwd: string; exit: number; started: string; ended: string; log: string; sha256: string;
@@ -39,30 +39,49 @@ export const passed = (e: Evidence) => e.expect === 'fail' ? e.exit !== 0 : e.ex
 export function handoffs(dir: string) { return rows<Handoff>(join(dir, 'handoffs.jsonl')); }
 
 export function stamp(run: Run, heads: Heads): Stamp {
-  return { step: run.step, round: run.round, session: run.session!, heads };
+  return { step: run.step, round: run.round, session: run.session, heads };
 }
 
-export function validateHandoff({ status, body }: HandoffInput, metric?: LaneStep['metric']) {
-  const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
+const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
+
+export function checkHandoff({ status, body }: HandoffInput, fields: Record<string, unknown> = {}, metric?: LaneStep['metric']) {
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
-  const lines = body.split(/\r?\n/);
+  for (const [name, value] of Object.entries(fields)) {
+    if (!/^[\w-]+$/.test(name) || !['string', 'number', 'boolean'].includes(typeof value) || !/^.*\S.*$/.test(String(value))) throw invalid('Invalid handoff header');
+    header[name] = String(value).trim();
+  }
+  if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
+  return header;
+}
+
+export function validateHandoff(input: HandoffInput, metric?: LaneStep['metric']) {
+  checkHandoff(input);
+  const fields: Record<string, string> = {};
+  const lines = input.body.split(/\r?\n/);
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1);
     if (end < 0) throw invalid('Unterminated handoff header');
     for (const line of lines.slice(1, end)) {
       const m = /^([\w-]+):\s*(.+)$/.exec(line);
-      if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw invalid('Invalid handoff header');
-      header[m[1]] = m[2].trim();
+      if (!m || Object.hasOwn(fields, m[1])) throw invalid('Invalid handoff header');
+      fields[m[1]] = m[2];
     }
-    if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
   }
-  return header;
+  return checkHandoff(input, fields, metric);
 }
 
 export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput, header: Record<string, string>) {
   const row: Handoff = { ...stamp(run, heads), at: new Date().toISOString(), status, header, body };
   append(join(dir, 'handoffs.jsonl'), row);
-  appendFileSync(join(dir, 'handoff.md'), `## ${run.step}@${run.round} ${status} · ${row.session} · ${row.at}\n\n${body}\n\n`, { flush: true });
+  writeHandoffs(dir);
   return row;
+}
+
+export function writeHandoffs(dir: string) {
+  const text = handoffs(dir).map(({ step, round, status, session, at, header, body }) => {
+    const fields = session ? [] : Object.entries(header).map(([name, value]) => `${name}: ${value}\n`);
+    return `## ${step}@${round} ${status} · ${session ?? '脚本'} · ${at}\n\n${fields.length ? `---\n${fields.join('')}---\n` : ''}${body}\n\n`;
+  });
+  write(join(dir, 'handoff.md'), Buffer.from(text.join('')), 0o644);
 }

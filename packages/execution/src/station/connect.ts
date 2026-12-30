@@ -204,6 +204,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     log, inject: () => stepHeader(),
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
+    programs: { base: opts.env, commandPath: () => c.core.commandPath, secrets: () => [c.core.effectiveKey], daemonID: machine },
     sessionHarness: id => sessions.store.sessions.get(id)?.harness,
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {

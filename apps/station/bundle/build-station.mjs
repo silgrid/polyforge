@@ -11,6 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
 export const service = resolve(repo, 'apps/station/src');
 export const session = join(repo, 'packages', 'session', 'src');
+export const engine = join(repo, 'packages', 'workflow', 'src', 'engine');
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
@@ -42,13 +43,13 @@ export function stationSourcesPlugin(root, entries) {
           errors.push({ text: `${args.path}: a dynamic import of a computed specifier, which the station bundle cannot serve` });
         }
         if (!text.includes('import.meta.')) return errors.length ? { errors } : { contents: text, loader };
-        const adapter = args.path.startsWith(join(session, 'adapters') + sep);
-        const rel = relative(adapter ? session : root, args.path);
+        const [base = root] = [[session, 'adapters'], [join(engine, '..'), 'engine']].find(([dir, part]) => args.path.startsWith(join(dir, part) + sep)) ?? [];
+        const rel = relative(base, args.path);
         const inService = !rel.startsWith('..') && !rel.split(sep).includes('node_modules');
         const contents = text.replace(metaPattern, (match, property) => {
           if (property === '.url' && inService) return `new URL(${JSON.stringify(`./${rel.split(sep).join('/')}`)}, import.meta.url).href`;
           if (property === '.main') return entryFiles.has(args.path) ? match : 'false';
-          errors.push({ text: `${match} in ${args.path}: the station bundle keeps only service/'s and session adapters' import.meta.url and import.meta.main` });
+          errors.push({ text: `${match} in ${args.path}: the station bundle keeps only service/'s, session adapters' and the workflow engine's import.meta.url and import.meta.main` });
           return match;
         });
         return errors.length ? { errors } : { contents, loader };

@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { LaneStep } from '@polyforge/contract';
 import { runnotes, type api } from '@polyforge/contract/host';
-import { project, RunSummarySchema, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '../index.ts';
+import { project, RunSummarySchema, scriptEnd, startsStep, type Handoff, type LedgerEntry, type Run, type RunSummary, type Snapshot } from '../index.ts';
 import type { AihubClient } from '@polyforge/hub';
 import { removeRepos, unpushedWork } from '@polyforge/workspace';
 import { git } from '../taskrepo/index.ts';
@@ -48,13 +48,13 @@ function dispatches(wi: string, dir: string, ledger: LedgerEntry[], lane: readon
     if (change.kind === 'decision' && previous && current.rework > previous.rework) {
       rewinds.push({ gate: previous.step, to_step: step, class: 'charged', at, reason: change.why.slice(0, 1000) });
     }
-    if (change.kind === 'step.started') start = entry;
-    if (start?.change.kind !== 'step.started') continue;
-    const model = start.change.model ?? '';
-    if (change.kind === 'step.ended' || change.kind === 'step.overtime') {
+    if (startsStep(change)) start = entry;
+    if (!start) continue;
+    const model = (start.change.kind === 'step.started' && start.change.model) || '';
+    if (change.kind === 'step.ended' || change.kind === 'step.overtime' || (change.kind === 'tool.done' && !scriptEnd(change))) {
       infra_failures.push({ step, at: start.at, failure_cause: change.cause ?? change.kind, candidate: model });
       start = undefined;
-    } else if (change.kind === 'step.handed_off') {
+    } else if (change.kind === 'step.handed_off' || change.kind === 'tool.done') {
       const row = handoffs.get(round);
       if (!row) throw new Error(`Missing handoff for ${step}@${round}`);
       const status = row.status === 'ask' ? 'blocked' : row.status;

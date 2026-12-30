@@ -135,6 +135,17 @@ export async function linkStepTMP(capsuleDir: string, linkRoot = StepTMPLinkRoot
   }
 }
 
+export async function stepTMP(capsuleDir: string): Promise<string> {
+  const dir = stepTMPDir(capsuleDir);
+  await mkdir(dir, { recursive: true });
+  return await linkStepTMP(capsuleDir) ? stepTMPLink(capsuleDir) : dir;
+}
+
+export async function programEnv({ capsuleDir, commandPath, additions, ...rest }: StepEnvInput & { capsuleDir: string; commandPath: string }): Promise<Record<string, string>> {
+  const path = await stepPath({ commandPath, pfDir: await harnessDir('pf', rest.base.PATH) }, '');
+  return stepEnv({ ...rest, additions: { ...additions, TMPDIR: await stepTMP(capsuleDir), ...(path && { PATH: path }) } });
+}
+
 export function commitTrailer(model: string, harness: string): string {
   const name = model.slice(model.lastIndexOf('/') + 1) || 'default model';
   return `Co-Authored-By: ${name} via ${harness || 'pi'} <noreply@polyforge.invalid>`;

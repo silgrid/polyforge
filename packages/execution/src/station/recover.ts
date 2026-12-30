@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { scriptOf, type LaneStep } from '@polyforge/contract';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { reapOrphans } from '@polyforge/session/host';
 import type { ProjectSettings } from '@polyforge/settings';
@@ -46,7 +47,7 @@ export function runRecovery({ c, station, root, guard, claims, tools, starts, wo
       }
       const opened = guard.ledger(wi)[0]?.change;
       const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
-      const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
+      const files = ['LANE.md', ...(steps as readonly LaneStep[]).flatMap(step => step.brief ?? scriptOf(step) ?? [])];
       const missing = files.map(file => join(dir, 'lane', file)).find(path => !existsSync(path));
       if (!missing) continue;
       pending.delete(wi);
