@@ -1132,7 +1132,7 @@ export class SessionHost {
     const known = call.saved.agent?.agentId !== undefined;
     call.saved = { ...call.saved, agent };
     if (agent.status === 'running') call.agentSaved = false;
-    if (call.ended && !call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))) {
+    if (call.ended && (event.record === true || (!call.agentSaved && (agent.status !== 'running' || (!known && agent.agentId !== undefined))))) {
       this.store.appendTool(this.session.id, call.saved);
       call.agentSaved = agent.status !== 'running';
     }
