@@ -31,7 +31,9 @@ export interface MailboxPorts {
     publish(topic: string, kind: string, data: unknown): void;
     snapshotOf(prefix: string, read: (topic: string) => Promise<unknown>): void;
   };
+  /** Of a step or a ticket butler; an ordinary session belongs to every project of its workspace. */
   projectOf(session: string): Project | undefined;
+  inProject?(session: string, scope: Project): boolean;
   agent?(session: string): { name?: string; gone?: boolean; startedBy?: string; public?: boolean } | undefined;
   admitMail(input: { address: LocalAddress; message: Message; onBoundary?: () => void }): Promise<MailAdmitResult> | MailAdmitResult;
   echoed?(input: { address: LocalAddress; message: Message }): Promise<boolean> | boolean;
@@ -102,7 +104,7 @@ function targetAddress(value: string): LocalAddress {
   return storage;
 }
 
-export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed, validateReply, notifyFailure,
+export function createMailbox({ state, bus, projectOf, inProject, agent, admitMail, echoed, validateReply, notifyFailure,
   available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formalRoute, recordFormal, formalState, formalUndelivered, members, heir = id => id }: MailboxPorts) {
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -543,8 +545,8 @@ export function createMailbox({ state, bus, projectOf, agent, admitMail, echoed,
         } else if (principal.kind === 'butler') {
           if (from !== own) deny();
           if (to.startsWith('session:')) {
-            const target = projectOf(to.slice('session:'.length));
-            if (!target || !sameProject(target, scope)) deny();
+            const id = to.slice('session:'.length), target = projectOf(id);
+            if (target ? !sameProject(target, scope) : !inProject?.(id, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
         const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket);

@@ -10,37 +10,13 @@ import { createClaudeAdapter, createPiAdapter, TaskSlots, type Adapter } from '@
 import { claudeAccounts } from '../../../../test/fixtures/claude-accounts.mts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 import { owner, stationServices } from '../../src/services.ts';
+import { engine } from './hub-engine.ts';
 
 const tick = (ms = 10) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 async function prepare(root: string) {
   for (const dir of ['data', 'config', 'lanes/lane']) await mkdir(join(root, dir), { recursive: true });
   await writeFile(join(root, 'config', 'config.toml'), `[hub.default]\nserver = "http://127.0.0.1:9"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
-}
-
-function engine(root: string, claudeBin = 'claude', models: string[] = []) {
-  const dataDir = join(root, 'data'), configDir = join(root, 'config'), factory = join(root, 'lanes');
-  const client = {
-    getWorkItem: async () => ({ id: 'wi', project: 'demo', status: 'ready' }),
-    getWorkItemRaw: async () => Buffer.from('{}'),
-  };
-  const live = { getStepTimeout: () => 60_000_000_000n, getStallWindow: () => 0n, getDefaultModels: () => models,
-    getClaudeBin: () => claudeBin, getAgentLanguage: () => 'zh', getStallWindowMs: () => 0 };
-  const plan = {
-    projects: () => ['demo'], workspaces: () => [root], workspaceFor: () => root, projectsOf: () => ['demo'],
-    matchWorkspace: () => root,
-  };
-  const cfg = {
-    dataDir, machineID: 'm', configPath: join(configDir, 'config.toml'), hostDataDir: join(root, 'host'),
-    workflowsDir: factory, hubMaxConcurrentJobs: 2, gitRemoteBase: join(root, 'remote'), harnessRoot: '',
-    operatorAgentDir: '', operatorAgentDirExplicit: false, socketPath: join(root, 's'),
-    supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
-  };
-  return {
-    profile: 'default', cfg, hub: client, live, plan: () => plan, core: { effectiveKey: 'fixture-key', pendingServer: '', ports: { hostPauseRefusal: () => null } },
-    executionDisabled: () => false, execDisabledRefusal: () => null,
-    sessionVerify: async () => ({ matches: false, status: 'ready' }),
-  } as never;
 }
 
 test('connect wires member failures, directory members, ended-ticket cleanup, fixed-address project lookup, ledger step mapping and rechecks', async t => {
@@ -97,7 +73,8 @@ test('connect wires member failures, directory members, ended-ticket cleanup, fi
   const events: { kind: string; data: unknown }[] = [];
   station.bus.subscribe([topics.run('default', 'wi1')], null, event => { if (!('reset' in event)) events.push(event); });
   const session = await station.sessions.start(owner, { cwd: root, harness: 'pi' });
-  assert.equal(connection.projectOf(session.id), 'demo', 'a chat belongs to the project of its workspace');
+  assert.equal(connection.projectOf(session.id), undefined, 'a chat has no project of its own');
+  assert.deepEqual(connection.projectsAt(root), ['demo']);
   const foreign = await station.sessions.start(owner, { cwd: root, harness: 'pi', profile: { kind: 'step', env: {} } });
   assert.equal(connection.projectOf(foreign.id), undefined, 'a step of another connection that shares the workspace');
   await connection.guard.setWoken('wi1', 'beta', { session: session.id, live: true });

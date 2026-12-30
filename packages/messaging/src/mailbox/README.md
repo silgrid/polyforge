@@ -100,7 +100,9 @@ Bind trusted identity and project at assembly: `service.for({kind:'butler'}, sco
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
 `session:<id>`; ordinary mail never uses the formal `owner` address. A butler may send
-to owner, other butlers and its project's sessions and read/ack only its own box; with
+to owner, other butlers and its project's sessions (`projectOf(session)` for a step or a
+ticket butler, `inProject(session, project)` for an ordinary session, which belongs to every
+project of its workspace) and read/ack only its own box; with
 `wi` it reads/acknowledges only that ticket's mail in the logical box. `ownerInbox(query?)`
 reads the formal `owner` box, which every project of this host shares.
 
@@ -110,7 +112,7 @@ ticket it names:
 | Letter | Goes to |
 |---|---|
 | names a running ticket, and its sender is not that ticket's butler | that ticket's butler; it waits in the logical box until the butler is up |
-| any other from a session or a butler | `user:owner@localhost` |
+| any other from a session or a butler | `user:owner@localhost`; from a session with the project it names, or the only one of its workspace |
 | any other from the owner | refused: `这张票没在跑，请用「开聊」`, or `没写是哪张票，请在会话里问` when it names none |
 
 The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
@@ -151,7 +153,8 @@ as addresses, and `--to` / `--member` parsing accepts exactly one target.
 `@polyforge/messaging` builds a directory from the station's sessions, Guard
 executions and bound butlers. `list(actor, filter)` returns `Member` rows with
 address, role, optional member key/title, workspace, harness, model,
-state and scope (Cell, project, work item)/dispatch/generation; without a filter
+state and scope (Cell, project, work item)/dispatch/generation; an ordinary session has an
+empty scope and lists every project of its workspace in `projects`; without a filter
 it returns recoverable ordinary sessions only, and for a step its own ticket's
 steps and butler, the only members a step sees. Every session step of an open run is listed under its fixed address, with its current
 session and round (`0` before a formal dispatch), and its ticket butler by the latest
