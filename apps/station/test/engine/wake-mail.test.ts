@@ -46,6 +46,7 @@ const stepModels: Record<string, string> = {
 };
 
 async function world(t: TestContext, options: {
+  oldWorkspace?: 'disabledAt' | 'deletedAt';
   limits?: TurnLimits; acp?: boolean; steps?: readonly unknown[]; slowProgress?: () => Promise<void> | void; envelope?: boolean;
   turnLimits?: () => TurnLimits;
   hold?: (turn: { step?: string; text: string }) => boolean;
@@ -126,6 +127,8 @@ async function world(t: TestContext, options: {
     state, workspace: root,
     adapters: { pi: makeAdapter('pi'), claude: makeAdapter('claude'), antigravity: options.acp ? acp : makeAdapter('antigravity') },
     ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.oldWorkspace && { workspaces: { of: () => undefined, protectedPath: () => false, disabledAt: () => undefined, deletedAt: () => undefined,
+      [options.oldWorkspace]: (cwd: string) => cwd.startsWith(cellRoot) ? 'old' : undefined } as never }),
   });
   const butler = await station.sessions.start(owner, {
     cwd: root, harness: 'pi',
@@ -258,6 +261,13 @@ test("the ticket's page learns when a step is woken and when it stops", async t 
   const after = await read();
   assert.deepEqual([after.members.woken.beta!.live, after.members.woken.beta!.session], [false, session]);
   assert.equal(after.ledger.length, rows);
+});
+
+for (const oldWorkspace of ['disabledAt', 'deletedAt'] as const) test(`a letter reaches a working step whose directory lies in an old workspace: ${oldWorkspace}`, async t => {
+  const w = await world(t, { oldWorkspace });
+  const sent = await w.sendButler('beta', 'still there?');
+  await until(async () => ['delivered', 'failed'].includes((await w.butlerBox().status(sent.id)).state), 'letter settled');
+  assert.deepEqual([(await w.butlerBox().status(sent.id)).state, (await w.butlerBox().status(sent.id)).reason], ['delivered', undefined]);
 });
 
 test('two letters arriving together start one session and both reach the step', async t => {

@@ -156,16 +156,6 @@ export function checkMappingProposal(core: HubCore, entries: readonly { workspac
 
 export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | null {
   const plan = hubPlan(core);
-  if (proposed.isEmpty() && !plan.isEmpty()) {
-    const held = heldWork(core);
-    if (held.length > 0) {
-      return new PfError(
-        ERROR_CODES.ErrDaemonConflict,
-        `refusing the mapping change: it removes this Cell's last workspace while the Cell holds work (${held.join(', ')}) — finish, wrap or cancel it first, or keep a [workspace] mapping; nothing was applied`,
-      );
-    }
-    return null;
-  }
   const affected: string[] = [];
   for (const ji of core.ports.jobs()) {
     let oldWS: string;
@@ -180,13 +170,19 @@ export function checkMappingRemoval(core: HubCore, proposed: Plan): PfError | nu
     } catch {
       newWS = null;
     }
-    if (newWS === null || newWS !== oldWS) affected.push(ji.workItem);
+    if (newWS === null || newWS !== oldWS) affected.push(ji.slug ?? ji.workItem);
   }
-  if (affected.length === 0) return null;
+  if (affected.length === 0) {
+    if (!proposed.isEmpty() || plan.isEmpty()) return null;
+    const queued = core.ports.queue.lenQueued(), tasks = core.ports.runningTasks();
+    const left = [...queued ? [`${queued} 个排队的提交`] : [], ...tasks ? [`${tasks} 个在跑的任务`] : []].join('、');
+    return left ? new PfError(ERROR_CODES.ErrDaemonConflict,
+      `这个 AIHub 在本机还有 ${left}，等它们结束，再动它的最后一个工作空间。`) : null;
+  }
   affected.sort(compareNames);
   return new PfError(
     ERROR_CODES.ErrDaemonConflict,
-    `refusing the mapping change: it removes or re-routes project(s) held by in-flight work item(s) ${affected.join(', ')} — finish or cancel them first, or leave the mapping unchanged`,
+    `${affected.join('、')} 正在跑，等它跑完、停下或取消以后再改。`,
   );
 }
 
