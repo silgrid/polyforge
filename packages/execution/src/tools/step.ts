@@ -1,7 +1,10 @@
 import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/contract/host';
+import { activeStep, forbidden } from '@polyforge/workflow/host';
 import type { Run } from '../guard/index.ts';
 import type { ProjectSettings, ToolOptions, ToolPrincipal } from './index.ts';
+
+export { activeStep } from '@polyforge/workflow/host';
 
 type Scope = { wi: string; project: string; step: string; round: number; session: string };
 type Args = Record<string, unknown>;
@@ -10,19 +13,6 @@ export type StepServices = {
   flush?(run: Run): Promise<void>;
   prepare?(wi: string, branch?: string, policy?: ProjectSettings['memory_policy']): Promise<{ slug: string; memory: string }>;
 };
-
-function forbidden(reason: string): never {
-  throw new PfError(ERROR_CODES.ErrDaemonForbidden, 'Forbidden: ' + reason);
-}
-
-export function activeStep(options: ToolOptions, principal: ToolPrincipal): Run {
-  const { kind, session, wi } = principal;
-  if (kind !== 'step' || !session || !wi) forbidden('/step/call: serves step agents only');
-  const view = options.guard.view(session);
-  if (!view || view.wi !== wi) forbidden('not the current dispatch');
-  const run = options.guard.get(wi);
-  return view.round === 0 ? { ...run, step: view.step, round: 0, session } : run;
-}
 
 export function stepServices(options: ToolOptions) {
   return async (p: ToolPrincipal, { verb, args = {} }: { verb: string; args?: Args }, signal?: AbortSignal) => {

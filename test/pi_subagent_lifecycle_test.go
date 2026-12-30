@@ -1,4 +1,4 @@
-// carries: packages/session/src/runtime/proc/*, packages/session/src/pi-extensions/subagents/*, packages/session/src/adapters/pi.ts, packages/execution/src/tools/*
+// carries: packages/session/src/runtime/proc/*, packages/session/src/pi-extensions/subagents/*, packages/session/src/adapters/pi.ts, packages/execution/src/tools/*, packages/workflow/src/engine/*
 
 package test
 

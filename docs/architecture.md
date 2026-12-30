@@ -70,11 +70,11 @@ services. Domain packages do not mount HTTP routes or import applications.
 | `workspace` | Registration, layout, project mapping and ticket overrides. |
 | `workitem` | Ticket operations, preparation requirements, submission and claims. |
 | `memory` | Policy, recall, injection and shared memories. |
-| `workflow` | Format validation, built-in and custom lanes, edit copies, versions, pins and snapshots. |
+| `workflow` | Format validation, built-in and custom lanes, edit copies, versions, pins and snapshots, and the engine that runs a workflow: its ledger, steps, letters, evidence, slots and the session that decides. |
 | `files` | Workspace files, uploads and preview access. |
 | `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
 | `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
-| `execution` | Plan review checks, lane analysis, project program, ticket butler, guard, step services and run tools. |
+| `execution` | What tickets add to the engine: plan review checks, lane analysis, project program, landing, publishing, reports to AIHub and step services. |
 | `host` | Health and resource probes, doctor, installation and release checks. |
 
 Cross-cutting packages: `kernel` supplies atomic writes and common utilities;

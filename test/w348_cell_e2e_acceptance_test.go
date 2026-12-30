@@ -1,4 +1,4 @@
-// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/contract/src/contract/socket.ts, packages/execution/src/guard/*, packages/execution/src/butler/*, packages/hub/src/aihub/*, test/w348_cell_e2e_acceptance_test.go
+// carries: packages/hub/src/cells/*, packages/hub/src/engine/*, apps/pf/src/verbs/exec/*, apps/station/src/engine/*, packages/contract/src/contract/socket.ts, packages/execution/src/guard/*, packages/workflow/src/engine/*, packages/workflow/src/model/run.ts, packages/execution/src/butler/*, packages/hub/src/aihub/*, test/w348_cell_e2e_acceptance_test.go
 package test
 
 import (

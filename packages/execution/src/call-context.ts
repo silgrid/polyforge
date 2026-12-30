@@ -182,6 +182,7 @@ export class CallContext<Init extends CallInit = CallInit> {
 
   async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
     const { laneOf, requiresAcceptance } = await import('@polyforge/workflow/host');
+    const { laneRegistry } = await import('./lane-registry.ts');
     const { lanePin } = await import('./station/laneclaim.ts');
     let bound;
     try {
@@ -189,7 +190,8 @@ export class CallContext<Init extends CallInit = CallInit> {
     } catch {
       return true;
     }
-    return requiresAcceptance(await laneOf(this, bundle, bound));
+    const source = { laneRoots: () => this.laneRoots(), registry: async () => laneRegistry(await this.aihub()) };
+    return requiresAcceptance(await laneOf(source, bundle, bound));
   }
 
   #mapping(profile: string): { plan: Plan; file: string } {

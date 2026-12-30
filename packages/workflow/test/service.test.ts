@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, writeFile, readFile, rename, rm, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, laneRegistry, missingLanes, readLaneDirectory, shortHash, workflow,
+  contentHash, customWorkflowsDir, inspectLanes, LaneError, laneFor, laneOf, missingLanes, readLaneDirectory, shortHash, workflow,
   type LaneFiles, type LaneRegistry,
 } from '../index.ts';
 import { laneCode, laneFiles, makeFactory, temp, writeFactoryLane, writeLane } from './write-lane.ts';
@@ -155,11 +155,6 @@ test('registry pins read the archive by version; workspace pins survive edits an
   await lanes.remove('tiny', { ifHash: updated.hash });
   assert.equal((await lanes.snapshot('tiny', join(root, 'after-delete'), saved.pin)).pin.hash, saved.hash);
   await assert.rejects(lanes.read('tiny'), laneCode('lane-not-found'));
-
-  const paths: string[] = [];
-  const hub = { async doRaw(method: string, path: string) { paths.push(`${method} ${path}`); return Buffer.from(JSON.stringify(tiny)); } };
-  assert.deepEqual(await laneRegistry(hub).archive('tiny', 3), tiny);
-  assert.deepEqual(paths, ['GET /api/v1/workflows/tiny/versions/3']);
 });
 
 test('a broken lane is listed with its error and does not hide the others', async t => {
@@ -192,7 +187,7 @@ test('the lane reads of tickets: header by name or pin, none when unknown, and t
   assert.equal(await laneFor(null, 'note'), null);
   const { pin } = await lanes.snapshot('alpha', join(root, 'claimed'));
   await rm(join(factory, 'alpha'), { recursive: true });
-  const source = { laneRoots: async () => roots, aihub: async () => ({ doRaw: async () => null }) };
+  const source = { laneRoots: async () => roots };
   assert.equal((await laneOf(source, 'alpha', pin))?.lane, 'alpha');
   assert.equal(await laneOf(source, 'alpha'), null);
   assert.equal(await laneOf({ ...source, laneRoots: async () => null }, 'beta'), null);

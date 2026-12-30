@@ -14,11 +14,12 @@ import type { createMailbox } from '@polyforge/messaging';
 import { configFile, projectSettings, UnmappedError } from '@polyforge/settings';
 import { claudeConfigDir } from '@polyforge/settings/host';
 import { ExecRunner, TaskStore, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/host';
-import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow/host';
+import { customWorkflowsDir, workflow } from '@polyforge/workflow/host';
 import { contentFactsOf, SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { CellTaskFace, Guard, capsuleDir, newTaskManager, placeCapsule, productionSteps, pullRequests,
   returnedToDraft, runTools, type ReviewPorts, type Slots, type Snapshot } from '../index.ts';
+import { laneRegistry } from '../lane-registry.ts';
 import { ticketAnswers } from './answers.ts';
 import { laneClaims } from './laneclaim.ts';
 import { laneSessionPort } from './lane-session.ts';
