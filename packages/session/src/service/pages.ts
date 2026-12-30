@@ -221,8 +221,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   const handOver = handover({ store, hostFor, sessionBusy, admit, drop, holdSession, switching, calledOf, moved: options.onHandover, unfit,
-    takingFrom: (old, harness, stopped) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id,
-      carried: carry(store, old, harness, agentsFor(old), stopped) }),
+    takingFrom: (old, harness) => ({ ...options.initialOptions?.(harness), access: old.access, agent: old.agent, taking: old.id,
+      carried: carry(store, old, harness, agentsFor(old)) }),
     deliver: input => deliver({ kind: 'user' }, input), startAgain, began });
 
   /** Its user goes on with the next model: here in the same harness, else in a session that takes over. */
