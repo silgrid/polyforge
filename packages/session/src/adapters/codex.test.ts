@@ -510,8 +510,12 @@ test('the largest context is for sessions, not for steps and butlers', T, async 
   const dispatch = { kind: 'step' as const, env: { CODEX_HOME: join(h.root, 'step'), HOME: join(h.root, 'home'), PATH: process.env.PATH! } };
   const given = async () => {
     const before = (await h.log().catch(() => [])).length;
-    for (const input of [{}, {}, { agentPrompt: '只看不改' }, { kind: 'butler' as const }, { dispatch, stateDir: h.root }]) await (await h.launch(input)).say('好');
-    return (await h.log()).slice(before).filter(line => line.argv).map(line => line.argv.filter((arg: string) => arg.startsWith('model_context_window=')).join());
+    const empty = () => mkdtemp(join(h.root, 'runtime-')), begun = await empty();
+    for (const input of [{ stateDir: begun }, { stateDir: begun }, { stateDir: await empty(), agentPrompt: '只看不改' },
+      { stateDir: await empty(), kind: 'butler' as const }, { stateDir: await empty(), dispatch }]) await (await h.launch(input)).say('好');
+    const log = (await h.log()).slice(before);
+    assert.deepEqual(log.map(line => line.method).filter(method => /^thread\/(start|resume)$/.test(method)), ['start', 'resume', 'start', 'start', 'start'].map(name => `thread/${name}`));
+    return log.filter(line => line.argv).map(line => line.argv.filter((arg: string) => arg.startsWith('model_context_window=')).join());
   };
   assert.deepEqual(await given(), ['', '', '', '', '']);
   await writeFile(join(h.root, 'state', 'session-defaults.json'), JSON.stringify({ codex: { context: 'max' } }));
