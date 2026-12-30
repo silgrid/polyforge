@@ -75,6 +75,17 @@ test('one that begins and ends between two reads of the list shows too', async (
   await expect(page.locator('.session-state')).toHaveText('空闲');
 });
 
+test('one that ends at once and leaves work in the background shows too', async ({ page, request }) => {
+  const asked = await openIdle(page, request);
+  const until = Date.now() + 8_000;
+  await letter(request);
+  await post(request, 'background', { task: { taskId: 'a1b2c3d4', kind: 'shell', label: '跑测试', status: 'running', startedAt: Date.now() } });
+  await post(request, 'release', { reply: says('assistant', '测试在后台跑') });
+  expect(asked.status).toBe(1);
+  await expect(thread(page).getByText('测试在后台跑')).toBeVisible({ timeout: until - Date.now() });
+  await expect.poll(() => asked.watch).toBe(1);
+});
+
 test('a session at rest is read once and asked no more often, also after a turn of its own', async ({ page, request }) => {
   const asked = await openIdle(page, request);
   await nextList(page);

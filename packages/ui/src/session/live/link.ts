@@ -184,7 +184,7 @@ export function openLink({ transport, address, record, unavailable, cached, repl
     changedInOutage = watch.down;
     if (watch.down || watch.token) return;
     await sync();
-    if (!scope.closed && !watch.token) await history.read();
+    if (!scope.closed && !current.running) await history.read();
   }
 
   function stopped() {
