@@ -10,11 +10,11 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
   began(session: Session, place?: Place): void;
   unfit(harness: Harness, session: Session): Promise<string | undefined>; takingFrom(old: Session, harness: Harness): SessionStartOptions;
 }) {
-  const changing = new Set<string>();
+  const changing = new Map<string, Promise<void>>();
   const childAtWork = (old: Session) => [...store.sessions.values()].find(({ id, startedBy }) => startedBy === old.id && sessionBusy(id));
   function refusal(old: Session): string | undefined {
     const atWork = childAtWork(old);
-    return old.archived ? '会话已归档，不能交接。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
+    return old.archived ? '会话已归档，不能交接。' : changing.has(old.id) ? '会话正在换 Harness，请稍后再试。' : hostFor(old).stopRefusal('交接')?.text ?? (atWork && childUnfinishedText(calledOf(atWork)));
   }
   /** `chosen`: another model goes on with what the old one was doing; else that is the note. */
   async function run(old: Session, text: string, harness: Harness, chosen?: Session['requested']): Promise<Session> {
@@ -58,7 +58,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
     if (switching(old.id)) throw no('会话正在换，请稍后再试。');
     check();
     const { promise, resolve } = Promise.withResolvers<void>();
-    changing.add(old.id);
+    changing.set(old.id, promise);
     holdSession(old.id, promise);
     try {
       const cannot = await unfit(harness, old);
@@ -81,7 +81,7 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         const taken = hostFor(next), result = await admit({ ...words, id: next.id, source: 'user' });
         if (result.outcome !== 'accepted') throw failure(409, result.detail ?? result.reason);
         await result.turn.submitted;
-        taken.recordOpening(words.text, words.images);
+        taken.recordOpening(words.text, words.images, words.sendId);
         unchanged();
         store.update(next, { taking: undefined, continues: old.id, switchedBy: words.sendId,
           title: calledOf(old).replace(/\s+/gu, ' '), pinnedAt: old.pinnedAt, public: old.public ?? false });
@@ -90,10 +90,16 @@ export function handover({ store, hostFor, sessionBusy, admit, deliver, drop, ho
         return next;
       });
     } catch (error) {
+      if (next?.continues) {
+        process.stderr.write(`${next.id}: ${errorText(error)}\n`);
+        return next;
+      }
       if (next) drop(next.id);
       throw no(`${next ? `${harnessLabel(harness)} 没接上：` : ''}${error instanceof PfError ? error.detail : errorText(error)}${
         stopped.length ? `已经停掉的任务不会自己回来：${stopped.join('、')}` : ''}`);
     }
   }
-  return { run, refusal, change, changing: (id: string) => changing.has(id) };
+  return { run, refusal, change,
+    /** Settles once it has changed, or not. */
+    changing: (id: string) => changing.get(id) };
 }

@@ -4,6 +4,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { handoverPrompt } from '@polyforge/contract';
 import { presets, type Harness } from '@polyforge/session/host';
 import { owner } from '../../src/services.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
@@ -123,6 +124,27 @@ test('a harness that takes the words before it says them back: they are on recor
   assert.deepEqual(words().map(([text]) => text), ['接着做', '再来']);
 });
 
+test('words a harness deals with itself, never said back, are on record under the request that sent them', T, async t => {
+  const { w, old } = await world(t);
+  w.handled.add('pi');
+  const next = await w.switched(old, '/tree', 'pi', {}, 'r1');
+  assert.deepEqual(w.store().turns(next).slice(1).map(({ text, requestId }) => [text, requestId]), [['/tree', 'r1']]);
+});
+
+test('letters that cannot be passed on once it has changed do not undo it, and still come', T, async t => {
+  const { w, old, held } = await world(t), friend = await w.session('pi', '同事'), go = held(w.slow, 'codex'), { mailbox } = w.services, { flush } = mailbox;
+  const pending = w.switched(old, '接着做', 'codex', {}, 'r1');
+  await go.there;
+  await w.ask(friend, old, '看一眼登录页');
+  mailbox.flush = () => { throw new Error('disk'); };
+  go();
+  const next = await pending;
+  mailbox.flush = flush;
+  assert.deepEqual([w.store().now(old), w.latest(next).prompts[0], w.store().sessions.size], [next, '接着做', 3]);
+  w.latest(next).settle();
+  await w.heard(next, /看一眼登录页/);
+});
+
 test('a stop while the harness is looked for waits, and ends the round of the new one', T, async t => {
   const { w, old, held } = await world(t), go = held(w.checking, 'codex'), pending = w.switched(old, '接着做', 'codex');
   await go.there;
@@ -160,6 +182,43 @@ test('while it changes it is neither archived, deleted, forked nor handed over',
   assert.deepEqual([w.store().sessions.size, w.row(next).archived, w.row(old).archived], [2, undefined, true]);
   assert.equal((await w.page('PATCH', '/api/sessions/{id}', { id: old, body: { archived: true } })).status, 200);
   assert.equal(w.row(next).archived, true);
+});
+
+test('while the harness is looked for no handover comes in between, by its user or by itself; what was due is made up for when it cannot change', { timeout: 60_000 }, async t => {
+  const { w, old, held, refused } = await world(t);
+  w.lines.messages = 6; w.lines.megabytes = 0;
+  await w.round(old, '一', '好');
+  const { shortSince } = w.row(old);
+  await w.eventually(() => assert.equal(w.row(old).shortSince ?? shortSince, 0));
+  await w.round(old, '二', '好');
+  const go = held(w.checking, 'codex'), pending = w.send(old, '接着做', 'codex');
+  await go.there;
+  for (const harness of ['pi', 'codex']) refused(await w.command(old, { type: 'handover', text: '说明', harness }), /正在换 Harness/, 'lifecycle');
+  await new Promise(resolve => setTimeout(resolve, 3_500));
+  assert.equal(w.latest(old).prompts.length, 3);
+  w.absent.add('codex');
+  go();
+  refused(await pending, /Codex 尚未就绪/);
+  await w.eventually(() => assert.ok(w.latest(old).prompts.at(-1)!.startsWith(handoverPrompt)));
+});
+
+test('on duty, a round of a timer that runs out of its allowance meanwhile changes the model once the harness cannot change', T, async t => {
+  const { w, held, refused } = await world(t), limit = '402: usage limit';
+  const agent = await w.makeAgent({ name: '值守', prompt: '看着', models: [{ harness: 'claude' }, { harness: 'pi' }] });
+  await w.services.sessions.agents.change(owner, { action: 'change', id: agent, change: { onDuty: true } } as never);
+  const { sessionId: id } = await w.services.sessions.ensure(owner, { agent, cwd: w.root }) as { sessionId: string };
+  await w.round(id, '盯着主干', '好');
+  const go = held(w.checking, 'codex'), pending = w.send(id, '接着做', 'codex');
+  await go.there;
+  w.latest(id).turn();
+  w.latest(id).raw({ type: 'prompt_error', errorMessage: limit });
+  w.latest(id).settle();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(w.row(id).handedTo, undefined);
+  w.absent.add('codex');
+  go();
+  refused(await pending, /Codex 尚未就绪/);
+  await w.eventually(() => assert.equal(w.row(w.row(id).handedTo ?? '')?.harness, 'pi'));
 });
 
 test('a leave to stop the tasks is for the stretch it was given for', T, async t => {
@@ -232,6 +291,23 @@ test('two devices at once change it once', T, async t => {
   assert.equal(first!.status, 200);
   refused(second!, /正在换/);
   assert.deepEqual([w.store().sessions.size, w.latest(first!.value.sessionId as string).prompts], [2, ['一']]);
+});
+
+test('the same request again while it changes, as from a page that was reloaded, gets the answer of the first', T, async t => {
+  const { w, old, held, refused } = await world(t), again = async (map: Map<Harness, Promise<void>>) => {
+    const go = held(map, 'codex'), both = [w.send(old, '接着做', 'codex', {}, 'r1')];
+    await go.there;
+    both.push(w.send(old, '接着做', 'codex', {}, 'r1'));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    go();
+    return await Promise.all(both);
+  };
+  w.absent.add('codex');
+  for (const answer of await again(w.checking)) refused(answer, /Codex 尚未就绪/);
+  w.absent.clear();
+  const [first, second] = await again(w.slow);
+  assert.equal(first!.status, 200);
+  assert.deepEqual([second, w.store().sessions.size, w.latest(first!.value.sessionId as string).prompts], [first, 2, ['接着做']]);
 });
 
 test('a session that cannot change says why', T, async t => {

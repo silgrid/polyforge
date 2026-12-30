@@ -20,7 +20,7 @@ export type Live = { id: string; harness: Harness; requested?: { model?: { id: s
 export async function agentWorld(t: TestContext, { antigravity, claude, codexBinary, projects = [] }: { antigravity?: Adapter; claude?: Adapter; codexBinary?: string; projects?: string[] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agents-'));
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
-  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
+  const live: Live[] = [], broken = new Set<string>(), absent = new Set<Harness>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), checking = new Map<Harness, Promise<void>>(), late = new Set<Harness>(), handled = new Set<Harness>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const gone: { at?: string } = {}, places: string[] = [];
   const adapter = (harness: Harness): Adapter => ({ available: async () => { await checking.get(harness); return !absent.has(harness); }, accessCapability: async () => ({ refusal: () => undefined }),
     async start({ id, requested, agentPrompt, carried, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
@@ -37,7 +37,8 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
         async prompt(text: string) {
           session.prompts.push(text);
           onEvent({ type: 'agent_start' });
-          if (!late.has(harness)) session.echo();
+          if (handled.has(harness)) session.settle();
+          else if (!late.has(harness)) session.echo();
         },
         permissionsBusy: () => session.busy === true,
         async deliver() {}, async abort() { session.settle({ aborted: true }); }, close() { if (!stuck.has(id)) setImmediate(() => onExit()); },
@@ -72,7 +73,7 @@ export async function agentWorld(t: TestContext, { antigravity, claude, codexBin
     return { code, stdout, stderr };
   };
   const latest = (id: string) => live.findLast(session => session.id === id)!;
-  return { root, gone, places, lines, live, broken, absent, stuck, slow, checking, late, defaults, pf, latest, eventually,
+  return { root, gone, places, lines, live, broken, absent, stuck, slow, checking, late, handled, defaults, pf, latest, eventually,
     makeAgent: (agent: Parameters<typeof saveAgent>[1]) => saveAgent(input => services.sessions.agents.change(owner, input), agent),
     get services() { return services; },
     async session(harness: Harness = 'claude', name = '修登录超时') {

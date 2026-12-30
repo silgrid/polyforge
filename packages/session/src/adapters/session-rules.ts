@@ -1,4 +1,4 @@
-import { taskWords } from '@polyforge/contract';
+import { taskWords, type Harness } from '@polyforge/contract';
 import type { RuntimeInput } from './types.ts';
 
 export const SHELL_RULE = [
@@ -49,6 +49,7 @@ export const SESSION_RULES = [
 
 /** For Codex and Antigravity, whose questions do not reach the page. */
 export const ASK_IN_REPLY_RULES = SESSION_RULES.replace(askWithTool, askInReply);
+export const rulesOf = (harness: Harness) => harness === 'codex' || harness === 'antigravity' ? ASK_IN_REPLY_RULES : SESSION_RULES;
 
 const agentRule = [
   '7. For a piece of work take the agent the user names, else one below that fits, else your own sub-agent, else do it',
