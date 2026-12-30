@@ -362,7 +362,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
             return { outcome: 'failed', reason: errorText(error) };
           }
         }
-      } else if (session.startedBy && session.firstMessage === undefined) {
+      } else if (message.more !== undefined) {
         service().hostFor(session);
       } else if (!service().hosts.has(id)) {
         try { await service().resume(owner, { id }); }

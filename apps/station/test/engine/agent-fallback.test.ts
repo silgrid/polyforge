@@ -218,6 +218,62 @@ test('a host killed once the next model has the task goes on down the chain when
   await w.eventually(() => assert.deepEqual(w.results(w.parent), ['做完了。']));
 });
 
+test('a host killed once the next process is up, before the task is, goes on down the chain too', { timeout: 20_000 }, async t => {
+  const w = await world(t, codex, pi, codexSmall), state = join(w.root, 'state'), snap = join(w.root, 'snap');
+  await w.send();
+  const first = await w.born(0), { store } = w.services.sessions, update = store.update.bind(store);
+  store.update = (...args: Parameters<typeof update>) => {
+    update(...args);
+    if (args[1].firstMessage) cpSync(state, snap, { recursive: true });
+  };
+  fail(first);
+  await w.born(1);
+  rmSync(state, { recursive: true });
+  cpSync(snap, state, { recursive: true });
+  w.broken.add('pi');
+  await w.restart();
+  await w.eventually(() => assert.equal(w.live.at(-1)!.requested?.model?.id, 'small'), 5_000);
+  await w.eventually(() => assert.match(w.live.at(-1)!.prompts[0] ?? '', /看改动/));
+  done(w.live.at(-1)!, '做完了。');
+  await w.eventually(() => assert.deepEqual(w.results(w.parent), ['做完了。']));
+});
+
+test('a host killed while the old process stops says it is not done, however a second turn ended', { timeout: 20_000 }, async t => {
+  for (const end of ['badly', 'well'] as const) {
+    const w = await world(t, codex, pi), state = join(w.root, 'state'), snap = join(w.root, 'snap');
+    await w.send();
+    const first = await w.born(0);
+    first.background('running');
+    fail(first);
+    first.turn();
+    if (end === 'badly') fail(first, '503: overloaded'); else { first.settle(); first.raw({ type: 'prompt_done' }); }
+    cpSync(state, snap, { recursive: true });
+    await w.born(1);
+    rmSync(state, { recursive: true });
+    cpSync(snap, state, { recursive: true });
+    await w.restart();
+    await w.eventually(() => assert.deepEqual(w.results(w.parent), ['主机中途退出，没做完。']), 5_000);
+  }
+});
+
+test('what the user asked goes along whole and once, through models that do not start and ones that fail', { timeout: 20_000 }, async t => {
+  const w = await world(t, codex, codexSmall, pi, { harness: 'claude' }), { sessionId: id } = await w.services.sessions.ensure(owner, { cwd: w.root, agent: w.agent });
+  const next = async (from: string) => {
+    await w.eventually(() => assert.ok(w.row(from).modelOut?.next));
+    return (await command(w, from, { type: 'next_model' }) as { sessionId: string }).sessionId;
+  };
+  w.broken.add('codex');
+  await command(w, id, { type: 'prompt', message: '改好登录' });
+  await next(id).catch(() => undefined);
+  await w.eventually(() => assert.equal(w.row(id).modelOut?.next?.harness, 'pi'));
+  const second = await next(id);
+  assert.match(w.latest(second).prompts[0]!, /主机写的。\n\n最后的要求：\n\n改好登录/);
+  fail(w.latest(second));
+  const third = await next(second), said = w.latest(third).prompts[0]!;
+  assert.match(said, /主机写的。\n\n最后的要求：\n\n改好登录/);
+  assert.equal(said.split('改好登录').length, 2 + Number(said.includes('「改好登录」')), said);
+});
+
 test('a second failure before the old process is gone changes the model once', { timeout: 20_000 }, async t => {
   const w = await world(t, codex, pi, codexSmall);
   await w.send();
@@ -281,7 +337,7 @@ test('a chain that begins with the model of the host goes on, whatever the host 
 
 test('after a letter the next model gets the letter as one, and whole what the user asked', { timeout: 20_000 }, async t => {
   const long = `改好登录${'，还有这个'.repeat(400)}，完。`;
-  for (const wake of [false, true]) {
+  for (const then of ['', 'it fails once more by itself', 'its background work reports', 'the letter was answered', 'the background work was reported']) {
     const w = await world(t, codex, pi), { sessionId: id } = await w.services.sessions.ensure(owner, { cwd: w.root, agent: w.agent });
     await command(w, id, { type: 'prompt', message: long });
     await w.eventually(() => assert.equal(w.latest(id)?.prompts.length, 1));
@@ -289,13 +345,17 @@ test('after a letter the next model gets the letter as one, and whole what the u
     done(live, '改好了。');
     await w.ask(w.parent, id, '接口也看一下');
     await w.eventually(() => assert.equal(live.prompts.length, 2));
-    if (wake) { done(live, '看着呢。'); live.turn(); }
+    if (then.startsWith('it') && then.endsWith('reports')) { live.background('running'); done(live, '在后台跑。'); live.background('completed'); live.turn(); }
+    if (then.startsWith('the background')) { live.background('running'); done(live, '在后台跑。'); live.background('completed'); live.turn(); done(live, '跑完了。'); live.turn(); }
+    if (then === 'the letter was answered') { done(live, '看着呢。'); live.turn(); }
     fail(live);
+    if (then === 'it fails once more by itself') { live.turn(); fail(live, '503: overloaded'); }
     await w.eventually(() => assert.ok(w.row(id).modelOut?.next));
     const { sessionId: next } = await command(w, id, { type: 'next_model' }) as { sessionId: string };
     const said = w.latest(next).prompts[0]!;
-    assert.ok(said.includes(`最后的要求：\n\n${long}\n\n`), 'what the user asked, whole');
-    assert.match(said, /没做完的来信：\n\n\[local message [\s\S]*接口也看一下/);
+    assert.ok(said.includes(`最后的要求：\n\n${long}\n\n`), `what the user asked, whole; ${then}`);
+    if (then.startsWith('the')) assert.doesNotMatch(said, /没做完的来信|接口也看一下/, then);
+    else assert.match(said, /没做完的来信：\n\n\[local message [\s\S]*接口也看一下/, then);
   }
 });
 
