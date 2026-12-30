@@ -54,7 +54,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   const calledOf = ({ title, firstMessage, agent }: Session) => title ?? firstMessage ?? agent?.name ?? '新会话';
   const transcripts = new TranscriptSizes(store);
   const seenSince = new Map<string, number>();
-  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name } }), ...(startedBy && { startedBy }),
+  const named = ({ agent, startedBy, handedTo }: Session) => ({ ...(agent && { agent: { id: agent.id, name: agent.name, ...(agent.project && { project: agent.project }) } }), ...(startedBy && { startedBy }),
     ...(handedTo && { handedTo }) });
 
   function rows(_principal: Principal) {
@@ -85,7 +85,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: root };
   }
 
-  async function agentStart(agent: Agent | undefined) {
+  async function agentStart(agent: Agent | undefined, project?: string) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
     let harness: Harness | undefined;
     for (const candidate of agent.harness ? [agent.harness] : candidateHarnesses) {
@@ -95,12 +95,14 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(409, agent.harness ? `${harnessLabel(agent.harness)} 尚未就绪，请查看模型设置中的安装状态。` : '没有可用的 Harness，请先在设置中安装');
     }
     const defaults = options.initialOptions?.(harness);
+    const [hub, ...name] = project?.split('/') ?? [];
+    const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
     const model = agent.model ?? defaults?.requested?.model;
     const effort = agent.effort ?? (agent.model ? undefined : defaults?.requested?.effort);
     return { harness, start: {
       ...(model || effort ? { requested: { ...(model && { model }), ...(effort && { effort }) } } : {}),
       access: agent.access ? presets[agent.access as PresetId] : defaults?.access,
-      public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, prompt: agent.prompt },
+      public: agent.public ?? 'host' as const, agent: { id: agent.id, name: agent.name, ...(project && { project }), prompt: agent.prompt + working },
     } };
   }
 
@@ -121,7 +123,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       throw refused(403, '会话只能建在工作空间或主机根目录。');
     }
     if (registry?.disabledAt(cwd)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(agents.read().find(row => row.id === input.agent));
+    const { harness, start } = input.agent === undefined ? await harnessStart(input.harness as Harness, input.replaces) : await agentStart(agents.read().find(row => row.id === input.agent), input.project as string | undefined);
     const created = store.create(harness, cwd, start);
     return { success: true, sessionId: created.id, harness, cwd, ...named(created) };
   }

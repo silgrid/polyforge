@@ -47,8 +47,11 @@ function parseSettings(text: string | undefined): Settings {
   try { raw = record(JSON.parse(text)); }
   catch (error) { throw failure(400, `agent.json 不是有效的 JSON（${errorText(error)}）。`); }
   if (!raw) throw failure(400, 'agent.json 不是有效的 JSON（要写成一个对象）。');
-  const { name = '', note = '', harness, model, effort, access, public: shared } = raw;
-  return { ...fields.name(name), ...fields.note(note), ...picksOf({ harness, model, effort }, 'harness、model 或 effort 写得不对。'),
+  return settingsOf(raw);
+}
+
+function settingsOf({ name = '', note = '', opening = '', openings = {}, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
+  return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...picksOf({ harness, model, effort }, 'harness、model 或 effort 写得不对。'),
     ...picksOf({ access }, `没有这个权限档：${access}。`), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
@@ -121,7 +124,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if ('prompt' in edited) return put(id, files.prompt, edited.prompt);
     const { id: _id, prompt: _prompt, fresh: _fresh, untouched: _untouched, problem, ...settings } = draftOf(id);
     if (problem) throw unreadable(problem);
-    if (!('picks' in edited)) return putSettings(id, { ...settings, ...edited });
+    const { openings, ...one } = record(change)!;
+    if (!('picks' in edited)) return putSettings(id, settingsOf({ ...settings, ...one, openings: { ...settings.openings, ...record(openings) } }));
     const { harness: _harness, model: _model, effort: _effort, access: _access, ...rest } = settings;
     putSettings(id, { ...rest, ...edited.picks });
   }

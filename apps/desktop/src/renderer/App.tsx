@@ -346,7 +346,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
               onRefresh={() => void refresh(connection.key)} onList={() => void readList(connection.key)} />} />
         </div>}
         {agentsOpen && <div className="shell-center-page">
-          {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered.filter(item => !item.disabled)}
+          {agentsClient ? <AgentsPage key={connection?.key} icon={Icon} client={agentsClient} workspaces={registered}
             harnessCatalogs={workstationSettings.harnessCatalogs} sessionDefaults={sessionDefaults.harnessDefaults}
             publicSessions={workstationSettings.publicSessions === true}
             sessions={{ rows: all, running: connection?.list.running ?? [], activity, place: groupLabel, renderRow: (row, summary) => <ListedSession state={state} row={row} summary={summary} />,
@@ -355,7 +355,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             ensureSession={draft => call(transport, 'agentDraftSession', { key: connection!.key, draft })}
             renderSession={(session, { onBusy, onChanged, onBeforeSend }) => connection && <EditingSessionSlot title="智能体编辑会话" {...editingSession(connection, session)}
               onBusy={onBusy} onToolEnd={onChanged} onRefresh={onChanged} onBeforeSend={onBeforeSend} />}
-            onStart={(agent, cwd = root) => newSession(layout.selected, cwd, undefined, { agent })} />
+            onStart={start => newSession(layout.selected, start.cwd ?? root, undefined, start)} />
             : <EmptyState actions={dataConnectionAction && <Button onClick={dataConnectionAction.run}>{dataConnectionAction.label}</Button>}>
               {dataBlocked}</EmptyState>}
         </div>}

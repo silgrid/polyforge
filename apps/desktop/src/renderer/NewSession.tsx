@@ -16,7 +16,10 @@ export function NewSession({ children, ...place }: Place & { children: (start: (
 
 function StartMenu({ state, pane, cwd, onChosen, anchor, onClose }: Place & { anchor: HTMLElement; onClose: () => void }) {
   const { agents } = useAgents(state.agentsClient);
-  return <AgentMenu anchor={anchor} icon={Icon} agents={agents} onClose={onClose}
-    onPick={agent => { onChosen?.(); state.newSession(pane, cwd, undefined, agent ? { agent } : undefined); }}
+  const here = cwd ?? state.contextCwd(pane), open = state.registered.filter(item => !item.disabled);
+  const inPlace = open.filter(item => item.path === here);
+  return <AgentMenu anchor={anchor} icon={Icon} agents={agents} onClose={onClose} bare={cwd !== undefined}
+    workspaces={cwd === undefined ? [...inPlace, ...open.filter(item => item.path !== here)] : inPlace}
+    onPick={start => { onChosen?.(); state.newSession(pane, start ? start.cwd ?? cwd ?? state.root : cwd, undefined, start); }}
     onManage={() => { onChosen?.(); state.showAgents(); }} />;
 }

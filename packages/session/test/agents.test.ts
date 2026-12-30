@@ -103,6 +103,57 @@ test('an agent past its limits, or with settings that do not go together, is ref
   await save({ name: '字'.repeat(60), note: '字'.repeat(120), prompt: '𠮷'.repeat(20_000) });
 });
 
+test('an agent keeps its opening message, the default one and those of its projects, one by one', async t => {
+  const { state, file, agents, drafts, reopen, save } = home(t), id = await save(own);
+  const { change, place } = drafts(), user = { kind: 'user' } as const;
+  const edit = async (...changes: object[]) => {
+    await change(user, { action: 'draft', id });
+    for (const value of changes) await change(user, { action: 'draft-change', id, change: value });
+    await change(user, { action: 'draft-save', id });
+    return row(reopen(), id);
+  };
+  const opening = '整理这一版的改动。\n先看升级说明。\n';
+  const said = await edit({ opening }, { openings: { 'gmi/网关': '看限流。' } }, { openings: { 'default/网关': '看文档。' } });
+  assert.deepEqual([said.opening, said.openings], [opening, { 'gmi/网关': '看限流。', 'default/网关': '看文档。' }]);
+  for (const setting of [{ picks: { harness: 'pi' } }, { public: false }]) agents.change({ action: 'change', id, change: setting });
+  assert.deepEqual(row(reopen(), id), { ...said, harness: 'pi', public: false });
+
+  const less = await edit({ opening: ' \n' }, { openings: { 'gmi/网关': '' } });
+  assert.deepEqual([Object.hasOwn(less, 'opening'), less.openings], [false, { 'default/网关': '看文档。' }]);
+  await edit({ openings: { 'default/网关': ' ' } });
+  assert.ok(!readFileSync(file, 'utf8').includes('opening'));
+
+  const wrong = { httpStatus: 400, detail: '开场消息最多 2000 个字。' }, long = '字'.repeat(2001);
+  await change(user, { action: 'draft', id });
+  for (const value of [{ opening: long }, { openings: { 'gmi/网关': long } }]) {
+    await assert.rejects(change(user, { action: 'draft-change', id, change: value }), wrong);
+    assert.throws(() => place({ prompt: '写', agent: JSON.stringify({ name: '写', ...value }) }), wrong);
+  }
+  assert.throws(() => place({ prompt: '写', agent: '{"name": "写", "openings": "看"}' }), { httpStatus: 400, detail: '各个项目的开场消息要写成 {"AIHub/项目名": 文字}。' });
+  const { id: placed } = place({ prompt: '写', agent: JSON.stringify({ name: '写', opening: '字'.repeat(2000), openings: { 'gmi/网关': '看限流。', 'gmi/ieops': ' ' } }) });
+  const written = drafts().read().drafts.find(draft => draft.id === placed)!;
+  assert.deepEqual([written.opening!.length, written.openings], [2000, { 'gmi/网关': '看限流。' }]);
+  assert.ok(!readFileSync(join(state, 'agent-drafts', placed, 'agent.json'), 'utf8').includes('ieops'));
+});
+
+test('a session of an agent keeps its project, on another harness too; one opened without has none', async t => {
+  const { state } = home(t), user = { kind: 'user' } as const;
+  const service = sessions({ state, workspace: state, adapters: { pi: idle, claude: idle } });
+  const { prompt } = row(service.agents.read().agents, 'review'), project = 'gmi/网关';
+  const made = await service.ensure(user, { agent: 'review', cwd: state, project });
+  assert.deepEqual('agent' in made && made.agent, { id: 'review', name: '代码审查', project });
+  const moved = await service.ensure(user, { harness: 'claude', cwd: state, replaces: made.sessionId });
+  const plain = await service.ensure(user, { agent: 'review', cwd: state });
+  const saved = (id: string) => JSON.parse(readFileSync(join(state, 'sessions', id, 'meta.json'), 'utf8')).agent;
+  for (const { sessionId } of [made, moved]) {
+    assert.deepEqual(saved(sessionId), { id: 'review', name: '代码审查', project,
+      prompt: `${prompt}\n\n这次做的项目：网关（AIHub：gmi）。用户没说别的，就按它来；pf 命令要写项目时用它。` });
+    assert.equal(service.rows(user).sessions.find(session => session.id === sessionId)!.agent!.project, project);
+  }
+  assert.deepEqual(saved(plain.sessionId), { id: 'review', name: '代码审查', prompt });
+  assert.deepEqual(service.rows(user).sessions.find(session => session.id === plain.sessionId)!.agent, { id: 'review', name: '代码审查' });
+});
+
 test('a file that does not read is reported and kept as it is', t => {
   const { file, agents } = home(t);
   for (const text of ['{"own": [', '[]', '{"builtin": {}}']) {

@@ -6,7 +6,7 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
 
 type Settings = { picks?: AgentPicks; public?: boolean };
-type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt'> & Settings)[] };
+type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt' | 'opening' | 'openings'> & Settings)[] };
 
 export const maxAgentRequestBytes = 256 * 1024;
 
@@ -39,6 +39,11 @@ const builtins: Saved['own'] = [
 
 const length = (text: string) => Array.from(text).length;
 
+function said(value: unknown): value is string {
+  if (typeof value !== 'string' || length(value) > 2000) throw failure(400, '开场消息最多 2000 个字。');
+  return value.trim() !== '';
+}
+
 export const agentFields = {
   name(value: unknown) {
     const name = typeof value === 'string' ? value.trim() : '';
@@ -53,6 +58,13 @@ export const agentFields = {
   prompt(value: unknown) {
     if (typeof value !== 'string' || !value.trim() || length(value) > 20_000) throw failure(400, '提示词须有 1 到 20000 个字。');
     return { prompt: value };
+  },
+  opening: (value: unknown): Pick<Agent, 'opening'> => said(value) ? { opening: value } : {},
+  openings(value: unknown): Pick<Agent, 'openings'> {
+    const rows = record(value);
+    if (!rows) throw failure(400, '各个项目的开场消息要写成 {"AIHub/项目名": 文字}。');
+    const written = Object.entries(rows).filter((row): row is [string, string] => said(row[1]));
+    return written.length ? { openings: Object.fromEntries(written) } : {};
   },
   public(value: unknown) {
     if (typeof value !== 'boolean') throw failure(400, '公开状态无效。');
@@ -96,9 +108,9 @@ export function createAgents(state: string) {
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
+  function put({ id, name, note, prompt, opening, openings, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
     const saved = load(), at = saved.own.findIndex(row => row.id === id);
-    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, picks, public: shared };
+    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared };
     write(saved);
   }
 

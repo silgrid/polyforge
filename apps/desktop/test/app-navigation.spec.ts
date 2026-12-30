@@ -1532,6 +1532,7 @@ test('the four ways to a new session open one menu; a session of an agent goes t
   await expect(chooser).toBeVisible();
   await chooser.getByRole('button', { name: '新建会话', exact: true }).click();
   await pick(page, '整理发布说明');
+  await pick(page, '不用工作空间');
   await expect(chooser).toHaveCount(0);
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-5');
   expect(requests).toEqual([
