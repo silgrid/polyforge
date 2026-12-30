@@ -1,4 +1,4 @@
-// carries: packages/execution/src/guard/capsule.ts, packages/execution/src/guard/index.ts, packages/execution/src/gitops/*, test/gate_turns.mjs
+// carries: packages/execution/src/guard/capsule.ts, packages/execution/src/guard/index.ts, packages/workflow/src/engine/guard.ts, packages/execution/src/gitops/*, test/gate_turns.mjs
 package test
 
 import (

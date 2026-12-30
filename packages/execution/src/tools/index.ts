@@ -70,7 +70,7 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 export function runTools(options: ToolOptions) {
   const { root, guard } = options;
   const dir = (wi: string) => capsuleDir(root, wi);
-  const { command, cleanup } = commands(options);
+  const { command, cleanup } = commands(options, { dir, heads });
   const life = lifecycle(options, cleanup);
   async function decide(input: ToolInputs['/run/decide']) {
     const { wi, expect, question, options: choices, ...rest } = input;
