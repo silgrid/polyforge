@@ -305,7 +305,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
           <div className="team-messages-thread-head">{backButton}<h3 title={plainTitle(round.title)}>{plainTitle(round.title)}</h3>
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
-                : target?.wi && openTicket && <Button size="small" onClick={() => openTicket(target.wi!)}>打开工单</Button>}
+                : target?.wi && onOpenWorkItem && <Button size="small" onClick={() => onOpenWorkItem(target.wi!, { profile: round.profile, slug: target.workItem })}>打开工单</Button>}
               {(!round.draft || waiting(round)) && <Button size="small" busy={marking} onClick={() => void mark(round, round.state !== 'done')}>
                 {round.draft ? round.state === 'working' ? '停止' : '不要了' : round.state === 'done' ? '还没完' : '办完了'}</Button>}
             </span>}

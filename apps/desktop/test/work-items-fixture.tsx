@@ -33,6 +33,7 @@ function Icon({ name }: { name: keyof typeof paths }) {
 }
 
 const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/polyforge';
+const cardProjects = [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }];
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
 const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
@@ -45,7 +46,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
-  const cards = useCards(transport, connectionKey, open, [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }]);
+  const cards = useCards(transport, connectionKey, open, cardProjects);
   const models = useDispatchModels('fixture');
   const workspaces = useFixtureWorkspaces();
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
@@ -70,7 +71,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
         <RunPane connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
           models={models} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
-          cards={cards} butlers={butlers} renderStep={renderStep}
+          cards={cards} cardProjects={cardProjects} butlers={butlers} renderStep={renderStep}
           onOpenWorkItem={(wi, at) => setFocus({ ...at, wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile, project: task.project })}
           closeIcon={<Icon name="back" />} />
       </div>

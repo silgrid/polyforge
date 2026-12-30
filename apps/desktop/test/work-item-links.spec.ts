@@ -19,7 +19,7 @@ async function opened(page: Page, hub: 'team' | 'lab') {
   await expect(notice(page)).toHaveCount(0);
 }
 
-async function routeMessages(page: Page) {
+async function routeMessages(page: Page, { profile, wi, slug } = { profile: 'lab', wi: 'wi_l12', slug: 'shop#12' }) {
   const at = '2026-12-29T10:00:00Z', from = { mine: false, person: '何澄', agent: 'session', name: '排序实验' };
   await page.route(url => url.pathname.startsWith('/api/team-messages'), route => {
     const { pathname, searchParams } = new URL(route.request().url()), lab = searchParams.get('profile') === 'lab';
@@ -27,12 +27,12 @@ async function routeMessages(page: Page) {
     return route.fulfill({ json: { owner: 'me', contacts: lab ? [{ id: 'he', name: '何澄' }] : [], projects: [{ name: 'shop', members: [] }],
       conversations: lab ? [{ id: 'c1', kind: 'direct', peer: 'he', name: '何澄', unread: 0 }] : [] } });
   });
-  const butler = { mine: true, agent: 'butler', wi: 'wi_l12', workItem: 'shop#12' };
-  const round = { id: 'conv_1', title: '看下方案', profile: 'lab', from, to: butler, state: 'answered', lastId: 'l1', lastAt: at };
+  const butler = { mine: true, agent: 'butler', wi, workItem: slug };
+  const round = { id: 'conv_1', title: '看下方案', profile, from, to: butler, state: 'answered', lastId: 'l1', lastAt: at };
   const none = { total: 0, rows: [] };
   await page.route(/\/api\/agent-rounds/, route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('conv_1')
-    ? { letters: [{ id: 'l1', from, text: '请看 shop#12 的方案', at }] }
-    : { missing: [], hubs: [{ profile: 'lab', total: { pending: 0, away: 1, done: 0 } }], notices: [], groups: { pending: none, away: { total: 1, rows: [round] }, local: none, done: none } } }));
+    ? { letters: [{ id: 'l1', from, text: `请看 ${slug} 的方案`, at }] }
+    : { missing: [], hubs: [{ profile, total: { pending: 0, away: 1, done: 0 } }], notices: [], groups: { pending: none, away: { total: 1, rows: [round] }, local: none, done: none } } }));
 }
 
 test('the ticket that was clicked opens, of its own AIHub', async ({ page }) => {
@@ -126,9 +126,16 @@ test('a number two AIHubs know is asked about, one that a single AIHub knows is 
 });
 
 test('a ticket of a disabled workspace says so', async ({ page }) => {
+  await routeMessages(page, { profile: 'team', wi: 'wi_o1', slug: 'legacy#1' });
   await openTwins(page);
   await showTool(page, '运行态');
   await toQueue(page);
   await card(page, /^legacy#1 /).click();
+  await expect(notice(page).getByRole('alert')).toHaveText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');
+  await showSession(page, /^商城/, 'Pi 历史');
+  await showTool(page, '团队消息');
+  await team(page).getByRole('tab', { name: /^Agent/ }).click();
+  await team(page).locator('.team-messages-row').filter({ hasText: '看下方案' }).click();
+  await team(page).getByRole('button', { name: '打开工单', exact: true }).click();
   await expect(notice(page).getByRole('alert')).toHaveText('工单 legacy#1 在已停用的工作空间「旧后台」里。先到「设置 › 工作空间」启用它，再打开。');
 });

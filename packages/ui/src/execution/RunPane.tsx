@@ -46,7 +46,7 @@ type Props = {
   onClose: () => void;
   butlers: ButlerRead;
   cells?: readonly CellRef[];
-  cards: CardsRead;
+  cards: CardsRead; cardProjects: readonly CardProject[];
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: OpenWorkItem;
@@ -61,16 +61,16 @@ type Props = {
   renderStep: RenderStep;
 };
 
-export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, models,
+export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, cards, cardProjects, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, models,
   ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
-  const projects = useMemo(() => {
-    const all = [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell));
-    return all.map(item => ({ ...item, ...(all.some(other => other.project === item.project && other.cell !== item.cell) && { hub: cellLabel(cells, item.cell) }) }));
-  }, [butlers.view, cells]);
-  const rows = useMemo(() => cards.rows?.map(row => ({ ...row, hub: projects.find(item => item.cell === row.profile && item.project === row.project)?.hub })), [cards.rows, projects]);
+  const hubOf = useCallback((profile: string, project: string) => cardProjects.some(other => other.project === project && other.profile !== profile)
+    ? cellLabel(cells, profile) : undefined, [cardProjects, cells]);
+  const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell))
+    .map(item => ({ ...item, hub: hubOf(item.cell, item.project) })), [butlers.view, hubOf]);
+  const rows = useMemo(() => cards.rows?.map(row => ({ ...row, hub: hubOf(row.profile, row.project) })), [cards.rows, hubOf]);
   const groups = useMemo(() => groupRunCards(rows, projects), [rows, projects]);
   const [picked, setScope] = useState<RunScope>({});
   const scope = butlers.view?.rows.some(item => inScope(picked, { profile: item.cell, project: item.project })) ? picked : {};

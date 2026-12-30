@@ -275,22 +275,24 @@ test('the built-in AIHub goes by one name in the pane: a task, and what could no
 });
 
 test('cards of same-named projects name their AIHub', async ({ page }) => {
-  const twins = [{ name: 'acme', projects: ['billing', 'infra'] }, { name: 'default', projects: ['billing'], builtin: 'unknown' as const }];
+  const twins = [{ name: 'acme', projects: ['billing', 'infra', 'docs'] }, { name: 'default', projects: ['billing'], builtin: 'unknown' as const },
+    { name: 'lab', projects: ['infra'], disabled: true as const }];
   const queued = { status: 'draft', group: 'queue', step: undefined, createdAt: at(0) };
-  const [acme, ...rest] = hubRows(twins);
+  const [acme, ...rest] = hubRows(twins.filter(hub => !hub.disabled));
   await openWorld(page, { ...world(), rows: [{ ...acme, pending: [{ id: 'ask-1', at: at(0), title: '留不留旧字段', options: [], cell: 'acme', project: 'billing', slug: 'billing#9' }] }, ...rest],
-    cards: [inHub('acme', 'billing#1'), inHub('default', 'billing#2'), inHub('acme', 'infra#3'),
+    cards: [inHub('acme', 'billing#1'), inHub('default', 'billing#2'), inHub('acme', 'docs#3'),
       { key: 'task:default:t1', taskId: 't1', profile: 'default', workspace: '/fixture/work', project: 'billing', goal: '核对一次账单', status: 'running', group: 'running' },
-      inHub('acme', 'billing#11', queued), inHub('default', 'billing#12', queued), inHub('acme', 'infra#13', queued)] }, [], twins);
+      inHub('acme', 'billing#11', queued), inHub('default', 'billing#12', queued), inHub('acme', 'docs#13', queued),
+      inHub('acme', 'infra#14', queued), inHub('lab', 'infra#14', queued)] }, [], twins);
   await toRunning(page);
-  await expect(refs(runCards(page))).toHaveText(['billing · acme', 'billing#1 · acme', 'billing#2 · 内置 AIHub', 'infra#3', '任务 · 内置 AIHub']);
+  await expect(refs(runCards(page))).toHaveText(['billing · acme', 'billing#1 · acme', 'billing#2 · 内置 AIHub', 'docs#3', '任务 · 内置 AIHub']);
   const title = pane(page).locator('.run-conv-who b');
   await cardOf(page, 'billing#2 ').click();
   await expect(title).toHaveText('billing#2 · 内置 AIHub');
-  await cardOf(page, 'infra#3').click();
-  await expect(title).toHaveText('infra#3');
+  await cardOf(page, 'docs#3').click();
+  await expect(title).toHaveText('docs#3');
   await toQueue(page);
-  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置 AIHub', 'infra#13']);
+  await expect(refs(region(page))).toHaveText(['billing#11 · acme', 'billing#12 · 内置 AIHub', 'docs#13', 'infra#14 · acme', 'infra#14 · lab']);
 });
 
 test('AIHub 下拉的键盘：方向键打开，焦点在选中的那项，回车选定；Esc 只关下拉，焦点回到标签', async ({ page }) => {
