@@ -192,12 +192,19 @@ test('a Cell model credential source write is no settings kind', async context =
     (error: { status?: number }) => error.status === 400);
 });
 
-test('finds the host default chain and lane steps that name each Pi model, by provider or bare id, with or without an effort', async context => {
+test('finds the host default chain, lane steps and workflow agents that name each Pi model, by provider or bare id, with or without an effort', async context => {
   const { cwd, service, trace, station, configDir } = await setup(context);
   station.state({ limit: 2, tiers: { default: ['pi:fixture/swift:high'] }, workspaces: { [cwd]: ['docs'] } });
-  writeProjectSettings(join(configDir, 'config.toml'), 'default', 'docs', { workflows: { integrate: { step: { collect: { models: ['pi:fixture/swift:high'] } } }, other: { step: { collect: { models: ['pi:fixture/other:high'] } } } } });
+  writeProjectSettings(join(configDir, 'config.toml'), 'default', 'docs', { workflows: { integrate: { agent: { models: ['pi:fixture/calm'] }, step: { collect: { models: ['pi:fixture/swift:high'] } } }, other: { step: { collect: { models: ['pi:fixture/other:high'] } } } } });
   await mkdir(join(station.root, 'custom-workflows/broken'), { recursive: true });
   await writeFile(join(station.root, 'custom-workflows/broken/LANE.md'), 'not a lane');
+  await mkdir(join(station.root, 'custom-workflows/mine'), { recursive: true });
+  await writeFile(join(station.root, 'custom-workflows/mine/LANE.md'), '---\nformat: 1\nlane: mine\nsummary: mine\nsteps:\n  - id: work\n    run: session\n    brief: work.md\n---\nmine\n');
+  await writeFile(join(station.root, 'custom-workflows/mine/work.md'), 'work');
+  await writeFile(join(station.root, 'custom-workflows/mine/AGENT.md'), '---\nmodels: [pi:fixture/calm]\n---\n');
+  assert.deepEqual(await service.modelReferences('fixture', ['calm']), new Map([
+    ['calm', ['Workflow integrate · 启动智能体', 'Workflow mine · 启动智能体']]]));
+  assert.deepEqual(trace().splice(0), ['|GET /status']);
   assert.deepEqual(await service.modelReferences('fixture', ['swift', 'swift:high', 'other']), new Map([
     ['swift', ['主机默认回退链', 'Workflow integrate · 步骤 collect']], ['swift:high', []], ['other', []]]));
   assert.deepEqual(trace(), ['|GET /status']);

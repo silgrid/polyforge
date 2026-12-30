@@ -68,6 +68,21 @@ of a return or wisdom of a release rule.
 5. `## 硬底线` — evidence required before irreversible actions; what cannot be waived.
 6. `## 返工与停票` — which failures count, how to retry, when to stop.
 
+### The agent that runs it: `AGENT.md`
+
+An optional `AGENT.md` beside `LANE.md` says who drives the run: a YAML
+mapping between two `---` lines, which may be left out, then the prompt.
+
+| Key | Required | Meaning |
+| --- | --- | --- |
+| `models` | no | Candidate chain, written as in the [project settings](config.md#models-and-parameters). |
+| `access` | no | `allow-all` by default, or `look`: the tools that change files are refused, but a shell command can still write. |
+
+Any other key or value fails saving, `pf workflow validate` and the trial. The
+file belongs to the lane's content like a step brief: it counts in the hash,
+is copied by a clone, kept in the history and frozen with each run. A lane
+without it, or with an empty one, has the hash it always had.
+
 ## The step interface
 
 ### Environment

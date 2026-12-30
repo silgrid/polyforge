@@ -163,8 +163,9 @@ export function laneClaims(options: LaneClaimOptions) {
     await acquire(wi, pending);
   }
 
+  const intact = (wi: string) => lanes.frozen(join(root, wi, 'lane'), intent(wi)!.pin);
   function pending() {
     return existsSync(journal) ? readdirSync(journal).filter(id => !id.startsWith('.') && !existsSync(join(root, id, 'run.json'))) : [];
   }
-  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, sessionID, projectOf, forget, pending };
+  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, intact, sessionID, projectOf, forget, pending };
 }

@@ -2,8 +2,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { LANE_TRIAL_FILE, type LaneFiles, type LaneVersionRecord } from '@polyforge/contract';
+import { LANE_AGENT_FILE, LANE_TRIAL_FILE, type LaneFiles, type LaneVersionRecord } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
+import { parseAgent } from '../model/agent.ts';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
 
@@ -61,12 +62,15 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
     const path = sharedPath && !existsSync(local) ? sharedPath : local;
     files[brief] = await readFile(path, 'utf8');
   }
+  const agent = await readOptional(join(dir, LANE_AGENT_FILE));
+  if (agent?.trim()) files[LANE_AGENT_FILE] = agent;
   return files;
 }
 
-export async function loadTrial(dir: string): Promise<string | undefined> {
-  return readFile(join(dir, LANE_TRIAL_FILE), 'utf8').catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? undefined : Promise.reject(err));
-}
+const readOptional = (file: string): Promise<string | undefined> =>
+  readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? undefined : Promise.reject(err));
+
+export const loadTrial = (dir: string) => readOptional(join(dir, LANE_TRIAL_FILE));
 
 export function withTrial(files: LaneFiles, trial: string | undefined): LaneFiles {
   return trial === undefined ? files : { ...files, [LANE_TRIAL_FILE]: trial };
@@ -78,6 +82,7 @@ export function validateLaneFiles(name: string, files: LaneFiles, read = parseHe
     relativeFile(path);
     if (typeof files[path] !== 'string') throw new Error(`文件内容不是文本：${path}`);
   }
+  parseAgent(files[LANE_AGENT_FILE]);
   return validateHeader(files['LANE.md'], Object.keys(files), name, read);
 }
 

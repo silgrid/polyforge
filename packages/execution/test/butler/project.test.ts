@@ -820,8 +820,7 @@ test('after a restart the running ticket has its slot back before a queued one g
     async sessionEnd() {}, async writeRunSummary() {},
   });
   const { guard, tools } = connection;
-  mkdirSync(join(await ticket('wi_running'), 'lane'));
-  for (const name of ['LANE.md', 'probe.md']) writeFileSync(join(connection.root, 'wi_running', 'lane', name), '');
+  await ticket('wi_running', 'probe');
   await guard.open('wi_running', { project: 'demo', repos: [], header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session', brief: 'probe.md' }] } } as never, {});
   guard.slots.pause();
   const claimed: string[] = [];

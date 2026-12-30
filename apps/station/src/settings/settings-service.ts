@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
-import { hubNamePattern, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
+import { hubNamePattern, LANE_AGENT_FILE, object as record, nameProviders, readCandidate, type Catalog } from '@polyforge/contract';
 import { failureReport, PfRefusal, pfStatus, readFailure, settled, type Pf } from '@polyforge/contract/host';
 import { engineTextPrefix } from '@polyforge/execution';
 import { cellSettings, cellsAddIssue, cellsFrom, configUnavailable, hubs } from '@polyforge/hub';
@@ -13,7 +13,8 @@ import { defaultHubFacts, defaultHubIdentity } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
 import { piCatalog } from '@polyforge/session';
 import { workspaces } from '@polyforge/workspace';
-import { inspectLanes } from '@polyforge/workflow/host';
+import { parseAgent } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow/host';
 import { httpErrorOf } from '../faces/http.ts';
 import { HttpError, type Data } from '../http.ts';
 import { post, reload } from './reload.ts';
@@ -220,7 +221,11 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
         const roots = await ready(() => pf.local('workflows', { cwd }, cli => cli.laneRoots(), { timeoutMs: readTimeoutMs }));
         if (!roots) return;
         const ws = spaces.resolve(cwd);
-        const lanes = await inspectLanes(roots);
+        const { lanes } = workflow(roots);
+        const installed = await Promise.all((await lanes.list()).filter(({ error }) => !error).map(async ({ name }) => {
+          const { header, files } = await lanes.read(name);
+          return { name, header, agent: parseAgent(files[LANE_AGENT_FILE]) };
+        }));
         const chain = file.read('host').value.default_models;
         const projects = Object.entries(ws?.projects ?? {}).map(([project, { hub }]) => projectSettings(path, hub, project));
         return new Map(ids.map(id => {
@@ -230,8 +235,8 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
           });
           const references = new Set<string>();
           if (names(chain)) references.add('主机默认回退链');
-          for (const { name, header } of lanes) {
-            if (!header) continue;
+          for (const { name, header, agent } of installed) {
+            if (names(agent.models) || projects.some(p => names(p.workflows?.[name]?.agent?.models))) references.add(`Workflow ${name} · 启动智能体`);
             for (const step of header.steps) {
               if (projects.some(p => names(p.workflows?.[name]?.step?.[step.id]?.models))) references.add(`Workflow ${name} · 步骤 ${step.id}`);
             }

@@ -15,8 +15,14 @@ export interface FilingRule {
   every_minutes: number;
 }
 
+export interface AgentSettings {
+  note?: string;
+  models?: string[];
+}
+
 export interface WorkflowSettings {
   step?: Record<string, StepSettings>;
+  agent?: AgentSettings;
 }
 
 export interface ProjectSettings {
@@ -136,7 +142,11 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
     if (v.params) configRequireValue(Object.keys(v.params).length > 0, `${key}.params`, reason);
   };
   const steps: ConfigCheck = configNamed(nonblank, step, reason);
-  const workflow: ConfigCheck = configFields<{ step?: unknown }>({ step: steps }, [], reason);
+  const agent: ConfigCheck = (v, key) => {
+    configFields<AgentSettings>({ note: string, models }, [], reason)(v, key);
+    configRequireValue(Object.keys(v as object).length > 0, key, reason);
+  };
+  const workflow = configFields<WorkflowSettings>({ step: steps, agent }, [], reason);
   const rule = configFields<FilingRule>({
     lane: string, goal: string, count: configList(string, true), min: count, every_minutes: count,
   }, ['lane', 'goal', 'count', 'min', 'every_minutes'], reason);
@@ -167,6 +177,17 @@ const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid proje
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
   return value as ProjectSettings;
+}
+
+export function withoutButler(value: unknown, workflows: Iterable<string>): unknown {
+  if (!value || typeof value !== 'object' || !('butler' in value)) return value;
+  const { butler, ...rest } = structuredClone(value) as ProjectSettings & { butler?: { ticket?: { models?: string[] } } };
+  const models = butler?.ticket?.models;
+  if (models) for (const name of workflows) {
+    const flow = (rest.workflows ??= {})[name] ??= {};
+    flow.agent = { models, ...flow.agent };
+  }
+  return rest;
 }
 
 export interface SettingsProblems { unknown: string[]; invalid?: string }

@@ -22,6 +22,7 @@ async function fixture(t: TestContext) {
   writeFileSync(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
     steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
   writeFileSync(brief, 'step');
+  writeFileSync(join(factory, 'sample', 'AGENT.md'), '---\naccess: look\n---\n');
   const tickets = ['wi_first', 'wi_other'];
   for (const wi of tickets) execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(remote, `${wi}.git`)]);
   const pins = new Map<string, unknown>();
@@ -64,14 +65,15 @@ async function fixture(t: TestContext) {
 }
 const user = { kind: 'user' } as const;
 
-test('losing a frozen brief isolates just its holder before replay and reclaim checks the original pin', async t => {
+for (const lost of ['work.md', 'AGENT.md']) test(`losing the frozen ${lost} isolates just its holder before replay and reclaim checks the original pin`, async t => {
   const { tickets, index, capsules, brief, pins, ended, start } = await fixture(t);
   const initial = await start();
   try {
     for (const wi of tickets) await initial.services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi });
   } finally { await initial.close(); }
-  const missing = join(capsules, 'demo-1/lane/work.md');
+  const missing = join(capsules, 'demo-1/lane', lost);
   writeFileSync(join(capsules, 'demo-1/artifacts/work.txt'), 'not yet pushed');
+  const frozen = readFileSync(missing, 'utf8');
   rmSync(missing);
   const restarted = await start();
   try {
@@ -79,7 +81,7 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     assert.deepEqual(guard.list().map(run => run.wi), ['wi_other']);
     assert.equal(ended.length, 1);
     assert.match(ended[0]!, /^wi_first parked /);
-    assert.ok(ended[0]!.includes(missing));
+    assert.match(ended[0]!, lost === 'AGENT.md' ? /lane_pin hash 不匹配：sample/ : /lane\/work\.md/);
     assert.ok(!existsSync(join(index, '.claims/wi_first')));
     const aside = readdirSync(capsules).find(name => /^demo-1\.quarantined\.\d+$/.test(name));
     assert.ok(aside && lstatSync(join(capsules, aside)).isDirectory() && existsSync(join(capsules, aside, 'ledger.jsonl')));
@@ -87,7 +89,7 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     const reclaim = () => tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_first' });
     writeFileSync(brief, 'changed');
     await reclaim();
-    assert.equal(readFileSync(missing, 'utf8'), 'step');
+    assert.equal(readFileSync(missing, 'utf8'), frozen);
     assert.equal(readFileSync(join(capsules, 'demo-1/artifacts/work.txt'), 'utf8'), 'not yet pushed');
     assert.deepEqual(guard.get('wi_first').lane.lane_pin, pins.get('wi_first'));
   } finally { await restarted.close(); }

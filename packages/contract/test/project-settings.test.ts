@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { configChecks, configFields, defaultWorkflow, parseProjectSettings, settingsProblems, type ProjectSettings } from '../src/project-settings.ts';
+import { configChecks, configFields, defaultWorkflow, parseProjectSettings, settingsProblems, withoutButler, type ProjectSettings } from '../src/project-settings.ts';
 
 const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
@@ -138,6 +138,28 @@ test('project settings reject the old top-level step key and keep same-named ste
   } });
   assert.equal(two.workflows?.develop?.step?.build?.skip, true);
   assert.equal(two.workflows?.ship?.step?.build?.by, 'human');
+});
+
+test('a workflow has an agent of its own per project: a note, models, or both', () => {
+  const settings: ProjectSettings = { workflows: { develop: { agent: { note: '先跑冒烟\n再说', models: ['pi:p/m:high'] }, step: {} }, note: { agent: { note: '短一点' } } } };
+  assert.equal(parseProjectSettings(settings), settings);
+  refuses({ workflows: { develop: { agent: {} } } }, 'settings.workflows.develop.agent');
+  refuses({ workflows: { develop: { agent: { note: ' ' } } } }, 'settings.workflows.develop.agent.note');
+  refuses({ workflows: { develop: { agent: { models: ['nope'] } } } }, 'settings.workflows.develop.agent.models[0]');
+  refuses({ workflows: { develop: { agent: { access: 'look' } } } }, 'settings.workflows.develop.agent.access');
+});
+
+test('settings written before a workflow had an agent read as one: its models for every workflow that names none, the rest of butler gone', () => {
+  const old = { default_workflow: 'note', butler: { auto_run: true, file: 1, ticket: { models: ['pi:old'] } },
+    workflows: { develop: { step: { build: { skip: true } } }, epic: { agent: { models: ['pi:own'] } }, note: { agent: { note: '短一点' } } } };
+  const before = structuredClone(old);
+  assert.deepEqual(withoutButler(old, ['develop', 'epic', 'note', 'integrate']), { default_workflow: 'note', workflows: {
+    develop: { step: { build: { skip: true } }, agent: { models: ['pi:old'] } }, epic: { agent: { models: ['pi:own'] } },
+    note: { agent: { note: '短一点', models: ['pi:old'] } }, integrate: { agent: { models: ['pi:old'] } } } });
+  assert.deepEqual(old, before);
+  assert.deepEqual(withoutButler({ butler: { auto_run: true } }, ['develop']), {});
+  const now = { workflows: {} };
+  assert.equal(withoutButler(now, ['develop']), now);
 });
 
 test('project settings validate default_workflow and resolve it to develop when absent', () => {

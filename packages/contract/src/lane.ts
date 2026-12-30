@@ -39,6 +39,10 @@ export type LaneHeader = {
   steps: LaneStep[];
 };
 
+export const LANE_AGENT_FILE = 'AGENT.md';
+export const laneAgentAccess = ['allow-all', 'look'] as const;
+export type LaneAgent = { models?: string[]; access?: (typeof laneAgentAccess)[number]; prompt: string };
+
 export type LaneFiles = Record<string, string>;
 export type LaneVersion = { name: string; version: number };
 export type LaneSource = LanePin['source'];

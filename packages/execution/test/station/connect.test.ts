@@ -141,17 +141,16 @@ async function closing(t: TestContext) {
   git(root, 'init', '-q', '-b', 'main', source);
   git(source, 'commit', '-q', '--allow-empty', '-m', 'base');
   async function open(wi: string) {
-    const capsule = await ticket(wi), repo = join(capsule, 'repos', 'app');
+    const capsule = await ticket(wi, 'build'), repo = join(capsule, 'repos', 'app');
     git(root, 'clone', '-q', source, repo);
     git(join(root, 'remote', `${wi}.git`), 'config', 'receive.shallowUpdate', 'true');
     const gitDir = join(root, 'data', 'git', `${wi}.git`);
     git(gitDir, 'config', 'core.bare', 'false');
     await writeFile(join(capsule, '.git'), `gitdir: ${gitDir}\n`);
     await writeFile(join(capsule, '.gitignore'), '/repos/\n');
-    await mkdir(join(capsule, 'lane'));
     await mkdir(join(capsule, 'session'));
     await writeFile(join(capsule, 'capsule.json'), JSON.stringify({ work_item_id: wi, project: 'demo' }));
-    for (const name of ['handoffs.jsonl', 'evidence.jsonl', 'artifacts/plan.md', 'session/s.jsonl', 'lane/LANE.md', 'lane/build.md']) await writeFile(join(capsule, name), '');
+    for (const name of ['handoffs.jsonl', 'evidence.jsonl', 'artifacts/plan.md', 'session/s.jsonl']) await writeFile(join(capsule, name), '');
     await connection.guard.open(wi, { project: 'demo', repos: [{ name: 'app', dir: repo, branch: 'main', target: 'main', base: '' }], lane_pin: { source: 'factory', name: 'lane', version: 0, hash: 'x' },
       header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
     return { wi, capsule, repo, repos: join(capsule, 'repos') };
@@ -351,9 +350,7 @@ test('a ticket whose project has no workspace here is stopped, and AIHub is told
     getWorkItem: async (id: string) => ({ id, status: 'running' }),
     async workItemNotes() { return { notes: [] }; }, async writeAttrs() {}, async listWorkItems() { return []; },
   });
-  const lane = join(await ticket('wi1'), 'lane');
-  await mkdir(lane);
-  for (const name of ['LANE.md', 'build.md']) await writeFile(join(lane, name), '');
+  await ticket('wi1', 'build');
   await guard.open('wi1', { project: 'gone', repos: [], header: { lane: 'lane', steps: [{ id: 'build', run: 'session', brief: 'build.md' }] } } as never, {});
   await recover();
   assert.equal(guard.get('wi1').status, 'needs_owner');
