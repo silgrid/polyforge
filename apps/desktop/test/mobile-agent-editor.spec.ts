@@ -273,7 +273,14 @@ test('sessions may start it by themselves @phone-390-only', async ({ page }) => 
   await open(page, drafted);
   const apart = async (within: typeof detail) => {
     await fits(page);
-    const rows = within(page).getByRole('region', { name: '怎么用', exact: true }).locator('.agents-share');
+    const region = within(page).getByRole('region', { name: '怎么用', exact: true }), rows = region.locator('.agents-share');
+    expect(await region.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+    const box = (await region.boundingBox())!;
+    for (const toggle of await region.getByRole('switch').all()) {
+      const { x, width } = (await toggle.boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(box.x);
+      expect(x + width).toBeLessThanOrEqual(box.x + box.width);
+    }
     const bounds = await rows.evaluateAll(all => all.map(row => [row, ...row.querySelectorAll('*')].map(element => element.getBoundingClientRect())
       .reduce((all, { top, bottom }) => ({ top: Math.min(all.top, top), bottom: Math.max(all.bottom, bottom) }), { top: Infinity, bottom: -Infinity })));
     expect(bounds.length).toBeGreaterThan(1);

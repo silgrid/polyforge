@@ -81,6 +81,10 @@ test('sessions may start it by themselves: a switch on both pages, and a tag in 
   await toggle(content).uncheck();
   await last('draft-change', 'notes', false);
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(row(page, '整理发布说明')).toBeVisible();
+  await expect(tag('整理发布说明')).toHaveCount(0);
+  await page.reload();
+  await expect(row(page, '整理发布说明')).toBeVisible();
   await expect(tag('整理发布说明')).toHaveCount(0);
 
   await row(page, '审方案').click();
