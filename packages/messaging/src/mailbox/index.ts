@@ -910,6 +910,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     return out;
   }
 
+  const awaits = (address: LocalAddress) => store.pendingIn(address).length > 0;
+
   async function failPending(address: LocalAddress, reason: string, only: (message: Message) => boolean) {
     const key = keyFor(address);
     await serialized(key, async () => {
@@ -982,6 +984,6 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
 
   return { for: bind, ownerInbox, notices, retract, unsent, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
-    takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
+    takeForDispatch, expireDispatch, expireTicket, pending, awaits, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };
 }

@@ -225,6 +225,8 @@ only as said below for `coder`.
   started can be stopped. It stays: a new letter starts it again, and so do words of the user in
   it. Letters that were still waiting are kept until then, and the command says how many
   (「还有 2 封信没送，…」); a stop on its page keeps them too.
+- Do not stop one only because it is done: after 10 minutes at rest its process ends by itself, and
+  a new letter starts it again with all it knew.
 - When it starts it may do no more than this session may; a later change of either permission
   does not reach the other. It cannot start others. When it needs the user's confirmation the
   user sees it in the list and answers there. One that waits for that during a host update does

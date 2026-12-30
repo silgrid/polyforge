@@ -68,7 +68,8 @@ the station's admission port to wake the Step; delivery failures leave one failu
 notice in the sender's fixed mailbox. `resume(id, kind, onBoundary?)` releases held
 ordinary mail (`formal` replays owner answers before the brief); continuation mail is
 prefaced by the station's delivery layer, not stored in the message. `pending(addresses?)`
-lists undelivered mail, `failPending(address, reason, only)` fails only the matching
+lists undelivered mail, `awaits(address)` says whether one address has any, reading its letters alone,
+`failPending(address, reason, only)` fails only the matching
 pending letters when a wake fails (outsider owner mail stays queued), and
 `expireTicket(scope, wi, reason)` runs when the ticket reaches a terminal status, or this
 host turns out not to hold it any more: it

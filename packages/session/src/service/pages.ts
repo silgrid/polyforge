@@ -25,7 +25,7 @@ import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
 export function createPages(options: SessionOptions, store: SessionStore,
-  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'switching' | 'settled' | 'writeNote' | 'say'>,
+  { admit, deliver, drop, holdSession, hostFor, hostOf, sessionBusy, exited, switching, settled, writeNote, say }: Pick<Turns, 'admit' | 'deliver' | 'drop' | 'holdSession' | 'hostFor' | 'hostOf' | 'sessionBusy' | 'exited' | 'switching' | 'settled' | 'writeNote' | 'say'>,
   { publicByDefault, publicSessions }: Sharing,
   harnessAvailable: (harness: Harness) => Promise<boolean>) {
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
@@ -575,6 +575,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
     if (input.type === 'get_harness_options') {
       return await host.harnessOptions(input.catalog === true, verify);
     }
+    await exited(session.id);
     if (registry?.deletedAt(session.cwd)) throw refused(409, removedText, { accepted: false });
     admitWrite();
     switch (input.type) {
