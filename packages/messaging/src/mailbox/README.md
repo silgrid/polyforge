@@ -94,7 +94,7 @@ itself. Which turns work on a letter is decided there in one place (`worksOn`). 
 stops the session, the reply is stored as read and wakes nobody.
 
 What the dispatched step of a run writes to an agent it started is an `own` task too, saved in the same turn of the
-guard as the handoff (`inTurn`), so neither slips past the other. `open(id)` is the first task such a session still owes an
+guard as the handoff (`inTurn`), so neither slips past the other. `open(id)` names the tasks such a session still owes an
 answer, letters on their way included, and holds the handoff back. `ends(id, act, words)` runs `act`, which stops, archives
 or deletes one, with its letters held; once that went well it answers all that is open in one letter and gives up
 the letters it never got, and when `act` fails the task stays open; `undelivered` does it for a letter that fails later.

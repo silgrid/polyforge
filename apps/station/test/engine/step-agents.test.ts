@@ -176,15 +176,21 @@ for (const [kind, begin] of [['a run', run], ['a ticket', ticket]] as const) {
   });
 }
 
+const switching = (w: World) => saveAgent(input => w.services.sessions.agents.change(owner, input),
+  { name: '换着来', prompt: '看。', callable: true, access: 'allow-all', models: [{ harness: 'pi' }, { harness: 'claude' }] });
+async function takenOver(w: World, id: string) {
+  await eventually(() => assert.ok(w.services.sessions.store.sessions.get(id)!.handedTo));
+  return w.services.sessions.store.sessions.get(id)!.handedTo!;
+}
+
 for (const how of ['deleted', 'taken up again'] as const) {
   test(`only the model that took over owes the step an answer, with the session before it ${how}`, T, async t => {
     const { w, wi, write, up, concludes, waits } = await run(t), step = await w.step(wi, 'write');
-    await saveAgent(input => w.services.sessions.agents.change(owner, input), { name: '换着来', prompt: '看。', callable: true, access: 'allow-all', models: [{ harness: 'pi' }, { harness: 'claude' }] });
+    await switching(w);
     const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动')), first = await up(id, '看改动');
     assert.equal((await write(step, id, '再看测试')).code, 0);
     first.fail('402: You have hit your usage limit.');
-    let next = '';
-    await eventually(() => { next = w.services.sessions.store.sessions.get(id)!.handedTo ?? ''; assert.ok(next); });
+    const next = await takenOver(w, id);
     await up(next, '看改动');
     if (how === 'deleted') await w.services.sessions.erase(owner, { id, removeWorktrees: false });
     else await w.services.sessions.patch(owner, { id, archived: false });
@@ -259,6 +265,34 @@ test('an agent that was too busy to stop keeps the task it gets once the first i
   await concludes(id, '测试也没问题。', again);
 });
 
+test('an agent that was too busy to stop is stopped while any of the tasks it had then is unanswered', T, async t => {
+  const { w, wi, start, up, next, write } = await ticket(t), step = await w.step(wi, 'write'), id = await start(step), child = await up(id, '看改动');
+  assert.equal((await write(step, id, '再看测试')).code, 0);
+  const { taken, free } = await interject(w, id);
+  step.exit();
+  await eventually(() => next('write'));
+  free();
+  await taken;
+  child.say('没有问题。');
+  child.settle();
+  await up(id, '再看测试');
+  await eventually(() => assert.equal(child.closed, true));
+});
+
+test('an agent that was too busy to stop is stopped on the model that took over', T, async t => {
+  const { w, wi, up, next } = await ticket(t), step = await w.step(wi, 'write');
+  await switching(w);
+  const id = idIn(await w.ok(step, 'agent', 'start', '--agent', '换着来', '--text', '看改动')), first = await up(id, '看改动');
+  const { taken, free } = await interject(w, id);
+  step.exit();
+  await eventually(() => next('write'));
+  free();
+  await taken;
+  first.fail('402: You have hit your usage limit.');
+  await up(await takenOver(w, id), '看改动');
+  await eventually(() => assert.equal(w.latest(w.services.sessions.store.heir(id)!)!.closed, true));
+});
+
 test('a stop waits for an agent that is being archived, and fails when that does', T, async t => {
   const { w, wi, start, up } = await run(t), step = await w.step(wi, 'write'), id = await start(step);
   await up(id, '看改动');
@@ -279,6 +313,8 @@ test('a step waits for an agent being archived until that has stopped and is ans
   w.held.closing = promise;
   const archiving = w.services.sessions.patch(owner, { id, archived: true });
   await eventually(() => assert.equal(w.latest(id)!.closed, true));
+  await waits(step);
+  assert.match((await w.pf(step, 'agent', 'stop', at(id))).stderr, /你没有派出去的会话/);
   await waits(step);
   assert.equal(results(step).length, 0);
   resolve();

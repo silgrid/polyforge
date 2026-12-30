@@ -352,16 +352,19 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   const archiving = new Map<string, Promise<unknown>>();
   const started = (id: string) => [...store.sessions.values()].filter(row => row.startedBy === id && (!row.archived || archiving.has(row.id)));
-  type OpenTask = (id: string) => string | undefined;
-  const waited = (id: string, openTask: OpenTask) => started(id).filter(row => openTask(row.id)).map(calledOf);
+  type OpenTasks = (id: string) => string[];
+  const waited = (id: string, openTasks: OpenTasks) => started(id).filter(row => openTasks(row.id).length).map(calledOf);
 
-  async function stopStarted(id: string, stopOne: (id: string) => Promise<unknown>, whenItCan?: OpenTask): Promise<void> {
+  async function stopStarted(id: string, stopOne: (id: string) => Promise<unknown>, openTasks?: OpenTasks): Promise<void> {
     const stop = ({ id }: Session) => archiving.get(id) ?? stopOne(id);
-    const again = (row: Session, task = whenItCan!(row.id)): Promise<unknown> => stop(row).catch(error => {
+    const again = (row: Session, tasks: string[]): Promise<unknown> => stop(row).catch(error => {
       process.stderr.write(`${row.id}: ${errorText(error)}\n`);
-      setTimeout(() => void (task && whenItCan!(row.id) === task && again(row, task)), 1_000).unref();
+      setTimeout(() => {
+        const has = started(id).find(({ id }) => openTasks!(id).some(task => tasks.includes(task)));
+        if (has) void again(has, tasks);
+      }, 1_000).unref();
     });
-    if (whenItCan) return void await Promise.all(started(id).map(row => again(row)));
+    if (openTasks) return void await Promise.all(started(id).map(row => again(row, openTasks(row.id))));
     const left = await Promise.all(started(id).map(row => stop(row).then(() => [],
       (error: unknown) => [`「${calledOf(row)}」没停下：${error instanceof PfError ? error.detail : errorText(error)}`])));
     if (left.flat().length) throw refused(409, left.flat().join('\n'));
@@ -371,7 +374,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = started(id), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
+    const all = started(id).filter(row => !row.archived), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
     const found = all.filter(row => row.id === known || calledOf(row) === wanted);
