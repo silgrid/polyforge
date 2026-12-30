@@ -58,6 +58,8 @@ export const startsOf = (ledger: readonly LedgerEntry[], step: string): number =
   ledger.filter(({ change }) => change.kind === 'step.started' ? change.step === step
     : change.kind === 'tool.started' && (change.step ?? change.tool) === step).length;
 
+export const standsStill = (run: Run | undefined): boolean => run?.held === true;
+
 export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
@@ -167,6 +169,7 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
         case 'done': case 'fail':
           run.status = change.action;
           run.awaiting = null;
+          delete run.held;
           break;
         default: throw new Error('Unknown decision');
       }

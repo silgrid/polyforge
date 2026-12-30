@@ -6,10 +6,11 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
 import { errorText, PfError } from '@polyforge/kernel';
 import { oweKey, splitLane } from '../model/header.ts';
-import { movesRun, project as replay, runOpen, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
+import { movesRun, project as replay, runOpen, startsStep, type LaneSnapshot, type LedgerEntry, type Run } from '../model/run.ts';
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
+import { ownerReply } from './done.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
@@ -104,13 +105,21 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     const change = guard.list().some(run => run.wi === wi) ? guard.ledger(wi).find(entry => entry.seq === seq)?.change : undefined;
     return change?.kind === 'run.resumed' ? change.note : undefined;
   }
+  const heard = new Set<string>();
   const answers: ButlerParts['answers'] = {
     pending(wi) {
-      const { seq } = lastMove(wi), text = noteAt(wi, seq);
-      return text === undefined ? [] : [{ id: `answer:${wi}:${seq}`, wi, text }];
+      const { seq } = lastMove(wi), id = `answer:${wi}:${seq}`, text = noteAt(wi, seq);
+      return text === undefined || heard.has(id) ? [] : [{ id, wi, text }];
     },
-    consume() {},
+    consume(wi, id) {
+      heard.add(id);
+      letters(wi);
+    },
   };
+  function letters(wi: string) {
+    const executing = rows.get(wi)?.view().sessionId;
+    if (executing) void mailbox.resume(executing).catch(onError);
+  }
 
   function result({ wi, status, held, lane: { header: { lane } } }: Run) {
     const last = lastMove(wi).change, said = handoffs(dir(wi)).findLast(row => row.status === 'done');
@@ -145,7 +154,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
   function settle(run: Run) {
     if (runOpen(run)) ensure(run);
     else rows.get(run.wi)?.remove();
-    if (run.status !== 'active') tell(run);
+    if (!movesRun(guard.ledger(run.wi).at(-1)!.change)) return;
+    if (run.status === 'active') return letters(run.wi);
+    try { tell(run); } catch (error) { onError(error); }
   }
   guard.onChange(event => {
     if (!started || 'removed' in event) return;
@@ -184,6 +195,10 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     return view(guard.get(wi));
   }
+  const decided: typeof handlers['/run/decide'] = async input => {
+    if (input.action === 'rework') await ownerReply(runOptions, { words }, guard.get(input.wi), input.perOwner);
+    return handlers['/run/decide'](input);
+  };
   function find(wi: string): Run {
     const run = guard.list().find(row => row.wi === wi);
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
@@ -204,9 +219,9 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
   async function goOn(wi: string, { note, opener }: { note?: string; opener?: string } = {}): Promise<WorkflowRun> {
-    const run = find(wi), question = questionOf(wi), asking = !run.held && question;
+    const run = find(wi), question = questionOf(wi);
     if (!runOpen(run)) throw refused(`${wi} 已经结束，不能接着跑；再来就开一次新的`);
-    const taken = opener !== undefined && opener !== openerOf(run), waits = asking && note === undefined;
+    const taken = opener !== undefined && opener !== openerOf(run), waits = question && note === undefined;
     if (run.status === 'active' && (!taken || note !== undefined)) throw refused(`${wi} 没有停着`);
     if (taken) {
       await guard.apply(wi, { kind: 'run.taken', opener }, run);
@@ -217,10 +232,15 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     return view(guard.get(wi));
   }
 
+  function worked(wi: string) {
+    const ledger = guard.ledger(wi), since = ledger.findLastIndex(({ change }) => change.kind === 'run.opened' || change.kind === 'run.resumed');
+    return ledger.slice(since).some(({ change }) => startsStep(change))
+      || Object.values(guard.members(wi).woken).some(({ seq }) => seq >= ledger[since]!.seq);
+  }
   async function recover() {
     for (const wi of store.runs().filter(isRunID)) await options.reap(wi);
     await guard.recover();
-    for (const { wi, status } of guard.list()) if (status === 'active') guard.slots.readmitJob(`${hub}/${wi}`);
+    for (const { wi, status } of guard.list()) if (status === 'active' && worked(wi)) guard.slots.readmitJob(`${hub}/${wi}`);
   }
   function serveRuns() {
     started = true;
@@ -234,6 +254,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await Promise.all([...[...rows.values()].map(row => row.stop()), ...ending]);
     await guard.close();
   }
-  return { guard, rows, life, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
-    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+  return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, goOn, recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
+    call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }

@@ -28,7 +28,7 @@ function stage(t: TestContext) {
   t.after(() => { for (const die of on.alive) die(); rmSync(root, { recursive: true, force: true }); });
   const custom = join(root, 'custom'), factory = join(root, 'factory');
   const on = { root: join(root, 'runs'), work: join(root, 'work'), custom, factory, letters: new Map<string, RunLetter>(), sent: [] as string[],
-    told: [] as string[], alive: [] as (() => void)[], hang: undefined as Hang | undefined, hung: undefined as Hang | undefined, ...kept(),
+    told: [] as string[], alive: [] as (() => void)[], hang: undefined as Hang | undefined, hung: undefined as Hang | undefined, jobs: 4, ...kept(),
     lane(name: string, text: string, files: Record<string, string> = { 'steps/write.md': '写。\n', 'steps/check.md': '审。\n' }) {
       for (const [file, body] of Object.entries({ 'LANE.md': text, ...files })) {
         mkdirSync(join(custom, name, file, '..'), { recursive: true });
@@ -56,12 +56,12 @@ function engine(on: ReturnType<typeof stage>) {
     deliver: (p: never, input: never) => hangs('deliver', () => deliver(p, input)),
   } as unknown as WorkflowRunsOptions['sessions'];
   const { lanes } = workflow(on);
-  const it = workflowRuns({ root: on.root, bus, slots: new Slots({ job: 4, task: 1, heavy: 1 }), stepTimeoutMs: () => 3_600_000, sessionMessages: session => [session],
+  const it = workflowRuns({ root: on.root, bus, slots: new Slots({ job: on.jobs, task: 1, heavy: 1 }), stepTimeoutMs: () => 3_600_000, sessionMessages: session => [session],
     sessions, lanes, home: workspace => join(workspace, 'capsules'), dispatch: () => ({ env: {}, revoke() {} }),
     mailbox: { async resume() {}, async migrate() {}, async migrateSession() {} },
     tell(letter) {
       if (on.hang === 'result') return void hangs('result', () => {});
-      if (host.dead || on.letters.has(letter.id)) return;
+      if (host.dead) return;
       on.letters.set(letter.id, letter);
       on.sent.push(letter.id);
     },
@@ -140,7 +140,7 @@ test('a run without a ticket ends only when all its workflow asks for is there, 
   await until(() => !e.it.rows.size);
   const again = await up(on, e);
   await again.quiet();
-  assert.deepEqual(on.sent, [`result:${id}`]);
+  assert.deepEqual([...new Set(on.sent)], [`result:${id}`]);
   again.die();
 });
 
@@ -212,9 +212,14 @@ test('a stopped run is moved by no letter and no restart, only by going on', asy
   await e.turn('step.handed_off', () => e.decide(id, 'park', '定不了', { question: '写历史吗' }));
   await e.it.stop(id);
   assert.deepEqual([e.it.find(id).state, /写历史吗/.test(e.it.find(id).question!)], ['stopped', true]);
+  await assert.rejects(e.it.goOn(id), /在等答复：\n写历史吗/);
   await e.it.goOn(id, { note: '不写' });
   const on2 = await e.turn('run.resumed', async () => {});
   assert.match(on2.text, /正式答复 run_1 — answer:run_1:\d+\n不写/);
+  await e.it.stop(id);
+  await e.it.call(user, '/run/decide', { wi: id, action: 'fail', why: '不写了', expect: e.it.guard.get(id) });
+  assert.equal(e.it.find(id).state, 'failed');
+  assert.match(on.letters.get(`result:${id}`)!.text, /没做成：不写了/);
   e.die();
 });
 
@@ -234,6 +239,8 @@ test('a question holds the run until it goes on with the answer, which can let o
   assert.equal((await e.it.goOn(id, { note: '新人' })).question, undefined);
   const woken = await e.turn('run.resumed', () => e.dispatch(id, 'write', { resume: true }));
   assert.match(woken.text, /正式答复 run_1 — answer:run_1:\d+\n新人/);
+  await e.dispatch(id, 'write', { resume: true, context: '写给新人' });
+  assert.equal(on.texts.get(e.it.guard.get(id).session!), '执行者附言：写给新人');
   await e.handoff(id, 'write', 'done', '写了。');
   await e.turn('step.handed_off', () => e.decide(id, 'rework', '再改', { target: 'write' }));
   await e.dispatch(id, 'write', { resume: true });
@@ -243,6 +250,7 @@ test('a question holds the run until it goes on with the answer, which can let o
   await e.it.goOn(id, { note: '再改一次' });
   const again = await e.turn('run.resumed', async () => {}), perOwner = /answer:run_1:\d+/.exec(again.text)![0];
   await assert.rejects(e.decide(id, 'done', '放行', { perOwner: 'answer:run_1:1' }), /不是用户对这次运行的正式答复/);
+  await assert.rejects(e.decide(id, 'rework', '放行', { target: 'write', perOwner: 'answer:run_2:99' }), /不是用户对这次运行的正式答复/);
   await e.decide(id, 'rework', '放行过', { target: 'write', perOwner });
   assert.equal(e.it.find(id).state, 'running');
   assert.deepEqual(on.sent, []);
@@ -275,10 +283,10 @@ test('a stop at any point of sending or waking sends each letter once and wakes 
   await e.turn('step.handed_off', () => e.decide(id, 'fail', '不写了'));
   await until(() => on.hung);
   e = await up(on, e);
-  await until(() => on.sent.length === 1);
+  await until(() => on.sent.length);
   e = await up(on, e);
   await e.quiet();
-  assert.deepEqual(on.sent, [`result:${id}`]);
+  assert.deepEqual([...new Set(on.sent)], [`result:${id}`]);
   assert.match(on.letters.get(`result:${id}`)!.text, /没做成：不写了/);
   e.die();
 });
@@ -321,9 +329,32 @@ test('a run whose ledger does not read stays out of the way of the others', asyn
   e = await up(on, e);
   assert.deepEqual(e.it.list().map(({ id }) => id), [good.id]);
   assert.ok(on.told.some(line => line.startsWith(`workflow ${bad.id}: `)));
+  const ended = await begin(e, on);
+  await e.decide(ended.id, 'fail', '不写了');
+  appendFileSync(join(ended.dir, 'handoffs.jsonl'), '{"step":\n');
+  e = await up(on, e);
+  assert.equal(e.it.find(ended.id).state, 'failed');
   await e.turn('run.opened', () => e.dispatch(good.id, 'write'));
-  assert.equal((await begin(e, on)).id, 'run_3');
+  assert.equal((await begin(e, on)).id, 'run_4');
   assert.match(readFileSync(join(on.root, good.id, 'ledger.jsonl'), 'utf8'), /run\.opened/);
   await e.it.call(user, '/run/stop', { wi: good.id });
+  e.die();
+});
+
+test('a restart gives a place back only to the run that had one', async t => {
+  const on = stage(t);
+  on.jobs = 1;
+  let e = await up(on);
+  const [first, second] = [(await begin(e, on)).id, (await begin(e, on)).id];
+  await e.dispatch(first, 'write');
+  e.dispatch(second, 'write').catch(() => {});
+  assert.deepEqual(e.it.guard.slots.waitingJobs('@runs'), [second]);
+  e = await up(on, e);
+  await e.dispatch(first, 'write', { resume: true });
+  e.dispatch(second, 'write').catch(() => {});
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual([e.it.guard.get(second).session, e.it.guard.slots.waitingJobs('@runs')], [undefined, [second]]);
+  await e.it.stop(first);
+  await until(() => e.it.guard.get(second).session);
   e.die();
 });

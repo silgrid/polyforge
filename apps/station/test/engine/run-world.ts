@@ -15,7 +15,7 @@ import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { owner, stationServices } from '../../src/services.ts';
 
 const builtins = fileURLToPath(new URL('../../../../workflows', import.meta.url));
-export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void };
+export type Live = { id: string; env: Record<string, string>; prompts: string[]; seen: number; closed: boolean; settle(): void; exit(): void };
 
 export async function world(t: TestContext, name: string, files: Record<string, string>, given: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-run-'));
@@ -38,7 +38,7 @@ export async function world(t: TestContext, name: string, files: Record<string, 
   let live: Live[] = [];
   const adapter = { available: async () => true, accessCapability: async () => ({ refusal: () => undefined }), catalog: async () => ({ models: [{ provider: 'fixture', id: 'one' }] }),
     async start({ id, env, dispatch, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
-      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); } };
+      const session: Live = { id, env: { ...env, ...dispatch?.env } as Live['env'], prompts: [], seen: 0, closed: false, settle() { onEvent({ type: 'agent_settled' }); }, exit() { onExit(); } };
       const take = (text: string) => {
         session.prompts.push(text);
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });

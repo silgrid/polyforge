@@ -173,7 +173,7 @@ test('a step that waited is not started once the run was stopped or moved on', a
 
   await e.dispatch('write');
   assert.equal((await e.dispatch('write', { context: 'Shorter.' }) as { session: string }).session, 's1');
-  assert.equal(on.texts.get('s1'), '管家附言：Shorter.');
+  assert.equal(on.texts.get('s1'), '执行者附言：Shorter.');
   await e.die();
 });
 

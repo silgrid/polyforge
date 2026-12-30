@@ -5,6 +5,7 @@ import { toolOps } from '@polyforge/contract';
 import { stationClient } from '@polyforge/execution';
 import { ExitStatus, parseCommandArgs, subFlags, type Writer, type Verb, type CliContext } from '../../kernel/index.ts';
 import { callBoundMs, maxCallMs } from '../../kernel/stepctx.ts';
+import { withStationSession } from '../../transport/index.ts';
 import type { CommandInput, ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
@@ -137,7 +138,7 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     if ('project' in input) cli.bindProject(input.project);
     const begin = path === '/step/run' && (input as CommandInput).phase === 'begin';
     const bound = begin ? callBoundMs(cli.env) || maxCallMs : undefined;
-    const raw = await stationClient(await cli.engine(bound))(op, { body: bound ? { ...input, wait: Math.floor(bound / 2) } : input, signal });
+    const raw = await stationClient(withStationSession(await cli.engine(bound), cli.env))(op, { body: bound ? { ...input, wait: Math.floor(bound / 2) } : input, signal });
     return raw.length ? JSON.parse(raw.toString()) : null;
   }, undefined, cli.env.PF_BUTLER_PROJECT, handoffBody && { stderr: cli.stderr, read: handoffBody });
   cli.stdout.write(JSON.stringify(value) + '\n');
