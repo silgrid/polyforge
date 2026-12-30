@@ -111,13 +111,18 @@ test('the buttons stand beside the words where there is room, and fill a line of
     await expect(card(page).getByRole('button')).toHaveText(names);
     for (const wide of [225, 320, 420]) {
       await page.locator('.app-shell').evaluate((shell, width) => (shell as HTMLElement).style.setProperty('--shell-rail-width', `${width}px`), wide);
-      const said = `${state} at ${wide}`, { words, buttons, inner } = await card(page).evaluate(node => {
+      const said = `${state} at ${wide}`, { words, bar, buttons, inner } = await card(page).evaluate(node => {
         const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
         const { paddingLeft } = getComputedStyle(node), { left, right } = node.getBoundingClientRect(), side = parseFloat(paddingLeft) + node.clientLeft;
-        return { words: [...node.querySelectorAll('h2, p, [role="progressbar"]')].map(box), buttons: [...node.querySelectorAll('button')].map(box), inner: { left: left + side, right: right - side } };
+        return { words: [...node.querySelectorAll('h2, p, [role="progressbar"]')].map(box), bar: [...node.querySelectorAll('[role="progressbar"]')].map(box)[0], buttons: [...node.querySelectorAll('button')].map(box), inner: { left: left + side, right: right - side } };
       });
       const text = { right: Math.max(...words.map(({ right }) => right)), top: Math.min(...words.map(({ top }) => top)), bottom: Math.max(...words.map(({ bottom }) => bottom)) };
-      if (!buttons.length) { expect(text.right, said).toBeCloseTo(inner.right, 0); continue; }
+      if (!buttons.length) {
+        await expect(card(page).getByRole('progressbar'), said).toBeVisible();
+        expect(bar!.left, said).toBeCloseTo(inner.left, 0);
+        expect(bar!.right, said).toBeCloseTo(inner.right, 0);
+        continue;
+      }
       const [first, last] = [buttons[0]!, buttons.at(-1)!];
       expect(last.right, said).toBeCloseTo(inner.right, 0);
       expect(new Set(buttons.map(({ top }) => top)).size, said).toBe(1);
@@ -127,7 +132,8 @@ test('the buttons stand beside the words where there is room, and fill a line of
       } else {
         expect(first.top, said).toBeGreaterThan(text.bottom);
         expect(first.left, said).toBeCloseTo(inner.left, 0);
-        expect(first.right - first.left, said).toBeCloseTo(last.right - last.left, 0);
+        const each = (inner.right - inner.left - 6 * (buttons.length - 1)) / buttons.length;
+        for (const { left, right } of buttons) expect(right - left, said).toBeCloseTo(each, 0);
       }
     }
   }

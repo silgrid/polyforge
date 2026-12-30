@@ -881,6 +881,7 @@ test('a long letter shows its start until 展开全文, whoever wrote it; a shor
     for (const at of [0, 1, 2]) {
       const body = bodies.nth(at), before = (await body.boundingBox())!.height;
       expect(await hidden(body)).toEqual([false, true]);
+      expect(await body.locator('.folded-markdown-text').evaluate(node => getComputedStyle(node).overflowY)).toMatch(/^(hidden|clip)$/);
       await more(body).click();
       await end(body).scrollIntoViewIfNeeded();
       await expect(end(body)).toBeInViewport();
