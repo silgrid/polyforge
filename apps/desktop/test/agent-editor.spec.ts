@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { add, box, button, changes, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
+import { add, box, button, changes, chat, content, detail, drafted, editor, fixture, follow, kind, line, lines, list, main, message, models, notes, open,
   openMenu, opens, picked, prompts, refuseWrites, reviewer, row, runs, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
@@ -309,11 +309,11 @@ test('an agent of one\'s own is changed in its draft, which 编辑 opens again; 
 
 test('discarding asks once, from the list and from the editor; deleting an agent says its draft goes too', async ({ page }) => {
   await open(page, { ...drafted, agentDrafts: [{ ...notes, prompt: '分三组写。' }, reviewer] });
-  const points = '这份草稿和这里的聊天都会删掉，已保存的不受影响。';
+  const kept = '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。';
   await resume(page);
   await head(page, '丢弃').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(points);
+  await expect(dialog).toContainText('这份草稿和这里的聊天都会删掉。');
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(box(page, '提示词')).toHaveValue('审完回信。');
   await head(page, '丢弃').click();
@@ -325,10 +325,33 @@ test('discarding asks once, from the list and from the editor; deleting an agent
   await expect(dialog).toContainText('没保存的修改和编辑它的聊天一起删掉。');
   await dialog.getByRole('button', { name: '取消' }).click();
   await unsaved(page).getByRole('button', { name: '丢弃' }).click();
-  await expect(dialog).toContainText(points);
+  await expect(dialog).toContainText(kept);
   await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
   await expect(unsaved(page)).toHaveCount(0);
   await expect(row(page, '整理发布说明')).toBeVisible();
+  await row(page, '整理发布说明').click();
+  await button(page, '删除').click();
+  await expect(dialog).toContainText('编辑它的聊天一起删掉。');
+  await expect(dialog).not.toContainText('没保存的修改');
+});
+
+test('编辑 goes on with the conversation of the last time, after a save and after its changes were discarded', async ({ page }) => {
+  await open(page, { sessions: [{ ...chat, draft: notes.id }], agentDrafts: [{ ...notes }] });
+  const said = editor(page).getByText('写好了，全文就在这一页的智能体内容里。');
+  await row(page, '整理发布说明').click();
+  await button(page, '编辑').click();
+  await expect(said).toBeVisible();
+  await box(page, '提示词').fill('分三组写。');
+  await head(page, '保存').click();
+  await expect(editor(page)).toHaveCount(0);
+  await button(page, '编辑').click();
+  await expect(said).toBeVisible();
+  await head(page, '放弃修改').click();
+  await page.getByRole('dialog').getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(editor(page)).toHaveCount(0);
+  await button(page, '编辑').click();
+  await expect(said).toBeVisible();
+  await expect(box(page, '提示词')).toHaveValue('分三组写。');
 });
 
 test('settings that cannot be read say why and cannot be saved, with the prompt still there', async ({ page }) => {

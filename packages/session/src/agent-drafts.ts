@@ -56,10 +56,12 @@ export function settingsOf({ name = '', note = '', opening = '', openings = {}, 
     ...picksOf({ access }, `没有这个权限档：${access}。`), ...(fields.callable(callable).callable && { callable: true }), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
-export function createAgentDrafts<Principal>({ state, agents, store, start, archive, erase }: {
+export function createAgentDrafts<Principal>({ state, agents, store, start, archive, restore, erase }: {
   state: string; agents: ReturnType<typeof createAgents>; store: SessionStore;
   start(agent: Agent): Promise<{ harness: Harness; start: Parameters<SessionStore['create']>[2] }>;
   archive(principal: Principal, id: string): Promise<unknown>;
+  /** Rejects when its harness does not take the conversation up again. */
+  restore(principal: Principal, id: string): Promise<unknown>;
   erase(principal: Principal, id: string): Promise<unknown>;
 }) {
   const at = root(state);
@@ -134,8 +136,8 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     putSettings(id, { ...rest, ...edited.picks });
   }
 
-  const sessionOf = (id: string) => [...store.sessions.values()]
-    .find(session => session.cwd === join(at, id) && editsAgent(session) && !session.archived);
+  const chats = (id: string) => [...store.sessions.values()].filter(session => session.cwd === join(at, id) && editsAgent(session));
+  const sessionOf = (id: string) => chats(id).find(session => !session.archived);
 
   function complete(id: string): Content {
     const { problem, fresh: _fresh, untouched: _untouched, ...content } = draftOf(id);
@@ -143,18 +145,27 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { ...content, ...agentFields.name(content.name), ...agentFields.note(content.note), ...agentFields.prompt(content.prompt) };
   }
 
+  async function putAway(principal: Principal, id: string): Promise<void> {
+    for (let session; (session = sessionOf(id));) await archive(principal, session.id);
+  }
+
   async function save(principal: Principal, id: string): Promise<AgentsReply> {
     complete(id);
-    for (let session; (session = sessionOf(id));) await archive(principal, session.id);
+    await putAway(principal, id);
     const draft = dir(id);
     agents.put(complete(id));
     rmSync(draft, { recursive: true });
     return { ...read(), saved: id };
   }
 
-  async function drop(principal: Principal, id: string): Promise<void> {
-    for (let session; (session = sessionOf(id));) await erase(principal, session.id);
+  async function discard(principal: Principal, id: string): Promise<void> {
+    if (agents.read().some(row => row.id === id)) await putAway(principal, id);
+    else await eraseChats(principal, id);
     rmSync(dir(id), { recursive: true });
+  }
+
+  async function eraseChats(principal: Principal, id: string): Promise<void> {
+    for (let session; (session = chats(id)[0]);) await erase(principal, session.id);
   }
 
   async function change(principal: Principal, input: Record<string, unknown>): Promise<AgentsReply> {
@@ -166,12 +177,15 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     if (action === 'draft-change' || action === 'draft-save' || action === 'draft-drop') {
       dir(id);
       if (action === 'draft-save') return await save(principal, id as string);
-      if (action === 'draft-drop') await drop(principal, id as string);
+      if (action === 'draft-drop') await discard(principal, id as string);
       else edit(id as string, input.change);
       return read();
     }
     const draft = ids().find(name => name === id);
-    if (action === 'delete' && draft) await drop(principal, draft);
+    if (action === 'delete') {
+      await eraseChats(principal, String(id));
+      if (draft) rmSync(dir(draft), { recursive: true });
+    }
     agents.change(input);
     if (action === 'change' && draft && !draftOf(draft).problem) edit(draft, input.change);
     return read();
@@ -183,10 +197,23 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     return { id: create({ id: randomUUID(), ...settings, ...agentFields.prompt(input.prompt) }), name };
   }
 
+  /** The last conversation about this agent goes on; one that cannot stays archived. */
+  async function goOn(principal: Principal, id: string): Promise<Session | undefined> {
+    const last = chats(id).filter(session => session.firstMessage !== undefined).sort((a, b) => store.lastMessageAt(b) - store.lastMessageAt(a))[0];
+    if (!last) return undefined;
+    try {
+      await restore(principal, last.id);
+      return last;
+    } catch {
+      await archive(principal, last.id).catch(() => undefined);
+      return undefined;
+    }
+  }
+
   /** While it waits for the harness the draft may go, or another page may open the session. */
-  async function ensure(id: unknown) {
+  async function ensure(principal: Principal, id: unknown) {
     dir(id);
-    let session = sessionOf(id as string);
+    let session = sessionOf(id as string) ?? await goOn(principal, id as string);
     if (!session) {
       const opening = await start(authoring), cwd = dir(id);
       session = sessionOf(id as string) ?? store.create(opening.harness, cwd, opening.start);

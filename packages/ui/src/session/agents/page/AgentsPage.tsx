@@ -91,10 +91,10 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
       </div>}
     </div>}
     <ConfirmActionDialog action={deleting} title={`删除「${deleting.subject?.name}」？`} points={['已经打开的会话不受影响。',
-      ...(drafts.some(row => row.id === deleting.subject?.id) ? ['没保存的修改和编辑它的聊天一起删掉。'] : [])]} confirmLabel="删除"
+      `${drafts.some(row => row.id === deleting.subject?.id) ? '没保存的修改和' : ''}编辑它的聊天一起删掉。`]} confirmLabel="删除"
       onConfirm={({ id }) => change({ action: 'delete', id })} done={back} />
     <ConfirmActionDialog action={dropping} title={dropping.subject ? `${dropLabel(dropping.subject)}「${draftName(dropping.subject)}」？` : ''}
-      points={['这份草稿和这里的聊天都会删掉，已保存的不受影响。']} confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
+      points={[dropping.subject?.fresh ? '这份草稿和这里的聊天都会删掉。' : '没保存的修改会删掉，已保存的不受影响。聊天留着，下次编辑接着用。']} confirmLabel={dropping.subject ? dropLabel(dropping.subject) : ''}
       onConfirm={({ id }) => change({ action: 'draft-drop', id })} />
   </main>;
 }

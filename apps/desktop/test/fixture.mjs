@@ -728,7 +728,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const { fresh, problem, ...content } = agentDrafts[at];
     if (input.action === 'draft-drop') {
       const session = draftSession(input.id);
-      if (session) rows.delete(session.id);
+      if (session && fresh) rows.delete(session.id);
+      else if (session) session.archived = true;
       agentDrafts.splice(at, 1);
       return [agentsReply()];
     }
@@ -1433,8 +1434,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (pathname === '/api/agent/new' && input?.type === 'ensure_session' && input.draft !== undefined) {
           if (!agentDrafts.some(row => row.id === input.draft)) return json(response, { error: '这份草稿已经不在了。' }, 404);
-          let row = draftSession(input.draft);
-          if (!row) {
+          let row = draftSession(input.draft) ?? [...rows.values()].findLast(item => item.draft === input.draft && item.context.length);
+          if (row) row.archived = false;
+          else {
             const harness = candidateHarnesses.find(id => !harnesses || harnesses.get(id).state === 'ready' || harnesses.get(id).updateStatus === 'updating');
             if (!harness) return json(response, { error: '没有可用的 Harness，请先在设置中安装' }, 409);
             const now = Date.now();
