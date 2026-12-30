@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, firstWords, handoverPrompt, isCandidateHarness, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
+import { contextUsage, firstWords, handoverPrompt, harnessLabel, isCandidateHarness, namedBy, readLetter, readPicks, usageStats, validWorkItem, workflowIdPattern } from '@polyforge/contract';
 import type { CandidateHarness, ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats, WorkflowSessionKey } from '@polyforge/contract';
 import { object as record } from '@polyforge/contract';
 import { failure, utf8Prefix } from '@polyforge/kernel';
@@ -37,6 +37,13 @@ export type Session = {
   agent?: { id: string; name: string; project?: string; prompt: string };
   startedBy?: string;
   handedTo?: string;
+  /** Whose place it is about to take under another harness; one a crash left so is removed. */
+  taking?: string;
+  /** The stretch before it in the same conversation, and the request that changed the harness. */
+  continues?: string;
+  switchedBy?: string;
+  /** The conversation before it, as its harness is told at every start; fixed when it is created. */
+  carried?: string;
   /** The `since` of the settings under which it was still short enough: only such a session is handed over by itself. */
   shortSince?: number;
   contextUsage?: Omit<ContextUsage, 'stats'>;
@@ -79,6 +86,7 @@ export const validTitle = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && value === value.trim() && Array.from(value).length <= maxSessionTitle &&
   !/[\u0000-\u001f\u007f]/.test(value);
 export type SessionInitialOptions = Pick<Session, 'requested' | 'access'>;
+type SessionStartOptions = SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy' | 'taking' | 'carried'>;
 export type ToolProjection = { type: 'tool'; toolKey: string; toolName: string; args?: ToolArgs; agent?: SubagentRun } & (
   | { ended?: undefined }
   | { ended: true; isError?: boolean; output?: string; diff?: ToolDiff; worktree?: SubagentWorktree; images?: (StoredImage | OmittedImage)[] }
@@ -264,19 +272,23 @@ export class SessionStore {
       }
       this.sessions.set(session.id, session);
     }
+    for (const session of this.sessions.values()) {
+      if (session.taking) this.remove(session.id);
+      else this.takeOver(session);
+    }
     for (const [kind, { found, failed }] of leftovers) {
       if (found) process.stdout.write(`Removed ${found - failed} of ${found} leftover session ${kind} directories.\n`);
     }
     if (skipped.length) process.stderr.write(`Skipped ${skipped.length} session directories with unreadable metadata: ${skipped.join(', ')}.\n`);
   }
 
-  create(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy'>, kind?: SessionKind): Session {
+  create(harness: Harness, cwd: string, options?: SessionStartOptions, kind?: SessionKind): Session {
     const staged = this.stage(harness, cwd, options, kind);
     try { return staged.publish(); }
     catch (error) { staged.discard(); throw error; }
   }
 
-  stage(harness: Harness, cwd: string, options?: SessionInitialOptions & Pick<Session, 'public' | 'agent' | 'startedBy'>, kind?: SessionKind, dispatch?: Session['dispatch']) {
+  stage(harness: Harness, cwd: string, options?: SessionStartOptions, kind?: SessionKind, dispatch?: Session['dispatch']) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
     if (dispatch) session.dispatch = dispatch;
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
@@ -289,6 +301,8 @@ export class SessionStore {
     if (access) session.access = access;
     if (options?.agent) session.agent = options.agent;
     if (options?.startedBy) session.startedBy = options.startedBy;
+    if (options?.taking) session.taking = options.taking;
+    if (options?.carried) session.carried = options.carried;
     const staging = mkdtempSync(join(this.root, '.new-'));
     const stateDir = join(staging, 'runtime');
     const discard = () => rmSync(staging, { recursive: true, force: true });
@@ -322,7 +336,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'doing' | 'asked' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'pinnedAt' | 'butler' | 'startedBy' | 'handedTo' | 'shortSince' | 'taking' | 'continues' | 'switchedBy'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
@@ -342,7 +356,7 @@ export class SessionStore {
   }
 
   blank(session: Session): boolean {
-    return !session.kind && !session.dispatch && !session.agent && !session.title && session.firstMessage === undefined && this.silent(session);
+    return session.taking !== undefined || !session.kind && !session.dispatch && !session.agent && !session.title && session.firstMessage === undefined && this.silent(session);
   }
 
   private silent(session: Session): boolean {
@@ -382,6 +396,26 @@ export class SessionStore {
   heir(id: string): string {
     const next = this.sessions.get(id)?.handedTo;
     return next ? this.heir(next) : id;
+  }
+
+  /** The stretch at hand of the conversation this one is a stretch of. */
+  now(id: string): string {
+    const next = this.sessions.get(id)?.handedTo;
+    return next && this.sessions.get(next)?.continues === id ? this.now(next) : id;
+  }
+
+  /** The stretches a conversation is read from, the latest first. */
+  stretches(id: string): string[] {
+    const before = this.sessions.get(id)?.continues;
+    return before && this.sessions.has(before) ? [id, ...this.stretches(before)] : [id];
+  }
+
+  /** The stretch before gives way to the one that continues it; done over after a crash in between. */
+  takeOver(next: Session): void {
+    const old = this.sessions.get(next.continues ?? '');
+    if (!old || old.handedTo === next.id) return;
+    for (const row of this.sessions.values()) if (row.startedBy === old.id) this.update(row, { startedBy: next.id });
+    this.update(old, { archived: true, handedTo: next.id });
   }
 
   historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
@@ -440,7 +474,8 @@ export class SessionStore {
 
   imagePath(id: string, name: string): string | undefined {
     if (!this.sessions.has(id) || !imageFileName.test(name)) return;
-    return join(this.root, id, 'images', name);
+    const paths = this.stretches(id).map(at => join(this.root, at, 'images', name));
+    return paths.find(path => existsSync(path)) ?? paths[0];
   }
 
   private imagesUsed(id: string): number {
@@ -567,7 +602,7 @@ export class SessionStore {
 
   turns(id: string): { entryId: string; text: string; requestId?: string }[] {
     const turns: { entryId: string; text: string; requestId?: string }[] = [];
-    withFile(this.historyFile(id), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
+    for (const at of this.stretches(id).reverse()) withFile(this.historyFile(at), fd => fd !== undefined && linesWith(fd, 0, completeLength(fd).complete, userMark, line => {
       const row = parseRow(line);
       if (!isRound(row)) return;
       const text = row.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
@@ -577,6 +612,21 @@ export class SessionStore {
   }
 
   history(id: string, tail: number, before?: string, from?: string) {
+    const all = this.stretches(id);
+    let at = 0, page = this.page(all[at]!, tail, before, from);
+    while (!page.found && ++at < all.length) page = this.page(all[at]!, tail, before, from);
+    while (at < all.length - 1 && !page.hasMore && (from === undefined ? page.messages.length < tail : !page.reached)) {
+      const later = all[at]!, line = `从这里起用 ${harnessLabel(this.sessions.get(later)!.harness)}`;
+      const more = this.page(all[++at]!, tail - page.messages.length, undefined, from);
+      page = { ...more, messages: [...more.messages, { role: 'notice', source: 'account', content: [{ type: 'text', text: line }] }, ...page.messages],
+        entryIds: [...more.entryIds, `from-${later}`, ...page.entryIds] };
+    }
+    if (!page.found || !page.reached) throw failure(404, 'History cursor was not found.');
+    const { messages, entryIds, wake } = page;
+    return { messages, entryIds, hasMore: page.hasMore || at < all.length - 1, oldestEntryId: entryIds[0], ...(wake && { wake }) };
+  }
+
+  private page(id: string, tail: number, before?: string, from?: string) {
     const page: Entry[] = [];
     let found = before === undefined;
     let reached = from === undefined;
@@ -622,13 +672,12 @@ export class SessionStore {
         if ('tool' in row && row.tool.ended && tools.has(row.tool.toolKey)) tools.set(row.tool.toolKey, row.tool);
       });
     });
-    if (!found || !reached) throw failure(404, 'History cursor was not found.');
-    return {
+    const harness = this.now(id) !== id && this.sessions.get(id)?.harness;
+    return { found, reached, hasMore, wake,
       messages: page.map(row => 'message' in row
-        ? { ...row.message, ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
+        ? { ...row.message, ...(harness && { harness }), ...(row.at ? { timestamp: row.at } : {}), ...(row.requestId ? { requestId: row.requestId } : {}) }
         : tools.get(row.tool.toolKey) ?? row.tool),
       entryIds: page.map(row => row.id),
-      hasMore, oldestEntryId: page[0]?.id, ...(wake && { wake }),
     };
   }
 }
