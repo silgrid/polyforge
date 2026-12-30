@@ -79,6 +79,18 @@ test('an agent of one\'s own is edited in one draft and keeps its place; a built
   await assert.rejects(act({ action: 'draft', id: 'gone' }), { httpStatus: 404 });
 });
 
+test('an opening message written and emptied again leaves the draft untouched', async t => {
+  const { act, made, read, json } = world(t), id = await made();
+  await act({ action: 'draft', id });
+  for (const [change, emptied] of [[{ opening: '开始。' }, { opening: '' }], [{ openings: { 'gmi/网关': '看限流。' } }, { openings: { 'gmi/网关': ' \n' } }]] as const) {
+    const before = json(id);
+    assert.partialDeepStrictEqual(draft(await act({ action: 'draft-change', id, change }), id), change);
+    assert.equal(draft(read(), id).untouched, undefined);
+    assert.deepEqual(draft(await act({ action: 'draft-change', id, change: emptied }), id), { id, ...dev, untouched: true });
+    assert.deepEqual(json(id), before);
+  }
+});
+
 test('a broken agent.json says why, is not saved, and leaves the saved agent and its settings alone', async t => {
   const { act, made, read, write, file } = world(t);
   const own = await made(), fresh = (await act({ action: 'draft' })).saved!;

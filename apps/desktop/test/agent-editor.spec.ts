@@ -1,8 +1,8 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionRows.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/refresh-check.ts, apps/desktop/src/renderer/pages/ListedSession.tsx
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { box, button, changes, content, detail, drafted, editor, fixture, follow, list, main, message, notes, open, picked, prompts, refuseWrites,
-  reviewer, row, runsWorld, world } from './agents-fixture.ts';
+import { box, button, changes, content, detail, drafted, editor, fixture, follow, list, main, message, notes, open, opens, picked, prompts, refuseWrites,
+  reviewer, row, runsWorld, spaces, world } from './agents-fixture.ts';
 
 test.use({ viewport: { width: 1360, height: 880 } });
 
@@ -531,4 +531,182 @@ test('ten sessions a page, and an agent without one says so', async ({ page }) =
   await button(page, '编辑').click();
   await expect(box(page, '提示词')).toBeVisible();
   await expect(main(page).getByText('用它开的会话', { exact: true })).toHaveCount(0);
+});
+
+test('the opening message is written and saved, for one project too, and is gone once emptied', async ({ page }) => {
+  await open(page, { ...drafted, workspaces: spaces, agentDrafts: [{ ...reviewer, openings: { 'default/旧站': '看旧站。', 'gone/报表': '看报表。' } }] });
+  await resume(page);
+  const sent = changes(page), section = content(page).locator('.agents-openings');
+  const add = section.getByRole('button', { name: '＋ 给一个项目单独写' }), menu = page.getByRole('menu', { name: '给哪个项目写？' });
+  const away = () => content(page).getByRole('heading', { name: '提示词' }).click();
+  await expect(box(page, '默认开场消息')).toHaveAttribute('placeholder', '不写就等你先说');
+  await expect(section.locator('span')).toHaveText(['默认', '旧站old-ws', '报表没绑工作空间']);
+  await box(page, '默认开场消息').fill('看一下当前分支。\n先看测试。');
+  await away();
+  await expect.poll(() => sent).toEqual([change({ opening: '看一下当前分支。\n先看测试。' })]);
+
+  await add.click();
+  await expect(menu.getByRole('group')).toHaveCount(2);
+  await expect(menu.getByRole('group', { name: 'gmi-ws' }).getByRole('menuitem')).toHaveText(['polyforge', '网关']);
+  await menu.getByRole('group', { name: 'gmi-ws' }).getByRole('menuitem', { name: '网关' }).click();
+  await expect(box(page, '网关 的开场消息')).toBeFocused();
+  await page.keyboard.type('看限流配置。');
+  await add.click();
+  await expect.poll(() => sent.at(-1)).toEqual(change({ openings: { 'gmi/网关': '看限流配置。' } }));
+  await expect(menu.getByRole('menuitem', { name: '网关' })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: '网关' })).toHaveText('网关已写过');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('group', { name: 'osp-ws' }).getByRole('menuitem')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(box(page, 'polyforge 的开场消息')).toBeFocused();
+  await section.getByRole('button', { name: '去掉 报表 的开场消息' }).click();
+  await expect(box(page, '报表 的开场消息')).toHaveCount(0);
+  expect(sent.slice(2)).toEqual([change({ openings: { 'gone/报表': '' } })]);
+
+  await page.reload();
+  await resume(page);
+  await expect(box(page, '默认开场消息')).toHaveValue('看一下当前分支。\n先看测试。');
+  await expect(section.locator('span')).toHaveText(['默认', '旧站old-ws', '网关gmi-ws']);
+  await expect(box(page, '网关 的开场消息')).toHaveValue('看限流配置。');
+  await head(page, '保存').click();
+  const shown = detail(page).getByRole('region', { name: '开场消息' });
+  await expect(shown.locator('dt')).toHaveText(['默认', '旧站old-ws', '网关gmi-ws']);
+  await expect(shown.locator('dd')).toHaveText(['看一下当前分支。\n先看测试。', '看旧站。', '看限流配置。']);
+
+  await button(page, '编辑').click();
+  for (const name of ['默认开场消息', '旧站 的开场消息', '网关 的开场消息']) await box(page, name).fill('');
+  await away();
+  await expect(section.locator('span')).toHaveText(['默认']);
+  await head(page, '保存').click();
+  await expect(detail(page).getByRole('heading', { name: '代审' })).toBeVisible();
+  await expect(shown).toHaveCount(0);
+});
+
+const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
+const pane = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
+const starts = (page: Page) => {
+  const sent: unknown[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/agent/new') sent.push(request.postDataJSON()); });
+  return sent;
+};
+const started = (cwd: string, project?: string, agent = 'opens') => ({ type: 'ensure_session', agent, cwd, ...(project && { project }) });
+
+test('the opening message of the picked project is sent, once, where the project is', async ({ page }) => {
+  const twins = { ...opens, id: 'twins', name: '两处同名', openings: { 'gmi/polyforge': '看网关这边。', 'default/polyforge': '看主仓库。' } };
+  await open(page, { empty: true, workspaces: spaces, agents: [opens, notes, twins], harnesses: { pi: 'ready', claude: 'ready' } });
+  const said = prompts(page), made = starts(page);
+  const menu = page.getByRole('menu', { name: '在哪个项目干活？' }), project = (at: number) => menu.getByRole('menuitem', { name: /^polyforge/ }).nth(at);
+  const start = async (name: string, item: typeof menu, message?: string) => {
+    await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
+    await row(page, name).click();
+    await button(page, '开始会话').click();
+    const before = said.length, count = made.length;
+    await item.click();
+    await expect(pane(page)).toHaveAttribute('data-session', `fixture-${count + 1}`);
+    await expect.poll(() => said.slice(before)).toEqual(message ? [message] : []);
+    if (message) await expect(pane(page).locator('article').filter({ hasText: message })).toHaveCount(1);
+  };
+  await row(page, '两处同名').click();
+  await expect(detail(page).getByRole('region', { name: '开场消息' }).locator('dt')).toHaveText(['默认', 'polyforgegmi-ws', 'polyforgeosp-ws']);
+  await row(page, '代审').click();
+  await button(page, '开始会话').click();
+  await expect(menu.getByRole('group').locator('h3')).toHaveText(['gmi-ws', 'osp-ws', 'notes']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。', 'polyforge和 main 比，重点看 Go。',
+    '就在这个工作空间没绑项目 · 用默认的开场消息', '不用工作空间在主机根目录打开 · 用默认的开场消息']);
+  await page.keyboard.press('Escape');
+  await start('代审', project(0), '看一下当前分支。');
+  await start('代审', project(1), '和 main 比，重点看 Go。');
+  await start('代审', menu.getByRole('menuitem', { name: /^就在这个工作空间/ }), '看一下当前分支。');
+  await start('代审', menu.getByRole('menuitem', { name: /^不用工作空间/ }), '看一下当前分支。');
+  await start('整理发布说明', menu.getByRole('menuitem', { name: '网关 等你先说' }));
+  expect(made).toEqual([started('/fixture/work', 'gmi/polyforge'), started('/fixture/site', 'default/polyforge'), started('/fixture/notes'),
+    started('/fixture'), started('/fixture/work', 'gmi/网关', 'notes')]);
+  const listed = (await (await page.request.get('/api/sessions')).json()).sessions;
+  expect(listed.find((session: { id: string }) => session.id === 'fixture-2').agent).toEqual({ id: 'opens', name: '代审', project: 'default/polyforge' });
+
+  const plus = page.getByRole('menu', { name: '新建会话' }), agent = plus.getByRole('menuitem', { name: '代审', exact: true });
+  made.length = said.length = 0;
+  await rail(page).getByRole('button', { name: '在 gmi-ws 新建会话' }).click();
+  await agent.click();
+  await expect(agent).toHaveAttribute('aria-expanded', 'true');
+  const places = plus.locator('.agent-menu-projects');
+  await expect(places.getByRole('menuitem')).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。']);
+  await expect(places.locator('h3')).toHaveCount(0);
+  await plus.getByRole('menuitem', { name: /^整理发布说明/ }).click();
+  await expect(agent).toHaveAttribute('aria-expanded', 'false');
+  await expect(places.getByRole('menuitem')).toHaveText(['polyforge等你先说', '网关等你先说']);
+  await agent.click();
+  expect(made).toEqual([]);
+  await places.getByRole('menuitem', { name: /^网关/ }).click();
+  await expect.poll(() => said).toEqual(['看限流配置。']);
+  for (const name of ['在 osp-ws 新建会话', '在 notes 新建会话', '新建对话']) {
+    const count = said.length;
+    await rail(page).getByRole('button', { name }).click();
+    await expect(agent).not.toHaveAttribute('aria-expanded');
+    await agent.click();
+    await expect(plus).toHaveCount(0);
+    await expect.poll(() => said.length).toBe(count + 1);
+  }
+  expect(said.slice(1)).toEqual(['和 main 比，重点看 Go。', '看一下当前分支。', '看一下当前分支。']);
+  expect(made).toEqual([started('/fixture/work', 'gmi/网关'), started('/fixture/site', 'default/polyforge'), started('/fixture/notes'), started('/fixture')]);
+
+  await rail(page).getByRole('button', { name: '在 osp-ws 新建会话' }).click();
+  await plus.getByRole('menuitem', { name: /^普通会话/ }).click();
+  await expect(pane(page)).toHaveAttribute('data-session', 'fixture-10');
+  await pane(page).locator('summary[aria-label="窗格布局"]').click();
+  await pane(page).getByRole('button', { name: '上下分屏', exact: true }).click();
+  await page.locator('.conversation-pane').first().getByRole('button', { name: '打开会话标签页', exact: true }).click();
+  await page.getByRole('dialog', { name: '在当前窗格打开会话' }).getByRole('button', { name: '新建会话', exact: true }).click();
+  await agent.click();
+  await expect(places.locator('h3')).toHaveText(['osp-ws', 'gmi-ws', 'notes']);
+  await places.getByRole('menuitem', { name: '不用工作空间' }).click();
+  await expect.poll(() => made.at(-1)).toEqual(started('/fixture'));
+  await expect.poll(() => said.length).toBe(5);
+  await page.reload();
+  await expect(row(page, '代审')).toBeVisible({ timeout: 30_000 });
+  await rail(page).getByRole('button', { name: /^看限流配置。/ }).click();
+  await expect(pane(page).locator('article').filter({ hasText: '看限流配置。' })).toHaveCount(1);
+  expect(said).toHaveLength(5);
+});
+
+test('the opening message that did not go stays and follows to the next Harness', async ({ page }) => {
+  await open(page, { empty: true, workspaces: spaces, agents: [opens], harnesses: { pi: 'ready', claude: 'ready' } });
+  const said = prompts(page);
+  const pick = async (name: RegExp) => {
+    await rail(page).getByRole('button', { name: '智能体', exact: true }).click();
+    await row(page, '代审').click();
+    await button(page, '开始会话').click();
+    await page.getByRole('menuitem', { name }).click();
+  };
+  const refuse = (route: Route) => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 400, json: { accepted: false, error: '额度用完了。' } }) : route.fallback();
+  await page.route('**/api/agent/fixture-*', refuse);
+  await pick(/^网关/);
+  const message = pane(page).locator('article').filter({ hasText: '看限流配置。' });
+  await expect(message.getByRole('alert')).toContainText('额度用完了。');
+  await page.unroute('**/api/agent/fixture-*', refuse);
+  await message.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(message.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => said).toEqual(['看限流配置。', '看限流配置。']);
+
+  await page.route('**/api/agent/fixture-*', refuse);
+  await pick(/^网关/);
+  await expect(pane(page)).toHaveAttribute('data-session', 'fixture-2');
+  await message.getByRole('button', { name: '改后重发', exact: true }).click();
+  await page.unroute('**/api/agent/fixture-*', refuse);
+  said.length = 0;
+  await pane(page).getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await expect(pane(page)).toHaveAttribute('data-session', 'fixture-3');
+  await expect(pane(page).getByRole('textbox', { name: '消息', exact: true })).toHaveValue('看限流配置。');
+  await pane(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(message).toHaveCount(1);
+  await expect.poll(() => said).toEqual(['看限流配置。']);
+  const { sessions } = await (await page.request.get('/api/sessions')).json();
+  expect(sessions.map(({ id, agent }: { id: string; agent: object }) => [id, agent]).sort()).toEqual(
+    ['fixture-1', 'fixture-3'].map(id => [id, { id: 'opens', name: '代审', project: 'gmi/网关' }]));
+  await page.reload();
+  await expect(row(page, '代审')).toBeVisible({ timeout: 30_000 });
+  expect(said).toHaveLength(1);
+  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v2'))).toBeNull();
 });

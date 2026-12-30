@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, changes, content, detail, drafted, editor, list, main, message, prepare, refuseWrites, row, runsWorld, world } from './agents-fixture.ts';
+import { box, changes, content, detail, drafted, editor, list, main, message, opens, prepare, refuseWrites, row, runsWorld, spaces, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
 
 const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
@@ -93,4 +93,39 @@ test('on a phone the list of an agent\'s sessions turns its pages from one line 
   expect(await main(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await back.tap();
   await expect(range).toHaveText('第 1–10 条，共 28 条');
+});
+
+test('the opening message fits @phone-390-only', async ({ page }) => {
+  const { opening, openings } = opens;
+  await open(page, { ...drafted, workspaces: spaces, agentDrafts: [{ ...drafted.agentDrafts[0], opening, openings }], agents: [opens] });
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await side(page, '智能体内容').click();
+  const place = async (name: string) => (await box(page, name).boundingBox())!, title = content(page).getByRole('heading', { name: '名字', exact: true });
+  const { width } = await place('名字');
+  for (const [at, name] of ['默认开场消息', 'polyforge 的开场消息', '网关 的开场消息'].entries()) {
+    const label = (await content(page).locator('.agents-openings > div > span').nth(at).boundingBox())!, field = await place(name);
+    expect(label.y + label.height).toBeLessThanOrEqual(field.y);
+    expect(field.width).toBeCloseTo(width, 0);
+  }
+  await fits(page);
+  await content(page).getByRole('button', { name: '＋ 给一个项目单独写' }).tap();
+  await expect(page.getByRole('menu', { name: '给哪个项目写？' }).getByRole('menuitem').first()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await title.scrollIntoViewIfNeeded();
+
+  await editor(page).getByRole('button', { name: '返回列表' }).click();
+  await page.getByRole('button', { name: '会话导航', exact: true }).tap();
+  await page.getByRole('button', { name: '在 gmi-ws 新建会话' }).tap();
+  const menu = page.getByRole('menu', { name: '新建会话' }), projects = menu.locator('.agent-menu-projects').getByRole('menuitem');
+  await menu.getByRole('menuitem', { name: '代审', exact: true }).tap();
+  await expect(projects).toHaveText(['polyforge用默认的开场消息', '网关看限流配置。']);
+  const box390 = (await menu.boundingBox())!;
+  expect(box390.x).toBeGreaterThanOrEqual(0);
+  expect(box390.x + box390.width).toBeLessThanOrEqual(390);
+  expect(await menu.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  for (const row of await projects.all()) {
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport({ ratio: 1 });
+  }
+  await fits(page);
 });

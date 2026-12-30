@@ -30,7 +30,7 @@ export type Session = {
   dispatch?: 'step';
   requested?: HarnessPicks;
   access?: Access;
-  agent?: { id: string; name: string; prompt: string };
+  agent?: { id: string; name: string; project?: string; prompt: string };
   startedBy?: string;
   handedTo?: string;
   contextUsage?: Omit<ContextUsage, 'stats'>;

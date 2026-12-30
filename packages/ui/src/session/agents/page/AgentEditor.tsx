@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { AgentChange, AgentDraft, Session } from '@polyforge/contract';
-import { BackIcon, Button, ErrorDetail, SplitEditor, toast, useAction, useClosed } from '@polyforge/ui/kit/components';
+import type { AgentChange, AgentDraft, Session, Workspace } from '@polyforge/contract';
+import { BackIcon, Button, ErrorDetail, RemoveButton, SplitEditor, toast, useAction, useClosed } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs, SettingsHarnessDefaults } from '../../../models/index.ts';
-import { holdText, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
+import { holdText, openingProject, takeTextBack, useDraftText, writeHeld } from '../drafts.ts';
 import type { DraftField } from '../drafts.ts';
+import { MenuPopup } from '../MenuPopup.tsx';
+import { placeOf, projectName, ProjectRows, projectsIn } from '../ProjectRows.tsx';
 import { AgentPicks, ShareSwitch } from './AgentPicks.tsx';
 
 const promptLimit = 20_000;
 const promptRest = 500;
+const openingLimit = 2_000;
 const unwritten = (error: unknown) => `没存上：${errorText(error)}`;
 type Edit = Extract<AgentChange, { action: 'draft-change' }>['change'];
 
@@ -24,9 +27,9 @@ export type AgentEditorProps = {
 export const draftName = ({ name }: AgentDraft) => name.trim() || '未命名';
 export const dropLabel = ({ fresh }: AgentDraft) => fresh ? '丢弃' : '放弃修改';
 
-export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDefaults, publicSessions, ensureSession, renderSession,
+export function AgentEditor({ draft, workspaces, change, reload, harnessCatalogs, sessionDefaults, publicSessions, ensureSession, renderSession,
   sessionShare, onSessionShare, onSaved, onDrop, onBack }: AgentEditorProps & {
-  draft: AgentDraft; change: (input: AgentChange) => Promise<string | undefined>; reload: () => void;
+  draft: AgentDraft; workspaces: Workspace[]; change: (input: AgentChange) => Promise<string | undefined>; reload: () => void;
   harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: readonly SettingsHarnessDefaults[]; publicSessions: boolean;
   onSaved: (id?: string) => void; onDrop: () => void; onBack: () => void;
 }) {
@@ -35,6 +38,8 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
   const [session, setSession] = useState<{ row?: Session; error?: string }>({});
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<{ field: DraftField; text: string }>();
+  const [added, setAdded] = useState<string[]>([]);
+  const [adding, setAdding] = useState<HTMLElement>();
   const saving = useAction();
   const closed = useClosed();
   const latest = useRef(draft);
@@ -60,7 +65,8 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
       await writeHeld(id, (next, text) => {
         field = next;
         if (next === 'prompt' && text.length > promptLimit) fail(new Error(`提示词最多 ${promptLimit} 字，现在 ${text.length} 字。`));
-        return write({ [next]: text } as Edit);
+        const project = openingProject(next);
+        return write(project === undefined ? { [next]: text } as Edit : { openings: { [project]: text } });
       });
       await last.current;
       setFailed(undefined);
@@ -92,6 +98,12 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
     {error(name)}
   </section>;
   const prompt = field('prompt', '提示词');
+  const written = [...Object.keys(draft.openings ?? {}).filter(key => !added.includes(key)), ...added];
+  const dropOpening = (key: string) => {
+    setAdded(added.filter(row => row !== key));
+    holdText(draft, `openings/${key}`, '');
+    void flush();
+  };
 
   return <section className="agents-editor" aria-label="智能体编辑页">
     <header className="agents-detail-head">
@@ -114,7 +126,25 @@ export function AgentEditor({ draft, change, reload, harnessCatalogs, sessionDef
       </aside>}
       main={<article className="agents-detail pf-inline-scope" aria-label="智能体内容" inert={busy || saving.busy}>
         {problem ? <ErrorDetail className="desktop-form-error">{`设置读不出来：${problem}。让 AI 改好，或者放弃这份草稿。`}</ErrorDetail>
-          : <>{line('name', '名字', 60)}{line('note', '一句说明', 120)}</>}
+          : <>{line('name', '名字', 60)}{line('note', '一句说明', 120)}
+            <section className="agents-openings"><h2>开场消息</h2>
+              <p className="pf-inline-description">点「开始会话」就替你发出去，它马上开工。</p>
+              <div><span>默认</span>
+                <textarea {...field('opening', '默认开场消息')} rows={2} maxLength={openingLimit} placeholder="不写就等你先说" />{error('opening')}</div>
+              {written.map(key => {
+                const name = projectName(key), label = `${name} 的开场消息`;
+                return <div key={key}><span>{name}<small>{placeOf(workspaces, key)}</small></span>
+                  <textarea {...field(`openings/${key}`, label)} rows={2} maxLength={openingLimit} autoFocus={added.includes(key)} />
+                  <RemoveButton label={`去掉 ${label}`} onClick={() => dropOpening(key)} />
+                  {error(`openings/${key}`)}</div>;
+              })}
+              <Button kind="plain" size="small" aria-haspopup="menu" onClick={event => setAdding(event.currentTarget)}>＋ 给一个项目单独写</Button>
+            </section>
+            {adding && <MenuPopup anchor={adding} label="给哪个项目写？" onClose={() => setAdding(undefined)}>
+              <ProjectRows workspaces={workspaces.filter(item => !item.disabled && projectsIn(item).length)}
+                row={(_cwd, key) => written.includes(key!) ? { note: '已写过' } : { run: () => { setAdding(undefined); setAdded([...added, key!]); } }} />
+              <hr /><p>没看到的项目，先在「设置 › 工作空间」里绑上</p>
+            </MenuPopup>}</>}
         <section><h2>提示词</h2>
           <textarea {...prompt} className="pf-inline-input agents-prompt"
             placeholder={'在左边告诉 AI 你想让它做什么，它写好的提示词会出现在这里。\n也可以直接在这里自己写。'}

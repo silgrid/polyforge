@@ -26,6 +26,20 @@ test('a session starts an agent in its own directory, with the agent\'s prompt a
   assert.equal(services.sessions.rows(owner).sessions.find(row => row.id === id)!.startedBy, parent);
 });
 
+test('an agent with an opening message starts on its task, not on that message', { timeout: 30_000 }, async t => {
+  const { services, session, start, latest, makeAgent } = await agentWorld(t), { agents, store } = services.sessions;
+  const id = await makeAgent({ name: '整理', prompt: '你负责整理。' });
+  await agents.change(owner, { action: 'draft', id });
+  await agents.change(owner, { action: 'draft-change', id, change: { opening: '看一下当前分支。' } });
+  assert.equal((await agents.change(owner, { action: 'draft-save', id })).agents.at(-1)!.opening, '看一下当前分支。');
+  const child = await start(await session(), '--agent', '整理', '--text', '整理发布说明');
+  const { prompts } = latest(child);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0]!, /整理发布说明/);
+  assert.ok(!prompts[0]!.includes('看一下当前分支。'));
+  assert.deepEqual(store.sessions.get(child)!.agent, { id, name: '整理', prompt: '你负责整理。' });
+});
+
 test('the agent is found by name or id, what the command names wins, and --harness alone opens an ordinary session', { timeout: 30_000 }, async t => {
   const { services, makeAgent, session, start } = await agentWorld(t);
   const parent = await session(), rows = services.sessions.store.sessions;

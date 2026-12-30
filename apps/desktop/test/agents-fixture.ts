@@ -30,6 +30,14 @@ export const world = { agents: [notes, logs], settings: { cells: [], publicSessi
   workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/site', name: 'site', bindings: [] }] } };
 
+/** Two projects of one name, a workspace without one, and a disabled one. */
+export const spaces = { list: [{ path: '/fixture/work', name: 'gmi-ws', bindings: [{ profile: 'gmi', projects: ['polyforge', '网关'] }] },
+  { path: '/fixture/site', name: 'osp-ws', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
+  { path: '/fixture/notes', name: 'notes', bindings: [] },
+  { path: '/fixture/old', name: 'old-ws', disabled: true, bindings: [{ profile: 'default', projects: ['旧站'] }] }] };
+export const opens = { id: 'opens', name: '代审', note: '', prompt: '审。', opening: '看一下当前分支。',
+  openings: { 'default/polyforge': '和 main 比，重点看 Go。', 'gmi/网关': '看限流配置。' } };
+
 export const main = (page: Page) => page.getByRole('main', { name: '智能体', exact: true });
 export const list = (page: Page) => main(page).getByRole('navigation', { name: '智能体列表' });
 export const row = (page: Page, name: string) => list(page).getByRole('button', { name: new RegExp(`^${name}`) });

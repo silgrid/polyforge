@@ -136,7 +136,7 @@ otherwise explain each time, such as a code review. You talk to its session as
 to any other.
 
 - **Open one.** Press 「+」 on a workspace and pick 「普通会话」 or an agent; it
-  works in that workspace. 「+」 on 「对话」 and 「新建会话」 on the 「选择会话」 page open the
+  works in that workspace. When several projects are bound to it, pick the one to work on. 「+」 on 「对话」 and 「新建会话」 on the 「选择会话」 page open the
   same menu; from 「对话」 the session has no workspace. The 「+」 of the tab bar
   opens an ordinary session at once.
 - **Find it again.** Its sessions are listed under 「智能体」, the first entry
@@ -156,6 +156,9 @@ to any other.
   and sessions already open keep the old prompt. What you leave unsaved is under
   「没保存的」 at the top of the page, with its conversation: 「继续编辑」 or 「丢弃」.
   Do not type in one draft on two devices at once: the later text replaces the earlier.
+- **Let it start by itself.** An agent of your own can have an 开场消息: 「开始会话」 sends it
+  as your first message once you pick a project. Write one for every project, and another
+  for a project that needs its own. Without one the agent waits for you to speak.
 - **「只看」** is the permission 代码审查 and 排查问题 start with: the session cannot edit files but
   can run commands. A command can change files too, and nothing stops that.
 - **A change is for new sessions.** A session keeps the name and prompt it was

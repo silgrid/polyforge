@@ -144,9 +144,9 @@ test('an agent runs on Codex too: its session offers it, and its page takes the 
   await expect(access.filter({ hasText: '防误操作' })).toHaveCount(1);
   await expect(access.filter({ hasText: '全部放行' })).toHaveCount(1);
   await agent.getByRole('button', { name: '开始会话', exact: true }).click();
-  await page.getByRole('menuitem', { name: /^work/ }).click();
+  await page.getByRole('menu', { name: '在哪个项目干活？' }).getByRole('menuitem').first().click();
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code', 'Codex']);
+  await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code', 'antigravity', 'Codex']);
 });
 
 test.describe('on a phone', () => {
