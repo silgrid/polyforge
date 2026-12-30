@@ -374,7 +374,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   /** One of the sessions this one started, by address, id or name. */
   function startedNamed(id: string, wanted: string): { id: string; name: string } {
-    const all = started(id).filter(row => !row.archived), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
+    const all = started(id).filter(row => !archiving.has(row.id)), known = store.heir(wanted.replace(/^agent:|@localhost$/gu, ''));
     const list = (rows: Session[]) => rows.map(row => `${calledOf(row)}（agent:${row.id}@localhost）`).join('；');
     if (!all.length) throw refused(404, '你没有派出去的会话。');
     const found = all.filter(row => row.id === known || calledOf(row) === wanted);

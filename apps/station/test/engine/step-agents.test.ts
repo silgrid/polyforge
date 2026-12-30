@@ -314,7 +314,10 @@ test('a step waits for an agent being archived until that has stopped and is ans
   const archiving = w.services.sessions.patch(owner, { id, archived: true });
   await eventually(() => assert.equal(w.latest(id)!.closed, true));
   await waits(step);
-  assert.match((await w.pf(step, 'agent', 'stop', at(id))).stderr, /你没有派出去的会话/);
+  const refused = async () => assert.match((await w.pf(step, 'agent', 'stop', at(id))).stderr, /你没有派出去的会话/);
+  await refused();
+  await w.services.sessions.patch(owner, { id, archived: false });
+  await refused();
   await waits(step);
   assert.equal(results(step).length, 0);
   resolve();
