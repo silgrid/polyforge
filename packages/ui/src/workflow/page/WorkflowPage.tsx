@@ -48,7 +48,7 @@ export function WorkflowPage({ lanes, workspaces, blocked, registerUnsaved, ensu
   const [choosingProject, setChoosingProject] = useState(false);
   const [resaveBusy, setResaveBusy] = useState('');
   const [discard, setDiscard] = useState<Discard>();
-  const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile }] : []);
+  const places = scope.options.flatMap(item => item.project ? [{ project: item.project, profile: item.profile, label: item.label }] : []);
   const selectedEntry = list.entries.find(entry => entry.name === selectedName);
   const projectChoices = scope.options.flatMap(item => item.project ? [{ cell: item.profile, project: item.project, label: item.label }] : []);
 

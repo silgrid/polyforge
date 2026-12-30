@@ -36,7 +36,7 @@ import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { addMention, draftWith, initialPaneLayout, isSessionTab, isWebTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import type { PaneAction } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
-import { useHighDpi } from '@polyforge/ui/kit/browser';
+import { cellLabel, useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
 import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
@@ -86,7 +86,7 @@ function storeRailFold(folded: boolean): void {
 
 function workspaceTags(workspace: Workspace | undefined, index: WorkspaceIndex | undefined) {
   if (!workspace || index?.unavailable) return '项目暂不可读';
-  const tags = workspace.bindings.flatMap(binding => binding.projects.map(project => `${binding.profile}·${project}`));
+  const tags = workspace.bindings.flatMap(binding => binding.projects.map(project => `${cellLabel(index?.cells, binding.profile)}·${project}`));
   return tags.length ? tags.join(' ') : '未配置项目';
 }
 

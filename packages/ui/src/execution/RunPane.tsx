@@ -187,8 +187,8 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
   useBackLayer('panel-level', Boolean(phone && conversation), back);
 
   const failuresText = cards.failures.map(failure => {
-    const head = `${failure.profile}${failure.project ? `·${failure.project}` : ''}`;
-    return failure.reason.startsWith(`${head}：`) ? failure.reason : `${head}：${failure.reason}`;
+    const [head, shown] = [failure.profile, cellLabel(cells, failure.profile)].map(name => `${name}${failure.project ? `·${failure.project}` : ''}：`);
+    return shown + (failure.reason.startsWith(head!) ? failure.reason.slice(head!.length) : failure.reason);
   }).join('；');
   const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
   const pairs = projects.map(item => ({ profile: item.cell, project: item.project }));
@@ -268,7 +268,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cells, 
         </section>
       </>}
     </div>
-    {open && detailRow && <RunFlyout row={detailRow} anchor={pane} phone={phone} catalogs={models?.catalogs} onClose={() => setDetail(undefined)}
+    {open && detailRow && <RunFlyout row={detailRow} cells={cells} anchor={pane} phone={phone} catalogs={models?.catalogs} onClose={() => setDetail(undefined)}
       onAnswered={reread} onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels} renderStep={renderStep}
       asks={runAsks(butlers.view?.rows, detailRow.profile, detailRow.project, [detailRow.wi, detailRow.slug])} />}
   </aside>;

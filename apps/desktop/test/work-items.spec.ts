@@ -6,6 +6,7 @@ import { bare, button, expectFinger, iconButton, ink } from './finger-target.ts'
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { signIn } from './page-fixture.ts';
 import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
@@ -827,8 +828,54 @@ test('任务行与详情显示模型和用时', async ({ page }) => {
 
 async function openCreate(page: Page) {
   await page.getByRole('button', { name: '建工单' }).click();
-  return page.getByRole('dialog', { name: '建工单' });
+  const dialog = page.getByRole('dialog', { name: '建工单' });
+  await dialog.getByRole('combobox', { name: 'AIHub · 项目' }).selectOption({ label: 'public.polyforge' });
+  return dialog;
 }
+
+test('a new ticket asks for its project, unless one is filtered', async ({ page }) => {
+  const { created, requests } = await mock(page, { create: 'ok' });
+  await page.goto(url);
+  await page.getByRole('button', { name: '建工单' }).click();
+  const dialog = page.getByRole('dialog', { name: '建工单' }), place = dialog.getByRole('combobox', { name: 'AIHub · 项目' });
+  await expect(place).toHaveValue('');
+  await expect(place.locator('option')).toHaveText(['选一个项目', 'public.polyforge', 'lab.sandbox']);
+  await expect(place.locator('option').first()).toHaveJSProperty('disabled', true);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('检查发布说明');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('核对升级章节。');
+  await expect(dialog.getByRole('button', { name: '存为草稿', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '在会话里建', exact: true })).toBeDisabled();
+  expect(requests.filter(request => /^GET \/api\/projects\/.*\/settings/.test(request))).toEqual([]);
+  await place.selectOption({ label: 'lab.sandbox' });
+  await expect(place.locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
+  await dialog.getByRole('button', { name: '建工单', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(created).toMatchObject([{ profile: 'lab', project: 'sandbox', goal: '检查发布说明' }]);
+  await pickScope(page, 'public.polyforge');
+  await page.getByRole('button', { name: '建工单' }).click();
+  await expect(place).toHaveValue(pairKey('public', 'polyforge'));
+});
+
+test('the built-in AIHub goes by one name in a ticket, a task and a new ticket; the words for the AI keep default', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }] } } });
+  const task = { id: 'task_1', project: 'polyforge', profile: 'default', goal: '收集日志', status: 'completed', wallMs: 69_000 };
+  await page.route(/\/api\/polyforge\/tasks/, route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('task_1') ? { task } : { tasks: [task], pairs: [] } }));
+  await signIn(page);
+  await page.getByRole('button', { name: '工单入口' }).click();
+  const hub = (label: string) => detail(page, label).locator('.work-fields div').filter({ hasText: /^AIHub/ }).locator('dd');
+  await list(page).getByRole('button', { name: /#10/ }).click();
+  await expect(hub('工单')).toHaveText('内置 AIHub');
+  await subpage(page, '任务').click();
+  const row = list(page, '任务').getByRole('button', { name: /收集日志/ });
+  await expect(row).toContainText('polyforge · 内置 AIHub · 1 分 9 秒');
+  await row.click();
+  await expect(hub('任务')).toHaveText('内置 AIHub');
+  await subpage(page, '工单').click();
+  await page.getByRole('button', { name: '建工单', exact: true }).click();
+  await page.getByRole('dialog', { name: '建工单' }).getByRole('button', { name: '在会话里建', exact: true }).click();
+  await expect(page.locator('[data-selected="true"] .session-composer textarea')).toHaveValue(/^我要在项目 polyforge（AIHub default）下建一张工单。/);
+});
 
 test('建工单：主机没有工作流时，弹窗说明到哪里加一条，不再有「初始化车道」', async ({ page }) => {
   await mock(page, { noLanes: true });

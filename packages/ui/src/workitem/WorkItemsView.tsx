@@ -173,16 +173,16 @@ function BriefLines({ brief }: { brief: TicketBrief }) {
   </span>;
 }
 
-function rowMeta(row: WorkRow, task: boolean) {
+function rowMeta(row: WorkRow, task: boolean, cells?: WorkspaceIndex['cells']) {
   if (task) {
     const elapsed = taskElapsed(row);
-    return [row.project, row.profile, elapsed !== undefined ? formatDuration(elapsed) : undefined];
+    return [row.project, cellLabel(cells, row.profile), elapsed !== undefined ? formatDuration(elapsed) : undefined];
   }
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession }: {
-  section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
+function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession, cells }: {
+  section: Section; row: WorkRow; cells?: WorkspaceIndex['cells']; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
   onRead: (item: WorkRow) => void;
   catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; onFileInSession?: Props['onFileInSession'];
 }) {
@@ -222,7 +222,7 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
           onClick={onList}><CloseIcon /></button>}</div>
       <dl className="work-fields">
         <div><dt>项目</dt><dd>{item.project || '未指定'}</dd></div>
-        {profile && <div><dt>AIHub</dt><dd>{profile}</dd></div>}
+        {profile && <div><dt>AIHub</dt><dd>{cellLabel(cells, profile)}</dd></div>}
         {!task && item.bundle && <div><dt>工作流</dt><dd>{workflowLabel(item.bundle)}</dd></div>}
         {!task && item.currentStep && <div><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></div>}
         {task && item.model && <div><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></div>}
@@ -360,6 +360,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
       onChange={event => { setPairKey(event.target.value); setChosenLane(undefined); session.reset(); }}>
+      {!pair && <option value="" disabled>选一个项目</option>}
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
@@ -523,13 +524,18 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const project = !task ? selection?.project : undefined, hub = selection?.profile;
   const refs = useMemo(() => project === undefined ? undefined : { project, open: (wi: string) => setReferenced({ wi, profile: hub }) }, [project, hub]);
 
+  const openCreate = () => {
+    setNotice(undefined);
+    setCreating((range.option ?? (pairs.length === 1 ? pairs[0] : undefined))?.key ?? '');
+  };
+
   return <>
     {actions && !task && listing && workspace && pairs.length > 0 && createPortal(phone
       ? <Button kind="icon" className="work-create-open" aria-label="建工单" title="建工单" icon={<Icon name="plus" />}
-        onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }} />
+        onClick={openCreate} />
       : <Button kind="primary" className="work-create-open"
-        icon={<Icon name="plus" />} onClick={() => { setNotice(undefined); setCreating(range.option?.key ?? pairs[0].key); }}>建工单</Button>, actions)}
-    {creating && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} projectSettings={projectSettings}
+        icon={<Icon name="plus" />} onClick={openCreate}>建工单</Button>, actions)}
+    {creating !== undefined && workspace && <CreateWorkItem workspace={workspace} pairs={pairs} initial={creating} lanes={lanes} projectSettings={projectSettings}
       onFileInSession={phone ? undefined : onFileInSession}
       onClose={unknown => {
       setCreating(undefined);
@@ -581,7 +587,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
                 {row.status === 'needs_owner' && row.brief && <BriefLines brief={row.brief} />}
-                <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
+                <small>{rowMeta(row, task, index?.cells).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={rowStatus(row, task)} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
@@ -592,7 +598,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         </section>
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
-        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
+        {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} cells={index?.cells} row={selection} section={section} workspace={workspace}
           onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
           onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>

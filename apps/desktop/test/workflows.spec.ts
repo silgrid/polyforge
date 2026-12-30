@@ -551,6 +551,17 @@ test('分析 a lane: its statistics, versions, findings and the suggestions that
   await expect(dialog.getByRole('button', { name: '改进（2 条）' })).toBeVisible();
 });
 
+test('the built-in AIHub goes by one name where 分析 picks a project', async ({ page }) => {
+  await fakeHost(page);
+  await page.route('**/api/workspaces', route => route.fulfill({ json: { root: '/workspace', hostRoot: null, unregistered: [],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'unknown' }, { profile: 'lab', state: 'serving', configHash: 'sha-1' }],
+    workspaces: [{ path: '/workspace/both', name: 'both', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'lab', projects: ['web'] }] }] } }));
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '分析' }).click();
+  await expect(analysisDialog(page, 'team-review').getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['内置 AIHub·notes', 'lab.web']);
+});
+
 test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {
   await fakeHost(page, { workspaces: [bound('polyforge', ['polyforge', 'sandbox']), bound('web', ['polyforge', 'web'])], analyses: { starts: [], existing: [
     analysisOf({ all_projects: true, version: 'v2', since: '2026-11-07T00:00:00Z' }),

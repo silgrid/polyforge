@@ -261,6 +261,19 @@ test('只有一个项目的 AIHub 没有下拉，点一下就筛选', async ({ p
   await expect(refs(region(page))).toHaveText(['billing#16 · lab']);
 });
 
+test('the built-in AIHub goes by one name in the pane: a task, and what could not be read', async ({ page }) => {
+  const task = { key: 'task:default:t1', taskId: 't1', profile: 'default', workspace: '/fixture/work', project: 'notes', goal: '核对一次账单', status: 'running', group: 'running' };
+  await openWorld(page, { ...world(), rows: hubRows(), cards: [task] }, [], hubs);
+  await toRunning(page);
+  await cardOf(page, '任务').click();
+  await expect(page.getByRole('dialog', { name: /^运行详情/ }).locator('.run-kv')).toContainText('AIHub内置 AIHub');
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [task], failures: [
+    { profile: 'default', project: 'notes', reason: 'default·notes：没有回应' }, { profile: 'default', reason: '连不上' }, { profile: 'lab', reason: '连不上' }] } }));
+  await pane(page).getByRole('button', { name: '刷新运行态' }).click();
+  await expect(pane(page)).toContainText('内置 AIHub·notes：没有回应；内置 AIHub：连不上；lab：连不上');
+  await expect(pane(page)).not.toContainText('default');
+});
+
 test('cards of same-named projects name their AIHub', async ({ page }) => {
   const twins = [{ name: 'acme', projects: ['billing', 'infra'] }, { name: 'default', projects: ['billing'], builtin: 'unknown' as const }];
   const queued = { status: 'draft', group: 'queue', step: undefined, createdAt: at(0) };
