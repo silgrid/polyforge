@@ -9,7 +9,7 @@ import { runningButton, runningCount, runningList } from './running-popover.ts';
 const key = (n: number) => `00000000-0000-4000-8000-${String(300 + n).padStart(12, '0')}`;
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const taskDrawer = (page: Page) => page.getByRole('dialog', { name: '后台任务详情' });
-const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 详情' });
+const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 agent 详情' });
 const head = (drawer: Locator) => drawer.locator('.session-running-detail-head');
 const status = (drawer: Locator) => head(drawer).locator('.session-running-detail-status');
 const time = (drawer: Locator) => head(drawer).locator('.session-running-detail-time');
@@ -64,7 +64,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('Pi background work lists with the sub-agents first with a violet icon and the tasks after with a teal one, on no colour; a reload rebuilds it', async ({ page, request }) => {
+test('Pi background work lists with the sub-agents first with the mark of their Harness and the tasks after with a teal icon, on no colour; a reload rebuilds it', async ({ page, request }) => {
   await openRunning(page);
   const now = Date.now();
   const live = { toolCallId: 'agent-live', toolName: 'Agent', toolKey: key(1) };
@@ -85,21 +85,19 @@ test('Pi background work lists with the sub-agents first with a violet icon and 
   await expect(items.nth(0).getByRole('button')).toHaveAttribute('title', /查看卡片$/);
   await expect(items.nth(1).getByRole('button')).toHaveAttribute('title', /查看详情$/);
 
+  await expect(items.locator('[data-harness="pi"]')).toHaveCount(2);
   const tones = async () => ({
-    agent: await colour(items.nth(1).locator('.session-icon'), '--session-agent'),
     task: await colour(items.nth(2).locator('.session-icon'), '--session-task'),
     state: await colour(items.nth(2).locator('.session-running-state'), '--muted'),
     badge: await colour(items.nth(2).locator('.session-running-kind'), '--hover', 'backgroundColor'),
   });
   const light = await tones();
   for (const tone of Object.values(light)) expect(tone.actual).toBe(tone.expected);
-  expect(light.agent.actual).not.toBe(light.task.actual);
   await chooseTheme(page, '深色');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await runningList(page);
   const dark = await tones();
   for (const tone of Object.values(dark)) expect(tone.actual).toBe(tone.expected);
-  expect(dark.agent.actual).not.toBe(light.agent.actual);
   expect(dark.task.actual).not.toBe(light.task.actual);
 
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
@@ -347,7 +345,7 @@ test('by mouse: a row\'s detail opens over the list, another row switches it, �
 test('by keyboard: rows open their details over the list, Esc closes the detail, then the list; the turn goes on', async ({ page, request }) => {
   await openRunning(page);
   for (const task of jobs(3)) await seed(request, task, { log: 'ok\n' });
-  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  const list = page.getByRole('list', { name: '运行中的子 agent 和任务' });
   const row = (n: number) => list.getByRole('button', { name: new RegExp(`npm run job-${n}`) });
   const drawer = taskDrawer(page);
   await expect(runningButton(page)).toHaveText('后台 3');
@@ -847,11 +845,11 @@ test('a steer the host refuses stays listed with why, 重试 and 改后重发; o
   const box = drawer.getByRole('form', { name: '插话' });
   const input = box.getByLabel('插话内容');
   await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 409,
-    json: { ok: false, outcome: 'refused', error: '子 Agent 已经结束，插话未送达。' } }));
+    json: { ok: false, outcome: 'refused', error: '子 agent 已经结束，插话未送达。' } }));
   await input.fill('换个思路');
   await box.getByRole('button', { name: '发送', exact: true }).click();
   const sent = box.getByRole('list', { name: '已发送的插话' }).getByRole('listitem');
-  await expect(sent.getByRole('alert')).toHaveText('插话未送达：子 Agent 已经结束，插话未送达。');
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：子 agent 已经结束，插话未送达。');
   await expect(sent.getByRole('status')).toHaveText('未送达');
   await expect(input).toHaveValue('');
   await sent.getByRole('button', { name: '改后重发', exact: true }).click();
@@ -865,7 +863,7 @@ test('a steer the host refuses stays listed with why, 重试 and 改后重发; o
   await expect(sent.getByRole('alert')).toHaveCount(0);
   await page.unroute(/\/background\/[^/]+\/steer$/);
   await page.route(/\/background\/[^/]+\/steer$/, route => route.fulfill({ status: 504,
-    json: { error: '子 Agent 已收到插话但未确认，结果未知，请查看子会话记录。' } }));
+    json: { error: '子 agent 已收到插话但未确认，结果未知，请查看子会话记录。' } }));
   await input.fill('再换个思路');
   await input.press('Enter');
   const unknown = sent.filter({ hasText: '再换个思路' });
@@ -887,7 +885,7 @@ test('what is typed for a sub-agent, and a steer that did not go, are there agai
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route(/\/background\/[^/]+\/steer$/, async route => {
     await held;
-    await route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', error: '子 Agent 正忙。' } });
+    await route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', error: '子 agent 正忙。' } });
   });
   await input.fill('先别删依赖');
   await input.press('Enter');
@@ -908,18 +906,20 @@ test('what is typed for a sub-agent, and a steer that did not go, are there agai
   await expect(input).toHaveValue('写到一半的话');
 });
 
-test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise it says why', async ({ page, request }) => {
+test('the steer box takes text only for a running sub-agent the host marks steerable; otherwise the box itself says why', async ({ page, request }) => {
   const { steerable: _steerable, ...plain } = steerAgent;
   const drawer = await openSteerDrawer(page, request, plain);
   const box = drawer.getByRole('form', { name: '插话' });
-  await expect(box.getByLabel('插话内容')).toBeDisabled();
-  await expect(box).toContainText('主机不能给这个子 Agent 发消息。');
+  await expect(box.getByPlaceholder('主机不能给这个子 agent 发消息。')).toBeDisabled();
+  await expect(box.locator('p')).toHaveCount(0);
   await seed(request, steerAgent, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
   await expect(box.getByLabel('插话内容')).toBeEnabled();
   await expect(box.locator('p')).toHaveCount(0);
+  await box.getByLabel('插话内容').fill('写到一半');
   await seed(request, { ...steerAgent, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [steerPrompt] } });
   await expect(status(drawer)).toHaveText('已完成');
-  await expect(box.getByLabel('插话内容')).toBeDisabled();
+  await expect(box.getByPlaceholder('本次运行已结束，不能再发送消息。')).toBeDisabled();
+  await expect(box.getByLabel('插话内容')).toHaveValue('写到一半');
   await expect(box).toContainText('本次运行已结束，不能再发送消息。');
   expect((await trace(request)).filter(entry => entry.pathname.endsWith('/steer'))).toEqual([]);
 });
@@ -1047,7 +1047,7 @@ test('a Claude background sub-agent stays listed after its turn, its card says i
   await expect(panel.getByRole('region', { name: '任务' })).toContainText('Review the night build.');
   await expect(panel.getByRole('form', { name: '插话' }).getByLabel('插话内容')).toBeEnabled();
   await expect(panel.getByRole('form', { name: '插话' }).getByRole('button', { name: '发送', exact: true }))
-    .toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 Agent');
+    .toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 agent');
 
   const ended = agent('completed', { toolCount: 3, result: '复核完成：没有问题' });
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: ended,
@@ -1127,7 +1127,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   await input.fill('先读 a.md');
   await input.press('Enter');
   await detach;
-  await expect(sent.getByRole('alert')).toHaveText('插话未送达：此主机版本不能转话前台运行的子 Agent，请先升级主机。');
+  await expect(sent.getByRole('alert')).toHaveText('插话未送达：此主机版本不能转话前台运行的子 agent，请先升级主机。');
   expect((await request.post('/__fixture/detach', { data: { id: 'seed-claude', agentId, refuse: 'Claude 没有把它转到后台，没有转话。' } })).ok()).toBe(true);
   detach = detached();
   await sent.getByRole('button', { name: '重试' }).click();
@@ -1144,7 +1144,7 @@ test('a Claude sub-agent running in the foreground goes to the background first,
   expect((await relayed).postDataJSON()).toMatchObject({ type: 'prompt', streamingBehavior: 'steer',
     message: `请用 SendMessage 把下面这段话原样转给 subagent ${agentId}（长任务），不要做别的：\n先读 a.md` });
   await expect(sent.getByRole('status')).toHaveText('已排队');
-  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 Agent');
+  await expect(box.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', '交给主会话，由它用 SendMessage 转给这个子 agent');
   let moves = 0;
   page.on('request', item => { if (item.url().endsWith('/detach')) moves++; });
   const next = page.waitForRequest(item => item.method() === 'POST' && JSON.stringify(item.postDataJSON() ?? {}).includes('再读 b.md'));

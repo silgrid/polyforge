@@ -85,6 +85,11 @@ export function mailboxStore(state: string) {
     catch (error) { boxes.delete(address); throw error; }
   }
 
+  function pendingIn(address: LocalAddress): { address: LocalAddress; id: string }[] {
+    const { messages, states } = box(address);
+    return [...messages.values()].flatMap(({ id, notice, status }) => !notice && (states.get(id)?.state ?? status) === 'pending' ? [{ address, id }] : []);
+  }
+
   return {
     put(message: Message) {
       const current = box(message.to);
@@ -194,19 +199,12 @@ export function mailboxStore(state: string) {
       append(address, { retract: id });
       current.retracted.add(id);
     },
+    pendingIn,
     pending() {
-      const out: { address: LocalAddress; id: string }[] = [];
-      for (const file of readdirSync(dir)) {
-        if (!file.endsWith('.jsonl')) continue;
+      return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {
         const address = decodeURIComponent(file.slice(0, -6));
-        if (!localAddress(address)) continue;
-        const current = box(address);
-        for (const message of current.messages.values()) {
-          if (message.notice) continue;
-          if ((current.states.get(message.id)?.state ?? message.status) === 'pending') out.push({ address, id: message.id });
-        }
-      }
-      return out;
+        return localAddress(address) ? pendingIn(address) : [];
+      });
     },
     failed() {
       const out: { address: LocalAddress; id: string }[] = [];

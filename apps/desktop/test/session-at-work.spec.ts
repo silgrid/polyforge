@@ -43,7 +43,7 @@ test('a command without a description, a read, a sub-agent and another tool are 
   await expect(line(page)).toContainText('正在读取：src/app.ts');
   await endCall(request, 2, 'Read');
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(3, 'Agent', { description: '核对文案', prompt: 'Check.' }, { startedAt: Date.now() - 3_000 }) });
-  await expect(line(page)).toContainText('正在等子 Agent：核对文案');
+  await expect(line(page)).toContainText('正在等子 agent：核对文案');
   await endCall(request, 3, 'Agent');
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(4, 'Write', { file_path: 'notes.md', content: 'x' }, { startedAt: Date.now() - 3_000 }) });
   await expect(line(page)).toContainText('正在写入：notes.md');
@@ -98,9 +98,9 @@ test('a background sub-agent is not what the turn waits for', async ({ page, req
     status: 'running', toolKey: agent.toolKey, startedAt: Date.now() - 5_000 } } })).ok()).toBe(true);
   await emit(request, 'seed-pi', { type: 'subagent_update', toolCallId: 'ghost', toolName: 'Agent', toolKey: '00000000-0000-4000-8000-000000000710',
     agent: { status: 'running', toolCount: 1, tools: [], background: true, agentId: 'ghost-1', startedAt: Date.now() - 5_000 } });
-  await expect(page.getByRole('button', { name: /后台：2 个子 Agent、任务或派出的会话在运行/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /后台：2 个子 agent 或任务在运行/ })).toBeVisible();
   await expect(line(page)).toContainText('正在回复');
-  await expect(line(page)).not.toContainText('正在等子 Agent');
+  await expect(line(page)).not.toContainText('正在等子 agent');
   await expect(line(page)).not.toContainText('Agent');
 });
 
@@ -118,17 +118,17 @@ test('a replayed background sub-agent is not waited for, while a foreground one 
     status: 'running', toolKey: agentKey, startedAt } } })).ok()).toBe(true);
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...call(1, 'Read', { file_path: 'src/app.ts' }, { startedAt: Date.now() - 1_000 }) });
   await expect(line(page)).toContainText('正在读取：src/app.ts');
-  await expect(line(page)).not.toContainText('正在等子 Agent');
+  await expect(line(page)).not.toContainText('正在等子 agent');
   await expect(line(page)).not.toContainText('等 2 项');
   await endCall(request, 1, 'Read');
-  await expect(line(page)).not.toContainText('正在等子 Agent');
+  await expect(line(page)).not.toContainText('正在等子 agent');
   const frontKey = '00000000-0000-4000-8000-000000000720';
   const front = { toolCallId: 'f1-front', toolName: 'Agent', toolKey: frontKey };
   const frontAt = Date.now() - 80_000;
   await emit(request, 'seed-pi', { type: 'tool_execution_start', ...front, args: { description: '前台核对', prompt: 'Check.' }, startedAt: frontAt });
   await emit(request, 'seed-pi', { type: 'subagent_update', ...front,
     agent: { status: 'running', toolCount: 0, tools: [], agentId: 'agent-10', startedAt: frontAt } });
-  await expect(line(page)).toContainText('正在等子 Agent：前台核对');
+  await expect(line(page)).toContainText('正在等子 agent：前台核对');
 });
 
 test('a retry is named instead of the command still running', async ({ page, request }) => {

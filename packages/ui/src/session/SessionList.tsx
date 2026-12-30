@@ -11,6 +11,7 @@ import { AgentDetailContext, runningCall, SessionTools, StartedContext } from '.
 import type { MessageLook } from './SessionTools.tsx';
 import { TicketInputRow } from './TicketInput.tsx';
 import { pendingStatus } from './pending-send.ts';
+import { atWork } from './started-session.ts';
 import type { PendingSend } from './pending-send.ts';
 import { messageKey } from './reading-position.ts';
 import { modelDisplay } from '../models/model-label.ts';
@@ -28,11 +29,11 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll,
     phone, positionKey, runtimeModel, ticketInputs, members,
-    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
+    known, relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, editing, messageActions, canRefresh, refreshHistory, canRetry, retry, restore, harness, working,
     turns, detailCard, shownDetail, shownStarted, startedSessions, setGiven, onOpenSession, onActivity, messageLocks } = state;
   const panel: BackgroundTask | undefined = shownStarted ? { taskId: shownStarted.row.id, kind: 'agent', label: shownStarted.row.title,
-    status: shownStarted.activity ? 'running' : 'completed', ...(shownStarted.activity && { startedAt: shownStarted.since }) } : shownDetail;
+    status: atWork(shownStarted) ? 'running' : shownStarted.state === 'failed' || shownStarted.state === 'stopped' ? shownStarted.state : 'completed', ...(atWork(shownStarted) && { startedAt: shownStarted.since }) } : shownDetail;
   const { thread, rail, distant, unseen, turnPrefix, turnTarget, followReply, stayAtEnd } = scroll;
   const beforeLine = Boolean(detailCard && 'entryId' in detailCard
     && history.entryIds.indexOf(detailCard.entryId) < history.entryIds.findLastIndex(id => id.startsWith('from-')));
@@ -126,7 +127,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             streamed={streamedRow}
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || streaming || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
-            background={backgroundAgents} onLocate={locateCard} />
+            background={backgroundAgents} harness={known} onLocate={locateCard} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince}
@@ -151,7 +152,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       {turns.length > 0 && <TurnRail turns={turns} seeking={scroll.seeking} targetPrefix={turnPrefix} rail={rail} thread={thread} follow={scroll.follow} track={scroll.trackTurn}
         ticketInputs={ticketInputs} members={members} onJump={scroll.goToTurn} />}
       {panel && <SessionRunningDetail key={panel.taskId} transport={transport} connectionKey={key} sessionId={id}
-        harness={session.harness} readOnly={state.record || beforeLine} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
+        harness={detailCard?.harness ?? known} readOnly={state.record || beforeLine} task={panel} args={shownStarted ? undefined : detailCard?.args} result={detailCard?.agent?.result}
         steering={state.composer.steering?.[panel.taskId]} onSteering={update => state.updateComposer(current => ({ ...current,
           steering: { ...current.steering, [panel.taskId]: update(current.steering?.[panel.taskId] ?? noSteering) } }))}
         {...shownStarted && { started: shownStarted, onActivity, ...(onOpenSession && { onOpenSession: () => { setGiven(undefined); onOpenSession(shownStarted.row); } }) }}

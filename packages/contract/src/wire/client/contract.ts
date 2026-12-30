@@ -37,6 +37,7 @@ export type Session = {
   workspace: string | null;
   general: boolean;
   deletedWorkspace?: string;
+  createdAt?: number;
   modified?: number;
   lastMessageAt?: number;
   messageCount?: number;
@@ -96,7 +97,7 @@ export type Message = {
   model?: string; provider?: string; thinking?: string; thinkingMs?: number;
   harness?: Harness;
 };
-export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; text: string; timestamp?: number };
+export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error' | 'account'; text: string; timestamp?: number; harness?: Harness };
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 export type SubagentWorktreeState = {
   agentId: string; path: string; branch: string; base: string; state: 'active' | 'kept' | 'removed'; changes?: WorktreeChanges;
@@ -115,6 +116,7 @@ export type HistoryTool = {
   status: 'success' | 'error' | 'unknown';
   ended?: true;
   result?: string;
+  harness?: Harness;
 } & ToolDetail;
 export type History = { messages: Message[]; tools: HistoryTool[]; notices?: HistoryNotice[]; entryIds: string[]; hasMore: boolean; before?: string;
   turns?: HistoryTurn[];

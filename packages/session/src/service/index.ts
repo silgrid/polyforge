@@ -57,7 +57,7 @@ export function sessions(options: SessionOptions) {
     admit: turns.admit, onAvailable: turns.onAvailable, state: options.state, store, hosts: turns.hosts, hostFor: turns.hostFor,
     deadlineCause: turns.deadlineCause, progress: turns.progress, quotaUntil: turns.quotaUntil, heldMs: turns.heldMs,
     retryQuota: turns.retryQuota, endQuotaWait: turns.endQuotaWait, deliver: turns.deliver,
-    busy: turns.sessionBusy, switching: turns.switching, settled: turns.settled, takesOver: pages.chain.takesOver, close: turns.close, reconsider: turns.reconsider, promote: turns.promote,
+    busy: turns.sessionBusy, switching: turns.switching, settled: turns.settled, exited: turns.exited, takesOver: pages.chain.takesOver, close: turns.close, reconsider: turns.reconsider, promote: turns.promote,
     tasks: { run: (...args: Parameters<typeof run>) => run(...args).catch(refusal) },
     list: (_principal: Principal): Session[] => Array.from(store.sessions.values())
       .filter(item => item.kind !== 'workflow' || _principal.kind === 'user').map(item => ({ ...item })),

@@ -18,8 +18,19 @@ export function backgroundSessions(list: Pick<SessionList, 'background'> | undef
   return new Set(host.live ? [...host.sessions].flatMap(([id, tasks]) => tasks.some(task => task.kind !== 'cron') ? [id] : []) : list?.background);
 }
 
+export type ActivityOf = (id: string) => SessionActivity | undefined;
+
+export function withStarted(activityOf: ActivityOf, rows: readonly Session[]): ActivityOf {
+  const started = Map.groupBy(rows, row => row.startedBy);
+  return id => {
+    const own = activityOf(id), theirs = (started.get(id) ?? []).map(row => activityOf(row.id));
+    if (theirs.includes('awaiting')) return 'awaiting';
+    return own !== 'awaiting' && own !== 'running' && theirs.some(activity => activity === 'running' || activity === 'background') ? 'background' : own;
+  };
+}
+
 export function sessionActivity(rows: readonly Session[], list: Pick<SessionList, 'running' | 'awaiting'> | undefined,
-  inView: ReadonlySet<string>, background: ReadonlySet<string> = new Set()): (id: string) => SessionActivity | undefined {
+  inView: ReadonlySet<string>, background: ReadonlySet<string> = new Set()): ActivityOf {
   const byId = new Map(rows.map(row => [row.id, row]));
   const running = new Set(list?.running);
   const awaiting = new Set(list?.awaiting);

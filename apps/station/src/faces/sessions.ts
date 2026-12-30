@@ -85,6 +85,7 @@ export function sessionPages({ sessions, events, workspaces, workspacePlaces, fi
       return json(res, 200, await host.permissions(verify));
     }
     const access = postedAccess(await readJson(req, 4096), ['access']);
+    await sessions.exited(session.id);
     return json(res, 200, await host.configurePermissions(access, verify));
   }
 

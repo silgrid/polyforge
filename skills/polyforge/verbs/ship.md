@@ -18,6 +18,9 @@ and merge, repeating sync and verification if the target moves.
    enter the next integration batch.
 3. With `workflows.<lane>.step.merge.skip = true`, go from publish to wrap. Report `published`,
    not `landed`. The open PR does not enter an integration batch.
+4. A sync, publish or merge whose remote stops answering fails by itself, mostly
+   after about a minute. The error names the repository, the command and how long it
+   waited; once the network is back, call the tool again.
 
 **The owner-review gate.** Before merging, check that the work item declared
 no owner-review artifact or the owner answered 过目通过. When the plan or a build step's summary declared

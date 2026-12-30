@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -214,6 +214,15 @@ test('a held dispatch keeps ordinary mail until release, lets a formal answer th
   assert.equal((await userBox.status(third.id)).state, 'failed');
   const notices = (await userBox.inbox()).filter(m => m.notice === true);
   assert.equal(notices.length, 1);
+});
+
+test('whether letters wait for an address is read from that address\'s letters alone', async t => {
+  const f = fixture(t, { admitMail: () => ({ outcome: 'deferred', reason: 'busy', wait: false }) });
+  const { id } = await f.service.local(user).send({ to: agentA, text: 'waits' });
+  mkdirSync(join(f.state, 'mailbox', `${encodeURIComponent(`session:${idB}`)}.jsonl`), { recursive: true });
+  assert.equal(f.service.awaits(`session:${idA}`), true);
+  f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: id } });
+  assert.equal(f.service.awaits(`session:${idA}`), false);
 });
 
 test('unread butler mail keeps ids, consumes after persisting, and reruns without double delivery', async t => {

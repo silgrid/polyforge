@@ -66,6 +66,7 @@ test('messages keep a native time and tool rows keep bounded details', () => {
     agent: { ...agent, tools: [{ name: 'Read', status: 'done' }] },
   }, 'row'), { entryId: 'row', key, name: 'Agent', status: 'unknown' });
   assert.equal(historyTool({ type: 'tool', toolKey: key, toolName: 'Big', args: { text: 'x'.repeat(9_000) } }, 'row')?.args, undefined);
+  assert.deepEqual(['codex', 'other'].map(harness => historyTool({ type: 'tool', toolKey: key, toolName: 'Bash', harness }, 'row')?.harness), ['codex', undefined]);
 });
 
 test('a reply\'s thinking reaches the page: its deltas, its start so far and its message, apart from its text', () => {
@@ -210,5 +211,6 @@ test('a retry names which one it is, of how many; an error the history has a row
   assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503', recorded: true }, 's'), { type: 'notice', text: '503', recorded: true });
   assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503' }, 's'), { type: 'notice', text: '503' });
   assert.deepEqual(agentEvent({ type: 'extension_error', errorMessage: 'claude 拒绝了 Bash' }, 's'), { type: 'notice', text: 'claude 拒绝了 Bash', ongoing: true });
-  assert.equal(historyNotice({ role: 'notice', source: 'error', content: [{ type: 'text', text: '模型限流了' }] }, 'e')?.source, 'error');
+  assert.deepEqual(historyNotice({ role: 'notice', source: 'error', content: [{ type: 'text', text: '模型限流了' }], harness: 'codex' }, 'e'),
+    { entryId: 'e', source: 'error', text: '模型限流了', harness: 'codex' });
 });

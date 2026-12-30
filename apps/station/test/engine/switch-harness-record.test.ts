@@ -36,7 +36,7 @@ async function world(t: TestContext) {
 const rowsOf = (name: string, count: number) => Array.from({ length: count }, (_, at) => [`${name}-u${at + 1}`, `${name}-a${at + 1}`]).flat();
 
 test('from the latest page back to the first, every row comes once and in order, with a line where a harness began', T, async t => {
-  const { store, first, second, third } = await world(t);
+  const { store, row, first, second, third } = await world(t);
   const whole = [...rowsOf('one', 7), `from-${second}`, ...rowsOf('two', 5), `from-${third}`, ...rowsOf('three', 6)];
   for (let tail = 1; tail <= 50; tail++) {
     const seen: string[] = [], lines: string[] = [];
@@ -51,6 +51,7 @@ test('from the latest page back to the first, every row comes once and in order,
     assert.deepEqual(lines, ['从这里起用 Codex', '从这里起用 Claude Code']);
   }
   const { messages, entryIds } = store().history(third, 100);
+  assert.deepEqual(messages.flatMap(row => 'source' in row ? [row.timestamp] : []), [second, third].map(id => row(id).createdAt));
   assert.deepEqual(messages.flatMap((row, at) => 'source' in row ? [] : [[entryIds[at]!.split('-')[0], message(row)!.harness]]).filter((pair, at, all) => String(pair) !== String(all[at - 1])),
     [['one', 'claude'], ['two', 'codex'], ['three', undefined]]);
   assert.deepEqual(store().turns(third).map(({ entryId }) => entryId), whole.filter(id => /-u\d/.test(id)));
@@ -59,6 +60,11 @@ test('from the latest page back to the first, every row comes once and in order,
   assert.throws(() => store().history(third, 5, 'absent'), /History cursor was not found/);
   assert.throws(() => store().history(third, 5, 'three-u2', 'absent'), /History cursor was not found/);
   assert.deepEqual(store().history(first, 100).entryIds, rowsOf('one', 7));
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash' });
+  store().appendTool(first, { type: 'tool', toolKey: 'k1', toolName: 'Bash', ended: true, isError: false });
+  store().appendTool(third, { type: 'tool', toolKey: 'k2', toolName: 'Bash' });
+  assert.deepEqual(store().history(third, 100).messages.flatMap(row => 'toolKey' in row ? [[row.toolKey, 'harness' in row ? row.harness : undefined]] : []),
+    [['k1', 'claude'], ['k1', 'claude'], ['k2', undefined]]);
 });
 
 test('an image and a sub-agent of an earlier stretch are still found', T, async t => {
@@ -72,6 +78,17 @@ test('an image and a sub-agent of an earlier stretch are still found', T, async 
   writeFileSync(join(project, `${first}.jsonl`), '');
   writeFileSync(join(project, first, 'subagents', 'agent-a1.jsonl'), `${JSON.stringify({ type: 'assistant', message: said('assistant', '查完了') })}\n`);
   assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: third, task: 'a1' })), /查完了/);
+});
+
+test('a sub-agent of the stretch on Antigravity is read from the one that took over', T, async t => {
+  const { w, store, ask, rounds, follow } = await world(t), agy = await w.session('antigravity'), task = 'aaaaaaaa-0000-4000-8000-000000000000';
+  rounds(agy, 'agy', 1);
+  store().appendTool(agy, { type: 'tool', toolKey: 'k1', toolName: 'Agent', agent: { status: 'completed', toolCount: 0, tools: [], agentId: task }, ended: true });
+  const logs = join(w.root, '.gemini', 'antigravity-cli', 'brain', task, '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, 'transcript.jsonl'), `${JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-30T14:19:10Z', content: '查完了' })}\n`);
+  const next = follow(agy, 'claude', 'claude', 1);
+  assert.match(JSON.stringify(await ask('GET', '/api/sessions/{id}/background/{task}/transcript', { id: next, task })), /查完了/);
 });
 
 test('whatever is changed by an earlier address is changed in the stretch at hand; what is read by it ends with it', T, async t => {

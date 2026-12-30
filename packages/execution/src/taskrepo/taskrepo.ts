@@ -10,11 +10,15 @@ import { compareNames } from '../repo-files.ts';
 
 const readTimeoutMs = 10_000;
 
+export const stallLimits: readonly string[] = ['-c', 'http.lowSpeedLimit=1', '-c', 'http.lowSpeedTime=60'];
+export const keptAliveSsh = 'ssh -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4';
+
 /** An empty diff.external makes a patch-form git diff fail closed; a caller that needs the patch passes --no-ext-diff. */
 const hardening: readonly string[] = [
   '-c', 'core.fsmonitor=false',
   '-c', 'core.hooksPath=/dev/null',
-  '-c', 'core.sshCommand=ssh',
+  '-c', `core.sshCommand=${keptAliveSsh}`,
+  ...stallLimits,
   '-c', 'diff.external=',
 ];
 

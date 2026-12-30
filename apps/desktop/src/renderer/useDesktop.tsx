@@ -18,7 +18,7 @@ import type { WorkItemFocus } from '@polyforge/ui/workitem';
 import { emptyComposer, movedDraft, unsentContent } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
 import { fileEdits } from '@polyforge/ui/files/model';
-import { heirOf, useSessionList } from '@polyforge/ui/session/list';
+import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import type { ScopeWorkspaces } from '@polyforge/ui/kit/components';
 import { harnessChoice, useWorkstationSettings } from '@polyforge/ui/settings/read';
@@ -42,8 +42,8 @@ import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { call, hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { useAgents, type AgentsClient, type AgentStart } from '@polyforge/ui/session/agents';
-import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
-import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, placeLabel, removedWorkspaceLabel, workspaceKey } from '@polyforge/ui/session/model';
+import { backgroundSessions, sessionActivity, sessionsInView, withStarted } from '@polyforge/ui/session/model';
+import { agentsKey, directoryLabel, groupKey, groupLabel, groupSessions, heirOf, placeLabel, removedWorkspaceLabel, starterOf, workspaceKey } from '@polyforge/ui/session/model';
 import { invalidateSessionOptions, useHarnessSetup } from '@polyforge/ui/models';
 import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
@@ -388,14 +388,16 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const session = isSessionTab(shownTab) ? shownTab : undefined;
   const running = new Set(connection?.list.running);
   const awaiting = new Set(connection?.list.awaiting);
-  const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting]);
+  const background = backgroundSessions(connection?.list, hostWork);
+  const inUse = new Set([...panes.flatMap(pane => pane.tabs.map(tab => tab.id)), ...running, ...awaiting, ...background]);
   const sessionFilter = { rules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, days: clientState.sessionRecentDays };
   const term = filter.trim().toLowerCase();
-  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, groupKeys, shownCount, started,
+  const { pickable, archivedGroups, archivedCount, workspaceGroups, directoryRows, deletedRows, generalRows, agentRows, dutyRows, groupKeys, shownCount,
     filteredCount, agedCount } = groupSessions({ sessions: all, workspaces: registered, filter: sessionFilter, inUse, term });
-  const listedPlace = (row: Session) => placed(all.find(({ id }) => id === row.startedBy && started.has(id)) ?? row);
+  const listedPlace = (row: Session) => placed(starterOf(all, row) ?? row);
   const sessionPlace = session && listedPlace(session);
-  const activity = sessionActivity(all, connection?.list, inView, backgroundSessions(connection?.list, hostWork));
+  const activity = sessionActivity(all, connection?.list, inView, background), railActivity = withStarted(activity, all);
+  const railPlace = (row: Session) => { const starter = starterOf(all, row); return starter ? `由「${starter.title}」派出` : row.agent && placeLabel(row, registered); };
   const archiveOpen = showArchived && archivedCount > 0;
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
@@ -831,7 +833,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     refreshing, mobileNav, filterInput, connection, loadWorkspaces, onConversationPage, memoryOpen, workItemsOpen,
     workflowsOpen, agentsOpen, agentsClient, aihubOpen, railFolded, foldRail, railTitle, workspaceState, workspaceIndex, removedWorkspaceTitle, root,
     listed, selected, session, sessionPlace, filteredCount, agedCount, term, activity,
-    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, started,
+    archivedGroups, archivedCount, archiveOpen, directoryRows, deletedRows, generalRows, agentRows, dutyRows, workspaceGroups, openGroup, agentsExpanded, railActivity, railPlace,
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showAgents, showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
