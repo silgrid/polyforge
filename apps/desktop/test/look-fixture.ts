@@ -21,9 +21,6 @@ const team = { owner: 'usr_me', contacts: people, projects: [{ name: 'polyforge'
   conversations: people.slice(0, 2).map(({ id, name }, index) => ({ id: `talk_${id}`, kind: 'direct', peer: id, name, unread: index,
     last: { text: ['收到，谢谢。', '回归已经跑完。'][index], createdAt: now(), mine: false } })) };
 const letters = team.conversations.map(({ id, last }) => ({ conversation: id, messages: [{ id: 'm1', ...last }] }));
-const agent = (name: string) => ({ mine: true, agent: 'session', name });
-const rounds = ['联调脚本报 401', '设置页的接口文档还缺两段'].map((title, index) => ({ id: `round_${index}`, title, from: agent('Pi 历史'), to: agent('Claude 历史'),
-  state: 'answered', lastId: 'l1', lastAt: now() }));
 const lanes = [['develop', '日常开发：构建、审查、验证、合并'], ['epic', '大需求：先拆票，再逐张跑'], ['notes', '起草并核对一篇笔记']].map(([name, summary], index) => ({ name,
   source: index < 2 ? 'factory' : 'workspace', version: 1, versionLabel: '1', builtin: index < 2, id: `wf_${index}`,
   header: { format: 1, lane: name, summary, steps: [{ id: 'draft', run: 'session' }, { id: 'check', run: 'session', back: ['draft'] }] } }));
@@ -65,7 +62,7 @@ export async function openLookApp(page: Page, theme = 'light', { hub = profile }
   });
   await page.route('**/api/message-drafts**', route => route.fulfill({ json: { drafts: [] } }));
   await page.route(url => url.pathname.startsWith('/api/agent-rounds'), route => route.fulfill({ json: { missing: [], hubs: [],
-    groups: { pending: { total: 0, rows: [] }, away: { total: 0, rows: [] }, local: { total: rounds.length, rows: rounds }, done: { total: 0, rows: [] } } } }));
+    groups: { pending: { total: 0, rows: [] }, away: { total: 0, rows: [] }, local: { total: 0, rows: [] } } } }));
   await page.route('**/api/settings/harness-mcp/*', route => route.fulfill({ json: { servers: mcp } }));
   await routeDashboard(page, dashState());
   await signIn(page);
@@ -95,10 +92,9 @@ export async function openDashboard(page: Page, tab: string) {
   await page.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button', { name: tab, exact: true }).click();
 }
 
-export async function openTeam(page: Page, tab: '团队' | 'Agent') {
+export async function openTeam(page: Page) {
   const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
   if (!await panel.isVisible()) await page.getByRole('button', { name: '团队消息', exact: true }).click();
-  await panel.getByRole('tab', { name: tab, exact: true }).click();
   await expect(panel.locator('.team-messages-row:visible').first()).toBeVisible();
 }
 

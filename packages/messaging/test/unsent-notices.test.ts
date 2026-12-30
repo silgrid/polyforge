@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { stoppedLetterPrefix } from '@polyforge/contract';
 import { createMailbox, type LocalAddress, type MailAdmitResult, type Message } from '@polyforge/messaging';
 import { createNotices, createPostOffice } from '@polyforge/messaging/host';
-import { FakeAihub } from './fake-aihub.ts';
+import { FakeAihub } from '../../../test/fixtures/fake-aihub.ts';
 
 const [A, B, STEP, BUTLER, NEXT, FAR] = [1, 2, 3, 4, 5, 9].map(n => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`) as [string, string, string, string, string, string];
 const names: Record<string, string> = { [A]: '登录页改版', [B]: '部署', [NEXT]: '登录页改版（新）' };

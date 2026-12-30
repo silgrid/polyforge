@@ -10,6 +10,7 @@ import { authorizedCwd } from '@polyforge/settings/host';
 import { toolImages } from './history-images.ts';
 import { object as record } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
+import { liaisonAgent } from './agents.ts';
 import { refused } from './errors.ts';
 import type { Data } from './errors.ts';
 import { LiveReply, Writing } from './live-reply.ts';
@@ -336,6 +337,7 @@ export class SessionHost {
     if (this.session.kind === 'workflow') {
       throw failure(409, '工作流会话的权限已锁定，不能更改。', { accepted: false, reason: 'workflow-permissions-locked' });
     }
+    if (this.session.agent?.id === liaisonAgent) throw failure(409, '联络员只能看，权限不能改。', { accepted: false });
     const slot = this.slot;
     const runtime = slot?.runtime;
     const picks = this.session.requested;

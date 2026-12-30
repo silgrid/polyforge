@@ -1,4 +1,4 @@
-import { readLetter, referenceMark } from '@polyforge/contract';
+import { readLetter, referenceMark, writtenWords } from '@polyforge/contract';
 import { sentAttachments } from '../kit/session-upload.ts';
 import type { MemoryReference } from './composer-state.ts';
 import { mentionsAtEnd, mentionsCut, readMentions } from './session-mentions.ts';
@@ -46,7 +46,7 @@ export function splitLetter(text: string): { draft: string; letter?: string } & 
 
 export function ownWords(text: string): string {
   const letter = readLetter(text);
-  if (letter) return letter.text;
+  if (letter) return writtenWords(letter);
   const { own, cards } = splitAppended(text), quoted = readQuoted(own), whole = quoted?.own ?? own;
   const said = whole.replace(mentionsCut, '');
   return sentAttachments(said).text || quoted?.title || cards[0]?.title || (said === whole ? text : '要联系的会话');

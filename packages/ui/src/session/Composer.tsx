@@ -26,7 +26,7 @@ type Pane = ReturnType<typeof useSessionPane>;
 
 export function Composer({ state: pane, panel: { transport, connection, onActivity } }: { state: Pane; panel: PanelProps }) {
   const { session, updateComposer, onForgetFork, pickHarness, onManageConnections, readOnly, record,
-    showLocation, unavailable, history, tools, status, loading, ready, letter, letterCount, attachments, references, mentions, attaching, editing,
+    showLocation, unavailable, history, tools, status, loading, ready, letter, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setGiven, reveal, setReveal, error, fileLinks, usage, input,
     feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
@@ -112,11 +112,11 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
               <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={pickHarness}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
-              {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
+              {session.kind !== 'workflow' && session.agent?.id !== 'liaison' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canOperate || forkPhase === 'submitting'} />}
               <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} age={session.age} handover={handover} />
             </>}>
-            {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} count={letterCount} onRemove={removeLetter} />}
+            {letter && <QuotedCard key={letter} quoted={readQuoted(letter)!} onRemove={removeLetter} />}
             {mentions && mentions.length > 0 && <ul className="session-references" aria-label="要联系的会话">
               {mentions.map(({ address, name, place }) => <li key={address}>
                 <button type="button" aria-label={`移除要联系的会话 ${name}`} title="移除要联系的会话"

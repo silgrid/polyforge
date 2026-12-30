@@ -77,7 +77,7 @@ type SessionGroupsInput = {
 };
 
 export function groupSessions({ sessions: rows, workspaces, filter, inUse, term }: SessionGroupsInput) {
-  const sessions = rows.filter(row => !row.blank && !row.continued);
+  const sessions = rows.filter(row => !row.blank && !row.continued && row.agent?.id !== 'liaison');
   const enabled = workspaces.filter(item => !item.disabled);
   const disabledPaths = new Set(workspaces.filter(item => item.disabled).map(item => item.path));
   const shown = (row: Session) => !row.workspace || !disabledPaths.has(row.workspace);

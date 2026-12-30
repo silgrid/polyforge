@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { progressWords } from '@polyforge/contract';
+import { partyName, progressWords } from '@polyforge/contract';
 import type { AgentIndex, AgentParty, AgentRound, Session } from '@polyforge/contract';
-import { AgentProgressLine } from '../kit/AgentProgressLine.tsx';
-import { partyName, roundStates } from '../kit/agent-party.ts';
+import { AgentProgressLine, notAnswered } from '../kit/AgentProgressLine.tsx';
 import { hostJson } from '../kit/host-login.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { plainTitle } from '../kit/plain-lines.ts';
@@ -25,7 +24,7 @@ export function AwaitedLetters({ session, sessions, running, onGone }: {
   const now = useNow(60_000, awaited.length > 0), phone = usePhone();
   if (!awaited.length) return null;
   const [{ to, progress }] = awaited as [AgentRound];
-  const say = (short: boolean) => progress ? progressWords(progress, now, short) : roundStates.waiting;
+  const say = (short: boolean) => progress ? progressWords(progress, now, short) : notAnswered;
   const one = awaited.length === 1, name = nameOf(to), words = one ? `等${name}回信 · ${say(false)}` : `等 ${awaited.length} 封回信`;
   const [state, command] = say(false).split(' · '), [word, time] = say(true).split('，');
   return <SessionPopover {...dockPopover} label={words} buttonClassName={`${dockPopover.buttonClassName} session-awaited`} onGone={onGone}

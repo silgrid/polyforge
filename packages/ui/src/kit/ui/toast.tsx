@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import '../desktop-surfaces.css';
 
 export type ToastTone = 'info' | 'error';
-export type ToastOptions = { tone?: ToastTone; durationMs?: number };
-type Toast = { id: number; message: string; tone: ToastTone; durationMs: number };
+export type ToastOptions = { tone?: ToastTone; durationMs?: number; action?: { label: string; run: () => void } };
+type Toast = Omit<ToastOptions, 'tone' | 'durationMs'> & { id: number; message: string; tone: ToastTone; durationMs: number };
 
 let current: Toast | undefined;
 let sequence = 0;
@@ -19,8 +19,8 @@ const dismiss = (id: number) => {
   publish();
 };
 
-export function toast(message: string, { tone = 'info', durationMs = 4200 }: ToastOptions = {}) {
-  current = { id: ++sequence, message, tone, durationMs };
+export function toast(message: string, { tone = 'info', durationMs = 4200, action }: ToastOptions = {}) {
+  current = { id: ++sequence, message, tone, durationMs, action };
   publish();
 }
 
@@ -45,5 +45,6 @@ function ToastMessage({ item }: { item: Toast }) {
     return () => clearTimeout(timer);
   }, [item]);
   return <div ref={ref} popover="manual" className="desktop-toast" data-tone={item.tone}
-    role={item.tone === 'error' ? 'alert' : 'status'}>{item.message}</div>;
+    role={item.tone === 'error' ? 'alert' : 'status'}>{item.message}{item.action && <button type="button" className="shell-button"
+    onClick={() => { dismiss(item.id); item.action!.run(); }}>{item.action.label}</button>}</div>;
 }

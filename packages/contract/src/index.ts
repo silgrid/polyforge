@@ -19,6 +19,7 @@ export * from './project-settings.ts';
 export * from './users.ts';
 export * from './lane.ts';
 export * from './letter.ts';
+export * from './liaison-letter.ts';
 export * from './mail-wait.ts';
 export * from './message-images.ts';
 export * from './message-marks.ts';

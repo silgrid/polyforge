@@ -77,6 +77,7 @@ export const pageRounds = {
   list: op('http', 'GET /api/agent-rounds', login),
   read: op('http', 'GET /api/agent-rounds/{id}', login),
   done: op('http', 'POST /api/agent-rounds/{id}/done', login),
+  pass: op('http', 'POST /api/agent-rounds/{id}/pass', login),
 };
 export const pageNotices = {
   list: op('http', 'GET /api/notices', login),

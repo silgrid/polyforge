@@ -10,6 +10,7 @@ import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { AgentDetailContext, runningCall, SessionTools, StartedContext } from './SessionTools.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import { TicketInputRow } from './TicketInput.tsx';
+import { LearnedRow } from './LiaisonRows.tsx';
 import { pendingStatus } from './pending-send.ts';
 import { atWork } from './started-session.ts';
 import type { PendingSend } from './pending-send.ts';
@@ -40,7 +41,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   const quiet = useMemo(() => phone ? quietTimes(messages) : undefined, [phone, messages]);
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
-  const renderMessage = useCallback((message: Message, index: number, { switched, final }: MessageLook) => {
+  const renderMessage = useCallback((message: Message, index: number, { switched, final, overview }: MessageLook) => {
     const key = messageKey(message, index);
     const entryId = message.entryId;
     const user = message.role === 'user' && entryId !== undefined;
@@ -49,6 +50,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       edit: user && editable ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
       fork: user && forkable ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
     const targetId = `${turnPrefix}-${key}`;
+    if (overview !== undefined) return <LearnedRow key={key} text={message.text} overview={overview} messageKey={key} targetId={targetId} selected={turnTarget === key} />;
     if (message.role === 'user' && (ticketInputs || readLetter(message.text))) return <TicketInputRow key={key} {...row} ticket={ticketInputs} targetId={targetId} members={members} quietTime={quiet?.has(message)} />;
     return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
       targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;

@@ -274,38 +274,22 @@ test('贴了图、正在上传附件，关标签页先问', async ({ page, reque
   expect(warned).toBe(false);
 });
 
-test('带着预填内容（在会话里聊、来信），关标签页先问', async ({ page, request }) => {
+test('带着预填内容（在会话里聊），关标签页先问', async ({ page, request }) => {
   await open(page, request, { workspaces: { ...workspaces, cells: [{ profile: 'default', state: 'serving', configHash: 'a' }] } });
   await page.route('**/api/polyforge/work-items/wi_fixture10?*', route => route.fulfill({ json: { item: { id: 'wi_fixture10', slug: 'polyforge#10',
     project: 'polyforge', profile: 'default', goal: '检查 polyforge 的发布说明', status: 'draft', displayStatus: 'draft', content: '先记下。' } } }));
-  const letter = { id: 'conv_a', profile: 'default', from: { mine: false, person: '张三', agent: 'session', name: '登录改造' }, title: '联调脚本报 401',
-    to: { mine: true }, state: 'pending', lastId: 'conv_a-1', lastAt: new Date().toISOString() };
-  await page.route(/\/api\/agent-rounds/, route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/conv_a')
-    ? { letters: [{ id: 'conv_a-1', from: letter.from, text: '联调脚本报 401', at: letter.lastAt }] }
-    : { missing: [], hubs: [{ profile: 'default', total: { pending: 1 } }], groups: { pending: { total: 1, rows: [letter] },
-      away: { total: 0, rows: [] }, local: { total: 0, rows: [] }, done: { total: 0, rows: [] } } } }));
-  await page.route(/\/api\/message-drafts/, route => route.fulfill({ json: { drafts: [] } }));
-  await page.route(/\/api\/team-messages/, route => route.fulfill({ json: { owner: 'me', contacts: [], conversations: [], projects: [] } }));
   const seen = watch(page);
   await page.getByRole('button', { name: '工单入口' }).click();
   await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#10/ }).click();
   await page.getByRole('group', { name: '还没聊清楚' }).getByRole('button', { name: '在会话里聊' }).click();
   await expect(box(page)).toHaveValue(/polyforge#10/);
   await expectAsks(page);
+  await answer(page, '取消');
+  expect(seen.deletes).toEqual([]);
+  await expectAsks(page);
   await answer(page, '关掉');
   await expect(tabs(page)).toHaveCount(0);
-
-  await page.getByRole('button', { name: '团队消息', exact: true }).click();
-  const panel = page.getByRole('complementary', { name: '团队消息', exact: true });
-  await panel.getByRole('tab', { name: 'Agent', exact: true }).click();
-  await panel.locator('.team-messages-row').filter({ hasText: '联调脚本报 401' }).click();
-  await panel.getByRole('button', { name: '选会话处理', exact: true }).click();
-  await page.getByRole('dialog', { name: '用哪个会话处理？', exact: true }).getByRole('button', { name: /^新建会话/ }).click();
-  await expect(selected(page).getByRole('list', { name: '附上的原文', exact: true })).toContainText('来信');
-  await expect(box(page)).toHaveValue('');
-  await expectAsks(page);
-  await answer(page, '取消');
-  expect(seen.deletes).toEqual([id]);
+  await expect.poll(() => seen.deletes).toEqual([id]);
 });
 
 test('断网时排队的消息，关标签页先问；切到别的标签页，点「待发」提示回到这个空会话', async ({ page, request }) => {

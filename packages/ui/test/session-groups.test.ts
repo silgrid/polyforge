@@ -47,6 +47,14 @@ test('the sessions on duty are apart from the others of 智能体, by agent and 
   assert.deepEqual(group(sessions, { spaces, term: 'z · b' }).groupKeys, []);
 });
 
+test('the liaison is in no list of sessions, archived or not, and not to be picked', () => {
+  const liaison: Partial<Session> = { agent: { id: 'liaison', name: '联络员' }, onDuty: true, ...talk };
+  const groups = group([row('own'), row('now', liaison), row('before', { ...liaison, archived: true })], { term: '' });
+  assert.deepEqual(ids(groups.pickable), ['own']);
+  assert.deepEqual([groups.dutyRows, groups.agentRows, groups.generalRows].flatMap(ids), []);
+  assert.equal(groups.archivedCount, 0);
+});
+
 test('a search finds what a session on duty started, however old and though the one on duty does not match', () => {
   const sessions = [row('watch', { agent: { id: 'z', name: 'z' }, onDuty: true }), row('draft sent', { startedBy: 'watch', modified: 1 })];
   const groups = group(sessions, { rules: ['draft'], days: 15, term: 'sent' });

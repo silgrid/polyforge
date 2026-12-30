@@ -15,7 +15,6 @@ export type MemoryReference = { id: string; title: string; text: string; truncat
 export type ComposerState = {
   draft: string;
   letter?: string;
-  letterCount?: number;
   attachments: ComposerAttachment[];
   references: MemoryReference[];
   mentions?: SessionMention[];
@@ -43,7 +42,7 @@ export function movedDraft(sessions: ReadonlyMap<string, ComposerState>, from: s
   const steering = Object.entries(left?.steering ?? {}).filter(([, held]) => unsentSteering(held));
   if (!left || !steering.length && !unsentContent({ ...left, attaching: false })) return undefined;
   const target = sessions.get(to) ?? emptyComposer;
-  let there = { ...restoreDraft(target, { ...left, editing: undefined }), letterCount: target.letter ? target.letterCount : left.letterCount,
+  let there = { ...restoreDraft(target, { ...left, editing: undefined }),
     ...(steering.length && { steering: { ...target.steering, ...Object.fromEntries(steering) } }) };
   if (failed) there = restoreDraft(there, { ...pending.restore, editing: undefined });
   if (asked) there.pending = asked;

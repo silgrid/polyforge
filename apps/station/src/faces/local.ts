@@ -3,7 +3,7 @@ import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyfor
 import type { DefaultHub } from '@polyforge/hub/host';
 import { sessionIDOf } from '@polyforge/messaging';
 import { localAction, localFilter, localList, localSelf, localUserContext,
-  type AgentRounds, type Drafts, type LocalServices, type Notices, type RoundsWanted } from '@polyforge/messaging/host';
+  type AgentRounds, type Drafts, type Liaison, type LocalServices, type Notices, type RoundsWanted } from '@polyforge/messaging/host';
 import type { Sessions } from '@polyforge/session/host';
 import { cellsOf, scopePairs, type Cell, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
@@ -13,7 +13,8 @@ export type AgentSearch = { q?: string; after?: string; limit: number; notMachin
 type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
   sessions: Pick<Sessions, 'rows' | 'store'>;
-  rounds: AgentRounds;
+  rounds: Pick<AgentRounds, 'letters'>;
+  liaison: Pick<Liaison, 'list' | 'waitsHere' | 'finished' | 'mark' | 'pass' | 'speaks'>;
   notices: Notices;
   drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
@@ -38,10 +39,15 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     if (call.principal.kind !== 'user') throw new HttpError(403, '本机功能仅限主机用户。');
     await answer(call, run);
   }
-  async function round(call: PageCall, run: (id: string, profile: string | undefined) => Promise<Record<string, unknown>>) {
+  function profileOf({ url }: PageCall): string | undefined {
+    const profile = url.searchParams.get('profile') ?? undefined;
+    if (profile === '') throw new HttpError(400, '请写明是哪个 AIHub。');
+    return profile;
+  }
+  async function round(call: PageCall, run: (id: string, profile: string | undefined) => Promise<Record<string, unknown>>, mayOpen: (id: string) => boolean | Promise<boolean> = svc.liaison.waitsHere) {
     queryKeys(call.url.searchParams, ['profile']);
-    const profile = call.url.searchParams.get('profile') ?? undefined;
-    if (call.principal.kind !== 'user' && profile === undefined) throw new HttpError(403, '本机的来往仅限主机用户。');
+    const profile = profileOf(call);
+    if (call.principal.kind !== 'user' && profile === undefined && !await mayOpen(call.params.id!)) throw new HttpError(403, '本机的来往仅限主机用户。');
     call.verify();
     json(call.res, 200, await run(call.params.id!, profile));
   }
@@ -111,13 +117,19 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       const wanted = Object.fromEntries(agentRoundGroups.map(group => [group, Number(query.get(group) ?? 0)])) as RoundsWanted;
       if (Object.values(wanted).some(count => !Number.isInteger(count) || count < 0 || count > maxRounds)) throw new HttpError(400, '要读的条数无效。');
       call.verify();
-      json(call.res, 200, await svc.rounds.list(wanted, call.principal.kind === 'user', query.get('profile') ?? undefined));
+      json(call.res, 200, await svc.liaison.list(wanted, call.principal.kind === 'user', profileOf(call)));
     },
     'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) })),
     'POST /api/agent-rounds/{id}/done': async call => {
-      const { done } = await readJson(call.req, 1024);
-      if (typeof done !== 'boolean') throw new HttpError(400, '请写明办完了没有。');
-      return round(call, async (id, profile) => { await svc.rounds.done(id, done, profile); return { ok: true }; });
+      const { done, lastId } = await readJson(call.req, 1024);
+      if (typeof done !== 'boolean' || (lastId !== undefined && typeof lastId !== 'string')) throw new HttpError(400, '请写明办完了没有。');
+      return round(call, async (id, profile) => { await svc.liaison.mark(id, done, profile, lastId); return { ok: true }; },
+        id => (!done && svc.liaison.finished(id)) || svc.liaison.waitsHere(id));
+    },
+    'POST /api/agent-rounds/{id}/pass': async call => {
+      const { session, note, lastId } = await readJson(call.req);
+      if (typeof session !== 'string' || (note !== undefined && typeof note !== 'string') || (lastId !== undefined && typeof lastId !== 'string')) throw new HttpError(400, '请写明转给哪个会话。');
+      return round(call, (id, profile) => svc.liaison.pass({ id, to: session, note, profile, lastId }));
     },
     'GET /api/notices': call => answer(call, () => ({ notices: svc.notices.list(call.principal.kind === 'user') })),
     'POST /api/notices/{id}/read': call => answer(call, async () => { await svc.notices.read(call.params.id!); return { ok: true }; }),
