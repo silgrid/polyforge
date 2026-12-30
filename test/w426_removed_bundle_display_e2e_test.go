@@ -67,7 +67,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	}
 	for _, name := range listedLanes(t, d2) {
 		if name == vehicleLane {
-			t.Fatalf("pf workflows list still shows %s after the package removed it", vehicleLane)
+			t.Fatalf("pf workflow list still shows %s after the package removed it", vehicleLane)
 		}
 	}
 

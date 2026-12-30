@@ -1,9 +1,10 @@
-import { mailWait, reasonCode } from '@polyforge/contract';
+import { mailWait, reasonCode, RunsScope } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
 import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
+import type { Guard as RunGuard, butlerSession } from '@polyforge/workflow/host';
 import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
@@ -41,16 +42,23 @@ export interface Connected {
   reconcile(): Promise<void>;
   stop(): Promise<void>;
 }
+export type MailCell = Pick<Connected, 'memberMailbox' | 'turnLimits' | 'projectOf' | 'directory'> & {
+  guard: RunGuard;
+  tools: Pick<Connected['tools'], 'wake' | 'ended' | 'undelivered' | 'takeBrief'>;
+  projects: { rowFor(project: string, wi: string): Pick<ReturnType<typeof butlerSession>, 'view' | 'attach'> | undefined };
+  answering?(wi: string): boolean;
+};
 
-function restartResume(guard: Guard, run: Run, message: Message, session: string) {
+function restartResume(guard: RunGuard, run: Run, message: Message, session: string) {
   if (!formalOwner(message) || !message.toDispatch || !run.step || (message.workItem ?? message.ref?.wi) !== run.wi) return undefined;
   const dispatch = message.toDispatch;
   if (dispatch.session !== session || dispatch.step !== run.step || dispatch.round === undefined) return undefined;
   return dispatch.round <= run.round ? guard.restartDispatch(run.wi, session, dispatch.round) : undefined;
 }
 
-export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, protocolOf, log }: {
+export function ticketMail({ hubs, runs, cellFor, service, mailbox, workspaceState, protocolOf, log }: {
   hubs: ReadonlyMap<string, Connected>;
+  runs(): MailCell | undefined;
   cellFor(profile: string): FormalCell | undefined;
   service(): Sessions;
   mailbox(): ReturnType<typeof createMailbox>;
@@ -59,36 +67,40 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
   log(line: string): void;
 }) {
   const waking = new Set<string>();
+  function cells(): ReadonlyMap<string, MailCell> {
+    const own = runs();
+    return own ? new Map<string, MailCell>([...hubs, [RunsScope.hub, own]]) : hubs;
+  }
   function viewOf(id: string) {
-    for (const [profile, connection] of hubs) {
+    for (const [profile, connection] of cells()) {
       const view = connection.guard.view?.(id);
       if (view) return { profile, connection, view };
     }
   }
-  function runOf(connection: Connected, wi: string) {
+  function runOf(connection: MailCell, wi: string) {
     return connection.guard.list().find(run => run.wi === wi);
   }
   const memberFor = (address: LocalAddress) => firstOf(connection => connection.memberMailbox?.resolve?.(address));
-  function firstOf<T>(find: (connection: Connected) => T | undefined): T | undefined {
-    for (const connection of hubs.values()) {
+  function firstOf<T>(find: (connection: MailCell) => T | undefined): T | undefined {
+    for (const connection of cells().values()) {
       const found = find(connection);
       if (found) return found;
     }
   }
-  function senderLabel(connection: Connected, run: Run, from: string): string | undefined {
+  function senderLabel(connection: MailCell, run: Run, from: string): string | undefined {
     const step = Object.entries(connection.guard.members(run.wi).agents).find(([, id]) => from === `session:${id}`)?.[0];
     const butler = service().store.sessions.get(from.slice('session:'.length))?.butler;
     const current = connection.projects.rowFor(run.lane.project, run.wi)?.view().sessionId;
     return step ?? (from === `session:${current}` || (butler?.wi === run.wi && butler.project === run.lane.project) ? 'butler' : undefined);
   }
-  function memberMail(connection: Connected, run: Run, step?: string) {
+  function memberMail(connection: MailCell, run: Run, step?: string) {
     const { agents } = connection.guard.members(run.wi);
     return mailbox().pending(step ? [`session:${agents[step]}` as LocalAddress] : undefined).filter(({ message }) =>
       senderLabel(connection, run, String(message.from)) !== undefined && (step !== undefined ||
         memberFor(message.to as LocalAddress)?.wi === run.wi || senderLabel(connection, run, String(message.to)) !== undefined ||
         (String(message.to).startsWith('butler:') && message.workItem === run.wi)));
   }
-  const memberSessions = (connection: Connected, run: Run) => [run.session,
+  const memberSessions = (connection: MailCell, run: Run) => [run.session,
     ...Object.values(connection.guard.members(run.wi).woken).filter(woken => woken.live).map(woken => woken.session)]
     .filter((id): id is string => id !== undefined);
   function stayRound(id: string): boolean {
@@ -107,17 +119,17 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
   }
   function runForWi(scope: Project, wi: string | undefined) {
     if (!wi) return;
-    const connection = hubs.get(scope.hub);
+    const connection = cells().get(scope.hub);
     const run = connection?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
     return run ? { connection: connection!, run } : undefined;
   }
   function recheckForSession(id: string) {
     const session = service().store.sessions.get(id);
     if (!session?.butler || session.butler.wi === undefined) return;
-    const connection = hubs.get(session.butler.cell);
+    const connection = cells().get(session.butler.cell);
     if (connection) recheckTicket(session.butler.cell, connection, session.butler.wi);
   }
-  function startWake(connection: Connected, profile: string, wi: string, step: string, from: string) {
+  function startWake(connection: MailCell, profile: string, wi: string, step: string, from: string) {
     const key = `${profile}\0${wi}\0${step}`;
     if (waking.has(key)) return;
     waking.add(key);
@@ -141,7 +153,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       recheckTicket(profile, connection, wi);
     });
   }
-  function recheckTicket(profile: string, connection: Connected, wi: string) {
+  function recheckTicket(profile: string, connection: MailCell, wi: string) {
     const run = runOf(connection, wi);
     if (!run || run.status !== 'active' || run.tool) return;
     const { agents, woken } = connection.guard.members(wi);
@@ -162,7 +174,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
   }
   function ticketIsOpen(scope: Project, wi: string) {
-    const ticket = hubs.get(scope.hub)?.guard.ticket(wi);
+    const ticket = cells().get(scope.hub)?.guard.placeOf(wi);
     return ticket?.project === scope.project && ticket.open;
   }
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
@@ -247,7 +259,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       const session = service().store.sessions.get(id);
       if (session?.butler) {
         const current = butlerSessionFor({ hub: session.butler.cell, project: session.butler.project }, session.butler.wi);
-        const row = hubs.get(session.butler.cell)?.projects.rowFor(session.butler.project, session.butler.wi);
+        const row = cells().get(session.butler.cell)?.projects.rowFor(session.butler.project, session.butler.wi);
         if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
       }
       return undefined;
@@ -269,10 +281,10 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       const failed = (reason: string) => ({ outcome: 'failed' as const, reason });
       const later = (reason: string) => ({ outcome: 'deferred' as const, reason, wait: false });
       const member = memberFor(address);
-      if (!member && address.startsWith('session:') && !service().store.sessions.has(address.slice('session:'.length)) && !hubs.size && message.hub !== undefined) return later('connections-starting');
+      if (!member && address.startsWith('session:') && !service().store.sessions.has(address.slice('session:'.length)) && message.hub !== undefined && (message.hub === RunsScope.hub ? !runs() : !hubs.size)) return later('connections-starting');
       let target: LocalAddress | undefined = member?.kind === 'butler' ? member.target : address;
       if (member?.kind === 'step') target = member.session;
-      const entry = member && [...hubs].find(([, connection]) => runOf(connection, member.wi));
+      const entry = member && [...cells()].find(([, connection]) => runOf(connection, member.wi));
       const run = member && entry && runOf(entry[1], member.wi);
       if (run?.status === 'done' || run?.status === 'fail') return failed(formal ? 'dispatch-ended' : 'ticket-ended');
       if (member?.kind === 'step' && run && entry && !formal) {
@@ -300,7 +312,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       if (session.dispatch === 'step') {
         const found = viewOf(id);
         const active = found && runOf(found.connection, found.view.wi);
-        if (!found && !service().hosts.has(id) && (message.hub !== undefined ? !hubs.has(message.hub) : hubs.size === 0)) return later('connections-starting');
+        if (!found && !service().hosts.has(id) && (message.hub !== undefined ? !cells().has(message.hub) : hubs.size === 0)) return later('connections-starting');
         if (!found || active?.status !== 'active' || (found.view.round > 0 && active.awaiting !== 'session')) {
           const scope = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : message.scope;
           const waiting = formal && message.toDispatch && scope ? runForWi(scope, message.workItem ?? message.ref?.wi) : undefined;
@@ -345,7 +357,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
         }
       }
       if (session.butler) {
-        const connection = hubs.get(session.butler.cell);
+        const connection = cells().get(session.butler.cell);
         if (!connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
         const targetGeneration = message.toGeneration ?? message.toDispatch?.generation ?? message.generation;
         if (targetGeneration !== undefined && targetGeneration !== session.butler.generation) {
@@ -354,11 +366,13 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
         const row = connection.projects.rowFor(session.butler.project, session.butler.wi);
         if (!row) return { outcome: 'deferred', reason: 'butler-not-ready', wait: false };
         if (row.view().sessionId !== id) return { outcome: 'failed', reason: 'stale-generation' };
+        if (connection.answering?.(session.butler.wi)) return later('session-stopped');
         if (!service().hosts.has(id)) {
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
           } catch (error) {
-            if (hubs.get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
+            if (cells().get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
+            if (mailWait(reasonCode(error)) === 'stopped') return later('session-stopped');
             return { outcome: 'failed', reason: errorText(error) };
           }
         }
@@ -407,7 +421,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       const { hub, project } = original;
       const wi = service().store.sessions.get(sessionIDOf(target) ?? '')?.butler?.wi;
       const run = hub !== undefined && project !== undefined ? runForWi({ hub, project }, wi)?.run : undefined;
-      if (run?.status === 'done' || run?.status === 'fail') throw new PfError('CORE-409', '票已结束');
+      if (run?.status === 'done' || run?.status === 'fail') throw new PfError('CORE-409', hub === RunsScope.hub ? '这次运行已经结束' : '票已结束');
       if (memberFor(target)) return;
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);
@@ -416,5 +430,5 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     },
   } satisfies Partial<MailboxPorts>;
-  return { viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
+  return { cells, viewOf, runOf, runForWi, stayRound, recheckTicket, recheckForSession, takeNextForDispatch, persistFormal, rules };
 }

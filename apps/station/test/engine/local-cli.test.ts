@@ -53,7 +53,7 @@ async function localCli(t: TestContext) {
     guard: { list: () => runs,
       view: (id: string) => { const run = runs.find(row => row.session === id); return run ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined; },
       members: (wi: string) => membersOf(wi),
-      ledger: () => [], ticket: () => ({ project: 'fixture', open: true }),
+      ledger: () => [], placeOf: () => ({ project: 'fixture', open: true }),
     },
     projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : ticketRows.get(wi) },
     projectOf: () => undefined, projectsAt: () => ['fixture'],

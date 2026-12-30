@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { parseHeader, parseTrial } from '../src/index.ts';
+import { parseHeader, parseTrial as parse } from '../src/index.ts';
 import { readLaneDirectory, workflow } from '../index.ts';
 import { laneFiles, makeFactory, temp, writeLane } from './write-lane.ts';
 
@@ -92,6 +92,8 @@ steps:
   - {id: merge, run: 'tool:merge'}
 ---
 `);
+
+const parseTrial = (text: string, lane: typeof header) => parse(text, lane, { 'tool:sync': ['code'] });
 
 test('trial data reads into steps with what each one pretends to deliver', () => {
   const { paths, problems } = parseTrial(`

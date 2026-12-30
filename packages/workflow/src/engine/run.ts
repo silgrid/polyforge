@@ -9,7 +9,7 @@ import { checkDone } from './done.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 import { reposOf } from './snapshot.ts';
 import { steps } from './start.ts';
-import { activeStep, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
+import { activeStep, forbidden, type Choice, type RunOptions, type RunParts, type RunPrincipal } from './step.ts';
 
 type Id = { wi: string };
 export type DecideInput = Id & Omit<Decision, 'kind' | 'released'> & { expect: Expect; question?: string; options?: Choice[] };
@@ -35,6 +35,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
       if (latest) decision.evidence = [latest.id];
     }
+    if (question !== undefined && parts.question) decision.question = parts.question(guard.get(wi), question, choices);
     try {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
       if (question !== undefined) await parts.ask(run, question, choices);
@@ -70,7 +71,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     },
     '/run/decide': async (input: DecideInput) => {
       if (input.action === 'accept') throw new Error('Unknown decision');
-      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
+      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, parts.words.question);
       if (input.action !== 'done') return decide(input);
       const { why, checks } = await checkDone(options, parts, input);
       return { ...await decide({ ...input, why }), checks };
@@ -88,7 +89,7 @@ export function runs(options: RunOptions, parts: RunParts) {
       return row;
     },
   };
-  async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string }) {
+  async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string; held?: true }) {
     for (let left = 5; ; left--) {
       try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
       catch (error) { if (!left || !guard.get(run.wi).session) throw error; }
@@ -110,6 +111,8 @@ export function serve<H extends Record<string, (input: never, p: RunPrincipal, s
     if (path.startsWith('/step/')) {
       activeStep(options, principal);
     } else if (!['user', 'butler'].includes(principal.kind)) throw new Error('Forbidden');
+    const { wi } = input as { wi?: string };
+    if (principal.kind === 'butler' && principal.wi && wi !== undefined && wi !== principal.wi) forbidden('not the run it decides');
     return await handlers[path](input, principal, signal) as Awaited<ReturnType<H[K]>>;
   };
 }

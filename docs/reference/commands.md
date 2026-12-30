@@ -51,7 +51,7 @@ when it is stale):
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg`, `agent` |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `run`, `wrap`, `override`, `ops`, `watch`, `task`, `step` |
-| Workflows | `workflows` |
+| Workflows | `workflow` |
 | Diagnostics | `doctor`, `version` |
 | Process | `aihub` |
 <!-- end generated -->
@@ -74,7 +74,7 @@ Where each one is described:
 | `pf fleet` | [fleet](../../skills/polyforge/verbs/fleet.md) |
 | `pf task` | [task](../../skills/polyforge/verbs/task.md) |
 | `pf feedback` | [the feedback skill](../../skills/polyforge-feedback/SKILL.md) |
-| `pf workflows list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), [checking a custom lane](../bundles.md#checking-a-custom-lane) |
+| `pf workflow start`, `status`, `stop`, `continue`, `list`, `show`, `validate`, `trial` | [workflow](../../skills/polyforge/verbs/workflow.md), [checking a custom lane](../bundles.md#checking-a-custom-lane) |
 | `pf doctor` | [doctor](../../skills/polyforge/verbs/doctor.md), its [checks](../../skills/polyforge/verbs/doctor.md#the-checks) |
 | `pf version`, `pf help`, `pf help extensions` | [version](../../skills/polyforge/verbs/version.md), [help](../../skills/polyforge/verbs/help.md), [extensions](../../skills/polyforge/verbs/extensions.md) |
 | `pf run`, `pf step`, `pf aihub` | below |

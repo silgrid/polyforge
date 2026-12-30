@@ -21,6 +21,12 @@ export function stationSessionID(services: StationServices, headers: Readonly<Re
   return marker;
 }
 
+export function dispatcher(services: StationServices, headers: Readonly<Record<string, string>>): string | undefined {
+  const id = stationSessionID(services, headers);
+  if (id !== undefined) services.sessions.refuseStarted(id);
+  return id;
+}
+
 export function formalParty(scope: Project, kind: 'step' | 'butler', session?: string, wi?: string): { principal: MailPrincipal; address: LocalAddress; session?: string; wi?: string } {
   const principal: MailPrincipal = kind === 'step' ? { kind: 'step', session: session! } : { kind: 'butler', ...(wi && { wi }) };
   const address: LocalAddress = kind === 'step' ? `session:${session}` as LocalAddress : butlerAddress(scope);
@@ -29,7 +35,7 @@ export function formalParty(scope: Project, kind: 'step' | 'butler', session?: s
 
 function stepClaims(services: StationServices, claims: Claims): LocalActorContext {
   if (!claims.cell || !claims.project || !claims.wi || !claims.session || !claims.step) throw new PfError('AUTH-403', 'Step dispatch is incomplete.');
-  const connection = services.hubs.get(claims.cell);
+  const connection = services.cells().get(claims.cell);
   const run = connection?.guard.list().find(row => row.wi === claims.wi);
   const session = services.sessions.store.sessions.get(claims.session);
   const view = connection?.guard.view?.(claims.session);
@@ -48,7 +54,7 @@ function stepClaims(services: StationServices, claims: Claims): LocalActorContex
 function butlerClaims(services: StationServices, claims: Claims): LocalActorContext {
   const { wi } = claims;
   if (!claims.cell || !claims.project || !claims.session || !wi) throw new PfError('AUTH-403', 'Butler dispatch is incomplete.');
-  const connection = services.hubs.get(claims.cell);
+  const connection = services.cells().get(claims.cell);
   const session = services.sessions.store.sessions.get(claims.session);
   const row = connection?.projects.rowFor(claims.project, wi);
   if (!connection || !session || !session.butler || !services.sessions.hosts.has(claims.session) ||

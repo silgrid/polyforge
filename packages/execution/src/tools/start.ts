@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Start, type StepAccess } from '@polyforge/session/host';
-import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import { candidatePicks, candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { RunOptions, RunParts, steps, workflow } from '@polyforge/workflow/host';
-import { write, writeFileAtomic } from '@polyforge/kernel';
+import { PfError, write, writeFileAtomic } from '@polyforge/kernel';
 import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
@@ -40,8 +40,7 @@ export type StartOptions = Pick<RunOptions, 'dispatch' | 'memberFailed' | 'sessi
 type WorkspaceRules = { readonly path: string; readonly content: string };
 const maxWorkspaceRulesBytes = 256 * 1024;
 
-function workspaceRules(options: StartOptions, project: string): WorkspaceRules | undefined {
-  const workspace = options.workspaceOf?.(project);
+function workspaceRules(workspace: string | undefined): WorkspaceRules | undefined {
   if (!workspace) return undefined;
   const path = join(workspace, 'AGENTS.md');
   let info;
@@ -85,25 +84,38 @@ function sessionAccess(access: LaneStep['access']): StepAccess | undefined {
   return { files, network, deny };
 }
 
-export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
+export function namedCandidate(name?: string): Pick<Start, 'harness' | 'requested'> {
+  if (!name) return { harness: 'pi' };
+  const pick = candidatePicks(name);
+  if (!pick) throw new PfError('CORE-400', `Invalid candidate: ${name}`);
+  return pick;
+}
+
+export function sessionStepParts(workspaceOf: (run: Run) => string | undefined): Pick<RunParts, 'prepare' | 'opening' | 'cleanup'> {
   return {
-    candidate: (run, step, explicit) => stepCandidate(options, run, step, explicit),
-    prepare(asked, harness, project) {
+    prepare(asked, harness, run) {
       const access = sessionAccess(asked);
       const refusal = harness === 'antigravity' ? agyStepRefusal(access) : undefined;
       if (refusal) throw new Error(refusal);
-      const rules = workspaceRules(options, project);
+      const rules = workspaceRules(workspaceOf(run));
       const ruleText = harness !== 'pi' && rules
         ? `# Workspace rules (${rules.path})\n\n${rules.content}` : undefined;
       return { access, ruleText, ...(harness === 'pi' && rules && { env: { [STEP_WORKSPACE_RULES_ENV]: rules.path } }) };
     },
     opening: () => conciseRule(),
+    cleanup: cleanupDispatch,
+  };
+}
+
+export function stepParts(options: ToolOptions): Pick<RunParts, 'candidate' | 'prepare' | 'opening' | 'background' | 'cleanup'> {
+  return {
+    ...sessionStepParts(run => options.workspaceOf?.(run.lane.project)),
+    candidate: (run, step, explicit) => stepCandidate(options, run, step, explicit),
     async background(run, step) {
       const { memory, childrenBranch } = frozenLane(run.lane);
       return [ticketAddressBook(options.guard, options.root, run.wi), memory, childrenBranch && 'Children: runtime-state/children.json',
         await options.inject?.(run, step)];
     },
-    cleanup: cleanupDispatch,
   };
 }
 

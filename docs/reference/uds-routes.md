@@ -129,6 +129,10 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `GET /agent/templates` | user |
 | `GET /agent/list` | user, step, butler |
 | `GET /agent/show` | user, step, butler |
+| `POST /workflow/start` | user |
+| `GET /workflow/status` | user |
+| `POST /workflow/stop` | user |
+| `POST /workflow/continue` | user |
 | `POST /msg/local/send` | user, step, butler |
 | `POST /msg/local/reply` | user, step, butler |
 | `GET /msg/local/inbox` | user, step, butler |

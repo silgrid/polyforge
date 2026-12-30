@@ -1,7 +1,8 @@
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
-import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase } from '@polyforge/execution';
+import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase, stationClient } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 
+import type { CliContext } from '../kernel/index.ts';
 import { DialError, udsExchange } from './uds.ts';
 
 export { DialError, ExchangeAbortedError, errnoText, udsExchange, type UdsAnswer, type UdsExchange } from './uds.ts';
@@ -12,6 +13,8 @@ export function withStationSession(engine: EngineTransport, env: Readonly<Record
   if (!uuid || env.PF_WI_ID || env.PF_TASK_ID || env.PF_STEP_TOKEN || env.PF_BUTLER_TOKEN) return engine;
   return { request: req => engine.request({ ...req, headers: { ...req.headers, 'X-Pf-Station-Session': session } }) };
 }
+
+export const localClient = (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
 export interface UdsOptions {
   socket: string;

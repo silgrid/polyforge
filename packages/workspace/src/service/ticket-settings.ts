@@ -1,4 +1,5 @@
 import { PfError } from '@polyforge/kernel';
+import { stepUsesSession } from '@polyforge/contract';
 import { normalizeCandidate, type protocol } from '@polyforge/contract/host';
 import type { ProjectSettings, StepSettings } from '@polyforge/settings';
 import { paramValueProblem } from './param.ts';
@@ -12,7 +13,6 @@ type Project = FrozenSettings;
 type Overlay = { models?: string[]; models_by?: string; skip?: boolean; skip_by?: string; params?: Record<string, { value: string; by: string }> };
 type Settings = Project & { overrides?: Record<string, Overlay>; base?: Record<string, StepSettings> };
 type Step = { id: string; run: string; brief?: string };
-const sessionStep = (step: Step) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
 type Run = {
   wi: string; status: string; step: string; session?: string; settings: Record<string, unknown>;
   lane: { header: { steps: readonly Step[]; params?: Record<string, string> } };
@@ -31,7 +31,7 @@ function row(run: Run, step: Step): protocol.OverrideStepView {
   const settings: Settings = run.settings;
   const overlay = settings.overrides?.[id];
   const effective = settings.step?.[id]?.models ?? settings.models;
-  const session = sessionStep(step);
+  const session = stepUsesSession(step);
   const can = session && !terminal(run);
   return {
     id, skippable: step.run === 'session', can_override_models: can,
@@ -73,7 +73,7 @@ export function override(run: Run, request: protocol.OverrideWriteRequest): { se
   if (skip != null && spec.run !== 'session') {
     throw new PfError('DAEMON-409', `Step ${id} is not skippable. Use pf answer to waive a failed gate if the lane allows it.`);
   }
-  if ((models || clear_models) && !sessionStep(spec)) invalid('Expected a session step.');
+  if ((models || clear_models) && !stepUsesSession(spec)) invalid('Expected a session step.');
   if (run.session && run.step === id && !models && !clear_models) throw new PfError('DAEMON-409', 'Step is running.');
   const settings: Settings = structuredClone(run.settings);
   const original = settings.base?.[id] ?? settings.step?.[id] ?? {};

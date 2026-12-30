@@ -17,15 +17,18 @@ export const MAX_BODY_BYTES = 32 << 20;
 
 export interface RouterOptions {
   hubs: HubResolver;
+  aside?(identity: Identity, body: Uint8Array): RouteHandler | undefined;
 }
 
 export class Router {
   readonly #hubs: HubResolver;
+  readonly #aside: RouterOptions['aside'];
   readonly #host: Pattern<Served>[] = [];
   readonly #hub: Pattern<Served>[] = [];
 
   constructor(opts: RouterOptions) {
     this.#hubs = opts.hubs;
+    this.#aside = opts.aside;
   }
 
   registerRoute(method: string, path: string, scope: Scope, handler: RouteHandler): void {
@@ -58,6 +61,8 @@ export class Router {
   }
 
   async #serveCell(ex: Exchange, hostAllow: readonly string[], m: ReturnType<typeof match<Served>>): Promise<EngineResponse> {
+    const aside = m.row && this.#aside?.(ex.identity, ex.body);
+    if (aside) return this.#run({ ...m.row!, handler: aside }, m.params, null, ex);
     const named = ex.identity.kind === 'user' ? ex.identity.profile : ex.identity.claims.cell;
     let hub: Hub;
     try {

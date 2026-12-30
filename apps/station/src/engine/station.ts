@@ -12,10 +12,11 @@ import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview } from
 import { TaskSlots } from '@polyforge/session/host';
 import { activity, checkCreate, connect, readyWrite, type Connection } from '@polyforge/execution';
 import { executionRoutes } from './routes.ts';
-import type { StationServices } from '../services.ts';
+import type { RunsCell, StationServices } from '../services.ts';
 import { Router } from '@polyforge/identity';
 import { stampSessionWriter } from '@polyforge/execution';
 import { httpTransport } from './hub-transport.ts';
+import { assembleRuns, runsAside } from './runs.ts';
 import type { Hub, RoutePattern } from '@polyforge/contract/host';
 import { listenStation, type StationServer } from '../faces/socket.ts';
 import { TokenRegistry } from '@polyforge/identity';
@@ -54,6 +55,7 @@ class Station implements EngineHost {
   #shutdown: Promise<void> | null = null;
   #doneResolve!: (code: number) => void;
   #started = false;
+  #runs: RunsCell | undefined;
 
   constructor(opts: EngineOptions, path: string, socket: string, dataDir: string, services: StationServices,
     build: (profile: string, file: RuntimeConfig) => Promise<HubConfig>, limits: Required<HostConfig>) {
@@ -80,7 +82,7 @@ class Station implements EngineHost {
         stop: (hub, cause) => this.#stopHub(engineOf(hub), cause),
       },
     });
-    this.router = new Router({ hubs: this.#registry });
+    this.router = new Router({ hubs: this.#registry, aside: runsAside(services) });
     this.#register();
   }
 
@@ -260,6 +262,10 @@ class Station implements EngineHost {
       };
       await eachHub(c => this.#startHub(c, false));
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
+      this.#runs = assembleRuns(this.#services, this.#tokens, () => engineOf(this.#registry.entry(DefaultProfile)!.hub), this.#opts);
+      await this.#runs.recover();
+      this.#services.useRuns(this.#runs);
+      this.#runs.serve();
       await eachHub(async c => this.#connections.get(c.profile)?.reconcile());
     } catch (err) {
       if (this.#shutdown === null) await this.#server?.close();
@@ -273,9 +279,8 @@ class Station implements EngineHost {
   }
 
   async #shutdownHubs(cause: string): Promise<void> {
-    await Promise.all(this.#serving().map(async (c) => {
-      await this.#stopHub(c, cause);
-    }));
+    this.#services.useRuns(undefined);
+    await Promise.all([this.#runs?.close(), ...this.#serving().map(c => this.#stopHub(c, cause))]);
   }
 
   shutdown(cause: string): Promise<void> {

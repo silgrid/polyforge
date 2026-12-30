@@ -623,6 +623,17 @@ before acknowledging the source.
    one question to the owner. Queued hub writes retry on
    reconnection; a pending write is not permission to rerun a merge.
 
+A run without a ticket (`pf workflow start`) goes through the same engine, assembled in
+`apps/station/src/engine/runs.ts` beside the AIHub connections and under the reserved
+connection name `@runs`, so it needs none of them. The socket's router hands it every call
+that names a `run_N` or comes from one of its sessions before it looks for a connection.
+What only tickets have (the tools, the plan's checks, reports to AIHub) is absent. A question
+and its answer are entries of the run's ledger: the run waits for the user until
+`pf workflow continue` brings the answer.
+
+A stopping station first takes no new letter and waits up to five seconds for those being
+delivered; one still unconfirmed then stays undelivered and goes out after the next start.
+
 ## AIHub and delivery
 
 | Package | Role |

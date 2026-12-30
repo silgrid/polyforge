@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mailWait, reasonCode, type CandidateHarness as Harness } from '@polyforge/contract';
+import { mailWait, reasonCode, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import type { Run } from '../model/run.ts';
@@ -146,7 +146,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
-    if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
+    if (!spec?.brief || !stepUsesSession(spec)) throw new Error(`Unknown session step: ${step}`);
     const cwd = parts.dir(run.wi), lane = join(cwd, 'lane');
     const settings = (run.settings as StepSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
@@ -219,7 +219,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
       `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(wi).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
     if (entry.stopBrief) throw refused('本轮说明还没送到');
     let result: unknown;
-    try { result = await sessions!.deliver(p, { id: session, text: `管家附言：${context}` }, signal); }
+    try { result = await sessions!.deliver(p, { id: session, text: `${parts.words.note}：${context}` }, signal); }
     catch (error) { throw refused((error instanceof PfError ? error.detail : errorText(error)).replace(/[.。]$/, '')); }
     const { accepted, reason } = (result ?? {}) as { accepted?: boolean; reason?: string };
     if (accepted === false) throw refused(reason ?? '会话现在收不了');
@@ -255,7 +255,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     entry.pending = undefined;
     if (context) entry.notes.add(context);
     sessions?.promote?.(session);
-    const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；管家附言：${context}` : ''}。`;
+    const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；${parts.words.note}：${context}` : ''}。`;
     const text = pending ? `${notice}\n\n${pending}` : notice;
     try {
       await deliverOrWait(entry, p, { id: session, text }, signal, async () => {
@@ -292,7 +292,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
     const resumed = Boolean(resume && previous);
     const candidate = resumed ? undefined : parts.candidate(run, step, explicit);
     const selectedHarness = resumed ? (options.sessionHarness?.(previous!) ?? parts.candidate(run, step).harness) : candidate!.harness;
-    const prep = parts.prepare(ctx.spec.access, selectedHarness, run.lane.project);
+    const prep = parts.prepare(ctx.spec.access, selectedHarness, run);
     const selected = recordedModel(wi, run, step, resumed ? previous : undefined, explicit);
     let dispatch: Issued | undefined;
     let id: string | undefined;
@@ -379,7 +379,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         let text = '';
         if (previous) {
           const harness = options.sessionHarness?.(previous) ?? parts.candidate(run, step).harness;
-          const prep = parts.prepare(ctx.spec.access, harness, run.lane.project);
+          const prep = parts.prepare(ctx.spec.access, harness, run);
           const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           try {
@@ -396,7 +396,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
         if (!resumed) {
           model = modelOf(run, step);
           const candidate = parts.candidate(run, step);
-          const prep = parts.prepare(ctx.spec.access, candidate.harness, run.lane.project);
+          const prep = parts.prepare(ctx.spec.access, candidate.harness, run);
           const d = dispatchOf(wi, step, 0, ctx.spec.hub ?? { verbs: [] });
           const profile = profileFor(run, ctx, step, d, prep, 0);
           text = await stepText(run, ctx, step, 0, prep.ruleText, undefined, from, d.language);

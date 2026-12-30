@@ -10,6 +10,7 @@ import { runButler, type ButlerOptions, type ButlerParts } from '@polyforge/work
 import { capsuleDir, returnedToDraft, type Guard } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
 import { claimHeld, type TicketStarts } from '../station/starts.ts';
+import { ticketWords } from './words.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
 export interface ProgramOptions {
@@ -188,6 +189,6 @@ export function projectProgram(options: ProgramOptions) {
 
 export type { ButlerTurn } from '@polyforge/workflow/host';
 export type TicketButlerOptions = ButlerOptions & { root: string };
-export const butlerParts = (root: string): ButlerParts => ({ dir: wi => capsuleDir(root, wi),
+export const butlerParts = (root: string): ButlerParts => ({ dir: wi => capsuleDir(root, wi), words: ticketWords,
   answers: { pending: wi => pendingOwnerAnswers(root, wi), consume: (wi, id) => consumeOwnerAnswer(root, wi, id) } });
 export const ticketButler = (options: TicketButlerOptions) => runButler(options, butlerParts(options.root));

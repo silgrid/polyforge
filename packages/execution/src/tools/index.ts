@@ -14,12 +14,13 @@ export { plan, type PlanCommand } from './plan.ts';
 export { git as readGit } from '../taskrepo/index.ts';
 import { planFor } from './check.ts';
 import { ticketOwes } from './done.ts';
-export type { Claim, ProjectSettings } from './start.ts';
+export { namedCandidate, sessionStepParts, type Claim, type ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { capsuleDir, returnedToDraft, type Guard, type Run, type LedgerEntry } from '../guard/index.ts';
+import { ticketWords } from '../butler/words.ts';
 import type { HandoffInput } from './records.ts';
 
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
@@ -68,7 +69,7 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 function ticketParts(options: ToolOptions): RunParts {
   return {
-    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), heads, plan: planFor, owed: ticketOwes(options),
+    ...stepParts(options), dir: wi => capsuleDir(options.root, wi), words: ticketWords, heads, plan: planFor, owed: ticketOwes(options),
     over(why, wi) {
       if (!isReplanBlock(why)) return;
       if (!why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');

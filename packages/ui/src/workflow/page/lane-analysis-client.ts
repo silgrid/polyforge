@@ -48,7 +48,7 @@ export async function listAnalyses(place: AnalysisPlace, lane: string, signal?: 
   return (await hostJson(`/api/workflow-analyses?${placeQuery(place, { project: place.project, lane })}`, { signal })).analyses as AnalysisRow[];
 }
 
-const selfCheck = '改完在副本目录里运行 pf workflows validate . 和 pf workflows trial . 自检，没通过就接着改，直到适用的路都通过；除了这两条，不要执行别的命令、跑测试或修改已保存的工作流；保存由用户确认。';
+const selfCheck = '改完在副本目录里运行 pf workflow validate . 和 pf workflow trial . 自检，没通过就接着改，直到适用的路都通过；除了这两条，不要执行别的命令、跑测试或修改已保存的工作流；保存由用户确认。';
 
 export function trialPrompt({ missing, paths, problems }: LaneTrial): string {
   if (missing) {

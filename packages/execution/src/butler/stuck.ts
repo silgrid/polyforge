@@ -1,1 +1,1 @@
-export { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from '@polyforge/workflow/host';
+export { progressMark, StuckReasonPrefix } from '@polyforge/workflow/host';

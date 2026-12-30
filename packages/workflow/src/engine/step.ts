@@ -6,6 +6,7 @@ import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
 import type { Heads } from './records.ts';
 import type { MemberFailure } from './start.ts';
+import type { Words } from './words.ts';
 
 export type RunPrincipal = Principal & { wi?: string; session?: string };
 export type StepSettings = { models?: string[]; step?: Record<string, { models?: string[]; skip?: boolean; params?: Record<string, string> }> };
@@ -40,14 +41,16 @@ export type RunOptions = {
   quota?(run: Run): unknown;
 };
 export type RunParts = {
+  words: Words;
   dir(wi: string): string;
   heads(run: Run, cwd?: string): Promise<Heads>;
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;
   owed?(wi: string): Promise<(facts: Facts) => Item[]>;
   over?(why: string, wi: string): string | undefined;
+  question?(run: Run, question: string, options?: Choice[]): string;
   ask(run: Run, question: string, options?: Choice[]): Promise<unknown>;
   candidate(run: Run, step: string, explicit?: string): Candidate;
-  prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, project: string): Prepared;
+  prepare(access: LaneStep['access'], harness: CandidateHarness | undefined, run: Run): Prepared;
   opening(): string;
   background(run: Run, step: string): Promise<(string | undefined)[]>;
   cleanup(wi: string, env: Readonly<Record<string, string>>): unknown;

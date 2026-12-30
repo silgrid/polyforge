@@ -1,5 +1,5 @@
 import { errorText } from '@polyforge/kernel';
-import type { ProjectSettings } from '@polyforge/contract';
+import { stepUsesSession, type ProjectSettings } from '@polyforge/contract';
 import { isPlaceholder, projectSettings } from '@polyforge/settings';
 import { staleKeys } from '@polyforge/workspace';
 import type { DoctorRun } from './ladder.ts';
@@ -27,7 +27,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
     for (const [name, project] of Object.entries(projects)) {
       for (const lane of lanes) {
         for (const step of lane.steps) {
-          if (step.run !== 'session' && !(step.run === 'tool:sync' && step.brief)) continue;
+          if (!stepUsesSession(step)) continue;
           const chain = project.workflows?.[lane.lane]?.step?.[step.id]?.models ?? document.host.default_models;
           if (chain?.[0] && isPlaceholder(chain[0])) placeholders.push(`${name}/${lane.lane}/${step.id} → ${chain[0]}`);
         }

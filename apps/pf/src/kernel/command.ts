@@ -18,6 +18,7 @@ export interface Verb {
 
 export interface Command {
   name: string;
+  alias?: string;
   group: Group;
   summary: string;
   noConfigLoad: boolean;
@@ -61,8 +62,8 @@ async function loadVerb(dir: string, name: string): Promise<Verb> {
   return v;
 }
 
-function row(name: string, group: Group, dir: string, summary: string, noConfigLoad = false): Command {
-  return { name, group, summary, noConfigLoad, load: () => loadVerb(dir, name) };
+function row(name: string, group: Group, dir: string, summary: string, noConfigLoad = false, alias?: string): Command {
+  return { name, group, summary, noConfigLoad, alias, load: () => loadVerb(dir, name) };
 }
 
 function own(name: string, group: Group, summary: string, noConfigLoad: boolean, verb: () => Promise<Verb>): Command {
@@ -93,12 +94,12 @@ export const commands: readonly Command[] = [
   row('agent', GroupData, 'msg', 'Local agents: this identity, the visible directory and one member'),
   row('doctor', GroupDiag, 'doctor', "Check this daemon's health: config, workspace mapping and layout, connectivity, harness setup", true),
   own('version', GroupDiag, 'Print the build version of this pf binary', true, async () => (await import('./version.ts')).versionVerb),
-  row('workflows', GroupMgmt, 'workflows', 'List, show and validate workflow lanes', true),
+  row('workflow', GroupMgmt, 'workflows', 'Run a workflow with no work item; list, show and validate workflow lanes', true, 'workflows'),
   own('aihub', GroupProcess, 'Run the aihub server on the service host (main.go intercepts `pf aihub` before CLI dispatch; this verb serves `pf help aihub` only)', false, async () => (await import('./aihub.ts')).aihubVerb),
 ];
 
 export function lookupCommand(name: string, table: readonly Command[] = commands): Command | undefined {
-  return table.find((c) => c.name === name);
+  return table.find((c) => c.name === name || c.alias === name);
 }
 
 const helpGroups: readonly { id: Group; title: string }[] = [

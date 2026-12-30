@@ -1,7 +1,7 @@
 {
-  "commit": "107ba432a0560d900ffe0f4872002a9e18947be5",
-  "describe": "v0.3.0-rc.4.dev.5-919-g107ba432a",
+  "commit": "aba93946b8e0800d000acec3932d3a8a7c6d5249",
+  "describe": "v0.3.0-dev.20261229.5-261-gaba93946b",
   "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286ListingRefusalNamesTheSubcommands,TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-13T18:08:58.158Z"
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors,TestW286ListingRefusalNamesTheSubcommands,TestW286ShowAnUnreadableLaneFile,TestW286ShowFileKindsAreOneLevel,TestW286ValidateJudgesADraftMirrorAsAUserLane,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW286WorkflowsShowUserLane,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot,TestW516ShippedLanesAcceptance,TestWorkflowHeaderDiagnostics,TestWorkflowValidateJudgesLanes,TestWorkflowsReadDaemonUnreachable,TestWorkflowsReadDegradesOneBrokenBundle,TestWorkflowsReadListsLaneFacts,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-30T18:02:32.484Z"
 }

@@ -1,11 +1,12 @@
 export * from './connect.ts';
-export { memberMailboxPort } from './members.ts';
+export { directoryButler, directoryExecution, memberMailboxPort } from './members.ts';
+export { butlerPick } from './butler-pick.ts';
 export { localRunFacts, ownerPaused, unmappedReason } from './card-facts.ts';
 export * from './laneclaim.ts';
 export * from './lane-session.ts';
 export * from './projects.ts';
 export * from './starts.ts';
-export { ticketMail, type Connected, type FormalCell } from './ticket-mail.ts';
+export { ticketMail, type Connected, type FormalCell, type MailCell } from './ticket-mail.ts';
 export * from './completion.ts';
 export * from './revalidate.ts';
 export * from './watch.ts';
