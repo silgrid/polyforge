@@ -4,7 +4,7 @@ import { call } from '../kit/transport.ts';
 import { ownWords } from './quoted-message.ts';
 
 type Address = { key: string; id: string };
-/** `prompt`: what it was first asked, also when that is no longer among the rows. */
+/** `prompt`: what it was first asked, also when that is further back than the rows go. */
 export type SessionTranscript = BackgroundTranscript & { prompt?: string };
 
 /** Events of a session that is not the one open. All watches of a page share one connection to the host. */
