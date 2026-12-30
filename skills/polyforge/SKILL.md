@@ -175,6 +175,8 @@ Which project a filing goes to is not this skill's to decide: the
 workspace's or the repository's AGENTS.md states the routing rule — read
 it and follow it. The skill itself routes by intent only — execution work,
 release, registration (the sections above); it hardcodes no project.
+Not sure which projects are bound here: run `pf agent self`, which lists them by
+AIHub. When there are several and the user did not say which, ask.
 
 ## Human decisions: the work item view
 
@@ -387,14 +389,20 @@ Every fragment below assumes this shared shape:
 pf [global flags] <verb> [verb flags] [positional args]
 ```
 
-- **Global flags**: `--json`, before or after the verb; before it only, `--config PATH`,
-  `--socket PATH`, `--user ID`, `--profile NAME` (the Cell — one per AIHub
-  profile — a Cell-scoped command targets; else `PF_PROFILE`, else the
-  cwd's mapped Cell, else `default`), and
+- **Global flags**: `--json` and `--profile NAME`, before or after the verb; before it only,
+  `--config PATH`, `--socket PATH`, `--user ID` and
   `--version` (print the build version and exit). Verb flags come after
   the verb word. `--server`/`--api-key` (and `PF_SERVER`/`PF_API_KEY`) are
   refused: change the connection in Settings › AIHub. The local `doctor`
   and `version` commands ignore inherited overrides and warn.
+- **Which Cell** (one per AIHub profile) a Cell-scoped command targets:
+  `--profile`, else `PF_PROFILE`, else where the project it names (`--project`,
+  `<project>#<seq>`) is bound — in this workspace first, then anywhere on this
+  host, disabled workspaces too — else the cwd's mapped Cell, else `default`.
+  Sent to another Cell than the directory's own, it says so on stderr
+  (「项目 web 在 AIHub hub2（工作空间 gmi-ws）」), not with `--json`. Several Cells
+  bind the project and this workspace does not: refused `DAEMON-400`, nothing
+  sent; the refusal names the `--profile` to choose from, and the choice is the owner's.
 - **Config precedence**, strictest wins: command-line flag > environment
   (`PF_DAEMON_SOCKET`, `PF_USER_ID`, `PF_PROFILE`)
   > config file > built-in defaults (`daemon.sock` in `$POLYFORGE_DATA_DIR`,
@@ -438,8 +446,8 @@ or changed, save where a line says otherwise.
 - **The credential is refused** — `AUTH-401`. AIHub rejects the Cell's API key:
   the owner replaces it in Settings › AIHub, never in the conversation.
 - **The directory belongs to several Cells** — `DAEMON-400` `the working
-  directory … is a workspace of N Cells …`. There the project a command names
-  picks the Cell, so pass `--project`, or name a work item `<project>#<seq>`,
+  directory … is a workspace of N Cells …`: the command names no project, or one
+  bound nowhere on this host. Pass `--project`, or name a work item `<project>#<seq>`,
   never a bare `wi_…` id. A command that names no project (`pf memory`, every
   chat verb of `pf msg` but `contacts`, `pf task show` / `cancel`, `pf queue
   --readable`) needs `--profile`. **Never pick a connection yourself**: when
@@ -449,7 +457,9 @@ or changed, save where a line says otherwise.
   cannot be read fails the verb naming it.
 - **The Cell does not map the project** — on a Cell with a `[workspace]`
   mapping, `pf file create`, `pf recall` and `pf remember` take only a project
-  it lists; the refusal names them (Settings › Workspaces binds another one).
+  it lists, and the refusal names those. 「没有绑项目」: check the name, or the owner
+  binds it in Settings › Workspaces. 「停用了」: its workspace is disabled; the owner
+  enables it there. Never edit `config.toml` for either.
   A Cell with no mapping is unbound: any `--project` is sent and AIHub decides,
   and a command without one is refused, never answered with an empty list.
 - **The project is deactivated** — `CORE-403` `PROJECT_DEACTIVATED`: its records

@@ -66,7 +66,8 @@ pf msg contacts
 
 ## Finding an agent
 
-- `pf agent self` and `pf agent show` answer for this host. `--to` and `--member` are
+- `pf agent self` and `pf agent show` answer for this host. In a session, `self` also lists the
+  projects this workspace binds, one line per AIHub (not with `--json`). `--to` and `--member` are
   exclusive. When none fits, or several do, `show` exits 1, with `--json` too (which still
   prints the answer).
 - `pf agent list` joins this host's agents with those of other hosts that AIHub knows
@@ -78,7 +79,8 @@ pf msg contacts
   AIHubs, a last column names the row's: the one to give `--profile`.
 - Narrow the list with `--name`, `--project`, `--wi`, `--role`, `--harness` and `--model`;
   `--cell <name>` separates projects of one name in two AIHubs; `--role butler` lists the
-  ticket butlers.
+  ticket butlers. A session is listed under every project of its workspace, with or without a
+  ticket; `--json` names them in `projects`.
 - `--member <name>` finds an agent by name: in their own ticket for a step or a ticket
   butler, among every agent for a session or a person. `--wi`, `--project` and `--workspace`
   narrow it (in a `send`, `--wi` and `--workspace` go only with `--member`; the ticket a
@@ -93,7 +95,7 @@ pf msg contacts
 |---|---|
 | `agent:<uuid>@localhost` (or a unique short prefix) | a session or ticket member of this host |
 | `session:<id>` | one concrete session of this host |
-| `butler`, `butler:<project>` with `--about-wi <wi>` | the butler of that running ticket, on this host |
+| `butler` with `--about-wi <wi>` | the butler of that running ticket, on this host |
 | `agent:<uuid>@aihub` | a session wherever it is; one of this host is reached here, without AIHub |
 | `butler:<work item id>@aihub` | the butler of a running ticket, on whichever host runs it |
 | `user:<user id>@aihub`, or the bare user id | only the person: the letter waits until they pick a session to answer from |

@@ -37,7 +37,7 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   const apiKeyFlag = gfs.string('api-key', '', "refused: a Cell's AIHub credential is configured, never overridden per command");
   const socketFlag = gfs.string('socket', '', 'daemon unix socket (env PF_DAEMON_SOCKET)');
   const userFlag = gfs.string('user', '', 'caller user id, e.g. for answer.answered_by (env PF_USER_ID)');
-  const profileFlag = gfs.string('profile', '', 'the Cell (profile) a Cell-scoped command targets (env PF_PROFILE; else the cwd\'s mapped Cell — in a directory several Cells map, the one mapping the command\'s project — else default)');
+  const profileFlag = gfs.string('profile', '', 'the Cell (profile) a Cell-scoped command targets (env PF_PROFILE; else the Cell the command\'s project is bound to, in this workspace first; else the cwd\'s mapped Cell; else default)');
   const versionFlag = gfs.bool('version', false, 'print version and exit');
   try {
     gfs.parse(argv);
@@ -50,9 +50,13 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
   }
   const given = gfs.args();
   const dash = given.indexOf('--');
-  const own = dash < 0 ? given : given.slice(0, dash);
+  const own = given.slice(0, dash < 0 ? undefined : dash), rest = given.slice(own.length);
+  const named = own.findIndex(arg => /^--?profile(?:=|$)/.test(arg));
+  if (named >= 0) {
+    try { gfs.parse(own.splice(named, own[named]!.includes('=') ? 1 : 2)); } catch { return 2; }
+  }
   const json = jsonFlag.value || own.includes('--json');
-  const args = [...own.filter(arg => arg !== '--json'), ...given.slice(own.length)];
+  const args = [...own.filter(arg => arg !== '--json'), ...rest];
   if (args.length === 0) {
     printUsage(stderr, table);
     return 2;

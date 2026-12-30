@@ -9,6 +9,7 @@ import { dispatchTool, textOf } from '../run/index.ts';
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow, sendRoute } from '@polyforge/messaging';
 import { socket } from '@polyforge/contract';
+import { candidates } from '@polyforge/settings';
 import { isButler, stationClient } from '@polyforge/execution';
 import { withStationSession } from '../../transport/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
@@ -103,6 +104,8 @@ const msgVerb: Verb = {
         }
         if (route.via === 'mailbox') {
           if (left.length || replyTo.value || !(text.value || title.value)) throw new Error('msg send: expected a message or question');
+          cli.bindProject(project.value);
+          cli.bindRef(about.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
             to: to.value, text: [title.value, text.value].filter(Boolean).join('\n'), project: project.value || undefined,
             ref: about.value ? { wi: about.value } : undefined,
@@ -151,6 +154,7 @@ const msgVerb: Verb = {
         const unread = f.bool('unread', false, 'only unread messages');
         const agent = f.bool('agent', false, 'read the local mailbox');
         if (parseCommandArgs(f, rest).length) throw new Error('msg inbox: no positional arguments');
+        cli.bindProject(project.value);
         const query = new URLSearchParams();
         if (project.value) query.set('project', project.value);
         if (since.value) query.set('since', since.value);
@@ -204,6 +208,7 @@ const msgVerb: Verb = {
           const reply = f.string('reply', '', 'answer');
           const left = parseCommandArgs(f, rest);
           if (!id.value || left.length) throw new Error('msg ack: expected --id for mailbox');
+          cli.bindProject(project.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgAck, { body: { id: id.value, reply: reply.value || undefined, project: project.value || undefined } });
           return finishLine(cli, raw, `acknowledged ${id.value}\n`);
         }
@@ -373,8 +378,11 @@ const agentVerb: Verb = {
       case 'self': {
         if (rest.length !== 0) throw new Error('agent self: no positional arguments');
         const raw = await (await localClient(cli))(socket.agentSelf);
-        finishRead(cli, raw, JSON.parse, (s: { kind: string; role: string; address: string }) =>
-          cli.stdout.write(`${s.kind} ${s.role} ${s.address}\n`));
+        const bound = cli.json || cli.step || cli.task || isButler(cli.env) ? [] : candidates(await cli.hostIndex(), cli.cwd);
+        finishRead(cli, raw, JSON.parse, (s: { kind: string; role: string; address: string }) => {
+          cli.stdout.write(`${s.kind} ${s.role} ${s.address}\n`);
+          for (const { profile, projects } of bound) cli.stdout.write(`AIHub ${profile}: ${projects.join(', ')}\n`);
+        });
         return;
       }
       case 'list': {
@@ -391,7 +399,7 @@ const agentVerb: Verb = {
           for (const row of agents) {
             cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
               row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt,
-              ...aihubs ? [row.host && row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
+              ...aihubs ? [row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
           }
           for (const profile of more ?? []) cli.stdout.write(`AIHub「${profile}」上还有更多没列出：用 --name、--project 或 --wi 缩小范围。\n`);
           for (const { reason } of missing ?? []) cli.stdout.write(`别的主机上的没有列全：${reason}。\n`);

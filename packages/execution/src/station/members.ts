@@ -135,9 +135,7 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
     for (const run of guard.list()) {
       if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
     }
-    const memberProject = projectOfMember(guard, id);
-    if (memberProject) return memberProject;
-    if (session && !session.dispatch) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
+    return projectOfMember(guard, id);
   }
   return { mailbox, quotaOf, quotaWait, directory, projectOf };
 }

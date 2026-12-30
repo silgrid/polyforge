@@ -11,11 +11,11 @@ verbs (data plane vs execution plane, work item, claim) are defined on the
 ## The invocation shape
 
 ```
-pf [--json] [--config PATH] [--socket PATH] [--user ID] [--profile NAME] <verb> ...
+pf [--json] [--profile NAME] [--config PATH] [--socket PATH] [--user ID] <verb> ...
 ```
 
-`--json` reads the same before and after the verb; every other global flag
-goes before it. The precedence of flags, environment and configuration, the
+`--json` and `--profile` read the same before and after the verb; every other
+global flag goes before it. The precedence of flags, environment and configuration, the
 output and exit codes, and what every verb refuses the same way (the station not
 running, a directory several connections map, a rejected credential) are in
 [the skill's shared contract](../../skills/polyforge/SKILL.md#the-pf-cli-shared-invocation-contract).
@@ -28,8 +28,12 @@ alive; `pf` talks to it over the local socket (`daemon.sock`,
 names: here "daemon" means the station.
 
 A host can have several AIHub connections (Cells on the wire). `--profile NAME`
-or `PF_PROFILE` selects one; otherwise a mapped workspace and the project (or a
-ticket such as `demo#7`) do, and the ordinary default is `default`. A missing
+or `PF_PROFILE` selects one; otherwise the project the command names (`--project`,
+or a ticket such as `demo#7`) does, by where it is bound: in this workspace
+first, then anywhere on this host; otherwise the workspace's own connection, and
+the ordinary default is `default`. A command that goes to another connection than
+the directory's own says so on stderr, unless `--json` is given. A project that
+several connections bind, and this workspace does not, is refused. A missing
 named connection is an error, not a request to use another server.
 `--config PATH` selects the [host configuration](config.md#configtoml).
 `--server`, `--api-key`, `PF_SERVER` and `PF_API_KEY` are not a way to change the

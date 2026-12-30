@@ -30,7 +30,7 @@ test('an unfiltered list shows recoverable ordinary sessions without Hub and exc
   assert.equal(listed[0]!.state, 'running');
   assert.equal(listed[0]!.model, 'p/m');
   assert.equal(listed[1]!.state, 'idle');
-  assert.equal(listed[0]!.scope.project, undefined, 'no execution record means no project guess');
+  assert.deepEqual(listed[0]!.projects, [], 'a workspace bound to no project');
   assert.deepEqual(parseAddress(listed[0]!.address)?.canonical, `agent:${idA}@localhost`);
 });
 
@@ -136,7 +136,37 @@ test('only a ticket has a butler: a project has none, and a ticket names its lat
   assert.equal(dir.resolve(user, `agent:${idB}@localhost`).kind, 'unavailable');
 });
 
-test('an ordinary session maps to its workspace and active project without an execution row, for a butler and not for a Step', () => {
+test('a session is listed under every project of its workspace, with or without a ticket', () => {
+  const run = (cell: string, project: string, wi: string) => ({ cell, project, wi, status: 'active' as const, step: 'build', round: 1, session: idA });
+  const web = run('beta', 'web', 'wi_w'), api = run('alpha', 'api', 'wi_a');
+  for (const executions of [[], [web], [api], [web, api]]) {
+    const dir = createDirectory({
+      sessions: [
+        { id: idB, harness: 'pi', cwd: wsOne, workspace: wsOne, title: 'chat' },
+        { id: idC, harness: 'pi', cwd: wsTwo, workspace: wsTwo, title: 'other' },
+      ],
+      mappings: [
+        { cell: 'alpha', workspace: wsOne, projects: ['api'] },
+        { cell: 'beta', workspace: wsOne, projects: ['web'] },
+        { cell: 'beta', workspace: wsTwo, projects: ['elsewhere'] },
+      ],
+      executions,
+    });
+    const chat = `agent:${idB}@localhost`;
+    for (const filter of [{ project: 'web' }, { project: 'api' }, { cell: 'beta', project: 'web' }]) {
+      const listed = dir.list(user, { ...filter, role: 'session' });
+      assert.deepEqual(listed.map(m => [m.address, m.scope]), [[chat, {}]], JSON.stringify(filter));
+    }
+    assert.deepEqual(dir.list(user, { project: 'elsewhere', role: 'session' }).map(m => m.title), ['other']);
+    assert.deepEqual(dir.list(user, { cell: 'alpha', project: 'web', role: 'session' }), []);
+    const butler = { kind: 'butler', cell: 'beta', project: 'web', wi: 'wi_w' } as const;
+    assert.deepEqual(dir.list(butler, { role: 'session' }).map(m => m.address), [chat]);
+    assert.equal(dir.resolve(butler, chat).kind, 'unique');
+    assert.equal(dir.resolve(butler, `agent:${idC}@localhost`).kind, 'unavailable');
+  }
+});
+
+test('an ordinary session maps to the project of its workspace without an execution row, for a butler and not for a Step', () => {
   const dir = createDirectory({
     sessions: [
       { id: idA, harness: 'pi', cwd: `${wsOne}/capsule`, workspace: wsOne, dispatch: 'step' },
@@ -153,7 +183,7 @@ test('an ordinary session maps to its workspace and active project without an ex
   });
   const listed = dir.list({ kind: 'butler', cell: 'alpha', project: 'demo', wi: 'wi_1' }, { role: 'session' });
   assert.deepEqual(listed.map(m => m.address), [`agent:${idB}@localhost`]);
-  assert.equal(listed[0]!.scope.project, 'demo');
+  assert.deepEqual(listed[0]!.projects, [{ cell: 'alpha', project: 'demo' }]);
   const stepActor = { kind: 'step' as const, id: idA, cell: 'alpha', project: 'demo', wi: 'wi_1' };
   assert.deepEqual(dir.list(stepActor, { role: 'session' }), []);
   assert.equal(dir.resolve(stepActor, `agent:${idB}@localhost`).kind, 'unavailable');

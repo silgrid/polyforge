@@ -11,12 +11,11 @@ export interface Entry {
 
 export class UnmappedError extends Error {
   readonly project: string;
-  readonly file: string;
-  constructor(project: string, file = '') {
-    super(`project ${goQuote(project)} is not mapped on this machine — placement needs a home: add a [workspace."<path>".project.${goQuote(project)}] section in ${file || 'config.toml'} (\`pf doctor\` checks the mapping)`);
+  constructor(project: string, paused?: string) {
+    super(paused === undefined ? `这个 AIHub 在这台主机上没有绑项目 ${project}：核对名字，或去「设置 › 工作空间」绑定`
+      : `项目 ${project} 的工作空间「${paused}」停用了：去「设置 › 工作空间」启用`);
     this.name = 'UnmappedError';
     this.project = project;
-    this.file = file;
   }
 }
 
@@ -54,29 +53,31 @@ export class AmbiguityError extends Error {
 }
 
 export function workspacePlan(doc: ConfigDocument, hub: string): Plan {
-  const entries: Entry[] = [];
+  const entries: Entry[] = [], paused = new Map<string, string>();
   for (const [workspace, ws] of Object.entries(doc.workspace)) {
-    if (ws.disabled) continue;
     const projects = Object.entries(ws.project ?? {}).filter(([, p]) => p.hub === hub).map(([name]) => name);
-    if (projects.length) entries.push({ workspace, projects });
+    if (ws.disabled) for (const name of projects) paused.set(name, ws.name);
+    else if (projects.length) entries.push({ workspace, projects });
   }
-  return Plan.build(entries);
+  return Plan.build(entries, paused);
 }
 
 export class Plan {
   private readonly entries: Entry[];
   private readonly inverse: Map<string, string>;
+  private readonly paused: Map<string, string>;
 
-  private constructor(entries: Entry[], inverse: Map<string, string>) {
+  private constructor(entries: Entry[], inverse: Map<string, string>, paused: Map<string, string>) {
     this.entries = entries;
     this.inverse = inverse;
+    this.paused = paused;
   }
 
   static empty(): Plan {
-    return new Plan([], new Map());
+    return new Plan([], new Map(), new Map());
   }
 
-  static build(entries: readonly Entry[]): Plan {
+  static build(entries: readonly Entry[], paused = new Map<string, string>()): Plan {
     const out: Entry[] = [];
     const inverse = new Map<string, string>();
     const home = userHomeDir();
@@ -95,7 +96,7 @@ export class Plan {
       }
       out.push({ workspace: key, projects: [...e.projects] });
     }
-    return new Plan(out, inverse);
+    return new Plan(out, inverse, paused);
   }
 
   isEmpty(): boolean {
@@ -140,7 +141,7 @@ export class Plan {
 
   workspaceFor(project: string): string {
     const ws = this.inverse.get(project);
-    if (ws === undefined) throw new UnmappedError(project);
+    if (ws === undefined) throw new UnmappedError(project, this.paused.get(project));
     return ws;
   }
 }

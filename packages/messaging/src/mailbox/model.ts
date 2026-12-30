@@ -152,6 +152,7 @@ export type Member = {
   state: string;
   lastActiveAt?: string;
   scope: MemberScope;
+  projects?: { cell: string; project: string }[];
   dispatch?: MemberDispatch;
   generation?: number;
 };

@@ -32,7 +32,7 @@ export class CliContext extends CallContext<StoredCliInit> {
   readonly stdin: Reader;
 
   constructor(init: CliInit) {
-    super({ ...init, link: init.link ?? socketLink, version, work: contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff }) });
+    super({ ...init, notice: init.json ? undefined : line => init.stderr.write(line), link: init.link ?? socketLink, version, work: contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff }) });
     this.json = init.json;
     this.stdout = init.stdout;
     this.stderr = init.stderr;

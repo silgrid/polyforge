@@ -88,26 +88,16 @@ export function candidates(index: readonly IndexEntry[], cwd: string): CwdCandid
   return order.map((p) => ({ ...byProfile.get(p)!, projects: [...byProfile.get(p)!.projects] }));
 }
 
-export function matchCwd(index: readonly IndexEntry[], cwd: string, project: string): string | null {
+export function matchCwd(index: readonly IndexEntry[], cwd: string, project: string, bound: readonly string[]): string | null {
   const cands = candidates(index, cwd);
-  if (cands.length === 0) return null;
-  if (cands.length === 1) return cands[0]!.profile;
-  if (project !== '') {
-    const here: string[] = [];
-    const anywhere: string[] = [];
-    for (const c of cands) {
-      if (c.projects.includes(project)) here.push(c.profile);
-      for (const e of index) {
-        if (e.profile === c.profile && e.projects.includes(project)) {
-          anywhere.push(c.profile);
-          break;
-        }
-      }
-    }
-    if (here.length === 1) return here[0]!;
-    if (here.length === 0 && anywhere.length === 1) return anywhere[0]!;
+  const here = cands.find(c => c.projects.includes(project));
+  if (here) return here.profile;
+  if (bound.length > 1) {
+    throw new Error(`项目 ${project} 在 ${bound.join('、')} 都绑了，这个目录没有绑它，什么都没发：加 ${bound.map(name => `--profile ${name}`).join(' 或 ')}`);
   }
-  throw new AmbiguousCwdError(cwd, project, cands);
+  if (bound.length === 1) return bound[0]!;
+  if (cands.length > 1) throw new AmbiguousCwdError(cwd, project, cands);
+  return cands[0]?.profile ?? null;
 }
 
 function isUnder(p: string, root: string): boolean {

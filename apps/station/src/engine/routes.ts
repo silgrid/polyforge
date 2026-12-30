@@ -49,10 +49,8 @@ function mail(call: Call): MailContext {
   if (who.kind === 'user') {
     const id = stationSessionID(services, req.headers);
     if (id !== undefined) {
-      const scope = optionalScope(call) ?? (() => {
-        const project = c.projectOf(id);
-        return project && c.projects.rows.has(project) ? { hub: c.hub, project } : undefined;
-      })();
+      const own = services.projectsOf(id);
+      const scope = body.project ?? query.get('project') ? optionalScope(call) : own.length === 1 ? own[0] : undefined;
       return { kind: 'agent' as const, address: `session:${id}` as LocalAddress, session: id, scope };
     }
     const scope = optionalScope(call);
