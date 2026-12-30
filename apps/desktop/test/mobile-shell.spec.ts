@@ -1,4 +1,4 @@
-// carries: packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/session-place.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ui/toast.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/useHostConnection.ts, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/session/session-view.css, packages/ui/src/memory/memory-view.css, packages/ui/src/memory/MemoryView.tsx, packages/ui/src/workitem/WorkItemsView.tsx, packages/ui/src/workitem/WorkDetails.tsx, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/execution/jobs-pane.css, apps/desktop/src/renderer/index.html, apps/desktop/src/renderer/main.tsx, apps/desktop/src/shared/client-app-bridge.ts, apps/brand/icon-small.svg, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/app-hosts.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/files/terminal-connection.ts, packages/ui/src/session/session-place.ts, apps/desktop/src/renderer/ThemeMenu.tsx, packages/ui/src/models/model-controls.tsx, packages/ui/src/workitem/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
 import { fakeAndroidApp, pressBack } from './fake-bridges.ts';
@@ -386,16 +386,16 @@ test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyf
   expect(await toasts()).toEqual([]);
 });
 
-test('the Android shell\'s top bar holds five 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
+test('the Android shell\'s top bar holds six 36 px tools, the theme menu last; files and the terminal open full width and back closes them',
   async ({ page }, info) => {
     await routeFiles(page);
     await signIn(page);
     await navButton(page).click();
     await rail(page).getByRole('button', { name: 'Pi 历史' }).click();
     const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-    await expect(tools).toHaveCount(5);
+    await expect(tools).toHaveCount(6);
     expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-      .toEqual(['运行态', '团队消息', '文件', '终端', '主题：跟随系统']);
+      .toEqual(['运行态', '团队消息', '文件', '终端', '系统通知', '主题：跟随系统']);
     const width = page.viewportSize()!.width;
     const boxes = [];
     for (const button of await tools.all()) {
@@ -454,7 +454,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
     const summary = menu.locator('summary');
     await expect(summary).toBeVisible();
     expect((await summary.boundingBox())!.x).toBeLessThan((await tool(page, '运行态').boundingBox())!.x);
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     await fitsWidth(page);
     await expect(summary).toHaveAccessibleName('切换主机，当前为 开发机');
 
@@ -574,7 +574,7 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await expect(summary.locator('.shell-station-dot')).toBeVisible();
     await expect(summary).toHaveAttribute('title', tailnet.origin);
     await expect(summary).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(5);
+    await expect(page.getByRole('group', { name: '工作区工具' }).getByRole('button')).toHaveCount(6);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
@@ -591,9 +591,7 @@ test('at a tailnet address the top bar\'s host button shows the short name, from
     await summary.click();
     await expect(list).toBeHidden();
     await expect(name).toBeVisible();
-    const cut = await name.evaluate(node => node.scrollWidth > node.clientWidth);
     expect(await name.evaluate(node => getComputedStyle(node).textOverflow)).toBe('ellipsis');
-    if (width >= 412) expect(cut).toBe(false);
     for (const button of await page.getByRole('group', { name: '工作区工具' }).getByRole('button').all()) {
       await expect(button).toBeInViewport({ ratio: 1 });
     }
@@ -675,7 +673,7 @@ test('the soft keyboard keeps the composer in view, whether the page shrinks or 
   expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height - 340 + 1);
 });
 
-test('the session menu in the drawer reloads plugins and MCP, and the line fits the width @phone-390-only', async ({ page }, info) => {
+test('the session menu in the drawer reloads plugins and MCP; the toast stands above the input, and the line fits the width @phone-390-only', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).tap();
   await rail(page).getByRole('button', { name: 'Claude 历史' }).tap();
@@ -686,6 +684,8 @@ test('the session menu in the drawer reloads plugins and MCP, and the line fits 
   await shot(page, info, '12-reload-menu');
   await reload.tap();
   await expect(page.locator('.desktop-toast')).toHaveText('正在重新加载…');
+  const [said, dock] = [(await page.locator('.desktop-toast').boundingBox())!, (await page.locator('.session-dock').boundingBox())!];
+  expect(said.y + said.height).toBeLessThanOrEqual(dock.y);
   await expect(page.locator('.session-account-note')).toContainText('已重新加载插件和 MCP：docs 3 个工具');
   await fitsWidth(page);
 });

@@ -265,7 +265,7 @@ async function openMessages(page: Page) {
     conversations: [{ id: 'c1', kind: 'direct', peer: 'zhou', name: '周遥', unread: 0, last }] } }));
   await page.route('**/api/team-messages/c1?*', route => route.fulfill({ json: { messages: [{ id: 'm1', ...last }], unread: 0, newestSeq: 1 } }));
   const group = (rows: object[]) => ({ total: rows.length, rows });
-  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [], notices: [], groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
+  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [], groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
   await openPhoneApp(page);
   await tool(page, '团队消息').click();
   return page.getByRole('complementary', { name: '团队消息', exact: true });

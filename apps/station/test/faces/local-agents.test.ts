@@ -29,7 +29,7 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
   const stored = [{ id: id(1), cwd: '/w/a/sub' }, { id: id(2), cwd: '/w/b' }, { id: id(3), cwd: '/home/me' },
     { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
   const rounds = {
-    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
+    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, missing: [] }; },
     letters: async (...args: unknown[]) => { read.push(['letters', ...args]); return []; },
     done: async (...args: unknown[]) => { read.push(['done', ...args]); },
   };

@@ -44,7 +44,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
 import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
-import { createAgentIndex } from '@polyforge/messaging/host';
+import { createAgentIndex, createNotices } from '@polyforge/messaging/host';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -342,6 +342,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
       { drafts: services.drafts, connection: profile => services.hubs.get(profile)?.client }, hostUpdate, resourceRoots),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions, rounds,
+      notices: createNotices({ mailbox: services.mailbox, session: services.sessionNamed }),
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs, defaultHub: aihub.defaultHub,
       ticketSlug,
       who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),

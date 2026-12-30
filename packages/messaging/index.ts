@@ -4,4 +4,5 @@ export * from './src/post-office.ts';
 export * from './src/local-mail.ts';
 export { createAgentIndex, type AgentIndexPorts, type AgentRounds, type RoundsWanted } from './src/agent-index.ts';
 export * from './src/hand-back.ts';
+export { createNotices, type Notices } from './src/notices.ts';
 export * from './src/progress.ts';

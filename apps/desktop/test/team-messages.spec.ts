@@ -5,7 +5,7 @@ import type { Locator, Page } from '@playwright/test';
 import { json, signIn, tlsFixture } from './page-fixture.ts';
 import { button, expectFinger, iconButton } from './finger-target.ts';
 import type { MessageDraft } from '@polyforge/contract/host';
-import type { AgentIndex, AgentNotice, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
+import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { goToSettings } from './settings-nav.ts';
 import { screenshot } from './chat-pictures.ts';
 import { expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
@@ -65,7 +65,6 @@ let postGate: Promise<void> | undefined;
 let groupGates: Promise<void>[];
 type Round = AgentRound & { letters: AgentRoundLetter[]; before?: AgentRound['state'] };
 let rounds: Round[];
-let notices: AgentNotice[];
 type Reply = MessageDraft & { messages: { id: string; from: string; text: string; images?: string[] }[] };
 let replies: Reply[];
 let refuses: string | undefined;
@@ -76,9 +75,7 @@ let missingHubs: AgentIndex['missing'];
 let connected: string[];
 let lab: { conversations: Conversation[]; down?: true };
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds') && !call.path.startsWith('/api/message-drafts'));
-const waitReminder = (n: number, extra: Partial<AgentNotice> = {}): AgentNotice => ({ id: `ready-wait:public:wi_wait${n}:${at('08:29')}`,
-  text: `polyforge#${n} 提交后一直没开跑：主机没有空位`, at: at('08:29'), read: false, wi: `wi_wait${n}`, slug: `polyforge#${n}`, reason: '主机没有空位', ...extra });
-const internals = /@localhost|agent:|session:|ready-wait|failure:|wi_|[0-9a-f]{8}-/;
+const internals = /@localhost|agent:|session:|wi_|[0-9a-f]{8}-/;
 const agentTab = (page: Page) => panel(page).getByRole('tab', { name: 'Agent', exact: true });
 const agentList = (page: Page) => panel(page).getByRole('region', { name: 'Agent 的来往', exact: true });
 const openRound = (page: Page) => panel(page).getByRole('region', { name: '这件事的来往', exact: true });
@@ -86,7 +83,6 @@ const agentGroup = (page: Page, name: string) => agentList(page).getByRole('regi
 const groupHead = (page: Page, name: string) => agentGroup(page, name).getByRole('heading').getByRole('button');
 const roundRows = (page: Page, group: string) => agentGroup(page, group).locator('.team-messages-row');
 const roundRow = (page: Page, title: string) => agentList(page).locator('.team-messages-row').filter({ hasText: title });
-const acks = () => calls.filter(call => call.path === '/api/inbox/ack').map(call => (call.input as { id: string }).id);
 const marks = () => calls.filter(call => call.path.endsWith('/done')).map(call => [call.path, call.search, call.input]);
 const named = (name: string, session?: string): AgentParty => ({ mine: true, agent: 'session', name, ...(session && { session }) });
 const theirs = (person: string, name: string): AgentParty => ({ mine: false, person, agent: 'session', name });
@@ -126,7 +122,7 @@ function agentIndex(asked: URLSearchParams): AgentIndex {
   const rows = [...rounds, ...replies.map(replyRound)].filter(row => (own || row.profile) && asksOf(row.profile) && !silent(row.profile)).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
   const total = (profile: string) => Object.fromEntries((['pending', 'away', 'done'] as const).map(group => [group, rows.filter(row => row.profile === profile && groupOf(row) === group).length]));
   return { missing: missingHubs.filter(hub => asksOf(hub.profile)), hubs: connected.filter(profile => asksOf(profile) && !silent(profile)).map(profile => ({ profile, total: total(profile) })),
-    notices: own ? notices : [], groups: Object.fromEntries((['pending', 'away', ...own ? ['local'] : [], 'done'] as const).map(group => {
+    groups: Object.fromEntries((['pending', 'away', ...own ? ['local'] : [], 'done'] as const).map(group => {
     const own = rows.filter(row => groupOf(row) === group);
     return [group, { total: own.length, rows: own.slice(0, Number(asked.get(group))).map(({ letters: _letters, before: _before, ...row }) => row) }];
   })) };
@@ -161,7 +157,7 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
   }
   if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
   const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
-  const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack' || path.startsWith('/api/message-drafts');
+  const local = path.startsWith('/api/agent-rounds') || path.startsWith('/api/message-drafts');
   const image = path.startsWith(`${imagesEndpoint}/`);
   if (!local && !image && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) return false;
   const method = request.method;
@@ -174,12 +170,6 @@ const fixture = tlsFixture(async (request, response, { url: { pathname: path, se
   calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
   if (!cookie) return json(response, { error: '需要登录' }, 401);
   if (local) {
-    if (path === '/api/inbox/ack') {
-      const notice = notices.find(row => row.id === (input as { id?: unknown })?.id);
-      if (!notice) return json(response, { error: 'Message not found' }, 404);
-      notice.read = true;
-      return json(response, { ok: true });
-    }
     if (path === '/api/message-drafts') {
       if (method === 'GET') return json(response, { drafts: replies });
       if (refuses) return json(response, { error: refuses }, 409);
@@ -351,7 +341,6 @@ test.beforeEach(async ({ page }) => {
   missingHubs = [];
   connected = ['public'];
   lab = { conversations: [] };
-  notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { backgrounds: null } })).ok()).toBe(true);
 });
 
@@ -361,7 +350,6 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await toggle(page).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   expect(calls).toEqual([]);
-  notices = [];
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥', { exact: true }).fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -823,7 +811,6 @@ test('the panel shows one AIHub at a time, and reads the list of the others too'
 for (const width of [1440, 390]) test.describe(`unread elsewhere at ${width}`, () => {
   if (width === 390) test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
   test(`unread of another AIHub counts and leads there (${width})`, async ({ page }, testInfo) => {
-    notices = [];
     for (const chat of index) chat.unread = 0;
     lab.conversations = [{ id: 'lab-lin', kind: 'direct', peer: 'lin', name: '林一', unread: 3 }];
     await signIn(page, { origin });
@@ -1173,68 +1160,6 @@ test('a hidden page does not read the inbox; shown again, it reads at once', asy
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
 });
 
-
-for (const width of [1440, 390]) test(`13 or 40 reminders are one row above the groups; opened they are one card per kind (${width})`, async ({ page }, testInfo) => {
-  await page.setViewportSize({ width, height: 844 });
-  rounds = sampleRounds().filter(row => row.state !== 'pending');
-  notices.push(...Array.from({ length: 12 }, (_, n) => waitReminder(n + 1)));
-  await signIn(page, { origin });
-  await expect(toggle(page)).toHaveAccessibleDescription('16 条未读');
-  await toggle(page).click();
-  await expect(agentTab(page)).toHaveAccessibleDescription('13 条未读');
-  await agentTab(page).click();
-  const reminders = agentList(page).getByRole('button', { name: '系统提醒', exact: true });
-  await expect(reminders).toHaveAccessibleDescription('13 条未读');
-  await expect(reminders).toContainText('12 张票提交后一直没开跑');
-  await expect(roundRows(page, '其他主机').first()).toBeInViewport();
-  expect(acks()).toEqual([]);
-
-  await reminders.click();
-  const cards = openRound(page).getByRole('group');
-  await expect(cards).toHaveCount(2);
-  await expect(cards.nth(0)).toContainText('12 张票提交后一直没开跑');
-  await expect(cards.nth(0).getByRole('listitem')).toHaveCount(12);
-  await expect(cards.nth(0).getByRole('listitem').first()).toHaveText('polyforge#1主机没有空位');
-  await expect(cards.nth(1)).toContainText('1 条回复没有送到');
-  await expect(cards.nth(1).getByRole('listitem')).toBeHidden();
-  await cards.nth(1).getByText('1 条回复没有送到').click();
-  await expect(cards.nth(1).getByRole('listitem')).toHaveText('会话「同名实例」没有收到');
-  if (width === 1440) await expect(reminders).not.toHaveAccessibleDescription(/未读/);
-  await expect(agentTab(page)).not.toHaveAccessibleDescription(/未读/);
-  await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
-  expect(acks().sort()).toEqual(notices.map(notice => notice.id).sort());
-  await expect(openRound(page).getByRole('textbox')).toHaveCount(0);
-  expect(await panel(page).innerText()).not.toMatch(internals);
-  await panel(page).screenshot({ path: testInfo.outputPath(`messages-reminders-${width}.png`) });
-
-  notices.push(...Array.from({ length: 28 }, (_, n) => waitReminder(n + 13)));
-  await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
-  await expect(cards.nth(0)).toContainText('40 张票提交后一直没开跑');
-  await expect(agentTab(page)).not.toHaveAccessibleDescription(/未读/);
-  expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-});
-
-test('a reminder opens its ticket; an old one keeps its whole sentence; the last one gone, the row goes too', async ({ page }) => {
-  notices = [waitReminder(1), waitReminder(2, { slug: undefined, reason: undefined, text: '这张票提交后一直没开跑' }),
-    { ...waitReminder(3), id: 'failure:gone-1', wi: undefined }, { ...waitReminder(4), id: 'failure:gone-2', wi: undefined }];
-  await signIn(page, { origin });
-  await toggle(page).click();
-  await agentTab(page).click();
-  const reminders = agentList(page).getByRole('button', { name: '系统提醒', exact: true });
-  await reminders.click();
-  const cards = openRound(page).getByRole('group');
-  await expect(cards.nth(0).getByRole('listitem')).toHaveText(['polyforge#1主机没有空位', 'wi_wait2这张票提交后一直没开跑']);
-  await cards.nth(1).locator('summary').click();
-  await expect(cards.nth(1).getByRole('listitem')).toHaveText('一个已经不在的会话（2 条）');
-  await cards.nth(0).getByRole('button', { name: 'polyforge#1', exact: true }).click();
-  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
-  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  if (!await panel(page).isVisible()) await toggle(page).click();
-  notices = [];
-  await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
-  await expect(reminders).toHaveCount(0);
-  await expect(openRound(page)).toHaveText('从右侧选一件事');
-});
 
 
 test('quoting a direct message previews, cancels, and sends reply_to only for the quoted reply', async ({ page }) => {
@@ -2092,7 +2017,7 @@ test('drafts in the agent index: 本机 has those that are not sent, 写好了�
     .toEqual(['和张三的聊天 → Pi 历史', '处理中', '和李四的聊天 → Pi 历史', '写好了，没发']);
   await expect(roundRow(page, '测试环境周四').locator('.agent-round-state')).toHaveAttribute('data-asks');
   await expect(roundRow(page, '旧字段可以保留').locator('.agent-round-state')).not.toHaveAttribute('data-asks');
-  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
   await groupHead(page, '已归档').click();
   await expect(roundRow(page, '联调定周四')).toContainText('已发送');
 
@@ -2145,7 +2070,7 @@ test('agent index: the four groups in order with their counts, who wrote whom an
   expect(asked).toEqual(ours);
   expect(await said('其他主机')).toEqual([['张三的「登录改造」 → Pi 历史', '处理中', false], ['Pi 历史 → 部署（pf-dev）', '没送到', true]]);
   expect((await said('本机')).slice(0, 2)).toEqual([['Pi 历史 → #640 的票管家', '已回', false], ['Pi 历史 → Claude 历史', '还没回', false]]);
-  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
   await expect(panel(page).getByRole('textbox')).toHaveCount(0);
   expect(await panel(page).innerText()).not.toMatch(internals);
 });
@@ -2284,7 +2209,7 @@ const handed = '已交给会话「Pi 历史」，等它回信';
 
 test('agent index: a round given to a session says so and counts as unread no more, until the session answers', async ({ page }) => {
   await openAgent(page);
-  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
   await roundRow(page, '联调脚本报 401').click();
   await giveTo(page, /^Pi 历史/);
   await expect(openRound(page).getByText(handed, { exact: true })).toBeVisible();
@@ -2296,9 +2221,9 @@ test('agent index: a round given to a session says so and counts as unread no mo
   expect(Math.abs(await titleWidth('联调脚本报 401') - await titleWidth('第 2 块要改数据库字段'))).toBeLessThanOrEqual(1);
   await expect(groupHead(page, '待处理')).toHaveText('待处理3');
   await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-state')).toHaveText('待处理');
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
   await page.reload();
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
   await agentTab(page).click();
   await roundRow(page, '联调脚本报 401').click();
   await openRound(page).getByRole('button', { name: '打开会话', exact: true }).click();
@@ -2308,7 +2233,7 @@ test('agent index: a round given to a session says so and counts as unread no mo
   Object.assign(rounds.find(row => row.id === 'conv_key')!, { state: 'answered', lastId: 'conv_key-2', to: named('Claude 历史', 'seed-claude') });
   await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   await expect(openRound(page).locator('.agent-round-parties')).toHaveText('张三的「登录改造」 → Claude 历史已回');
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
 });
 
 test('agent index: what a session was given asks again after a new letter, once taken back, and when the session is gone', async ({ page }) => {
@@ -2316,11 +2241,11 @@ test('agent index: what a session was given asks again after a new letter, once 
   const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   const asksAgain = async () => {
     await expect(openRound(page).getByRole('button', { name: '选会话处理', exact: true })).toBeVisible();
-    await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+    await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
   };
   await roundRow(page, '联调脚本报 401').click();
   await giveTo(page, /^Pi 历史/);
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
   const key = rounds.find(row => row.id === 'conv_key')!;
   key.letters.push({ id: 'conv_key-2', from: key.from, text: '还在吗', at: at('10:00') });
   Object.assign(key, { lastId: 'conv_key-2', lastAt: at('10:00') });
@@ -2350,7 +2275,7 @@ test('agent index: a new session is given a round as an old one is; the count ho
   await expect(openRound(page).getByText('已交给会话「新会话」，等它回信', { exact: true })).toBeVisible();
   await groupHead(page, '待处理').click();
   await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
 });
 
 test('agent index: a round goes along when the new session it was given to changes its Harness', async ({ page }) => {
@@ -2365,9 +2290,9 @@ test('agent index: a round goes along when the new session it was given to chang
   await expect(handedLetter(page)).toHaveText('来信 · 李四的「环境」（2 封）');
   await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   await expect(openRound(page).getByText('已交给会话「新会话」，等它回信', { exact: true })).toBeVisible();
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
   await page.reload();
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
 });
 
 test('agent index: an AIHub that does not answer keeps the rows and counts it last gave, until the page is reloaded', async ({ page }) => {
@@ -2387,7 +2312,7 @@ test('agent index: an AIHub that does not answer keeps the rows and counts it la
     await expect(roundRow(page, title)).toBeVisible();
     await expect(missing).toBeVisible();
     expect(await heads()).toEqual([`待处理${2 + n}`, '其他主机2', '本机23', '已归档2']);
-    await expect(agentTab(page)).toHaveAccessibleDescription(`${3 + n} 条未读`);
+    await expect(agentTab(page)).toHaveAccessibleDescription(`${2 + n} 条未读`);
   }
   expect((await texts(roundRows(page, '待处理').locator('strong'))).map(title => title!.slice(0, 4))).toEqual(['又一件', '新的一件', '联调脚本', '第 2 ']);
   await expect(roundRows(page, '其他主机')).toHaveCount(2);
@@ -2431,14 +2356,13 @@ test('agent index: with two AIHubs each round over one names it, and one can be 
   await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-hub')).toHaveCount(0);
   await expect(roundRows(page, '本机').first().locator('.agent-round-hub')).toHaveCount(0);
   expect(await agentHeads(page)).toEqual(['待处理5', '其他主机27', '本机23', '已归档2']);
-  await expect(agentTab(page)).toHaveAccessibleDescription('6 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
 
   await pickHub(page, 'lab');
   await expect.poll(() => agentHeads(page)).toEqual(['待处理2', '其他主机25', '已归档1']);
   await expect(roundRows(page, '待处理').locator('strong')).toHaveText(['压测机的磁盘快满了', '配额还剩多少']);
-  await expect(agentList(page).getByRole('button', { name: '系统提醒', exact: true })).toHaveCount(0);
   await expect(agentList(page).locator('.agent-round-hub')).toHaveCount(0);
-  await expect(agentTab(page)).toHaveAccessibleDescription('6 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
   await listEnd(page);
   await expect(roundRows(page, '其他主机')).toHaveCount(25);
   expect((await texts(roundRows(page, '其他主机').locator('small'))).filter(line => !line!.includes('王五'))).toEqual([]);
@@ -2455,16 +2379,16 @@ test('agent index: what a session was given at one AIHub stays given while anoth
   const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   await roundRow(page, '联调脚本报 401').click();
   await giveTo(page, /^Pi 历史/);
-  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
   await pickHub(page, 'lab');
   await expect(openRound(page).getByText('从右侧选一件事', { exact: true })).toBeVisible();
   await expect.poll(() => agentHeads(page)).toEqual(['待处理2', '其他主机25', '已归档1']);
   await refresh();
-  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
 
   await roundRow(page, '压测机的磁盘快满了').click();
   await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
-  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
   await expect.poll(() => agentHeads(page)).toEqual(['待处理1', '其他主机25', '已归档2']);
   await roundRow(page, '配额还剩多少').click();
   rounds.push(round('msg-late', butler640, you, 'pending', [[butler640, '刚到的一件', at('09:50')]]));
@@ -2472,13 +2396,13 @@ test('agent index: what a session was given at one AIHub stays given while anoth
   await refresh();
   await expect(agentList(page).getByText('没有列全：AIHub「lab」没有答复', { exact: true })).toBeVisible();
   await expect.poll(() => agentHeads(page)).toEqual(['待处理1', '其他主机25', '已归档2']);
-  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
   await expect(openRound(page).locator('.agent-round-parties')).toHaveText('王五的「压测」 → 你待处理');
 
   await pickHub(page, '全部');
   await expect(roundRow(page, '联调脚本报 401').locator('.agent-round-state')).toHaveText('已交给「Pi 历史」');
   await expect(roundRow(page, '刚到的一件')).toBeVisible();
-  await expect(agentTab(page)).toHaveAccessibleDescription('5 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
 });
 
 test('agent index: with one AIHub there is nothing to pick and no AIHub named', async ({ page }) => {
@@ -2545,7 +2469,7 @@ test('agent index: 办完了 moves a round to 已归档, 还没完 takes it back
   await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
   await expect(groupHead(page, '待处理')).toHaveText('待处理2');
   await expect(groupHead(page, '已归档')).toHaveText('已归档2');
-  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await expect(agentTab(page)).toHaveAccessibleDescription('2 条未读');
   await expect(openRound(page).locator('.agent-round-parties')).toHaveText('张三的「登录改造」 → 你办完了');
   await groupHead(page, '已归档').click();
   await expect(roundRows(page, '已归档').first()).toContainText('联调脚本报 401');
@@ -2627,7 +2551,6 @@ test('agent index: a paired device sees what waits at the AIHub and nothing of t
   await toggle(page).click();
   await agentTab(page).click();
   await expect.poll(() => texts(agentList(page).getByRole('heading'))).toEqual(['待处理2', '其他主机2', '已归档1']);
-  await expect(agentList(page).getByRole('button', { name: '系统提醒', exact: true })).toHaveCount(0);
 });
 
 const answer = `**结论：可以合入，先补一处手机宽度的问题。** 桌面和主机两边都验过，剩下的不影响这次发布。

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { agentRoundGroups, errorText } from '@polyforge/contract';
-import type { AgentIndex, AgentNotice, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
+import type { AgentIndex, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { AgentProgressLine } from '../kit/AgentProgressLine.tsx';
 import { partyName, roundStates } from '../kit/agent-party.ts';
@@ -18,7 +18,7 @@ import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, roundParties, shortName, type TakenRound } from './agent-round.ts';
 import { roundsAt, withLastRounds } from './last-rounds.ts';
-import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
+import { timeLabel } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { roundKey, useTakenRounds } from './taken-rounds.ts';
 import { useWorkRefs } from './work-refs.ts';
@@ -102,7 +102,7 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
   }, enabled ? 15_000 : undefined, [enabled, refresh, query, partQuery, drafted], enabled);
 
   return { data: hub ? part!.index : data, hubs, hub, error, loading, shown, folded, unfinished, setUnfinished, setWatching, answers, taken,
-    unread: (data?.groups.pending?.total ?? 0) - (data?.groups.pending?.rows.filter(row => taken.by(row)).length ?? 0) + (data?.notices.filter(notice => !notice.read).length ?? 0),
+    unread: (data?.groups.pending?.total ?? 0) - (data?.groups.pending?.rows.filter(row => taken.by(row)).length ?? 0),
     pick: (profile: string) => setPart(profile ? { hub: profile, index: roundsAt(data!, profile) } : undefined),
     reload: () => setRefresh(value => value + 1),
     more: (group: AgentRoundGroup, rows: number) => setShown(current => ({ ...current, [group]: Math.min(maxRows, rows + steps[group]) })),
@@ -116,37 +116,9 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
       setData(current => current && withMoved(current, row, done));
       setPart(current => current && { ...current, index: withMoved(current.index, row, done) });
     },
-    read: (ids: string[]) => setData(current => current && ({ ...current,
-      notices: current.notices.map(notice => ids.includes(notice.id) ? { ...notice, read: true } : notice) })),
   };
 }
 type Rounds = ReturnType<typeof useAgentRounds>;
-
-const reminderKinds = [
-  { prefix: 'ready-wait:', title: (count: number) => `${count} 张票提交后一直没开跑` },
-  { prefix: 'failure:', title: (count: number) => `${count} 条回复没有送到` },
-  { prefix: '', title: (count: number) => `${count} 条其他提醒` },
-];
-function reminderCards(notices: AgentNotice[]) {
-  const kindOf = (id: string) => reminderKinds.find(kind => id.startsWith(kind.prefix))!;
-  return reminderKinds.flatMap(kind => {
-    const rows = notices.filter(notice => kindOf(notice.id) === kind).sort((a, b) => b.at.localeCompare(a.at));
-    return rows.length ? [{ kind: kind.prefix, title: kind.title(rows.length), at: rows[0]!.at, rows }] : [];
-  });
-}
-
-function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof reminderCards>; onOpenWorkItem?: OpenWorkItem }) {
-  const undelivered = (rows: AgentNotice[]) => {
-    const counts = Map.groupBy(rows, ({ session }) => session ? `会话「${session}」没有收到` : '一个已经不在的会话');
-    return [...counts].map(([line, { length }]) => <li key={line}><span>{line}{length > 1 && `（${length} 条）`}</span></li>);
-  };
-  return cards.map(({ kind, title, at, rows }, index) => <details key={kind} className="team-messages-card" open={index === 0}>
-    <summary><strong>{title}</strong><time dateTime={at} title={at}>{timeLabel(at, true)}</time></summary>
-    <ul>{kind === 'failure:' ? undelivered(rows) : rows.map(({ id, wi, slug, reason, text }) => <li key={id}>
-      {wi && (onOpenWorkItem ? <WorkItemLink id={wi} label={slug} open={id => onOpenWorkItem(id, { slug })} inline /> : <b>{slug ?? wi}</b>)}
-      <span>{reason ?? text}</span></li>)}</ul>
-  </details>);
-}
 
 const waiting = ({ state }: OpenRound) => state !== 'sent' && state !== 'done';
 
@@ -191,54 +163,36 @@ function useLetters(round: OpenRound | undefined) {
   return read?.key === key ? read : undefined;
 }
 
-const reminders = 'reminders';
-
 export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
   open: boolean; rounds: Rounds; hubName: (profile: string) => string; listWidth: number; onOpenWorkItem?: OpenWorkItem;
   onOpenSession: (id: string) => void; onTake: (taken: TakenRound, anchor: HTMLElement) => void;
 }) {
   const { data, hubs, hub, error, loading, shown, unfinished } = rounds;
-  const notices = data?.notices ?? [], cards = reminderCards(notices);
-  const [chosen, setChosen] = useState<OpenRound | typeof reminders>();
+  const [chosen, setChosen] = useState<OpenRound>();
   const [marking, setMarking] = useState(false);
   const closed = useClosed();
   const phone = usePhone();
   const back = useRef<HTMLButtonElement>(null), stream = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null);
-  const place = chosen && chosen !== reminders
-    ? agentRoundGroups.find(group => data?.groups[group]?.rows.some(row => roundKey(row) === roundKey(chosen))) : undefined;
-  const listed = place && data!.groups[place]!.rows.find(row => roundKey(row) === roundKey(chosen as OpenRound));
+  const place = chosen && agentRoundGroups.find(group => data?.groups[group]?.rows.some(row => roundKey(row) === roundKey(chosen)));
+  const listed = place && data!.groups[place]!.rows.find(row => roundKey(row) === roundKey(chosen));
   const placed = useRef<AgentRoundGroup>(undefined);
   useEffect(() => { if (listed) { placed.current = place; setChosen(listed); } }, [listed]);
   useEffect(() => {
     const { rows, total } = (placed.current && data?.groups[placed.current]) ?? {};
     if (listed || !open || !rows || rows.length < total!) return;
-    setChosen(current => current && current !== reminders && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined, progress: undefined } : current);
+    setChosen(current => current && !data!.missing.some(({ profile }) => profile === current.profile) ? { ...current, state: undefined, progress: undefined } : current);
   }, [rounds.answers]);
   useEffect(() => {
-    if (hub) setChosen(current => current && current !== reminders && current.profile === hub ? current : undefined);
+    if (hub) setChosen(current => current?.profile === hub ? current : undefined);
   }, [hub]);
-  const round = chosen === reminders ? undefined : listed ?? chosen;
+  const round = listed ?? chosen;
   useEffect(() => rounds.setWatching(Boolean(round)), [Boolean(round)]);
   const taken = round && rounds.taken.by(round);
-  const reminding = chosen === reminders && cards.length > 0;
   const read = useLetters(open ? round : undefined);
   const { letters } = read ?? {};
   useStreamEnd(stream, letters && `${read!.key} ${letters.at(-1)?.id}`);
   const openTicket = onOpenWorkItem && ((id: string) => onOpenWorkItem(id, round));
   const refs = useWorkRefs(openTicket);
-
-  const unseen = open && reminding ? notices.filter(notice => !notice.read).map(notice => notice.id).join('\n') : '';
-  useEffect(() => {
-    if (!unseen) return;
-    const controller = new AbortController();
-    const ids = unseen.split('\n');
-    void Promise.allSettled(ids.map(id => hostJson('/api/inbox/ack', { method: 'POST', body: { id }, signal: controller.signal, timeoutMs: 30_000 })))
-      .then(results => {
-        const done = ids.filter((_, index) => results[index]!.status === 'fulfilled');
-        if (done.length && !controller.signal.aborted) rounds.read(done);
-      });
-    return () => controller.abort();
-  }, [unseen, data]);
 
   function choose(next: typeof chosen) {
     setChosen(next);
@@ -249,7 +203,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
     setChosen(undefined);
     requestAnimationFrame(() => row?.focus({ preventScroll: true }));
   }
-  const chosenOpen = Boolean(round || reminding);
+  const chosenOpen = Boolean(round);
   useBackLayer('panel-level', open && chosenOpen, () => {
     if (!back.current?.checkVisibility()) return false;
     leave();
@@ -260,7 +214,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
     try {
       if (target.draft) await endDraft(target.id);
       else await hostJson(at(target, '/done'), { method: 'POST', body: { done }, signal: new AbortController().signal, timeoutMs: 30_000 });
-      if (!closed.current) setChosen(current => current && current !== reminders && roundKey(current) === roundKey(target)
+      if (!closed.current) setChosen(current => current && roundKey(current) === roundKey(target)
         ? { ...target, state: done ? 'done' : undefined, progress: undefined } : current);
       if (done) placed.current = 'done';
       rounds.moved(target, done);
@@ -298,10 +252,7 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
     <div className="team-messages-columns agent-columns" data-open={chosenOpen || undefined}
       style={{ '--team-contacts-width': `${listWidth}px` } as CSSProperties}>
       <section className="team-messages-conversation" aria-label="这件事的来往">
-        {reminding ? <>
-          <div className="team-messages-thread-head">{backButton}<h3>系统提醒</h3></div>
-          <div className="team-messages-stream"><ReminderCards cards={cards} onOpenWorkItem={onOpenWorkItem} /></div>
-        </> : !round ? <p className="team-messages-placeholder">从右侧选一件事</p> : <>
+        {!round ? <p className="team-messages-placeholder">从右侧选一件事</p> : <>
           <div className="team-messages-thread-head">{backButton}<h3 title={plainTitle(round.title)}>{plainTitle(round.title)}</h3>
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
@@ -335,8 +286,6 @@ export function AgentRounds({ open, rounds, hubName, listWidth, onOpenWorkItem, 
         <label className="agent-unfinished"><input type="checkbox" checked={unfinished} onChange={event => rounds.setUnfinished(event.target.checked)} />
           只看没完的（{left}）</label>
         <div ref={list} className="team-messages-contact-list">
-          {cards.length > 0 && <ListRow name="系统提醒" at={notices.map(notice => notice.at).sort().at(-1)} sub={cards.map(card => card.title).join('，')}
-            unread={notices.filter(notice => !notice.read).length} pressed={reminding} onSelect={() => choose(reminders)} />}
           {data.missing.map(({ profile, reason }) => <p key={profile} className="team-messages-note">没有列全：{reason}</p>)}
           {groups.map(group => <Group key={group} group={group} rounds={rounds}>
             {rows(group)}

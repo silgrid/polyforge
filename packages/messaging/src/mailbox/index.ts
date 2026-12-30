@@ -4,7 +4,7 @@ import { isRunID, mailWait, OwnerLocalAddress, parseAddress, reasonCode } from '
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
-  Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
+  Address, Content, LocalActor, LocalAddress, LocalMailbox, LocalMessageStatus, LocalSendInput, LocalSendResult,
   MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project, Query,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
@@ -225,6 +225,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   const isHeld = (address: LocalAddress) => held.has(address) || held.has(deliveryKey(address) ?? address);
   const claimed = new Set<string>();
   const waiting = new Map<string, () => void>();
+  const sending = new Set<string>();
 
   function waitingKey(address: LocalAddress, id: string) { return `${address}\0${id}`; }
   function clearWaiting(address: LocalAddress, id: string) {
@@ -245,6 +246,10 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     waiting.set(key, stop);
   }
 
+  function unsent({ id, from, to, at, text, toName }: Pick<Message, 'id' | 'at' | 'text' | 'toName'> & { from: LocalAddress; to: Address }, reason: string) {
+    save({ id: `unsent:${id}`, from, to: OwnerLocalAddress, text, reason, sent: { at, to }, ...(toName && { toName }),
+      at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true });
+  }
   async function noticeFailure(address: LocalAddress, message: Message, reason: string) {
     if (message.source === 'system') return;
     const elsewhere = parseAddress(message.from)?.domain === 'aihub';
@@ -252,15 +257,16 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const sender = rawSenderBox ? targetKey(rawSenderBox) : undefined;
     if (!sender) return;
     const noticeID = `failure:${message.id}`;
-    if (store.get(sender, noticeID)) {
+    if (store.locate(noticeID)) {
       store.claimFailureNotice(address, message.id);
       return;
     }
+    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent({ ...message, from: rawSenderBox! }, reason);
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
       id: noticeID, from: address, to: sender,
       text: elsewhere ? `别处的来信没能送进会话${message.toName ? `「${message.toName}」` : ''}：${reason}` : `Delivery failed for ${message.id}: ${reason}`,
-      at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
+      reason, at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
       ...(ticketOf(message) && { workItem: ticketOf(message) }),
     };
@@ -516,7 +522,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   }
 
   async function send(scope: Project, from: LocalAddress, dest: LocalAddress, body: Content,
-    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), senderTicket?: string) {
+    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), senderTicket?: string, writer?: MailSource) {
     check(dest);
     const { text, ref, options } = body;
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
@@ -533,7 +539,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     }
     const base = { hub, project, from: fromKey, to: resolvedDest, text, id, at, read: false, status: 'pending' as const,
       ...(by && { by }), ...(ref && { ref }), ...(options && { options }), ...(workItem && { workItem }) };
-    const source = inferredSource(base as Message);
+    const source = writer ?? inferredSource(base as Message);
     const fromSession = dispatchId(fromKey);
     const fromDispatch = fromSession ? dispatchOf?.(fromSession) : undefined;
     const toSession = dispatchId(resolvedDest);
@@ -585,8 +591,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
             if (target ? !sameProject(target, scope) : !inProject?.(id, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
-        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket);
-        return { id, to: store.locate(id)?.address ?? to };
+        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket, principal.kind);
+        const { address, status } = store.locate(id)!;
+        return { id, to: address, state: status!.state, ...(status!.reason && { reason: status!.reason }) };
       },
       async inbox(address, query) {
         readable(address);
@@ -603,8 +610,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     };
   }
 
-  function messageState(address: LocalAddress, id: string): MessageState {
-    return store.status(address, id)?.state ?? 'pending';
+  function standing(address: LocalAddress, id: string): Pick<LocalSendResult, 'state' | 'reason'> {
+    const { state = 'pending', reason } = store.status(address, id) ?? {};
+    return { state, ...(state === 'failed' && { reason }) };
   }
 
   type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
@@ -679,7 +687,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (existing) {
       if (existing.message.from !== actor.address) deny();
       if (existing.status?.state === 'pending' && existing.address.startsWith('session:')) await flush(existing.address);
-      return { id, state: messageState(existing.address, id), from: actor.address, to: existing.message.to };
+      return { id, ...standing(existing.address, id), from: actor.address, to: existing.message.to };
     }
     let target: LocalAddress;
     let original: Message | undefined;
@@ -758,15 +766,15 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       ...(toGeneration !== undefined && { toGeneration }),
     };
     if (!save(msg)) {
-      const state = messageState(target, id);
-      return { id, state, from: actor.address, to: target };
+      return { id, ...standing(target, id), from: actor.address, to: target };
     }
     if (target.startsWith('session:')) {
-      await flush(target);
+      sending.add(id);
+      try { await flush(target); } finally { sending.delete(id); }
     } else if (!target.startsWith('butler:') && store.setStatus(target, id, 'delivered')) {
       publishStatus(target, id, 'delivered');
     }
-    return { id, state: messageState(target, id), from: actor.address, to: target };
+    return { id, ...standing(target, id), from: actor.address, to: target };
   }
 
   function isGone(given: LocalAddress, had = store.hadSession(given)): boolean {
@@ -984,7 +992,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
   const repliedBy = (from: LocalAddress, id: string) => store.all().some(({ message }) => message.replyTo === id && message.from === from);
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, ownerInbox, notices, retract, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, ownerInbox, notices, retract, unsent, accept, tell, letter, lettersIn, reached, repliedBy, passOn, taken: movedOn, now: canonical, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, halt, goOn, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, awaits, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack, close };

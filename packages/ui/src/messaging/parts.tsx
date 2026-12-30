@@ -17,9 +17,8 @@ export function Unread({ count }: { count: number }) {
   return <span className="team-messages-unread" title={unreadText(count)} aria-hidden="true">{count > 99 ? '99+' : count}</span>;
 }
 
-export function WorkItemLink({ id, label = id, open, inline = false }: { id: string; label?: string; open: (id: string) => void; inline?: boolean }) {
-  return <button type="button" className={inline ? 'team-messages-inline-ref' : 'shell-button team-messages-link team-messages-ref'}
-    title={label === id ? `打开工单 ${id}` : '打开工单'} onClick={() => open(id)}>{label}</button>;
+export function WorkItemLink({ id, open }: { id: string; open: (id: string) => void }) {
+  return <button type="button" className="shell-button team-messages-link team-messages-ref" title={`打开工单 ${id}`} onClick={() => open(id)}>{id}</button>;
 }
 
 export function ListRow({ name, title, at, sub, unread = 0, pressed, onSelect, ref }: {

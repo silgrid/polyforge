@@ -41,6 +41,7 @@
     "./workflow/page": "./src/workflow/page/index.ts",
     "./workspace": "./src/workspace/index.ts",
     "./workitem": "./src/workitem/index.ts",
+    "./workitem/find": "./src/workitem/find/index.ts",
     "./workitem/dashboard": "./src/workitem/dashboard/index.ts"
   },
   "dependencies": {

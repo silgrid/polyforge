@@ -14,9 +14,9 @@ import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import type { AppHost } from '../shared/client-app-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
-import type { WorkItemFocus } from '@polyforge/ui/workitem';
+import { useTicketFinder, type WorkItemFocus } from '@polyforge/ui/workitem/find';
 import { emptyComposer, movedDraft, unsentContent } from '@polyforge/ui/session/pane';
-import type { ComposerState } from '@polyforge/ui/session/pane';
+import type { ComposerState, GoTo } from '@polyforge/ui/session/pane';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
@@ -185,6 +185,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
+  const [letterAt, setLetterAt] = useState<{ session: string; goTo: GoTo }>();
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
   const navFromBack = useRef(false);
@@ -306,8 +307,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const workspaceState = workspaces.state;
   const workspaceIndex = workspaceState?.index;
   const scopeWorkspaces: ScopeWorkspaces = { index: workspaceIndex, error: workspaceState?.error, revision: workspaces.revision,
-    reload: () => { if (connection) void loadWorkspaces(connection.key); } };
-  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) scopeWorkspaces.reload(); }, [centerPage]);
+    reload: async () => connection && loadWorkspaces(connection.key) };
+  useEffect(() => { if (memoryOpen || workItemsOpen || workflowsOpen) void scopeWorkspaces.reload(); }, [centerPage]);
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const cardProjects = useMemo(() => {
@@ -478,12 +479,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }, []);
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
-  const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => { setWorkItemFocus({ ...at, wi }); showWorkItems(); };
+  const findTicket = useTicketFinder(scopeWorkspaces);
+  const showWorkItem = (focus: WorkItemFocus) => { setWorkItemFocus(focus); showWorkItems(); };
+  const openWorkItem: OpenWorkItem | undefined = dataBlocked ? undefined : (wi, at) => showWorkItem({ ...at, wi });
   const sessionBindings = registered.find(item => item.path === sessionWorkspace)?.bindings;
   const openRef = useRef(openWorkItem);
   openRef.current = wi => openWorkItem?.(wi, sessionBindings?.find(({ projects }) => projects.includes(wi.split('#')[0]!)));
   const sessionRefs = useMemo(() => dataBlocked ? undefined : { open: (wi: string) => openRef.current?.(wi) }, [dataBlocked]);
-  const openTask = dataBlocked ? undefined : (task: TaskRow) => { setWorkItemFocus({ task: task.id, profile: task.profile, project: task.project }); showWorkItems(); };
+  const openTask = dataBlocked ? undefined : (task: TaskRow) => showWorkItem({ task: task.id, profile: task.profile, project: task.project });
   const canCreate = Boolean(connection) && !creating && !harnessSetup.loading;
 
   useLayoutEffect(() => {
@@ -741,6 +744,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   function openSession(asked: Session, pane = layout.selected, text = '', letter?: HandedLetter) {
     const row = latestStretchOf(listed, asked);
+    setLetterAt(undefined);
     setCenterPage('conversation');
     if (connection && (text || letter)) {
       updateSessionComposer(connection.key, row.id, current => ({ ...current, ...letter,
@@ -846,12 +850,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
-    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
+    mobileNavButton, viewport, workItemFocus, setWorkItemFocus, letterAt, setLetterAt, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, startHarness, reportTeamUnread, panel, panelOpen, butlers,
     jobsOpened, attention, cards, cardProjects, leftWidth, rightMax, rightWidth, shellStyle, registered, placed, panes,
     groupLabel: (row: Session) => groupLabel(row, registered), placeLabel: (row: Session) => placeLabel(row, registered), narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filePlaces, fileRoots, filesKey,
-    openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
+    openInFiles, referenceTarget, openWorkItem, findTicket, showWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, moveDraft, openHostDialog, signIn, addedWorkspace, contextCwd, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, handOver, continueSession,
     switchHarness, dispatchFromPanes, closing, closeBlank };

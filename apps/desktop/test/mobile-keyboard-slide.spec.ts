@@ -392,7 +392,7 @@ test('「选会话处理」 fits above the keyboard, its last button too @phone-
   const round = { id: 'msg-1', title: '先做第 1、3 块', state: 'pending', lastId: 'msg-1-1', lastAt: '2026-12-23T10:00:00Z',
     from: { mine: true, agent: 'butler', wi: 'wi_640', workItem: 'polyforge#640' }, to: { mine: true } };
   const group = (rows: object[]) => ({ total: rows.length, rows });
-  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [], notices: [],
+  await page.route('**/api/agent-rounds?*', route => route.fulfill({ json: { missing: [], hubs: [],
     groups: { pending: group([round]), away: group([]), local: group([]), done: group([]) } } }));
   await page.route('**/api/agent-rounds/msg-1*', route => route.fulfill({ json: { letters: [{ id: 'msg-1-1', text: '先做哪一块？', at: round.lastAt, from: round.from }] } }));
   await openPhoneApp(page, { ...phoneReset, sessions: Array.from({ length: 16 }, (_, n) => ({ id: `more-${n}`, name: `会话 ${n}`, cwd: '/fixture/work' })) });

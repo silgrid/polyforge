@@ -22,6 +22,7 @@ export * from './letter.ts';
 export * from './mail-wait.ts';
 export * from './message-images.ts';
 export * from './message-marks.ts';
+export * from './notices.ts';
 export * from './resources.ts';
 export * from './session-busy.ts';
 export * from './session-tools.ts';

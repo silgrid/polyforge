@@ -37,7 +37,7 @@ export async function routeRounds(page: Page, rounds: { away: AgentRound[]; loca
     if (!pathname.endsWith('/agent-rounds')) return route.fulfill({ json: { letters: [{ id: 'conv_gw-1', from: writer, text: question, at: ago(12) }] } });
     if (searchParams.get('away') === '200') reads.push(search);
     const group = (rows: AgentRound[]) => ({ total: rows.length, rows });
-    return route.fulfill({ json: { missing, notices: [], hubs: [{ profile: 'default', total: {} }],
+    return route.fulfill({ json: { missing, hubs: [{ profile: 'default', total: {} }],
       groups: { pending: group([]), away: group(away), ...(local && { local: group(local) }), done: group([]) } } });
   });
   return reads;

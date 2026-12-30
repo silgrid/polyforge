@@ -21,11 +21,12 @@ class Sink implements Writer {
 
 async function localCli(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'local-cli-'));
-  const adapter: Adapter = { available: async () => true, async start() {
-    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
+  const broken = new Set<string>();
+  const adapter: Adapter = { available: async () => true, async start({ id }) {
+    return { async prompt() { if (broken.has(id)) throw new Error('harness exited'); }, async deliver() {}, async abort() {}, close() {} };
   } };
   const services = wiredServices({ state: join(root, 'state'), workspace: root,
-    adapters: { pi: adapter, claude: adapter, antigravity: adapter } });
+    adapters: { pi: adapter, claude: { ...adapter, async start() { throw new Error('no such binary'); } }, antigravity: adapter } });
   const a = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const agy = await services.sessions.start(owner, { cwd: root, harness: 'antigravity' });
   const b = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
@@ -52,7 +53,7 @@ async function localCli(t: TestContext) {
     guard: { list: () => runs,
       view: (id: string) => { const run = runs.find(row => row.session === id); return run ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined; },
       members: (wi: string) => membersOf(wi),
-      ledger: () => [],
+      ledger: () => [], ticket: () => ({ project: 'fixture', open: true }),
     },
     projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : ticketRows.get(wi) },
     projectOf: () => undefined, projectsAt: () => ['fixture'],
@@ -71,7 +72,7 @@ async function localCli(t: TestContext) {
     projectOf: () => undefined, directory: () => ({ cell: 'other', mappings: [], executions: [], butlers: [] }) } as never);
   const tokens = new TokenRegistry();
   const router = new Router({ hubs: { resolve: () => ({ profile: 'default' }) } });
-  for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')) || row.path === '/msg/send')) {
+  for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')) || ['/msg/send', '/msg/ack'].includes(row.path))) {
     router.registerRoute(row.method, row.path, row.scope, row.handler({ services, connection: () => services.hubs.get('default') } as never));
   }
   const socket = join(root, 'station.sock');
@@ -96,8 +97,37 @@ async function localCli(t: TestContext) {
   };
   const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 0, spawnN: 2 });
   const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };
-  return { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession };
+  return { root, broken, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession };
 }
+
+test('a letter that does not get in at once is an error of the command that wrote it, by either address, and no notice', { timeout: 20_000 }, async t => {
+  const { root, services, pf, a } = await localCli(t);
+  const { sessionId: id } = await services.sessions.ensure(owner, { cwd: root, harness: 'claude' });
+  services.sessions.store.update(services.sessions.store.sessions.get(id)!, { firstMessage: '旧部署' });
+  for (const to of [`session:${id}`, `agent:${id}@localhost`]) {
+    for (const env of [{ PF_STATION_SESSION: a.id }, {}] as Record<string, string>[]) {
+      const { code, stdout, stderr } = await pf(['--profile', 'default', 'msg', 'send', '--to', to, '--text', '在吗'], env);
+      assert.deepEqual([code === 0, stdout], [false, ''], `${to} ${JSON.stringify(env)}`);
+      assert.match(stderr, /信没送到：.+/);
+    }
+  }
+  assert.deepEqual(services.mailbox.notices('unsent:'), []);
+});
+
+test('a step, a ticket butler and an answer by ack hear that a letter did not get in', { timeout: 20_000 }, async t => {
+  const { broken, services, tokens, pf, stepEnv, a, b, agy, ticketButlerSession } = await localCli(t);
+  broken.add(ticketButlerSession.id).add(b.id).add(agy.id);
+  const spoken = async (args: string[], env: Record<string, string>, profile: string[] = []) => {
+    const { code, stdout, stderr } = await pf([...profile, 'msg', ...args], env);
+    assert.deepEqual([code === 0, stdout], [false, ''], args.join(' '));
+    assert.match(stderr, /信没送到：.+/, args.join(' '));
+  };
+  await spoken(['send', '--to', 'butler', '--text', '步骤的'], stepEnv);
+  const token = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: ticketButlerSession.id, wi: 'wi_1', step: '', round: 0, spawnN: 1 });
+  await spoken(['send', '--to', `session:${b.id}`, '--text', '管家的'], { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: token }, ['--profile', 'default']);
+  const { id } = await services.mailbox.local({ kind: 'agent', address: `session:${agy.id}` }).send({ to: `agent:${a.id}@localhost`, text: '在吗' });
+  await spoken(['ack', '--id', id, '--reply', '在'], { PF_STATION_SESSION: a.id }, ['--profile', 'default']);
+});
 
 test('real station host routes serve the local CLI directory and mailbox without Hub or config', { timeout: 20_000 }, async t => {
   const { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession } = await localCli(t);
