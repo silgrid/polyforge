@@ -1,6 +1,6 @@
 import { readHandoverSettings, saveHandoverSettings } from '@polyforge/settings/host';
 import { maxHandbookBytes } from '@polyforge/execution';
-import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow/host';
+import { butlerHandbookParts, type workflow } from '@polyforge/workflow/host';
 import { owner, type StationServices } from '../services.ts';
 import { handoverRanges, inRange, rangeText } from '@polyforge/contract';
 import { HttpError, json, readJson, type Data } from '../http.ts';
@@ -57,8 +57,7 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     ]);
     const [common, ticket] = parts;
     return { ticketMemory: ticketMemory ?? { text: '' },
-      common: { text: common, modified: handbook.edited('common'), factoryUpdated: false },
-      ticket: { text: ticket, modified: handbook.edited('ticket'), factoryUpdated: false } };
+      common: { text: common }, ticket: { text: ticket } };
   }
   return {
     'GET /api/butler': async call => {
@@ -84,17 +83,9 @@ export function butlerPages(services: StationServices, state: string, handbook: 
     'PUT /api/butler/handbook': post(async ({ cell, project, text, part }) => {
       const driver = row(cell, project);
       if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes) throw new HttpError(400, '手册内容无效。');
-      if (part === 'ticketMemory') {
-        if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
-        await services.handbook.write(driver.pair, text);
-      } else if (isButlerHandbookPart(part)) await handbook.write(part, text);
-      else throw new HttpError(400, '请选择要编辑的手册。');
-      return book(driver);
-    }),
-    'POST /api/butler/handbook/restore': post(async ({ cell, project, part }) => {
-      const driver = row(cell, project);
-      if (!isButlerHandbookPart(part)) throw new HttpError(400, '请选择要恢复的工厂手册。');
-      await handbook.reset(part);
+      if (part !== 'ticketMemory') throw new HttpError(400, '只能编辑项目手册；工作流怎么跑，写在它的 AGENT.md 里。');
+      if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
+      await services.handbook.write(driver.pair, text);
       return book(driver);
     }),
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {

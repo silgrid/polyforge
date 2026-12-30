@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
-import { formatLane } from '@polyforge/workflow/host';
+import { formatLane, type Run } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { eventually, later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
@@ -94,7 +94,7 @@ test('a ticket goes through its scripts: stopping it ends one, and its closing a
     return doc;
   };
   const wi = item.id, { capsule_path: dir } = await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
-  const { lane } = await call('/run/start', { wi: item.slug });
+  const { lane } = await services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi: item.id }) as Run & { lane: { header: { steps: object[] } } };
   assert.deepEqual(lane.header.steps.map((step: object) => 'script' in step && [step.script, (step as { run?: string }).run]), Array(2).fill(['scripts/work.ts', 'tool:script']));
   const begin = (step: string, context?: string) => call('/agent/start', { role: 'step', wi, step, context });
   const rest = () => eventually(async () => assert.equal((await call('/run/show', { wi })).awaiting, 'butler'));

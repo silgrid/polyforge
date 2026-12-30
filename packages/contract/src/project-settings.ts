@@ -123,8 +123,8 @@ export function configCandidateList(reason = 'Invalid config.toml'): ConfigCheck
   };
 }
 
-export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSchema<ProjectSettings> {
-  const { text, nonblank, string, bool, count } = configChecks(reason);
+export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSchema<Omit<ProjectSettings, 'butler'>> {
+  const { text, nonblank, string, bool } = configChecks(reason);
   const models = configCandidateList(reason);
   const policy: ConfigCheck = (v, k) => {
     configList(string)(v, k);
@@ -147,20 +147,12 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
     configRequireValue(Object.keys(v as object).length > 0, key, reason);
   };
   const workflow = configFields<WorkflowSettings>({ step: steps, agent }, [], reason);
-  const rule = configFields<FilingRule>({
-    lane: string, goal: string, count: configList(string, true), min: count, every_minutes: count,
-  }, ['lane', 'goal', 'count', 'min', 'every_minutes'], reason);
   return {
     memory_policy: (v, k) => {
       table(v, k, reason);
       configFields({ record: policy, skip: policy }, [], reason)(v, k);
       configRequireValue('record' in v || 'skip' in v, k, reason);
     },
-    butler: configFields({
-      auto_run: bool,
-      file: configList(rule),
-      ticket: configFields<{ models: unknown }>({ models }, ['models'], reason),
-    }, [], reason),
     default_workflow: string,
     workflows: configNamed(nonblank, workflow, reason),
   };
@@ -172,7 +164,7 @@ export function defaultWorkflow(settings?: Pick<ProjectSettings, 'default_workfl
   return settings?.default_workflow ?? DEFAULT_WORKFLOW;
 }
 
-const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
+const parse = configFields<Omit<ProjectSettings, 'butler'>>(projectSettingsSchema('Invalid project settings'), [], 'Invalid project settings');
 
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);

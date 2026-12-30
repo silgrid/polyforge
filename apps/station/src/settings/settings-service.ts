@@ -227,7 +227,7 @@ export function createSettingsService({ pf, cwd, state, selectPi, catalogClaude,
           return { name, header, agent: parseAgent(files[LANE_AGENT_FILE]) };
         }));
         const chain = file.read('host').value.default_models;
-        const projects = Object.entries(ws?.projects ?? {}).map(([project, { hub }]) => projectSettings(path, hub, project));
+        const projects = Object.entries(ws?.projects ?? {}).map(([project, { hub }]) => projectSettings(path, hub, project, installed.map(({ name }) => name)));
         return new Map(ids.map(id => {
           const names = (list?: string[]) => list?.some(candidate => {
             const read = readCandidate(candidate, { strict: false });

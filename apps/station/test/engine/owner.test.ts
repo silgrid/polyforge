@@ -304,7 +304,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.deepEqual(await station.services.mailbox.questions(scope, item.id), []);
   lost = false;
   item.status = 'ready';
-  await call('/run/start', { wi: item.id });
+  await (station.services.hub('default') as Connection).tools.call({ kind: 'user' }, '/run/start', { wi: item.id });
 
   await park('question: waiting for a reply', 'next?');
   assert.equal(item.status, 'paused');

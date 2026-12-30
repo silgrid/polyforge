@@ -1,5 +1,3 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import type { SettingsProblems } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { AihubError } from '@polyforge/hub';
@@ -8,7 +6,7 @@ import type { TokenRegistry } from '@polyforge/identity';
 import { errorText, PfError } from '@polyforge/kernel';
 import { InvalidSettings, type ProjectSettings } from '@polyforge/settings';
 import type { workflow } from '@polyforge/workflow/host';
-import { projectProgram, readyLanes, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
+import { projectProgram, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketButlerSession } from './ticket-butler-session.ts';
@@ -17,7 +15,7 @@ export type UnreadProject = { pair: { profile: string; project: string; workspac
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
-  { repos, starts, taking, park }: { repos(project: string): Promise<{ name: string }[]>; starts: TicketStarts; taking(wi: string): boolean;
+  { starts, taking, park }: { starts: TicketStarts; taking(wi: string): boolean;
     park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
@@ -45,16 +43,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
   }
   const reminders = () => station.mailbox.notices('ready-wait:').filter(m => m.hub === hub);
-  const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
-  const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.butler]);
   function rowFor(project: string): ReturnType<typeof createProgram> | undefined;
   function rowFor(project: string, wi: string): ReturnType<typeof ticketButlerSession> | undefined;
   function rowFor(project: string, wi?: string) {
     return wi === undefined ? rows.get(project) : tickets.get(project)?.get(wi);
   }
-  function createProgram(project: string, cwd: string, config: Partial<ProjectSettings>) {
-    const abort = new AbortController();
-    const driver = projectProgram({ hub, project, machine, bus, guard, starts, taking, settings: config.butler,
+  function createProgram(project: string, cwd: string) {
+    const driver = projectProgram({ hub, project, machine, bus, guard, starts, taking,
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       remind: (item, reason) => {
         const at = new Date().toISOString();
@@ -66,15 +61,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       keep(wis) {
         for (const { id, project: of, ref } of reminders()) if (of === project && !wis.has(ref?.wi ?? '')) station.mailbox.retract(id);
       },
-      filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
-        async createReady({ project, lane, goal, idem }) {
-          if (!readyLanes(cwd, (await repos(project)).map(repo => repo.name)).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
-          await client.createWorkItemStamped({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
-        } }, onError });
+      onError });
     function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }
-    return { pair: { profile: hub, project, workspace: cwd }, driver, config,
-      autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
-      stop() { abort.abort(); driver.stop(); } };
+    return { pair: { profile: hub, project, workspace: cwd }, driver };
   }
   function ensureTicket(project: string, wi: string) {
     if (closed) return;
@@ -123,15 +112,15 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     const butler = run.status === 'needs_owner' && rowFor(project, run.wi)?.view().sessionId;
     if (butler) sessions.endQuotaWait(butler);
   }
-  async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
+  async function ensure(project: string, cwd: string) {
     unread.delete(project);
     const existing = rows.get(project);
     if (closed || existing?.pair.workspace === cwd) return;
     if (existing) {
       rows.delete(project);
-      existing.stop();
+      existing.driver.stop();
     }
-    const row = createProgram(project, cwd, config);
+    const row = createProgram(project, cwd);
     rows.set(project, row);
     await row.driver.start();
   }
@@ -163,12 +152,12 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           for (const wi of [...starts.kept(project), ...starts.claimedOf(project)]) starts.wait(wi, errorText(failure));
         } else if (failure.code !== 'DAEMON-412') throw failure;
       }
-      if (config && old?.key === driverKey(cwd, config)) { await old.driver.refresh(); continue; }
+      if (config && old?.pair.workspace === cwd) { await old.driver.refresh(); continue; }
       if (old) {
         rows.delete(project);
-        old.stop();
+        old.driver.stop();
       }
-      if (config) await ensure(project, cwd, config);
+      if (config) await ensure(project, cwd);
       else removeTickets(project);
     }
     if (closed) return;
@@ -177,7 +166,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   }
   async function stop() {
     closed = true;
-    for (const row of rows.values()) row.stop();
+    for (const row of rows.values()) row.driver.stop();
     const stopping = [...tickets.values()].flatMap(map => [...map.values()]).map(row => row.stop());
     rows.clear();
     tickets.clear();
@@ -188,7 +177,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   async function checkStuck() {
     for (const row of [...tickets.values()].flatMap(map => [...map.values()])) await row.checkStuck();
   }
-  const autoStart = () => [...rows.values()].some(row => row.autoStart);
   return { rows, unread, tickets, rowFor, reconcile, checkStuck, ensure, syncTicket,
-    ticketsOf: (project: string) => [...(tickets.get(project)?.values() ?? [])], stop, autoStart };
+    ticketsOf: (project: string) => [...(tickets.get(project)?.values() ?? [])], stop };
 }

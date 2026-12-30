@@ -130,20 +130,13 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(saved.body.ticketMemory.text, '票管家规矩');
   assert.deepEqual(books, { alpha: '票管家规矩' });
   assert.deepEqual((await call('GET', '/api/butler/handbook?cell=default&project=beta')).body.ticketMemory, { text: '' });
-  for (const part of ['common', 'ticket']) {
-    const saved = await call('PUT', '/api/butler/handbook', { ...at, part, text: `${part} 新规矩` });
-    assert.equal(saved.status, 200);
-    assert.equal(saved.body[part].text, `${part} 新规矩`);
-    assert.equal((await call('GET', '/api/butler/handbook?cell=second&project=alpha')).body[part].text, `${part} 新规矩`, 'one handbook for the host');
-    const restored = await call('POST', '/api/butler/handbook/restore', { ...at, part });
-    assert.equal(restored.status, 200);
-    assert.match(restored.body[part].text, new RegExp(`${part} 规矩正文`));
-  }
-  for (const part of ['memory', 'project']) {
+  mkdirSync(join(custom, '_butler'), { recursive: true });
+  writeFileSync(join(custom, '_butler', 'common.md'), 'common 新规矩');
+  const second = (await call('GET', '/api/butler/handbook?cell=second&project=alpha')).body;
+  assert.deepEqual([second.common, second.ticket], [{ text: 'common 新规矩' }, { text: '# ticket 手册\nticket 规矩正文\n' }]);
+  for (const part of ['common', 'ticket', 'memory', 'project']) {
     assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part, text: 'x' })).status, 400);
-    assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part })).status, 400);
   }
-  assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'ticketMemory' })).status, 400);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
   const engine = station.engine()!;

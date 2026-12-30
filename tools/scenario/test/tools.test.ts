@@ -18,7 +18,7 @@ test('the scenario binds exactly the tool operations and rejects unrelated princ
     }
   }
   assert.equal(mounted.operations.length, toolOps.length);
-  await mounted.call(w.owner, 'socket POST /run/start', { body: { wi: w.wi } });
+  await w.tools.call(w.owner, '/run/start', { wi: w.wi });
   await tools.cli(w.owner, ['agent', 'start', '--role', 'step', w.wi, 'work']);
   const result = await tools.cli(w.worker, ['step', 'run', '--repo', 'r', '--label', 'probe', '--', process.execPath, '-e', 'console.log("world")']);
   assert.equal(result.exit, 0);
@@ -49,7 +49,7 @@ test('every tool operation is reachable from the CLI with its own arguments', as
   }
   const run = (sub: string, ...args: string[]) => cli('run', sub, w.wi, ...args);
   const start = (...args: string[]) => cli('agent', 'start', '--role', 'step', w.wi, ...args);
-  await run('start');
+  await w.tools.call(w.owner, '/run/start', { wi: w.wi });
   await start('work');
   await run('stop');
   await start('work', '--resume');

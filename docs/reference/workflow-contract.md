@@ -341,7 +341,7 @@ merge from a green-looking paragraph.
 
 ## Butler decisions
 
-`pf run start <wi>` claims and snapshots. Read `pf run show <wi>` for the
+The host claims a submitted ticket and snapshots its lane. Read `pf run show <wi>` for the
 current step and round, settings, recent results and open questions. A step or
 ticket butler whose Claude subscription allowance is used up keeps its turn: a
 minute after the reset the host tells the same session to go on, on the account

@@ -561,7 +561,7 @@ test('unreadable project settings leave a submitted and a claimed ticket queued 
   await c1.submit('wi_sent');
   await first.engine.shutdown('test');
   hub.repos.length = 0;
-  settle(first.dir, { butler: { project: { models: ['pi:local/small'] } } });
+  settle(first.dir, { colour: 'red' });
   const { c, card, opened } = await ticketWorld(t, hub, { kept: first.dir });
   const reasons = async (reason: RegExp) => {
     await c.reconcile();
@@ -571,7 +571,7 @@ test('unreadable project settings leave a submitted and a claimed ticket queued 
       assert.match(shown, reason, wi);
     }
   };
-  await reasons(/settings\.butler\.project/);
+  await reasons(/settings\.colour/);
   settle(first.dir, '{');
   await reasons(/项目设置读不出来：.*projects\/default\/p\.json/);
   assert.deepEqual(c.guard.list(), []);
@@ -752,55 +752,23 @@ test('a host that stops once the old run is gone, before the start: the ticket s
   await toldOnce(t, prompts, '磁盘清好了');
 });
 
-test('auto_run leaves a ticket alone while its session claim is unanswered, and starts it once the claim turns out not to exist', T, async t => {
-  const hub = await ticketHub(t, ['wi_hand']);
-  hub.state.blocked.add('wi_hand');
-  const { c, refresh, opened } = await ticketWorld(t, hub, { settings: { butler: { auto_run: true } } });
-  hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'lost' });
-  await assert.rejects(c.manual.claim('wi_hand'), /answer was lost/);
-  hub.state.claim = undefined;
-  hub.state.blocked.clear();
-  await refresh();
-  await setImmediate();
-  assert.deepEqual([hub.claims, c.starts.list()], [[], []]);
-  await c.verify();
-  await refresh();
-  await opened('wi_hand');
-});
-
-test('with auto_run a held ticket nobody submitted and one behind a predecessor are in line on their cards alone; off, both are ready with the same reason', T, async t => {
-  const hub = await ticketHub(t, ['wi_held', 'wi_behind']);
+test('a held ticket nobody submitted and one behind a predecessor say so on their cards and stay ready, whatever an old auto_run says', T, async t => {
+  const hub = await ticketHub(t, ['wi_held', 'wi_behind', 'wi_free']);
   hub.held.wi_held = 'component p:core is taken by p#7 (running)';
   hub.blocked.add('wi_behind');
-  const { w, c, card, refresh, opened } = await ticketWorld(t, hub, { settings: { butler: { auto_run: true } } });
+  const { w, c, card, refresh } = await ticketWorld(t, hub, { settings: { butler: { auto_run: true, file: [] } } });
   await refresh();
-  const cards = async () => Promise.all(['wi_held', 'wi_behind'].map(async wi => { const { status, reason } = await card(wi); return [status, reason]; }));
-  const said = ['等 p#7 做完：都改 core', '等 p#9 完成'];
-  assert.deepEqual(await cards(), said.map(reason => ['queued', reason]));
+  await refresh();
+  const cards = await Promise.all(['wi_held', 'wi_behind', 'wi_free'].map(async wi => { const { status, reason } = await card(wi); return [status, reason]; }));
+  assert.deepEqual(cards, [['ready', '等 p#7 做完：都改 core'], ['ready', '等 p#9 完成'], ['ready', undefined]]);
   const { submitted, queue } = (await w.call('GET', '/status', user())).json();
-  assert.deepEqual([submitted ?? [], queue.pending, c.starts.list()], [[], 0, []]);
-  settle(w.dir, {});
-  await c.projects.reconcile();
-  assert.deepEqual(await cards(), said.map(reason => ['ready', reason]));
-  settle(w.dir, { butler: { auto_run: true } });
-  await c.projects.reconcile();
-  assert.equal((await card('wi_held')).status, 'queued');
-  for (const status of ['draft', 'canceled', 'running']) {
-    hub.tickets.wi_held.status = status;
-    assert.notEqual((await card('wi_held'))?.status, 'queued', status);
-  }
-  hub.tickets.wi_held.status = 'ready';
-  delete hub.held.wi_held;
-  await refresh();
-  await opened('wi_held');
-  const { submitted: left, queues } = await c.cardFacts();
-  assert.deepEqual([left, queues], [[], [{ project: 'p', auto: true, tickets: [] }]]);
+  assert.deepEqual([submitted ?? [], queue.pending, c.starts.list(), hub.claims], [[], 0, [], []]);
 });
 
 test('a project this host takes no ticket of says why on its ready ones instead of offering 「开跑」, and the page hears of each change', T, async t => {
   const hub = await ticketHub(t, ['wi_ready']);
   hub.held.wi_ready = 'component p:core is taken by p#7 (running)';
-  const { w, c, ws, card } = await ticketWorld(t, hub, { settings: { butler: { auto_run: true }, colour: 'red' } });
+  const { w, c, ws, card } = await ticketWorld(t, hub, { settings: { colour: 'red' } });
   const told: string[] = [];
   t.after(w.services.bus.subscribe(['wi/default/p'], null, event => { if ('kind' in event) told.push(event.kind); }));
   const said = async () => { const { status, reason } = await card('wi_ready'); return [status, reason]; };
@@ -820,7 +788,7 @@ test('a project this host takes no ticket of says why on its ready ones instead 
     await done;
   }));
   assert.deepEqual(await said(), ['ready', '等 p#7 做完：都改 core']);
-  settle(w.dir, { butler: { auto_run: true }, colour: 'red' });
+  settle(w.dir, { colour: 'red' });
   assert.ok(await changed(() => c.reconcile()));
   assert.deepEqual(await said(), ['ready', broken]);
   assert.equal(await changed(() => c.reconcile()), false);
@@ -911,28 +879,29 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
 test('a project whose settings cannot be used is listed with the reason, and a page write that repairs them starts its ticket at once', T, async t => {
   const hub = await ticketHub(t, ['wi_old']);
   const { w, c, opened } = await ticketWorld(t, hub, { settings: '{' });
+  c.starts.submit('wi_old', { project: 'p', slug: 'p#1', at: new Date().toISOString() });
   const file = settle(w.dir, '{');
-  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir, workflow({ factory: WORKFLOWS, custom: join(w.dir, 'custom') }).handbook), ...projectSettingsPages(w.services, join(w.dir, 'conf', 'config.toml')) }));
+  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir, workflow({ factory: WORKFLOWS, custom: join(w.dir, 'custom') }).handbook), ...projectSettingsPages(w.services, join(w.dir, 'conf', 'config.toml'), async () => []) }));
   const row = async () => (await served.raw('/api/butler')).body.rows;
   const base = { cell: 'default', project: 'p', cwd: join(w.dir, 'ws'), ended: [], pending: [] };
   const [{ unread, ...rest }] = await row();
   assert.deepEqual([rest, Object.keys(unread)], [base, ['reason']]);
   assert.ok(unread.reason.startsWith('项目设置读不出来：') && unread.reason.includes(file), unread.reason);
-  settle(w.dir, { butler: { auto_run: true, project: { models: ['pi:local/small'] } }, memory_policy: { record: ['bug'] } });
+  settle(w.dir, { butler: { auto_run: true }, colour: 'red', memory_policy: { record: ['bug'] } });
   await c.reconcile();
-  assert.deepEqual(await row(), [{ ...base, unread: { file, unknown: ['butler.project'],
-    reason: `项目设置不合法：Invalid project settings: settings.butler.project (allowed: auto_run, file, ticket)（${file}）` } }]);
+  assert.deepEqual(await row(), [{ ...base, unread: { file, unknown: ['colour'],
+    reason: `项目设置不合法：Invalid project settings: settings.colour (allowed: memory_policy, default_workflow, workflows)（${file}）` } }]);
   assert.deepEqual([c.projects.rows.size, hub.claims], [0, []]);
-  const repaired = { butler: { auto_run: true }, memory_policy: { record: ['bug'] } };
+  const repaired = { memory_policy: { record: ['bug'] } };
   const { settings_rev: expected_rev } = (await served.raw('/api/projects/default/p/settings')).body;
   const saved = await served.raw('/api/projects/default/p/settings', { method: 'PUT', headers: { origin: 'https://station.test' }, body: { settings: repaired, expected_rev } });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   await opened('wi_old');
   assert.deepEqual(await row(), [base]);
-  settle(w.dir, { butler: { auto_run: 'yes' } });
+  settle(w.dir, { default_workflow: 1 });
   await c.reconcile();
   assert.ok(c.projects.rows.get('p'), 'its running ticket keeps the driver');
-  assert.equal((await row())[0].unread.invalid, 'butler.auto_run');
+  assert.equal((await row())[0].unread.invalid, 'default_workflow');
   settle(w.dir, repaired);
   await c.reconcile();
   assert.deepEqual((await row()).map((item: { unread?: unknown }) => item.unread), [undefined]);
@@ -1134,22 +1103,6 @@ test('a run closes only complete: refused with the fixed lines, let through by a
   assert.ok((await human.inbox()).some(message => message.id === `failure:${waiting.id}`));
 });
 
-test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
-  const [defaultHub, alphaHub] = [await recordingHub(t, () => ({ status: 200, body: '{}' })), await recordingHub(t, () => ({ status: 200, body: '{}' }))];
-  const w = await world(true, defaultHub.url, alphaHub.url);
-  t.after(() => dispose(w));
-  settle(w.dir, { butler: { auto_run: true } }, 'alpha', 'q');
-  const auto = async (profile = '') => (await w.call('GET', '/status', user(profile))).json().auto;
-  assert.equal(await auto(), false);
-  const workspace = join(w.dir, 'ws');
-  const ws = w.file.read({ workspace });
-  await w.file.update({ workspace }, { project: { ...ws.value!.project, q: { hub: 'alpha' } } }, ws);
-  assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
-  assert.equal(await auto('default'), false);
-  assert.equal(await auto('alpha'), true);
-  assert.equal(await auto(), true);
-});
-
 test('host pause and resume are user-only, host-wide, and leave the work-item pause route unchanged', T, async () => {
   const w = await world();
   try {
@@ -1242,7 +1195,6 @@ test('host and per-hub ceilings reload from their own sections without an ops wr
   assert.equal((await w.call('POST', '/config/reload', user('alpha'))).status, 200);
   assert.equal(await max('alpha'), 2);
   assert.equal(await max('default'), 3);
-  assert.equal((await w.call('GET', '/status', user())).json().auto, false);
 });
 
 test('mapping reload lists the new project before any submission and keeps existing drivers', T, async t => {
@@ -1273,7 +1225,7 @@ test('a project taken out of its workspace and put back keeps its settings', T, 
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
   const c = w.services.hub('default') as Connection;
-  const settings = { butler: { auto_run: true }, default_workflow: 'mine' };
+  const settings = { default_workflow: 'mine' };
   settle(w.dir, settings);
   const bind = async (path: string, project: Record<string, { hub: string }>) => {
     await w.file.update({ workspace: path }, { name: 'ws', project }, w.file.read({ workspace: path }));
@@ -1285,7 +1237,7 @@ test('a project taken out of its workspace and put back keeps its settings', T, 
   await assert.rejects(c.settings('p'), { code: 'DAEMON-412' });
   for (const path of [ws, other]) {
     await bind(path, { p: { hub: 'default' } });
-    assert.deepEqual([await c.settings('p'), c.projects.rows.get('p')?.autoStart], [settings, true]);
+    assert.deepEqual([await c.settings('p'), c.projects.rows.has('p')], [settings, true]);
     await bind(path, {});
   }
 });

@@ -89,9 +89,8 @@ proceed, go back or ask. In the workflow editor, the main path follows
 list order; `back` draws return arrows, not mandatory transitions.
 
 No AI decides which ticket starts. For each project mapped on a host a
-program reads the ready queue, claims and opens the submitted tickets (every
-claimable one when the project starts ready tickets automatically), files the
-scheduled ones and reminds the owner of a ticket nobody claims. The **ticket
+program reads the ready queue, claims and opens the submitted tickets, and
+reminds the owner of a submitted one that does not start. The **ticket
 butler** is one AI session per open ticket (active, or parked without being
 returned to draft); it starts by itself when the run opens and handles that
 ticket's steps, handoffs, questions, messages and recovery. When you
@@ -244,8 +243,8 @@ machines.
 This determines placement; a disconnected or unmapped project cannot run
 just because you have a clone. Even without mapped projects the station
 runs all the same. Use Settings to change the mapping. Project settings
-(models, steps, default workflow, automatic starts, memory policy, butler
-filing) are this host's own, project by project (Settings › AIHub › 项目);
+(models, steps, default workflow, memory policy, the note and models of the
+agent that runs a workflow) are this host's own, project by project (Settings › AIHub › 项目);
 one you do not set takes its default. AIHub keeps what a project shares: its
 description, repositories, members, memories and limit of running tickets.
 Repository rules such as `.polyforge/verify-scope.conf` travel with the repository instead.
@@ -380,7 +379,7 @@ See [release](reference/release.md).
 ### Claim
 
 `pf submit` requests work on this host. Claim is the act of taking a ready
-item for execution. `pf run start` freezes the lane and project settings,
+item for execution. It freezes the lane and project settings,
 including step parameters, skips and model choices. `pf override` changes
 only the ticket's copy. The pin names the source, name, version and full
 content hash (including shared briefs): built-ins use `factory`

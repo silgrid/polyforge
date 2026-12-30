@@ -47,7 +47,7 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
         seen.add(path);
         return value;
       }, undefined, 'p');
-    await run('start');
+    await tools.call({ kind }, '/run/start', { wi: w.wi });
     await start('work');
     await run('stop');
     await start('work', '--resume');

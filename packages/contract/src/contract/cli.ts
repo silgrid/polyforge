@@ -304,7 +304,6 @@ export interface StatusResponse {
   machine_id: string;
   version?: string;
   display_name?: string;
-  auto: boolean;
   workspaces: string[] | null;
   workflows_dir?: string;
   custom_workflows_dir?: string;
@@ -331,7 +330,6 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("machine_id", go.string),
   go.field("version", go.string, 'omitempty'),
   go.field("display_name", go.string, 'omitempty'),
-  go.field("auto", go.bool),
   go.field("workspaces", go.slice(go.string)),
   go.field("workflows_dir", go.string, 'omitempty'),
   go.field("custom_workflows_dir", go.string, 'omitempty'),

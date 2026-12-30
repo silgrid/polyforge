@@ -349,7 +349,7 @@ export function createStation({ config, adapters: nativeAdapters, harnesses: pro
       searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
-    ...projectSettingsPages(services, pf.configPath || defaultConfigPath()),
+    ...projectSettingsPages(services, pf.configPath || defaultConfigPath(), async () => (await lanes.list()).map(({ name }) => name)),
     ...sessionFace.pages,
     'POST /api/workstation/maintenance': maintenancePage,
     ...settingsPages({ harnesses, pi: allAdapters.pi, modelConnections, harnessEnv, harnessMcp, harnessInstructions, subagentSettings, sessionDefaults,

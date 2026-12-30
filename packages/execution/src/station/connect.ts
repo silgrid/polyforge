@@ -99,14 +99,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
-  const settings = async (project: string) => {
+  const settings = async (project: string, workflows?: string[]) => {
     const cwd = workspace(project);
     let ws;
     try { ws = file.read({ workspace: cwd }).value; }
     catch (error) { throw new PfError('DAEMON-414', errorText(error)); }
     const section = ws?.project?.[project];
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
-    return projectSettings(cfg.configPath, hub, project);
+    return projectSettings(cfg.configPath, hub, project, workflows);
   };
   const { lanes, handbook, stepHeader } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
     registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
@@ -175,13 +175,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       rejected(id, project, error, at);
       throw error;
     }
-    const config = await settings(project);
+    await settings(project);
     const submitted = await claims.submit(id, models);
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
     admission(submitted.project);
     const cwd = workspace(project);
     const missing = missingClones(cwd, repositories);
-    await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
+    if (cwd !== checked) await settings(project);
+    await projects.ensure(project, cwd);
     starts.submit(id, { project, at, slug: submitted.slug, ...(opener && { opener }) });
     if (guard.list().some(run => run.wi === id && answers.parkOf(run) === 'parked')) await answers.setAside(id);
     station.sources.submitted(hub, submitted.project, id);
@@ -265,7 +266,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         text: `${slug || wi} ${reason}`, at, read: false, status: 'delivered', source: 'system',
         notice: true, hub, project, ref: { wi }, ...(slug && { slug }), reason }).catch(error => log(errorText(error)));
     } });
-  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { repos: projectRepos, starts, taking: wi => manual.taking(wi),
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   async function cancel(wi: string) {
     if (guard.list().some(run => run.wi === wi)) await tools.cancel(wi);

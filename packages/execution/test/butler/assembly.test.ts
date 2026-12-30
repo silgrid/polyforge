@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -17,7 +17,8 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const factory = join(import.meta.dirname, '../../../../workflows');
   const { handbook, lanes } = workflow({ factory, custom: join(workspace, 'custom-workflows') });
   assert.match(await handbook.read('common'), /取消必须先得到用户明确同意/);
-  await handbook.write('common', 'synthetic instructions');
+  await mkdir(join(workspace, 'custom-workflows', '_butler'), { recursive: true });
+  await writeFile(join(workspace, 'custom-workflows', '_butler', 'common.md'), 'synthetic instructions');
   const root = join(workspace, 'runs');
   const scope = { hub: 'local', project: 'toy' };
   const address = butlerAddress(scope);
@@ -117,7 +118,6 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   await mailbox.for(principal, scope).send('owner', address, { text: 'resume toy', ref: { wi } });
-  await handbook.reset('common');
   const second = makeGuard();
   await second.guard.recover();
   await second.written;

@@ -50,7 +50,6 @@ export type LocalManualFacts = { wi: string; project: string; slug?: string; sta
 export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
 export type LocalQueueFacts = {
   project: string;
-  auto: boolean;
   closed?: string;
   unread?: string;
   tickets?: { wi: string; reason?: string }[];
@@ -65,11 +64,10 @@ export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean;
   bySession?: boolean;
   submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
-  ready?: Pick<LocalQueueFacts, 'auto' | 'closed' | 'unread'> & {
+  ready?: Pick<LocalQueueFacts, 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
     waitsOnOwner?: boolean;
     read: boolean; listed?: { reason?: string };
-    ran?: boolean;
   };
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
@@ -84,14 +82,12 @@ export function waitingWords(blockers: readonly Blocker[]): string | undefined {
     ...(open.length ? [`等 ${open.join('、')} 完成`] : [])].join('；') || undefined;
 }
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
-function readyState({ workflow, waitsOnOwner, auto, closed, blockers, read, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
+function readyState({ workflow, waitsOnOwner, closed, blockers, read, listed, unread }: NonNullable<CardStatusFacts['ready']>): CardState {
   if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' };
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
   if (closed) return { status: 'ready', group: 'queue', reason: closed };
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');
-  if (!auto) return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
-  return { status: 'queued', group: 'queue', reason: held ?? (ran ? '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'
-    : listed ? '轮到时自动开跑' : unread ?? '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑') };
+  return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
 }
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
   if (facts.versionTicket) return undefined;

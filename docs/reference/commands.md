@@ -96,7 +96,6 @@ The station returns JSON for these tools.
 
 | Invocation | Action |
 | --- | --- |
-| `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
 | `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT` and takes `--option LABEL` for each ready answer; `--done` is checked first (below). |

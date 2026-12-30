@@ -616,13 +616,6 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const book = handbookFile(part);
       return await readFile(join(existsSync(join(custom, book)) ? custom : factory, book), 'utf8');
     },
-    edited: (part: ButlerHandbookPart) => existsSync(join(custom, handbookFile(part))),
-    write: async (part: ButlerHandbookPart, md: string) => {
-      await writeAsync(join(custom, handbookFile(part)), Buffer.from(md), 0o644);
-    },
-    reset: async (part: ButlerHandbookPart) => {
-      await rm(join(custom, handbookFile(part)), { force: true });
-    },
   };
   return {
     lanes: {

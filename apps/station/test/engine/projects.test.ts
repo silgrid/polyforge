@@ -23,7 +23,7 @@ import { eventually } from '../../../../test/fixtures/teardown.ts';
 const manuals = ['通用手册', '票管家手册', '票管家专属手册'];
 const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
 
-async function setup(t: TestContext, models: string[], ready = false, butler: { auto_run: boolean; ticket?: { models: string[] } } = { auto_run: true },
+async function setup(t: TestContext, models: string[], ready = false, agent: { models?: string[] } = {},
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
     beforeSettle?: (text: string, count: number) => Promise<void> | void; failStart?: () => boolean; echoUser?: boolean;
     beforeSettings?: () => Promise<void> | void;
@@ -123,7 +123,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (extra?.beforeSettings) await extra.beforeSettings();
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
-    return { memory_policy: { record: [mapping.record] }, butler: structuredClone(butler) };
+    return { memory_policy: { record: [mapping.record] }, workflows: { lane: { agent: structuredClone(agent) } } };
   };
   const tokens = new TokenRegistry();
   const opened: string[] = [];
@@ -134,7 +134,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
     workflow({ factory: root, custom: join(root, 'custom-workflows') }).handbook, settings,
-    { repos: async () => [], starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
+    { starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, claims: { sessionID: () => undefined }, machine: 'here', projectOf: () => 'demo' } as never);
   t.after(async () => {
@@ -161,7 +161,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 for (const repair of [true, false]) {
   test(repair ? 'a submission made while a remapped workspace is broken starts once it is repaired' :
     'a submission follows its project to a remapped workspace', async t => {
-    const { mapping, projects, settings, starts, opened, cwd, client } = await setup(t, [], false, { auto_run: false }, { ticket: false });
+    const { mapping, projects, starts, opened, cwd, client } = await setup(t, [], false, {}, { ticket: false });
     const next = join(cwd, 'next');
     mkdirSync(next);
     t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
@@ -175,7 +175,7 @@ for (const repair of [true, false]) {
     starts.submit('ticket', { project: 'demo', slug: 'demo#1', at: new Date().toISOString() });
     if (repair) {
       mapping.broken = false;
-      await projects.ensure('demo', mapping.cwd, await settings());
+      await projects.ensure('demo', mapping.cwd);
     } else await projects.reconcile();
     assert.equal(projects.rows.get('demo')!.pair.workspace, next);
     assert.deepEqual(opened, ['ticket']);
@@ -192,7 +192,7 @@ const held = (n: number) => ({ item: { id: `wi_${n}`, slug: `demo#${n}`, project
   claim: { heldBy: 'held', capabilities: [] } });
 
 test('the reminders of tickets still asked for stay, the others and those of a project this host lost go', async t => {
-  const start = (extra: object = {}) => setup(t, [], false, { auto_run: false },
+  const start = (extra: object = {}) => setup(t, [], false, {},
     { ticket: false, ownerBox: filledOwnerBox, queue: () => [1, 2, 9].map(held), submitted: ['wi_1', 'wi_9'], ...extra });
   const left = async (x: Awaited<ReturnType<typeof start>>) => (await reminders(x)).map(m => m.id.replace(/:2026.*T/, ' '));
   const x = await start();
@@ -205,14 +205,14 @@ test('the reminders of tickets still asked for stay, the others and those of a p
 test('a reminder names the ticket and the reason apart, is not sent again after a restart, and goes once the ticket runs', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24) });
   const options = { ticket: false as const, queue: () => [held(7)], submitted: ['wi_7'] };
-  const first = await setup(t, [], false, { auto_run: false }, options);
+  const first = await setup(t, [], false, {}, options);
   t.mock.timers.tick(31 * 60_000);
   await first.program.driver.refresh();
   const [notice, ...more] = await reminders(first);
   assert.equal(more.length, 0);
   assert.deepEqual([notice!.ref, notice!.slug, notice!.reason, notice!.read], [{ wi: 'wi_7' }, 'demo#7', 'held', false]);
   assert.equal(notice!.text, `demo#7 就绪超过 30 分钟还没开跑：${notice!.reason}`);
-  const second = await setup(t, [], false, { auto_run: false }, { ...options, ownerBox: first.ownerBox });
+  const second = await setup(t, [], false, {}, { ...options, ownerBox: first.ownerBox });
   t.mock.timers.tick(31 * 60_000);
   await second.program.driver.refresh();
   assert.deepEqual(await reminders(second), [notice]);
@@ -222,7 +222,7 @@ test('a reminder names the ticket and the reason apart, is not sent again after 
 });
 
 test('a ticket whose row goes while the words left for it are handed over starts no butler', async t => {
-  const { projects, station, guard } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const { projects, station, guard } = await setup(t, ['pi:local/small'], false, {}, { ticket: false });
   const handed = Promise.withResolvers<void>();
   t.mock.method(station.mailbox, 'handOver', () => handed.promise);
   const subscribe = t.mock.method(station.bus, 'subscribe');
@@ -236,10 +236,10 @@ test('a ticket whose row goes while the words left for it are handed over starts
 
 for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
   test(`ready discovery reports ${code} once and goes on when access comes back, without stopping a ticket butler or losing a submission`, async t => {
-    const { row, program, starts, opened, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], false, { auto_run: true });
+    const { row, program, starts, opened, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], false);
+    starts.submit('free', { project: 'demo', slug: 'demo#8', at: '2026-01-01T00:00:00Z' });
     starts.submit('kept', { project: 'demo', slug: 'demo#9', at: '2026-01-01T00:00:00Z' });
     const before = row.view();
-    assert.equal(projects.autoStart(), true);
     const events: unknown[] = [];
     t.after(station.bus.subscribe(['hub/local'], { epoch: station.bus.epoch, seq: 0 }, event => {
       if ('kind' in event) events.push([event.kind, event.data]);
@@ -261,7 +261,6 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
     assert.match(starts.reason('kept')!, /没有权限/);
     assert.match(program.driver.queue().unread!, /没有权限/);
     assert.deepEqual(row.view(), before);
-    assert.equal(projects.autoStart(), true);
     assert.equal(children.length, 1);
     denied = false;
     await program.driver.refresh();
@@ -279,7 +278,7 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
 
 test('reconcile rereads the row after awaiting settings and keeps a row ensured meanwhile', async t => {
   const hooks: { beforeSettings?: () => Promise<void> | void } = {};
-  const { mapping, projects, settings, cwd } = await setup(t, ['pi:local/small'], false, { auto_run: false }, hooks);
+  const { mapping, projects, cwd } = await setup(t, ['pi:local/small'], false, {}, hooks);
   const next = join(cwd, 'next');
   mkdirSync(next);
   const entered = Promise.withResolvers<void>();
@@ -289,8 +288,7 @@ test('reconcile rereads the row after awaiting settings and keeps a row ensured 
   const reconciling = projects.reconcile();
   await entered.promise;
   hooks.beforeSettings = undefined;
-  const config = await settings();
-  await projects.ensure('demo', next, config);
+  await projects.ensure('demo', next);
   const swapped = projects.rows.get('demo')!;
   gate.resolve();
   await reconciling;
@@ -299,7 +297,7 @@ test('reconcile rereads the row after awaiting settings and keeps a row ensured 
 });
 
 test('reconcile keeps the row when only workspace settings are broken and its directory is unchanged', async t => {
-  const { mapping, projects, program } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { mapping, projects, program } = await setup(t, ['pi:local/small']);
   mapping.broken = true;
   await projects.reconcile();
   assert.equal(projects.rows.get('demo'), program);
@@ -317,26 +315,11 @@ test('a memory policy edit preserves the program and the ticket session; removin
   mapping.disabled = true;
   await projects.reconcile();
   assert.equal(projects.rows.size, 0);
-  assert.equal(projects.autoStart(), false);
   await t.waitFor(() => assert.ok(children[0].exitCode !== null || children[0].signalCode !== null), { timeout: 20_000 });
 });
 
-test('reloading auto_run changes the projection independently of ready discovery', async t => {
-  const butler = { auto_run: false };
-  const { projects, program, opened } = await setup(t, ['pi:local/small'], true, butler);
-  assert.deepEqual(program.driver.claimable(), ['ticket']);
-  assert.deepEqual(opened, []);
-  assert.equal(projects.autoStart(), false);
-  for (const value of [true, false]) {
-    butler.auto_run = value;
-    await projects.reconcile();
-    assert.equal(projects.autoStart(), value);
-    assert.deepEqual(opened, ['ticket']);
-  }
-});
-
 test('a transient ready fetch failure keeps the prior snapshot and permits the next refresh', async t => {
-  const { program, client, logs } = await setup(t, ['pi:local/small'], true, { auto_run: false });
+  const { program, client, logs } = await setup(t, ['pi:local/small'], true, {});
   const read = t.mock.method(client, 'readyItems', async () => []);
   read.mock.mockImplementationOnce(async () => { throw new AihubError('HTTP-503', 'unavailable'); });
   await program.driver.refresh();
@@ -356,16 +339,16 @@ test('a ticket butler skips unavailable candidates and matches provider in the w
 });
 
 test('no chain keeps the Pi default only when Pi is available, and an unavailable Antigravity candidate does not block later ones', async t => {
-  const unavailable = await setup(t, [], false, { auto_run: false }, { piAvailable: false, claudeAvailable: true });
+  const unavailable = await setup(t, [], false, {}, { piAvailable: false, claudeAvailable: true });
   assert.equal(unavailable.row.view().state, 'no-model');
   assert.equal(unavailable.row.view().sessionId, undefined);
   assert.equal(unavailable.station.sessions.store.sessions.size, 0);
   assert.equal(unavailable.children.length, 0);
-  const none = await setup(t, [], false, { auto_run: false }, { piAvailable: true, claudeAvailable: true });
+  const none = await setup(t, [], false, {}, { piAvailable: true, claudeAvailable: true });
   assert.equal(none.row.view().harness, 'pi');
   assert.equal(none.row.view().state, 'running');
   assert.equal(none.children.length, 1);
-  const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
+  const chain = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, {},
     { antigravityAvailable: false });
   assert.equal(chain.row.view().harness, 'pi');
   assert.equal(chain.row.view().model, 'local/small');
@@ -374,19 +357,19 @@ test('no chain keeps the Pi default only when Pi is available, and an unavailabl
 
 test('a ticket butler skips a delisted Antigravity model, keeps a listed one, and treats an unreadable catalog as unknown', async t => {
   const models = [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }];
-  const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, { auto_run: false },
+  const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, {},
     { antigravityAvailable: true, antigravityCatalog: { models } });
   assert.equal(skipped.row.view().harness, 'pi');
   assert.equal(skipped.row.view().model, 'local/small');
   assert.equal(skipped.row.view().state, 'running');
   assert.equal(skipped.children.length, 1);
-  const listed = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
+  const listed = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, {},
     { antigravityAvailable: true, antigravityCatalog: { models } });
   assert.equal(listed.row.view().harness, 'antigravity');
   assert.equal(listed.row.view().model, 'gemini-4-neon-low');
   assert.equal(listed.row.view().state, 'running');
   assert.equal(listed.children.length, 1);
-  const temporary = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, { auto_run: false },
+  const temporary = await setup(t, ['antigravity:gemini-4-neon-low', 'pi:local/small'], false, {},
     { antigravityAvailable: true, antigravityCatalog: () => { throw new Error('catalog probe temporarily unavailable'); } });
   assert.equal(temporary.row.view().harness, 'antigravity');
   assert.equal(temporary.row.view().state, 'running');
@@ -395,9 +378,9 @@ test('a ticket butler skips a delisted Antigravity model, keeps a listed one, an
 
 test('a ticket butler skips a Codex model its catalog does not list and keeps a listed one', async t => {
   const codexCatalog = { models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol', efforts: ['low', 'high'] }] };
-  const skipped = await setup(t, ['codex:gpt-removed:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
+  const skipped = await setup(t, ['codex:gpt-removed:high', 'pi:local/small'], false, {}, { codexCatalog });
   assert.deepEqual([skipped.row.view().harness, skipped.row.view().model], ['pi', 'local/small']);
-  const listed = await setup(t, ['codex:gpt-6.1-sol:high', 'pi:local/small'], false, { auto_run: false }, { codexCatalog });
+  const listed = await setup(t, ['codex:gpt-6.1-sol:high', 'pi:local/small'], false, {}, { codexCatalog });
   assert.deepEqual([listed.row.view().harness, listed.row.view().model, listed.row.view().state], ['codex', 'gpt-6.1-sol', 'running']);
 });
 
@@ -416,7 +399,7 @@ test('shutdown waits for the butler of a ticket that just ended, up or still com
   await up.projects.stop();
   assert.ok(up.children[0].exitCode !== null || up.children[0].signalCode !== null);
 
-  const coming = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const coming = await setup(t, ['pi:local/small'], false, {}, { ticket: false });
   const starting = Promise.withResolvers<void>(), start = coming.station.sessions.start;
   t.mock.method(coming.station.sessions, 'start', async (...args: Parameters<typeof start>) => {
     starting.resolve();
@@ -524,7 +507,7 @@ test('butler selection skips a candidate whose harness facts deny butler use', a
     ...harnessFacts,
     pi: { ...harnessFacts.pi, uses: { ...harnessFacts.pi.uses, butler: false } },
   };
-  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false }, { facts, claudeAvailable: true });
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, {}, { facts, claudeAvailable: true });
   assert.equal(row.view().harness, 'claude');
 });
 
@@ -535,7 +518,7 @@ test('the butler reports no-model when no candidate supports butler use', async 
     claude: { ...harnessFacts.claude, uses: { ...harnessFacts.claude.uses, butler: false } },
   };
   const { row, children, projects } = await setup(t, ['pi:local/small', 'claude:local/small'], false,
-    { auto_run: false }, { facts, claudeAvailable: true });
+    {}, { facts, claudeAvailable: true });
   assert.equal(row.view().state, 'no-model');
   assert.equal(children.length, 0);
   assert.equal(projects.rows.size, 1);
@@ -548,13 +531,13 @@ test('createStation assembled services skip a candidate whose facts deny butler 
     ...originalPi, uses: { ...originalPi.uses, butler: false },
   };
   t.after(() => { (harnessFacts as unknown as { pi: HarnessFacts }).pi = originalPi; });
-  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, { auto_run: false },
+  const { row } = await setup(t, ['pi:local/small', 'claude:local/small'], false, {},
     { claudeAvailable: true, viaCreateStation: true });
   assert.equal(row.view().harness, 'claude');
 });
 
 test('a ticket butler of a created station passes over a model the workspace\'s Pi does not list', async t => {
-  const { row } = await setup(t, ['pi:other/small', 'pi:local/small'], false, { auto_run: false }, { viaCreateStation: true });
+  const { row } = await setup(t, ['pi:other/small', 'pi:local/small'], false, {}, { viaCreateStation: true });
   assert.equal(row.view().model, 'local/small');
 });
 
@@ -563,7 +546,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
-  const { row, station, prompts, wake, logs, root } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, prompts, wake, logs, root } = await setup(t, ['pi:local/small'], false, {},
     { echoUser, reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
@@ -629,7 +612,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   const summary = Promise.withResolvers<void>();
   let held = 0;
   let starts = 0;
-  const { row, station, prompts, wake, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, prompts, wake, logs } = await setup(t, ['pi:local/small'], false, {},
     { echoUser: true, reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   t.after(() => summary.resolve());
@@ -666,7 +649,7 @@ test('a failed generation switch retains the handover and puts it before the nex
 
 test('a first write failure keeps the handover for retry and records it only on success', async t => {
   let fail = false;
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, {},
     { echoUser: true, failWrite: (_text, count) => count === 3 && fail,
       reply: text => text.includes('请写一份交接说明') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
   const oldId = row.view().sessionId!;
@@ -697,7 +680,7 @@ test('a first write failure keeps the handover for retry and records it only on 
 });
 
 test('direct agent input gets each handbook once on first and restored attach', async t => {
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station, prompts } = await setup(t, ['pi:local/small']);
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const admit = async (text: string) => {
@@ -720,7 +703,7 @@ test('direct agent input gets each handbook once on first and restored attach', 
 });
 
 test('a ticket butler starts with the factory handbooks when no project handbook is saved', async t => {
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { handbook: () => undefined });
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { handbook: () => undefined });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const result = station.sessions.admit({ id, text: 'first direct', source: 'agent' });
@@ -734,7 +717,7 @@ test('a ticket butler starts with the factory handbooks when no project handbook
 });
 
 test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {
-  const { row, station } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station } = await setup(t, ['pi:local/small']);
   const id = row.view().sessionId!;
   await station.sessions.stop({ kind: 'user' }, { id });
   assert.equal(station.sessions.hosts.has(id), false);
@@ -753,7 +736,7 @@ test('a stopped butler session cannot start through an ordinary profile while hi
 
 test('changing the host default chain a ticket butler follows starts its next generation with the next token generation', async t => {
   const models = ['pi:local/small'];
-  const { row, tokens } = await setup(t, models, false, { auto_run: false });
+  const { row, tokens } = await setup(t, models);
   const mint = t.mock.method(tokens, 'mint');
   const before = row.view();
   models[0] = 'pi:local/other';
@@ -765,9 +748,9 @@ test('changing the host default chain a ticket butler follows starts its next ge
 });
 
 test('editing only the ticket butler model serves the next ticket and a retry, not a conversation already open', async t => {
-  const butler: { auto_run: boolean; ticket?: { models: string[] } } = { auto_run: false, ticket: { models: ['pi:local/small'] } };
-  const { row, projects, guard } = await setup(t, [], false, butler);
-  butler.ticket = { models: ['pi:local/other'] };
+  const agent = { models: ['pi:local/small'] };
+  const { row, projects, guard } = await setup(t, [], false, agent);
+  agent.models = ['pi:local/other'];
   await projects.reconcile();
   assert.equal(projects.rowFor('demo', 'wi_t'), row);
   assert.equal(row.view().model, 'local/small');
@@ -781,7 +764,7 @@ test('editing only the ticket butler model serves the next ticket and a retry, n
 
 test('the minute check wakes an idle ticket butler, but not one with background work, a turn or no process', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, projects, station, row, prompts, parked } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { guard, projects, station, row, prompts, parked } = await setup(t, ['pi:local/small']);
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   await guard.apply('wi_t', { kind: 'step.ended', session: 'step-session' });
   await setImmediate();
@@ -823,7 +806,7 @@ test('the minute check wakes an idle ticket butler, but not one with background 
 test('ticket rows follow the ticket model chain, attach only on their first wake, and keep their row across project replacement', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { guard, projects, station, prompts, turns, cwd, mapping } = await setup(t, ['pi:local/small'], false,
-    { auto_run: false, ticket: { models: ['pi:local/other'] } }, { ticket: false });
+    { models: ['pi:local/other'] }, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   await guard.open('wi_a', lane, {});
   await guard.open('wi_b', lane, {});
@@ -883,7 +866,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   let guardRef: Awaited<ReturnType<typeof setup>>['guard'] | undefined;
   let rowRef: Awaited<ReturnType<typeof setup>>['projects'] | undefined;
   let first = true, oldId = '';
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { ticket: false,
     async beforeSettle() {
       if (!first || !guardRef || !rowRef) return;
       first = false;
@@ -938,7 +921,7 @@ test('a ticket that opens again while its last butler is still replying gets a n
   const replying = Promise.withResolvers<void>(), settle = Promise.withResolvers<void>();
   t.after(() => settle.resolve());
   let first = true;
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { ticket: false,
     async beforeSettle() {
       if (!first) return;
       first = false;
@@ -973,7 +956,7 @@ test('a parked ticket releases its process at round end and resumes the same ses
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let guardRef: Awaited<ReturnType<typeof setup>>['guard'] | undefined;
   let park = true;
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { ticket: false,
     async beforeSettle() {
       if (!park || !guardRef) return;
       park = false;
@@ -1004,7 +987,7 @@ test('a parked ticket releases its process at round end and resumes the same ses
 
 test('a failed reclaim keeps no ticket butler and a discarded ticket reopens with exactly one', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, projects, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const { guard, projects, station, prompts, root } = await setup(t, ['pi:local/small'], false, {}, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const ticketSessions = () => [...station.sessions.store.sessions.values()].filter(session => session.butler?.wi === 'wi_h' && !session.archived);
   await guard.open('wi_h', lane, {});
@@ -1034,7 +1017,7 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
 });
 
 test('a handbook change keeps the session, runs no model turn at attach, and sends the new handbook once with the next input', async t => {
-  const { row, station, prompts, root, client } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+  const { row, station, prompts, root, client } = await setup(t, ['pi:local/small'], false, {}, { echoUser: true });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
@@ -1092,7 +1075,7 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
 });
 
 test('a new ticket butler that could not read the project handbook gets it with a later input, named as the one that counts', async t => {
-  const { row, station, prompts, client } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+  const { row, station, prompts, client } = await setup(t, ['pi:local/small'], false, {}, { echoUser: true });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
@@ -1109,7 +1092,7 @@ test('a new ticket butler that could not read the project handbook gets it with 
 
 test('a failed write keeps the handbook change announced for the next input', async t => {
   let fail = false;
-  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true, failWrite: () => fail });
+  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, {}, { echoUser: true, failWrite: () => fail });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
@@ -1136,7 +1119,7 @@ test('a failed write keeps the handbook change announced for the next input', as
 });
 
 test('a ticket butler restarted before its first input is not told that an earlier handbook no longer counts', async t => {
-  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { echoUser: true });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   await row.restart();
@@ -1147,7 +1130,7 @@ test('a ticket butler restarted before its first input is not told that an earli
 
 for (const how of ['is restarted', 'exits'] as const) {
   test(`a letter whose butler ${how} while the project handbook is read still arrives, once`, async t => {
-    const { row, station, prompts, client, children } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+    const { row, station, prompts, client, children } = await setup(t, ['pi:local/small'], false, {}, { echoUser: true });
     t.mock.method(station.sessions, 'contextUsage', () => undefined);
     const id = row.view().sessionId!;
     const hub = client as unknown as { searchMemories(): Promise<Buffer> };
@@ -1171,7 +1154,7 @@ for (const how of ['is restarted', 'exits'] as const) {
 }
 
 test('a letter whose butler is coming up while the host stops waits for the next start', async t => {
-  const { row, station, projects } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station, projects } = await setup(t, ['pi:local/small']);
   const id = row.view().sessionId!;
   await station.sessions.stop({ kind: 'user' }, { id });
   const gate = Promise.withResolvers<boolean>();
@@ -1187,7 +1170,7 @@ test('a letter whose butler is coming up while the host stops waits for the next
 
 test('mail about a running ticket waits in the logical box and moves to its butler once that is up', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const scope = { hub: 'local', project: 'demo' };
   await guard.open('wi_m', lane, {});
@@ -1214,7 +1197,7 @@ test('mail about a running ticket waits in the logical box and moves to its butl
 
 test('ticket butler opening preface carries the member address book from the real member file', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, {}, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   await guard.open('wi_m', lane, {});
   await setImmediate();

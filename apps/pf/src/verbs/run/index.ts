@@ -126,7 +126,7 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
       ...(values['per-owner'] && { perOwner: values['per-owner'] }) });
     return send({ wi, ...values });
   }
-  if (tail.length || !['/run/start', '/run/stop', '/run/show', '/run/publish', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
+  if (tail.length || !['/run/stop', '/run/show', '/run/publish', '/run/wrap'].includes(path)) throw new Error('Unknown tool or argument');
   return send({ wi });
 }
 

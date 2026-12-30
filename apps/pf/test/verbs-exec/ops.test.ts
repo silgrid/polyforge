@@ -66,12 +66,12 @@ function ctxOf(engine: EngineTransport, hub: AihubClient, user = ''): OpContext 
 const ok = (body: unknown): Reply => ({ status: 200, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
 test('opsStatus: GET /status, the body raw (StatusRoundtrip)', { timeout: 10_000 }, async () => {
-  const body = '{"machine_id":"m1","auto":false,"workspaces":["/srv/pf-ws","/srv/pf-ws2"],"shutting_down":false,"jobs":[],"queue":{"pending":0,"running":0,"max_concurrent":2}}';
+  const body = '{"machine_id":"m1","workspaces":["/srv/pf-ws","/srv/pf-ws2"],"shutting_down":false,"jobs":[],"queue":{"pending":0,"running":0,"max_concurrent":2}}';
   const e = fakeEngine({ 'GET /status': [ok(body)] });
   const raw = await opsStatus(ctxOf(e, fakeHub({}).hub), undefined);
   assert.equal(raw.toString(), body);
   const s = decode(cliT.StatusResponse, raw.toString());
-  assert.deepEqual([s.machine_id, s.auto, s.queue.max_concurrent, s.workspaces], ['m1', false, 2, ['/srv/pf-ws', '/srv/pf-ws2']]);
+  assert.deepEqual([s.machine_id, s.queue.max_concurrent, s.workspaces], ['m1', 2, ['/srv/pf-ws', '/srv/pf-ws2']]);
 });
 
 test('answer op: a reply is relayed once; the answerer defaults to the caller; local checks refuse before any request', { timeout: 10_000 }, async () => {

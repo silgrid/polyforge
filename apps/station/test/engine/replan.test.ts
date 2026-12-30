@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { formatLane } from '@polyforge/workflow/host';
+import { formatLane, type Run } from '@polyforge/workflow/host';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { headless } from './headless.ts';
@@ -46,7 +46,9 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
     '--machine-id', 'fixture', '--data-dir', join(root, 'data'), '--workflows-dir', factory, '--git-remote-base', root, '--heartbeat-every', '0',
     '--pi-bin', '/nonexistent/pi']);
   const opts = { cwd: root, home: root, env, log() {} };
-  const start = () => createEngine(launch, opts, headless(launch, opts));
+  let services!: ReturnType<typeof headless>;
+  const start = () => createEngine(launch, opts, services = headless(launch, opts));
+  const run = () => services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi }) as Promise<Run>;
   let engine = await start();
   t.after(async () => { await engine.shutdown('test'); await rm(root, { recursive: true, force: true }); });
   await engine.start();
@@ -56,7 +58,7 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
     assert.equal(response.status, 200, `${path}: ${value.detail ?? ''}`);
     return value;
   }
-  const { step, round } = await call('/run/start');
+  const { step, round } = await run();
   const capsules = join(root, 'data/cells/default/capsules');
   const intent = join(capsules, '.claims', wi);
   const pending = await readFile(intent);
@@ -79,7 +81,7 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   assert.equal(closes.length, 1);
   item.status = 'ready';
   await call(`/jobs/${wi}/claim`);
-  const next = await call('/run/start');
+  const next = await run();
   assert.equal(next.status, 'active');
   assert.equal(next.step, 'work');
   assert.equal(await frozenGoal(), item.goal);

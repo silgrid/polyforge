@@ -73,7 +73,7 @@ project.demo.hub = "default"
   }
   const queued = await call(`/jobs/${encodeURIComponent(item.slug)}/claim`, {});
   const launches = join(queued.capsule_path, 'launches');
-  await call('/run/start', { wi: item.slug });
+  await services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi: item.id });
   const ended = Promise.withResolvers<void>();
   const stopWatching = services.bus.subscribe([`run/default/${item.id}`], null, message => {
     if (!('reset' in message) && message.kind === 'step.ended') ended.resolve();

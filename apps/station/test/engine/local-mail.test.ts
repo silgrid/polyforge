@@ -759,7 +759,7 @@ async function boundTo(t: TestContext, hubs: [string, string[]][]) {
   const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const connections = hubs.map(([profile, names]) => {
     const connection = connect(engine(join(state, profile), 'claude', [], profile, names, state), station as never, new TokenRegistry(), new TaskSlots(station.slots), { env: {} });
-    for (const name of names) connection.projects.rows.set(name, { stop() {} } as never);
+    for (const name of names) connection.projects.rows.set(name, { driver: { stop() {} } } as never);
     station.hubs.set(profile, connection as never);
     return connection;
   });

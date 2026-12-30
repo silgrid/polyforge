@@ -26,9 +26,9 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
   const root = join(hostDataDir, 'runs'), daemonID = `${hub}:${hostDataDir}`, file = configFile(configPath), live = () => cell().live;
   const programs = { base: env, commandPath: () => cell().core.commandPath, secrets: () => [cell().core.effectiveKey], daemonID };
   const { lanes, runHandbook, stepHeader } = workflow({ factory: workflowsDir, custom: customWorkflowsDir(hostDataDir) });
-  function boundSettings(key?: string): ProjectSettings {
+  function boundSettings(workflow: string, key?: string): ProjectSettings {
     const [cell, name] = key?.split('/') ?? [];
-    return cell && name ? projectSettings(configPath, cell, name) : {};
+    return cell && name ? projectSettings(configPath, cell, name, [workflow]) : {};
   }
   const runs: ReturnType<typeof workflowRuns> = workflowRuns({ root, bus, sessions: sessions as typeof sessions & NonNullable<ToolOptions['sessions']>, slots, mailbox, lanes, log, elsewhere: ticketOnly,
     deadlineCause: sessions.deadlineCause, heldMs: sessions.heldMs, sessionMessages: id => sessions.store.history(id, Infinity).messages,
@@ -51,11 +51,8 @@ export function assembleRuns(services: StationServices, tokens: TokenRegistry, c
     steps: { ...sessionStepParts(run => String(run.lane.workspace)), candidate: (run, step, explicit) => stepCandidate({ candidate: namedCandidate }, run, step, explicit),
       program: async ({ wi, lane }) => ({ workspace: String(lane.workspace), env: await programOf(programs, wi, runDir(root, wi)) }),
       background: async ({ wi }) => [runAddressBook(runs.guard, root, wi, '执行者'), await stepHeader('run-step.md')] },
-    projects: { freeze: (name, key) => freezeSettings(boundSettings(key), name, live().getDefaultModels()),
-      agent(name, key) {
-        const { butler, workflows } = boundSettings(key), models = butler?.ticket?.models;
-        return { ...(models && { models }), ...workflows?.[name]?.agent };
-      } },
+    projects: { freeze: (name, key) => freezeSettings(boundSettings(name, key), name, live().getDefaultModels()),
+      agent: (name, key) => boundSettings(name, key).workflows?.[name]?.agent },
     executor: { handbook: runHandbook, threshold: () => services.threshold(), addressBook: wi => runAddressBook(runs.guard, root, wi, '执行者'),
       select: (cwd, models = live().getDefaultModels()) => butlerPick(services, cwd, models),
       pass(wi, generation) {

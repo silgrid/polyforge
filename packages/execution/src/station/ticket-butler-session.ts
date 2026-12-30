@@ -18,7 +18,7 @@ async function within<T>(ms: number, task: Promise<T>): Promise<T> {
 export type TicketButlerPorts = {
   c: HubEngine; station: StationWiring; guard: Guard; tokens: TokenRegistry; root: string;
   handbook: ReturnType<typeof workflow>['handbook']; park: TicketButlerOptions['park'];
-  settings(project: string): Promise<Partial<ProjectSettings>>;
+  settings(project: string, workflows: string[]): Promise<Partial<ProjectSettings>>;
   ending: Set<Promise<unknown>>;
 };
 
@@ -28,8 +28,8 @@ export function ticketButlerSession({ c, station, guard, tokens, root, handbook,
   const { profile: hub, hub: client } = c;
   const onError = (error: unknown) => log(`${hub}/${project}/${wi}: ${errorText(error)}`);
   async function agent() {
-    const { butler, workflows } = await settings(project), models = butler?.ticket?.models;
-    return { ...(models && { models }), ...workflows?.[(guard.get(wi).lane as Snapshot).header.lane]?.agent };
+    const { lane } = (guard.get(wi).lane as Snapshot).header;
+    return (await settings(project, [lane])).workflows?.[lane]?.agent;
   }
   async function readBooks() {
     let unread = false;

@@ -169,7 +169,6 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /step/call` | step |
 | `GET /task/memories/search` | task |
 | `GET /task/memories/{id}` | task |
-| `POST /run/start` | user, butler |
 | `POST /agent/start` | user, butler |
 | `POST /run/show` | user, butler |
 | `POST /run/evidence` | user, butler |
