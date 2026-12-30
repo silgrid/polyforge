@@ -240,4 +240,9 @@ test('a letter takes its text from a file', T, async t => {
     assert.match(stderr, /gone\.md/);
   }
   assert.equal(posts().length, ways.length);
+  for (const [, args, session] of ways) {
+    const { code, stderr } = await pf([...args, '--text', '@deploy 接口改了吗？'], session);
+    assert.equal(code, 0, stderr);
+    assert.equal(JSON.parse(posts().at(-1)!.body).text, '@deploy 接口改了吗？', 'a mention is not a file');
+  }
 });

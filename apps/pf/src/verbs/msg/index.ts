@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { decode, api, marshal } from '@polyforge/contract/host';
 import { parseSendTarget, progressWords, type LetterStanding } from '@polyforge/contract';
@@ -20,6 +20,9 @@ import { padRunes } from '../../render/index.ts';
 const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft';
 
 const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
+
+/** A letter may begin with an @mention. */
+const letterOf = (value: string) => /\s/u.test(value) && !existsSync(value.slice(1)) ? value : textOf(value);
 
 const msgVerb: Verb = {
   usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
@@ -67,7 +70,7 @@ const msgVerb: Verb = {
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
         if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');
         const inSession = (cli.env.PF_STATION_SESSION ?? '').trim() !== '' || isButler(cli.env);
-        const text = textOf(given.value);
+        const text = letterOf(given.value);
         const route = sendRoute({ to: to.value, member: member.value, conversation: conv.value, inStep: Boolean(cli.step), inSession });
         if (route.via === 'refused' && route.why === 'step') throw stepAccessRefusal('msg', cli.env);
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
@@ -172,7 +175,7 @@ const msgVerb: Verb = {
         const text = f.string('text', '', 'reply text, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg reply: expected <id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: textOf(text.value) } });
+        const raw = await (await localClient(cli))(socket.msgLocalReply, { body: { id: left[0]!, text: letterOf(text.value) } });
         finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
@@ -182,7 +185,7 @@ const msgVerb: Verb = {
         const text = f.string('text', '', 'the reply, as the owner may send it, or @file');
         const left = parseCommandArgs(f, rest);
         if (left.length !== 1 || text.value === '') throw new Error('msg draft: expected <draft id> and --text');
-        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: textOf(text.value) } });
+        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: letterOf(text.value) } });
         return finishLine(cli, raw, `drafted ${left[0]!}; the owner sends it\n`);
       }
       case 'status': {

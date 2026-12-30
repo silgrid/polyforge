@@ -6,7 +6,7 @@ refused, 「聊天由人发」), and `--to <user>` is a letter that waits until 
 session to answer it from. To find another agent, `pf agent list`; to write to it, `pf msg send`.
 Keep a letter, and a chat reply you draft, short: the conclusion in one sentence, then the
 points as a list, the details as a link or a number. Both show as Markdown. `--text @file`
-sends what is in the file; words that begin with `@` go into a file too.
+sends what is in the file; a letter may still begin with an `@mention` and go on after a space.
 
 `pf agent` and an agent's own mailbox (`send` to an agent, `reply`, `status`, `done`,
 `draft`, `inbox --agent`) are the local station's, and need no AIHub for agents of this
