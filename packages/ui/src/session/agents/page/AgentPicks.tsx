@@ -34,16 +34,17 @@ type Host = { harnessCatalogs?: SettingsHarnessCatalogs; sessionDefaults?: reado
 
 export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }: Host & { agent: Picks; onChange: (picks: Picks) => Promise<unknown> }) {
   const { models = [], access } = agent, harness = models[0]?.harness;
-  const change = useWhole({ models, access }, picks => onChange({ ...picks, models: picks.models.length ? picks.models : undefined }));
+  const send = useWhole({ models, access }, picks => onChange({ ...picks, models: picks.models.length ? picks.models : undefined }));
   const [adding, setAdding] = useState<number>();
   const [saving, setSaving] = useState(false);
   const listing = useAction();
   const rows: Partial<AgentModel>[] = adding === models.length ? [...models, {}] : models;
-  async function list(next: (models: AgentModel[]) => AgentModel[]) {
+  const change: typeof send = async next => {
     setSaving(true);
-    try { await change(picks => ({ ...picks, models: next(picks.models) })); }
+    try { await send(next); }
     finally { setSaving(false); }
-  }
+  };
+  const list = (next: (models: AgentModel[]) => AgentModel[]) => change(picks => ({ ...picks, models: next(picks.models) }));
   async function choose(at: number, harness: AgentModel['harness']) {
     const usual = sessionDefaults?.find(row => row.harness === harness)?.model ?? '';
     const used = ({ model }: AgentModel) => !model ? usual : model.provider ? JSON.stringify([model.provider, model.id]) : model.id;
@@ -82,7 +83,7 @@ export function AgentPicks({ agent, harnessCatalogs, sessionDefaults, onChange }
     {rows.length === models.length && <Button kind="plain" size="small" className="agents-add" onClick={() => setAdding(models.length)}>{rows.length ? '＋ 加一个备用' : '＋ 选一个模型'}</Button>}
     {listing.error && <ErrorDetail className="desktop-form-error">{listing.error}</ErrorDetail>}
     {rows.length > 0 && <small>起不来、没登录、额度用完或出错停下，就换下一个。不会换账号。</small>}
-  </Setting><Setting title="能做什么">
+  </Setting><Setting title="能做什么" busy={saving}>
     <Pick label="权限" value={access} options={accessOptions}
       hint={[presets.find(preset => preset.id === access)?.description, ...refused.map(preset => `${preset.label}：${preset.reason}`)]
         .filter(Boolean).map(line => <span key={line}>{line}</span>)}
