@@ -151,7 +151,7 @@ starts with `prefix`, and `service.retract(id)` takes one back. That appends
 so a `since` that names it still works, but no listing returns it. `service.unsent(letter,
 reason)` puts the owner's notice `unsent:<letter>` there: a letter a session wrote was not
 delivered; `sent` keeps when that was written and to whom. It is written before the session's own
-notice, whose presence in its box, or in one it took over from, stops a recovery from writing
+notice, whose presence in whichever box stops a recovery from writing
 either again, and not for a local letter whose `send` already answered `failed`: that is an error
 of the command that wrote it (`arrived`, `packages/messaging/src/local-mail.ts`).
 `packages/messaging/src/notices.ts` turns the listing into the page's system notices: a title, the

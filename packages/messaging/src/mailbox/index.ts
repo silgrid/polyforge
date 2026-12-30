@@ -251,11 +251,11 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     const sender = rawSenderBox ? targetKey(rawSenderBox) : undefined;
     if (!sender) return;
     const noticeID = `failure:${message.id}`;
-    if (reached(sender).some(({ id }) => id === noticeID)) {
+    if (store.locate(noticeID)) {
       store.claimFailureNotice(address, message.id);
       return;
     }
-    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent({ ...message, from: sender }, reason);
+    if (message.source === 'agent' && !elsewhere && !sending.has(message.id)) unsent({ ...message, from: rawSenderBox! }, reason);
     const project = message.hub !== undefined && message.project !== undefined ? { hub: message.hub, project: message.project } : undefined;
     const notice: Message = {
       id: noticeID, from: address, to: sender,
@@ -583,7 +583,8 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
         const { id } = await send(scope, from, to, content, undefined, undefined, undefined, ticket, principal.kind);
-        return { id, to: store.locate(id)?.address ?? to };
+        const { address, status } = store.locate(id)!;
+        return { id, to: address, state: status!.state, ...(status!.reason && { reason: status!.reason }) };
       },
       async inbox(address, query) {
         readable(address);
@@ -600,8 +601,9 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     };
   }
 
-  function messageState(address: LocalAddress, id: string): MessageState {
-    return store.status(address, id)?.state ?? 'pending';
+  function standing(address: LocalAddress, id: string): Pick<LocalSendResult, 'state' | 'reason'> {
+    const { state = 'pending', reason } = store.status(address, id) ?? {};
+    return { state, ...(state === 'failed' && { reason }) };
   }
 
   type Reply = { original: Message; target: LocalAddress; ticket?: string; targetDispatch?: MailDispatch; targetGeneration?: number;
@@ -676,7 +678,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     if (existing) {
       if (existing.message.from !== actor.address) deny();
       if (existing.status?.state === 'pending' && existing.address.startsWith('session:')) await flush(existing.address);
-      return { id, state: messageState(existing.address, id), from: actor.address, to: existing.message.to };
+      return { id, ...standing(existing.address, id), from: actor.address, to: existing.message.to };
     }
     let target: LocalAddress;
     let original: Message | undefined;
@@ -755,8 +757,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
       ...(toGeneration !== undefined && { toGeneration }),
     };
     if (!save(msg)) {
-      const state = messageState(target, id);
-      return { id, state, from: actor.address, to: target };
+      return { id, ...standing(target, id), from: actor.address, to: target };
     }
     if (target.startsWith('session:')) {
       sending.add(id);
@@ -764,7 +765,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     } else if (!target.startsWith('butler:') && store.setStatus(target, id, 'delivered')) {
       publishStatus(target, id, 'delivered');
     }
-    return { id, state: messageState(target, id), from: actor.address, to: target };
+    return { id, ...standing(target, id), from: actor.address, to: target };
   }
 
   function isGone(given: LocalAddress, had = store.hadSession(given)): boolean {
@@ -971,7 +972,7 @@ export function createMailbox({ state, bus, projectOf, inProject, openedBy, agen
     });
   }
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {
-    if (!isGone(address, true) && !reached(address).some(({ id }) => id === notice.id)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
+    if (!isGone(address, true) && !store.locate(notice.id)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
   }
   const lettersIn = (address: LocalAddress) => store.inbox(address);
   /** With those that came to the sessions it took over from. */
