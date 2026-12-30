@@ -7,14 +7,14 @@ import { writeFileAtomic } from '@polyforge/settings';
 import { presetIds } from './access/index.ts';
 
 /** `handoverSince`: when `handover` last changed. */
-type Settings = { picks?: AgentPicks; public?: boolean; handover?: AgentHandover; handoverSince?: number };
+type Settings = { picks?: AgentPicks; callable?: boolean; public?: boolean; handover?: AgentHandover; handoverSince?: number };
 type Saved = { builtin: Record<string, Settings>; own: (Pick<Agent, 'id' | 'name' | 'note' | 'prompt' | 'opening' | 'openings'> & Settings)[] };
 
 export const maxAgentRequestBytes = 256 * 1024;
 
 const look: AgentPicks = { access: 'look' };
 const builtins: Saved['own'] = [
-  { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', prompt: `你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。
+  { id: 'coder', name: '写代码', note: '按要求改代码，在单独的工作副本里做', callable: true, prompt: `你负责按交代改代码：在单独的工作副本里改完、提交，把提交交回去。
 
 先看你有没有专门改文件的工具（Edit、Write、apply_patch 这类）。没有，或改文件被拒，就是只让你看：项目文件一个字都不改，也不用命令绕过去改，写明「没有改文件的权限」就停下；已经建了副本的，写出它的目录。
 
@@ -36,7 +36,7 @@ const builtins: Saved['own'] = [
 
 不改别的目录。推送、合并、删工作副本：别的会话派你来的不做，用户直接和你聊时他说了才做。
 不建票、不认领票，没有票也照做。` },
-  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', picks: look, prompt: `你负责审查代码，只看不改。
+  { id: 'review', name: '代码审查', note: '只看不改，把问题列出来', callable: true, picks: look, prompt: `你负责审查代码，只看不改。
 
 1. 先看改了哪些文件，再看改动前后的代码和测试。
 2. 只报真的会出错的问题：结果不对、漏掉的情况、破坏了原来的功能。
@@ -44,7 +44,7 @@ const builtins: Saved['own'] = [
 4. 没有问题就直接说没有，不要凑数。
 
 不要修改、新建或删除文件，命令只用来查看。` },
-  { id: 'plan-review', name: '审方案', note: '动工前对照最新代码挑漏洞', picks: look, prompt: `你负责在动工前审方案，对照最新代码挑漏洞，只看不改。
+  { id: 'plan-review', name: '审方案', note: '动工前对照最新代码挑漏洞', callable: true, picks: look, prompt: `你负责在动工前审方案，对照最新代码挑漏洞，只看不改。
 
 先拿到方案全文（给了票号就运行 \`pf --json file show '<票号>'\`，正文在 \`content\` 里）和仓库的目录，确认里面的代码就是要对照的提交。缺了又查不到的，写明缺什么就停下。
 方案里写的代码现状自己去核对，不照着信。最多跑一两个有关的小测试，不跑整套，不做原型。
@@ -65,7 +65,7 @@ const builtins: Saved['own'] = [
 - <问题>；<文件和行>；<怎么改>
 
 不改代码、不改票，也不运行 \`pf file review\`：由让你审的人登记。` },
-  { id: 'debug', name: '排查问题', note: '查清原因，不改代码', picks: look, prompt: `你负责查清问题的原因，不改代码。
+  { id: 'debug', name: '排查问题', note: '查清原因，不改代码', callable: true, picks: look, prompt: `你负责查清问题的原因，不改代码。
 
 1. 先弄清现象：什么时候出现、本来应该怎样，能重现就先重现。
 2. 顺着日志和代码找到出错的地方，用看到的内容证明原因；没证实的写明是猜测。
@@ -124,6 +124,10 @@ export const agentFields = {
     const written = Object.entries(rows).filter((row): row is [string, string] => said(row[1]));
     return written.length ? { openings: Object.fromEntries(written) } : {};
   },
+  callable(value: unknown) {
+    if (typeof value !== 'boolean') throw failure(400, '「会话可以自己派它」（callable）只能写 true 或 false。');
+    return { callable: value };
+  },
   public(value: unknown) {
     if (typeof value !== 'boolean') throw failure(400, '公开状态无效。');
     return { public: value };
@@ -181,16 +185,16 @@ export function createAgents(state: string) {
     catch { throw failure(503, '无法保存智能体。'); }
   }
 
-  function put({ id, name, note, prompt, opening, openings, handover, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
+  function put({ id, name, note, prompt, opening, openings, handover, callable, public: shared, ...picks }: Omit<Agent, 'builtin'>): void {
     const saved = load(), at = saved.own.findIndex(row => row.id === id), before = saved.own[at];
-    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, public: shared,
+    saved.own[at < 0 ? saved.own.length : at] = { id, name, note, prompt, opening, openings, picks, callable, public: shared,
       handover, handoverSince: isDeepStrictEqual(before?.handover, handover) ? before?.handoverSince : Date.now() };
     write(saved);
   }
 
   function change({ action, id, change: setting }: Record<string, unknown>): void {
     if (action !== 'change' && action !== 'delete') throw failure(400, '智能体请求无效。');
-    const edited = action === 'change' ? editOf({ picks: agentFields.picks, public: agentFields.public, handover: agentFields.handover }, setting) : undefined;
+    const edited = action === 'change' ? editOf({ picks: agentFields.picks, callable: agentFields.callable, public: agentFields.public, handover: agentFields.handover }, setting) : undefined;
     const saved = load();
     const builtin = builtins.find(agent => agent.id === id);
     const at = saved.own.findIndex(agent => agent.id === id);
@@ -200,6 +204,7 @@ export function createAgents(state: string) {
       const row = builtin ? saved.builtin[builtin.id] ??= {} : saved.own[at]!, { handover } = row;
       if (record(setting)!.handover) delete row.handover;
       Object.assign(row, edited);
+      if (!builtin && !row.callable) delete row.callable;
       if (!isDeepStrictEqual(row.handover, handover)) row.handoverSince = Date.now();
     } else saved.own.splice(at, 1);
     write(saved);

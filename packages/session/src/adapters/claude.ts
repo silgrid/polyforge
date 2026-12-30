@@ -189,7 +189,7 @@ async function start(input: RuntimeInput, select: SelectClaude, state: string): 
     ...claudeOptionArgs(input.requested),
     ...withClaudeSettings(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
       ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
-      '--append-system-prompt', sessionRules(input.kind, input.agentPrompt), '--append-subagent-system-prompt', SHELL_RULE,
+      '--append-system-prompt', sessionRules(input.kind, input.agentPrompt, undefined, input.agents), '--append-subagent-system-prompt', SHELL_RULE,
       ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
       ...account.mcpArgs,
     ], account.settings),

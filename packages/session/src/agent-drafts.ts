@@ -51,9 +51,9 @@ function parseSettings(text: string | undefined): Settings {
   return settingsOf(raw);
 }
 
-function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, models, harness, model, effort, access, public: shared }: Record<string, unknown>): Settings {
+function settingsOf({ name = '', note = '', opening = '', openings = {}, handover = {}, models, harness, model, effort, access, callable = false, public: shared }: Record<string, unknown>): Settings {
   return { ...fields.name(name), ...fields.note(note), ...fields.opening(opening), ...fields.openings(openings), ...fields.handover(handover), ...picksOf({ models, harness, model, effort }, 'models 写得不对。'),
-    ...picksOf({ access }, `没有这个权限档：${access}。`), ...(shared === undefined ? {} : fields.public(shared)) };
+    ...picksOf({ access }, `没有这个权限档：${access}。`), ...(fields.callable(callable).callable && { callable: true }), ...(shared === undefined ? {} : fields.public(shared)) };
 }
 
 export function createAgentDrafts<Principal>({ state, agents, store, start, archive, erase }: {
@@ -119,7 +119,7 @@ export function createAgentDrafts<Principal>({ state, agents, store, start, arch
     const agent = agents.read().find(row => row.id === id);
     if (!agent) throw failure(404, '这个智能体已经不在了。');
     const { builtin, ...content } = agent;
-    if (builtin) return create({ ...content, id: randomUUID(), name: `${agent.name}（我的）` });
+    if (builtin) return create({ ...content, callable: undefined, id: randomUUID(), name: `${agent.name}（我的）` });
     return ids().includes(agent.id) ? agent.id : create(content);
   }
 

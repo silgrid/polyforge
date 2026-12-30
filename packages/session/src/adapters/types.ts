@@ -1,4 +1,4 @@
-import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/contract';
+import type { Agent, Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/contract';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { Access } from '../access/index.ts';
 import type { PiExtensionStatus } from '../pi-extensions.ts';
@@ -25,6 +25,8 @@ export interface RuntimeInput {
   stateDir: string;
   kind?: 'butler' | 'workflow';
   agentPrompt?: string;
+  /** The agents the session may start by itself. */
+  agents?: readonly Pick<Agent, 'id' | 'name' | 'note' | 'models'>[];
   requested?: HarnessPicks;
   access: Access | undefined;
   resumeAt?: string;

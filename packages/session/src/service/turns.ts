@@ -10,7 +10,7 @@ import { SessionHost } from '../host.ts';
 import type { DispatchBoundary } from '../host.ts';
 import type { Harness, Session, SessionInitialOptions, SessionStore } from '../store.ts';
 import { usageReadyMark } from '../adapters/types.ts';
-import type { Adapter, ImageAttachment, InputSource, NextDispatchInput } from '../adapters/types.ts';
+import type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput } from '../adapters/types.ts';
 import type { Dispatch, EnvPolicy } from '../driver.ts';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { createHarnessRegistry, HarnessFactsTable } from '../harness/registry.ts';
@@ -124,7 +124,7 @@ const goOnText = '订阅额度恢复了，从停下的地方接着做；已经�
 const resetSlackMs = 60_000;
 
 export function createTurns(options: SessionOptions, store: SessionStore, harnessRegistry: ReturnType<typeof createHarnessRegistry>,
-  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
+  lastButler: Sharing['lastButler'], forgetSeen: (id: string) => void, agentsFor: (session: Session) => RuntimeInput['agents'], handovers: { quiet(id: string, well?: boolean): void; idle(id: string): void;
     ended(session: Session, text: string | undefined, fault?: { error: string; resetsAt?: number }): void }) {
   const live = new Map<string, SessionHost>();
   const stopping = new Map<string, { closed: Promise<void>; cause?: string }>();
@@ -354,7 +354,7 @@ export function createTurns(options: SessionOptions, store: SessionStore, harnes
     const adapter = resolved.adapter;
     let exitCause: string | undefined;
     const driver: Adapter = { ...adapter, async start(input) {
-      if (profile.kind === 'interactive') return adapter.start({ ...input, env: butler ? {
+      if (profile.kind === 'interactive') return adapter.start({ ...input, agents: agentsFor(item), env: butler ? {
         ...profile.env, PF_ACTOR: 'butler', PF_PROFILE: butler.cell, PF_BUTLER_PROJECT: butler.project,
         PF_BUTLER_WI: butler.wi, PF_SESSION_ID: id,
       } : profile.env });

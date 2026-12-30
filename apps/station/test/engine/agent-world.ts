@@ -13,7 +13,7 @@ import { listenStation } from '../../src/faces/socket.ts';
 import { owner } from '../../src/services.ts';
 import { wiredServices } from './wired.ts';
 
-export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; agentPrompt?: string; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
+export type Live = { id: string; harness: Harness; requested?: { model?: { id: string }; effort?: string }; agentPrompt?: string; agents?: Parameters<Adapter['start']>[0]['agents']; prompts: string[]; busy?: boolean; say(text: string): void; settle(extra?: object): void;
   background(status: 'running' | 'completed'): void; turn(): void; crash(): void; killed(): void; exit(): void; raw(event: Record<string, unknown> & { type: string }): void };
 
 /** The host's own socket and `pf`, over harnesses the test speaks for. */
@@ -22,9 +22,9 @@ export async function agentWorld(t: TestContext, { antigravity, projects = [] }:
   later(t, () => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const live: Live[] = [], broken = new Set<string>(), stuck = new Set<string>(), slow = new Map<Harness, Promise<void>>(), defaults: Partial<Record<Harness, { requested?: { model: { id: string } }; access?: Access }>> = {};
   const adapter = (harness: Harness): Adapter => ({ available: async () => true, accessCapability: async () => ({ refusal: () => undefined }),
-    async start({ id, requested, agentPrompt, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
+    async start({ id, requested, agentPrompt, agents, onEvent, onExit }: Parameters<Adapter['start']>[0]) {
       if (broken.has(harness) || broken.has(requested?.model?.id ?? '')) throw new Error('no such binary');
-      const session: Live = { id, harness, requested, agentPrompt, prompts: [],
+      const session: Live = { id, harness, requested, agentPrompt, agents, prompts: [],
         say(text) { onEvent({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } }); },
         settle(extra = {}) { onEvent({ type: 'agent_settled', ...extra }); },
         background(status) { onEvent({ type: 'background_task', taskId: 'b1', kind: 'bash', status, label: 'npm test' }); },

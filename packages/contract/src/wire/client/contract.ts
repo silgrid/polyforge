@@ -62,9 +62,10 @@ export type AgentPicks = { models?: AgentModel[]; access?: string };
 /** When a session of it is too long; what is left out follows the host, 0 leaves a line out. */
 export type AgentHandover = { auto?: boolean; messages?: number; megabytes?: number };
 export type Agent = { id: string; builtin: boolean; name: string; note: string; prompt: string; opening?: string; openings?: Record<string, string>;
-  public?: boolean; handover?: AgentHandover } & AgentPicks;
+  /** Sessions may start it by themselves. */
+  callable?: boolean; public?: boolean; handover?: AgentHandover } & AgentPicks;
 export type AgentDraft = Omit<Agent, 'builtin'> & { fresh?: true; untouched?: true; problem?: string };
-type AgentSetting = { public: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
+type AgentSetting = { callable: boolean } | { public: boolean } | { picks: AgentPicks } | { handover: AgentHandover };
 export type AgentChange =
   | { action: 'change'; id: string; change: AgentSetting }
   | { action: 'delete'; id: string }

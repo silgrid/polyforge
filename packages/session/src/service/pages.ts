@@ -129,7 +129,11 @@ export function createPages(options: SessionOptions, store: SessionStore,
     const resting = list[skipped.findIndex(({ until }) => until)], chosen = next ?? (resting && await fit(resting));
     let harness = chosen?.harness;
     for (const candidate of list.length ? [] : candidateHarnesses) if (!harness && await harnessAvailable(candidate)) harness = candidate;
-    if (!harness) throw refused(409, skipped.map(({ why }) => why).join('') || '没有可用的 Harness，请先在设置中安装');
+    if (!harness) {
+      const usable: string[] = [];
+      for (const other of candidateHarnesses) if (!list.some(row => row.harness === other) && await harnessAvailable(other)) usable.push(harnessLabel(other));
+      throw refused(409, skipped.map(({ why }) => why).join('') + (usable.length ? `现在能用的：${usable.join('、')}。` : '') || '没有可用的 Harness，请先在设置中安装');
+    }
     const defaults = options.initialOptions?.(harness), { requested } = chosen ?? choiceOf({ harness });
     const [hub, ...name] = project?.split('/') ?? [];
     const working = project ? `\n\n这次做的项目：${name.join('/')}（AIHub：${hub}）。用户没说别的，就按它来；pf 命令要写项目时用它。` : '';
@@ -208,8 +212,15 @@ export function createPages(options: SessionOptions, store: SessionStore,
 
   const templates = () => ({ agents: agents.read().map(({ id, name, note }) => ({ id, name, note })), harnesses: candidateHarnesses });
 
+  /** The agents a session may start by itself; a file that does not read is told on the page of the agents. */
+  function agentsFor(session: Session): Agent[] {
+    if (session.kind || session.dispatch || session.startedBy || editsAgent(session)) return [];
+    try { return agents.read().filter(({ id, callable }) => callable && id !== session.agent?.id); }
+    catch { return []; }
+  }
+
   function agentNamed(wanted: unknown): Agent {
-    const all = agents.read(), found = all.filter(({ id, name }) => id === wanted || name === wanted);
+    const all = agents.read(), known = all.find(({ id }) => id === wanted), found = known ? [known] : all.filter(({ name }) => name === wanted);
     if (found.length === 1) return found[0]!;
     if (found.length) throw refused(409, `有几个「${wanted}」，写编号。${found.map(({ id, name }) => `${name}（${id}）`).join('；')}`);
     const { agents: listed, harnesses } = templates();
@@ -559,5 +570,5 @@ export function createPages(options: SessionOptions, store: SessionStore,
   }
 
   return { agents: agentDrafts, busyHolds, stopInside, rows, ensure, templates, startFrom, startedNamed, removeUnused, patch, erase, background, worktrees, command, chain, handovers: auto,
-    forgetSeen: (id: string) => { seenSince.delete(id); } };
+    agentsFor, forgetSeen: (id: string) => { seenSince.delete(id); } };
 }

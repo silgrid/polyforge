@@ -110,6 +110,27 @@ test('a fork of an agent\'s session is that agent\'s too, with the prompt and th
   assert.deepEqual([saved(child.id).agent, saved(child.id).access, saved(child.id).startedBy], [agent, presets.look, undefined]);
 });
 
+test('a fork of a started session gets the list of agents, without its own', async t => {
+  const { state } = host(t), told = new Map<string, string[]>();
+  const home = process.env.HOME;
+  process.env.HOME = state;
+  t.after(() => { if (home === undefined) delete process.env.HOME; else process.env.HOME = home; });
+  const project = join(state, '.claude', 'projects', 'fixture');
+  mkdirSync(project, { recursive: true });
+  const claude: Adapter = { ...adapter, start: async input => {
+    told.set(input.id, (input.agents ?? []).map(({ id }) => id));
+    return await adapter.start(input);
+  } };
+  const service = sessions({ state, workspace: state, adapters: { claude } });
+  const source = service.store.create('claude', state, { agent: { id: 'review', name: '代码审查', prompt: '只看不改。' }, startedBy: 'other' });
+  writeFileSync(join(project, `${source.id}.jsonl`), readFileSync(new URL('../src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8')
+    .replaceAll('@CWD@', state).replaceAll('@SESSION@', source.id));
+  service.store.append(source.id, { role: 'user', content: [{ type: 'text', text: '第一问\n原样' }] }, 'first');
+  const child = await forkSession(service.store, source, 'first', () => {});
+  for (const session of [source, child]) await service.command(owner, { session, input: { type: 'prompt', message: '开始' }, images: [], verify() {}, admitWrite() {} });
+  assert.deepEqual([told.get(source.id), told.get(child.id)], [[], ['coder', 'plan-review', 'debug']]);
+});
+
 test('a session that replaces an empty one, for another harness, is as public as it was set', async t => {
   const { state, world, open, save, saved } = host(t);
   const first = open();

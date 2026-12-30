@@ -69,10 +69,10 @@ async function environment(t: TestContext, replay = '', permission = '', thinkin
   await chmod(executable, 0o700);
   const id = randomUUID();
   async function launch(access?: Access, saveImage?: RuntimeInput['saveImage'], kind?: RuntimeInput['kind'], dispatch?: RuntimeInput['dispatch'],
-    agentPrompt?: string) {
+    agentPrompt?: string, agents?: RuntimeInput['agents']) {
     const events: Frame[] = [];
     const { promise: exit, resolve: onExit } = Promise.withResolvers<Error | undefined>();
-    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), ...(dispatch ? { dispatch } : {}), ...(agentPrompt ? { agentPrompt } : {}),
+    const runtime = await claude.start({ id, cwd, stateDir, access, ...(kind ? { kind } : {}), ...(dispatch ? { dispatch } : {}), ...(agentPrompt ? { agentPrompt } : {}), ...(agents ? { agents } : {}),
       onEvent: event => events.push(event), onExit,
       ...(saveImage ? { saveImage } : {}) });
     children.push({ runtime, exit });
@@ -1528,4 +1528,19 @@ test('Claude\'s commands come from initialize before a session runs, and from th
     { name: 'review', source: 'command' }, { name: 'deep-research', source: 'skill' }, { name: 'release-notes', source: 'command' },
   ]);
   await session.close();
+});
+
+test("the list of agents goes between the rules and the agent's prompt", testOptions, async t => {
+  const h = await environment(t), agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }], step = { kind: 'step' as const, env: { PF_WI_ID: 'wi', CLAUDE_FIXTURE_LOG: join(h.root, 'step.jsonl') } };
+  for (const dispatch of [undefined, undefined, step]) {
+    const live = await h.launch(undefined, undefined, undefined, dispatch, '只看不改。', agents);
+    await live.runtime.prompt('hello');
+    await live.event('agent_settled');
+    await live.close();
+  }
+  const given = (rows: Frame[]) => rows.filter(row => row.kind === 'launch').map(({ args }) => [args.includes('--resume'), args.includes('--append-system-prompt') && args[args.indexOf('--append-system-prompt') + 1]]);
+  const rules = sessionRules(undefined, '只看不改。', undefined, agents);
+  assert.deepEqual(given(await h.records()), [[false, rules], [true, rules]]);
+  const [args] = (await readFile(join(h.root, 'step.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(row => row.kind === 'launch').map(row => row.args);
+  assert.ok(!JSON.stringify(args).includes('`coder`'));
 });

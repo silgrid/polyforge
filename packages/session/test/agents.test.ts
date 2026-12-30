@@ -27,12 +27,12 @@ const own = { name: '整理发布说明', note: '把改动写成大白话', prom
 
 test('a host starts with five built-in agents, those that only look on 只看, and writes nothing until one is changed', t => {
   const { state, agents } = home(t);
-  assert.deepEqual(agents.read().map(({ id, builtin, name, note, access }) => [id, builtin, name, note, access]), [
-    ['coder', true, '写代码', '按要求改代码，在单独的工作副本里做', undefined],
-    ['review', true, '代码审查', '只看不改，把问题列出来', 'look'],
-    ['plan-review', true, '审方案', '动工前对照最新代码挑漏洞', 'look'],
-    ['debug', true, '排查问题', '查清原因，不改代码', 'look'],
-    ['docs', true, '写文档', '按现有代码写说明', undefined],
+  assert.deepEqual(agents.read().map(({ id, builtin, name, note, access, callable }) => [id, builtin, name, note, access, callable]), [
+    ['coder', true, '写代码', '按要求改代码，在单独的工作副本里做', undefined, true],
+    ['review', true, '代码审查', '只看不改，把问题列出来', 'look', true],
+    ['plan-review', true, '审方案', '动工前对照最新代码挑漏洞', 'look', true],
+    ['debug', true, '排查问题', '查清原因，不改代码', 'look', true],
+    ['docs', true, '写文档', '按现有代码写说明', undefined, undefined],
   ]);
   for (const agent of agents.read()) {
     assert.ok(agent.prompt.length > 0);
@@ -162,6 +162,46 @@ test('an agent keeps its own handover lines, each on its own', async t => {
   assert.deepEqual(drafts().read().handover, { auto: true, messages: 1800, megabytes: 300 });
   saveHandoverSettings(state, { messages: 0 });
   assert.deepEqual(drafts().read().handover, { auto: true, messages: 0, megabytes: 300 });
+});
+
+test('an agent is on the list of the sessions as its switch says', async t => {
+  const { state, file, agents, drafts, reopen, save } = home(t), user = { kind: 'user' } as const;
+  const listed = () => reopen().filter(({ callable }) => callable).map(({ id }) => id), set = (id: string, callable: unknown) => agents.change({ action: 'change', id, change: { callable } });
+  assert.deepEqual(listed(), ['coder', 'review', 'plan-review', 'debug']);
+  assert.deepEqual(readdirSync(state), []);
+
+  const made = await save(own);
+  assert.ok(!listed().includes(made));
+  set('review', false);
+  set('docs', true);
+  set(made, true);
+  assert.deepEqual(listed(), ['coder', 'plan-review', 'debug', 'docs', made]);
+  set('review', true);
+  assert.ok(listed().includes('review'));
+
+  await save({ ...own, name: '改名' }, made);
+  for (const change of [{ picks: { models: [{ harness: 'pi' }], access: 'look' } }, { public: false }, { handover: { auto: false } }]) {
+    for (const id of ['review', made]) agents.change({ action: 'change', id, change });
+  }
+  assert.deepEqual(row(reopen(), made), { id: made, builtin: false, ...own, name: '改名', models: [{ harness: 'pi' }], access: 'look', public: false, handover: { auto: false }, callable: true });
+  assert.ok(listed().includes('review'));
+  set(made, false);
+  assert.ok(!Object.hasOwn(row(reopen(), made), 'callable'));
+
+  const { id: written } = drafts().place({ prompt: '写', agent: '{"name": "写", "callable": true}' });
+  assert.ok(!listed().includes(written));
+  await drafts().change(user, { action: 'draft-save', id: written });
+  assert.ok(listed().includes(written));
+  const { saved: copy } = await drafts().change(user, { action: 'draft', id: 'coder' });
+  await drafts().change(user, { action: 'draft-save', id: copy });
+  assert.ok(!Object.hasOwn(row(reopen(), copy!), 'callable'));
+
+  const kept = readFileSync(file, 'utf8'), wrong = { httpStatus: 400, detail: '「会话可以自己派它」（callable）只能写 true 或 false。' };
+  for (const value of ['yes', null, 1]) {
+    for (const id of ['review', made]) assert.throws(() => set(id, value), wrong);
+    assert.throws(() => drafts().place({ prompt: '写', agent: JSON.stringify({ name: '写', callable: value }) }), wrong);
+  }
+  assert.equal(readFileSync(file, 'utf8'), kept);
 });
 
 test('an agent past its limits, or with settings that do not go together, is refused and nothing is written', async t => {

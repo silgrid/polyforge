@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { allowAll, presets } from '../access/index.ts';
 import { createCodexAdapter } from './codex.ts';
-import { ASK_IN_REPLY_RULES } from './session-rules.ts';
+import { ASK_IN_REPLY_RULES, sessionRules } from './session-rules.ts';
 import type { Runtime, RuntimeInput } from './types.ts';
 
 const T = { timeout: 60_000 };
@@ -615,4 +615,15 @@ test('a new sign-in gives the account another key', T, async t => {
   const home = join(h.root, 'home', '.codex');
   assert.deepEqual((await h.log()).filter(line => line.argv).map(({ env }) => [env.CODEX_HOME, env.CODEX_SQLITE_HOME]),
     [[null, null], [join(home, 'polyforge-b'), home]]);
+});
+
+test("the list of agents goes between the rules and the agent's prompt", T, async t => {
+  const h = await setup(t), agents = [{ id: 'coder', name: '写代码', note: '按要求改代码' }], input = { agentPrompt: '只看不改', agents };
+  for (const more of [{}, {}, { stateDir: await mkdtemp(join(h.root, 'runtime-')), dispatch: { kind: 'step' as const, env: { CODEX_HOME: join(h.root, 'step'), HOME: join(h.root, 'home'), PATH: process.env.PATH! } } }]) {
+    const { runtime, say } = await h.launch({ ...input, ...more });
+    await say('好');
+    await runtime.close();
+  }
+  const rules = sessionRules(undefined, '只看不改', ASK_IN_REPLY_RULES, agents), given = async (method: string) => (await h.sent(method)).map(params => params.developerInstructions);
+  assert.deepEqual([await given('thread/start'), await given('thread/resume')], [[rules, undefined], [rules]]);
 });

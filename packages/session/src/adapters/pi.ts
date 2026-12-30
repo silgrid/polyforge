@@ -139,7 +139,7 @@ class PiRuntime implements Runtime {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
     this.policy = policy;
-    const rules = sessionRules(input.kind, input.agentPrompt);
+    const rules = sessionRules(input.kind, input.agentPrompt, undefined, input.agents);
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins, rules, mcp), '-e', this.policy.extension] : nativeArgs(extensions, nativeTools, rules, mcp);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
