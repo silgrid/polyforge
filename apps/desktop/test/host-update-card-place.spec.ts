@@ -87,3 +87,48 @@ for (const [label, size] of [['the folded sidebar', { width: 1440, height: 900 }
     await expect(rail(page).getByRole('button', { name: '手动刷新', exact: true })).toBeVisible();
   });
 }
+
+test('the buttons stand beside the words where there is room, and fill a line of their own where there is none', async ({ page }) => {
+  const host = await fakeHostUpdate(page, { candidate });
+  await openHostPage(page);
+  const states: [string, () => Promise<void>, string[]][] = [
+    ['offer', () => expect(offer(page)).toBeVisible(slow), ['稍后', '更新']],
+    ['running', async () => { host.progress = at('verify'); await page.reload(); await expect(summary(page)).toHaveText('正在确认新版本运行正常…', slow); }, []],
+    ['blocked', async () => {
+      await rail(page).getByTitle('Pi 历史', { exact: true }).first().click();
+      await page.getByRole('textbox', { name: '消息', exact: true }).fill('还没发的草稿');
+      host.progress = progress('committed');
+      await expect(card(page)).toContainText('未刷新，请手动刷新。', slow);
+    }, ['手动刷新', '关闭']],
+    ['failed', async () => {
+      host.progress = progress('failed', { interrupted: true, reason: '更新中断，请在电脑上续跑。' });
+      await page.reload();
+      await expect(summary(page)).toHaveText('更新中断，请在电脑上续跑。', slow);
+    }, ['关闭']],
+  ];
+  for (const [state, enter, names] of states) {
+    await enter();
+    await expect(card(page).getByRole('button')).toHaveText(names);
+    for (const wide of [225, 320, 420]) {
+      await page.locator('.app-shell').evaluate((shell, width) => (shell as HTMLElement).style.setProperty('--shell-rail-width', `${width}px`), wide);
+      const said = `${state} at ${wide}`, { words, buttons, inner } = await card(page).evaluate(node => {
+        const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
+        const { paddingLeft } = getComputedStyle(node), { left, right } = node.getBoundingClientRect(), side = parseFloat(paddingLeft) + node.clientLeft;
+        return { words: [...node.querySelectorAll('h2, p, [role="progressbar"]')].map(box), buttons: [...node.querySelectorAll('button')].map(box), inner: { left: left + side, right: right - side } };
+      });
+      const text = { right: Math.max(...words.map(({ right }) => right)), top: Math.min(...words.map(({ top }) => top)), bottom: Math.max(...words.map(({ bottom }) => bottom)) };
+      if (!buttons.length) { expect(text.right, said).toBeCloseTo(inner.right, 0); continue; }
+      const [first, last] = [buttons[0]!, buttons.at(-1)!];
+      expect(last.right, said).toBeCloseTo(inner.right, 0);
+      expect(new Set(buttons.map(({ top }) => top)).size, said).toBe(1);
+      if (wide > 225) {
+        expect(first.left, said).toBeGreaterThan(text.right);
+        expect((first.top + first.bottom) / 2, said).toBeCloseTo((text.top + text.bottom) / 2, 0);
+      } else {
+        expect(first.top, said).toBeGreaterThan(text.bottom);
+        expect(first.left, said).toBeCloseTo(inner.left, 0);
+        expect(first.right - first.left, said).toBeCloseTo(last.right - last.left, 0);
+      }
+    }
+  }
+});
