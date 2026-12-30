@@ -300,6 +300,17 @@ test('files handed over become a new draft; what is wrong is refused and nothing
   assert.equal(readdirSync(drafts).length, 2);
 });
 
+test('an older draft reads as one model', async t => {
+  const { act, read, write, json } = world(t), id = (await act({ action: 'draft' })).saved!;
+  write(id, 'prompt.md', '你负责审查。');
+  write(id, 'agent.json', '{"name": "代审", "harness": "codex", "model": {"id": "big"}, "effort": "high", "access": "look"}');
+  const models = [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }];
+  assert.deepEqual([draft(read(), id).models, draft(read(), id).access], [models, 'look']);
+  await act({ action: 'draft-change', id, change: { note: '审 PR' } });
+  assert.deepEqual(json(id), { name: '代审', note: '审 PR', models, access: 'look' });
+  assert.deepEqual(saved(await act({ action: 'draft-save', id }), id)!.models, models);
+});
+
 test('a draft keeps the name and the note as they are typed; what is saved has no space around it', async t => {
   const { act } = world(t), id = (await act({ action: 'draft' })).saved!;
   for (const change of [{ name: ' ' }, { note: ' ' }, { name: '代 审 ' }, { note: ' 审 PR ' }, { prompt: '你负责审查。\n' }]) {

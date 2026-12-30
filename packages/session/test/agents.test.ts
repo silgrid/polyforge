@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import type { AgentPicks } from '@polyforge/contract';
+import type { AgentModel, AgentPicks } from '@polyforge/contract';
 import { reviewVerdict } from '@polyforge/contract/host';
 import { saveHandoverSettings } from '@polyforge/settings/host';
 import { createAgents, sessions, type Adapter } from '../index.ts';
@@ -307,17 +307,46 @@ test('the examples of the authoring skill save as they are', async t => {
   assert.deepEqual(reopen().filter(agent => !agent.builtin).map(({ name }) => name), ['开发', '代审']);
 });
 
+test('an agent keeps its models in order', async t => {
+  const { file, agents, drafts, save, reopen } = home(t);
+  const models: AgentModel[] = [{ harness: 'codex', model: { id: 'big' }, effort: 'ultra' }, { harness: 'claude' }, { harness: 'codex', effort: 'persistent' }, { harness: 'antigravity', model: { id: 'gemini-4-neon-low' } }];
+  const id = await save({ ...own, models, access: 'look' });
+  assert.deepEqual([row(reopen(), id).models, row(reopen(), id).access], [models, 'look']);
+  const turned = models.toReversed();
+  for (const agent of [id, 'review']) {
+    agents.change({ action: 'change', id: agent, change: { picks: { models: turned } } });
+    assert.deepEqual([row(reopen(), agent).models, row(reopen(), agent).access], [turned, undefined]);
+  }
+  const kept = readFileSync(file, 'utf8'), { place } = drafts();
+  for (const [wrong, detail] of [[[models[0], { ...models[0], effort: 'high' }], '同一个模型写了两次。'], [[{ harness: 'claude' }, { harness: 'claude', effort: 'high' }], '同一个模型写了两次。'],
+    [[{ harness: 'claude', effort: 'ultra' }], '智能体的设置无效。'], [[{ model: { id: 'big' } }], '智能体的设置无效。'], ['codex', '智能体的设置无效。']] as const) {
+    assert.throws(() => agents.change({ action: 'change', id, change: { picks: { models: wrong } } }), { httpStatus: 400, detail });
+    assert.throws(() => place({ prompt: own.prompt, agent: JSON.stringify({ name: '甲', models: wrong }) }), { httpStatus: 400, detail: 'models 写得不对。' });
+  }
+  assert.equal(readFileSync(file, 'utf8'), kept);
+  agents.change({ action: 'change', id, change: { picks: { models: [] } } });
+  assert.equal(Object.hasOwn(row(reopen(), id), 'models'), false);
+});
+
+test('two providers may each have a model of the same name', async t => {
+  const { save, reopen } = home(t), models: AgentModel[] = ['a', 'b'].map(provider => ({ harness: 'pi', model: { provider, id: 'glm' } }));
+  const id = await save({ ...own, models });
+  assert.deepEqual(row(reopen(), id).models, models);
+});
+
 test('an older agents file reads as one model each and is written anew by the next save', t => {
   const { file, agents, reopen } = home(t);
-  const old = { builtin: { review: { picks: { harness: 'pi', effort: 'high', access: 'look' } } }, own: [{ id: 'a', ...own, picks: { harness: 'codex', model: { id: 'big' }, effort: 'high' } }, { id: 'b', ...own, picks: {} }] };
+  const old = { builtin: { review: { picks: { harness: 'pi', effort: 'high', access: 'look' } } }, own: [{ id: 'a', ...own, picks: { harness: 'codex', model: { id: 'big' }, effort: 'high' } }, { id: 'b', ...own, picks: {} }, { id: 'c', ...own, picks: { harness: 'claude' } }] };
   writeFileSync(file, JSON.stringify(old));
   assert.deepEqual(row(agents.read(), 'review').models, [{ harness: 'pi', effort: 'high' }]);
   assert.deepEqual(row(agents.read(), 'a').models, [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }]);
   assert.equal(row(agents.read(), 'b').models, undefined);
+  assert.deepEqual(row(agents.read(), 'c').models, [{ harness: 'claude' }]);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), old, 'reading writes nothing');
   agents.change({ action: 'change', id: 'b', change: { public: true } });
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   assert.deepEqual(saved.builtin.review.picks, { models: [{ harness: 'pi', effort: 'high' }], access: 'look' });
   assert.deepEqual(saved.own[0].picks, { models: [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }] });
+  assert.deepEqual([saved.own[1].picks, saved.own[2].picks], [{}, { models: [{ harness: 'claude' }] }]);
   assert.deepEqual(row(reopen(), 'a').models, [{ harness: 'codex', model: { id: 'big' }, effort: 'high' }]);
 });

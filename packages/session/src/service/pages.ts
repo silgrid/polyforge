@@ -18,7 +18,7 @@ import { forkSession, rewindSession } from '../fork.ts';
 import { TranscriptSizes } from '../transcript-size.ts';
 import { autoHandover } from './auto-handover.ts';
 import { handover } from './handover.ts';
-import { modelChain, modelName, same, type Choice } from './model-chain.ts';
+import { lines, modelChain, modelName, same, type Choice } from './model-chain.ts';
 import { mayBePublic, type Sharing } from './sharing.ts';
 import { admissionDeferredFailure, admissionFailure, requireWorkflowHostSession, type Principal, type Ref, type SessionOptions, type Turns } from './turns.ts';
 
@@ -107,12 +107,17 @@ export function createPages(options: SessionOptions, store: SessionStore,
     return choiceOf({ harness, model, effort: row && !row.efforts?.includes(effort!) ? sameModel(model, usual?.model) ? usual?.effort : undefined : effort });
   }
 
+  function offline(harness: Harness, access = allowAll): string | undefined {
+    const why = harness === 'antigravity' ? agyNetworkRefusal(access.network) : undefined;
+    return why && `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${why}）`;
+  }
+
   const chain = modelChain({ store, hostFor, holdSession, changed: () => options.onChange?.(),
     choices: ({ agent }) => (agents.read().find(({ id }) => id === agent?.id)?.models ?? []).map(choiceOf).filter((choice, at, all) => all.findIndex(other => same(other, choice)) === at),
     account: harness => options.adapters[harness]?.account?.().key,
     async refusal({ harness }, { access }) {
       if (!await harnessAvailable(harness)) return `${harnessLabel(harness)} 尚未就绪，请查看模型设置中的安装状态。`;
-      return harness === 'antigravity' ? agyNetworkRefusal((access ?? allowAll).network) : undefined;
+      return offline(harness, access);
     },
     fit,
     start({ cwd, access, agent, public: shared, startedBy, title, pinnedAt }, { harness, requested }) {
@@ -121,7 +126,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
       return next;
     },
     passOn: (from, to, more) => options.onTakeOver?.(from, to, more), moved: async from => options.onHandover?.(from), over: async (id, why) => options.onNoModelLeft?.(id, why) });
-  const skippedNote = (session: Session) => chain.places.get(session.id)?.tried.map(({ model, why }) => `${model}：${why}`).join('\n') + `\n这次用备用：${modelName(session)}。`;
+  const skippedNote = (session: Session) => `${lines(chain.places.get(session.id)!.tried)}\n这次用备用：${modelName(session)}。`;
 
   async function agentStart(agent: Agent | undefined, project?: string, access?: Session['access']) {
     if (!agent) throw refused(404, '这个智能体已经不在了。');
@@ -261,8 +266,8 @@ export function createPages(options: SessionOptions, store: SessionStore,
       : { ...await harnessStart(harness!, undefined), place: undefined };
     const picks = models.length ? {} : picksFor(on);
     const access = strictest(start.access ?? allowAll, parent.access ?? allowAll);
-    const offline = on === 'antigravity' ? agyNetworkRefusal(access.network) : undefined;
-    if (offline) throw refused(409, `这个会话不能联网，派出去的也不能，Antigravity 做不到。换 Pi、Claude Code 或 Codex。（${offline}）`);
+    const cannot = offline(on, access);
+    if (cannot) throw refused(409, cannot);
     const child = store.create(on, parent.cwd, { ...start, ...((picks.model || picks.effort) && { requested: { ...(!picks.model && start.requested), ...picks } }),
       access, public: parent.public ?? false, startedBy: id });
     const host = hostFor(child);
