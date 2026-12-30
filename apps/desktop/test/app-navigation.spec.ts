@@ -1671,25 +1671,42 @@ test('智能体 and the workspaces fold on their own, also around a search', asy
   await expect(selected(page)).toHaveAttribute('data-session', 'duty');
   await open(true, false, true);
   await expect(rail(page).getByRole('button', { name: /^看首页/ })).toBeVisible();
-  const goThere = async (kept: string) => {
+  const goThere = async (kept: string, from?: string) => {
+    if (from) {
+      await rail(page).getByRole('button', { name: new RegExp(`^${from}`) }).click();
+      await expect(selected(page)).not.toHaveAttribute('data-session', 'duty');
+    }
     await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
     const filter = rail(page).getByRole('textbox', { name: '筛选会话' });
+    await filter.fill(kept === '/fixture/site' ? '看首页' : '普通闲聊');
+    await project(page, kept).click();
     await filter.fill('审登录页');
+    await expect(project(page, kept)).toHaveCount(0);
+    await agentsToggle(page).click();
     await agentRow(page, '审登录页').locator('.shell-session-row').click();
     await expect(selected(page)).toHaveAttribute('data-session', 'duty');
     await filter.fill('');
     await rail(page).getByRole('button', { name: '筛选会话', exact: true }).click();
     await expect(project(page, kept)).toHaveAttribute('aria-expanded', 'true');
   };
-  await goThere('/fixture/site');
+  await goThere('/fixture/site', '看首页');
+  await open(true, false, true);
   await agentsToggle(page).click();
-  await goThere('/fixture/site');
+  await goThere('/fixture/site', '看首页');
   await open(false, false, true);
   await page.reload();
   for (const name of ['看首页', '审登录页']) {
     await selected(page).getByRole('tab', { name: new RegExp(`^${name}`) }).click();
     await open(false, false, true);
   }
+  await site.hover();
+  await rail(page).locator('summary[aria-label="site 工作空间菜单"]').click();
+  await rail(page).getByRole('menu', { name: 'site 工作空间菜单' }).getByRole('menuitem', { name: '停用', exact: true }).click();
+  await settingsPage(page).getByRole('switch', { name: '启用' }).uncheck();
+  await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(site).toHaveCount(0);
+  await expect(work).toHaveAttribute('aria-expanded', 'true');
+  expect((await page.request.patch('/api/workspaces', { headers: { origin: new URL(page.url()).origin }, data: { path: '/fixture/site', disabled: false } })).ok()).toBe(true);
   await page.reload();
   await open(false, true, false);
   await goThere('/fixture/work');

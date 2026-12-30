@@ -401,7 +401,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const sessionGroup = sessionPlace && groupKey(sessionPlace), followed = useRef<string>(undefined);
   if (sessionGroup !== agentsKey) followed.current = sessionGroup;
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
-    : followed.current || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
+    : groupKeys.find(key => key === followed.current) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
   const agentsExpanded = !clientState.agentsFolded || Boolean(term);
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
@@ -722,7 +722,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   function toggleGroup(key: string) {
-    setExpandedGroup(openGroup === key ? null : key);
+    if (!term) setExpandedGroup(openGroup === key ? null : key);
   }
 
   function revealInNavigation(row: Session) {
