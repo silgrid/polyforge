@@ -202,6 +202,8 @@ only as said below for `coder`.
   in another clone cannot be merged into yours, nor its copy removed from there. `coder`
   sees commits only: commit what the job needs in your own copy. Never commit what the user left uncommitted;
   ask when the job needs it.
+- A session that may only look, not change files, never starts `coder`: what it starts may not either. It
+  writes to the user what is to be changed.
 - `coder` works in a copy of its own, `<workspace>/.polyforge-worktrees/<repo>-<name>` on the branch
   `coder/<name>`, and its answer names the directory, the branch and the commit. Merge only what it says is
   done, its checks passed: `git merge --no-ff <commit>` in your own copy. Otherwise keep its copy, write to
