@@ -1601,7 +1601,7 @@ test('the sessions on duty stay in the sidebar', async ({ page, request }) => {
 
   await agentRow(page, '审登录页').locator('.shell-session-row').click();
   await say(page, 'duty-work', '再看一遍');
-  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveAttribute('title', /^刚刚 · 2 条消息/, { timeout: 15_000 });
+  await expect(agentRow(page, '审登录页').locator('.shell-session-meta')).toHaveAttribute('title', /^刚刚 · 3 条消息/, { timeout: 15_000 });
   await expect(titles).toHaveText(duty);
   await expect(work).toHaveAttribute('aria-expanded', 'true');
   await expect(plain).toBeVisible();
