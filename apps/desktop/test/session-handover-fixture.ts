@@ -49,6 +49,11 @@ export const handedOver = { archived: [old], first: { handedTo: next, context: a
   age: { rounds: 1, worked: minute, bytes: 90_000 }, contextUsage: { usedTokens: 21_000, contextWindow: 200_000 },
   context: [say('user', letter), say('assistant', '接上了。先把 `login-phone.spec.ts` 那一条修好。')] }] };
 
+const opus = { model: 'claude-opus-5-6（Claude Code）', why: '额度用完了', until: Date.now() + 2 * hour }, astra = { model: 'gpt-6.3-astra（Codex）', why: '登录失效或没有权限' };
+export const outSame = { tried: [opus], next: { harness: 'claude', model: { id: 'claude-sonnet-5' }, effort: 'high' } },
+  outOther = { tried: [opus], next: { harness: 'codex', model: { id: 'gpt-6.3-astra' }, effort: 'max' } },
+  outAll = { tried: [opus, astra, { model: 'glm-5.3（Pi）', why: '503: overloaded' }] };
+export const modelOut = (page: Page) => page.getByRole('group', { name: '换一个模型' });
 export const ring = (page: Page) => page.getByRole('button', { name: /^(?:上下文用量|主机未报告上下文用量)/ });
 export const age = (page: Page) => page.getByRole('region', { name: '这个会话' });
 export const chip = (page: Page, going = false) => page.locator('.session-meta').getByRole('button', { name: going ? '交接中' : '交接', exact: true });

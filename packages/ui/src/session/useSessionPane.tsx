@@ -558,6 +558,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     keep: text => updateComposer(current => ({ ...current, draft: appendedDraft(current.draft, text) })),
     confirm: (text, harness) => onHandover({ type: 'handover', text, ...(harness && { harness }) }),
   };
+  const modelOut = session.archived || status.running || sending ? undefined : session.modelOut;
+  const nextModel = async () => { await onHandover!({ type: 'next_model' }); api.current?.freed(); };
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -614,7 +616,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     reveal, setReveal, locateCard, worktreeActions, setError, fileLinks, turnFailed, refreshing, scroll, phone, positionKey, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streaming, speaking,
     messages, catalogModels, editable, forkable, fork, messageActions, canRetry, retry, restore, harness, working, turns, detailCard,
-    shownDetail, messageLocks, started, handover, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
+    shownDetail, messageLocks, started, handover, modelOut, nextModel, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, letter, letterCount, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit,

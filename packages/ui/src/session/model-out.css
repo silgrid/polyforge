@@ -1,0 +1,14 @@
+.session-model-out {
+  display: grid;
+  gap: 3px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.session-model-out-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 7px;
+}

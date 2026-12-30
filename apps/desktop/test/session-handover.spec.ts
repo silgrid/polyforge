@@ -1,9 +1,9 @@
-// carries: packages/ui/src/session/Handover.tsx, packages/ui/src/session/handover.css, packages/ui/src/session/composer-state.ts, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pane-layout.ts, apps/desktop/src/renderer/useDesktop.tsx, packages/ui/src/session/session-age.ts, packages/ui/src/session/context-level.ts, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx
+// carries: packages/ui/src/session/ModelOut.tsx, packages/ui/src/session/model-out.css, packages/ui/src/session/Handover.tsx, packages/ui/src/session/handover.css, packages/ui/src/session/composer-state.ts, packages/ui/src/session/send-queue.ts, packages/ui/src/session/pane-layout.ts, apps/desktop/src/renderer/useDesktop.tsx, packages/ui/src/session/session-age.ts, packages/ui/src/session/context-level.ts, packages/ui/src/session/ContextUsageDetail.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/TicketInput.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/list/index.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-client.ts, apps/desktop/src/renderer/App.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { button, open as openAgents, opens, prompts, row, spaces } from './agents-fixture.ts';
 import { signIn } from './page-fixture.ts';
-import { age, body, byItself, calls, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, next, old, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
+import { age, body, byItself, calls, chip, dialog, emit, handedOver, handoverWorld, handsOver, letter, link, modelOut, next, old, outAll, outOther, outSame, over, past, picture, pop, post, refusesWords, ring, say, started, title } from './session-handover-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 860 }, permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -310,4 +310,53 @@ test('taken back out of the archive, a session no longer says where it went', as
   await expect(main(page).getByRole('textbox', { name: '消息' })).toBeVisible();
   await expect(link(page)).toHaveCount(0);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a model that cannot be used asks to go on with the next', async ({ page }) => {
+  const words = modelOut(page).locator('p'), press = (name: string) => modelOut(page).getByRole('button', { name });
+  await open(page, { first: { modelOut: outSame } });
+  await expect(words).toHaveText([/^Opus 5\.6（Claude Code）额度用完了，(?:\d\d-\d\d )?\d\d:\d\d 恢复。换成备用接着做？$/,
+    'Sonnet 5 · Claude Code · Effort 高。还在这个会话里，前面说过的它都知道。']);
+  await expect(modelOut(page)).toContainText('不换也行：等恢复了再发消息。');
+  const refusal = '还有派出去的会话没做完，做完再换。';
+  await page.route(`**/api/agent/${old}`, route => route.request().postDataJSON()?.type === 'next_model'
+    ? route.fulfill({ status: 409, json: { accepted: false, error: refusal } }) : route.fallback());
+  await press('换成 Sonnet 5').click();
+  await expect(modelOut(page).getByRole('alert')).toHaveText(refusal);
+  await page.unroute(`**/api/agent/${old}`);
+  let answer!: () => void;
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route(`**/api/agent/${old}`, async route => {
+    if (route.request().postDataJSON()?.type === 'next_model') await held;
+    await route.fallback();
+  });
+  await press('换成 Sonnet 5').dblclick();
+  await expect(press('换成 Sonnet 5')).toBeDisabled();
+  await expect(modelOut(page).getByRole('alert')).toHaveCount(0);
+  answer();
+  await expect(modelOut(page)).toHaveCount(0);
+  expect(await calls(page, 'next_model')).toHaveLength(1);
+  await expect(main(page)).toContainText('换了模型，从停下的地方接着做。');
+  await expect(link(page)).toHaveCount(0);
+
+  await open(page, { first: { modelOut: outOther } });
+  await expect(words.nth(1)).toHaveText('gpt-6.3-astra · Codex · Effort 最高。会换到一个新会话，它先读这里的记录再接着做；这个会话归档。');
+  await box(page).fill('手机上也看一眼');
+  await press('换成 gpt-6.3-astra').click();
+  await expect(link(page)).toContainText('从「修登录超时」交接来');
+  await expect(main(page).locator('form')).toHaveAttribute('data-harness', 'codex');
+  await expect(box(page)).toHaveValue('手机上也看一眼');
+  await expect(modelOut(page)).toHaveCount(0);
+
+  await open(page, { first: { modelOut: outAll } });
+  await expect(words).toHaveText(['这个智能体的 3 个模型现在都用不了', /^Opus 5\.6（Claude Code）额度用完了，.* 恢复$/,
+    'gpt-6.3-astra（Codex）：登录失效或没有权限', 'glm-5.3（Pi）：503: overloaded']);
+  await expect(modelOut(page).getByRole('button')).toHaveCount(0);
+  await box(page).fill('再试一次');
+  await page.getByRole('button', { name: /^发送/ }).first().click();
+  await expect(modelOut(page)).toHaveCount(0);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await post(page, 'release', {});
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(modelOut(page)).toHaveCount(0);
 });

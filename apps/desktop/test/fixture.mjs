@@ -1340,7 +1340,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           }
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && !row.draft)
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived, pinnedAt, agent, startedBy, handedTo, handover, modelOut, running, age }) => ({ id, cwd, harness, agent, startedBy, handedTo, handover, age,
+                ...(!running && { modelOut }),
                 name: name ?? context[0]?.content[0].text ?? agent?.name ?? '新会话', archived, lastMessageAt, seenAt, pinnedAt,
                 ...(name === undefined && !context.length && !agent && { blank: true }),
                 ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
@@ -1612,13 +1613,25 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           row.handover = { ...(row.advised?.over && { over: row.advised.over }), step: 'waiting', byUser: true };
           return json(response, { success: true });
         }
+        if (input?.type === 'next_model') {
+          const { harness } = row.modelOut.next;
+          if (harness === row.harness) {
+            const turn = user('换了模型，从停下的地方接着做。');
+            Object.assign(row, { modelOut: undefined, running: true });
+            row.context.push(turn);
+            emit(id, { type: 'agent_start' });
+            emit(id, { type: 'message_end', message: turn });
+            return json(response, { success: true, sessionId: id, harness, cwd: row.cwd });
+          }
+          Object.assign(input, { type: 'handover', harness, text: '前一个模型用不了了，换你接着做。' });
+        }
         if (input?.type === 'handover') {
           const name = row.name ?? row.context[0].content[0].text, at = Date.now();
           const next = { ...row, id: `handed-${at}`, name, harness: input.harness ?? row.harness, contextUsage: undefined, usageStats: undefined, lastMessageAt: at, counted: 1, seenAt: at, running: false,
             context: [user(handoverText({ from: id, note: input.text, session: { name, history: `/state/sessions/${id}/history.jsonl` } }))], age: { rounds: 1, worked: 0 } };
           rows.set(next.id, next);
           Object.assign(row, { archived: true, handedTo: next.id, handover: undefined, running: false });
-          next.handover = next.messages = undefined;
+          next.handover = next.modelOut = next.messages = undefined;
           return json(response, { success: true, sessionId: next.id, harness: next.harness, cwd: next.cwd });
         }
         if (input?.type === 'extension_ui_response') {
@@ -1666,6 +1679,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           const entryId = row.promptRows?.shift();
           const turn = { ...sent, ...(typeof requestId === 'string' ? { requestId } : {}), ...(entryId ? { entryId } : {}) };
           row.running = true;
+          row.modelOut = undefined;
           row.awaiting = input.message.includes('权限');
           row.context.push(turn);
           emit(id, { type: 'agent_start' });

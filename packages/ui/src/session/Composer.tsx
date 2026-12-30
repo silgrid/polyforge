@@ -3,6 +3,7 @@ import { AwaitedLetters } from './AwaitedLetters.tsx';
 import { SessionAttachments } from './SessionAttachments.tsx';
 import { ContextMeter } from './SessionContextMeter.tsx';
 import { HandoverDialog, HandoverPopover } from './Handover.tsx';
+import { ModelOut } from './ModelOut.tsx';
 import { DialogCard } from './SessionDialog.tsx';
 import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
@@ -29,7 +30,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
     feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, summaryRefusal, summarize, forkPhase, showStop, stopDisabled,
-    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover } = pane;
+    elsewhere, place, unstarted, composerOpen, composerForm, menus, removeReference, removeMention, removeLetter, landmark, started, handover, modelOut, nextModel, catalogModels } = pane;
   const actions = <SendActions pane={pane} />;
   const embedded = landmark !== 'main' || record;
   const onGone = () => (input.current ?? pane.scroll.thread.current?.closest('dialog'))?.focus({ preventScroll: true });
@@ -64,6 +65,7 @@ export function Composer({ state: pane, panel: { transport, connection, onActivi
         {stopOverdue && status.running && <p className="session-notice" role="status">主机尚未确认停止，会话仍在运行。</p>}
         {dialogs.map(request => <DialogCard key={`${request.watch}:${request.dialog.id}`} request={request} onAnswer={value => answer(request, value)} />)}
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
+        {modelOut && <ModelOut key={modelOut.tried.length} out={modelOut} harness={session.harness} models={catalogModels} onNext={nextModel} />}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
           工作空间「{readOnly.workspace}」{readOnly.removedWorkspaceLabel}，此会话只读：可以查看、复制消息，或另起新会话继续。
