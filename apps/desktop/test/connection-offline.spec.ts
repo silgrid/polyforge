@@ -166,6 +166,28 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await expect(pane.getByText('甲乙丙丁戊', { exact: true })).toHaveCount(1);
 });
 
+test('a stream quiet for 10 s goes on without being made again', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  const { id } = await control(page, 'session', { name: '安静十秒' }) as { id: string };
+  await signIn(page);
+  const pane = await open(page, '安静十秒');
+  await pane.getByRole('textbox', { name: '消息', exact: true }).fill('hold 安静十秒');
+  await pane.getByRole('button', { name: '发送', exact: true }).click();
+  await control(page, 'emit', { id, text: '甲' });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲');
+  const before = (await hostLog(page)).length;
+  await control(page, 'blackhole', { on: true });
+  await control(page, 'emit', { id, text: '乙' });
+  await page.clock.runFor(8_000); // with the time since the last heartbeat, up to 10 s
+  await expect(page.locator('.connection-bar')).toHaveCount(0);
+  await control(page, 'blackhole', { on: false });
+  await expect(pane.locator('[data-streaming]')).toContainText('甲乙');
+  expect((await hostLog(page)).slice(before).filter(row => row.url === '/api/stream')).toEqual([]);
+  await control(page, 'settle', { id });
+  await expect(pane.getByText('甲乙', { exact: true })).toHaveCount(1);
+});
+
 test('a reply that ends during a 20 s outage stays on screen, then shows whole and once: never blank, never twice', async ({ page }) => {
   test.setTimeout(120_000);
   await page.clock.install();

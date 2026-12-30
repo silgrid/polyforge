@@ -17,7 +17,7 @@ const closedText = '事件流已关闭。可刷新历史并重新连接会话。
 export const openTimeoutMs = 10_000;
 /** Must equal apps/station/src/event-stream.ts heartbeatMs (connection-timing.test.ts). */
 export const hostHeartbeatMs = 2_000;
-export const idleTimeoutMs = 3 * hostHeartbeatMs;
+export const idleTimeoutMs = 6 * hostHeartbeatMs;
 export const stallGraceMs = 50;
 
 export type StreamHooks = { opened(): void; ended(lost?: string): void };
