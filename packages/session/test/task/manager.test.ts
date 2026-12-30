@@ -103,18 +103,20 @@ test('TestManagerWallCapCancelAndLimit', opts, async (t) => {
     await Promise.race([aborted(signal), block]);
     return { report: 'so far' };
   }), ['pi:a/b']);
-  const a = await m.spawn({ project: 'p', prompt: '1', max_duration_ns: 300e6 });
+  const held = await m.spawn({ project: 'p', prompt: '1' });
   const b = await m.spawn({ project: 'p', prompt: '2' });
   await assert.rejects(m.spawn({ project: 'p', prompt: '3' }), ErrLimit);
-  const capped = await waitState(m, a.id, StateCapped);
-  assert.equal(capped.truncated, true);
-  assert.equal(capped.report, 'so far');
   await m.cancel(b.id);
   const cancelled = await waitState(m, b.id, StateInterrupted);
   assert.equal(cancelled.error, ErrorCancelled);
+  await m.cancel(held.id);
+  await waitState(m, held.id, StateInterrupted);
+  const capped = await waitState(m, (await m.spawn({ project: 'p', prompt: '4', max_duration_ns: 300e6 })).id, StateCapped);
+  assert.equal(capped.truncated, true);
+  assert.equal(capped.report, 'so far');
   await assert.rejects(m.cancel(b.id), ErrNotRunning);
   await assert.rejects(m.cancel('task_00000000000000ff'), ErrNotFound);
-  assert.deepEqual(await m.summarize(), { running: 0, limit: 2, completed: 0, capped: 1, failed: 0, interrupted: 1 });
+  assert.deepEqual(await m.summarize(), { running: 0, limit: 2, completed: 0, capped: 1, failed: 0, interrupted: 2 });
 });
 
 test('TestManagerBudgetRefusalsAndResolve', opts, async (t) => {
