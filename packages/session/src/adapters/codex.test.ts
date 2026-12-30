@@ -478,6 +478,20 @@ test('a session is busy while a sub-agent of a sub-agent runs', T, async t => {
   assert.equal(s.runtime.permissionsBusy!(), false);
 });
 
+test('the largest context is for sessions, not for steps and butlers', T, async t => {
+  const h = await setup(t);
+  const dispatch = { kind: 'step' as const, env: { CODEX_HOME: join(h.root, 'step'), HOME: join(h.root, 'home'), PATH: process.env.PATH! } };
+  const given = async () => {
+    const before = (await h.log().catch(() => [])).length;
+    for (const input of [{}, {}, { agentPrompt: '只看不改' }, { kind: 'butler' as const }, { dispatch }]) await (await h.launch(input)).say('好');
+    return (await h.log()).slice(before).filter(line => line.argv).map(line => line.argv.filter((arg: string) => arg.startsWith('model_context_window=')).join());
+  };
+  assert.deepEqual(await given(), ['', '', '', '', '']);
+  await writeFile(join(h.root, 'state', 'session-defaults.json'), JSON.stringify({ codex: { context: 'max' } }));
+  const max = 'model_context_window=872000';
+  assert.deepEqual(await given(), [max, max, max, '', '']);
+});
+
 test('the sub-agent of an older model has the same card', T, async t => {
   const h = await setup(t);
   const s = await h.launch();

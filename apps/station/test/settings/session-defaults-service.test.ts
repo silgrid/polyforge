@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { isDeepStrictEqual as sameAccess } from 'node:util';
 import { harnessFacts, type Catalog, type HarnessPicks } from '@polyforge/contract';
-import { createSessionDefaults } from '@polyforge/session/host';
+import { createSessionDefaults, SessionStore } from '@polyforge/session/host';
 
 const allowAll = { autonomy: 'full', files: 'any', network: 'open', confirm: [], deny: [] };
 const presets = {
@@ -172,6 +172,36 @@ test('ultra and persistent are offered to agents, not saved as a default', async
   await save('max');
   const row = (await service.read(noop)).harnessDefaults.find(({ harness }) => harness === 'codex')!;
   assert.deepEqual([row.effort, row.effortOptions.map(({ value }) => value)], ['max', ['', ...astra.efforts]]);
+});
+
+test("Codex's context limit is kept beside its other defaults", async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-defaults-context-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const model = { id: 'astra', name: 'Astra', efforts: ['high'] };
+  const adapter: Adapter = { available: async () => true, start: async () => assert.fail('defaults must not start a session'),
+    catalog: async () => ({ models: [model], defaultModel: { id: model.id } }), accessCapability: async () => ({ refusal: () => undefined }) };
+  const open = () => createSessionDefaults({ state, cwd: state, adapters: { pi: adapter, claude: adapter, codex: adapter } });
+  let service = open();
+  const context = async () => Object.fromEntries((await service.read(noop)).harnessDefaults.map(row => [row.harness, row.context]));
+  const kept = async () => JSON.parse(await readFile(join(state, 'session-defaults.json'), 'utf8')).codex;
+  const follows = { pi: undefined, claude: undefined, antigravity: undefined, codex: '' };
+  assert.deepEqual(await context(), follows);
+  const { saved } = await service.write({ harness: 'codex', field: 'context', value: 'max' }, noop);
+  assert.deepEqual(saved, { harness: 'codex', field: 'context', value: 'max' });
+  service = open();
+  assert.deepEqual(await context(), { ...follows, codex: 'max' });
+  for (const change of [{ field: 'model', value: 'astra' }, { field: 'effort', value: 'high' }, { access: presets.ask }]) {
+    await service.write({ harness: 'codex', ...change }, noop);
+    assert.equal((await kept()).context, 'max', JSON.stringify(change));
+  }
+  const session = new SessionStore(state).create('codex', state, service.initialOptions('codex'));
+  assert.equal(JSON.parse(await readFile(join(state, 'sessions', session.id, 'meta.json'), 'utf8')).context, undefined);
+  for (const wrong of [{ harness: 'codex', value: '400000' }, { harness: 'claude', value: 'max' }, { harness: 'pi', value: '' }]) {
+    await assert.rejects(service.write({ field: 'context', ...wrong }, noop), { httpStatus: 400 }, JSON.stringify(wrong));
+  }
+  await service.write({ harness: 'codex', field: 'context', value: '' }, noop);
+  assert.deepEqual(await context(), follows);
+  assert.deepEqual(await kept(), { requested: { model: { id: 'astra' }, effort: 'high' }, access: presets.ask });
 });
 
 test('Claude rechecks saved Effort against the catalog in the session directory before launching', async t => {

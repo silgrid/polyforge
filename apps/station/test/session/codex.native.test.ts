@@ -177,6 +177,36 @@ test('Codex: a stop reaches the third layer of sub-agents', T, async t => {
   assert.equal(s.runtime.permissionsBusy!(), false);
 });
 
+test('Codex: the largest context reaches Codex, for a session begun before it too', T, async t => {
+  const h = await setup(t), defaults = join(h.root, 'state', 'session-defaults.json'), config = join(h.home, '.codex', 'config.toml');
+  const limit = async (id: string, ...models: string[]) => {
+    const s = await h.open(allowAll, { id });
+    const seen: number[] = [];
+    for (const model of ['', ...models]) {
+      if (model) await s.runtime.configure!({ model: { id: model } });
+      seen.push((await s.say('一')).events.findLast(event => event.type === 'context_usage')!.contextWindow);
+    }
+    await s.runtime.close();
+    return seen;
+  };
+  const largest = () => writeFile(defaults, JSON.stringify({ codex: { context: 'max' } })), follow = () => writeFile(defaults, '{}');
+  const { id } = h.session;
+  assert.deepEqual(await limit(id), [475_000]);
+  await largest();
+  assert.deepEqual(await limit(id, 'gpt-6.3-astra'), [828_400, 828_400]);
+  await follow();
+  assert.deepEqual(await limit(h.store.create('codex', h.cwd).id), [475_000]);
+  assert.deepEqual(await limit(id, 'gpt-6.1-sol'), [258_400, 475_000]);
+
+  const own = `model_context_window = 400000\n${await readFile(config, 'utf8')}`;
+  await writeFile(config, own);
+  const other = h.store.create('codex', h.cwd).id;
+  assert.deepEqual(await limit(other), [380_000]);
+  await largest();
+  assert.deepEqual(await limit(other), [828_400]);
+  assert.equal(await readFile(config, 'utf8'), own);
+});
+
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
 
 test('Codex: a session goes on after a kill, from its first message and in a fork, with the rules in it once, after a compaction too', T, async t => {

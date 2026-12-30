@@ -13,7 +13,9 @@ const workspaces = { list: [{ path: '/fixture/work', name: 'work', bindings: [] 
 const codexDefaults = { harness: 'codex', model: 'gpt-6.1-sol', modelOptions: [{ value: '', label: '沿用原生默认值' },
   { value: 'gpt-6.1-sol', label: 'GPT-6.1 Sol' }, { value: 'gpt-6.1-luna', label: 'GPT-6.1 Luna' }, { value: 'gpt-6.3-astra', label: 'GPT-6.3 Astra' }],
 effort: '', effortOptions: [['', '沿用原生默认值'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '极高'], ['max', '最高'], ['ultra', 'ultra'], ['persistent', 'persistent']]
-  .map(([value, label]) => ({ value, label })), permission: defaultPermission('claude') };
+  .map(([value, label]) => ({ value, label })), permission: defaultPermission('claude'), context: '' };
+
+const claudeDefaults = { ...codexDefaults, harness: 'claude', context: undefined };
 
 const ultraNote = 'ultra：派子代理一起做，可能跑很久、很费额度', persistentNote = 'persistent：会跑很久、很费额度';
 const five = ['低', '中', '高', '极高', '最高'];
@@ -28,10 +30,15 @@ async function reset(page: Page, data: Record<string, unknown>) {
 async function hostSettings(page: Page) {
   const defaults: unknown[] = [];
   const saved: unknown[] = [];
+  let context = '';
   let codex = { file: '~/.codex/AGENTS.md', exists: false, content: '', version: 'missing' };
   await page.route('**/api/settings/session-defaults', route => {
-    if (route.request().method() === 'POST') defaults.push(route.request().postDataJSON());
-    return route.fulfill({ json: { harnessDefaults: [codexDefaults] } });
+    if (route.request().method() === 'POST') {
+      const change = route.request().postDataJSON();
+      defaults.push(change);
+      if (change.field === 'context') context = change.value;
+    }
+    return route.fulfill({ json: { harnessDefaults: [{ ...codexDefaults, context }, claudeDefaults] } });
   });
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: [] } }));
   await page.route('**/api/settings/harness-instructions', route => {
@@ -138,7 +145,7 @@ test('a Codex session has an Effort to pick, an Antigravity one still none', asy
 test('an agent runs on Codex too: its session offers it, and its page takes the permissions of the first harness', async ({ page }) => {
   await reset(page, { harnesses: installed, workspaces });
   const { permission } = codexDefaults;
-  const claude = { ...codexDefaults, harness: 'claude', permission: { ...permission, presets: permission.presets.filter(preset => preset.id === 'guard') } };
+  const claude = { ...claudeDefaults, permission: { ...permission, presets: permission.presets.filter(preset => preset.id === 'guard') } };
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [codexDefaults, claude] } }));
   await page.addInitScript(() => sessionStorage.setItem('polyforge.reload-place', '{"page":"agents"}'));
   await signIn(page);
@@ -152,6 +159,30 @@ test('an agent runs on Codex too: its session offers it, and its page takes the 
   await page.getByRole('menu', { name: '在哪个项目干活？' }).getByRole('menuitem').first().click();
   await page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true }).click();
   await expect(page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option')).toHaveText(['pi', 'Claude Code', 'antigravity', 'Codex']);
+});
+
+const contextNote = '只管这台主机上新开或重启的 Codex 会话，不改你自己的 ~/.codex/config.toml；工单步骤和票管家不跟。实际上限因模型而异。对话越长，可能消耗更多额度。';
+
+test('the context limit of Codex is its default until it is set to the largest; Claude Code has none', async ({ page }) => {
+  await reset(page, { harnesses: installed });
+  const { defaults } = await hostSettings(page);
+  await openCodex(page);
+  await settingsTab(page, '默认值').click();
+  const limit = section(page, '默认值').getByRole('combobox', { name: '上下文上限', exact: true });
+  await expect(limit.locator('option')).toHaveText(['跟随 Codex 默认', '开到最大']);
+  await expect(limit).toHaveValue('');
+  await expect(section(page, '默认值').getByText(contextNote, { exact: true })).toBeVisible();
+  await limit.selectOption('max');
+  await expect.poll(() => defaults).toEqual([{ harness: 'codex', field: 'context', value: 'max' }]);
+  await expect(limit).toHaveValue('max');
+  await expect(section(page, '默认值').getByText(contextNote, { exact: true })).toBeVisible();
+  await shot(page, '电脑-上下文上限');
+  await page.reload();
+  await expect(limit).toHaveValue('max');
+  await pickSettings(page, 'Harness', 'Claude Code');
+  await settingsTab(page, '默认值').click();
+  await expect(section(page, '默认值').getByRole('combobox', { name: '思考', exact: true })).toBeVisible();
+  await expect(limit).toHaveCount(0);
 });
 
 const nightly = { id: 'night', name: '夜里优化性能', note: '', prompt: '一直优化。', harness: 'codex', model: { id: 'gpt-6.3-astra' }, effort: 'persistent' };
@@ -228,6 +259,19 @@ test.describe('on a phone', () => {
     await settingsDialog(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Codex', exact: true }).click();
   }
   const fits = async (page: Page) => expect(await settingsPage(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+
+  test('the context limit of Codex can be set, and fits', async ({ page }) => {
+    await reset(page, { harnesses: installed });
+    const { defaults } = await hostSettings(page);
+    await openOnPhone(page);
+    const limit = section(page, '默认值').getByRole('combobox', { name: '新会话上下文上限', exact: true });
+    await limit.selectOption('max');
+    await expect.poll(() => defaults).toEqual([{ harness: 'codex', field: 'context', value: 'max' }]);
+    await expect(limit).toHaveValue('max');
+    await section(page, '默认值').getByText(contextNote, { exact: true }).scrollIntoViewIfNeeded();
+    await fits(page);
+    await shot(page, '手机-上下文上限');
+  });
 
   test('ultra and persistent fit: every level at once, and no sideways scroll', async ({ page }) => {
     await reset(page, { harnesses: installed, workspaces, agents: [nightly] });
