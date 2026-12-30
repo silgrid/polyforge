@@ -82,8 +82,8 @@ export const AGENT_DRAFT_RULES = [
 ].join('\n');
 
 /** Pi reads this argument as a file name first, so the rules come first and the prompt is never an argument of its own. */
-export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = []): string {
+export function sessionRules(kind?: 'butler' | 'workflow', agentPrompt?: string, session = SESSION_RULES, agents: RuntimeInput['agents'] = [], carried?: string): string {
   const listed = agents.map(({ id, name, note, models }) => `\n   - \`${id}\` ${name}${models?.length ? ` [${models[0]!.harness}]` : ''}${note && `: ${note}`}`);
   const own = listed.length ? `${session}\n${agentRule}${listed.join('')}` : session, rules = kind === 'workflow' ? `${own}\n\n${WORKFLOW_RULES}` : own;
-  return agentPrompt ? `${rules}\n\nThe user opened this session with an agent. The agent's instructions:\n${agentPrompt}` : rules;
+  return [rules, agentPrompt && `The user opened this session with an agent. The agent's instructions:\n${agentPrompt}`, carried].filter(Boolean).join('\n\n');
 }

@@ -1,0 +1,84 @@
+// carries: packages/session/src/service/carry.ts
+import assert from 'node:assert/strict';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { letterText } from '@polyforge/contract';
+import { sessionRules } from '../src/adapters/session-rules.ts';
+import { carry } from '../src/service/carry.ts';
+import { SessionStore, type Session, type ToolProjection } from '../src/store.ts';
+
+const bytes = (text: string) => Buffer.byteLength(text);
+
+async function world(t: TestContext) {
+  const state = await realpath(await mkdtemp(join(tmpdir(), 'pf-carry-')));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const store = new SessionStore(state);
+  const say = ({ id }: Session, role: 'user' | 'assistant', text: string) => store.append(id, { role, content: [{ type: 'text', text }] });
+  const tool = ({ id }: Session, toolName: string, args: object, more: object = {}) =>
+    store.appendTool(id, { type: 'tool', toolKey: crypto.randomUUID(), toolName, args, ended: true, ...more } as ToolProjection);
+  const follow = (old: Session, harness: Session['harness']) => {
+    const next = store.create(harness, '/work', { taking: old.id });
+    store.update(next, { taking: undefined, continues: old.id });
+    store.takeOver(next);
+    return next;
+  };
+  return { store, say, tool, follow, first: store.create('claude', '/work') };
+}
+const order = (text: string, ...words: string[]) => assert.deepEqual([...words].sort((a, b) => text.indexOf(a) - text.indexOf(b)), words);
+
+test('a short conversation goes along whole, with the files, the last command and the record of every stretch', async t => {
+  const { store, say, tool, follow, first } = await world(t);
+  say(first, 'user', '代号是蓝鲸'); say(first, 'assistant', '记住了');
+  tool(first, 'Edit', { file_path: '/work/a.ts' }, { diff: { patch: '@@', added: 1 } });
+  tool(first, 'Write', { file_path: '/work/new.ts' });
+  tool(first, 'Write', { file_path: '/work/refused.ts' }, { isError: true });
+  tool(first, 'Read', { file_path: '/work/read.ts' });
+  tool(first, 'Bash', { command: 'npm run old' }, { output: '旧的结果' });
+  const second = follow(first, 'codex');
+  say(second, 'user', letterText({ id: 'm1', from: 'session:x', source: 'agent' }, '同事的信'));
+  say(second, 'assistant', '回了信');
+  tool(second, 'Bash', { command: 'npm test' }, { output: `42 个通过${'x'.repeat(6000)}` });
+  const text = carry(store, second, sessionRules());
+  for (const id of [first.id, second.id]) assert.ok(text.includes(store.historyFile(id)));
+  order(text, '用户：\n代号是蓝鲸', '回答（Claude Code）：\n记住了', '来信：\n', '同事的信', '回答（Codex）：\n回了信');
+  assert.match(text, /改过的文件：\n- \/work\/a\.ts\n- \/work\/new\.ts\n\n/);
+  assert.match(text, /npm test\n42 个通过x+\n…（后面略）\n\n/);
+  assert.doesNotMatch(text, /旧的结果|没有全带/);
+});
+
+test('of a long one the words of its user come first, then the answers from the latest back', async t => {
+  const { store, say, first } = await world(t);
+  for (let at = 1; at <= 40; at++) { say(first, 'user', `要求 ${at}。`); say(first, 'assistant', `回答 ${at}。${'长'.repeat(1_000)}`); }
+  const text = carry(store, first, sessionRules()), answers = Array.from({ length: 40 }, (_, at) => at + 1).filter(at => text.includes(`回答 ${at}。`));
+  assert.ok(bytes(text) <= 64 * 1024 && bytes(text) > 58 * 1024, `${bytes(text)}`);
+  assert.match(text, /没有全带/);
+  for (let at = 1; at <= 40; at++) assert.ok(text.includes(`要求 ${at}。`));
+  assert.deepEqual(answers, Array.from({ length: answers.length }, (_, at) => 41 - answers.length + at));
+  order(text, '要求 1。', '要求 39。', '回答 39。', '要求 40。', '回答 40。');
+});
+
+test('when even the words of its user are too long, the first and the latest stay, and one long message is cut', async t => {
+  const { store, say, first } = await world(t);
+  say(first, 'user', `最早的要求${'甲'.repeat(20_000)}`);
+  for (let at = 1; at <= 30; at++) say(first, 'user', `要求 ${at}。${'乙'.repeat(1_500)}`);
+  const text = carry(store, first, sessionRules());
+  assert.ok(bytes(text) <= 64 * 1024);
+  for (const words of ['最早的要求', '…（后面略）', '要求 30。', '要求 29。']) assert.ok(text.includes(words), words);
+  assert.ok(!text.includes('要求 1。'));
+});
+
+test('a long prompt and a list of agents take their room from it: the argument stays under 120 KB', async t => {
+  const { store, say, first } = await world(t), agents = Array.from({ length: 40 }, (_, at) => ({ id: `agent-${at}`, name: `智能体 ${at}`, note: '说明'.repeat(60) }));
+  for (let at = 1; at <= 60; at++) { say(first, 'user', `要求 ${at}。`); say(first, 'assistant', '长'.repeat(1_000)); }
+  const prompt = '提'.repeat(20_000), carried = carry(store, first, sessionRules(undefined, prompt, undefined, agents));
+  assert.ok(bytes(carried) < 60 * 1024);
+  assert.ok(bytes(sessionRules(undefined, prompt, undefined, agents, carried)) <= 120 * 1024 + 2);
+});
+
+test('what a session was begun with goes on to the next harness too', async t => {
+  const { store, say } = await world(t), forked = store.create('codex', '/work', { carried: '更早的对话：代号是蓝鲸' });
+  say(forked, 'user', '接着做');
+  order(carry(store, forked, sessionRules()), '更早的对话：代号是蓝鲸', '用户：\n接着做');
+});
