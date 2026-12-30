@@ -1,13 +1,13 @@
-// carries: packages/ui/src/session/AwaitedLetters.tsx, packages/ui/src/kit/AgentProgressLine.tsx, packages/ui/src/kit/agent-progress.css, packages/ui/src/kit/agent-party.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-rounds.css
+// carries: packages/ui/src/session/AwaitedLetters.tsx, packages/ui/src/kit/AgentProgressLine.tsx, packages/ui/src/kit/agent-progress.css, packages/ui/src/kit/agent-party.ts, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { awaiting, command, gateway, lost, others, packing, queued, routeRounds, stopped, working } from './agent-progress-fixture.ts';
+import { awaiting, command, gateway, lost, packing, queued, routeRounds, working } from './agent-progress-fixture.ts';
 import { spawnWorld } from './agent-spawn-fixture.ts';
 import { drawer, openPhoneApp } from './phone-fixture.ts';
 
 const awaited = (page: Page) => page.locator('.session-meta .session-awaited');
 const background = (page: Page) => page.locator('.session-meta').getByRole('button', { name: /^后台：/ });
-const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .session-view, .session-meta, .session-awaited-list, .agent-columns')]
+const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .session-view, .session-meta, .session-awaited-list')]
   .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
 const cut = (target: Locator) => target.evaluate(button => {
   const text = document.createRange(), box = button.getBoundingClientRect();
@@ -53,16 +53,5 @@ test('beside 后台 on a phone, a paired one that is told nothing of this host a
   await awaited(page).tap();
   await expect(page.getByRole('list', { name: '等回信的信' }).getByRole('listitem').first())
     .toContainText('对方在做，已 19 分钟 · 正在运行命令，已 6 分钟 · 用了 31 次工具「测试补好了');
-  await fits(page);
-});
-
-test('on a phone each round says how far the other side is, within the width @phone-390-only', async ({ page }) => {
-  await routeRounds(page, { away: [gateway(command), stopped, ...others] });
-  await openPhoneApp(page, spawnWorld({ testing: 'done' }));
-  await page.getByRole('button', { name: '团队消息', exact: true }).click();
-  await page.getByRole('tab', { name: 'Agent', exact: true }).click();
-  const rows = page.locator('.team-messages-row');
-  await expect(rows).toHaveCount(6);
-  await expect(rows.filter({ hasText: '构建为什么红了' })).toContainText('停下了，没回信它的会话现在在忙，已 5 分钟');
   await fits(page);
 });

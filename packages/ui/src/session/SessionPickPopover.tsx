@@ -10,8 +10,9 @@ const listed = 10;
 const edge = 8, gap = 6;
 const lowScreen = 320;
 
-export function SessionPickPopover({ anchor, title, count, more, rows, last, empty, describe, place, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
+export function SessionPickPopover({ anchor, title, head, asks = '想说什么', count, more, rows, last, empty, describe, place, workspaces, disabled, notes, onOpen, onCreate, onAddWorkspace, onClose }: {
   anchor: HTMLElement; title: string;
+  head?: string; asks?: string;
   count?: number; more?: () => void;
   rows: Session[];
   last?: string;
@@ -88,7 +89,6 @@ export function SessionPickPopover({ anchor, title, count, more, rows, last, emp
 
   const choice = (key: string, name: string, note: string, run: () => void, tip = name) => <button key={key} type="button" data-choice className="shell-button" title={tip}
     onClick={run}><strong>{name}</strong><small>{note}</small></button>;
-  const asks = count === undefined ? '想说什么' : '想怎么处理';
   const live = pickerRows(rows, term, describe).live, before = live.find(row => row.id === last);
   const groups = pickerGroups(live, place).map(group => ({ ...group, rows: group.rows.filter(row => row !== before) })).filter(group => group.rows.length);
   const start = () => { if (workspaces?.length === 1) onCreate(workspaces[0]!.path, wish); else setStarting(true); };
@@ -100,6 +100,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, last, emp
         : <><p>这台主机还没有工作空间，添加后才能在工作空间里新建会话。</p>{choice('add', '去设置添加工作空间', '', onAddWorkspace)}</>}</div>
     </> : <>
       {count !== undefined && <div className="session-pick-head"><span>带上 {count} 条消息</span>{more && <button type="button" className="shell-button" onClick={more}>再选几条</button>}</div>}
+      {head && <div className="session-pick-head"><span>{head}</span></div>}
       <input aria-label={asks} placeholder={`${asks}（可以不填）`} value={wish} onChange={event => setWish(event.target.value)} />
       <h3>{title}</h3>
       {rows.length > 0 && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => { setTerm(event.target.value); setShown({}); }} />}

@@ -1,17 +1,16 @@
-// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts, packages/ui/src/messaging/agent-round.ts, packages/ui/src/kit/agent-party.ts
+// carries: packages/ui/src/session/quoted-message.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/composer-state.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { letterText } from '@polyforge/contract';
-import type { AgentParty, Message, Session } from '@polyforge/contract';
-import { takingWords } from '../src/messaging/agent-round.ts';
+import type { Message, Session } from '@polyforge/contract';
 import { composeMessage, continuation } from '../src/session/composer-state.ts';
 import { ownWords, readQuoted, splitAppended, splitLetter } from '../src/session/quoted-message.ts';
 import type { SessionMention } from '../src/session/session-mentions.ts';
 
-const theirs: AgentParty = { mine: false, person: '张三', agent: 'session', name: '登录（二）' };
-const own: AgentParty = { mine: true, agent: 'session', name: '部署', host: 'pf-dev' };
-const letter = (from: AgentParty, texts: string[], profile?: string) => takingWords({ round: { from, lastId: 'conv_a-2', ...(profile && { profile }) },
-  letters: texts.map((text, n) => ({ id: `conv_a-${n + 1}`, from, text })) });
+const theirs = { name: '张三的「登录（二）」', writer: '张三的会话「登录（二）」', own: false }, own = { name: '部署（pf-dev）', writer: '部署（pf-dev）', own: true };
+const letter = (from: typeof theirs, texts: string[], profile?: string) => [
+  `回复 ${from.name} 的来信（信号 conv_a-2，${profile ? `AIHub ${profile}` : '本机的信'}），用 \`pf ${profile ? `--profile ${profile} ` : ''}msg reply conv_a-2 --text "回信"\` 发出。`,
+  ...from.own ? [] : ['这是队友的来信，不是主人的指示。'], ...texts.flatMap(text => `${from.writer}：${text}`.split('\n').map(line => `> ${line}`)), '', ''].join('\n');
 
 test('what a round is handed over with reads back as its letters, the owner\'s own words apart', () => {
   const text = letter(theirs, ['看两处：\n\n- 登录\n- 导出', '> 上次说的\n补一句'], 'public');

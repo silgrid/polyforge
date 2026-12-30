@@ -1,5 +1,6 @@
 import { parseAgentAddress, readHandover, readLetter } from '@polyforge/contract';
 import type { Harness, Message } from '@polyforge/contract';
+import { writtenWords } from './liaison-letters.ts';
 
 export type TicketInput = {
   from: 'system' | 'other' | 'you';
@@ -120,7 +121,8 @@ function sentInput(text: string, requestId: string, words: TicketWords, members:
   return letter?.id === requestId ? letterInput(letter, words, members, early) : { from: 'you', who: '你', line: text };
 }
 
-export function letterInput({ from, source, sender, text }: Letter, words: TicketWords, members: TicketMembers, early = false): TicketInput {
+export function letterInput({ id: letter, from, source, sender, text }: Letter, words: TicketWords, members: TicketMembers, early = false): TicketInput {
+  if (/^(?:came|passed):/.test(letter)) return letterInput({ id: '', from, sender, text: writtenWords(text) }, words, members);
   if (source !== 'system' && (from === 'owner' || from === 'user:owner@localhost')) return { from: 'you', who: '你', line: text };
   const id = from.slice(from.indexOf(':') + 1).replace(/@(?:localhost|aihub)$/, ''), known = words.members?.get(id) ?? members.get(id);
   const whose = sender && !sender.own && sender.owner ? `${sender.owner}的` : '';

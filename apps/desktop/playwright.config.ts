@@ -34,7 +34,7 @@ function domain(file: string) {
   if (/^(host|native|workstation|connection|debug)/.test(name)) return 'host';
   if (/^(work-item|task|actions-chips|rail-cards)/.test(name)) return 'workitem';
   if (/^(run-pane|ticket-answer|engine)/.test(name)) return 'execution';
-  if (name.startsWith('team-messages')) return 'messaging';
+  if (name === 'liaison' || name.startsWith('team-messages')) return 'messaging';
   if (name.startsWith('workspace')) return 'workspace';
   if (name.startsWith('workflow')) return 'workflow';
   if (name.startsWith('memory')) return 'memory';

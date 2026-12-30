@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { errorText, harnessLabel } from '@polyforge/contract';
@@ -38,7 +38,7 @@ import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/brows
 import { hostBackground, UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
 import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
-import { letterLeft, SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
+import { SystemNotices, TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { Button, ConfirmActionDialog, Dialog, EmptyState, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
@@ -52,7 +52,7 @@ import { hostUpdateHttp } from './host-update-http.ts';
 import { HostUpdateDot, NativeHostUpdate } from './NativeHostUpdateCard.tsx';
 import { conversationHarnesses, heirOf, readableTitle, removedWorkspaceLabel, sendQueue } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
-import { useAgentWriting, useChatAsking, useRoundTaking } from './session-chooser.tsx';
+import { useAgentWriting, useChatAsking, useLetterPassing } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 const pageState = (what: string) => (_props: unknown, failed: boolean) => <LoadState className="lazy-load-state" what={what} failed={failed} />;
@@ -68,6 +68,17 @@ function EditingSessionSlot({ title, onBusy, onRefresh, onList, statusTick, ...p
   useEffect(() => { read(); }, [props.connection.key, props.session.id, statusTick]);
   return <SessionPanel {...props} sessionId={props.session.id} session={{ ...props.session, title }} label={title} showLocation={false}
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList?.(); }} />;
+}
+function LiaisonSession({ transport, connectionKey: key, cwd, session, onCreated, render }: {
+  transport: BrowserTransport; connectionKey: string; cwd: string; session?: Session; onCreated: () => Promise<unknown>; render: (session: Session) => ReactNode;
+}) {
+  const [error, setError] = useState<string>(), missing = session === undefined && error === undefined;
+  useEffect(() => {
+    if (missing) call(transport, 'create', { key, cwd, agent: 'liaison' }).then(onCreated).catch(caught => setError(errorText(caught)));
+  }, [missing, key]);
+  if (session) return render(session);
+  return error === undefined ? <EmptyState busy>正在打开联络员…</EmptyState>
+    : <EmptyState tone="alert" title="联络员没有起来" actions={<Button size="small" onClick={() => setError(undefined)}>重试</Button>}>{error}</EmptyState>;
 }
 const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
   ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
@@ -171,10 +182,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     onSettled: () => void refresh(connection.key), onActivity: () => void readList(connection.key),
     composer: composers?.sessions.get(row.id) ?? emptyComposer,
     updateComposer: (update: (current: ComposerState) => ComposerState) => updateSessionComposer(connection.key, row.id, update),
-    onLetterLeft: (signal: string) => letterLeft(row.id, signal),
   });
   const ticketChat = useTicketChat(state);
-  const roundTaking = useRoundTaking(state);
+  const letterPassing = useLetterPassing(state);
   const agentWriting = useAgentWriting(state);
   const chatAsking = useChatAsking(state);
   const renderStep: RenderStep = (session, goTo) => connection
@@ -407,8 +417,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
-          sessionName={id => { const heir = heirOf(all, id), row = all.find(item => item.id === heir && !item.archived); return row && readableTitle(row.title); }}
-          onTakeRound={roundTaking.take} onOpenSession={id => {
+          onPassLetter={letterPassing.pass} onLiaisonModels={() => openSettings('workstation', { section: 'liaison-models' })}
+          renderLiaison={onSettled => connection && <LiaisonSession transport={transport} connectionKey={connection.key} cwd={root}
+            session={all.find(row => row.agent?.id === 'liaison' && !row.archived)} onCreated={() => readList(connection.key)}
+            render={session => <SessionPanel {...editingSession(connection, session)} sessionId={session.id} label="联络员" showLocation={false}
+              placeholder="和联络员说，比如「这封给旧部署」" onActivity={() => void readList(connection.key)} onSettled={() => { onSettled(); void refresh(connection.key); }}
+              onOpenSession={row => { foldPanel('conversation'); openSession(row); }} />} />}
+          onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');
             foldPanel('conversation');
@@ -461,7 +476,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }} />
     </Dialog>}
     {ticketChat.dialog}
-    {roundTaking.popover}
+    {letterPassing.popover}
     {agentWriting.popover}
     {chatAsking.popover}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}

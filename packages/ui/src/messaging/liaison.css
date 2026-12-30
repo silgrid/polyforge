@@ -1,0 +1,22 @@
+.liaison-contact .team-messages-unread, .liaison-contact .team-messages-row[aria-pressed='true'] > .team-messages-unread { background: var(--red); color: var(--surface); }
+.liaison-contact .team-messages-unread { grid-row: 1; }
+.liaison > * { flex: none; }
+.liaison > .session-view { flex: 1; min-height: 0; --session-gutter: 12px; }
+.liaison > .desktop-empty { margin-block: auto; }
+.liaison-pending { display: flex; flex-direction: column; min-height: 0; max-height: 52%; border-bottom: var(--hair) solid var(--line); background: var(--sub); }
+.liaison-pending > .liaison-pending-head { flex: none; width: 100%; min-height: max(36px, var(--phone-tap)); padding-inline: 12px; border-radius: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.liaison-pending-head:focus-visible { outline-offset: -2px; }
+.liaison-pending-head > strong { flex: none; color: var(--amber); font-weight: var(--pf-ui-bold); }
+.liaison-pending-head > small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.liaison-pending > ul { min-height: 0; margin: 0; padding: 0 6px 6px; overflow: auto; overscroll-behavior: contain; list-style: none; }
+.liaison-pending li { padding: 2px; border: var(--hair) solid var(--line); border-radius: var(--r8); background: var(--surface); }
+.liaison-pending li + li { margin-top: 6px; }
+.liaison-letter { display: grid; gap: 1px; width: 100%; padding: 6px 8px 4px; line-height: 1.5; }
+.liaison-letter > span:first-child { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.liaison-letter strong { flex: 1; min-width: 0; overflow: hidden; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium); text-overflow: ellipsis; white-space: nowrap; }
+.liaison-letter time { flex: none; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
+.liaison-letter-text { min-width: 0; overflow: hidden; color: var(--dim); font-size: calc(12px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.liaison-letter-body { display: grid; gap: 6px; padding: 2px 8px 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.liaison-letter-body small { color: var(--muted); }
+.liaison-letter-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; padding: 2px 6px 6px 8px; }
+.liaison-letter-actions > small { flex: 1; min-width: 0; color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); overflow-wrap: anywhere; }

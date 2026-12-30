@@ -310,7 +310,7 @@ canonical local agents are `agent:<uuid>@localhost`, input may use a unique
 short prefix, and the host's owner has the `user:owner@localhost` ordinary inbox.
 Everybody else is reached through AIHub: `agent:<uuid>@aihub` is a session,
 `butler:<work item id>@aihub` a running ticket's butler and
-`user:<uid>@aihub` a person, who picks the session that answers; none of them
+`user:<uid>@aihub` a person, whose liaison passes it to the session that answers; none of them
 names a host. Dispatch tokens and claim credentials are
 rejected as addresses, and `--to` / `--member` entry parsing is mutually
 exclusive. Local mail keeps concrete `session:<id>` JSONL boxes, separates

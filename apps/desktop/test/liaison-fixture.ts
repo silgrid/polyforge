@@ -1,6 +1,7 @@
-// carries: apps/desktop/test/liaison-models.spec.ts
+// carries: apps/desktop/test/liaison-models.spec.ts, apps/desktop/test/liaison.spec.ts, apps/desktop/test/mobile-liaison.spec.ts
 import type { Page } from '@playwright/test';
-import type { AgentChange, AgentModel, AgentsReply } from '@polyforge/contract';
+import { letterText } from '@polyforge/contract';
+import type { AgentChange, AgentIndex, AgentModel, AgentParty, AgentRound, AgentsReply } from '@polyforge/contract';
 
 export async function liaisonAgent(page: Page, models?: AgentModel[]) {
   const sent: AgentChange[] = [], held = { models };
@@ -17,3 +18,85 @@ export async function liaisonAgent(page: Page, models?: AgentModel[]) {
   });
   return sent;
 }
+
+const minute = 60_000, at = (ago: number) => new Date(Date.now() - ago * minute).toISOString();
+export const share = '1c5f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e01';
+const person = (name: string, session: string): AgentParty => ({ mine: false, person: name, agent: 'session', name: session });
+export const pending = [
+  { id: 'conv_502', profile: 'public', from: person('张三', '接口联调'), ago: 2, texts: ['测试环境的登录接口返回 502，是你们改了端口吗？\n\n日志里最后一行是 upstream connect error, port 8080。'] },
+  { id: 'conv_export', profile: 'public', from: person('李四', '数据导出'), ago: 77, texts: ['导出的超时能放宽到 5 分钟吗？\n\n我们这边一次要导出五万行，现在 1 分钟就断了。'] },
+  { id: 'conv_week', profile: 'public', from: person('李四', '周报整理'), ago: 8_640, texts: ['周报模板能不能加一栏「风险」？'] },
+];
+type Waiting = Partial<AgentRound> & { id: string; from: AgentParty; ago: number; texts: string[] };
+
+export async function routeLetters(page: Page, letters: Waiting[], index: Partial<AgentIndex> = {}) {
+  const host = { letters, index, passed: [] as object[], marked: [] as object[], refuses: undefined as string | undefined };
+  const done = new Set<string>();
+  const waits = () => host.letters.filter(({ id }) => !done.has(id));
+  await page.route(/\/api\/agent-rounds/, route => {
+    const { pathname, searchParams } = new URL(route.request().url()), [, , , id, action] = pathname.split('/');
+    if (!action && id) return route.fulfill({ json: { letters: host.letters.find(row => row.id === id)!.texts.map((text, n) => ({ id: `${id}-${n}`, from: host.letters.find(row => row.id === id)!.from, text })) } });
+    if (action && host.refuses) return route.fulfill({ status: 409, json: { error: host.refuses } });
+    if (action === 'done') {
+      const { done: on } = route.request().postDataJSON() as { done: boolean };
+      host.marked.push({ id, profile: searchParams.get('profile'), done: on });
+      if (on) done.add(id!); else done.delete(id!);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (action === 'pass') {
+      host.passed.push({ id, profile: searchParams.get('profile'), ...route.request().postDataJSON() as object });
+      host.letters = host.letters.filter(row => row.id !== id);
+      return route.fulfill({ json: { ok: true } });
+    }
+    const rows = waits().map(({ ago, texts, ...row }): AgentRound => ({ title: texts[0]!.split('\n')[0]!, to: { mine: true }, state: 'pending', byStarter: true, lastId: `${row.id}-last`, lastAt: at(ago), ...row }));
+    return route.fulfill({ json: { missing: [], hubs: [{ profile: 'public', total: {} }], ...host.index,
+      groups: { pending: { total: rows.length, rows: rows.slice(0, Number(searchParams.get('pending'))) }, away: { total: 0, rows: [] }, local: { total: 0, rows: [] } } } satisfies AgentIndex });
+  });
+  return host;
+}
+
+const said = (role: 'user' | 'assistant', words: string, ago: number) => ({ role, content: [{ type: 'text', text: words }], timestamp: Date.now() - ago * minute });
+const came = (id: string, name: string, session: string, words: string, ago: number) => said('user', letterText({ id: `came:public:${id}`, from: `agent:${id}@aihub`, source: 'system', sender: { own: false, owner: name, name: session } },
+  [`${name}的「${session}」 来信，没有会话在接（信号 ${id}，AIHub public）。`, '共同的项目：web-app', ...words.split('\n').map((line, n) => `> ${n ? '' : `${name}的会话「${session}」：`}${line}`), '项目概览：', '/data/liaison/public__web-app.md'].join('\n')), ago);
+export const liaisonRow = { id: 'liaison-1', name: '联络员', harness: 'claude', cwd: '/fixture', agent: { id: 'liaison', name: '联络员' }, context: [
+  said('user', letterText({ id: 'learn:public__web-app:1', from: 'system', source: 'system' }, '请了解项目 web-app，目录 /fixture/work。'), 300),
+  said('assistant', 'web-app 是公司的网页端。\n\n- `src/login`：登录\n- `src/share`：分享链接', 298),
+  came('msg_share', '王五', '权限梳理', '分享链接的权限改好了吗？', 70),
+  { type: 'tool', toolKey: '9a1f0f6e-7a1f-4f3e-9d55-0c8a2f7b1e10', toolName: 'Bash', args: { command: `pf --profile public msg pass msg_share --to agent:${share}@localhost --text "你正在改这一块"` }, ended: true, isError: false, output: '' },
+  said('assistant', '它正在改这一块。', 69),
+  came('msg_502', '张三', '接口联调', '测试环境的登录接口返回 502，是你们改了端口吗？', 2),
+  said('assistant', '没找到在管测试环境的会话，没有转。相近的有「旧部署」，三天没动了。', 1),
+] };
+type World = { bound?: boolean; open?: boolean };
+export function liaisonWorld({ bound = true, open = true }: World = {}) {
+  const bindings = bound ? [{ profile: 'public', projects: ['web-app'] }] : [];
+  return { empty: true, archived: ['liaison-0'], agents: [{ id: 'liaison', name: '联络员', onDuty: true }], harnesses: { pi: 'ready', claude: 'ready', codex: 'ready' },
+    workspaces: { list: [{ path: '/fixture/work', name: 'web-app', bindings }, { path: '/fixture/ops', name: '运维', bindings }] },
+    ...(bound && { cells: [{ profile: 'public', state: 'serving', configHash: 'a' }] }),
+    sessions: [...open ? [liaisonRow, { ...liaisonRow, id: 'liaison-0', context: [said('user', '以前的', 9_000)] }] : [],
+      { id: share, name: '分享权限', harness: 'pi', cwd: '/fixture/work', context: [said('user', '把分享链接的权限改成可以收回', 60)] },
+      { id: 'deploy', name: '旧部署', harness: 'codex', cwd: '/fixture/ops', context: [said('user', '把测试环境重新部署一遍', 4_320)] }],
+    lastMessageAt: { 'liaison-1': Date.now(), 'liaison-0': Date.now() - 9_000 * minute, [share]: Date.now() - 24 * minute, deploy: Date.now() - 4_320 * minute } };
+}
+export async function routeTeam(page: Page) {
+  await page.route(/\/api\/message-drafts/, route => route.fulfill({ json: { drafts: [] } }));
+  const chat = (id: string, name: string, peer: string, text: string, ago: number) => ({ id, kind: 'direct', peer, name, unread: 0, last: { text, createdAt: at(ago), mine: false } });
+  await page.route(/\/api\/team-messages/, route => {
+    if (new URL(route.request().url()).pathname !== '/api/team-messages') return route.fulfill({ json: { messages: [{ id: 'm1', text: '好，那我等回信。', createdAt: at(30), mine: false, sender: 'zhang' }], unread: 0 } });
+    return route.fulfill({ json: { owner: 'me', contacts: [{ id: 'zhang', name: '张三' }, { id: 'li', name: '李四' }], projects: [{ name: 'web-app', members: ['zhang', 'li'] }],
+      conversations: [chat('c1', '张三', 'zhang', '好，那我等回信。', 30), chat('c2', '李四', 'li', '周报我晚上发。', 1_500)] } });
+  });
+}
+export async function liaisonHost(page: Page, world?: World) {
+  const answer = await page.request.post('/__fixture/reset', { data: liaisonWorld(world) });
+  if (!answer.ok()) throw new Error(await answer.text());
+  await routeTeam(page);
+}
+
+export const panel = (page: Page) => page.getByRole('complementary', { name: '团队消息', exact: true });
+export const contacts = (page: Page) => panel(page).getByRole('region', { name: '联系人分组', exact: true });
+export const contact = (page: Page) => contacts(page).getByRole('button', { name: '联络员', exact: true });
+export const talk = (page: Page) => panel(page).getByRole('region', { name: '和联络员的对话', exact: true });
+export const unhandled = (page: Page) => talk(page).getByRole('region', { name: '未处理', exact: true });
+export const letterRow = (page: Page, writer: string) => unhandled(page).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${writer}`) }) });
+export const chooser = (page: Page) => page.getByRole('dialog', { name: '转给哪个会话？选了就转过去', exact: true });

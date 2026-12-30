@@ -230,6 +230,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
   line-height: 1.55;
 }
 .desktop-toast[data-tone='error'] { color: var(--red); }
+.desktop-toast > button { display: inline-flex; min-height: max(24px, var(--phone-tap)); margin-inline-start: 10px; padding-block: 0; color: var(--blue); }
 
 select { min-height: calc(30px * var(--pf-ui-scale, 1)); border-radius: var(--r8); line-height: normal; appearance: none; text-overflow: ellipsis; }
 select:not([multiple]), .list-filter-select {

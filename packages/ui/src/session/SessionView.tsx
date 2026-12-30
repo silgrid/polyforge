@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { ShowThinking } from './SessionMessage.tsx';
@@ -9,6 +9,8 @@ import { EmptyState } from '../kit/ui/index.ts';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
 import { RelatedSession } from './StartedSessions.tsx';
+import { LiaisonContext } from './LiaisonRows.tsx';
+import { heirOf } from './model/session-groups.ts';
 import { emptyComposer, type ComposerState } from './composer-state.ts';
 import type { PanelProps, SessionPanelProps } from './session-panel-props.ts';
 import { useSessionPane } from './useSessionPane.tsx';
@@ -43,13 +45,18 @@ function OwnComposer(props: WithEnd<Omit<PanelProps, 'composer' | 'updateCompose
 function SessionBody(props: WithEnd<PanelProps>) {
   const state = useSessionPane(props);
   const { session, showThinking, label, turns, landmark } = state;
+  const { list: { sessions } } = props.connection, { onOpenSession } = props;
+  const liaison = useMemo(() => {
+    const rowOf = (id: string) => { const heir = heirOf(sessions, id); return sessions.find(row => row.id === heir); };
+    return session.agent?.id === 'liaison' ? { titleOf: (id: string) => rowOf(id)?.title, open: onOpenSession && ((id: string) => onOpenSession(rowOf(id)!)) } : undefined;
+  }, [session.agent?.id, sessions, onOpenSession]);
   const Root = landmark === 'main' ? 'main' : 'section';
   const Title = landmark === 'main' ? 'h1' : 'h2';
   return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}
     data-keyboard-slide={landmark === 'main' ? '' : undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <RelatedSession session={session} connection={props.connection} onOpen={props.onOpenSession} onRestore={props.onRestoreSession} />
-    <SessionList state={state} end={props.transcriptEnd} />
+    <LiaisonContext.Provider value={liaison}><SessionList state={state} end={props.transcriptEnd} /></LiaisonContext.Provider>
     {props.beforeComposer}
     <Composer state={state} panel={props} />
   </Root></ShowThinking.Provider>;
