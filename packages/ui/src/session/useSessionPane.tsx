@@ -343,12 +343,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     updateComposer(current => current.pending?.requestId === sent.requestId ? { ...change(current), pending: undefined } : current);
   }
 
-  function retry(stops?: true) {
+  function retry(stops?: string[]) {
     if (!pending || (pending.phase !== 'failed' && pending.phase !== 'unknown')) return;
     const { text, images, editOf, harness } = pending;
     clearPending(pending);
     enqueue({ requestId: randomUuid(), text, images, kind: status.running ? 'steer' : 'prompt',
       ...(!status.running && editOf !== undefined && { editOf }), ...(harness && { harness, stops }) }, pending.restore, true);
+    outbox.remove(id, pending.requestId);
   }
   const canRetry = Boolean(pending) && canCompose && (pending?.harness ? !status.running : status.running || !modelless);
 
@@ -356,6 +357,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!pending) return;
     if (letter) letterOut(pending.restore.letter, letter);
     clearPending(pending, current => ({ ...restoreDraft(current, pending.restore, pending.phase === 'unknown'), harness: stay ? undefined : pending.harness ?? current.harness }));
+    outbox.remove(id, pending.requestId);
     setError('');
     input.current?.focus({ preventScroll: true });
     void api.current?.flush();
@@ -570,7 +572,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     void api.current?.wentOn();
     void sessionOptions.refresh();
   };
-  const pickHarness: HarnessChoice | undefined = unstarted || !harnessChoice ? harnessChoice : session.startedBy ? undefined : { ...harnessChoice, busy: false, next: Boolean(nextHarness),
+  const pickHarness: HarnessChoice | undefined = !harnessChoice || session.startedBy ? undefined : unstarted ? harnessChoice : { ...harnessChoice, busy: false, next: Boolean(nextHarness),
     current: nextHarness ?? harnessChoice.current, choose: id => updateComposer(current => ({ ...current, harness: id === session.harness ? undefined : id })),
     options: harnessChoice.options.map(option => option.id === session.harness ? { ...option, blocked: undefined } : { ...option, blocked: option.blocked ?? (editing ? '先取消编辑'
       : option.id === 'antigravity' && permissions.value?.requested.access.network === 'off' ? '这个会话不能联网，它做不到' : undefined) }) };

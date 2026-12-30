@@ -158,11 +158,11 @@ test('what did not go follows into the session that took over; one the old sessi
 test('words that change the harness keep their request ID into the next stretch once they went; what waited behind them goes as plain words', { timeout: 5_000 }, () => {
   const storage = memoryStorage();
   const queue = createSendQueue(storage, () => undefined);
-  queue.add(message('a', 'r-1', { harness: 'codex', stops: true, went: 'prompt' }));
+  queue.add(message('a', 'r-1', { harness: 'codex', stops: ['b1'], went: 'prompt' }));
   queue.add(message('a', 'r-2', { harness: 'pi' }));
   queue.add(message('a', 'r-3', { went: 'prompt' }));
   const facts = (from: ReturnType<typeof createSendQueue>, session: string) => from.list(session).map(({ requestId, harness, stops, went, state }) => [requestId, harness, stops, went, state]);
-  assert.deepEqual(facts(createSendQueue(storage, () => undefined), 'a')[0], ['r-1', 'codex', true, 'prompt', 'held'], 'across a reload');
+  assert.deepEqual(facts(createSendQueue(storage, () => undefined), 'a')[0], ['r-1', 'codex', ['b1'], 'prompt', 'held'], 'across a reload');
   queue.follow('a', 'b', true);
   assert.deepEqual(facts(queue, 'b'), [['r-1', 'codex', undefined, 'prompt', 'held'], ['r-2', undefined, undefined, undefined, 'held'], ['r-3', undefined, undefined, undefined, 'unknown']]);
   assert.match(queue.list('b')[2]!.error!, /^换 Harness 时没收到结果/);

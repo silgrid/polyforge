@@ -720,9 +720,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     const done = [...rows.values()].find(other => other.switchedBy === sendId);
     if (done) return { next: done, again: true };
     if (row.switching) return refuse('会话正在换，请稍后再试。');
-    const late = input.stops && row.late;
-    if (late) { row.tasks = [...row.tasks, late]; row.late = undefined; }
-    if (row.tasks?.length && (!input.stops || late)) return refuse(`换 Harness 会停掉后台任务和定时任务：${row.tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: row.tasks });
+    if (row.tasks?.some(({ taskId }) => !input.stops?.includes(taskId))) return refuse(`换 Harness 会停掉后台任务和定时任务：${row.tasks.map(({ label }) => label).join('、')}`, { reason: 'background-tasks', tasks: row.tasks });
     row.switching = { ...Promise.withResolvers(), by: sendId };
     if (!row.hold) row.switching.resolve();
     await row.switching.promise;

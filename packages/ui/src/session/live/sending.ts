@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import { AnswerLost, CommandOutcomeUnknown, errorText, HostUnavailable, TurnRefused } from '@polyforge/contract';
+import { AnswerLost, CommandOutcomeUnknown, errorText, HostUnavailable, TurnRefused, WriteRefused } from '@polyforge/contract';
 import type { DeliveryMode, History, ImageAttachment, Lease, Message } from '@polyforge/contract';
 import { connectionSnapshot } from '../../kit/connection-status.ts';
 import { call } from '../../kit/transport.ts';
@@ -133,11 +133,12 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     };
     let next = true;
     try {
-      await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
+      const now = await send(entry.text, entry.images, delivery, delivery ? undefined : entry.editOf,
         { id: requestId, ...(entry.went && { retry: true as const }), ...(entry.harness && { harness: entry.harness }), ...(entry.stops && { stops: entry.stops }) });
       if (echoed.has(requestId) || !delivery) outbox.remove(id, requestId);
       else outbox.update(id, requestId, { state: 'delivered', went: undefined });
       if (entry.harness) {
+        if (now === id) shown(requestId);
         // The list then brings the tab to the session that took over.
         notify.current.onActivity?.();
         void history.read();
@@ -155,13 +156,14 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
         }
       }
       else if (failure instanceof StateChanged) requeue({ went: undefined });
-      else if ((watch.down || scope.closed) && !(failure instanceof CommandOutcomeUnknown)) requeue({});
+      else if ((watch.down || scope.closed) && !(failure instanceof CommandOutcomeUnknown) && !(entry.harness && failure instanceof WriteRefused)) requeue({});
       else {
         next = false;
         const unknown = failure instanceof CommandOutcomeUnknown;
         if (delivery) outbox.update(id, requestId, { went: entry.went, ...unknown ? { state: 'unknown' } : { state: 'failed', error: errorText(failure) } });
         else {
-          outbox.remove(id, requestId);
+          if (entry.harness && !unknown) outbox.update(id, requestId, { state: 'failed', error: errorText(failure), went: undefined, stops: undefined });
+          else outbox.remove(id, requestId);
           mark(requestId, unknown ? { phase: 'unknown' } : { phase: 'failed', error: errorText(failure), tasks: (failure as Pick<PendingSend, 'tasks'>).tasks });
         }
       }
@@ -197,7 +199,7 @@ export function createSending(scope: Scope, { pendingNow, composerUpdate, notify
     const putBack = editOf === undefined ? undefined : history.editFrom(editOf);
     if (request.id === summaryAsked?.requestId) summaryAsked.armed = true;
     try {
-      await call(transport, 'send', { ...address, watch: watch.token, text, images, delivery, editOf,
+      return await call(transport, 'send', { ...address, watch: watch.token, text, images, delivery, editOf,
         requestId, ...how });
     } catch (failure) {
       if (!scope.closed && !(failure instanceof CommandOutcomeUnknown)) putBack?.();

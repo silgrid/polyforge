@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { signIn } from './page-fixture.ts';
-import { ask, asked, box, chip, choose, cron, elsewhere, heads, hint, line, main, old, option, picture, post, release, rows, said, send, shell, status, stop, switched, title, words, world } from './switch-harness-fixture.ts';
+import { ask, asked, box, calls, chip, choose, cron, elsewhere, heads, hint, line, main, old, option, picture, post, release, rows, said, say, send, shell, status, stop, switched, talk, title, words, world } from './switch-harness-fixture.ts';
 
 test.use({ viewport: { width: 1280, height: 860 } });
 test.describe.configure({ timeout: 60_000 });
@@ -118,13 +118,76 @@ test('the tasks that would stop are all listed before anything changes; left alo
   await expect(chip(page)).toHaveText('Claude Code');
   await choose(page);
   await send(page).click();
-  await post(page, 'row', { late: { kind: 'monitor', label: '看着部署' } });
+  await expect(status(page).getByRole('listitem')).toHaveCount(2);
+  await post(page, 'row', { tasks: [shell, cron, { taskId: 'm1', kind: 'monitor', label: '看着部署' }] });
   await status(page).getByRole('button', { name: '停掉并换' }).click();
   await expect(status(page).getByRole('listitem')).toHaveText([`后台命令 · ${shell.label}`, `定时任务 · ${cron.label}`, '监视 · 看着部署']);
   await status(page).getByRole('button', { name: '停掉并换' }).click();
   await switched(page, 'switched-1');
   await expect(said(page)).toHaveCount(1);
-  expect((await asked(page)).map(({ stops }) => stops)).toEqual([undefined, undefined, true, true]);
+  expect((await asked(page)).map(({ stops }) => stops)).toEqual([undefined, undefined, ['b1', 'c1'], ['b1', 'c1', 'm1']]);
+});
+
+test('the page reloaded while it asks what may stop, the words are kept and those behind them wait', async ({ page }) => {
+  await open(page);
+  await post(page, 'row', { tasks: [shell] });
+  await main(page).locator('input[type=file]').setInputFiles(picture);
+  await ask(page);
+  await expect(status(page).getByRole('button', { name: '停掉并换' })).toBeEnabled();
+  await box(page).fill('后面的一句');
+  await send(page).click();
+  const queue = main(page).getByRole('list', { name: '待发送的消息' }).getByRole('listitem');
+  await expect(queue).toHaveCount(1);
+  page.on('dialog', dialog => void dialog.accept());
+  await page.reload();
+  await expect(queue).toHaveCount(2);
+  await expect(queue.first()).toContainText(words);
+  await expect(queue.first().getByRole('alert')).toContainText('没换成：换 Harness 会停掉后台任务和定时任务：npm run dev');
+  await expect(chip(page)).toHaveText('Codex');
+  await page.waitForTimeout(3_000);
+  expect(await asked(page)).toHaveLength(1);
+  await queue.first().getByRole('button', { name: '重试' }).click();
+  await status(page).getByRole('button', { name: '停掉并换' }).click();
+  await switched(page, 'switched-1');
+  await expect(said(page).locator('img')).toHaveCount(1);
+  await release(page, 'switched-1');
+  await expect(said(page, '后面的一句')).toHaveCount(1);
+  await expect(queue).toHaveCount(0);
+  expect((await asked(page)).map(({ harness, message, stops }) => [harness, message, stops])).toEqual([
+    ['codex', words, undefined], ['codex', words, undefined], ['codex', words, ['b1']], [undefined, undefined, undefined]]);
+});
+
+test('changed from another device while this page asks, the words are back in the box, and nowhere else', async ({ page }) => {
+  await open(page);
+  await post(page, 'row', { tasks: [shell] });
+  await ask(page);
+  await expect(status(page).getByRole('button', { name: '停掉并换' })).toBeEnabled();
+  await post(page, 'row', { tasks: [] });
+  await elsewhere(page, 'pi', '那边先换了');
+  await switched(page, 'switched-1', 'Pi');
+  await expect(box(page)).toHaveValue(words);
+  await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
+});
+
+test('refused while its tab is left, the words wait for the user, who is asked again about what would stop', async ({ page }) => {
+  await open(page, { more: [{ id: 'beside', name: '旁边的', harness: 'claude', cwd: '/fixture/work', context: talk }] });
+  await post(page, 'row', { tasks: [shell] });
+  await ask(page);
+  await post(page, 'row', { hold: true, switchFails: 'Codex 没接上：还没登录。' });
+  await status(page).getByRole('button', { name: '停掉并换' }).click();
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await rows(page, '旁边的').click();
+  await expect(page.locator('.conversation-pane[data-selected="true"][data-session="beside"]')).toBeVisible();
+  await post(page, 'switch-go', {});
+  await post(page, 'row', { hold: undefined, tasks: [shell] });
+  await page.waitForTimeout(3_000);
+  await rows(page).first().click();
+  await expect(status(page)).toContainText('没换成：Codex 没接上：还没登录。');
+  await page.waitForTimeout(3_000);
+  expect(await asked(page)).toHaveLength(2);
+  await status(page).getByRole('button', { name: '重试' }).click();
+  await expect(status(page).getByRole('button', { name: '停掉并换' })).toBeEnabled();
+  expect((await asked(page)).map(({ stops }) => stops)).toEqual([undefined, ['b1'], undefined]);
 });
 
 test('a harness without a model takes no words, yet may be left for another, also by trying again', async ({ page }) => {
@@ -184,6 +247,39 @@ test('stopped while it changes, the turn of the new harness is what stops', asyn
   await expect(said(page)).toHaveCount(1);
 });
 
+test('stopped before the words went, nothing changes and they are kept', async ({ page }) => {
+  await open(page);
+  const { promise: stopped, resolve: go } = Promise.withResolvers<void>();
+  await page.route(`**/api/agent/${old}/lease`, async route => { await stopped; await route.fallback(); });
+  await ask(page);
+  await expect(status(page)).toHaveText('正在换到 Codex…');
+  await stop(page).click();
+  go();
+  await expect(status(page)).toContainText('没换成：已停止，没有发出。');
+  await page.waitForTimeout(1_000);
+  expect(await asked(page)).toEqual([]);
+  await status(page).getByRole('button', { name: '重试' }).click();
+  await switched(page, 'switched-1');
+});
+
+test('stopped while the words are still on their way, the turn of the new harness stops', async ({ page }) => {
+  await open(page);
+  const { promise: arrives, resolve: arrive } = Promise.withResolvers<void>(), { promise: left, resolve: leave } = Promise.withResolvers<void>();
+  await page.route(`**/api/agent/${old}`, async route => {
+    if (route.request().postDataJSON()?.type === 'prompt') { leave(); await arrives; }
+    await route.fallback();
+  });
+  await ask(page);
+  await left;
+  await stop(page).click();
+  await page.waitForTimeout(1_000);
+  expect(await calls(page, 'abort')).toEqual([]);
+  arrive();
+  await switched(page, 'switched-1');
+  await expect.poll(async () => (await calls(page, 'abort')).length).toBe(1);
+  await expect(main(page).locator('.session-state')).toHaveText(/空闲|已暂停/);
+});
+
 test('its answer lost, the words go on in the new session, once', async ({ page }) => {
   await open(page);
   await post(page, 'row', { loseSwitch: true });
@@ -219,6 +315,50 @@ test('the page reloaded while it changes, the words are there once', async ({ pa
   await expect(status(page)).toHaveCount(0);
   await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
   expect(new Set((await asked(page)).map(({ key, pathname }) => `${pathname} ${key}`)).size).toBe(1);
+});
+
+test('told that the change was done long ago, the page takes the next words', async ({ page }) => {
+  await open(page);
+  await ask(page);
+  await switched(page, 'switched-1');
+  await release(page, 'switched-1');
+  const [{ key }] = await asked(page);
+  await post(page, 'row', { id: 'switched-1', context: [say('user', words), ...Array.from({ length: 40 }, () => talk).flat()] });
+  await page.evaluate(([requestId, text]) => {
+    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'switched-1', requestId, text, images: [], kind: 'prompt', state: 'held', went: 'prompt', harness: 'codex', queuedAt: 1, seq: 1 }]));
+  }, [key!, words]);
+  await page.reload();
+  await expect.poll(async () => (await asked(page)).length).toBe(2);
+  await expect(status(page)).toHaveCount(0);
+  await box(page).fill('接着来');
+  await send(page).click();
+  await expect(said(page, '接着来')).toHaveCount(1);
+  await expect(main(page).locator('.session-send-queue')).toHaveCount(0);
+});
+
+test('a sub-agent from before the line is only read, one after it takes words', async ({ page }) => {
+  const agent = (at: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-00000000000${at}`, toolName: 'Agent', ended: true, isError: false, output: '看过了',
+    args: { description: `核对 ${at}`, prompt: '看一遍' }, agent: { status: 'completed', toolCount: 0, tools: [], agentId: `agent-${at}` } });
+  const steer = page.getByRole('form', { name: '插话' });
+  const detail = async (at: number) => {
+    const card = main(page).locator(`details[data-tool-key="${agent(at).toolKey}"]`);
+    await main(page).getByText(/1 次工具调用/).nth(at - 1).click();
+    await card.locator('summary').click();
+    await card.getByRole('button', { name: '查看详情' }).click();
+    await expect(page.getByRole('dialog', { name: '子 Agent 详情' }).getByRole('heading', { level: 2 })).toHaveText(`核对 ${at}`);
+  };
+  await open(page, { first: { harness: 'pi' }, context: [talk[0], agent(1), talk[1]] });
+  await ask(page, '接着做', 'Claude Code');
+  await switched(page, 'switched-1', 'Claude Code');
+  await post(page, 'row', { id: 'switched-1', context: [say('user', '接着做'), agent(2), talk[1]] });
+  await release(page, 'switched-1');
+  await page.reload();
+  await switched(page, 'switched-1', 'Claude Code');
+  await detail(2);
+  await expect(steer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await detail(1);
+  await expect(steer).toHaveCount(0);
 });
 
 test('another page open at the old stretch goes on in the new one, reads all of it and hears what comes', async ({ page }) => {
@@ -311,7 +451,8 @@ test('a session that may not use the network says why Antigravity cannot take it
 });
 
 test('while a turn runs, and in a session another one started, there is nothing to choose', async ({ page }) => {
-  await open(page, { more: [{ id: 'sent-out', name: '派出去的', harness: 'claude', cwd: '/fixture/work', startedBy: old, context: [{ role: 'user', content: [{ type: 'text', text: '看一眼' }] }] }] });
+  await open(page, { more: [{ id: 'sent-out', name: '派出去的', harness: 'claude', cwd: '/fixture/work', startedBy: old, context: [{ role: 'user', content: [{ type: 'text', text: '看一眼' }] }] },
+    { id: 'sent-mute', name: '还没说话的', harness: 'claude', cwd: '/fixture/work', startedBy: old, context: [] }] });
   await box(page).fill('跑一轮');
   await send(page).click();
   await expect(chip(page)).toBeDisabled();
@@ -320,6 +461,9 @@ test('while a turn runs, and in a session another one started, there is nothing 
   await page.getByRole('button', { name: /^派出 / }).click();
   await rows(page, '派出去的').click();
   await expect(main(page).getByText('看一眼')).toBeVisible();
+  await expect(chip(page)).toHaveCount(0);
+  await rows(page, '还没说话的').click();
+  await expect(main(page).getByText('开启一段新对话。')).toBeVisible();
   await expect(chip(page)).toHaveCount(0);
 });
 

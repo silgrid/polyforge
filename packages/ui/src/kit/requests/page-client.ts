@@ -85,7 +85,7 @@ type PageCall = {
   stream?: boolean;
 };
 
-type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: true } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
+type Command = { type: 'prompt'; message: string; images?: ImageAttachment[]; streamingBehavior?: 'steer' | 'followUp'; editOf?: string; harness?: Harness; stops?: string[] } | { type: 'abort' | 'resume' } | ({ type: 'extension_ui_response'; id: string } & Answer);
 
 function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & { kind: 'snapshot' } {
   const { harnesses, registry, piExtensions, node } = data as Omit<HarnessInstallations & { kind: 'snapshot' }, 'kind'>;
@@ -508,6 +508,7 @@ export class PageClient {
         ...(command.type === 'prompt' && command.images?.length ? { timeoutMs: 300_000 }
           : (command.type === 'abort' || command.type === 'prompt' && command.harness) && { timeoutMs: switchTimeout }) });
       if (response.success !== true) throw new HttpError(string(response.error).slice(0, 2000) || '主机未确认命令。', 200, response);
+      return response.sessionId as string | undefined;
     } catch (error) {
       if (command.type === 'prompt' && error instanceof HttpError && error.payload.accepted === false) {
         const code = string(error.payload.reason);
