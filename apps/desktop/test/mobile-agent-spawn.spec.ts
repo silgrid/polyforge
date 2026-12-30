@@ -1,7 +1,7 @@
-// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
+// carries: packages/ui/src/session/StartedSessions.tsx, packages/ui/src/session/HarnessIcon.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-view.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { spawnWorld, tests } from './agent-spawn-fixture.ts';
+import { eachHarnessWorld, spawnWorld, tests } from './agent-spawn-fixture.ts';
 import { drawer, openPhoneApp } from './phone-fixture.ts';
 
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .shell-rail, .session-view, .session-meta, .session-started-by')]
@@ -35,11 +35,28 @@ test('on a phone the started sessions open from the drawer and from above the me
 
   await page.locator('.session-meta').getByRole('button', { name: /^后台：1 个/ }).click();
   const started = page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('button');
-  await expect(started).toHaveText([/^手机宽度跑测试在跑普通会话\d分钟前Codex$/, '停止']);
+  await expect(started).toHaveText(['手机宽度跑测试运行中', '']);
   for (const target of [started.first(), started.last()]) await tappable(target);
   await fits(page);
   await started.first().click();
   await expect(from).toBeVisible();
+});
+
+test('on a phone each started session is one line with a stop to tap @phone-390-only', async ({ page }) => {
+  await openPhoneApp(page, eachHarnessWorld());
+  await page.getByRole('button', { name: /^会话导航/ }).click();
+  await drawer(page).getByRole('button', { name: '修登录超时 Claude Code' }).click();
+  await page.locator('.session-meta').getByRole('button', { name: /^后台：4 个/ }).click();
+  const started = page.locator('.session-running-started');
+  await expect(started).toHaveCount(4);
+  for (const one of await started.all()) {
+    expect((await one.boundingBox())!.height).toBe(44);
+    expect((await one.locator('.session-running-name').boundingBox())!.width).toBeGreaterThan(60);
+    const stop = (await one.getByRole('button', { name: /^停止「/ }).boundingBox())!;
+    expect(Math.min(stop.width, stop.height)).toBeGreaterThanOrEqual(40);
+  }
+  expect(await page.locator('.session-running-popover').evaluate(list => list.scrollWidth - list.clientWidth)).toBe(0);
+  await fits(page);
 });
 
 test('on a phone a long title of a started session leaves its stop in sight @phone-390-only', async ({ page }) => {

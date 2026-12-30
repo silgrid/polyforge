@@ -21,9 +21,9 @@ function RunningItems({ items, started, reveal, asked, onOpen, onOpenSession, on
     if (document.activeElement?.closest('.session-running')) focusToggle();
     close();
   }, [asked, close, focusToggle]);
-  const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting));
+  const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting) || started.some(({ since }) => since !== undefined));
   return <ul className="session-running" aria-label="运行中的子 Agent 和任务，以及派出的会话">
-    {started.map(work => <StartedItem key={work.row.id} {...work} onOpen={() => { close(); onOpenSession?.(work.row); }} onStop={() => onStopSession(work.row)} />)}
+    {started.map(work => <StartedItem key={work.row.id} {...work} now={now} onOpen={() => { close(); onOpenSession?.(work.row); }} onStop={() => onStopSession(work.row)} />)}
     {items.map(item => {
       const detail = item.task && onDetail ? item.task : undefined;
       const action = detail ? '查看详情' : item.target ? '查看卡片' : undefined;

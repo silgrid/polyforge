@@ -133,11 +133,11 @@ export class PageClient {
   }
 
   async list(): Promise<SessionList> {
-    const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
+    const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, workingSince, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number; pinnedAt?: number; blank?: boolean; startedBy?: string;
         agent?: Session['agent']; onDuty?: true; handedTo?: string; handover?: Session['handover']; modelOut?: Session['modelOut']; age?: Session['age'] }[];
-      runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
+      runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[]; workingSince?: Record<string, number>;
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
       lastMessageAt, messageCount, seenAt, pinnedAt, blank, agent, onDuty, startedBy, handedTo, handover, modelOut, age }): Session => ({ id, title: name || '未命名会话', cwd,
@@ -148,7 +148,7 @@ export class PageClient {
       ...(seenAt !== undefined && { seenAt }), ...(pinnedAt !== undefined && { pinnedAt }), ...(blank && { blank }), ...(agent && { agent }), ...(startedBy && { startedBy }),
       ...(onDuty && { onDuty }), ...(handedTo && { handedTo }), ...(handover && { handover }), ...(modelOut && { modelOut }), ...(age && { age }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
-      background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
+      background: [...backgroundSessionIds ?? []], ...(workingSince && { workingSince }), ...(defaultCwd && { defaultCwd }) };
   }
 
   private async workspaceJson(operation: Operation, input: PageCall = {}) {

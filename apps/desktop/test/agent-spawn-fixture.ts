@@ -7,6 +7,19 @@ const letter = (id: string, from: string, name: string, words: string) =>
   text('user', letterText({ id, from: `session:${from}`, source: 'agent', sender: { own: true, name } }, words));
 const findings = '有一个要改的问题：重试 3 次以后没有结束，页面会一直转圈。';
 
+/** One started session on each Harness; the one on Antigravity waits for an answer. */
+export function eachHarnessWorld() {
+  const world = spawnWorld({ reviewing: true }), now = Date.now();
+  const more = (id: string, name: string, harness: string, change: object) =>
+    ({ id, name, harness, cwd: '/fixture/work', context: [text('user', name)], startedBy: parent, running: true, ...change });
+  Object.assign(world.harnesses, { antigravity: 'ready' });
+  Object.assign(world.sessions[1]!, { since: now - 48_000 });
+  Object.assign(world.sessions[2]!, { since: now - 192_000 });
+  world.sessions.push(more('3e7b2b8a-9c31-4b5a-8f77-2eac419d3a03', '把这次改动写进升级说明，写清楚哪些主机要先升、哪些可以不动，再核对一遍使用说明', 'claude', { since: now - 3_725_000 }),
+    more('4f8c3c9b-ad42-4c6b-9a88-3fbd52ae4b04', '选发布渠道', 'antigravity', { awaiting: true, since: now - 60_000 }));
+  return world;
+}
+
 export function spawnWorld({ testing = 'running', reviewing = false, archived = [], stuck = false }:
   { testing?: 'running' | 'awaiting' | 'done'; reviewing?: boolean; archived?: string[]; stuck?: boolean } = {}) {
   const session = (id: string, name: string, harness: string, context: object[], more: object = {}) => ({ id, name, harness, cwd: '/fixture/work', context, ...more });

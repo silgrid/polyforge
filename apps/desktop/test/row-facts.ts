@@ -6,9 +6,9 @@ export const factProblems = (rows: Locator, mayEnd: RegExp) => rows.evaluateAll(
   const facts = item.querySelector('.session-facts');
   if (!facts) return [];
   const problems: string[] = [], line = facts.getBoundingClientRect(), row = item.getBoundingClientRect(), ends = new RegExp(pattern);
-  const under = (box: DOMRect) => [...item.querySelectorAll('.shell-session-pin, .shell-group-menu, .session-running-started > button + button')]
+  const under = (box: DOMRect) => [...item.querySelectorAll('.shell-session-pin, .shell-group-menu')]
     .map(button => button.getBoundingClientRect()).some(edge => edge.width && box.right > edge.left + 1 && box.top < edge.bottom - 1 && edge.top < box.bottom - 1);
-  if (under(item.querySelector('.shell-session-title, .session-running-name')!.getBoundingClientRect())) problems.push('the title: under a button');
+  if (under(item.querySelector('.shell-session-title')!.getBoundingClientRect())) problems.push('the title: under a button');
   const texts = [...facts.children].map(element => {
     const range = document.createRange();
     range.selectNodeContents(element);
