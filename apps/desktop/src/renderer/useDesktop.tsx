@@ -400,6 +400,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const openGroup = expandedGroup === null || (expandedGroup && groupKeys.includes(expandedGroup)) ? expandedGroup
     : (sessionPlace && !sessionPlace.onDuty && groupKey(sessionPlace)) || groupKeys[workspaceGroups.findIndex(group => group.rows.length)] || groupKeys[0];
+  const openUnfiltered = useRef(openGroup);
+  if (!term) openUnfiltered.current = openGroup;
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
@@ -727,7 +729,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     const key = groupKey(place);
     if (!key) setGeneralExpanded(true);
     else if (!place.onDuty) setExpandedGroup(key);
-    else if (expandedGroup === undefined) setExpandedGroup(openGroup);
+    else if (expandedGroup === undefined) setExpandedGroup(openUnfiltered.current);
     if (place.workspace || key === agentsKey) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
