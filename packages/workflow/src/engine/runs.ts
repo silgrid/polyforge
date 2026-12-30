@@ -9,7 +9,6 @@ import { movesRun, project as replay, runOpen, startsStep, type LaneSnapshot, ty
 import { butlerSession, type SessionOptions, type SessionParts } from './butler-session.ts';
 import type { ButlerParts } from './butler.ts';
 import { owesOf } from './check.ts';
-import { ownerReply } from './done.ts';
 import { Guard, type GuardOptions } from './guard.ts';
 import { handoffs } from './records.ts';
 import { runs, serve } from './run.ts';
@@ -195,10 +194,6 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     }
     return view(guard.get(wi));
   }
-  const decided: typeof handlers['/run/decide'] = async input => {
-    if (input.action === 'rework') await ownerReply(runOptions, { words }, guard.get(input.wi), input.perOwner);
-    return handlers['/run/decide'](input);
-  };
   function find(wi: string): Run {
     const run = guard.list().find(row => row.wi === wi);
     if (!run) throw new PfError(ERROR_CODES.ErrDaemonNotFound, `没有这次运行：${wi}`);
@@ -262,5 +257,5 @@ export function workflowRuns(options: WorkflowRunsOptions) {
     await guard.close();
   }
   return { guard, rows, life, answering: (wi: string) => answers.pending(wi).length > 0, start, stop, speak, admission: options.admission, goOn: (wi: string, input?: Parameters<typeof goOn>[1]) => inTurn(find(wi).wi, () => goOn(wi, input)), recover, serve: serveRuns, close, find: (wi: string) => view(find(wi)), list: () => guard.list().map(view),
-    call: serve(runOptions, { ...handlers, '/run/decide': decided }), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
+    call: serve(runOptions, handlers), paths: Object.keys(handlers) as (keyof typeof handlers)[] };
 }
