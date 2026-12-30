@@ -46,7 +46,7 @@ test('reports are idempotent and the snapshot only changes with the state', () =
   assert.equal(calls, 2);
 });
 
-test('「立即重试」 runs the retry of each link that is down, once, and a failing retry stops no other', () => {
+test('a retry runs that of each link that is down, once, and a failing retry stops no other', () => {
   const status = new ConnectionStatus(() => 0);
   const ran: string[] = [];
   const session = status.link('session', () => { ran.push('session'); throw new Error('boom'); });
@@ -100,10 +100,10 @@ test('the bar: a new drop while 「已重新连接」 shows hides it and waits i
     [['hidden', 2_000], ['down', undefined], ['restored', 7_000], ['hidden', 7_500], ['down', undefined]]);
 });
 
-test('the bar copy: one sentence, the retry and the messages waiting to go', () => {
-  assert.deepEqual(barCopy('down', 0), { text: '网络断开，正在重连…', retry: '立即重试', pending: '' });
-  assert.deepEqual(barCopy('down', 3), { text: '网络断开，正在重连…', retry: '立即重试', pending: '3 条消息待发送' });
-  assert.deepEqual(barCopy('restored', 3), { text: '已重新连接', retry: '', pending: '' });
+test('the bar copy: one sentence and the messages waiting to go', () => {
+  assert.deepEqual(barCopy('down', 0), { text: '网络断开，正在重连…', pending: '' });
+  assert.deepEqual(barCopy('down', 3), { text: '网络断开，正在重连…', pending: '3 条消息待发送' });
+  assert.deepEqual(barCopy('restored', 3), { text: '已重新连接', pending: '' });
 });
 
 test("the protocol: the navigation's, else HTTP/1.1 for a plain http page", { timeout: 5_000 }, () => {

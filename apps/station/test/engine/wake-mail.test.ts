@@ -156,12 +156,8 @@ async function world(t: TestContext, options: {
     memberFailed: failure => { station.bus.publish(topics.run('demo', failure.wi), 'member.failed', failure); },
   });
   const port = memberMailboxPort({
-    runs: () => guard.list(),
-    members: wi => guard.members(wi),
-    startedStep: (wi, session) => {
-      const change = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === session)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
+    ofSession: session => guard.placeOfSession(session),
+    ofFixed: id => guard.placeOfFixed(id),
     butlerSession: () => butler.id,
     logicalButler: project => `butler:demo/${project}` as const,
   });
@@ -681,11 +677,8 @@ test('a ticket parked before connect resumes and wakes its queued member mail', 
     dispatch: () => ({ env: {}, revoke() {} }), candidate: name => candidatePicks(name ?? '')!,
   });
   const port = memberMailboxPort({
-    runs: () => guard2.list(), members: wi => guard2.members(wi),
-    startedStep: (wi, id) => {
-      const change = guard2.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === id)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
+    ofSession: session => guard2.placeOfSession(session),
+    ofFixed: id => guard2.placeOfFixed(id),
     butlerSession: () => w.butler.id, logicalButler: project => `butler:demo/${project}` as const,
   });
   await guard2.recover();

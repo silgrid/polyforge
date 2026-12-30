@@ -1,6 +1,6 @@
 import { canonicalAgentAddress, parseAddress, type QuotaWait, type RunMembers } from '@polyforge/contract';
 import type { DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
-import type { Guard, Members, Run } from '../index.ts';
+import type { FixedPlace, Members, Run, SessionPlace } from '../index.ts';
 import type { Link } from './connect.ts';
 
 function fixedIdOf(value: string): string | undefined {
@@ -13,45 +13,25 @@ function fixedIdOf(value: string): string | undefined {
 }
 
 export function memberMailboxPort(options: {
-  runs(): readonly Run[];
-  members(wi: string): Members;
-  startedStep?(wi: string, session: string): string | undefined;
+  ofSession(session: string): SessionPlace | undefined;
+  ofFixed(id: string): FixedPlace | undefined;
   butlerSession(wi: string, project: string): string | undefined;
   logicalButler(project: string): LocalAddress;
 }): MemberMailboxPort {
-  const scan = (address: LocalAddress) => {
-    const id = fixedIdOf(address);
-    if (!id) return undefined;
-    for (const run of options.runs()) {
-      const members = options.members(run.wi);
-      for (const [step, fixed] of Object.entries(members.agents)) {
-        if (fixed !== id) continue;
-        const session = run.step === step && run.session ? run.session : members.woken[step]?.session;
-        return { kind: 'step' as const, wi: run.wi, session: session ? `session:${session}` as LocalAddress : undefined };
-      }
-      if (members.butler === id) {
-        if (run.status === 'done' || run.status === 'fail') return { kind: 'butler' as const, wi: run.wi };
-        const session = options.butlerSession(run.wi, run.lane.project);
-        return { kind: 'butler' as const, wi: run.wi,
-          target: session ? `session:${session}` as LocalAddress : options.logicalButler(run.lane.project) };
-      }
-    }
-    return undefined;
-  };
   return {
     fixedStep(session) {
-      for (const run of options.runs()) {
-        const members = options.members(run.wi);
-        const started = options.startedStep?.(run.wi, session);
-        if (started && members.agents[started]) return `session:${members.agents[started]}` as LocalAddress;
-        if (run.session === session && members.agents[run.step]) return `session:${members.agents[run.step]}` as LocalAddress;
-        for (const [step, woken] of Object.entries(members.woken)) {
-          if (woken.session === session && members.agents[step]) return `session:${members.agents[step]}` as LocalAddress;
-        }
-      }
-      return undefined;
+      const place = options.ofSession(session);
+      return place && `session:${place.fixed}`;
     },
-    resolve: scan,
+    resolve(address) {
+      const place = options.ofFixed(fixedIdOf(address) ?? '');
+      if (!place) return undefined;
+      const { wi, project, ended, step, session } = place;
+      if (step !== undefined) return { kind: 'step', wi, session: session ? `session:${session}` : undefined };
+      if (ended) return { kind: 'butler', wi };
+      const butler = options.butlerSession(wi, project);
+      return { kind: 'butler', wi, target: butler ? `session:${butler}` : options.logicalButler(project) };
+    },
   };
 }
 export function directoryMembers(members: Members): DirectoryMemberFile | undefined {
@@ -73,25 +53,12 @@ export function directoryExecution(run: Run, cell: string, workspacePath: string
   };
 }
 
-export function projectOfMember(guard: Pick<Guard, 'list' | 'members'>, id: string): string | undefined {
-  for (const run of guard.list()) {
-    const members = guard.members(run.wi);
-    if (members.butler === id || Object.values(members.agents).includes(id) ||
-        Object.values(members.woken).some(woken => woken.session === id)) return run.lane.project;
-  }
-  return undefined;
-}
-
 export function ticketMembers({ c, station, guard, projects, workspace }: Link) {
   const { profile: hub } = c;
   const { sessions } = station;
   const mailbox = memberMailboxPort({
-    runs: () => guard.list(),
-    members: wi => guard.members(wi),
-    startedStep: (wi, session) => {
-      const change = guard.ledger(wi).findLast(({ change }) => change.kind === 'step.started' && change.session === session)?.change;
-      return change?.kind === 'step.started' ? change.step : undefined;
-    },
+    ofSession: session => guard.placeOfSession(session),
+    ofFixed: id => guard.placeOfFixed(id),
     butlerSession: (wi, project) => projects.rowFor(project, wi)?.view().sessionId,
     logicalButler: project => `butler:${hub}/${project}` as LocalAddress,
   });
@@ -132,10 +99,7 @@ export function ticketMembers({ c, station, guard, projects, workspace }: Link) 
   function projectOf(id: string) {
     const session = sessions.store.sessions.get(id);
     if (session?.butler?.cell === hub) return session.butler.project;
-    for (const run of guard.list()) {
-      if (run.session === id || guard.ledger(run.wi).some(({ change }) => change.kind === 'step.started' && change.session === id)) return run.lane.project;
-    }
-    return projectOfMember(guard, id);
+    return (guard.placeOfSession(id) ?? guard.placeOfFixed(id))?.project;
   }
   return { mailbox, quotaOf, quotaWait, directory, projectOf };
 }

@@ -4,7 +4,7 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailboxPorts,
   type MailDispatch, type MemberMailboxPort, type Message, type Project, type createMailbox } from '@polyforge/messaging';
 import type { Session, Sessions, TurnLimits } from '@polyforge/session/host';
-import { ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '../index.ts';
+import type { Guard, LedgerEntry, Run, runTools } from '../index.ts';
 import { ownerAnswers, recordOwnerAnswer } from './owner-answers.ts';
 import type { projectDrivers } from './projects.ts';
 
@@ -162,8 +162,8 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
   }
   function ticketIsOpen(scope: Project, wi: string) {
-    const run = hubs.get(scope.hub)?.guard.list().find(row => row.wi === wi && row.lane.project === scope.project);
-    return run !== undefined && ticketOpen(run);
+    const ticket = hubs.get(scope.hub)?.guard.ticket(wi);
+    return ticket?.project === scope.project && ticket.open;
   }
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {
     return `${profile}/${wi}/${step}/${round}/${session}`;

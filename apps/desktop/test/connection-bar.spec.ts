@@ -45,10 +45,7 @@ async function leases(request: APIRequestContext) {
   const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string }[];
   return trace.filter(entry => entry.pathname.endsWith('/lease')).length;
 }
-async function retryNow(page: Page, request: APIRequestContext) {
-  const before = await leases(request);
-  await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();
-  await expect.poll(() => leases(request), { timeout: 2_000 }).toBeGreaterThan(before);
+async function backByItself(page: Page, request: APIRequestContext) {
   await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 0 } });
   await expect(bar(page)).toHaveText('已重新连接', { timeout: 15_000 });
 }
@@ -64,11 +61,13 @@ test('a dropped stream that is back within 2 s shows no bar and no notice in the
   await expect(page.getByText(oldNotices)).toHaveCount(0);
 });
 
-test('a long drop shows the one bar at the top after 2 s; 「立即重试」 brings the session back and 「已重新连接」 goes by itself', async ({ page, request }) => {
-  await fakeMacApp(page, undefined, () => {
+test('a long drop shows the one bar without a retry button and the session comes back by itself', async ({ page, request }) => {
+  await fakeMacApp(page, undefined, ({ rows }) => {
     const seen: boolean[] = [];
     Object.assign(window, { __reported: seen });
-    return { workstations: { reportConnection: (down: boolean) => { seen.push(down); } } };
+    Object.assign(rows[0]!, { id: 'r-box', name: 'box' });
+    return { workstations: { reportConnection: (down: boolean) => { seen.push(down); } },
+      nativeRemote: { available: async () => true, onCheckProgress: () => () => {} } };
   });
   await signIn(page);
   await startRun(page);
@@ -88,28 +87,21 @@ test('a long drop shows the one bar at the top after 2 s; 「立即重试」 bri
   expect(box.y, 'under the tab strip').toBeGreaterThanOrEqual(tabs.y + tabs.height);
   expect(Math.abs(box.x + box.width / 2 - 640), 'centred').toBeLessThanOrEqual(2);
   await expect(bar(page).getByText(/条消息待发送/)).toHaveCount(0);
+  await expect(bar(page).getByRole('button', { name: '立即重试' })).toHaveCount(0);
+  await expect(bar(page).getByRole('button', { name: '检查', exact: true })).toBeVisible();
+  await expect(bar(page).getByRole('button')).toHaveCount(1);
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-down.png` });
 
   await expect.poll(() => leases(request), { timeout: 15_000 }).toBeGreaterThanOrEqual(before + 4);
-  await retryNow(page, request);
+  await backByItself(page, request);
   await expect.poll(() => page.evaluate(() => (window as Window & { __reported?: boolean[] }).__reported)).toContain(false);
   await expect(page.locator('[data-streaming]')).toContainText('流式');
   if (shots) await page.screenshot({ path: `${shots}/after-desktop-1280-restored.png` });
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
+  await emit(request, 'seed-pi', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '，接着写' } });
+  await expect(page.locator('[data-streaming]')).toContainText('接着写');
   const trace = await (await request.get('/__fixture/trace')).json() as { pathname: string; type?: string }[];
   expect(trace.filter(entry => entry.type === 'prompt'), 'no message sent twice').toHaveLength(1);
-});
-
-test('「立即重试」 can be pressed while a run\'s details are open', async ({ page, request }) => {
-  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: [{ key: 'task:default:task_open', taskId: 'task_open',
-    profile: 'default', workspace: '/fixture/work', project: 'polyforge', goal: '打开的任务', status: 'running', group: 'running' }] } }));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await runningSession(page);
-  await page.getByRole('complementary', { name: '运行态', exact: true }).getByRole('button', { name: /^任务 task_open/ }).click();
-  await expect(page.getByRole('dialog', { name: '运行详情 task_open' })).toBeVisible();
-  await request.post('/__fixture/drop', { data: { id: 'seed-pi', failures: 99 } });
-  await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
-  await retryNow(page, request);
 });
 
 test('the system going offline shows the bar; coming back online reconnects without a click', async ({ page, context, request }) => {
@@ -165,7 +157,7 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
   await expect(dialog).toContainText('请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
   await expect.poll(() => page.evaluate(() => (window as Fixture).__checkCalls)).toContainEqual({ action: 'status' });
   await dialog.getByLabel('关闭').click();
-  await retryNow(page, request);
+  await backByItself(page, request);
   await expect.poll(() => page.evaluate(() => (window as Fixture).__reported)).toContain(false);
 });
 

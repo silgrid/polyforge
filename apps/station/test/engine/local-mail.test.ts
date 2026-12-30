@@ -273,7 +273,8 @@ test('station local mail keeps a letter for a running ticket until its butler is
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const user = station.mailbox.local({ kind: 'user' });
-  station.hubs.set('local', { machine: 'm-local', projects: projects(), guard: { list: () => [{ wi: 'wi_a', status: 'active', lane: { project: 'missing' } }] } } as never);
+  station.hubs.set('local', { machine: 'm-local', projects: projects(),
+    guard: { list: () => [{ wi: 'wi_a', status: 'active', lane: { project: 'missing' } }], ticket: () => ({ project: 'missing', open: true }) } } as never);
   const waiting = await user.send({ to: 'butler:local/missing', text: 'later', ref: { wi: 'wi_a' } });
   assert.deepEqual([waiting.to, waiting.state], ['butler:local/missing', 'pending']);
   station.hubs.set('local', { machine: 'm-local', guard: { list: () => [] } } as never);

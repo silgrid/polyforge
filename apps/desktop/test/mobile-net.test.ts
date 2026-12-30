@@ -35,7 +35,7 @@ test('an answer to any short request brings every request link up', { timeout: 5
   assert.equal(store.snapshot().down, false, 'a reporter gone no longer counts');
 });
 
-test('while down the host is asked after 1, 2, then every 2 s from each probe\'s start; an answer stops it, 立即重试 asks at once', { timeout: 5_000 }, async () => {
+test('while down the host is asked after 1, 2, then every 2 s from each probe\'s start; an answer stops it, a retry asks at once', { timeout: 5_000 }, async () => {
   const store = new ConnectionStatus(() => 1);
   const clock = manualTimers();
   let answer = false;
