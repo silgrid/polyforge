@@ -29,6 +29,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string>();
+  const [saving, setSaving] = useState<string[]>([]);
   const opening = useAction();
   const deleting = useConfirmAction<Agent>();
   const dropping = useConfirmAction<AgentDraft>();
@@ -41,9 +42,16 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
   const unsaved = drafts.filter(row => !row.untouched);
   const edit = (id?: string) => void opening.run(async () => setEditing(await change({ action: 'draft', id })));
 
+  /** Kept by the page: an agent shown again is still locked while a setting of it is being saved. */
+  const lock = (id: string) => ({ saving: saving.includes(id), hold: async (save: () => Promise<unknown>) => {
+    setSaving(ids => [...ids, id]);
+    try { await save(); }
+    finally { setSaving(ids => ids.toSpliced(ids.indexOf(id), 1)); }
+  } });
+
   return <main ref={page} className="agents-page" aria-label="智能体">
     {draft ? <div className="agents-content agents-content-editor">
-      <AgentEditor key={draft.id} draft={draft} change={change} reload={reload} {...settings} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
+      <AgentEditor key={draft.id} draft={draft} change={change} reload={reload} {...settings} {...lock(draft.id)} hostHandover={handover} ensureSession={ensureSession} renderSession={renderSession}
         sessionShare={sessionShare} onSessionShare={onSessionShare} onDrop={() => dropping.ask(draft)}
         onSaved={id => {
           setEditing(undefined);
@@ -77,7 +85,7 @@ export function AgentsPage({ client, icon: Icon, onStart, sessions, ensureSessio
           </section>)}
           {!kinds.length && <p className="agents-empty">没有匹配的智能体。</p>}
         </nav>
-        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
+        {agent && <AgentDetail key={agent.id} picked={selected} {...settings} {...lock(agent.id)} hostHandover={handover} agent={agent} icon={Icon} change={change} sessions={sessions} onStart={onStart}
           editing={opening.busy} onEdit={() => edit(agent.id)}
           onDelete={() => deleting.ask(agent)} onBack={back} />}
       </div>}

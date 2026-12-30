@@ -1,8 +1,11 @@
 // carries: packages/ui/src/session/agents/*, packages/ui/src/session/agents/page/*, packages/ui/src/kit/Pager.tsx, packages/ui/src/kit/pager.css, packages/ui/src/kit/page-range.ts, packages/ui/src/kit/SplitEditor.tsx, packages/ui/src/kit/split-editor.css, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/ListedSession.tsx, apps/desktop/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { box, changes, content, detail, drafted, editor, kind, line, lines, list, main, message, openMenu, opens, prepare, refuseWrites, row, runs, runsWorld, spaces, stacked, world } from './agents-fixture.ts';
+import { add, box, changes, content, detail, drafted, editor, follow, kind, line, lines, list, main, message, model, models, openMenu, opens, prepare, refuseWrites,
+  row, runs, runsWorld, shown, spaces, stacked, world } from './agents-fixture.ts';
 import { openPhoneApp } from './phone-fixture.ts';
+import { shot } from './run-world.ts';
+import { setScale } from './session-tabs.ts';
 
 const side = (page: Page, name: string) => editor(page).getByRole('tab', { name });
 const fits = async (page: Page) => expect(await page.evaluate(() => [...document.querySelectorAll('html, .agents-page, .agents-content, .split-editor, .split-editor > *')]
@@ -176,6 +179,51 @@ test('on a phone an agent has its own handover lines @phone-390-only', async ({ 
   await list(page).getByRole('button', { name: '继续编辑' }).click();
   await side(page, '智能体内容').click();
   await lines(content, `没存上：${out}`, { action: 'draft-change', id: 'reviewer', change: { handover: { messages: 3000 } } });
+});
+
+test('the models of an agent fit @phone-390-only', async ({ page }) => {
+  const chain = [{ harness: 'claude', model: { id: 'claude-opus-5-5' }, effort: 'xhigh' }, { harness: 'pi', model: { id: 'glm-5.3', provider: 'gw' } }, { harness: 'antigravity' }];
+  await open(page, { ...drafted, agents: [{ id: 'chain', name: '审 PR', note: '', prompt: '审。', models: chain }], agentDrafts: [{ ...drafted.agentDrafts[0], models: chain }] });
+  const left: Parameters<typeof shown>[1] = [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Pi', 'glm-5.3 · 网关', follow], ['备用 2', 'Codex', follow, follow]];
+  async function check(within: typeof detail, name: string) {
+    for (const scale of [1, 1.5]) {
+      await setScale(page, scale);
+      for (const rank of ['首选', '备用 1', '备用 2']) {
+        const parts = [...await model(page, rank, within).getByRole('combobox').all(), ...await model(page, rank, within).getByRole('button').all()];
+        expect(parts).toHaveLength(rank === '首选' ? 4 : 5);
+        for (const part of parts) {
+          const { x, width } = (await part.boundingBox())!;
+          expect([x >= 0, x + width <= 390]).toEqual([true, true]);
+        }
+      }
+      await fits(page);
+      await models(page, within).scrollIntoViewIfNeeded();
+      await shot(page, `手机-${name}-${scale}`);
+    }
+    await setScale(page, 1);
+    await models(page, within).getByRole('button', { name: '上移备用 2' }).tap();
+    await expect(model(page, '备用 1', within).locator('option:checked').first()).toHaveText('Antigravity');
+    await add(page, '加一个备用', within).tap();
+    await model(page, '备用 3', within).getByRole('combobox', { name: 'Harness' }).selectOption('Codex');
+    await shown(page, [['首选', 'Claude Code', 'Opus 5.5', '极高'], ['备用 1', 'Antigravity', follow, follow], ['备用 2', 'Pi', 'glm-5.3 · 网关', follow], ['备用 3', 'Codex', follow, follow]], within);
+    await models(page, within).getByRole('button', { name: '删除备用 1' }).tap();
+    await shown(page, left, within);
+    await fits(page);
+  }
+  await row(page, '审 PR').click();
+  await check(detail, '智能体页');
+  await detail(page).getByRole('button', { name: '返回列表' }).click();
+  await list(page).getByRole('button', { name: '继续编辑' }).click();
+  await side(page, '智能体内容').click();
+  await check(content, '编辑页');
+  await editor(page).getByRole('button', { name: '保存', exact: true }).tap();
+  await expect(editor(page)).toHaveCount(0);
+  await page.reload();
+  for (const name of ['审 PR', '代审']) {
+    await row(page, name).click();
+    await shown(page, left);
+    await detail(page).getByRole('button', { name: '返回列表' }).click();
+  }
 });
 
 test('the project filter fits @phone-390-only', async ({ page }) => {

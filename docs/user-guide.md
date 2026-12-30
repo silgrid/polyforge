@@ -173,7 +173,7 @@ to any other.
   as your first message once you pick a project. Write one for every project, and another
   for a project that needs its own. Without one the agent waits for you to speak.
 - **Backups.** An agent can have several models: 「首选」, then 「备用 1」, 「备用 2」 and so on, each with its own Harness,
-  model and Effort. 「加一个备用」 adds one, 「上移」 moves it up, 「删除」 takes it off. When one does not start, is not
+  model and Effort. An agent without one follows the host; 「选一个模型」 gives it its first. 「加一个备用」 adds a backup, 「上移」 moves it up, 「删除」 takes it off. When one does not start, is not
   signed in, has used up its allowance or stops with an error, the next goes on. Only the model changes, never the
   account. A stop, a refusal by the model, a conversation that is too long and a full disk change nothing.
   - *A session you talk in* asks first: a card above the message box says why and what comes next, and one press goes on
