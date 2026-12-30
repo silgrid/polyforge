@@ -70,7 +70,7 @@ export function runs(options: RunOptions, parts: RunParts) {
     },
     '/run/decide': async (input: DecideInput) => {
       if (input.action === 'accept') throw new Error('Unknown decision');
-      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, '停票要带上问题（question）：写明要所有者答什么');
+      if (input.action === 'park' && !input.question?.trim()) throw new PfError(ERROR_CODES.ErrDaemonBadInput, parts.words.question);
       if (input.action !== 'done') return decide(input);
       const { why, checks } = await checkDone(options, parts, input);
       return { ...await decide({ ...input, why }), checks };

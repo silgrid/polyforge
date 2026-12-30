@@ -21,10 +21,12 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string' && item);
 const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value) && value !== '';
 
-function readSays(step: LaneStep, value: unknown): TrialSays {
+type ToolKeys = Partial<Record<LaneStep['run'], readonly (keyof TrialSays)[]>>;
+
+function readSays(step: LaneStep, value: unknown, tools: ToolKeys): TrialSays {
   const session = step.run === 'session';
   const fail = (what: string) => new TrialError(`${step.id} ${what}`, step.id);
-  const keys = session ? ['code', 'handoff', 'red', 'missing', 'status'] : step.run === 'tool:sync' ? ['code', 'status'] : ['status'];
+  const keys = session ? ['code', 'handoff', 'red', 'missing', 'status'] : [...tools[step.run] ?? [], 'status'];
   if (!record(value)) throw fail(`要写成 {${step.id}: {…}}；可用的：${keys.join('、')}`);
   const unknown = Object.keys(value).find(key => !keys.includes(key));
   if (unknown) throw fail(`有不认识的写法 ${unknown}；可用的：${keys.join('、')}`);
@@ -43,7 +45,7 @@ function readSays(step: LaneStep, value: unknown): TrialSays {
   };
 }
 
-function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader): TrialScript {
+function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader, tools: ToolKeys): TrialScript {
   if (value === undefined) return { error: `试跑数据里没有写 ${name}；不适用就写一句原因` };
   if (typeof value === 'string' && value.trim()) return { reason: value.trim() };
   if (!Array.isArray(value) || !value.length) return { error: `${name} 要写成步骤的列表，或一句不适用的原因` };
@@ -54,7 +56,7 @@ function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader): Tria
       if (!entry) throw new TrialError(`${name} 的第 ${index + 1} 项要写成步骤名，或 {步骤名: {…}}`);
       const [id, says] = entry as [string, unknown];
       const step = header.steps.find(s => s.id === id);
-      if (step) items.push({ step: id, says: readSays(step, says) });
+      if (step) items.push({ step: id, says: readSays(step, says, tools) });
       else if (item !== 'ask' && item !== 'fail') {
         throw new TrialError(`试跑数据里的 ${id} 在工作流里没有了；可用的步骤：${header.steps.map(s => s.id).join('、')}`, id);
       } else if (index < value.length - 1) throw new TrialError(`${item} 只能写在最后`, item);
@@ -67,13 +69,13 @@ function readPath(name: LaneTrialPath, value: unknown, header: LaneHeader): Tria
   return { items, end: 'done' };
 }
 
-export function parseTrial(text: string, header: LaneHeader): TrialData {
+export function parseTrial(text: string, header: LaneHeader, tools: ToolKeys = {}): TrialData {
   let doc: unknown;
   try { doc = parse(text); } catch (error) { return { paths: {}, problems: [`trial.yaml 读不出来：${errorText(error)}`] }; }
   if (!record(doc)) return { paths: {}, problems: [`trial.yaml 要写 ${names.join('、')} 四条路`] };
   const data = doc;
   return {
-    paths: Object.fromEntries(names.map(name => [name, readPath(name, data[name], header)])),
+    paths: Object.fromEntries(names.map(name => [name, readPath(name, data[name], header, tools)])),
     problems: Object.keys(data).filter(key => !names.includes(key as LaneTrialPath))
       .map(key => `试跑数据有不认识的键 ${key}；可用的：${names.join('、')}`),
   };

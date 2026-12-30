@@ -7,9 +7,13 @@ export type LaneOwe = { file: string } | { evidence: string } | { handoff: strin
 
 export type LaneMetric = 'review' | 'fixup' | 'verification';
 
+export const LANE_TOOLS = ['sync', 'publish', 'merge'] as const;
+export type LaneTool = (typeof LANE_TOOLS)[number];
+export const LANE_VERDICTS = ['merge', 'fixup', 'redo'] as const;
+
 export type LaneStep = {
   id: string;
-  run: 'session' | 'tool:sync' | 'tool:publish' | 'tool:merge';
+  run: 'session' | `tool:${LaneTool}`;
   brief?: string;
   back?: string[];
   budget?: string;
@@ -18,6 +22,8 @@ export type LaneStep = {
   metric?: LaneMetric;
   hub?: { verbs: string[]; attrs?: string[] };
 };
+
+export const stepUsesSession = ({ run, brief }: { run: string; brief?: string }) => run === 'session' || (run === 'tool:sync' && !!brief);
 
 export type LaneHeader = {
   format: typeof LANE_FORMAT;

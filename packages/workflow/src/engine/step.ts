@@ -6,6 +6,7 @@ import type { Facts, Item } from './done.ts';
 import type { Guard } from './guard.ts';
 import type { Heads } from './records.ts';
 import type { MemberFailure } from './start.ts';
+import type { Words } from './words.ts';
 
 export type RunPrincipal = Principal & { wi?: string; session?: string };
 export type StepSettings = { models?: string[]; step?: Record<string, { models?: string[]; skip?: boolean; params?: Record<string, string> }> };
@@ -40,6 +41,7 @@ export type RunOptions = {
   quota?(run: Run): unknown;
 };
 export type RunParts = {
+  words: Words;
   dir(wi: string): string;
   heads(run: Run, cwd?: string): Promise<Heads>;
   plan(run: Run, dir: string, step: string, label: string): Promise<Planned | undefined>;

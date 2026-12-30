@@ -154,7 +154,7 @@ async function trialRow(header: LaneHeader, path: LaneTrialPath, script: TrialSc
 
 export async function runTrial({ header, trial }: { header: LaneHeader; trial?: string }): Promise<LaneTrial> {
   if (trial === undefined) return { ok: false, missing: true, paths: [], problems: [] };
-  const { paths: scripts, problems } = parseTrial(trial, header);
+  const { paths: scripts, problems } = parseTrial(trial, header, { 'tool:sync': ['code'] });
   const names = (Object.keys(LANE_TRIAL_PATHS) as LaneTrialPath[]).filter(name => scripts[name]);
   const paths = await Promise.all(names.map(name => trialRow(header, name, scripts[name]!)));
   const read = Object.values(scripts);

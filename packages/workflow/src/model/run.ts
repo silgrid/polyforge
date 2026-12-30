@@ -1,3 +1,5 @@
+import { stepUsesSession, type LaneTool } from '@polyforge/contract';
+
 export interface LaneSnapshot {
   project: string;
   header: {
@@ -24,7 +26,7 @@ export type StepEnded = {
   kind: 'step.ended' | 'step.handed_off' | 'step.overtime'; session: string; cause?: string;
   heldMs?: number;
 };
-export type Tool = 'sync' | 'publish' | 'merge';
+export type Tool = LaneTool;
 export type ToolStarted = { kind: 'tool.started'; tool: Tool; step?: string };
 export type ToolDone = { kind: 'tool.done'; tool: Tool; cause?: string; result?: unknown };
 export type Change = Decision | StepStarted | StepEnded | ToolStarted | ToolDone | { kind: 'run.resumed'; settings?: FrozenSettings } | { kind: 'run.settings'; settings: FrozenSettings };
@@ -53,7 +55,7 @@ export function returnedToDraft(run: Run): boolean {
   return run.status === 'needs_owner' && run.awaiting === null;
 }
 
-export function ticketOpen(run: Run): boolean {
+export function runOpen(run: Run): boolean {
   return run.status === 'active' || (run.status === 'needs_owner' && !returnedToDraft(run));
 }
 
@@ -96,7 +98,7 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
       const step = session ? change.step : change.step ?? change.tool;
       const mode = session ? 'session' : `tool:${change.tool}`;
       const spec = run.lane.header.steps.find(s => s.id === step);
-      if (spec?.run !== mode && !(session && spec?.run === 'tool:sync' && spec.brief)) {
+      if (!spec || (session ? !stepUsesSession(spec) : spec.run !== mode)) {
         throw new Error(`Unknown ${mode} step: ${step}`);
       }
       run.step = step;

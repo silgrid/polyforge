@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { mailWait, reasonCode, type CandidateHarness as Harness } from '@polyforge/contract';
+import { mailWait, reasonCode, stepUsesSession, type CandidateHarness as Harness } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import type { Run } from '../model/run.ts';
@@ -146,7 +146,7 @@ export function steps(options: RunOptions, parts: RunParts, cleanup: (session: s
   function stepContext(run: Run, step: string) {
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
-    if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
+    if (!spec?.brief || !stepUsesSession(spec)) throw new Error(`Unknown session step: ${step}`);
     const cwd = parts.dir(run.wi), lane = join(cwd, 'lane');
     const settings = (run.settings as StepSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);

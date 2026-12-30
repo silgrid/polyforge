@@ -162,7 +162,7 @@ export function ticketMail({ hubs, cellFor, service, mailbox, workspaceState, pr
       .sort((a, b) => b.butler!.generation - a.butler!.generation)[0];
   }
   function ticketIsOpen(scope: Project, wi: string) {
-    const ticket = hubs.get(scope.hub)?.guard.ticket(wi);
+    const ticket = hubs.get(scope.hub)?.guard.placeOf(wi);
     return ticket?.project === scope.project && ticket.open;
   }
   function dispatchKey(profile: string, wi: string, step: string, round: number, session: string) {

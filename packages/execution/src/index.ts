@@ -9,7 +9,7 @@ export * from './host-facts.ts';
 export * from './op.ts';
 export { renderTranscript } from './transcript.ts';
 export * from './butler/index.ts';
-export { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './butler/stuck.ts';
+export { progressMark, StuckReasonPrefix } from './butler/stuck.ts';
 export { butlerPf, maxHandbookBytes, readTicketHandbook, ticketHandbookType } from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';

@@ -1,5 +1,5 @@
 import {
-  project, returnedToDraft, ticketOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  project, returnedToDraft, runOpen, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
   type FrozenSettings, type LaneSnapshot,
 } from '../model/run.ts';
 import { type GuardBus, Slots } from './slots.ts';
@@ -43,6 +43,7 @@ export interface GuardParts<T extends Turnstile, C extends Copy> {
   landing(tell: Tell): T;
   copy(wi: string, tell: Tell): C | undefined;
   apart(run: Run, other: Run): string | undefined;
+  leaves?(run: Run, change: LedgerEntry['change']): boolean;
   unreachable(error: unknown): boolean;
   history?(session: string): readonly unknown[];
   log?(line: string): void;
@@ -109,9 +110,9 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
 
   list(): Run[] { return structuredClone([...this.#runs.values()]); }
 
-  ticket(wi: string): { project: string; open: boolean } | undefined {
+  placeOf(wi: string): { project: string; open: boolean } | undefined {
     const run = this.#runs.get(wi);
-    return run && { project: run.lane.project, open: ticketOpen(run) };
+    return run && { project: run.lane.project, open: runOpen(run) };
   }
 
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
@@ -180,7 +181,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       const run = this.get(wi);
       if (!memberSteps(run.lane.header).includes(step)) throw new Error(`Unknown member step: ${step}`);
       const live = entry.live ?? true;
-      if (live && (run.status !== 'active' || run.tool)) throw new Error('Cannot wake a member while the ticket is not running');
+      if (live && (run.status !== 'active' || run.tool)) throw new Error('Cannot wake a member while the run is not running');
       const members = this.#landed(wi);
       const woken: Woken = {
         session: entry.session, seq: entry.seq ?? run.seq, at: entry.at ?? new Date().toISOString(),
@@ -387,11 +388,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);
     if (prev) this.#comment(prev, entry);
-    const at = (hit: (s: LaneSnapshot['header']['steps'][number]) => boolean) => run.lane.header.steps.findIndex(hit);
-    const rolledBeforeLock = change.kind === 'decision' && at(s => s.id === run.step) < at(s => s.run === 'tool:sync');
-    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge') || rolledBeforeLock) {
-      await this.landing.leave(wi);
-    }
+    if (run.status !== 'active' || this.#parts.leaves?.(run, change)) await this.landing.leave(wi);
     await this.#publish(run, run.session ?? prev?.session);
     return this.get(wi);
   }
@@ -517,7 +514,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
   async recover(): Promise<void> {
     this.#recovered.length = 0;
     await this.landing.recover();
-    for (const wi of this.#store.tickets()) {
+    for (const wi of this.#store.runs()) {
       await this.#turn(wi, () => this.#replay(wi));
     }
   }

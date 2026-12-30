@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
-import type { LaneStep } from '@polyforge/contract';
+import { LANE_VERDICTS, type LaneStep } from '@polyforge/contract';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import type { Run } from '../model/run.ts';
 
@@ -55,7 +55,7 @@ export function validateHandoff({ status, body }: HandoffInput, metric?: LaneSte
       if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw invalid('Invalid handoff header');
       header[m[1]] = m[2].trim();
     }
-    if (metric === 'review' && header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw invalid('Invalid verdict');
+    if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
   }
   return header;
 }

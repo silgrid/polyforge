@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { Guard as Engine, type GuardOptions as EngineOptions, type Run } from '@polyforge/workflow/host';
+import { Guard as Engine, type GuardOptions as EngineOptions, type LedgerEntry, type Run } from '@polyforge/workflow/host';
 import { unreachable } from '../station/starts.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
 import { Landing, type LandingOptions } from './landing.ts';
@@ -17,11 +17,16 @@ export type GuardOptions = EngineOptions & { landing?: LandingOptions; capsule?:
 const apart = (run: Run, other: Run) => other.lane.project === run.lane.project &&
   (run.lane.header.exclusive || other.lane.header.exclusive) ? '同项目有一张独占的票在跑，等它跑完再答一次' : undefined;
 
+function leaves({ lane: { header: { steps } }, step }: Run, change: LedgerEntry['change']) {
+  if (change.kind === 'tool.done') return change.tool === 'merge';
+  return change.kind === 'decision' && steps.findIndex(s => s.id === step) < steps.findIndex(s => s.run === 'tool:sync');
+}
+
 export class Guard extends Engine<Landing, Capsule> {
   constructor(options: GuardOptions) {
     const { root, landing, capsule } = options;
     super(options, {
-      dir: wi => capsuleDir(root, wi), apart, unreachable,
+      dir: wi => capsuleDir(root, wi), apart, leaves, unreachable,
       landing: tell => new Landing(join(root, 'landing-leases.json'), landing, (wi, event) => tell(wi, event, { wi })),
       copy: (wi, tell) => capsule && new Capsule(root, capsuleDir(root, wi), wi, capsule, (kind, body) => tell(wi, kind, body)),
       history: id => capsule?.history(id) ?? [],

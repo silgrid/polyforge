@@ -81,7 +81,9 @@ test('a ticket ledger still names the repos in the capsule its link points at', 
 });
 
 test('the old entries give the very objects of the new place', () => {
-  for (const [name, value] of Object.entries({ ...oldModel, ...executionModel })) {
+  const { ticketOpen, ...sameNames } = { ...oldModel, ...executionModel };
+  assert.equal(ticketOpen, model.runOpen);
+  for (const [name, value] of Object.entries(sameNames)) {
     for (const place of [model, main, host, execution]) assert.equal((place as Record<string, unknown>)[name], value, name);
   }
   for (const [name, value] of Object.entries({ ...oldMembers, ...oldSlots })) {

@@ -13,3 +13,4 @@ export * from './start.ts';
 export * from './step.ts';
 export * from './store.ts';
 export * from './stuck.ts';
+export * from './words.ts';

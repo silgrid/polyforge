@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
-  butlerSession, Guard, runs, serve, Slots, type LaneSnapshot, type RunOptions, type RunParts, type SessionOptions, type SessionParts,
+  butlerSession, Guard, runs, runWords, serve, Slots, type LaneSnapshot, type RunOptions, type RunParts, type SessionOptions, type SessionParts,
 } from '@polyforge/workflow/host';
 
 const id = 'run_3', hub = 'here', project = 'notes';
@@ -68,7 +68,7 @@ function engine(on: ReturnType<typeof stage>) {
     },
     dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); } },
   };
-  const parts: RunParts = { dir: on.place, heads: async () => ({}), plan: async () => undefined,
+  const parts: RunParts = { dir: on.place, words: runWords, heads: async () => ({}), plan: async () => undefined,
     ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),
     opening: () => 'Be brief.', background: async (_, step) => [`Known to ${step}.`], cleanup() {} };
   const { handlers, life, resume } = runs(options, parts);
@@ -97,7 +97,7 @@ function engine(on: ReturnType<typeof stage>) {
     },
     stop(_, { id: session }) { hosts.delete(session); }, contextUsage: () => undefined, tooLong: () => on.long, async writeNote() { on.long = false; return 'Half done.'; },
   };
-  const butlerParts: SessionParts = { dir: parts.dir, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
+  const butlerParts: SessionParts = { dir: parts.dir, words: runWords, answers: { pending: () => [], consume() {} }, select: async () => ({ harness: 'pi', requested: undefined }),
     reread() {}, books: async () => ({ handbooks: 'How to run it.', book: 'v1' }), preface: text => text,
     pass: generation => ({ env: { GENERATION: String(generation) }, bind() {}, revoke() {} }), threshold: () => Infinity };
   const butler = butlerSession({ hub, project, wi: id, cwd: on.root, bus, guard, sessions, ending, async park() {},

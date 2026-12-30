@@ -1,7 +1,7 @@
 import { handoverText, sameModel, type CandidateHarness, type ContextUsage, type HarnessPicks as Picks } from '@polyforge/contract';
 import { topics, type Bus } from '@polyforge/events';
 import { errorText } from '@polyforge/kernel';
-import { ticketOpen } from '../model/run.ts';
+import { runOpen } from '../model/run.ts';
 import { runButler, type ButlerOptions, type ButlerParts } from './butler.ts';
 import type { Guard } from './guard.ts';
 
@@ -89,7 +89,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
   }
   async function attach() {
     if (retry || state === 'stopped') throw new Error(reason);
-    if (removed) throw new Error('票行已撤下');
+    if (removed) throw new Error(parts.words.removed);
     if (opening) return opening;
     if (id && pass && sessions.hosts.has(id)) return id;
     opening = open().catch(error => {
@@ -104,7 +104,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
     const pick = await parts.select();
     abort.signal.throwIfAborted();
     if (!pick) {
-      become('no-model', '票管家的模型链里没有本机可用的模型');
+      become('no-model', parts.words.noModel);
       throw new Error(reason);
     }
     if (state === 'no-model') become('starting');
@@ -183,7 +183,7 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       },
       ended(round) {
         const run = currentRun();
-        if (pendingRemoval || (run && !ticketOpen(run))) { finishRemove(); return; }
+        if (pendingRemoval || (run && !runOpen(run))) { finishRemove(); return; }
         if (round.error || abort.signal.aborted) return;
         const decide = async () => {
           if (abort.signal.aborted) return;
@@ -254,7 +254,6 @@ export function butlerSession({ hub, project, wi, cwd, bus, guard, sessions, mai
       if (!session.archived) sessions.store.update(session, { archived: true });
     }
     onRemoved();
-    bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
   }
   function requestRemove(force = false) {
     if (removed || (pendingRemoval && !force)) return;

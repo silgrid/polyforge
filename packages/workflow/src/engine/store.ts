@@ -16,7 +16,7 @@ export class Store {
     return this.#dir(wi);
   }
 
-  tickets(): string[] {
+  runs(): string[] {
     return readdirSync(this.#root, { withFileTypes: true })
       .filter(e => (e.isDirectory() || e.isSymbolicLink()) && !e.name.includes('.quarantined.')).map(e => e.name);
   }
