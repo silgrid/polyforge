@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import { configFile } from '@polyforge/settings';
-import { fakeStation, runPf } from '../helpers.ts';
+import { fakeStation, runPf, type Seen } from '../helpers.ts';
 
 async function configured(socket: string) {
   const root = dirname(socket);
@@ -77,7 +77,7 @@ test('placement is scoped to the selected hub; missing connections and connectio
   t.after(() => st.close());
   const { path } = await configured(st.socket);
   const invoke = (flags: string[], env = {}) => runPf(['--config', path, ...flags, 'file', 'create', '--project', 'other', '--goal', 'demo'], env);
-  assert.match((await invoke(['--profile', 'blue'])).stderr, /mapped here: app/);
+  assert.match((await invoke(['--profile', 'blue'])).stderr, /在本机绑了：app/);
   assert.match((await invoke(['--profile', 'absent'])).stderr, /DAEMON-404: .*absent/);
   for (const name of ['server', 'api-key']) {
     const r = await invoke([`--${name}`, 'unused']);
@@ -103,4 +103,97 @@ test('a routed verb is refused while the index is down; the lane list needs no i
   const list = await invoke('workflows', 'list');
   assert.equal(list.code, 0, list.stderr);
   assert.deepEqual(st.seen.map(req => req.path), ['/profiles', '/status']);
+});
+
+type Bound = { name: string; projects: Record<string, string>; disabled?: true };
+
+async function host(t: TestContext, workspaces: Bound[], answer: (req: Seen) => unknown = () => ({ items: [], id: 'wi_1', slug: 'web-3', status: 'ready', project: 'web' })) {
+  const index: { profile: string; workspace: string; projects: string[] }[] = [];
+  const st = await fakeStation(req => ({ body: JSON.stringify(req.path === '/profiles' ? { index } : answer(req)) }));
+  t.after(() => st.close());
+  const root = dirname(st.socket), path = join(root, 'config.toml'), file = configFile(path);
+  await file.update('host', { socket: st.socket }, file.read('host'));
+  for (const hub of ['default', 'hub1', 'hub2']) await file.update({ hub }, { server: `https://${hub}.invalid` }, file.read({ hub }));
+  for (const { name, projects, disabled } of workspaces) {
+    const workspace = join(root, name);
+    mkdirSync(workspace);
+    await file.update({ workspace }, { name, ...(disabled && { disabled }),
+      project: Object.fromEntries(Object.entries(projects).map(([project, hub]) => [project, { hub }])) }, file.read({ workspace }));
+    if (!disabled) for (const profile of new Set(Object.values(projects))) index.push({ profile, workspace, projects: Object.keys(projects).filter(name => projects[name] === profile) });
+  }
+  return async (dir: string, ...args: string[]) => {
+    st.seen.length = 0;
+    const { code, stdout, stderr } = await runPf(['--config', path, ...args], {}, { cwd: join(root, dir) });
+    return { code, stdout, stderr, hubs: [...new Set(st.seen.filter(req => !['/profiles', '/status'].includes(req.path)).map(req => req.headers['x-pf-profile']))] };
+  };
+}
+
+const gmi: Bound = { name: 'gmi-ws', projects: { web: 'hub2', api2: 'hub1' } };
+
+test('a named project picks its AIHub from any directory', async t => {
+  const pf = await host(t, [gmi, { name: 'one', projects: { api: 'hub1', both: 'hub1' } }, { name: 'two', projects: { both: 'hub2' } }, { name: 'empty', projects: {} },
+    { name: 'off', projects: { old: 'hub1' }, disabled: true }, { name: 'mine', projects: { misc: 'default' } }]);
+  const notice = '项目 web 在 AIHub hub2（工作空间 gmi-ws）\n';
+  for (const args of [['file', 'show', 'web#3'], ['cancel', 'web#3'], ['queue', '--project', 'web'], ['remember', '--project', 'web', '--type', 'fact.note', 'x'],
+    ['file', 'create', '--project', 'web', '--goal', 'g']]) {
+    const home = await pf('gmi-ws', ...args), json = await pf('gmi-ws', '--json', ...args);
+    assert.deepEqual([home.code, home.hubs], [0, ['hub2']], home.stderr);
+    assert.ok(!home.stderr.includes('项目 web 在'));
+    for (const dir of ['one', 'empty', 'off', '.']) {
+      assert.deepEqual(await pf(dir, ...args), { ...home, stderr: notice + home.stderr }, `${dir}: ${args.join(' ')}`);
+      assert.deepEqual(await pf(dir, '--json', ...args), json, `${dir}: ${args.join(' ')} --json`);
+    }
+  }
+  const from = async (dir: string, ...args: string[]) => {
+    const { code, hubs, stderr } = await pf(dir, ...args);
+    return [code, hubs, stderr];
+  };
+  assert.deepEqual(await from('off', 'cancel', 'old#1'), [0, ['hub1'], '项目 old 在 AIHub hub1（工作空间 off）\n']);
+  assert.deepEqual(await from('one', 'cancel', 'misc#1'), [0, ['default'], '项目 misc 在 AIHub default（工作空间 mine）\n']);
+  assert.deepEqual(await from('.', 'cancel', 'misc#1'), [0, ['default'], '']);
+  assert.deepEqual(await from('one', 'cancel', 'api2#1'), [0, ['hub1'], '']);
+  assert.deepEqual(await from('one', '--profile', 'hub1', 'cancel', 'web#3'), [0, ['hub1'], '']);
+
+  assert.deepEqual(await from('two', 'cancel', 'both#1'), [0, ['hub2'], '']);
+  const twice = 'pf: DAEMON-400: 项目 both 在 hub1、hub2 都绑了，这个目录没有绑它，什么都没发：加 --profile hub1 或 --profile hub2\n';
+  for (const args of [['cancel', 'both#1'], ['queue', '--project', 'both']]) for (const dir of ['.', 'gmi-ws', 'mine']) assert.deepEqual(await from(dir, ...args), [1, [], twice], dir);
+
+  assert.deepEqual(await from('one', 'cancel', 'nope#1'), [0, ['hub1'], '']);
+  assert.deepEqual(await from('.', 'cancel', 'nope#1'), [0, ['default'], '']);
+  for (const args of [['cancel', 'nope#1'], ['queue', '--project', 'nope']]) {
+    const { code, hubs, stderr } = await pf('gmi-ws', ...args);
+    assert.deepEqual([code, hubs], [1, []]);
+    assert.match(stderr, /project "nope" picks none of them.*nothing was sent/);
+  }
+
+  const note = (project: string) => from('one', 'remember', '--project', project, '--type', 'fact.note', 'x');
+  assert.deepEqual(await note('typo'), [1, [],
+    'pf: remember: 这个 AIHub 在这台主机上没有绑项目 typo：核对名字，或去「设置 › 工作空间」绑定。这个 AIHub 在本机绑了：api2、api、both\n']);
+  assert.deepEqual(await note('old'), [1, [],
+    'pf: remember: 项目 old 的工作空间「off」停用了：去「设置 › 工作空间」启用。这个 AIHub 在本机绑了：api2、api、both\n']);
+});
+
+test('mail and project tools go by the project they name', async t => {
+  const pf = await host(t, [gmi], req => req.method === 'GET' && req.path.startsWith('/msg/') ? [] : {});
+  for (const args of [['msg', 'inbox', '--project', 'web'], ['msg', 'ack', '--id', 'm1', '--project', 'web'], ['msg', 'send', '--to', 'butler', '--text', 'hi', '--about-wi', 'web#3'],
+    ['msg', 'send', '--to', 'butler', '--text', 'hi', '--project', 'web'], ['run', 'landings', '--project', 'web']]) {
+    const { code, hubs, stderr } = await pf('gmi-ws', ...args);
+    assert.deepEqual([code, hubs], [0, ['hub2']], `${args.join(' ')}: ${stderr}`);
+  }
+});
+
+test('agent self lists the projects of its workspace', async t => {
+  const self = { kind: 'session', role: 'session', address: 'agent:x@localhost' };
+  const pf = await host(t, [gmi], () => self);
+  const line = 'session session agent:x@localhost\n';
+  assert.equal((await pf('gmi-ws', 'agent', 'self')).stdout, `${line}AIHub hub1: api2\nAIHub hub2: web\n`);
+  assert.equal((await pf('.', 'agent', 'self')).stdout, line);
+  assert.deepEqual(JSON.parse((await pf('gmi-ws', '--json', 'agent', 'self')).stdout), self);
+});
+
+test('agent list names the AIHub of this host\'s rows when there are several', async t => {
+  const row = { role: 'step', address: 'agent:x@localhost', member: 'build', workspace: 'gmi-ws', state: 'idle', own: true, lastActiveAt: 'now' };
+  const pf = await host(t, [gmi], () => ({ aihubs: ['hub1', 'hub2'], agents: [{ ...row, scope: { wi: 'wi_1', cell: 'hub2' } }, { ...row, role: 'session', scope: {} }] }));
+  assert.equal((await pf('gmi-ws', 'agent', 'list')).stdout,
+    'wi_1  step  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  hub2\n-  session  agent:x@localhost  build  -  gmi-ws  idle  我  本机  now  -\n');
 });

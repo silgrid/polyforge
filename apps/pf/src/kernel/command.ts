@@ -120,12 +120,12 @@ export function printUsage(w: Writer, table: readonly Command[] = commands): voi
   b += 'Topics (pf help <topic>):\n';
   b += `  ${pad14(helpTopicExtensions)} where each user extension point is documented (docs/extending.md)\n`;
   b += '\n';
-  b += 'Global flags (before the command):\n';
+  b += 'Global flags (before the command; --json and --profile also after it):\n';
   b += '  --json          machine-readable output (server JSON as-is)\n';
   b += '  --config PATH   config file (default ~/.config/polyforge/config.toml)\n';
   b += '  --socket PATH   daemon unix socket (env PF_DAEMON_SOCKET)\n';
   b += '  --user ID       caller identity (env PF_USER_ID)\n';
-  b += '  --profile NAME  the Cell a Cell-scoped command targets (env PF_PROFILE; else cwd match; else default)\n';
+  b += '  --profile NAME  the Cell a Cell-scoped command targets (env PF_PROFILE; else where the named project is bound; else cwd match; else default)\n';
   b += '  --version      print version and exit\n';
   w.write(b);
 }

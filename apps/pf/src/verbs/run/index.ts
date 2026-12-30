@@ -134,6 +134,7 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     const op = toolOps.find(row => row.path === path);
     if (!op) throw new Error(`Unknown tool: ${path}`);
     if ('wi' in input) cli.bindRef(input.wi);
+    if ('project' in input) cli.bindProject(input.project);
     const begin = path === '/step/run' && (input as CommandInput).phase === 'begin';
     const bound = begin ? callBoundMs(cli.env) || maxCallMs : undefined;
     const raw = await stationClient(await cli.engine(bound))(op, { body: bound ? { ...input, wait: Math.floor(bound / 2) } : input, signal });

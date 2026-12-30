@@ -233,7 +233,7 @@
  ],
  "w17_routed_placement": [
   "TestW17AcceptanceCarrierAdvisoryOnTheNamedCell",
-  "TestW17DefaultOnlyProjectRefusedOnTheRoutedCell",
+  "TestW17DefaultOnlyProjectRoutedToItsOwnCell",
   "TestW17FileCreatePlacesThroughTheRoutedCell",
   "TestW17NamedCellRequiredFlagErrorNamesItsFile",
   "TestW17RecallRememberPlaceThroughTheRoutedCell",

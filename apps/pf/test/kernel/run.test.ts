@@ -92,6 +92,38 @@ test('--json reads the same before and after the command, and stays with what fo
   assert.equal(readFileSync(log, 'utf8'), '["x","--json"]');
 });
 
+test('--profile reads the same before and after the command, and stays with what follows --', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const log = join(dir, 'run.log');
+  const station = await fakeStation(() => ({ body: JSON.stringify({ id: '1', path: log, cwd: dir }) }));
+  t.after(() => station.close());
+  const run = async (argv: string[], env = {}) => {
+    station.seen.length = 0;
+    const { code, stderr } = await runPf(argv, { PF_DAEMON_SOCKET: station.socket, ...env }, { cwd: dir });
+    return { code, stderr, sent: station.seen.map(req => [req.path, req.headers['x-pf-profile']]) };
+  };
+  const before = await run(['--profile', 'hub2', 'resume', 'wi_x']);
+  assert.deepEqual(before, { code: 0, stderr: '', sent: [['/jobs/wi_x/resume-paused', 'hub2']] });
+  for (const argv of [['--profile=hub2', 'resume', 'wi_x'], ['resume', 'wi_x', '--profile', 'hub2'], ['resume', '--profile=hub2', 'wi_x'], ['resume', '--profile', 'hub2', 'wi_x']]) {
+    assert.deepEqual(await run(argv), before, argv.join(' '));
+  }
+  const bare = await run(['resume', 'wi_x', '--profile']);
+  assert.deepEqual([bare.code, bare.sent], [2, []]);
+  assert.match(bare.stderr, /^flag needs an argument: -profile\n/);
+
+  const task = { PF_TASK_ID: 'task_1', PF_TASK_TOKEN: 'tok', PF_DAEMON_ID: 'm' };
+  const refused = await run(['--profile', 'hub2', 'recall', '--project', 'p', 'q'], task);
+  assert.deepEqual([refused.code, refused.sent], [1, []]);
+  assert.match(refused.stderr, /--profile hub2 refused inside a workflow step or task/);
+  assert.deepEqual(await run(['recall', '--project', 'p', 'q', '--profile', 'hub2'], task), refused);
+
+  const print = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
+  const ran = await run(['step', 'run', '--', process.execPath, '-e', print, 'x', '--profile', 'hub2'], { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test' });
+  assert.equal(ran.code, 0, ran.stderr);
+  assert.equal(readFileSync(log, 'utf8'), '["x","--profile","hub2"]');
+});
+
 test('resume requires a single ticket or --host alone', async () => {
   for (const [args, said] of [[[], 'resume: expected exactly one work item id or --host'], [['wi_abc', 'wi_def'], 'resume: expected exactly one work item id or --host'],
     [['--host', 'wi_abc'], 'resume --host: takes no work item']] as const) {

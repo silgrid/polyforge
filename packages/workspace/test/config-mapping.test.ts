@@ -73,10 +73,9 @@ test('TestWorkspaceForUnmappedTyped', () => {
   const p = Plan.build([{ workspace: tempDir(), projects: ['e2e'] }]);
   assert.throws(() => p.workspaceFor('ghostproj'), (err) => {
     assert.ok(err instanceof UnmappedError);
-    assert.equal(err.message, 'project "ghostproj" is not mapped on this machine — placement needs a home: add a [workspace."<path>".project."ghostproj"] section in config.toml (`pf doctor` checks the mapping)');
+    assert.equal(err.message, '这个 AIHub 在这台主机上没有绑项目 ghostproj：核对名字，或去「设置 › 工作空间」绑定');
     return true;
   });
-  assert.equal(new UnmappedError('x', '/test/config.toml').message.includes(' in /test/config.toml '), true);
 });
 
 test('TestNilPlanIsEmpty', () => {
