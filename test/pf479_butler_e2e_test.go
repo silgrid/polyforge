@@ -671,7 +671,7 @@ func pfAs(t *testing.T, d *v1Daemon, args ...string) (int, string, string) {
 }
 
 func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
-	inst := newV1Install(t)
+	inst, _ := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "wake for filing", nil, nil)
 	counted := filepath.Join(t.TempDir(), "counted")
 	h := newButlerHost(t, inst, map[string]any{"butler": map[string]any{
@@ -679,7 +679,7 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 		"file": []map[string]any{{"lane": "integrate", "goal": "pf479: a batch", "min": 1, "every_minutes": 60,
 			"count": []string{"sh", "-c", `echo run >> "$1"; echo '{"count":1,"key":"b1"}'`, "count", counted}}},
 	}}, false, func(h *butlerHost) {
-		w348WriteFile(t, filepath.Join(h.d.workspace, ".repo", "app", ".polyforge", "butler.conf"), "ready_lanes=integrate\n")
+		w348WriteFile(t, filepath.Join(h.d.workspace, ".repo", "demo-src", ".polyforge", "butler.conf"), "ready_lanes=integrate\n")
 		w348WriteFile(t, filepath.Join(h.control, "filing"), "")
 	})
 	d := h.d

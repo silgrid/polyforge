@@ -642,7 +642,7 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 		if !strings.Contains(out, "ghostproj") {
 			t.Fatalf("pf %v: rejection does not name the unmapped project (output %q)", argv, out)
 		}
-		if !strings.Contains(out, "doctor") && !strings.Contains(out, "[workspace") && !strings.Contains(out, "mapping") {
+		if !strings.Contains(out, "设置 › 工作空间") {
 			t.Fatalf("pf %v: rejection does not point at the mapping (output %q)", argv, out)
 		}
 	}
@@ -899,7 +899,7 @@ func TestPlacementVerbsValidateProject(t *testing.T) {
 		if !strings.Contains(out, "w113offmap") {
 			t.Fatalf("pf %v (unmapped): error does not name the unmapped project (output %q)", argv, out)
 		}
-		if !strings.Contains(out, "[workspace") && !strings.Contains(out, "doctor") && !strings.Contains(out, "mapping") {
+		if !strings.Contains(out, "设置 › 工作空间") {
 			t.Fatalf("pf %v (unmapped): error does not point at the mapping (output %q)", argv, out)
 		}
 	}
