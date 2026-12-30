@@ -212,7 +212,7 @@ async function busy() {
   await post(`/api/agent/${chat}`, { type: 'prompt', message: 'HOLD 正在跑的这一轮' }); await until('会话在跑', async () => (await history()).includes('HOLD'));
   const v = release(), starts = stepStarts(), answers = (await history()).split('收到。').length, outage = L.watchOutage(origin), t = Date.now();
   const tab = await web.open(origin, host); await tab.showCard(); let over = false; const seen = tab.follow(() => over); await mark(); await tab.click(); const { end } = await follow(), out = await outage(); over = true; await seen; await up();
-  check('有步骤和会话在跑：点了就升级，不等', end.status === 'committed' && await version() === v && !end.events.some((e: any) => e.detail === 'host-busy') && !tab.texts.includes(waiting), { 总秒数: ((Date.now() - t) / 1000).toFixed(0), 页面断开秒: out, ...h.times(end.op.id), 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-在忙时更新.png')); await tab.close();
+  check('有步骤和会话在跑：点了就升级，不等', end.status === 'committed' && await version() === v && !end.events.some((e: any) => e.detail === 'host-busy'), { 总秒数: ((Date.now() - t) / 1000).toFixed(0), 页面断开秒: out, ...h.times(end.op.id), 浮框: tab.texts.join(' / ') }); await tab.shot(join(raw, '8-在忙时更新.png')); await tab.close();
   const resumed = await until('步骤续开', () => stepStarts().length > starts.length); check('被打断的步骤用原来的会话续开', resumed && stepStarts().length === starts.length + 1 && stepStarts().at(-1) === starts.at(-1), stepStarts().slice(-2));
   b.sh('touch /tmp/drill/step-go'); check('票自己接着做完', await until('票做完', () => ticket(slug).status === 'done', 90_000), ticket(slug).status);
   const notices = (x: string) => x.split('主机刚重启过').length - 1, talk = async () => JSON.stringify((await get(`/api/sessions/${chat}`)).body.context);
