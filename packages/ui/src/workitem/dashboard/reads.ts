@@ -23,6 +23,9 @@ export async function readDashboard(path: string, signal: AbortSignal): Promise<
   return hostJson(path, { signal });
 }
 
+export const removeMachine = (profile: string, machine: string) =>
+  hostJson('/api/settings/users', { method: 'POST', body: { action: 'machine-remove', profile, machine } });
+
 type ReadState<T> = { key: string; value?: T; error?: HostError; reading: boolean };
 
 export function usePolledRead<T>(key: string | undefined, read: (key: string, signal: AbortSignal) => Promise<T>, everyMs?: number,

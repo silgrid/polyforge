@@ -532,11 +532,11 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 	}
 	if _, err := tx.Exec(`UPDATE machines SET last_heartbeat_at=?2,
 		runtime_version=COALESCE(?3, runtime_version),
-		mode=COALESCE(?4, mode), live_wi_ids=COALESCE(?5, live_wi_ids),
+		mode=COALESCE(?4, NULLIF(mode, ?12)), live_wi_ids=COALESCE(?5, live_wi_ids),
 		public_key=COALESCE(?6, public_key), launcher=COALESCE(?7, launcher),
 		role=?8, operator_id=?9, superseded_at=?10, capability=COALESCE(?11, capability)
 		WHERE id=?1`, req.MachineID, Now(), rv, md, live,
-		bindKey, launcher, role, operator, nullableText(supersededAt), cap); err != nil {
+		bindKey, launcher, role, operator, nullableText(supersededAt), cap, MachineRemoved); err != nil {
 		return nil, err
 	}
 	return &HeartbeatResult{
@@ -623,6 +623,40 @@ func (m *AdminManager) Rekey(machineID, publicKey string) error {
 	return nil
 }
 
+// RemoveMachine keeps the row: its sessions, letters and key hang on it, and the next heartbeat overwrites the mode.
+func (m *AdminManager) RemoveMachine(id string, lost func(lastHeartbeatAt string) bool) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var last string
+	err = tx.QueryRow(`SELECT last_heartbeat_at FROM machines WHERE id=?1`, id).Scan(&last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fail(api.ErrCoreNotFound, "", "machine %q", id)
+	}
+	if err != nil {
+		return err
+	}
+	if !lost(last) {
+		return Fail(api.ErrCoreConflict, "MACHINE_ONLINE", "machine %q is online: its last heartbeat was at %s", id, last)
+	}
+	var held string
+	if err := tx.QueryRow(`SELECT COALESCE(group_concat(slug, ' '), '') FROM (SELECT p.name||'#'||w.seq AS slug
+		FROM work_items w JOIN projects p ON p.id=w.project_id
+		WHERE w.session_machine=?1 AND w.status IN ('running','paused','wrapping') ORDER BY p.name, w.seq)`, id).Scan(&held); err != nil {
+		return err
+	}
+	if held != "" {
+		return FailExtra(api.ErrCoreConflict, "MACHINE_HOLDS_WORK", map[string]string{"held_slugs": held},
+			"machine %q still holds %s", id, held)
+	}
+	if _, err := tx.Exec(`UPDATE machines SET mode=?2 WHERE id=?1`, id, MachineRemoved); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.HolderInfo, error) {
 	var id, status, machine, capJSON, lastHB string
 	var known bool
@@ -664,6 +698,8 @@ func (m *AdminManager) ResolveHolder(wi string, staleAfter time.Duration) (*api.
 	}
 	return h, nil
 }
+
+const MachineRemoved = "removed"
 
 type MachineRow struct {
 	ID              string   `json:"id"`

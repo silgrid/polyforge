@@ -85,6 +85,12 @@ export const agentRows = (): Agent[] => [
   agentRow('agent:old', '两天前的会话', 2 * 24 * 60 + 5, ['sandbox'], ['usr_lin', '林', 'old-box']),
 ];
 
+/** `holds`: tickets its last report names though another machine runs them now. */
+type LostMachine = { id: string; minutes: number; heartbeatAt: string; holds?: string[] };
+const lost = (id: string, minutes: number, holds?: string[]): LostMachine => ({ id, minutes, heartbeatAt: minutesAgo(minutes), ...(holds && { holds }) });
+export const macTest = () => lost('mac-test', 18);
+export const oldBox = (minutes = 87 * 24 * 60) => lost('old-box', minutes, ['wi_r312']);
+
 export type DashState = {
   admin: boolean;
   projectScope?: string;
@@ -95,11 +101,15 @@ export type DashState = {
   rows: Record<DashboardStatus, Row[]>;
   agents: DashboardAgents['agents'];
   agentsCapped?: true;
+  lost: LostMachine[];
+  /** The host's kept list after a removal, answered until a test clears it. */
+  keptLost?: LostMachine[];
+  removal?: { status: number; json: Record<string, unknown> };
   jira?: DashboardItem['item']['jira'];
 };
 
 export function dashState(options: Partial<DashState> = {}): DashState {
-  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), parked: full('parked', 6, 420), ready: queued() }, agents: agentRows(), ...options };
+  return { admin: true, rows: { running: running(), paused: full('paused', 3, 700), parked: full('parked', 6, 420), ready: queued() }, agents: agentRows(), lost: [macTest()], ...options };
 }
 
 const projectRows = (state: DashState): DashboardProject[] => [
@@ -113,7 +123,9 @@ const projectRows = (state: DashState): DashboardProject[] => [
 ].filter(project => !state.noProjects && (!state.projectScope || project.name === state.projectScope)) as DashboardProject[];
 
 const mine = (row: Row) => row.reporter === me.id || row.assignee === me.id;
-const staleMachines = ['mac-test'];
+const lostNow = (state: DashState) => state.keptLost ?? state.lost;
+const reportedBy = (state: DashState, machine: LostMachine) =>
+  state.rows.running.filter(row => row.machine === machine.id || machine.holds?.includes(row.id));
 
 function overview(state: DashState, url: URL): DashboardOverview {
   const profile = url.searchParams.get('profile')!;
@@ -140,8 +152,8 @@ function overview(state: DashState, url: URL): DashboardOverview {
     ...rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }] satisfies AttentionRow[],
     { ...state.rows.paused[1], reasons: ['paused'] },
   ] satisfies AttentionRow[]).filter(keep);
-  const stale = state.admin && !state.projectScope ? { machines: staleMachines,
-    items: rows.filter(row => staleMachines.includes(row.machine ?? '')).map(row => row.id) } : undefined;
+  const stale = state.admin && !state.projectScope ? { machines: lostNow(state).map(machine => machine.id),
+    items: lostNow(state).flatMap(machine => reportedBy(state, machine).map(row => row.id)) } : undefined;
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
     counts: { running: of('running').length, paused: of('paused').length, parked: of('parked').length, ready: of('ready').length,
@@ -178,10 +190,11 @@ function machinesOf(state: DashState, url: URL): DashboardMachines {
   if (!state.admin) return { profile, readAt, admin: false, holders: ['ci-1', 'gcp-a'].map(machine => ({ machine, items: held(machine).slice(0, 3) })) };
   const live = (busy: number, max: number, drain = '') => ({ live: { slots: { busy, max, pending: busy === max ? 2 : 0, tasksBusy: 0, tasksMax: 2 }, drain } });
   return { profile, readAt, admin: true, staleAfter: 300, machines: [
-    { id: 'dev-1', operator: 'usr_lin', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.31', heartbeatAgeSeconds: 12, stale: false, items: held('dev-1'),
+    { id: 'dev-1', operator: 'usr_lin', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.31', heartbeatAt: minutesAgo(0.2), heartbeatAgeSeconds: 12, stale: false, items: held('dev-1'),
       ...live(1, 4) },
-    { id: 'mac-test', operator: 'usr_chen', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.29', heartbeatAgeSeconds: 18 * 60, stale: true, items: held('mac-test') },
-    ...['ci-1', 'ci-2', 'gcp-a'].map((id, index) => ({ id, operator: 'usr_wang', role: 'runner', launcher: 'daemon', version: '0.3.0-dev.31', heartbeatAgeSeconds: 25,
+    ...lostNow(state).map(machine => ({ id: machine.id, operator: 'usr_chen', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.29',
+      heartbeatAt: machine.heartbeatAt, heartbeatAgeSeconds: machine.minutes * 60, stale: true, items: reportedBy(state, machine).map(row => row.slug) })),
+    ...['ci-1', 'ci-2', 'gcp-a'].map((id, index) => ({ id, operator: 'usr_wang', role: 'runner', launcher: 'daemon', version: '0.3.0-dev.31', heartbeatAt: minutesAgo(0.4), heartbeatAgeSeconds: 25,
       stale: false, items: held(id), ...live(index === 0 ? 28 : 27, index === 0 ? 28 : 40, index === 2 ? 'upgrade' : '') })),
   ] };
 }
@@ -200,7 +213,7 @@ const steps = (wi: string, slug: string, local: boolean) => ({ status: { wi, slu
   declared_steps: [{ id: 'build' }, { id: local ? 'review' : 'verify' }, { id: 'merge' }],
   steps: [{ name: 'build', status: 'done' }, { name: local ? 'review' : 'verify', status: 'running' }] } });
 
-export type DashRequest = { method: string; path: string; params: Record<string, string> };
+export type DashRequest = { method: string; path: string; params: Record<string, string>; body?: unknown };
 
 export async function routeDashboard(page: Page, state: DashState) {
   const requests: DashRequest[] = [];
@@ -237,6 +250,16 @@ export async function routeDashboard(page: Page, state: DashState) {
       }
     }
     return route.fulfill({ status: 404, json: { error: 'no such route' } });
+  });
+  await page.route('**/api/settings/users', async route => {
+    const request = route.request();
+    const body = request.method() === 'POST' ? request.postDataJSON() : undefined;
+    if (body?.action !== 'machine-remove') return route.fallback();
+    requests.push({ method: 'POST', path: '/api/settings/users', params: {}, body });
+    if (state.removal) return route.fulfill(state.removal);
+    state.keptLost = state.lost;
+    state.lost = state.lost.filter(machine => machine.id !== body.machine);
+    return route.fulfill({ json: { ok: true } });
   });
   return requests;
 }

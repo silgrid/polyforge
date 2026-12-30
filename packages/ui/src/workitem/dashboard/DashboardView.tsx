@@ -71,6 +71,7 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
   const projectNames = [...new Set([...(names.profile === profile ? names.list : []), ...(project ? [project] : [])])];
   const [view, setView] = useState<ActiveView>(firstView);
   const [agentsView, setAgentsView] = useState<AgentsView>({ all: false, grouping: 'machine', paging: { of: '', page: 0 } });
+  const [removed, setRemoved] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<Row>();
   const [projectShown, setProjectShown] = useState<string>();
   const [bundles, setBundles] = useState<{ profile?: string; list: string[] }>({ list: [] });
@@ -133,7 +134,8 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
     : tab === 'active' ? <ActivePage phone={phone} profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
       projectOf={name => overview.projects?.find(row => row.name === name)} onOpenWorkItem={onOpenWorkItem} token={token} />
-      : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
+      : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token}
+        removed={removed} onRemoved={key => setRemoved(current => [...current, key])} />
         : tab === 'agents' ? hub?.builtin ? <EmptyState>内置 AIHub 只有这台主机在用，不登记会话。</EmptyState>
           : <AgentsPage profile={profile} project={project} now={now} token={token} view={agentsView} onView={setAgentsView} onWrite={onWrite} />
         : tab === 'models' ? <ModelsPage profile={profile} lens={lens} project={project} onModel={showModel} token={token} />
