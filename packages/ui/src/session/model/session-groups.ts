@@ -3,11 +3,13 @@ import type { Session, Workspace } from '@polyforge/contract';
 import { filterSessions } from '../../kit/session-filter.ts';
 import type { SessionFilter } from '../../kit/session-filter.ts';
 
-/** The stretch that goes on with this one's conversation, its harness changed since; a plain handover starts another. */
-export function nowOf(sessions: readonly Session[], row: Session): Session {
+export function latestStretchOf(sessions: readonly Session[], row: Session): Session {
   const next = row.continued && sessions.find(({ id }) => id === row.handedTo);
-  return next ? nowOf(sessions, next) : row;
+  return next ? latestStretchOf(sessions, next) : row;
 }
+
+export const conversationHarnesses = (sessions: readonly Session[], row: Session) =>
+  [...new Set([row, ...sessions.filter(other => latestStretchOf(sessions, other).id === row.id)].map(({ harness }) => harnessLabel(harness)))];
 
 export const removedWorkspaceLabel = '已注销';
 

@@ -47,6 +47,15 @@ function failure(result: PfRefusal, write: boolean, denied: string = usersText.n
   return rejected(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
 }
 
+function removalFailure(result: PfRefusal) {
+  const { code, extra } = result;
+  const text = extra?.reason === 'MACHINE_ONLINE' ? '这台机器又上线了，没有移除。'
+    : extra?.reason === 'MACHINE_HOLDS_WORK' ? `这台机器手上还有工单：${String(extra.held_slugs).replaceAll(' ', '、')}。先强制接管（在会话里让 AI 做），再来移除。`
+      : code === 'CORE-404' ? 'AIHub 里没有这台机器，请刷新。'
+        : code === 'HTTP-404' || code === 'HTTP-405' ? 'AIHub 还没升级到能移除机器的版本。' : undefined;
+  return text ? rejected(result, text, { write: true, extra: { detail: result.reason() } }) : failure(result, true, usersText.machinesNotAdmin);
+}
+
 const refusedInput = (message: string) => problem(400, message, { ok: false, outcome: 'refused' });
 
 function writeInput(value: unknown): UserWrite {
@@ -56,11 +65,11 @@ function writeInput(value: unknown): UserWrite {
     if (Object.keys(input).length !== 3 || typeof input.user !== 'string' || !userIdPattern.test(input.user)) throw refusedInput('用户标识无效。');
     return { action: 'key', profile: input.profile, user: input.user };
   }
-  if (input.action === 'primary' || input.action === 'revoke') {
-    const id = input.action === 'primary' ? input.machine : input.id;
+  if (input.action === 'primary' || input.action === 'machine-remove' || input.action === 'revoke') {
+    const id = input.action === 'revoke' ? input.id : input.machine;
     if (Object.keys(input).length !== 3 || typeof id !== 'string' || !line(id)) throw refusedInput('标识无效。');
-    return input.action === 'primary' ? { action: 'primary', profile: input.profile, machine: id }
-      : { action: 'revoke', profile: input.profile, id };
+    return input.action === 'revoke' ? { action: 'revoke', profile: input.profile, id }
+      : { action: input.action, profile: input.profile, machine: id };
   }
   if (input.action === 'slack-connect') {
     const { botToken, appToken } = input;
@@ -91,7 +100,13 @@ function writeInput(value: unknown): UserWrite {
   return { action: 'create', profile: input.profile, displayName: name, ...(email ? { email: email as string } : {}), kind, role };
 }
 
-export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accounts) {
+export function machineRemovals() {
+  const counts = new Map<string, number>();
+  const count = (profile: string) => counts.get(profile) ?? 0;
+  return { count, add(profile: string) { counts.set(profile, count(profile) + 1); } };
+}
+
+export function createUsers({ pf, cwd, registry: registryRead, builtin, machineRemoved }: Accounts) {
   const writing = new Set<string>();
 
   async function access(verify: Verify): Promise<Data> {
@@ -191,6 +206,12 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
         }, { timeoutMs: writeTimeoutMs }));
         if (result instanceof PfRefusal) throw failure(result, true, usersText.jiraNotAdmin);
         return { ok: true, ...result };
+      }
+      if (input.action === 'machine-remove') {
+        const result = await settled(pf.hub('machines remove', at, ({ hub }) => hub.removeMachine(input.machine), { timeoutMs: writeTimeoutMs }));
+        if (result instanceof PfRefusal) throw removalFailure(result);
+        machineRemoved?.(input.profile);
+        return { ok: true };
       }
       if (input.action === 'primary' || input.action === 'revoke') {
         const options = { timeoutMs: writeTimeoutMs };

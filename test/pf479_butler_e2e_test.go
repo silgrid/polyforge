@@ -1,6 +1,6 @@
-package test
+// carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, packages/workflow/src/engine/butler.ts, apps/station/src/station.ts, packages/execution/src/station/projects.ts, packages/execution/src/station/ticket-butler-session.ts, packages/workflow/src/engine/butler-session.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
 
-// carries: packages/execution/src/butler.ts, packages/execution/src/butler/*, apps/station/src/station.ts, packages/execution/src/station/projects.ts, packages/execution/src/station/ticket-butler-session.ts, apps/station/src/faces/butler.ts, packages/messaging/src/mailbox/*, packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, workflows/_butler/*, apps/pf/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, test/fixtures/butler/*, test/pf479_butler_e2e.mjs
+package test
 
 import (
 	"encoding/json"

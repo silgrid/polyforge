@@ -15,6 +15,7 @@ export type Accounts = {
   registry(): Promise<Data>;
   cwd: string;
   builtin?: () => Promise<DefaultHub>;
+  machineRemoved?: (profile: string) => void;
 };
 
 export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data }) {

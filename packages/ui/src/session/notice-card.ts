@@ -1,3 +1,5 @@
+import { readLetter } from '@polyforge/contract';
+import type { HistoryNotice, Message } from '@polyforge/contract';
 import { formatDuration } from '../kit/format.ts';
 
 /** The words are the Claude adapter's (wakeNotice) and the Pi extensions' (bgTaskNotificationText, notificationText). */
@@ -59,3 +61,16 @@ export function noticeState(notice: Extract<ParsedNotice, { id: string }>): stri
 
 export const noticeTime = (notice: Extract<ParsedNotice, { id: string }>) =>
   notice.durationMs !== undefined ? formatDuration(notice.durationMs) : undefined;
+
+export type StartedNotice = HistoryNotice & { session?: string };
+/** The words are packages/messaging/src/hand-back.ts's and packages/session/src/service/model-chain.ts's. */
+const cutShort = /^(?:(被停止了，没做完。)|出错停下了：|主机中途退出，没做完。|会话已归档，没做完。|几个模型都用不了：|[^\n：]+：[^]*\n没有换模型：)/;
+
+export function resultNotice({ role, text, entryId, requestId, timestamp }: Message, started: ReadonlyMap<string, string>): StartedNotice | undefined {
+  const letter = role === 'user' ? readLetter(text) : undefined;
+  const id = letter?.id.startsWith('result:') ? letter.from.replace(/^session:|@localhost$/gu, '') : '', title = started.get(id);
+  if (!letter || title === undefined) return;
+  const cuts = letter.text.split(/^第 \d+ 件：/mu).flatMap(part => { const cut = cutShort.exec(part); return cut ? [cut] : []; });
+  const status = !cuts.length ? 'completed' : cuts.some(cut => !cut[1]) ? 'failed' : 'stopped';
+  return { entryId: entryId ?? requestId ?? letter.id, source: 'subagent', session: id, timestamp, text: `Background agent \`${id}\` ${status}: ${title.replace(/\s+/gu, ' ')}\n\n${letter.text}` };
+}

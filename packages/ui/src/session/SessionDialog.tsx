@@ -6,7 +6,6 @@ import { SessionQuestions } from './SessionQuestions.tsx';
 
 export type OpenDialog = { dialog: Dialog; watch: string; attempted?: true };
 
-/** `from`: the started session that asks, when it is not the one open. */
 export function DialogCard({ request: { dialog, attempted }, from, onAnswer }: {
   request: OpenDialog; from?: string; onAnswer: (value: Answer) => Promise<void>;
 }) {

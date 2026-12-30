@@ -118,10 +118,9 @@ function TaskLog({ read, running }: { read: (before?: number) => Promise<Backgro
 
 const stepPage = 25;
 
-function AgentBody({ read, running, live, prompt, result, waiting, onProfile, onTranscript }: {
+function AgentBody({ read, running, resumable, prompt, result, waiting, onProfile, onTranscript }: {
   read: () => Promise<SessionTranscript>; running: boolean;
-  /** Read on after it ended: it may be told more. */
-  live?: boolean;
+  resumable?: boolean;
   waiting?: BackgroundTask['waiting'];
   prompt?: string;
   result?: string;
@@ -130,7 +129,7 @@ function AgentBody({ read, running, live, prompt, result, waiting, onProfile, on
 }) {
   const [transcript, setTranscript] = useState<SessionTranscript>();
   const [all, setAll] = useState(false);
-  const error = useTaskRead(read, running || Boolean(live), transcriptPollMs, (next: SessionTranscript) => {
+  const error = useTaskRead(read, running || Boolean(resumable), transcriptPollMs, (next: SessionTranscript) => {
     setTranscript(next);
     onTranscript?.(next);
     if (next.subagentType) onProfile(next.subagentType);
@@ -163,7 +162,7 @@ function AgentBody({ read, running, live, prompt, result, waiting, onProfile, on
             再显示 {steps.length - shown.length} 条</button>}
         </div> : <p className="session-running-detail-muted">{running ? '还没有过程。' : '没有记录的过程。'}</p>}
       </section>}
-    {!running && (!live || transcript) && <section className="session-running-detail-part" aria-label="结果">
+    {!running && (!resumable || transcript) && <section className="session-running-detail-part" aria-label="结果">
       <h3>结果</h3>
       {result?.trim() ? <div className="session-running-detail-result"><SafeSessionMarkdown text={result} /></div>
         : <p className="session-running-detail-muted">没有结果</p>}
@@ -193,7 +192,6 @@ const promptsWith = (transcript: SessionTranscript | undefined, text: string) =>
 type SentSteer = { id: number; requestId: string; text: string; state: 'sending' | 'queued' | 'delivered' | 'failed' | 'unknown'; seen: number; error?: string };
 export type Steering = { draft: string; sent: readonly SentSteer[];
   relayed?: true;
-  /** Why the words back in `draft` did not go. */
   refused?: string };
 export const noSteering: Steering = { draft: '', sent: [] };
 type UpdateSteering = (update: (current: Steering) => Steering) => void;
@@ -201,11 +199,10 @@ const steerStateLabel = { sending: '正在发送…', queued: '已排队', deliv
 const steerTone = { sending: undefined, queued: undefined, delivered: 'green', failed: 'red', unknown: 'red' } as const;
 const steerLimit = 8 * 1024;
 
-function SteerBox({ held: { draft, sent, refused }, update, send, session, transcript, reason, placeholder = '给子 Agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
+function SteerBox({ held: { draft, sent, refused }, update, send, toSession, transcript, reason, placeholder = '给子 Agent 补充说明…', hint = '当前这一步（含正在运行的命令）结束后送达，不会打断它' }: {
   held: Steering; update: UpdateSteering;
   send: (message: string, requestId: string, again?: true) => Promise<void>; transcript?: SessionTranscript;
-  /** A session is told and not a sub-agent: its history names each request, and one may go again. */
-  session?: boolean;
+  toSession?: boolean;
   reason?: string;
   placeholder?: string;
   hint?: string;
@@ -217,8 +214,8 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
   useLayoutEffect(() => { latest.current = transcript; });
 
   useEffect(() => {
-    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && (session
-      ? transcript?.requests?.includes(item.requestId) : promptsWith(transcript, item.text) > item.seen);
+    const arrived = (item: SentSteer) => (item.state === 'queued' || item.state === 'unknown') && (toSession
+      ? transcript?.requestIds?.includes(item.requestId) : promptsWith(transcript, item.text) > item.seen);
     if (sent.some(arrived)) setSent(items => items.map(item => arrived(item) ? { ...item, state: 'delivered', error: undefined } : item));
   }, [transcript]);
 
@@ -234,7 +231,7 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
       change({ state: 'queued', error: undefined });
     } catch (error) {
       const unknown = error instanceof CommandOutcomeUnknown || again && !(error instanceof WriteRefused);
-      if (!session || unknown) return change({ state: unknown ? 'unknown' : 'failed', error: errorText(error) });
+      if (!toSession || unknown) return change({ state: unknown ? 'unknown' : 'failed', error: errorText(error) });
       restore(item);
       update(current => ({ ...current, refused: errorText(error) }));
     }
@@ -262,12 +259,12 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
   }
 
   return <form className="session-running-steer" aria-label="插话" onSubmit={event => { event.preventDefault(); submit(); }}>
-    {(reason || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
+    {(reason && draft || tooLong) && <p className="session-running-detail-muted">{tooLong ? `插话最长 ${formatBytes(steerLimit)}。` : reason}</p>}
     {refused && <p className="session-running-detail-error" role="alert">没送到：{refused}</p>}
     <div className="session-composer-box">
       <div className="session-input-row">
         <textarea ref={continueMarkdownLists} aria-label="插话内容" rows={1} value={draft} disabled={Boolean(reason)}
-          placeholder={placeholder} onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
+          placeholder={reason ?? placeholder} onChange={event => { const { value } = event.target; setDraft(() => value); }} onKeyDown={event => {
             if (phone || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();
             submit();
@@ -287,7 +284,7 @@ function SteerBox({ held: { draft, sent, refused }, update, send, session, trans
           <p className="session-running-detail-error" role="alert">
             {item.state === 'unknown' ? `插话结果未知：${item.error}` : `插话未送达：${item.error}`}</p>
           <span className="session-running-steer-actions">
-            {(session || item.state === 'failed') && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
+            {(toSession || item.state === 'failed') && <button type="button" className="session-link" disabled={sending} onClick={() => retry(item)}>重试</button>}
             <button type="button" className="session-link" onClick={() => restore(item)}>改后重发</button>
           </span>
         </>}
@@ -370,7 +367,6 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   harness: string;
   readOnly: boolean;
   task: BackgroundTask;
-  /** Not a task but a session this one started: `task` is made of it. */
   started?: StartedWork;
   args?: ToolArgs;
   result?: string;
@@ -531,7 +527,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     {agent && task.worktree && <WorktreePanel worktree={task.worktree} running={running}
       {...readOnly ? {} : { read: () => call(transport, 'subagentWorktree', target), remove: () => call(transport, 'removeSubagentWorktree', target) }} />}
     {agent
-      ? <AgentBody read={() => started ? readSession(transport, own) : call(transport, 'backgroundTranscript', target)} running={running} live={Boolean(started)} prompt={prompt}
+      ? <AgentBody read={() => started ? readSession(transport, own) : call(transport, 'backgroundTranscript', target)} running={running} resumable={Boolean(started)} prompt={prompt}
         result={started ? said.findLast(message => message.role === 'assistant')?.text : result}
         waiting={running ? task.waiting : undefined}
         onProfile={setProfile} onTranscript={setTranscript} />
@@ -551,7 +547,7 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
         if (refused) throw new Error(relay.foreground ? `已转到后台，但转话没有发出：${refused}` : refused);
       }} />}
     {agent && !readOnly && !relayed && <SteerBox held={steering} update={onSteering} transcript={transcript} reason={steerReason}
-      {...started && { session: true, placeholder: '给它发话…', hint: running ? '当前这一步结束后送达' : '接着它原来的会话做' }}
+      {...started && { toSession: true, placeholder: '给它发话…', hint: running ? '当前这一步结束后送达' : '接着它原来的会话做' }}
       send={(message, requestId, again) => started ? tellSession(transport, own, message, requestId, again).then(onActivity) : call(transport, 'steerBackground', { ...target, message })} />}
   </section>;
 }
