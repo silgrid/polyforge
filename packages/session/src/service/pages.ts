@@ -213,7 +213,7 @@ export function createPages(options: SessionOptions, store: SessionStore,
   async function nextModel(session: Session): Promise<Session> {
     const offer = chain.offer(session.id), host = hostFor(session);
     if (!offer?.next) throw refused(409, '没有可以换的模型了。', { accepted: false });
-    const { next: { harness, requested }, text } = offer, why = harness === session.harness ? host.stopRefusal('交接')?.text : handOver.refusal(session);
+    const { next: { harness, requested } } = offer, text = chain.redo.get(session.id)!, why = harness === session.harness ? host.stopRefusal('交接')?.text : handOver.refusal(session);
     if (why) throw refused(409, why, { accepted: false });
     if (harness === session.harness) {
       await host.stopFor('停下');

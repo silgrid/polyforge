@@ -1,4 +1,4 @@
-import { harnessLabel, readLetter, sameModel, type Session as Row } from '@polyforge/contract';
+import { harnessLabel, readHandover, readLetter, sameModel, type Session as Row } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { classifyExitFacts } from '../exit-cause.ts';
 import type { Harness, Session, SessionStore } from '../store.ts';
@@ -25,28 +25,34 @@ const away = (until: number) => {
 /** How long, not when: the host does not know the time where it is read. */
 export const lines = (tried: Tried) => tried.map(({ model, why, until = 0 }) => `${model}：${why}${until > Date.now() ? `，${away(until)}` : ''}`).join('\n');
 
-/** What the next model takes up, whole: the last thing said to the session, and before a letter what its user asked. */
-function toRedo(store: SessionStore, id: string, now?: string): string {
-  const found: { text: string; letter: boolean }[] = [];
-  const hear = (text: string, requestId?: string): boolean => {
-    const source = readLetter(text)?.source, letter = source !== undefined && source !== 'user';
-    if (!requestId?.startsWith('go-on:') && !(letter && found.length)) found.push({ text, letter });
-    return found.at(-1)?.letter !== false;
-  };
-  if (now === undefined || hear(now)) store.heard(id, hear);
-  return found.reverse().map(({ text, letter }) => `${letter ? '没做完的来信' : '最后的要求'}：\n\n${text}`).join('\n\n');
-}
-
 export function modelChain({ store, hostFor, holdSession, switching, choices, refusal, account, fit, start, passOn, moved, over, changed, byItself, pressAll }: Pick<Turns, 'hostFor' | 'holdSession' | 'switching'> & {
   store: SessionStore; choices(session: Session): Choice[]; refusal(choice: Choice, session: Pick<Session, 'access'>): Promise<string | undefined>;
   account(harness: Harness): string | undefined; fit(choice: Choice): Promise<Choice>; start(old: Session, choice: Choice): Session;
   passOn(from: string, to: string, more: string): void; moved(from: string): Promise<void>; over(id: string, why: string): Promise<unknown>; changed(): void;
   byItself(session: Session): boolean; pressAll(session: Session): Promise<void>;
 }) {
-  const rests = new Map<string, number>(), offers = new Map<string, { text: string; tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
+  const rests = new Map<string, number>(), offers = new Map<string, { tried: Tried; next?: Choice; behind: Choice[] }>(), asking = new Map<string, object>();
+  /** What each session that failed was at, whole: every model after it takes up the same. */
+  const redo = new Map<string, string>();
+  /** Those whose background work goes on after the round: what it was for is not done. */
+  const unfinished = new Set<string>();
   /** Where a session stands in its chain: it only ever goes on from there, whatever the host's own model becomes. */
   const places = new Map<string, Place>();
   const key = ({ harness, requested }: Choice) => JSON.stringify([harness, account(harness), requested?.model]);
+
+  /** The last input, and before a letter what the user asked. A turn the harness opened by itself is at a letter only while that is unfinished. */
+  function atWork(id: string, text: string | undefined, opener: string | undefined): string {
+    const goesOn = opener?.startsWith('go-on:') || (text !== undefined && readHandover(text) !== undefined), own = text === undefined;
+    if ((own || goesOn) && redo.has(id)) return redo.get(id)!;
+    const found: { text: string; letter: boolean }[] = [];
+    const hear = (said: string, requestId?: string): boolean => {
+      const source = readLetter(said)?.source, letter = source !== undefined && source !== 'user';
+      if (!requestId?.startsWith('go-on:') && !(letter && ((own && !unfinished.has(id)) || found.length))) found.push({ text: said, letter });
+      return found.at(-1)?.letter !== false;
+    };
+    if (own || hear(text, opener)) store.heard(id, hear);
+    return found.reverse().map(({ text, letter }) => `${letter ? '没做完的来信' : '最后的要求'}：\n\n${text}`).join('\n\n');
+  }
 
   /** The first of these that can be used, those behind it, and why those before it cannot. */
   async function pick(among: Choice[], session: Pick<Session, 'access'>): Promise<{ next?: Choice; behind: Choice[]; skipped: Tried }> {
@@ -83,23 +89,23 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
     await moved(old.id);
   }
 
-  async function ask(session: Session, text: string, among: Choice[], before: Tried): Promise<void> {
+  async function ask(session: Session, among: Choice[], before: Tried): Promise<void> {
     const mark = {};
     asking.set(session.id, mark);
     const { next, behind, skipped } = await pick(among, session);
     if (asking.get(session.id) !== mark) return;
-    offers.set(session.id, { text, tried: [...before, ...skipped], ...(next && { next }), behind });
+    offers.set(session.id, { tried: [...before, ...skipped], ...(next && { next }), behind });
     changed();
   }
 
-  /** What was offered no longer holds, nor what is still being looked for. */
+  /** Takes back what was offered, and what is still being looked for. */
   function withdraw(id: string): void {
     offers.delete(id);
     asking.delete(id);
   }
 
   return {
-    pick, places, withdraw,
+    pick, places, withdraw, redo,
     /** A started session failed at its task: `true` when the next model takes it. */
     takesOver(id: string, fault: Fault): boolean {
       if (switching(id)) return true;
@@ -116,22 +122,26 @@ export function modelChain({ store, hostFor, holdSession, switching, choices, re
       return true;
     },
     /** A round of a session somebody talks in ended; its user is asked, or the host goes on by itself. */
-    ended(session: Session, text: string | undefined, fault?: Fault): void {
+    ended(session: Session, text: string | undefined, opener: string | undefined, fault?: Fault): void {
+      if (text === undefined && !fault) return void unfinished.delete(session.id);
+      if (text !== undefined) unfinished[hostFor(session).backgroundRunning ? 'add' : 'delete'](session.id);
       const found = fault && out(session, fault);
       withdraw(session.id);
-      if (!found) return;
-      const asked = ask(session, toRedo(store, session.id, text), found.behind, found.tried);
+      if (!found) return void redo.delete(session.id);
+      redo.set(session.id, atWork(session.id, text, opener));
+      const asked = ask(session, found.behind, found.tried);
       if (byItself(session)) holdSession(session.id, asked.then(() => pressAll(session)));
     },
     offer: (id: string) => offers.get(id),
     /** The offered model did not start. */
     async refused(session: Session, why: string): Promise<void> {
-      const { text, behind, tried: before, next } = offers.get(session.id)!;
-      await ask(session, text, behind, [...before, { model: modelName(next!), why }]);
+      const { behind, tried: before, next } = offers.get(session.id)!;
+      await ask(session, behind, [...before, { model: modelName(next!), why }]);
     },
     taken(from: string, to: string): void {
       const { next, behind, tried } = offers.get(from)!;
       places.set(to, { at: next!, behind, tried });
+      redo.set(to, redo.get(from)!);
       offers.delete(from);
     },
   };

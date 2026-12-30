@@ -207,6 +207,12 @@ test('a backup that does not start is passed over; what a session it started sti
   const b = row(a).handedTo!;
   assert.deepEqual([listed(), on(b)], [[b], ['pi', 'glm']]);
   assert.match(texts(b)[0]!, /没做完的来信：[\s\S]*查好了/);
+
+  const two = await atWork(t, big, pi, { harness: 'codex' });
+  two.w.broken.add('pi');
+  two.fail(two.a);
+  await two.w.eventually(() => assert.ok(two.row(two.a).handedTo));
+  assert.equal(two.on(two.row(two.a).handedTo!)[0], 'codex', 'one of another harness is passed over too');
 });
 
 test('stopped while it changes its model, the one that took over stops', T, async t => {
