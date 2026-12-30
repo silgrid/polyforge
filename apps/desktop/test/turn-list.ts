@@ -40,7 +40,7 @@ export async function host(page: Page, { shortEnd = 0, thinking = false } = {}) 
     return route.fulfill({ json: { sessionId: id, ...(before ? { before } : {}),
       context: { messages: page.map(([, row]) => row), entryIds: page.map(([entry]) => entry), hasMore: start > 0, oldestEntryId: page[0]?.[0] },
       ...(before ? {} : { turns: rows.flatMap(([entryId, row]) => row.role !== 'user' ? []
-        : [{ entryId, text: (row.content as { text?: string }[]).map(block => block.text ?? '').join('\n').slice(0, 300) }]) }) } });
+        : [{ entryId, text: (row.content as { text?: string }[]).map(block => block.text ?? '').join('\n').slice(0, 300), ...(row.requestId ? { requestId: row.requestId } : {}) }]) }) } });
   };
   await page.route(new RegExp(`/api/sessions/${id}(?:/context)?\\?`), route => {
     const url = new URL(route.request().url());
