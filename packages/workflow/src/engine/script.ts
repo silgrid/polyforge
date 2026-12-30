@@ -6,7 +6,7 @@ import { ERROR_CODES } from '@polyforge/contract/host';
 import { errorText, PfError, spawnGrouped } from '@polyforge/kernel';
 import type { Run, ScriptEnd, ToolDone } from '../model/run.ts';
 import { nextLog } from './commands.ts';
-import { append, evidence, handoff, handoffs, headed, stamp, validateHandoff, writeHandoffs, type Evidence, type HandoffInput, type Heads } from './records.ts';
+import { append, checkHandoff, evidence, handoff, handoffs, stamp, writeHandoffs, type Evidence, type Heads } from './records.ts';
 import type { ScriptInput, ScriptLaunch } from './script-run.ts';
 import { frozenLane } from './snapshot.ts';
 import type { RunOptions, RunParts } from './step.ts';
@@ -106,13 +106,13 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     if (!job.left) await guard.endTool(wi, run, settle);
   }
 
-  function read(run: Run, result: string): HandoffInput & Pick<ScriptEnd, 'text' | 'fields'> & { cause?: Cut['cause'] } {
-    const fail = (text: string) => ({ status: 'fail' as const, text, body: text, fields: {} });
+  function read(run: Run, result: string): Pick<ScriptEnd, 'status' | 'text' | 'fields'> & { cause?: Cut['cause'] } {
+    const fail = (text: string) => ({ status: 'fail' as const, text, fields: {} });
     const { cause, text: end, value }: Cut & { value?: any } = JSON.parse(readFileSync(result, 'utf8'));
     if (cause) return { cause, ...fail(`没跑完：${reasons[cause] ?? `没交结果就退出了（${end}）`}`) };
     try {
-      const { status, text, fields } = value ?? {}, body = headed(text, fields);
-      return { status, text, body, fields: validateHandoff({ status, body }, frozenLane(run.lane).header.steps.find(({ id }) => id === run.step)?.metric) };
+      const { status, text, fields } = value ?? {};
+      return { status, text, fields: checkHandoff({ status, body: text }, fields, frozenLane(run.lane).header.steps.find(({ id }) => id === run.step)?.metric) };
     } catch (error) {
       return fail(`返回的结果不能当交接（${error instanceof PfError ? error.detail : errorText(error)}）：status 写 done、fail 或 ask，text 写一段话，fields 每个值写一行文字、数字或真假`);
     }
@@ -121,7 +121,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
   async function settle(run: Run): Promise<ToolDone | undefined> {
     const { step, round } = run, dir = dirOf(run.wi), { launch, result } = files(run);
     if (!existsSync(result)) return;
-    const { cause, status, text, body, fields } = read(run, result);
+    const { cause, status, text, fields } = read(run, result);
     if (cause === 'station_restart') return;
     const { id, log, started, heads, script }: Launched = JSON.parse(readFileSync(launch, 'utf8'));
     const hash = createHash('sha256');
@@ -135,7 +135,7 @@ export function scripts({ guard, log }: RunOptions, { dir: dirOf, heads, program
     if (!evidence(dir, { step }).some(row => row.round === round)) append(join(dir, 'evidence.jsonl'), { id, log, cwd: dir, argv: [script], label: step, ...stamp(run, heads), started,
       ended: statSync(result).mtime.toISOString(), exit: end.exit, sha256: hash.digest('hex') } satisfies Evidence);
     if (handoffs(dir).some(row => row.step === step && row.round === round)) writeHandoffs(dir);
-    else handoff(dir, run, heads, { status, body: status === 'fail' && output ? `${body}\n\n日志 ${log} 的最后几行：\n\n${output}` : body }, fields);
+    else handoff(dir, run, heads, { status, body: status === 'fail' && output ? `${text}\n\n日志 ${log} 的最后几行：\n\n${output}` : text }, fields);
     return { kind: 'tool.done', tool: 'script', ...(cause && { cause }), result: end };
   }
 

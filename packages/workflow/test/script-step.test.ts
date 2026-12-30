@@ -68,7 +68,7 @@ test('a script gets its inputs, and its result is handed off, kept as evidence a
   assert.match(told.text, /"tool":"script","result":"done","reason":"monday\|you\|true\|/);
   const text = `monday|you|true|${on.root}|write|Notes are in.|briefly|42`;
   const row = rows(on, 'handoffs.jsonl').at(-1);
-  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.heads], ['collect', 2, 'done', undefined, { count: '3' }, `---\ncount: 3\n---\n${text}`, heads('aaa')]);
+  assert.deepEqual([row.step, row.round, row.status, row.session, row.header, row.body, row.heads], ['collect', 2, 'done', undefined, { count: '3' }, text, heads('aaa')]);
   assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /## write@1 done · s1 · [\s\S]*## collect@2 done · 脚本 · [^\n]*\n\n---\ncount: 3\n---\nmonday/);
   const [proof] = rows(on, 'evidence.jsonl');
   assert.deepEqual([proof.label, proof.step, proof.round, proof.exit, proof.session], ['collect', 'collect', 2, 0, undefined]);
@@ -86,6 +86,7 @@ for (const [name, body, status, reason, cause] of [
   ['returns no text', "export default () => ({ status: 'done', text: ' ', fields: { count: 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns a field of two lines', "export default () => ({ status: 'done', text: 'x', fields: { count: '1\\nother: 2' } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns an object as a field', "export default () => ({ status: 'done', text: 'x', fields: { count: {} } });", 'fail', /^返回的结果不能当交接/, undefined],
+  ['returns a field of another name', "export default () => ({ status: 'done', text: 'x', fields: { 'count:unit': 3 } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['returns an empty field', "export default () => ({ status: 'done', text: 'x', fields: { count: null } });", 'fail', /^返回的结果不能当交接/, undefined],
   ['exits by itself', 'export default () => process.exit(4);', 'fail', /^没跑完：没交结果就退出了（退出码 4）/, 'no_result'],
   ['asks', "export default () => ({ status: 'ask', text: 'Which one?' });", 'ask', /^Which one\?$/, undefined],
@@ -104,6 +105,21 @@ for (const [name, body, status, reason, cause] of [
     await e.die();
   });
 }
+
+test('what a script says is not read for fields, and the next script gets it as it was', async t => {
+  const said = '---\ncount: 3\n---\nmerge it';
+  const on = place(t, `export default ({ last }) => ({ status: 'done', text: last?.text ?? ${JSON.stringify(said)}, fields: last ? { count: 1 } : { other: 'x' } });`), e = engine(on);
+  await e.guard.open(id, on.lane, {});
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual(rows(on, 'handoffs.jsonl')[0].header, { other: 'x' });
+  await assert.rejects(e.decide('done', 'try'), /没写 count/);
+  await e.dispatch('collect');
+  await rest(e);
+  assert.deepEqual([last(e).result.text, rows(on, 'handoffs.jsonl')[1].body], [said, said]);
+  assert.match(readFileSync(join(on.dir, 'handoff.md'), 'utf8'), /---\nother: x\n---\n---\ncount: 3\n---\nmerge it/);
+  await e.die();
+});
 
 test('a verdict that is none of the known ones fails a review script', async t => {
   const on = place(t, done("status: 'done', text: 'Read it.', fields: { verdict: 'reject', count: 1 }"), { metric: 'review' }), e = engine(on);
@@ -187,6 +203,25 @@ test('a script is not started once the host was paused or its request was taken 
   assert.deepEqual([e.guard.get(id).tool, existsSync(join(on.dir, 'artifacts', 'ran'))], [undefined, false]);
   await e.die();
 });
+
+for (const how of ['paused', 'taken back'] as const) {
+  test(`a script is not started once it was ${how} while the dispatch before it was cleared`, async t => {
+    const on = place(t, done(), { interrupt: 'never' }), gone = new AbortController();
+    let e = engine(on);
+    await e.guard.open(id, on.lane, {});
+    await e.dispatch('write');
+    await e.guard.close();
+    await e.die();
+    const jobs = new Slots({ job: 1, task: 1, heavy: 1 });
+    let back = false;
+    e = engine(on, { jobs, async expire() { if (back) how === 'paused' ? jobs.pause() : gone.abort(new Error('went away')); } });
+    await e.guard.recover();
+    back = true;
+    await assert.rejects(e.call(butler, '/agent/start', { wi: id, role: 'step', step: 'collect' }, gone.signal), how === 'paused' ? /Host is paused/ : /went away/);
+    assert.deepEqual([e.guard.get(id).tool, last(e).kind, existsSync(join(on.dir, 'artifacts', 'ran'))], [undefined, 'step.ended', false]);
+    await e.die();
+  });
+}
 
 test('the budget counts from the record of the start, not from when the program began', async t => {
   const on = place(t, done(), { budget: '250ms' });

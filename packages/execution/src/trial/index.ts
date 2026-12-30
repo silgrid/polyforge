@@ -11,7 +11,7 @@ import { git } from '../taskrepo/index.ts';
 import { check, planFor } from '../tools/check.ts';
 import { checkDone, checkMerge } from '../tools/done.ts';
 import type { ToolOptions } from '../tools/index.ts';
-import { append, handoff, headed, validateHandoff } from '../tools/records.ts';
+import { append, checkHandoff, handoff } from '../tools/records.ts';
 import { heads } from '../tools/snapshot.ts';
 
 const wi = 'trial', session = 'trial', repo = 'code';
@@ -77,12 +77,10 @@ async function walk(header: LaneHeader, { items, end }: { items: TrialItem[]; en
       }
     }
     const fields = { ...Object.fromEntries(names('handoff').map(name => [name, name === 'verdict' ? 'merge' : 'trial'])), ...says.handoff };
-    const input = { status: says.status ?? 'done' as const, body: '' };
+    const input = { status: says.status ?? 'done' as const, body: 'trial' };
     let read: Record<string, string>;
-    try {
-      input.body = headed('trial', fields);
-      read = validateHandoff(input, step.metric);
-    } catch (error) {
+    try { read = checkHandoff(input, fields, step.metric); }
+    catch (error) {
       if (!(error instanceof PfError)) throw error;
       return stop('extra', `${step.id} 的交接不合格式：${error.detail}（${Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join('，')}）`);
     }

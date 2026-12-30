@@ -44,28 +44,31 @@ export function stamp(run: Run, heads: Heads): Stamp {
 
 const invalid = (message: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, message);
 
-export function headed(text: unknown, fields: Record<string, unknown> = {}) {
-  if (typeof text !== 'string' || !text.trim()) return '';
-  const rows = Object.entries(fields);
-  if (rows.some(([, value]) => !['string', 'number', 'boolean'].includes(typeof value) || /[\r\n]/.test(String(value)))) throw invalid('Invalid handoff header');
-  return rows.length ? ['---', ...rows.map(([key, value]) => `${key}: ${value}`), '---', text].join('\n') : text;
-}
-
-export function validateHandoff({ status, body }: HandoffInput, metric?: LaneStep['metric']) {
+export function checkHandoff({ status, body }: HandoffInput, fields: Record<string, unknown> = {}, metric?: LaneStep['metric']) {
   if (!['done', 'fail', 'ask'].includes(status) || typeof body !== 'string' || !body.trim()) throw invalid('Invalid status or empty handoff');
   const header: Record<string, string> = {};
-  const lines = body.split(/\r?\n/);
+  for (const [name, value] of Object.entries(fields)) {
+    if (!/^[\w-]+$/.test(name) || !['string', 'number', 'boolean'].includes(typeof value) || !/^.*\S.*$/.test(String(value))) throw invalid('Invalid handoff header');
+    header[name] = String(value).trim();
+  }
+  if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
+  return header;
+}
+
+export function validateHandoff(input: HandoffInput, metric?: LaneStep['metric']) {
+  checkHandoff(input);
+  const fields: Record<string, string> = {};
+  const lines = input.body.split(/\r?\n/);
   if (lines[0] === '---') {
     const end = lines.indexOf('---', 1);
     if (end < 0) throw invalid('Unterminated handoff header');
     for (const line of lines.slice(1, end)) {
       const m = /^([\w-]+):\s*(.+)$/.exec(line);
-      if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw invalid('Invalid handoff header');
-      header[m[1]] = m[2].trim();
+      if (!m || Object.hasOwn(fields, m[1])) throw invalid('Invalid handoff header');
+      fields[m[1]] = m[2];
     }
-    if (metric === 'review' && header.verdict && !(LANE_VERDICTS as readonly string[]).includes(header.verdict)) throw invalid('Invalid verdict');
   }
-  return header;
+  return checkHandoff(input, fields, metric);
 }
 
 export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput, header: Record<string, string>) {
@@ -76,6 +79,9 @@ export function handoff(dir: string, run: Run, heads: Heads, { status, body }: H
 }
 
 export function writeHandoffs(dir: string) {
-  const text = handoffs(dir).map(({ step, round, status, session = '脚本', at, body }) => `## ${step}@${round} ${status} · ${session} · ${at}\n\n${body}\n\n`);
+  const text = handoffs(dir).map(({ step, round, status, session, at, header, body }) => {
+    const fields = session ? [] : Object.entries(header).map(([name, value]) => `${name}: ${value}\n`);
+    return `## ${step}@${round} ${status} · ${session ?? '脚本'} · ${at}\n\n${fields.length ? `---\n${fields.join('')}---\n` : ''}${body}\n\n`;
+  });
   write(join(dir, 'handoff.md'), Buffer.from(text.join('')), 0o644);
 }

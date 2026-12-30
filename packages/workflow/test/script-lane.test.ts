@@ -11,8 +11,8 @@ const md = (step: string, more = '') => `---\nformat: 1\nlane: weekly\nsummary: 
 const script = 'run: scripts/collect.ts, budget: 10m';
 const good: LaneFiles = {
   'LANE.md': md(`${script}, interrupt: never, owes: [{handoff: count}]`),
-  'scripts/collect.ts': "import { join } from 'node:path';\nimport type { Row } from 'somewhere';\nimport { label } from './lib/words.ts';\nexport default async () => ({ status: 'done', text: label(join('a', 'b')) });\n",
-  'scripts/lib/words.ts': '// import x from "lodash"\nconst about = `\nimport y from "lodash"\n`\nexport const label = (word: string) => word + about\nexport const more = 1 // from "lodash"\nexport const shown = "import(\'lodash\'); import \'x\'"\n',
+  'scripts/collect.ts': "import { join } from 'node:path';\nimport { label } from './lib/words.ts';\nexport default async () => ({ status: 'done', text: label(join('a', 'b')) });\n",
+  'scripts/lib/words.ts': 'export const label = (word: string) => word;\n',
   'scripts/note.md': 'kept with the scripts',
 };
 
@@ -51,6 +51,12 @@ test('a saved lane keeps every file under scripts, and a run started earlier kee
   assert.deepEqual((await lanes.read('weekly', started.pin)).files, good);
 });
 
+test('what a script imports is not looked at before it runs', async t => {
+  const { lanes, copy } = await setup(t);
+  await lanes.saveCopy(await copy({ ...good, 'scripts/lib/words.ts': `const quotes = /"/g; const demo = "import('lodash')"; import './gone.ts';` }));
+  assert.deepEqual((await lanes.snapshot('weekly', join(await temp(t, 'run-'), 'run'))).header.lane, 'weekly');
+});
+
 test('a lane without a script step loads with a plain file named scripts beside it', async t => {
   const { lanes, copy, custom } = await setup(t);
   const saved = await lanes.saveCopy(await copy(laneFiles('weekly')));
@@ -78,13 +84,6 @@ const refused: [string, LaneFiles, RegExp][] = [
   ['a shell script', { 'LANE.md': md('run: scripts/x.sh, budget: 1m') }, /collect\.run/],
   ['the frozen spelling', { 'LANE.md': md("run: 'tool:script', budget: 1m") }, /collect\.run/],
   ['a script that is not there', { 'LANE.md': md('run: scripts/other.ts, budget: 1m') }, /collect\.run 缺少 scripts\/other\.ts/],
-  ['an import from outside scripts', { 'scripts/lib/words.ts': "export { label } from '../../words.ts';" }, /scripts\/lib\/words\.ts 引用了 \.\.\/\.\.\/words\.ts/],
-  ['an npm package', { 'scripts/lib/words.ts': "import * as all from 'lodash';\nexport const label = all;" }, /scripts\/lib\/words\.ts 引用了 lodash/],
-  ['an import when called', { 'scripts/lib/words.ts': "export const label = () => import('lodash');" }, /scripts\/lib\/words\.ts 引用了 lodash/],
-  ['an import without .ts', { 'scripts/collect.ts': "import './lib/words';\nexport default () => {};" }, /scripts\/collect\.ts 引用了 \.\/lib\/words/],
-  ['an import of a missing file', { 'scripts/collect.ts': "import './gone.ts';\nexport default () => {};" }, /scripts\/collect\.ts 引用的 scripts\/gone\.ts 不存在/],
-  ['broken syntax', { 'scripts/lib/words.ts': 'export const label = ;' }, /scripts\/lib\/words\.ts 写法不对/],
-  ['an enum', { 'scripts/lib/words.ts': 'export enum label { a }' }, /scripts\/lib\/words\.ts 写法不对/],
 ];
 
 for (const [name, change, message] of refused) {

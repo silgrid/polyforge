@@ -21,8 +21,8 @@ export function stage(t: TestContext, home = 'runs') {
 }
 
 export type World = ReturnType<typeof stage>;
-export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepare' | 'program'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy } = {}) {
-  const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, copy, ...given } = more;
+export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepare' | 'program'>> & Pick<RunOptions, 'memberFailed'> & { jobs?: Slots; copy?: Copy; expire?(): Promise<void> } = {}) {
+  const { jobs = new Slots({ job: 1, task: 1, heavy: 1 }), memberFailed, copy, expire, ...given } = more;
   const host = fakeHost(on), { bus, turns, note } = host;
   const guard: Guard = new Guard({ root: on.root, hub, bus, slots: jobs, stepTimeoutMs: 3_600_000,
     stop: (_, session, cause) => life.close(session, cause), pendingwrites: { async enqueue() {} }, sessionMessages: session => [session],
@@ -30,7 +30,7 @@ export function engine(on: World, more: Partial<Pick<RunParts, 'heads' | 'prepar
     landing: () => ({ queues: () => false, async leave() {}, async recover() {} }) });
   const options: RunOptions = { hub, guard, memberFailed, log: note,
     sessions: host.steps,
-    dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); } },
+    dispatch: () => ({ env: {}, revoke() {} }), mailbox: { async resume(session) { note(`letters ${session}`); }, async expireDispatch() { await expire?.(); } },
   };
   const parts: RunParts = { dir: on.place, words: runWords, heads: async () => ({}), plan: async () => undefined,
     ask: async (_, question) => { note(`ask ${question}`); }, candidate: () => ({ harness: 'pi' }), prepare: () => ({}),

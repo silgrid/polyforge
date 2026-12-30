@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
-import { stripTypeScriptTypes } from 'node:module';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 import { LANE_TRIAL_FILE, scriptOf, type LaneFiles, type LaneHeader, type LaneVersionRecord } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
@@ -72,22 +71,6 @@ export function laneFiles({ steps }: LaneHeader, all: LaneFiles): LaneFiles {
     path === 'LANE.md' || briefs.includes(path) || (scripted && path.startsWith('scripts/'))));
 }
 
-const importOf = /\/\*[\s\S]*?\*\/|\/\/.*|`(?:\\[\s\S]|[^\\`])*`|(?:^|;)[ \t]*(?:import\b(?!\s*[(.])|export(?=\s*[*{]))(?:[^'"`;()=]*?\bfrom)?\s*(['"])(.*?)\1|\bimport\s*\(\s*(['"])(.*?)\3|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"/gm;
-
-function checkScript(path: string, files: LaneFiles) {
-  let code: string;
-  try { code = stripTypeScriptTypes(files[path]!); } catch (err) { throw new Error(`${path} 写法不对：${errorText(err)}`, { cause: err }); }
-  for (const match of code.matchAll(importOf)) {
-    const name = match[2] ?? match[4];
-    if (name === undefined || name.startsWith('node:')) continue;
-    const target = posix.join(posix.dirname(path), name);
-    if (!/^\.\.?\//.test(name) || !target.startsWith('scripts/') || !target.endsWith('.ts')) {
-      throw new Error(`${path} 引用了 ${name}：只能引用 scripts/ 里的 .ts 文件（写全 .ts）和 node: 开头的模块`);
-    }
-    if (files[target] === undefined) throw new Error(`${path} 引用的 ${target} 不存在`);
-  }
-}
-
 export async function loadTrial(dir: string): Promise<string | undefined> {
   return readFile(join(dir, LANE_TRIAL_FILE), 'utf8').catch((err: NodeJS.ErrnoException) => err.code === 'ENOENT' ? undefined : Promise.reject(err));
 }
@@ -102,9 +85,7 @@ export function validateLaneFiles(name: string, files: LaneFiles, read = parseHe
     relativeFile(path);
     if (typeof files[path] !== 'string') throw new Error(`文件内容不是文本：${path}`);
   }
-  const header = validateHeader(files['LANE.md'], Object.keys(files), name, read);
-  if (header.steps.some(scriptOf)) for (const path of Object.keys(files)) if (/^scripts\/.*\.ts$/.test(path)) checkScript(path, files);
-  return header;
+  return validateHeader(files['LANE.md'], Object.keys(files), name, read);
 }
 
 function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEntry {

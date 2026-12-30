@@ -335,8 +335,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
       const run = this.get(wi);
       if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
       if (input.kind === 'decision' && !cas) throw new Error('Decision requires expect');
-      precondition?.(run);
-      return this.#commit(wi, input);
+      return this.#commit(wi, input, () => precondition?.(run));
     });
   }
 
@@ -361,7 +360,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     this.#options.bus.publish(`run/${this.#options.hub}/${wi}`, kind, data);
   }
 
-  async #commit(wi: string, change: LedgerEntry['change']): Promise<Run> {
+  async #commit(wi: string, change: LedgerEntry['change'], precondition?: () => void): Promise<Run> {
     const prev = this.#runs.get(wi);
     const entry = { seq: (prev?.seq ?? 0) + 1, at: new Date().toISOString(), change };
     const run = project(wi, prev, entry);
@@ -377,6 +376,7 @@ export class Guard<T extends Turnstile = Turnstile, C extends Copy = Copy> {
     const interrupted = this.#dispatches.get(wi);
     const next = this.#nextDispatch(run, prev, change);
     if (interrupted?.ended && interrupted.firstRound !== next?.firstRound) await this.#expire?.(interrupted.session);
+    precondition?.();
     point('beforeAppend');
     this.#store.append(wi, entry);
     if (next) this.#dispatches.set(wi, next);
